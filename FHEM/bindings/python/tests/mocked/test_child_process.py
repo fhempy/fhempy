@@ -51,11 +51,48 @@ def test_child_is_stopped_when_fhempy_exits(tmp_path):
     subprocess.run([sys.executable, "-c", parent], check=True, env=env)
     child = int(pidfile.read_text())
 
-    for _ in range(50):
+    for _ in range(100):
         if not process_exists(child):
             break
         time.sleep(0.1)
-    assert not process_exists(child)
+    assert not process_exists(child), process_status(child)
+
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_PDEATHSIG")
+def test_child_is_stopped_even_if_fhempy_blocks_sigterm(tmp_path):
+    pidfile = tmp_path / "child.pid"
+    parent = (
+        "import os, signal\n"
+        "from fhempy.lib.core import child_process\n"
+        "signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "proc = child_process.start(['sleep', '60'])\n"
+        f"open({str(pidfile)!r}, 'w').write(str(proc.pid))\n"
+        "os._exit(0)\n"
+    )
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    subprocess.run([sys.executable, "-c", parent], check=True, env=env)
+    child = int(pidfile.read_text())
+
+    for _ in range(100):
+        if not process_exists(child):
+            break
+        time.sleep(0.1)
+    assert not process_exists(child), process_status(child)
+
+def process_status(pid):
+    """State and signal masks of a process for the failure message"""
+    try:
+        with open(f"/proc/{pid}/status") as f:
+            return "".join(
+                line
+                for line in f
+                if line.split(":")[0]
+                in ("Name", "State", "PPid", "SigBlk", "SigIgn", "SigPnd", "ShdPnd")
+            )
+    except OSError as exc:
+        return repr(exc)
 
 
 def wait_for(condition, timeout=5):

@@ -17,10 +17,21 @@ import threading
 PR_SET_PDEATHSIG = 1
 
 
-def _terminate_with_parent():
-    # runs in the child before exec
-    libc = ctypes.CDLL(None, use_errno=True)
-    libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+def _terminate_with_parent(parent_pid):
+    """Returns the preexec_fn which lets the kernel stop the child with fhempy."""
+
+    def preexec():
+        # runs in the child before exec, SIGTERM must work there even if the
+        # thread which started the child blocks or ignores it
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGTERM])
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+        # fhempy exited before prctl, the kernel doesn't send the signal then
+        if os.getppid() != parent_pid:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    return preexec
 
 
 def log_path(name):
@@ -124,7 +135,7 @@ def start(args, output_log=None, **kwargs):
     With output_log (OutputLog) a crash is reported in the fhempy log and with
     output_log.capture stdout and stderr go to its log file."""
     if sys.platform == "linux":
-        kwargs.setdefault("preexec_fn", _terminate_with_parent)
+        kwargs.setdefault("preexec_fn", _terminate_with_parent(os.getpid()))
     if os.name == "posix":
         kwargs.setdefault("start_new_session", True)
     if output_log is not None and output_log.capture:
