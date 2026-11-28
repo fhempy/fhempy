@@ -175,6 +175,27 @@ def test_blind_position_follows_the_state_of_the_device():
     assert model.tile_state("blind", info)["position"] == 30
 
 
+def test_blind_slats():
+    info = _blind("MQTT2_DEVICE", {"state": "open", "position": "100", "tilt": "40"})
+    info["sets"] = "open close stop position:slider,0,1,100 tilt:slider,0,1,100"
+    assert model.slat_set(info) == "tilt"
+    tile = model.tile(info)
+    assert tile["slats"] is True and tile["state"]["slats"] == 40
+    assert model.command(tile, info, "slats", 75) == ["tilt 75"]
+    assert model.command(tile, info, "slats", 300) == ["tilt 100"]
+    # HomeMatic IP via CCU: pct_slats without a reading yet
+    info["sets"] = "open close stop pct:slider,0,1,100 pct_slats:slider,0,1,100"
+    info["readings"] = {"state": "open", "pct": "100"}
+    assert model.slat_set(info) == "pct_slats"
+    assert "slats" not in model.tile(info)["state"]
+    # a tilt with words is no slat command, a blind without slats sends none
+    info["sets"] = "open close stop pct:slider,0,1,100 tilt:up,down"
+    assert model.slat_set(info) is None
+    tile = model.tile(info)
+    assert "slats" not in tile
+    assert model.command(tile, info, "slats", 50) == []
+
+
 def test_commands():
     fake = FakeFhem()
     infos = fake.infos(fake.devices)

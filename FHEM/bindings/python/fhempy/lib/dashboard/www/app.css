@@ -887,3 +887,8 @@ body.lite .apart, body.lite .apbtn, body.lite .apfull * { animation: none !impor
 .pill.primary.rtauto > svg, .pill.primary.rtauto .lbl { position: relative; }
 .pill.primary.rtauto .lbl { font-variant-numeric: tabular-nums; }
 .row.rtgoes .t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* slats of venetian blinds */
+.seg.slats { display: flex; width: 100%; }
+.seg.slats button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; min-width: 0; }
+.seg.slats button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
