@@ -914,6 +914,12 @@ def _set_keep_on(item, name, info, keep_on, measure):
         item["keep_on"] = True
 
 
+def _set_christmas(item, name, christmas):
+    """decoration: plugs and lights chosen as Christmas decoration"""
+    if christmas and name in christmas and item["kind"] in SWITCHABLE:
+        item["christmas"] = True
+
+
 def build(
     infos, order=None, keep_on=None, measure=None, device_views=None, christmas=None
 ):
@@ -939,8 +945,7 @@ def build(
         if item is None:
             continue
         _set_keep_on(item, name, info, keep_on, measure)
-        if christmas and name in christmas and item["kind"] in SWITCHABLE:
-            item["christmas"] = True
+        _set_christmas(item, name, christmas)
         tiles[name] = item
         for room in device_rooms:
             rooms.setdefault(room, []).append(item)

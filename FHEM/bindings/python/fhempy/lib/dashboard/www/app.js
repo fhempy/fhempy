@@ -2467,6 +2467,19 @@
   function xmasSeason() { return !!xmas().season; }
   function isXmas(id) { var tl = S.tiles[id]; return !!(tl && tl.christmas && xmasSeason()); }
   function xmasHint(id) { var tl = S.tiles[id], text = (id + " " + (tl ? tl.name : "")).toLowerCase(); return XMAS_HINTS.some(function (h) { return text.indexOf(h) >= 0; }); }
+  function xmasAll(on) {
+    (xmas().ids || []).forEach(function (id) { var tl = S.tiles[id]; if (tl && !!tl.state.on !== on) { act(id, on ? "on" : "off", null, { on: on }); } });
+    renderSheet();
+  }
+  function xmasChoose(id) {
+    var tl = S.tiles[id]; if (!tl) { return; }
+    tl.christmas = !tl.christmas; send({ type: "christmas", id: id, on: tl.christmas }); renderSettings();
+  }
+  function xmasSeasonMode(mode) {
+    send({ type: "christmas", season: mode });
+    if (S.header && S.header.christmas) { S.header.christmas.mode = mode; }
+    renderSettings();
+  }
   function xmasChipHtml() {
     var x = xmas(), ids = (x.ids || []).filter(function (id) { return S.tiles[id]; });
     if (!x.season || !ids.length) { return ""; }
@@ -3949,13 +3962,9 @@
     }
     if ((el = closest(target, "data-settings"))) { openSettings(); return; }
     if ((el = closest(target, "data-xmas")) && !closest(target, "data-xmasall")) { S.sheet = { xmas: true }; renderSheet(); return; }
-    if ((el = closest(target, "data-xmasall")) && S.sheet && S.sheet.xmas) {
-      var xon = el.getAttribute("data-xmasall") === "on";
-      (xmas().ids || []).forEach(function (id) { var xt = S.tiles[id]; if (xt && !!xt.state.on !== xon) { act(id, xon ? "on" : "off", null, { on: xon }); } });
-      renderSheet(); return;
-    }
-    if ((el = closest(target, "data-xmasdev"))) { var xd = el.getAttribute("data-xmasdev"), xtl = S.tiles[xd]; send({ type: "christmas", id: xd, on: !(xtl && xtl.christmas) }); if (xtl) { xtl.christmas = !xtl.christmas; } renderSettings(); return; }
-    if ((el = closest(target, "data-xmasseason"))) { send({ type: "christmas", season: el.getAttribute("data-xmasseason") }); if (S.header.christmas) { S.header.christmas.mode = el.getAttribute("data-xmasseason"); } renderSettings(); return; }
+    if ((el = closest(target, "data-xmasall")) && S.sheet && S.sheet.xmas) { xmasAll(el.getAttribute("data-xmasall") === "on"); return; }
+    if ((el = closest(target, "data-xmasdev"))) { xmasChoose(el.getAttribute("data-xmasdev")); return; }
+    if ((el = closest(target, "data-xmasseason"))) { xmasSeasonMode(el.getAttribute("data-xmasseason")); return; }
     if ((el = closest(target, "data-setpage")) && S.sheet && S.sheet.settings) { S.sheet.page = el.getAttribute("data-setpage"); renderSettings(); return; }
     if ((el = closest(target, "data-batteries"))) { openBatteries(); return; }
     if ((el = closest(target, "data-weather"))) { S.sheet = { weather: true }; renderSheet(); return; }
