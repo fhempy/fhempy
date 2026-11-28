@@ -221,6 +221,38 @@ def test_blind_moved_by_hand_and_media():
     assert m.last_action == "radio play"
 
 
+def test_action_after_action_only_when_dark():
+    """kitchen light on by hand, then the radio, but only while it is dark:
+    the context which separates hits and misses is learned, others not"""
+    m = make_miner()
+    m.device_info["kitchen"] = {"sets": ["on", "off"]}
+    m.device_info["radio"] = {"sets": ["play", "stop"]}
+    m.device_info["temp"] = {}
+    m.handle_event(START, "kitchen", "state", "off")
+    m.handle_event(START, "radio", "state", "stopped")
+    for day in range(4):
+        for hour, radio in ((6, True), (13, False)):
+            t = START + day * 86400 + hour * 3600 + day * 300
+            # the temperature varies, but has nothing to do with it
+            m.handle_event(
+                t - 30, "temp", "temperature", str(18 + (day * 7 + hour) % 5)
+            )
+            m.handle_set(t, "kitchen", "on", True)
+            m.handle_event(t + 1, "kitchen", "state", "on")
+            if radio:
+                m.handle_set(t + 20, "radio", "play", True)
+                m.handle_event(t + 21, "radio", "state", "playing")
+            m.advance(t + 100)
+            m.handle_set(t + 1800, "kitchen", "off", True)
+            m.handle_event(t + 1801, "kitchen", "state", "off")
+            m.handle_set(t + 1800, "radio", "stop", True)
+            m.handle_event(t + 1802, "radio", "state", "stopped")
+            m.advance(t + 1900)
+    rules = [r for r in event_suggestions(m) if r.action == ("radio", "play")]
+    assert [r.trigger for r in rules] == [("kitchen", "state", "on")]
+    assert rules[0].conditions == [{"f": "@dark", "op": "==", "v": "yes"}]
+
+
 def test_already_on_is_no_miss():
     m = make_miner()
     for day in range(3):
