@@ -24,6 +24,7 @@
     chMaint: "Wartung", chMaintN: "{n} Geräte", ovMaint: "Wartung", ovMaintLead: "Diese Geräte brauchen Aufmerksamkeit.", mtUnreachable: "nicht erreichbar", mtSilent: "keine Werte {t}", mtOk: "Alles in Ordnung.", mtBattery: "Batterie schwach",
     offDone: "{n} Geräte aus.", offLeft: "Noch an: {names}", offAgain: "Nochmal",
     pinTitle: "PIN eingeben", pinLead: "Die Einstellungen sind mit einer PIN geschützt.", pinWrong: "Falsche PIN.", pinWait: "Zu viele Versuche. Bitte in 5 Minuten nochmal.", pinOpen: "Entsperrt für 10 Minuten.", pinLocked: "Gesperrt, bitte PIN eingeben.", pinOk: "OK",
+    xmas: "Weihnachten", xmasDays: "Noch {n} Tage", xmasEve: "Heiligabend", xmasLead: "Bleibt bei „Gerade an“ und „Alles aus“ außen vor. Gute Nacht und Haus verlassen schalten sie trotzdem aus.", xmasAllOn: "Alles an", xmasAllOff: "Alles aus", xmasDeco: "Weihnachtsdeko", xmasDecoHint: "Diese Geräte zählen in der Weihnachtszeit als Deko. Gilt für alle Tablets.", xmasSeason: "Weihnachtszeit", xmasSeasonLead: "Automatisch: ab dem ersten Advent bis 6. Januar", xmasAuto: "Automatisch", xmasSuggest: "Vorschlag",
     calTitle: "Heute", calTomorrow: "Morgen", calAllDay: "ganztags", calNow: "jetzt", binTitle: "Müll", binToday: "Heute: {what}", binTomorrow: "Morgen: {what}",
     ntTitle: "Meldung auf Zuhause", ntHint: "Zeigt den Text auf Zuhause, solange das Gerät an, offen oder ausgelöst ist. Mit dem Haken wird es zurückgesetzt.", ntText: "Text, z. B. Post ist da", ntSave: "Speichern", ntDone: "Erledigt", ntSaved: "Gespeichert",
     someone: "Jemand da", quietFor: "ruhig {t}",
@@ -126,6 +127,7 @@
     chMaint: "Maintenance", chMaintN: "{n} devices", ovMaint: "Maintenance", ovMaintLead: "These devices need attention.", mtUnreachable: "not reachable", mtSilent: "no values {t}", mtOk: "Everything is fine.", mtBattery: "battery low",
     offDone: "{n} devices off.", offLeft: "Still on: {names}", offAgain: "Try again",
     pinTitle: "Enter PIN", pinLead: "The settings are protected by a PIN.", pinWrong: "Wrong PIN.", pinWait: "Too many tries. Please try again in 5 minutes.", pinOpen: "Unlocked for 10 minutes.", pinLocked: "Locked, please enter the PIN.", pinOk: "OK",
+    xmas: "Christmas", xmasDays: "{n} days to go", xmasEve: "Christmas Eve", xmasLead: "Stays out of “On now” and “All off”. Good night and leaving home still switch it off.", xmasAllOn: "All on", xmasAllOff: "All off", xmasDeco: "Christmas decoration", xmasDecoHint: "These devices count as decoration in the Christmas season. Applies to all tablets.", xmasSeason: "Christmas season", xmasSeasonLead: "Automatic: from the first Sunday of Advent to 6 January", xmasAuto: "Automatic", xmasSuggest: "suggestion",
     calTitle: "Today", calTomorrow: "Tomorrow", calAllDay: "all day", calNow: "now", binTitle: "Bins", binToday: "Today: {what}", binTomorrow: "Tomorrow: {what}",
     ntTitle: "Notice on Home", ntHint: "Shows the text on Home while the device is on, open or triggered. The tick resets it.", ntText: "Text, e.g. Mail is here", ntSave: "Save", ntDone: "Done", ntSaved: "Saved",
     someone: "Someone here", quietFor: "quiet {t}",
@@ -409,14 +411,14 @@
     if (m.type === "tile") {
       S.tiles[m.tile.id] = m.tile; delete S.pending[m.tile.id];
       if (layout().accent === "lamps" && isLight(m.tile)) { applyAccent(); }
-      updateTile(m.tile.id); if (S.sheet && (S.sheet.id === m.tile.id || S.sheet.room || S.sheet.overview || S.sheet.routine) && !S.sliding && !chartActive) { renderSheet(); }
+      updateTile(m.tile.id); if (S.sheet && (S.sheet.id === m.tile.id || S.sheet.room || S.sheet.overview || S.sheet.routine || S.sheet.xmas) && !S.sliding && !chartActive) { renderSheet(); }
       return;
     }
     if (m.type === "header") {
       var setupBefore = JSON.stringify((S.header && S.header.notice_setup) || {});
       S.header = m.header; checkNotices(); checkApplianceAlert();
       if (S.sheet && S.sheet.id && setupBefore !== JSON.stringify(m.header.notice_setup || {})) { renderSheet(); }
-      renderHeader(); if (S.sheet && (S.sheet.batteries || S.sheet.people || S.sheet.routine || S.sheet.weather)) { renderSheet(); } if (S.tab === "home" && !(tdrag && tdrag.active)) { renderContent(); } if (S.saver) { renderSaver(); } return; }
+      renderHeader(); if (S.sheet && (S.sheet.batteries || S.sheet.people || S.sheet.routine || S.sheet.weather || S.sheet.xmas)) { renderSheet(); } if (S.tab === "home" && !(tdrag && tdrag.active)) { renderContent(); } if (S.saver) { renderSaver(); } return; }
     if (m.type === "bug_info") { S.bugInfo = m.info; if (S.sheet && S.sheet.page === "buginfo") { renderSettings(); } return; }
     if (m.type === "motion") {
       if (S.tablet && S.tablet.room && m.rooms.indexOf(S.tablet.room) >= 0) { wake(); }
@@ -1092,7 +1094,7 @@
     // a tap on a line opens the details of the device, a group opens its overview
     function tap(id) { return S.tiles[id] ? ' tap" data-ovopen="' + esc(id) : ""; }
     var chev = I("chev");
-    var h = S.header, open = warnOpen(h.open), running = shownList(h.running).filter(function (r) { return !r.measure; }), rows = "";
+    var h = S.header, open = warnOpen(h.open), running = shownList(h.running).filter(function (r) { return !r.measure && !isXmas(r.id); }), rows = "";
     open.forEach(function (o) {
       rows += '<div class="row' + tap(o.id) + '"><div class="ic" style="background:rgba(255,138,61,.16);color:var(--amber2)">' + I(o.door ? "door" : "win") + '</div><div class="t"><b>' + esc(o.name) + "</b><span>" +
         esc([o.room, (o.tilted ? t("tilted") : t("open")) + " " + since(o.since)].filter(Boolean).join(" · ")) + "</span></div>" + (tap(o.id) ? chev : "") + "</div>";
@@ -1542,6 +1544,7 @@
     if (S.sheet.pin !== undefined) { renderPin(); return; }
     if (S.sheet.routine) { renderRoutine(); return; }
     if (S.sheet.weather) { renderWeather(); return; }
+    if (S.sheet.xmas) { renderXmas(); return; }
     if (S.sheet.energy) { renderEnergy(); return; }
     if (S.sheet.addto !== undefined) { renderAdd(); return; }
     var tile = S.tiles[S.sheet.id]; if (!tile) { closeSheet(); return; }
@@ -2458,16 +2461,59 @@
       return c;
     }).filter(function (c) { return c.temp !== undefined; });
   }
+  // ---------- Christmas: decoration stays out of "open and on" and "All off" in the season ----------
+  var XMAS_HINTS = ["weihnacht", "christbaum", "tannenbaum", "adventskranz", "lichterkette", "krippe", "xmas", "christmas", "fairy"];
+  function xmas() { return (S.header && S.header.christmas) || { ids: [] }; }
+  function xmasSeason() { return !!xmas().season; }
+  function isXmas(id) { var tl = S.tiles[id]; return !!(tl && tl.christmas && xmasSeason()); }
+  function xmasHint(id) { var tl = S.tiles[id], text = (id + " " + (tl ? tl.name : "")).toLowerCase(); return XMAS_HINTS.some(function (h) { return text.indexOf(h) >= 0; }); }
+  function xmasChipHtml() {
+    var x = xmas(), ids = (x.ids || []).filter(function (id) { return S.tiles[id]; });
+    if (!x.season || !ids.length) { return ""; }
+    var on = ids.filter(function (id) { return S.tiles[id].state.on; }).length;
+    var sub = on ? t("chNOn", { n: on }) : x.days ? t("xmasDays", { n: x.days }) : x.days === 0 ? t("xmasEve") : t("chAllOff");
+    return '<button class="schip' + (on ? " xmas" : "") + '" data-xmas="1"><span class="sic">' + I("tree", 20) + '</span><span class="st"><b>' + esc(t("xmas")) + "</b><span>" + esc(sub) + "</span></span></button>";
+  }
+  function renderXmas() {
+    var x = xmas(), ids = (x.ids || []).filter(function (id) { return S.tiles[id]; }), ro = S.tablet && S.tablet.readonly;
+    var rows = ids.map(function (id) {
+      var tl = S.tiles[id];
+      return '<div class="item"><span class="grow">' + esc(tl.name) + '<span style="color:var(--mu)"> · ' + esc(tl.rooms[0] || "") + "</span></span>" + (ro ? "" : '<button class="tg' + (tl.state.on ? "" : " off") + '" data-ptoggle="' + esc(id) + '"></button>') + "</div>";
+    }).join("");
+    var lead = x.days ? t("xmasDays", { n: x.days }) : x.days === 0 ? t("xmasEve") : "";
+    sheetShell('<div class="head"><div><h1>' + esc(t("xmas")) + '</h1><div class="subtitle">' + esc(lead) + '</div></div><button class="iconbtn" data-close="1">' + I("x") + "</button></div>" +
+      '<div class="group"><div class="hint" style="text-align:left;margin:0 0 6px">' + esc(t("xmasLead")) + '</div><div class="list">' + rows + "</div></div>" +
+      (ro ? "" : '<div class="actions"><button class="pill primary" data-xmasall="on">' + I("tree", 20) + " " + esc(t("xmasAllOn")) + '</button><button class="pill" data-xmasall="off">' + I("power", 20) + " " + esc(t("xmasAllOff")) + "</button></div>"));
+  }
+  // settings: which devices are decoration, and when it is Christmas
+  function renderSettingsXmas() {
+    var x = xmas(), mode = x.mode || "auto";
+    var ids = Object.keys(S.tiles).filter(function (id) { var k = S.tiles[id].kind; return k === "switch" || k === "outlet" || k === "light" || k === "dimmer"; });
+    function rank(id) { return S.tiles[id].christmas ? 0 : xmasHint(id) ? 1 : 2; }
+    ids.sort(function (a, b) { return rank(a) - rank(b) || S.tiles[a].name.localeCompare(S.tiles[b].name); });
+    var all = ids.length, short = ids.filter(function (id) { return rank(id) < 2; }).length;
+    var limit = Math.max(6, short), more = !S.sheet.all && all > limit ? '<button class="linkbtn" data-showall="1">' + esc(t("showAll", { n: all })) + "</button>" : "";
+    if (more) { ids = ids.slice(0, limit); }
+    var seasons = ["auto", "on", "off"].map(function (m) { return '<button class="' + (mode === m ? "on" : "") + '" data-xmasseason="' + m + '">' + esc(m === "auto" ? t("xmasAuto") : t(m)) + "</button>"; }).join("");
+    sheetShell(settingsHead(t("xmasDeco"), t("setHome"), true) +
+      '<div class="group"><div class="menu"><div class="mrow"><span class="mic">' + I("tree", 20) + '</span><span class="ml"><b>' + esc(t("xmasSeason")) + "</b><span>" + esc(t("xmasSeasonLead")) + '</span></span><div class="seg">' + seasons + "</div></div></div></div>" +
+      '<div class="group"><div class="label">' + esc(t("xmasDeco")) + '</div><div class="hint" style="text-align:left;margin:0 0 6px">' + esc(t("xmasDecoHint")) + '</div><div class="list">' + ids.map(function (id) {
+        var tl = S.tiles[id], hint = !tl.christmas && xmasHint(id);
+        return '<div class="item"><span class="grow">' + esc(tl.name) + '<span style="color:var(--mu)"> · ' + esc(tl.rooms[0] || "") + (hint ? " · " + esc(t("xmasSuggest")) : "") + '</span></span><button class="tg' + (tl.christmas ? "" : " off") + '" data-xmasdev="' + esc(id) + '"></button></div>';
+      }).join("") + "</div>" + more + "</div>");
+  }
   function statusChipsHtml() {
     var all = shownTiles(), chips = binChipHtml();
     function chip(kind, icon, cls, title, sub) {
       return '<button class="schip ' + cls + '" data-overview="' + kind + '"><span class="sic">' + I(icon, 20) + '</span><span class="st"><b>' + esc(title) + "</b><span>" + esc(sub) + "</span></span></button>";
     }
-    var lights = all.filter(function (x) { return isLight(x.tile); });
+    // decoration has its own chip in the Christmas season
+    var lights = all.filter(function (x) { return isLight(x.tile) && !isXmas(x.id); });
     if (lights.length) {
       var on = lights.filter(function (x) { return x.tile.state.on; }).length;
       chips += chip("light", "bulb", on ? "lit" : "", t("chLight"), on ? t("chNOn", { n: on }) : t("chAllOff"));
     }
+    chips += xmasChipHtml();
     var climates = roomClimates();
     if (climates.length) {
       var heat = climates.filter(function (c) { return c.heats; }).length, temps = climates.map(function (c) { return c.temp; });
@@ -2756,6 +2802,7 @@
     if (page === "buginfo") { renderBugInfo(); return; }
     if (page === "rooms") { renderSettingsRooms(); return; }
     if (page === "appliances") { renderAppliances(); return; }
+    if (page === "xmas") { renderSettingsXmas(); return; }
     if (page === "keepon") { sheetShell(settingsHead(t("keepOnList"), t("setHome"), true) + keepOnListHtml()); return; }
     var themes = ["auto", "dark", "light"].map(function (p) { return '<button class="' + ((lay.theme || "auto") === p ? "on" : "") + '" data-theme="' + p + '">' + esc(t(p)) + "</button>"; }).join("");
     var hidden = lay.hidden_rooms || [], shown = S.rooms.filter(function (r) { return hidden.indexOf(r.name) < 0; }).length;
@@ -2776,6 +2823,7 @@
       html += '<div class="group"><div class="label">' + esc(t("setHome")) + '</div><div class="menu">' +
         settingsRow('data-arrange="1"', "home", t("arrange"), t("setArrangeValue")) +
         settingsRow('data-setpage="keepon"', "power", t("keepOnList"), kept ? t("setKeepValue", { n: kept }) : t("setKeepNone")) +
+        settingsRow('data-setpage="xmas"', "tree", t("xmasDeco"), (xmas().ids || []).length ? t("setKeepValue", { n: xmas().ids.length }) : t("setKeepNone")) +
         settingsRow('data-setpage="floors"', "stairs", t("floors"), floorList().length ? t("floorsValue", { n: floorList().length }) : t("floorsNone")) + "</div></div>";
     }
     if (!tb.readonly) {
@@ -3900,6 +3948,14 @@
       return;
     }
     if ((el = closest(target, "data-settings"))) { openSettings(); return; }
+    if ((el = closest(target, "data-xmas")) && !closest(target, "data-xmasall")) { S.sheet = { xmas: true }; renderSheet(); return; }
+    if ((el = closest(target, "data-xmasall")) && S.sheet && S.sheet.xmas) {
+      var xon = el.getAttribute("data-xmasall") === "on";
+      (xmas().ids || []).forEach(function (id) { var xt = S.tiles[id]; if (xt && !!xt.state.on !== xon) { act(id, xon ? "on" : "off", null, { on: xon }); } });
+      renderSheet(); return;
+    }
+    if ((el = closest(target, "data-xmasdev"))) { var xd = el.getAttribute("data-xmasdev"), xtl = S.tiles[xd]; send({ type: "christmas", id: xd, on: !(xtl && xtl.christmas) }); if (xtl) { xtl.christmas = !xtl.christmas; } renderSettings(); return; }
+    if ((el = closest(target, "data-xmasseason"))) { send({ type: "christmas", season: el.getAttribute("data-xmasseason") }); if (S.header.christmas) { S.header.christmas.mode = el.getAttribute("data-xmasseason"); } renderSettings(); return; }
     if ((el = closest(target, "data-setpage")) && S.sheet && S.sheet.settings) { S.sheet.page = el.getAttribute("data-setpage"); renderSettings(); return; }
     if ((el = closest(target, "data-batteries"))) { openBatteries(); return; }
     if ((el = closest(target, "data-weather"))) { S.sheet = { weather: true }; renderSheet(); return; }

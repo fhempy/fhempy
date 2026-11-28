@@ -158,6 +158,15 @@ What will be switched off comes first in the list, marked with a coloured *Off* 
 Devices that stay on and open windows follow below. *Leave home* and *Good night* start by themselves after 60 seconds,
 so you can simply walk away; the button shows the countdown. *Not automatically* stops the countdown, closing the list cancels it.
 
+## Christmas
+
+Settings → *Christmas decoration* (tablets that may arrange rooms) marks plugs and lights as decoration (attribute
+`christmas`, devices with a Christmas name are offered as suggestions). In the Christmas season, from the first Sunday
+of Advent to 6 January or always/never with `christmas_season`, decoration stays out of *Open and on*, its *All off*
+and the light chip and gets its own chip: how many are on or the days until Christmas Eve, a tap lists them with
+*All on* and *All off*. Good night and leaving home still switch it off. `set <name> christmas_lights on|off`
+switches all decoration, e.g. from a DOIF at dusk.
+
 ## Connection and updates
 
 When the connection to fhempy is lost, the tablet says so at the top and greys out the values, so nobody trusts an old
@@ -406,6 +415,8 @@ into the forum or a GitHub issue.
 | door_opener | Command of the door opener without `set` |
 | settings_pin | PIN of 4 to 8 digits for the settings, arranging rooms and editing tiles on the tablets, open for 10 minutes after the PIN. Empty: no PIN |
 | keep_on | Devices *All off* leaves on, `none`: all are switched off, empty: found by their name |
+| christmas | Christmas decoration, comma separated (also chosen on the tablets) |
+| christmas_season | auto (default): first Sunday of Advent to 6 January, on/off: always/never |
 | device_views | Own views of devices (`Device:vacuum`, `car`, `wallbox`, `heatpump`, `irrigation` or `none`), empty: found automatically |
 
 | energy_price | Price of electricity in €/kWh for the energy page, optionally with the feed-in tariff (`0.32,0.08`) |
@@ -427,6 +438,7 @@ into the forum or a GitHub issue.
 | tablet_rooms | Rooms a tablet may see, empty: all |
 | tablet_readonly | 1: the tablet may only show |
 | tablet_timeline | 0: the tablet doesn't show the timeline, 1: it does (default) |
+| christmas_lights | on/off: switch all Christmas decoration (attribute christmas) |
 
 ## Security
 

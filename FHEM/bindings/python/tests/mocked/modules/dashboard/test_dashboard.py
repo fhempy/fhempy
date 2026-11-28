@@ -607,6 +607,60 @@ async def test_keep_on_from_tablet(module):
         await ws.close()
 
 
+def test_christmas_season():
+    import datetime
+
+    assert model.first_advent(2026) == datetime.date(2026, 11, 29)
+    # Christmas Eve on a Sunday is the fourth Sunday of Advent
+    assert model.first_advent(2023) == datetime.date(2023, 12, 3)
+    assert not model.christmas_season(datetime.date(2026, 11, 28))
+    assert model.christmas_season(datetime.date(2026, 11, 29))
+    assert model.christmas_season(datetime.date(2027, 1, 6))
+    assert not model.christmas_season(datetime.date(2027, 1, 7))
+    assert model.christmas_season(datetime.date(2026, 7, 1), "on")
+    assert not model.christmas_season(datetime.date(2026, 12, 24), "off")
+    fake = FakeFhem()
+    infos = fake.infos(fake.devices)
+    tiles = model.build(infos, christmas={"ku_Kaffeemaschine", "Kalender"})["tiles"]
+    assert tiles["ku_Kaffeemaschine"]["christmas"] is True
+    assert "christmas" not in tiles["wz_Deckenlicht"]
+    head = model.christmas_header(datetime.date(2026, 12, 20), "auto", tiles)
+    assert head == {
+        "season": True,
+        "mode": "auto",
+        "days": 4,
+        "ids": ["ku_Kaffeemaschine"],
+    }
+    assert model.christmas_header(datetime.date(2026, 12, 25), "x", tiles)["days"] is None
+    running = {r["id"]: r["christmas"] for r in model.running(tiles)}
+    assert running["ku_Kaffeemaschine"] is True
+    # a name is only a hint for a suggestion
+    assert model.christmas_hint({"NAME": "Lichterkette_Balkon"})
+    assert not model.christmas_hint({"NAME": "Stehlampe", "alias": ""})
+
+
+@pytest.mark.asyncio
+async def test_christmas_from_tablet_and_set(module):
+    _, answer = await pair(module)
+    async with aiohttp.ClientSession() as session:
+        ws, _ = await connect(session, module, answer["token"])
+        await ws.send_json({"type": "christmas", "id": "ku_Kaffeemaschine", "on": True})
+        model_msg = await next_of(ws, "model")
+        assert model_msg["tiles"]["ku_Kaffeemaschine"]["christmas"] is True
+        assert module._attr_christmas == "ku_Kaffeemaschine"
+        await ws.send_json({"type": "christmas", "season": "on"})
+        head = await next_of(ws, "header")
+        assert head["header"]["christmas"]["season"] is True
+        await ws.send_json({"type": "christmas", "season": "never"})
+        await ws.close()
+    assert module._attr_christmas_season == "on"
+    module.fake.sets.clear()
+    await module.set_christmas_lights(module.hash, {"state": "off"})
+    assert module.fake.sets == ["ku_Kaffeemaschine off"]
+    with pytest.raises(ValueError):
+        await module.set_christmas_lights(module.hash, {"state": "blink"})
+
+
 def test_arrangement_only_offers_devices_shown_on_tablets():
     infos = {
         "di_Licht": {"NAME": "di_Licht", "TYPE": "DOIF", "room": "", "sets": ""},
