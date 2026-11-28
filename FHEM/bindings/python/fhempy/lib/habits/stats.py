@@ -42,10 +42,9 @@ def binomial_tail(hits, total, p0):
     alone produces at least this many hits"""
     if hits <= 0:
         return 1.0
-    if p0 <= 0:
+    if hits > total:
         return 0.0
-    if p0 >= 1:
-        return 1.0
+    p0 = min(max(p0, 0.0), 1.0)
     tail = 0.0
     for k in range(hits, total + 1):
         tail += math.comb(total, k) * p0**k * (1 - p0) ** (total - k)

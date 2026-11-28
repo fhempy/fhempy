@@ -282,7 +282,7 @@ class habits(generic.FhemModule):
             self._timer = None
         fhem.unregister_recorder_listener(self.hash["NAME"], self.handle_records)
         for stop in (
-            functools.partial(fhem.setSetRecorder, self.hash, False),
+            functools.partial(fhem.set_command_recorder, self.hash, False),
             functools.partial(fhem.setEventRecorder, self.hash, False),
         ):
             try:
@@ -312,7 +312,7 @@ class habits(generic.FhemModule):
             self._ignore_re = None
         m.is_dark = self.is_dark
 
-    async def set_attr_window(self, hash):
+    def set_attr_window(self, hash):
         self.apply_settings()
 
     set_attr_min_streak = set_attr_window
@@ -373,7 +373,7 @@ class habits(generic.FhemModule):
         if isinstance(snapshot, dict):
             own = self.hash["NAME"]
             snapshot.pop(own, None)
-            self.miner.set_initial_state(snapshot, time.time())
+            self.miner.set_initial_state(snapshot)
         if self._stopping:
             return
         fhem.register_recorder_listener(
@@ -381,7 +381,7 @@ class habits(generic.FhemModule):
         )
         result = await fhem.setEventRecorder(self.hash, True, SKIP_EVENTS)
         if result == "ok":
-            result = await fhem.setSetRecorder(self.hash, True)
+            result = await fhem.set_command_recorder(self.hash, True)
         if result == "old":
             await fhem.readingsSingleUpdate(
                 self.hash,
@@ -700,7 +700,7 @@ class habits(generic.FhemModule):
         await self.update_readings()
         return ""
 
-    async def get_suggestions(self, hash, params):
+    def get_suggestions(self, hash, params):
         lines = [
             f"{r.suggestion}: {self.describe(r)}"
             for r in self.miner.suggestions()
@@ -736,13 +736,13 @@ class habits(generic.FhemModule):
                 )
         return "\n".join(lines)
 
-    async def get_rule(self, hash, params):
+    def get_rule(self, hash, params):
         rule = self.miner.by_suggestion(int(params["suggestion"]))
         if rule is None:
             return self.text("unknown", n=params["suggestion"])
         return self._analysis_text(rule, self.miner.analyse(rule))
 
-    async def get_candidates(self, hash, params):
+    def get_candidates(self, hash, params):
         rules = [
             r
             for r in self.miner.rules.values()

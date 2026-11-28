@@ -27,6 +27,8 @@ from ..timeline import classify
 from . import conditions, stats
 
 WINDOW = 60
+# trigger device of time rules and the time of day feature
+TIME_FEATURE = "@time"
 TIME_TOLERANCE = 20
 MIN_STREAK = 3
 MIN_CONFIDENCE = 0.8
@@ -168,7 +170,7 @@ class Rule:
         self.kind = kind  # "event" or "time"
         self.trigger = tuple(
             trigger
-        )  # (device, reading, value) or ("@time", minute, "")
+        )  # (device, reading, value) or (TIME_FEATURE, minute, "")
         self.action = tuple(action)  # (device, command)
         self.created = created
         self.observations = []  # [time, outcome, snapshot id]
@@ -368,7 +370,7 @@ class Miner:
         lt = time.localtime(timestamp)
         features = {
             "@weekend": "yes" if lt.tm_wday >= 5 else "no",
-            "@time": float(lt.tm_hour * 60 + lt.tm_min),
+            TIME_FEATURE: float(lt.tm_hour * 60 + lt.tm_min),
         }
         dark = self.is_dark(timestamp)
         if dark is not None:
@@ -411,9 +413,8 @@ class Miner:
         used.update(sid for _, sid in self.pending.values())
         for rule in self.rules.values():
             used.update(o[2] for o in rule.observations)
-        for sid in list(self.snapshots):
-            if sid not in used:
-                del self.snapshots[sid]
+        for sid in [sid for sid in self.snapshots if sid not in used]:
+            del self.snapshots[sid]
         # still too many: the oldest observations lose their context
         if len(self.snapshots) > MAX_SNAPSHOTS:
             for sid in sorted(self.snapshots)[: len(self.snapshots) - MAX_SNAPSHOTS]:
@@ -426,7 +427,7 @@ class Miner:
         if self._feature_allowed(device, reading, value) is not None:
             self.features[name] = True
 
-    def set_initial_state(self, readings, now):
+    def set_initial_state(self, readings):
         """{device: {reading: value}} of FHEM when the learner starts"""
         for device, values in readings.items():
             for reading, value in values.items():
@@ -442,7 +443,7 @@ class Miner:
             self.last_automation = timestamp
             # someone else switched it: the open observations of the target
             # tell nothing
-            for key in list(self.by_target.get(device, ())):
+            for key in self.by_target.get(device, ()):
                 self.pending.pop(key, None)
             return
         action = normalize_action(args)
@@ -489,9 +490,11 @@ class Miner:
         if timestamp - self.last_automation <= AUTOMATION_GUARD_SECONDS:
             return
         info = self.device_info.get(device, {})
-        command = str(value).split(" ")[0]
-        sets = info.get("sets") or ()
-        if command not in sets or command.lower() not in ON_OFF:
+        state = str(value).split(" ")[0].lower()
+        # zigbee2mqtt reports ON, the set command is on
+        sets = {s.lower(): s for s in info.get("sets") or ()}
+        command = sets.get(state)
+        if command is None or state not in ON_OFF:
             return
         # only devices people operate: switched by a user before or known
         # as light, switch, blind, ...
@@ -541,27 +544,36 @@ class Miner:
         self.action_counts[action] += 1
         self.last_action = f"{device} {command}"
         self._trim_recent(timestamp)
+        touched = self._resolve_pending(timestamp, action)
+        touched.extend(self._new_candidates(timestamp, action))
+        touched.extend(self._time_action(timestamp, action))
+        self._evaluate(touched, timestamp)
+        self._prune()
+
+    def _resolve_pending(self, timestamp, action):
+        """observations of existing rules of the device: hit or miss"""
         touched = []
-        # observations of existing rules
-        for key in list(self.by_target.get(device, ())):
+        for key in self.by_target.get(action[0], ()):
             pending = self.pending.get(key)
-            if pending is None:
-                continue
-            rule = self.rules[key]
-            occurred, sid = pending
-            if timestamp - occurred > self.window:
+            if pending is None or timestamp - pending[0] > self.window:
                 continue
             del self.pending[key]
+            rule = self.rules[key]
+            occurred, sid = pending
             if rule.action == action:
                 rule.delays = (rule.delays + [round(timestamp - occurred, 1)])[-20:]
                 self._observe(rule, occurred, 1, sid)
                 touched.append(rule)
             else:
                 self._observe(rule, occurred, 0, sid)
-        # new candidates from the triggers just before
+        return touched
+
+    def _new_candidates(self, timestamp, action):
+        """new rules from the triggers just before the action"""
+        touched = []
         seen = set()
         for occurred, trigger, sid in reversed(self.recent):
-            if trigger[0] == device or trigger in seen:
+            if trigger[0] == action[0] or trigger in seen:
                 continue
             seen.add(trigger)
             if len(seen) > MAX_NEW_TRIGGERS:
@@ -573,16 +585,15 @@ class Miner:
             rule.delays = [round(timestamp - occurred, 1)]
             self._observe(rule, occurred, 1, sid)
             touched.append(rule)
-        touched.extend(self._time_action(timestamp, action))
-        self._evaluate(touched, timestamp)
-        self._prune()
+        return touched
 
     def _time_action(self, timestamp, action):
         minute = minute_of_day(timestamp)
         day = day_number(timestamp)
         touched = []
         found = False
-        for key in list(self.by_action.get(action, ())):
+        # _move_time_rule changes the keys
+        for key in sorted(self.by_action.get(action, ())):
             rule = self.rules[key]
             if rule.kind != "time":
                 continue
@@ -599,10 +610,10 @@ class Miner:
             self._observe(rule, timestamp, 1, self.snapshot(timestamp))
             touched.append(rule)
         if not found:
-            key = rule_key("time", ("@time", minute, ""), action)
+            key = rule_key("time", (TIME_FEATURE, minute, ""), action)
             if key not in self.rules and key not in self.ignored:
                 rule = self._add_rule(
-                    Rule("time", ("@time", minute, ""), action, timestamp)
+                    Rule("time", (TIME_FEATURE, minute, ""), action, timestamp)
                 )
                 rule.minutes = [minute]
                 rule.last_hit_day = day
@@ -614,11 +625,11 @@ class Miner:
     def _move_time_rule(self, rule, minute):
         if minute == rule.trigger[1]:
             return
-        new_key = rule_key("time", ("@time", minute, ""), rule.action)
+        new_key = rule_key("time", (TIME_FEATURE, minute, ""), rule.action)
         if new_key in self.rules:
             return
         self._remove_rule(rule.key)
-        rule.trigger = ("@time", minute, "")
+        rule.trigger = (TIME_FEATURE, minute, "")
         self._add_rule(rule)
 
     def _observe(self, rule, timestamp, outcome, sid):
@@ -631,16 +642,19 @@ class Miner:
 
     def advance(self, now):
         """resolve the observations whose window ended: misses"""
-        for key, (occurred, sid) in list(self.pending.items()):
-            if now - occurred <= self.window + 2:
-                continue
+        expired = [
+            (key, value)
+            for key, value in self.pending.items()
+            if now - value[0] > self.window + 2
+        ]
+        for key, (occurred, sid) in expired:
             del self.pending[key]
             rule = self.rules.get(key)
             if rule is not None:
                 self._observe(rule, occurred, 0, sid)
         today = day_number(now)
         start = local_day(now)
-        for rule in list(self.rules.values()):
+        for rule in self.rules.values():
             if rule.kind != "time" or rule.status in (
                 "rejected",
                 "accepted",
@@ -685,7 +699,7 @@ class Miner:
             excluded.append(f"{rule.trigger[0]}:{rule.trigger[1]}")
         else:
             # the time of a time rule is its trigger
-            excluded.append("@time")
+            excluded.append(TIME_FEATURE)
         return excluded
 
     def observations(self, rule):
@@ -751,42 +765,45 @@ class Miner:
         )
 
     def _evaluate(self, rules, now):
-        qualified = []
+        # several triggers before the same action (door, then motion): the
+        # best one, the others are redundant while it is suggested
+        by_action = {}
         for rule in rules:
             if rule.status != "candidate":
                 continue
             analysis = self.analyse(rule, now)
             if self.qualifies(analysis):
-                qualified.append((rule, analysis))
-        # several triggers before the same action (door, then motion): the
-        # best one, the others are redundant while it is suggested
-        by_action = {}
-        for rule, analysis in qualified:
-            by_action.setdefault(rule.action, []).append((rule, analysis))
+                by_action.setdefault(rule.action, []).append((rule, analysis))
         for action, items in by_action.items():
-            if any(
-                self.rules[k].status in ("suggested", "accepted")
-                and self.rules[k].kind == items[0][0].kind
-                for k in self.by_action.get(action, ())
-            ):
-                for rule, _ in items:
-                    rule.status = "redundant"
-                continue
-            items.sort(
-                key=lambda item: (
-                    -item[1]["confidence"],
-                    item[1]["p_value"],
-                    item[1]["delay"] if item[1]["delay"] is not None else 0,
-                )
-            )
-            best, analysis = items[0]
-            best.status = "suggested"
-            best.conditions = analysis["conditions"]
-            best.suggestion = self.next_id
-            self.next_id += 1
-            self.new_suggestions.append(best)
-            for rule, _ in items[1:]:
+            self._suggest_best(action, items)
+
+    def _has_suggestion(self, action, kind):
+        return any(
+            self.rules[k].status in ("suggested", "accepted")
+            and self.rules[k].kind == kind
+            for k in self.by_action.get(action, ())
+        )
+
+    def _suggest_best(self, action, items):
+        if self._has_suggestion(action, items[0][0].kind):
+            for rule, _ in items:
                 rule.status = "redundant"
+            return
+        items.sort(
+            key=lambda item: (
+                -item[1]["confidence"],
+                item[1]["p_value"],
+                item[1]["delay"] if item[1]["delay"] is not None else 0,
+            )
+        )
+        best, analysis = items[0]
+        best.status = "suggested"
+        best.conditions = analysis["conditions"]
+        best.suggestion = self.next_id
+        self.next_id += 1
+        self.new_suggestions.append(best)
+        for rule, _ in items[1:]:
+            rule.status = "redundant"
 
     # --- user decisions ---
 

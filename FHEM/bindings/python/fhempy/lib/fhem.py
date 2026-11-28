@@ -639,7 +639,7 @@ async def setEventRecorder(hash, enable, skip=""):
     return await _op(hash["NAME"], "event_recorder", args, cmd, hash)
 
 
-async def setSetRecorder(hash, enable):
+async def set_command_recorder(hash, enable):
     """with setEventRecorder: FHEM also sends every set command with who
     issued it, see register_recorder_listener(with_sets=True).
     Returns "ok", "old" if the FHEM modules are too old or an error message."""
@@ -657,7 +657,7 @@ def register_recorder_listener(device, callback, with_sets=False):
     recorder device: events is a list of (time, device, reading, value),
     skipped maps device names to the number of skipped events.
     with_sets: callback(events, skipped, sets), sets is a list of
-    (time, device, args, source, detail) of setSetRecorder."""
+    (time, device, args, source, detail) of set_command_recorder."""
     recorder_listeners[device] = callback
     if with_sets:
         recorder_with_sets.add(device)

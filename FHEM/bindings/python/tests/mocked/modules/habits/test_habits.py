@@ -167,9 +167,10 @@ def test_wall_switch_is_learned():
     for day in range(3):
         t = START + day * 86400 + 19 * 3600 + day * 60
         m.handle_event(t, "motion", "motion", "on")
-        m.handle_event(t + 3, "light", "state", "on")
+        # zigbee2mqtt reports ON and OFF
+        m.handle_event(t + 3, "light", "state", "ON")
         m.advance(t + 100)
-        m.handle_event(t + 3000, "light", "state", "off")
+        m.handle_event(t + 3000, "light", "state", "OFF")
         m.handle_event(t + 3100, "motion", "motion", "off")
         m.advance(t + 3200)
     assert [r.key for r in event_suggestions(m)] == [
