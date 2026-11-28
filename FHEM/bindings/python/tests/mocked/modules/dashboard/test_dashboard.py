@@ -175,6 +175,27 @@ def test_blind_position_follows_the_state_of_the_device():
     assert model.tile_state("blind", info)["position"] == 30
 
 
+def test_blind_slats():
+    info = _blind("MQTT2_DEVICE", {"state": "open", "position": "100", "tilt": "40"})
+    info["sets"] = "open close stop position:slider,0,1,100 tilt:slider,0,1,100"
+    assert model.slat_set(info) == "tilt"
+    tile = model.tile(info)
+    assert tile["slats"] is True and tile["state"]["slats"] == 40
+    assert model.command(tile, info, "slats", 75) == ["tilt 75"]
+    assert model.command(tile, info, "slats", 300) == ["tilt 100"]
+    # HomeMatic IP via CCU: pct_slats without a reading yet
+    info["sets"] = "open close stop pct:slider,0,1,100 pct_slats:slider,0,1,100"
+    info["readings"] = {"state": "open", "pct": "100"}
+    assert model.slat_set(info) == "pct_slats"
+    assert "slats" not in model.tile(info)["state"]
+    # a tilt with words is no slat command, a blind without slats sends none
+    info["sets"] = "open close stop pct:slider,0,1,100 tilt:up,down"
+    assert model.slat_set(info) is None
+    tile = model.tile(info)
+    assert "slats" not in tile
+    assert model.command(tile, info, "slats", 50) == []
+
+
 def test_commands():
     fake = FakeFhem()
     infos = fake.infos(fake.devices)
@@ -1546,7 +1567,8 @@ def test_bins_and_calendar():
     assert result["bins"] == [{"what": "Gelb", "day": 1}]
     names = [(e["summary"], e["day"]) for e in result["entries"]]
     assert ("Geburtstag Oma", 0) in names and ("Zahnarzt", 1) in names
-    assert ("Elternabend", 0) in names and ("Urlaub", 5) not in names
+    # the later days too: each tablet chooses how far ahead it shows them
+    assert ("Elternabend", 0) in names and ("Urlaub", 5) in names
     oma = next(e for e in result["entries"] if e["summary"] == "Geburtstag Oma")
     assert oma["allday"] and oma["at"] == ""
 
@@ -2742,6 +2764,32 @@ async def test_energy_page(module, mocker):
 def test_layout_start_page():
     assert clean_layout({"start": "cameras"}) == {"start": "cameras"}
     assert clean_layout({"start": "history"}) == {}
+
+
+def test_layout_calendar_days():
+    assert clean_layout({"cal_days": 7}) == {"cal_days": 7}
+    assert clean_layout({"cal_days": 5}) == {}
+    assert clean_layout({"cal_days": True}) == {}
+
+
+def test_layout_home_columns():
+    layout = clean_layout(
+        {
+            "home": {
+                "left": ["rooms", "cam:Door", 5, "x" * 300],
+                "right": ["#Garden", "tile:lamp"],
+                "middle": ["weather"],
+            }
+        }
+    )
+    assert layout == {
+        "home": {
+            "left": ["rooms", "cam:Door", "x" * 200],
+            "right": ["#Garden", "tile:lamp"],
+        }
+    }
+    assert clean_layout({"home": ["rooms"]}) == {}
+    assert len(clean_layout({"home": {"left": ["a"] * 100}})["home"]["left"]) == 60
 
 
 def test_parse_floors():

@@ -533,7 +533,56 @@ def tile_state(kind, info):
     if kind in views.VIEWS:
         return views.state(kind, info)
     _common_state(kind, info, state)
+    if kind == "blind":
+        slats = slat_set(info)
+        if slats and slat_state(info, slats) is not None:
+            state["slats"] = slat_state(info, slats)
     return state
+
+
+# slats of venetian blinds: set commands with the tilt 0 (closed) .. 100 (open)
+SLAT_SETS = (
+    "pct_slats",
+    "slats",
+    "slat",
+    "slatPosition",
+    "slat_position",
+    "slatLevel",
+    "tilt",
+    "tiltPosition",
+    "tilt_position",
+    "position_tilt",
+    "lamellen",
+)
+
+
+def slat_set(info):
+    """set command for the slats of a blind, None without slats. Only one
+    which takes a number: a list of words (e.g. tilt:up,down) is no tilt."""
+    sets = {}
+    for entry in (info.get("sets") or "").split():
+        name, _, spec = entry.partition(":")
+        sets[name] = spec
+    for name in SLAT_SETS:
+        if name not in sets:
+            continue
+        spec = sets[name]
+        options = [o for o in spec.split(",") if o]
+        if not spec or spec.startswith("slider") or all(
+            kinds.number(o) is not None for o in options
+        ):
+            return name
+    return None
+
+
+def slat_state(info, name):
+    """tilt of the slats 0 .. 100 from the reading of the set command"""
+    readings = info.get("readings") or {}
+    for reading in (name,) + SLAT_SETS:
+        value = kinds.number(readings.get(reading))
+        if value is not None:
+            return max(0, min(100, int(round(value))))
+    return None
 
 
 # state words of blinds which say where the blind is (not where it moves)
@@ -692,6 +741,8 @@ def tile(info, room=None, view=None):
     if kind == "blind":
         sets = kinds.set_names(info.get("sets"))
         result["stop"] = "stop" in sets
+        if slat_set(info):
+            result["slats"] = True
     if kind == "thermostat":
         low, high, step = target_range(info)
         result["min"] = low
@@ -1334,6 +1385,8 @@ def clean_pin(value):
 # --- calendars and waste collection ---
 
 CALENDAR_DAYS = 14
+# entries of the calendars sent to the tablets at most
+CALENDAR_ENTRIES = 60
 # a pickup of waste, from the summary of a calendar entry
 _BIN_RE = re.compile(
     r"(rest|bio|papier|wertstoff|plastik|verpackungs?)?(m(ü|ue)ll|tonne|abfall)"
@@ -1385,22 +1438,30 @@ def _day(epoch, now):
     return (then - datetime.datetime.fromtimestamp(now).date()).days
 
 
+def _bin_shown(event, day, allday, now):
+    """pickups of today and tomorrow, of today only until an hour after"""
+    if day > 1:
+        return False
+    return allday or day == 1 or event["start"] > now - 3600
+
+
 def calendar(events, now):
-    """what the tablets show of the calendars: the entries of today and
-    tomorrow and the pickups of waste of today and tomorrow"""
+    """what the tablets show of the calendars: the entries of the next
+    CALENDAR_DAYS days (each tablet chooses how many of them it shows) and
+    the pickups of waste of today and tomorrow"""
     bin_cals = bin_calendars(events)
     entries, bins = [], []
     for event in events:
         if event["end"] <= now:
             continue
         day = max(0, _day(event["start"], now))
-        if day > 1:
+        if day >= CALENDAR_DAYS:
             continue
         allday = event["end"] - event["start"] >= 86400 and (
             datetime.datetime.fromtimestamp(event["start"]).strftime("%H:%M") == "00:00"
         )
         if event["cal"] in bin_cals or is_bin(event["summary"]):
-            if allday or day == 1 or event["start"] > now - 3600:
+            if _bin_shown(event, day, allday, now):
                 bins.append({"what": event["summary"], "day": day})
             continue
         entries.append(
@@ -1418,7 +1479,7 @@ def calendar(events, now):
                 "now": event["start"] <= now,
             }
         )
-    return {"entries": entries[:12], "bins": bins}
+    return {"entries": entries[:CALENDAR_ENTRIES], "bins": bins}
 
 
 def bin_devices(infos):
@@ -1520,6 +1581,9 @@ def command(item, info, action, value=None):
         return _fan_toggle(item, info, action)
     if item["kind"] in LIGHTS and action in ("rgb", "ct"):
         return color_command(info, action, value)
+    if item["kind"] == "blind" and action == "slats":
+        slats = slat_set(info)
+        return [f"{slats} {_clamp(value, 0, 100)}"] if slats else []
     return _state_command(item, info, action, value)
 
 
