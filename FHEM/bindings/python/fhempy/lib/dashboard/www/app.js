@@ -99,6 +99,7 @@
     saver: "Bildschirmschoner", saverOff: "Aus", saverMin: "{n} min",
     name: "Name", place: "Standort", room: "Raum", theme: "Design", auto: "Automatisch", dark: "Dunkel", light: "Hell",
     rooms: "Räume", editTiles: "Kacheln bearbeiten", editDone: "Bearbeiten beenden", reset: "Zurücksetzen",
+    hwTitle: "Startseite gestalten", hwSetValue: "Bereiche, Kameras und Geräte links und rechts", hwLead: "↑ ↓ verschiebt, ⇄ wechselt die Seite, × entfernt. Nur für dieses Tablet.", hwAdd: "Hinzufügen", hwLeft: "Linke Spalte", hwRight: "Rechte Spalte", hwParts: "Bereiche", hwCameras: "Kameras", hwDevices: "Geräte", hwHeading: "Überschrift", hwHeadingPh: "z. B. Garten", hwCamera: "Kamera", hwCameraSub: "Livebild, Tippen zeigt sie groß", hwUp: "Nach oben", hwDown: "Nach unten", hwSide: "Auf die andere Seite", hwRemove: "Entfernen", hwGone: "Nicht mehr vorhanden", hwEmptyNow: "Gerade nichts anzuzeigen", hwMore: "{n} weitere, Namen eingeben", hwLive: "Live", hwNotices: "Hinweise", hwNoticesSub: "Eigene Hinweise und Erinnerungen", hwRoutines: "Gute Nacht und Haus verlassen", hwRoutinesSub: "Die zwei großen Knöpfe", hwAppliances: "Haushaltsgeräte", hwAppliancesSub: "Waschmaschine, Trockner, Spülmaschine", hwLeave: "Gerade offen und an", hwLeaveSub: "Offene Fenster, Lichter und Geräte mit „Alles aus“", hwCalendar: "Kalender", hwCalendarSub: "Termine heute und morgen, Müllabfuhr", hwEnergy: "Energie", hwEnergySub: "Solar, Verbrauch, Speicher und Tageskurve", hwLately: "Zuletzt passiert", hwLatelySub: "Die letzten Ereignisse aus dem Verlauf", hwRooms: "Räume", hwRoomsSub: "Die Raumkarten, sortierbar", hwWeather: "Wetter", hwWeatherSub: "Jetzt und die nächsten Tage",
     rpLight: "Licht", rpSwitches: "Schalter", rpBlinds: "Rollläden", rpMore: "Mehr in diesem Raum", rpOpenRoom: "Ganzen Raum öffnen", rpNofM: "{n} von {m} an", rpAllOffShort: "Alle aus", rpHeatsNow: "Heizt gerade", rpHoldRing: "Ring ziehen zum Einstellen", rpReached: "Soll erreicht", rpSetTo: "Soll {t}°",
     switchHttps: "Zu https wechseln (für Sprechen)", energy: "Energie", solar: "Solar", usage: "Verbrauch", voltage: "Spannung", current: "Strom", energyToday: "Heute", energyTotal: "Gesamt",
     grid: "Netz", storage: "Speicher", price: "Preis", surplus: "Überschuss", fromGrid: "Netzbezug",
@@ -201,6 +202,7 @@
     saver: "Screensaver", saverOff: "Off", saverMin: "{n} min",
     name: "Name", place: "Place", room: "Room", theme: "Design", auto: "Automatic", dark: "Dark", light: "Light",
     rooms: "Rooms", editTiles: "Edit tiles", editDone: "Done editing", reset: "Reset",
+    hwTitle: "Design the home page", hwSetValue: "Sections, cameras and devices left and right", hwLead: "↑ ↓ moves, ⇄ switches the side, × removes. Only for this tablet.", hwAdd: "Add", hwLeft: "Left column", hwRight: "Right column", hwParts: "Sections", hwCameras: "Cameras", hwDevices: "Devices", hwHeading: "Heading", hwHeadingPh: "e.g. Garden", hwCamera: "Camera", hwCameraSub: "Live picture, a tap shows it big", hwUp: "Move up", hwDown: "Move down", hwSide: "To the other side", hwRemove: "Remove", hwGone: "No longer there", hwEmptyNow: "Nothing to show right now", hwMore: "{n} more, type a name", hwLive: "Live", hwNotices: "Notices", hwNoticesSub: "Own notices and reminders", hwRoutines: "Good night and leaving home", hwRoutinesSub: "The two big buttons", hwAppliances: "Appliances", hwAppliancesSub: "Washer, dryer, dishwasher", hwLeave: "Open and on", hwLeaveSub: "Open windows, lights and devices with “All off”", hwCalendar: "Calendar", hwCalendarSub: "Events today and tomorrow, bin collection", hwEnergy: "Energy", hwEnergySub: "Solar, usage, storage and the day curve", hwLately: "Lately at home", hwLatelySub: "The latest events of the history", hwRooms: "Rooms", hwRoomsSub: "The room cards, sortable", hwWeather: "Weather", hwWeatherSub: "Now and the next days",
     rpLight: "Light", rpSwitches: "Switches", rpBlinds: "Blinds", rpMore: "More in this room", rpOpenRoom: "Open the whole room", rpNofM: "{n} of {m} on", rpAllOffShort: "All off", rpHeatsNow: "Heating now", rpHoldRing: "Drag the ring to set", rpReached: "Target reached", rpSetTo: "Set to {t}°",
     switchHttps: "Switch to https (for talking)", energy: "Energy", solar: "Solar", usage: "Usage", voltage: "Voltage", current: "Current", energyToday: "Today", energyTotal: "Total",
     grid: "Grid", storage: "Battery", price: "Price", surplus: "Surplus", fromGrid: "From grid",
@@ -294,7 +296,12 @@
     car: '<path d="M5 16V12l2-5h10l2 5v4M3 16h18v2H3zM5 12h14M7 18v2M17 18v2"/>',
     tree: '<path d="M12 3l6 9h-3l4 6H5l4-6H6l6-9zM12 18v3"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
-    stairs: '<path d="M3 20h5v-4h4v-4h4V8h5"/>'
+    stairs: '<path d="M3 20h5v-4h4v-4h4V8h5"/>',
+    up: '<path d="M6 15l6-6 6 6"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+    swap: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    type: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>'
   };
   function I(name, size) {
     return '<svg class="i" viewBox="0 0 24 24"' + (size ? ' style="width:' + size + 'px;height:' + size + 'px"' : "") + ">" + (P[name] || "") + "</svg>";
@@ -1082,7 +1089,7 @@
   function renderContent() {
     var el = document.getElementById("content"); if (!el) { return; }
     var top = el.scrollTop;
-    if (S.arrange) { el.innerHTML = arrangeHtml(); } else if (S.tab === "home") { el.innerHTML = homeHtml(); } else if (S.tab === "history") { el.innerHTML = historyHtml(); } else if (S.tab === "cameras") { el.innerHTML = camerasHtml(); camSnaps(); } else { el.innerHTML = roomHtml(roomByName(S.tab.slice(5))); }
+    if (S.arrange) { el.innerHTML = arrangeHtml(); } else if (S.tab === "home") { el.innerHTML = homeHtml(); homeCamsSync(); } else if (S.tab === "history") { el.innerHTML = historyHtml(); } else if (S.tab === "cameras") { el.innerHTML = camerasHtml(); camSnaps(); } else { el.innerHTML = roomHtml(roomByName(S.tab.slice(5))); }
     el.scrollTop = top;
     S.shownTab = S.tab;
   }
@@ -1237,22 +1244,208 @@
     return '<button class="tile roomcard' + (lights ? " light" : "") + '" data-roompop="' + esc(room.name) + '">' + climate + '<div class="n">' + esc(room.name) + '</div><div class="facts">' + facts + "</div></button>";
   }
 
+  // ---------- home page: what is shown in which column, per tablet (layout key home) ----------
+  // parts of the home page; cameras ("cam:<stream>"), devices ("tile:<id>") and headings ("#Text") can be added
+  var HOME_PARTS = {
+    notices: ["bell", "hwNotices"], routines: ["moon", "hwRoutines"], appliances: ["washer", "hwAppliances"], leave: ["power", "hwLeave"],
+    calendar: ["cal", "hwCalendar"], energy: ["bolt", "hwEnergy"], lately: ["clock", "hwLately"], rooms: ["home", "hwRooms"], weather: ["sun", "hwWeather"]
+  };
+  var HOME_DEFAULT = { left: ["notices", "routines", "appliances", "leave", "calendar", "energy", "lately"], right: ["rooms"] };
+  function homeLayout() {
+    var h = layout().home;
+    if (!h || (!(h.left || []).length && !(h.right || []).length)) { return { left: HOME_DEFAULT.left.slice(), right: HOME_DEFAULT.right.slice() }; }
+    return { left: (h.left || []).slice(), right: (h.right || []).slice() };
+  }
+  function saveHome(h) { var lay = copyLayout(); lay.home = { left: h.left, right: h.right }; saveLayout(lay); }
+  function partHtml(entry) {
+    if (entry.charAt(0) === "#") { return '<div class="gh hwhead"><span>' + esc(entry.slice(1)) + "</span></div>"; }
+    if (entry.indexOf("cam:") === 0) { return homeCamHtml(entry.slice(4)); }
+    if (entry.indexOf("tile:") === 0) { var id = entry.slice(5); return S.tiles[id] ? '<div class="grid hwtile">' + tileHtml(id) + "</div>" : ""; }
+    switch (entry) {
+      case "notices": return noticesHtml();
+      case "routines": return routinesHtml();
+      case "appliances": return appliancesHtml();
+      case "leave": return leaveHtml();
+      case "calendar": return calendarHtml();
+      case "energy": return energyHtml();
+      case "lately": return latelyHtml();
+      case "rooms": return floorsHomeHtml(homeRooms(false));
+      case "weather": return homeWeatherHtml();
+    }
+    return "";
+  }
+  function partName(entry) {
+    if (entry.charAt(0) === "#") { return t("hwHeading") + ": " + entry.slice(1); }
+    if (entry.indexOf("cam:") === 0) { return t("hwCamera") + ": " + entry.slice(4); }
+    if (entry.indexOf("tile:") === 0) { var tl = S.tiles[entry.slice(5)]; return tl ? tl.name : entry.slice(5); }
+    return HOME_PARTS[entry] ? t(HOME_PARTS[entry][1]) : entry;
+  }
+  function partIcon(entry) {
+    if (entry.charAt(0) === "#") { return "type"; }
+    if (entry.indexOf("cam:") === 0) { return "film"; }
+    if (entry.indexOf("tile:") === 0) { var tl = S.tiles[entry.slice(5)]; return tl ? tileLook(tl).icon : "plug"; }
+    return HOME_PARTS[entry] ? HOME_PARTS[entry][0] : "frame";
+  }
+  // a part this tablet can show at all: cameras only when it sees cameras, devices only when it knows them
+  function partUsable(entry) {
+    if (entry.charAt(0) === "#") { return entry.length > 1; }
+    if (entry.indexOf("cam:") === 0) { return seesCameras() && cameraList().indexOf(entry.slice(4)) >= 0; }
+    if (entry.indexOf("tile:") === 0) { return !!S.tiles[entry.slice(5)]; }
+    return !!HOME_PARTS[entry];
+  }
+  function homeWeatherHtml() {
+    var w = (S.header && S.header.weather) || null; if (!w || !has(w.temperature)) { return ""; }
+    var days = (w.days || []).slice(1, 4);
+    return '<button class="leave hwwx" data-weather="1"><div class="wxnow">' + I(weatherIcon(w.condition), 40) + "<div><b>" + num(w.temperature, 0) + "°</b><span>" + esc(w.condition || "") + (has(w.high) ? " · " + num(w.low, 0) + "° / " + num(w.high, 0) + "°" : "") + "</span></div></div>" +
+      (days.length ? '<div class="hwdays">' + days.map(function (d) { return "<div><b>" + esc((d.name || "").slice(0, 2)) + "</b>" + I(weatherIcon(d.condition, true), 20) + "<span>" + (has(d.low) ? num(d.low, 0) + "° " : "") + (has(d.high) ? num(d.high, 0) + "°" : "") + "</span></div>"; }).join("") + "</div>" : "") + "</button>";
+  }
+  function homeColumnHtml(list, side, edit) {
+    var html = "", tiles = "";
+    // devices next to each other share one grid of tiles
+    function flush() { if (tiles) { html += '<div class="grid hwtiles">' + tiles + "</div>"; tiles = ""; } }
+    list.forEach(function (entry, i) {
+      if (!partUsable(entry)) { if (edit) { html += homeEditBox(entry, side, i, list.length, '<div class="hwempty">' + esc(t("hwGone")) + "</div>"); } return; }
+      if (!edit && entry.indexOf("tile:") === 0) { tiles += tileHtml(entry.slice(5)); return; }
+      flush();
+      if (!edit) { html += partHtml(entry); return; }
+      var inner = entry === "rooms" ? homeRoomsEditHtml() : entry.indexOf("cam:") === 0 ? '<div class="hwempty">' + I("film", 28) + "</div>" : entry.indexOf("tile:") === 0 ? '<div class="grid hwtile hwprev">' + tileHtml(entry.slice(5)) + "</div>" : partHtml(entry);
+      html += homeEditBox(entry, side, i, list.length, inner || '<div class="hwempty">' + esc(t("hwEmptyNow")) + "</div>");
+    });
+    flush();
+    if (edit) { html += '<button class="hwadd" data-hwadd="' + side + '">' + I("plus", 20) + " " + esc(t("hwAdd")) + "</button>"; }
+    return html;
+  }
+  function homeEditBox(entry, side, i, n, inner) {
+    var at = side + ":" + i;
+    return '<div class="hwbox"><div class="hwbar">' + I(partIcon(entry), 18) + "<b>" + esc(partName(entry)) + "</b>" +
+      '<button class="round sm" data-hwmove="' + at + '" data-hwdir="-1"' + (i ? "" : " disabled") + ' aria-label="' + esc(t("hwUp")) + '">' + I("up", 18) + "</button>" +
+      '<button class="round sm" data-hwmove="' + at + '" data-hwdir="1"' + (i < n - 1 ? "" : " disabled") + ' aria-label="' + esc(t("hwDown")) + '">' + I("down", 18) + "</button>" +
+      '<button class="round sm hwside" data-hwmove="' + at + '" data-hwdir="side" aria-label="' + esc(t("hwSide")) + '">' + I("swap", 18) + "</button>" +
+      '<button class="round sm" data-hwdel="' + at + '" aria-label="' + esc(t("hwRemove")) + '">' + I("x", 18) + "</button></div>" +
+      // only the room cards can be sorted inside, the rest is a preview
+      '<div class="hwin' + (entry === "rooms" ? " act" : "") + '">' + inner + "</div></div>";
+  }
+  // the room cards in edit mode: drag to sort, x hides
+  function homeRoomsEditHtml() {
+    var hiddenT = layout().hidden_tiles || [], all = homeRooms(true);
+    var shown = all.filter(function (r) { return hiddenT.indexOf("room:" + r.name) < 0; }), gone = all.filter(function (r) { return hiddenT.indexOf("room:" + r.name) >= 0; });
+    return '<div class="edithint">' + esc(t("editHint")) + '</div><div class="grid">' + shown.map(function (r) { return roomCardHtml(r, "shown"); }).join("") + "</div>" +
+      (gone.length ? '<div class="section">' + esc(t("hiddenTiles")) + '</div><div class="grid">' + gone.map(function (r) { return roomCardHtml(r, "hidden"); }).join("") + "</div>" : "");
+  }
   function homeHtml() {
     var rooms = visibleRooms();
     if (!rooms.length) { return '<div class="empty">' + esc(t("noDevices")) + "</div>"; }
-    var left = noticesHtml() + routinesHtml() + appliancesHtml() + leaveHtml() + calendarHtml() + energyHtml() + latelyHtml();
-    var right;
-    if (S.edit) {
-      var hiddenT = layout().hidden_tiles || [], all = homeRooms(true);
-      var shown = all.filter(function (r) { return hiddenT.indexOf("room:" + r.name) < 0; }), gone = all.filter(function (r) { return hiddenT.indexOf("room:" + r.name) >= 0; });
-      right = '<div class="edithint">' + esc(t("editHint")) + '</div><div class="grid">' + shown.map(function (r) { return roomCardHtml(r, "shown"); }).join("") + "</div>" +
-        (gone.length ? '<div class="section">' + esc(t("hiddenTiles")) + '</div><div class="grid">' + gone.map(function (r) { return roomCardHtml(r, "hidden"); }).join("") + "</div>" : "") +
-        '<div class="actions"><button class="pill primary" data-editdone="1">' + I("check", 20) + " " + esc(t("editDone")) + "</button></div>";
-    } else {
-      right = floorsHomeHtml(homeRooms(false));
-    }
-    return statusChipsHtml() + '<div class="home split"><div style="display:flex;flex-direction:column;gap:16px">' + left + "</div><div>" + right + "</div></div>";
+    var h = homeLayout(), edit = !!S.edit;
+    var top = edit ? '<div class="hwtop"><div><b>' + esc(t("hwTitle")) + "</b><span>" + esc(t("hwLead")) + '</span></div><button class="pill" data-hwreset="1">' + esc(t("reset")) + '</button><button class="pill primary" data-editdone="1">' + I("check", 20) + " " + esc(t("editDone")) + "</button></div>" : "";
+    var cols = [homeColumnHtml(h.left, "left", edit), homeColumnHtml(h.right, "right", edit)];
+    // one column when a side shows nothing (outside of edit mode)
+    if (!edit) { cols = cols.filter(Boolean); }
+    return statusChipsHtml() + top + '<div class="home' + (cols.length > 1 ? " split" : "") + (edit ? " hwedit" : "") + '">' + cols.map(function (c) { return '<div class="hwcol">' + c + "</div>"; }).join("") + "</div>";
   }
+  function homeMove(at, dir) {
+    var h = homeLayout(), p = at.split(":"), side = p[0], i = +p[1], list = h[side]; if (!list || i >= list.length) { return; }
+    var entry = list[i];
+    if (dir === "side") { list.splice(i, 1); h[side === "left" ? "right" : "left"].push(entry); } else {
+      var j = i + Number(dir); if (j < 0 || j >= list.length) { return; }
+      list[i] = list[j]; list[j] = entry;
+    }
+    saveHome(h);
+  }
+  function homeRemove(at) {
+    var h = homeLayout(), p = at.split(":"), list = h[p[0]]; if (!list) { return; }
+    list.splice(+p[1], 1); saveHome(h);
+  }
+  function homeAdd(side, entry) {
+    var h = homeLayout();
+    if (entry.charAt(0) !== "#") { h.left = h.left.filter(function (x) { return x !== entry; }); h.right = h.right.filter(function (x) { return x !== entry; }); }
+    h[side].push(entry); saveHome(h); closeSheet();
+  }
+  // what can be added: parts not on the page, cameras, a heading, devices
+  function renderHomeAdd() {
+    var side = S.sheet.hwadd, h = homeLayout(), used = h.left.concat(h.right), input = document.getElementById("hwsearch");
+    if (input && document.getElementById("hwresults")) { document.getElementById("hwresults").innerHTML = homeAddDevicesHtml(input.value, used); return; }
+    var parts = Object.keys(HOME_PARTS).filter(function (k) { return used.indexOf(k) < 0; }).map(function (k) {
+      return '<button class="mrow" data-hwput="' + esc(k) + '"><span class="mic">' + I(HOME_PARTS[k][0], 20) + '</span><span class="ml"><b>' + esc(t(HOME_PARTS[k][1])) + "</b><span>" + esc(t(HOME_PARTS[k][1] + "Sub")) + "</span></span>" + I("plus", 18) + "</button>";
+    }).join("");
+    var cams = seesCameras() ? cameraList().filter(function (c) { return used.indexOf("cam:" + c) < 0; }).map(function (c) {
+      return '<button class="mrow" data-hwput="' + esc("cam:" + c) + '"><span class="mic">' + I("film", 20) + '</span><span class="ml"><b>' + esc(c) + "</b><span>" + esc(t("hwCameraSub")) + "</span></span>" + I("plus", 18) + "</button>";
+    }).join("") : "";
+    sheetShell('<div class="head"><div><h1>' + esc(t("hwAdd")) + '</h1><div class="subtitle">' + esc(side === "left" ? t("hwLeft") : t("hwRight")) + '</div></div><button class="iconbtn" data-close="1">' + I("x") + "</button></div>" +
+      (parts ? '<div class="group"><div class="label">' + esc(t("hwParts")) + '</div><div class="menu">' + parts + "</div></div>" : "") +
+      (cams ? '<div class="group"><div class="label">' + esc(t("hwCameras")) + '</div><div class="menu">' + cams + "</div></div>" : "") +
+      '<div class="group"><div class="label">' + esc(t("hwHeading")) + '</div><div class="hwrow"><input id="hwhead" autocomplete="off" maxlength="40" placeholder="' + esc(t("hwHeadingPh")) + '"><button class="pill" data-hwhead="1">' + I("plus", 18) + " " + esc(t("create")) + "</button></div></div>" +
+      '<div class="group"><div class="label">' + esc(t("hwDevices")) + '</div><input id="hwsearch" autocomplete="off" placeholder="' + esc(t("searchDevice")) + '" style="width:100%"><div class="menu" id="hwresults" style="margin-top:8px">' + homeAddDevicesHtml("", used) + "</div></div>");
+    var el = document.getElementById("hwsearch");
+    el.addEventListener("input", function () { document.getElementById("hwresults").innerHTML = homeAddDevicesHtml(el.value, used); });
+    var hd = document.getElementById("hwhead");
+    hd.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && hd.value.trim()) { homeAdd(side, "#" + hd.value.trim()); } });
+  }
+  function homeAddDevicesHtml(query, used) {
+    var q = String(query || "").toLowerCase().trim(), ids = Object.keys(S.tiles).filter(function (id) {
+      var tl = S.tiles[id]; return used.indexOf("tile:" + id) < 0 && (!q || (tl.name + " " + (tl.rooms || []).join(" ")).toLowerCase().indexOf(q) >= 0);
+    });
+    ids.sort(function (a, b) { return S.tiles[a].name.localeCompare(S.tiles[b].name); });
+    if (!ids.length) { return '<div class="hint">' + esc(t("noMatch")) + "</div>"; }
+    return ids.slice(0, 12).map(function (id) {
+      var tl = S.tiles[id];
+      return '<button class="mrow" data-hwput="' + esc("tile:" + id) + '"><span class="mic">' + I(tileLook(tl).icon, 20) + '</span><span class="ml"><b>' + esc(tl.name) + "</b><span>" + esc((tl.rooms || []).join(", ")) + "</span></span>" + I("plus", 18) + "</button>";
+    }).join("") + (ids.length > 12 ? '<div class="hint">' + esc(t("hwMore", { n: ids.length - 12 })) + "</div>" : "");
+  }
+
+  // ---------- cameras on the home page: live picture, a still picture until it runs ----------
+  var homeCams = {};
+  function homeCamHtml(stream) {
+    var c = homeCams[stream], live = c && c.live, i = cameraList().indexOf(stream);
+    S.camSnap = S.camSnap || {};
+    return '<button class="camcard hwcam' + (live ? " live" : "") + '" data-cam="' + i + '"><img data-camimg="' + esc(stream) + '" alt=""' + (S.camSnap[stream] ? ' src="' + S.camSnap[stream] + '"' : "") + '><div class="hwslot" data-hcam="' + esc(stream) + '"></div><span>' + esc(stream) + '</span><i class="livedot">' + esc(t("hwLive")) + "</i></button>";
+  }
+  // streams shown on the home page right now
+  function homeCamStreams() {
+    if (S.tab !== "home" || S.edit || S.arrange || S.saver || S.camView || document.hidden || !seesCameras()) { return []; }
+    return Array.prototype.map.call(document.querySelectorAll("[data-hcam]"), function (el) { return el.getAttribute("data-hcam"); });
+  }
+  // after each drawing: the running videos move into the new places, unused ones stop
+  function homeCamsSync() {
+    var want = homeCamStreams();
+    Object.keys(homeCams).forEach(function (s) {
+      if (want.indexOf(s) >= 0) { return; }
+      var c = homeCams[s]; try { c.pc.close(); } catch (e) { /* closed */ } if (c.video.parentNode) { c.video.parentNode.removeChild(c.video); } delete homeCams[s];
+    });
+    want.forEach(function (s) {
+      var slot = document.querySelector('[data-hcam="' + cssEsc(s) + '"]'); if (!slot) { return; }
+      var c = homeCams[s];
+      if (c && c.failedAt && Date.now() - c.failedAt > 30000) { try { c.pc.close(); } catch (e) { /* closed */ } if (c.video.parentNode) { c.video.parentNode.removeChild(c.video); } c = null; }
+      c = c || homeCamStart(s); if (!c) { return; }
+      if (c.video.parentNode !== slot) { slot.appendChild(c.video); var p = c.video.play(); if (p && p.catch) { p.catch(function () { /* autoplay blocked */ }); } }
+    });
+    if (want.length) { camSnaps(); }
+  }
+  function homeCamStart(stream) {
+    if (!window.RTCPeerConnection) { return null; }
+    var video = document.createElement("video");
+    video.autoplay = true; video.muted = true; video.playsInline = true; video.setAttribute("playsinline", "");
+    var conn = new RTCPeerConnection({ iceServers: [] }), c = homeCams[stream] = { video: video, pc: conn, live: false };
+    conn.addTransceiver("video", { direction: "recvonly" });
+    conn.ontrack = function (ev) { if (video.srcObject !== ev.streams[0]) { video.srcObject = ev.streams[0] || new MediaStream([ev.track]); } };
+    // a broken connection: the still pictures again, a new try after half a minute
+    conn.onconnectionstatechange = function () {
+      if (conn.connectionState !== "failed" && conn.connectionState !== "disconnected") { return; }
+      c.live = false; c.failedAt = c.failedAt || Date.now(); video.classList.remove("on");
+      var card = video.parentNode && video.parentNode.parentNode; if (card) { card.classList.remove("live"); }
+    };
+    video.addEventListener("playing", function () {
+      c.live = true; video.classList.add("on");
+      var card = video.parentNode && video.parentNode.parentNode; if (card) { card.classList.add("live"); }
+    });
+    conn.createOffer().then(function (offer) { return conn.setLocalDescription(offer); }).then(function () { return waitIce(conn); }).then(function () {
+      return fetch("api/webrtc?stream=" + encodeURIComponent(stream), { method: "POST", headers: { Authorization: "Bearer " + S.token, "Content-Type": "application/sdp" }, body: conn.localDescription.sdp });
+    }).then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.text(); })
+      .then(function (sdp) { if (homeCams[stream] === c) { return conn.setRemoteDescription({ type: "answer", sdp: sdp }); } })
+      .catch(function () { /* the still pictures stay */ });
+    return c;
+  }
+  setInterval(function () { if (Object.keys(homeCams).length || S.tab === "home") { homeCamsSync(); } }, 3000);
+  document.addEventListener("visibilitychange", homeCamsSync);
 
   // ---------- floors: room cards grouped by floor ----------
   function floorList() { return (S.header && S.header.floors) || []; }
@@ -1544,6 +1737,7 @@
     if (S.sheet.weather) { renderWeather(); return; }
     if (S.sheet.energy) { renderEnergy(); return; }
     if (S.sheet.addto !== undefined) { renderAdd(); return; }
+    if (S.sheet.hwadd) { renderHomeAdd(); return; }
     var tile = S.tiles[S.sheet.id]; if (!tile) { closeSheet(); return; }
     var st = tile.state, k = tile.kind, look = tileLook(tile);
     var head = '<div class="head"><div><h1>' + esc(tile.name) + '</h1><div class="subtitle">' + esc([tile.rooms[0], look.sub].filter(Boolean).join(" · ")) + '</div></div><button class="iconbtn" data-close="1">' + I("x") + "</button></div>";
@@ -2771,6 +2965,7 @@
       '<div class="mrow"><span class="mic">' + I("clock", 20) + '</span><span class="ml"><b>' + esc(t("saver")) + '</b></span><div class="seg">' + [0, 2, 5, 10, 15, 30].map(function (m) { return '<button class="' + (saverMinutes() === m ? "on" : "") + '" data-saver="' + m + '">' + esc(m ? t("saverMin", { n: m }) : t("saverOff")) + "</button>"; }).join("") + "</div></div>" +
       speakRowHtml(lay) +
       settingsRow('data-setpage="rooms"', "home", t("setRooms"), t("setRoomsValue", { n: shown, m: S.rooms.length })) +
+      settingsRow('data-homeedit="1"', "frame", t("hwTitle"), t("hwSetValue")) +
       settingsRow('data-edit="1"', "plus", t("editTiles"), "") + "</div></div>";
     if (tb.arrange) {
       html += '<div class="group"><div class="label">' + esc(t("setHome")) + '</div><div class="menu">' +
@@ -3525,10 +3720,12 @@
   // still pictures every 2 s while the page is shown, one camera after the other
   function camSnaps() {
     if (S.camTimer) { return; }
-    var list = cameraList(), i = 0;
+    var i = 0;
     function next() {
       S.camTimer = null;
-      if (S.tab !== "cameras" || S.saver || S.camView || document.hidden || !list.length) { return; }
+      // the camera page: all cameras, the home page: its cameras without a running live picture
+      var list = S.tab === "cameras" ? cameraList() : homeCamStreams().filter(function (s) { return !(homeCams[s] && homeCams[s].live); });
+      if ((S.tab !== "cameras" && S.tab !== "home") || S.saver || S.camView || document.hidden || !list.length) { return; }
       var c = list[i % list.length]; i++;
       fetch("api/snapshot?stream=" + encodeURIComponent(c) + "&t=" + Date.now(), { headers: { Authorization: "Bearer " + S.token } })
         .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.blob(); })
@@ -3538,7 +3735,7 @@
           if (old) { URL.revokeObjectURL(old); }
         })
         .catch(function () { /* camera offline */ })
-        .then(function () { S.camTimer = setTimeout(next, Math.max(300, 2000 / list.length)); });
+        .then(function () { S.camTimer = setTimeout(next, Math.max(300, 2000 / Math.max(1, list.length))); });
     }
     S.camTimer = setTimeout(next, 10);
   }
@@ -3868,6 +4065,13 @@
       S.edit = true; closeSheet(); if (S.tab === "history") { var first = visibleRooms()[0]; if (first) { S.tab = "room:" + first.name; } } renderTabs(); renderContent(); return;
     }
     if ((el = closest(target, "data-editdone"))) { S.edit = false; renderContent(); return; }
+    if ((el = closest(target, "data-hwmove"))) { homeMove(el.getAttribute("data-hwmove"), el.getAttribute("data-hwdir")); return; }
+    if ((el = closest(target, "data-hwdel"))) { homeRemove(el.getAttribute("data-hwdel")); return; }
+    if ((el = closest(target, "data-hwadd"))) { S.sheet = { hwadd: el.getAttribute("data-hwadd") }; renderSheet(); return; }
+    if ((el = closest(target, "data-hwput")) && S.sheet && S.sheet.hwadd) { homeAdd(S.sheet.hwadd, el.getAttribute("data-hwput")); return; }
+    if ((el = closest(target, "data-hwhead")) && S.sheet && S.sheet.hwadd) { var hwh = document.getElementById("hwhead"); if (hwh && hwh.value.trim()) { homeAdd(S.sheet.hwadd, "#" + hwh.value.trim()); } return; }
+    if ((el = closest(target, "data-hwreset"))) { var lh = copyLayout(); delete lh.home; saveLayout(lh); return; }
+    if ((el = closest(target, "data-homeedit"))) { closeSheet(); S.arrange = null; S.tab = "home"; S.edit = true; renderTabs(); renderContent(); document.getElementById("content").scrollTop = 0; return; }
     if ((el = closest(target, "data-roompop"))) { if (S.edit) { return; } S.sheet = { room: el.getAttribute("data-roompop"), open: {} }; renderSheet(); return; }
     if ((el = closest(target, "data-pexp")) && S.sheet && S.sheet.room) { var pg = el.getAttribute("data-pexp"); S.sheet.open[pg] = !S.sheet.open[pg]; renderSheet(); return; }
     if ((el = closest(target, "data-pgroup")) && S.sheet && S.sheet.room) { roomGroupAction(el.getAttribute("data-pgroup")); return; }

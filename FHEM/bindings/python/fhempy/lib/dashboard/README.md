@@ -308,6 +308,16 @@ then groups the room cards by floor, each with *Lights off* and *Blinds down*. R
 give a suggestion which is applied with one tap. Attribute `floors` holds them:
 `Ground floor=Kitchen,Living room;Upstairs=Bath,Bedroom`.
 
+## Designing the home page
+
+Settings → *Design the home page* (per tablet) decides what the home page shows in its left and right column. Every
+section has buttons to move it up or down, to the other column (⇄) or to remove it (×). *Add* at the end of a column
+offers the sections not shown yet (notices, good night and leaving home, appliances, open and on, calendar, energy,
+lately at home, rooms, weather), every camera, a heading and any device as a tile. A camera on the home page shows its
+live picture with a red *Live* dot once it runs and still pictures until then; a tap opens it full screen. The room
+cards can still be dragged and hidden right there. When one column is empty the other one uses the whole width, and
+*Reset* brings back the original page.
+
 ## Editing tiles
 
 Settings → *Edit tiles* (per tablet): drag tiles to a new place, × hides them, the size button (*1×1*) switches
