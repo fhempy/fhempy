@@ -1087,6 +1087,8 @@ sub BindingsIo_processCommand($$) {
         }
     };
     Log3 $hash, 4, "BindingsIo($hash->{NAME}): processCommand ($json->{awaitId}): ".$command;
+    # set commands of fhempy devices are attributed to them (habits)
+    local $main::BindingsIo_commandFrom = $json->{NAME};
     if (defined($op)) {
       # typed operation, its arguments are data
       $ret = eval { BindingsIo_op($hash, $json) };
@@ -1229,6 +1231,9 @@ my %BindingsIo_ops = (
   },
   event_filter => sub {
     BindingsIo_fhempyCall("fhempy_setEventFilter", $_[2]->{NAME}, $_[1]->{regexp} // "")
+  },
+  set_recorder => sub {
+    BindingsIo_fhempyCall("fhempy_setSetRecorder", $_[2]->{NAME}, $_[1]->{enable} ? 1 : 0)
   },
   event_recorder => sub {
     BindingsIo_fhempyCall("fhempy_setEventRecorder", $_[2]->{NAME},

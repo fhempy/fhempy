@@ -1,0 +1,799 @@
+"""habits: learns what users switch by hand and suggests it as automation.
+
+FHEM sends every set command with who issued it (fhempy_setSetRecorder in
+10_fhempy.pm) and the events of all devices (fhempy_setEventRecorder). The
+learner (miner.py) finds trigger -> action rules and the conditions they
+need (conditions.py). After min_streak times in a row the module suggests
+the rule in FHEM, set accept creates a notify (or at for times of day)
+which then switches automatically, also when fhempy is not running."""
+
+import asyncio
+import functools
+import html
+import json
+import os
+import re
+import time
+
+from .. import fhem, generic, utils
+from ..timeline import classify
+from . import miner as miner_mod
+from .miner import Miner
+
+# the learned data is a few MB, not too often on SD cards
+SAVE_INTERVAL = 3600
+# fhempy modules people use to switch devices, their set commands are user
+# actions (FHEMPYTYPE)
+USER_MODULES = "dashboard,matter_bridge,mcp_server"
+# devices people switch, by genericDeviceType
+ACTUATOR_TYPES = {
+    "light",
+    "switch",
+    "outlet",
+    "blind",
+    "shutter",
+    "dimmer",
+    "fan",
+    "media",
+    "lock",
+    "scene",
+    "valve",
+}
+# automations and infrastructure, their changes are never triggers
+AUTOMATION_TYPES = (
+    classify.TECH_TYPES
+    - {"Weather", "PROPLANTA", "Twilight", "Astro", "dewpoint", "Calendar"}
+) | {"WeekdayTimer", "Heating_Control", "THRESHOLD", "LightScene", "structure"}
+SKIP_EVENTS = f"^[^:]+:(?i:{classify.TECH_READINGS}): "
+ROOM = "Habits"
+
+TEXTS = {
+    "EN": {
+        "if": "When",
+        "then": "then",
+        "at": "Every day at",
+        "and": "and",
+        "only": "only if",
+        "dark": "it is dark",
+        "bright": "it is bright",
+        "weekend": "it is the weekend",
+        "workday": "it is a workday",
+        "before": "before",
+        "after": "after",
+        "stats": "{streak}x in a row right, hit rate {rate} %, {lift}x more often "
+        "than by chance",
+        "learning": "learning",
+        "suggestions": "{n} suggestion(s)",
+        "none": "No suggestions yet. habits learns from what you switch by hand.",
+        "accept": "Accept",
+        "reject": "Reject",
+        "details": "Details",
+        "accepted": "Created {name}: it switches automatically from now on.",
+        "rejected": "Suggestion {n} won't come again.",
+        "unknown": "Unknown suggestion {n}",
+        "title": "Suggested automations",
+    },
+    "DE": {
+        "if": "Wenn",
+        "then": "dann",
+        "at": "Jeden Tag um",
+        "and": "und",
+        "only": "nur wenn",
+        "dark": "es dunkel ist",
+        "bright": "es hell ist",
+        "weekend": "Wochenende ist",
+        "workday": "ein Werktag ist",
+        "before": "vor",
+        "after": "nach",
+        "stats": "{streak}x hintereinander richtig, Trefferquote {rate} %, "
+        "{lift}x häufiger als zufällig",
+        "learning": "lernt",
+        "suggestions": "{n} Vorschlag/Vorschläge",
+        "none": "Noch keine Vorschläge. habits lernt aus dem, was du von Hand "
+        "schaltest.",
+        "accept": "Annehmen",
+        "reject": "Ablehnen",
+        "details": "Details",
+        "accepted": "{name} angelegt: ab jetzt wird automatisch geschaltet.",
+        "rejected": "Vorschlag {n} kommt nicht wieder.",
+        "unknown": "Unbekannter Vorschlag {n}",
+        "title": "Vorgeschlagene Automatismen",
+    },
+}
+
+
+def _hhmm(minutes):
+    minutes = int(round(minutes)) % 1440
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _perl_dq(text):
+    """content of a Perl double quoted string"""
+    return re.sub(r'([\\"$@])', r"\\\1", str(text))
+
+
+def _perl_part(condition):
+    name, op, value = condition["f"], condition["op"], condition["v"]
+    if name == "@dark":
+        dark = (value == "yes") == (op == "==")
+        return "!isday()" if dark else "isday()"
+    if name == "@weekend":
+        weekend = (value == "yes") == (op == "==")
+        return "$we" if weekend else "!$we"
+    if name == "@time":
+        # <= 17:29 is before 17:30, > 17:29 from 17:30
+        limit = _hhmm(value + 1)
+        return f'$hms lt "{limit}"' if op == "<=" else f'$hms ge "{limit}"'
+    device, _, reading = name.partition(":")
+    device, reading = _perl_dq(device), _perl_dq(reading)
+    if op in ("<=", ">"):
+        default = "1e9" if op == "<=" else "-1e9"
+        return f'ReadingsNum("{device}","{reading}",{default}) {op} {value:g}'
+    perl_op = "eq" if op == "==" else "ne"
+    return f'ReadingsVal("{device}","{reading}","") {perl_op} "{_perl_dq(value)}"'
+
+
+def perl_condition(conditions):
+    """Perl expression of learned conditions for notify/at"""
+    return " && ".join(_perl_part(c) for c in conditions)
+
+
+def notify_regexp(trigger):
+    """notify regexp of the event device:reading: value"""
+    device, reading, value = trigger
+    escaped = re.escape(value).replace("\\ ", ".")
+    if reading == "state":
+        return f"{device}:{escaped}"
+    return f"{device}:{re.escape(reading)}:.{escaped}"
+
+
+def definition(rule, name):
+    """FHEM define of an accepted rule (notify for events, at for times)"""
+    device, command = rule.action
+    command_text = f"set {device} {command}"
+    condition = perl_condition(rule.conditions)
+    if condition:
+        command_text = f'{{if ({condition}) {{fhem("{_perl_dq(command_text)}")}}}}'
+    if rule.kind == "time":
+        return f"{name} at *{_hhmm(rule.trigger[1])}:00 {command_text}"
+    return f"{name} notify {notify_regexp(rule.trigger)} {command_text}"
+
+
+class habits(generic.FhemModule):
+    def __init__(self, logger):
+        super().__init__(logger)
+        self.miner = Miner()
+        self._stopping = False
+        self._timer = None
+        self._dirty = False
+        self._sun = {}
+        self._aliases = {}
+        self._fhempy_types = {}
+        self._lang = "EN"
+        self._ignore_re = None
+        self._loaded = False
+
+    # FHEM FUNCTION
+    async def Define(self, hash, args, argsh):
+        self.hash = hash
+        await super().Define(hash, args, argsh)
+        await self.set_set_config(
+            {
+                "accept": {
+                    "args": ["suggestion"],
+                    "params": {"suggestion": {"format": "int"}},
+                    "help": "Create the suggested automation (notify or at), it "
+                    "switches automatically from now on.",
+                },
+                "reject": {
+                    "args": ["suggestion"],
+                    "params": {"suggestion": {"format": "int"}},
+                    "help": "Never suggest this automation again.",
+                },
+                "reset": {
+                    "help": "Forget everything learned (rejected suggestions "
+                    "stay rejected).",
+                },
+            }
+        )
+        await self.set_get_config(
+            {
+                "suggestions": {"help": "All suggestions as text."},
+                "rule": {
+                    "args": ["suggestion"],
+                    "params": {"suggestion": {"format": "int"}},
+                    "help": "Statistics of a suggestion: hits, misses, hit "
+                    "rate with Wilson interval, lift, p-value and how strongly "
+                    "each context value (lux, temperature, weather, presence, "
+                    "time, ...) is linked with it (information gain).",
+                },
+                "candidates": {
+                    "help": "The best candidates which are still learned.",
+                },
+            }
+        )
+        await self.set_attr_config(
+            {
+                "window": {
+                    "default": miner_mod.WINDOW,
+                    "format": "int",
+                    "help": "Seconds between trigger (e.g. motion) and the "
+                    "action of the user which still belong together.",
+                },
+                "min_streak": {
+                    "default": miner_mod.MIN_STREAK,
+                    "format": "int",
+                    "help": "Times in a row the automation must have been "
+                    "right before it is suggested.",
+                },
+                "min_confidence": {
+                    "default": int(miner_mod.MIN_CONFIDENCE * 100),
+                    "format": "int",
+                    "help": "Minimum hit rate in percent (recent observations "
+                    "count more).",
+                },
+                "max_p_value": {
+                    "default": miner_mod.MAX_P_VALUE,
+                    "format": "float",
+                    "help": "Highest probability that the hits are chance "
+                    "(binomial test against how often you do the action "
+                    "anyway).",
+                },
+                "physical": {
+                    "default": 1,
+                    "format": "int",
+                    "options": "0,1",
+                    "help": "Learn changes without set command too, e.g. wall "
+                    "switches (only devices which are switched by a user or "
+                    "are lights, switches, blinds, ...).",
+                },
+                "user_modules": {
+                    "default": USER_MODULES,
+                    "help": "fhempy modules (comma separated) whose set "
+                    "commands come from people, e.g. taps on the dashboard. "
+                    "Set commands of all other fhempy modules are automations.",
+                },
+                "ignore_devices": {
+                    "default": "",
+                    "help": "Regexp of devices which are never learned.",
+                },
+                "automation_room": {
+                    "default": ROOM,
+                    "help": "Room of the automations created by accept.",
+                },
+                "push": {
+                    "default": 1,
+                    "format": "int",
+                    "options": "0,1",
+                    "help": "Send new suggestions to the phones of the fhempy "
+                    "push module, if there is one.",
+                },
+            }
+        )
+        self.apply_settings()
+        await fhem.readingsSingleUpdate(self.hash, "state", "starting", 1)
+        self.create_async_task(self.run())
+
+    async def Undefine(self, hash):
+        self._stopping = True
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        fhem.unregister_recorder_listener(self.hash["NAME"], self.handle_records)
+        for stop in (
+            functools.partial(fhem.setSetRecorder, self.hash, False),
+            functools.partial(fhem.setEventRecorder, self.hash, False),
+        ):
+            try:
+                await stop()
+            except Exception:
+                self.logger.debug("Failed to stop the recorder", exc_info=True)
+        await super().Undefine(hash)
+        if self._loaded:
+            await self.save()
+
+    # --- settings ---
+
+    def apply_settings(self):
+        m = self.miner
+        m.window = max(5, int(self._attr_window))
+        m.min_streak = max(2, int(self._attr_min_streak))
+        m.min_confidence = min(1.0, max(0.1, int(self._attr_min_confidence) / 100))
+        m.max_p_value = float(self._attr_max_p_value)
+        m.physical = bool(int(self._attr_physical))
+        try:
+            self._ignore_re = (
+                re.compile(self._attr_ignore_devices)
+                if self._attr_ignore_devices
+                else None
+            )
+        except re.error:
+            self._ignore_re = None
+        m.is_dark = self.is_dark
+
+    async def set_attr_window(self, hash):
+        self.apply_settings()
+
+    set_attr_min_streak = set_attr_window
+    set_attr_min_confidence = set_attr_window
+    set_attr_max_p_value = set_attr_window
+    set_attr_physical = set_attr_window
+
+    async def set_attr_ignore_devices(self, hash):
+        self.apply_settings()
+        if self._loaded:
+            await self.load_devices()
+
+    def text(self, key, **fields):
+        return TEXTS[self._lang][key].format(**fields)
+
+    # --- start ---
+
+    def path(self):
+        return os.path.join(
+            os.getcwd(), ".fhempy", "habits", f"{self.hash['NAME']}.json"
+        )
+
+    def _read_state(self):
+        try:
+            with open(self.path(), encoding="utf-8") as file:
+                return json.load(file)
+        except FileNotFoundError:
+            return None
+
+    def _write_state(self, data):
+        path = self.path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as file:
+            json.dump(data, file, separators=(",", ":"))
+        os.replace(tmp, path)
+
+    async def save(self):
+        data = self.miner.to_json()
+        await utils.run_blocking(functools.partial(self._write_state, data))
+        self._dirty = False
+
+    async def run(self):
+        language = str(await fhem.AttrVal("global", "language", "EN")).upper()
+        self._lang = "DE" if language == "DE" else "EN"
+        try:
+            data = await utils.run_blocking(self._read_state)
+            self.miner.load(data)
+        except Exception:
+            self.logger.exception("Failed to load what habits learned, starting new")
+        self._loaded = True
+        await self.load_devices()
+        snapshot = await fhem.sendCommandHash(
+            self.hash,
+            "defined(&fhempy_habitsSnapshot) ? "
+            f"fhempy_habitsSnapshot({fhem.perlString(SKIP_EVENTS)}) : {{}}",
+        )
+        if isinstance(snapshot, dict):
+            own = self.hash["NAME"]
+            snapshot.pop(own, None)
+            self.miner.set_initial_state(snapshot, time.time())
+        if self._stopping:
+            return
+        fhem.register_recorder_listener(
+            self.hash["NAME"], self.handle_records, with_sets=True
+        )
+        result = await fhem.setEventRecorder(self.hash, True, SKIP_EVENTS)
+        if result == "ok":
+            result = await fhem.setSetRecorder(self.hash, True)
+        if result == "old":
+            await fhem.readingsSingleUpdate(
+                self.hash,
+                "state",
+                "FHEM update needed: run 'update all' and restart FHEM",
+                1,
+            )
+            return
+        if result != "ok":
+            await fhem.readingsSingleUpdate(self.hash, "state", f"error: {result}", 1)
+            return
+        await self.update_readings()
+        self.schedule()
+        self.create_async_task(self.save_loop())
+
+    async def save_loop(self):
+        while not self._stopping:
+            await asyncio.sleep(SAVE_INTERVAL)
+            if self._dirty:
+                await self.save()
+
+    async def load_devices(self, only=None):
+        arg = fhem.perlString(only) if only else ""
+        result = await fhem.sendCommandHash(
+            self.hash,
+            f"defined(&fhempy_habitsDevices) ? fhempy_habitsDevices({arg}) : {{}}",
+        )
+        if not isinstance(result, dict):
+            return
+        own = self.hash["NAME"]
+        for device, values in result.items():
+            try:
+                dev_type, generic_type, fhempy_type, alias, sets = values
+            except (TypeError, ValueError):
+                continue
+            ignored = bool(self._ignore_re and self._ignore_re.search(device))
+            self.miner.device_info[device] = {
+                "own": device == own or ignored,
+                "automation": dev_type in AUTOMATION_TYPES
+                or (dev_type == "fhempy" and fhempy_type in ("habits", "timeline")),
+                "actuator": str(generic_type).lower() in ACTUATOR_TYPES,
+                "sets": str(sets or "").split(),
+            }
+            self._fhempy_types[device] = fhempy_type if dev_type == "fhempy" else ""
+            self._aliases[device] = alias or device
+
+    # --- sun ---
+
+    def is_dark(self, timestamp):
+        day = time.strftime("%Y-%m-%d", time.localtime(timestamp))
+        sun = self._sun.get(day) or self._sun.get("last")
+        if not sun:
+            return None
+        minute = miner_mod.minute_of_day(timestamp)
+        return minute < sun[0] or minute >= sun[1]
+
+    async def update_sun(self):
+        day = time.strftime("%Y-%m-%d")
+        if day in self._sun:
+            return
+        result = await fhem.sendCommandHash(
+            self.hash,
+            "defined(&sunrise_abs) ? sunrise_abs() . ',' . sunset_abs() : ''",
+        )
+        parts = str(result or "").split(",")
+        try:
+            rise, sunset = (int(p[:2]) * 60 + int(p[3:5]) for p in parts)
+        except ValueError:
+            return
+        self._sun = {day: (rise, sunset), "last": (rise, sunset)}
+
+    # --- records ---
+
+    def is_user(self, source, detail):
+        if source == "user":
+            return True
+        if source == "fhempy":
+            modules = {m.strip() for m in str(self._attr_user_modules).split(",")}
+            return self._fhempy_types.get(detail, "") in modules
+        return False
+
+    async def handle_records(self, events, skipped, sets):
+        if self._stopping:
+            return
+        await self.update_sun()
+        unknown = {e[1] for e in events} | {s[1] for s in sets}
+        unknown -= set(self.miner.device_info)
+        for device in unknown:
+            await self.load_devices(device)
+        new_users = {
+            s[1]
+            for s in sets
+            if self.is_user(s[3], s[4])
+            and not self.miner.device_info.get(s[1], {}).get("sets")
+        }
+        records = [(s[0], 0, s) for s in sets] + [(e[0], 1, e) for e in events]
+        records.sort(key=lambda item: (item[0], item[1]))
+        m = self.miner
+        for _, kind, record in records:
+            if kind == 0:
+                timestamp, device, args, source, detail = record
+                if m.device_info.get(device, {}).get("own"):
+                    continue
+                m.handle_set(timestamp, device, args, self.is_user(source, detail))
+            else:
+                timestamp, device, reading, value = record
+                m.handle_event(timestamp, device, reading, value)
+        m.advance(time.time())
+        self._dirty = True
+        # switched by a user: its set commands for later wall switch changes
+        for device in new_users:
+            await self.load_devices(device)
+        await self.process_suggestions()
+        self.schedule()
+
+    def schedule(self):
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        if self._stopping:
+            return
+        now = time.time()
+        deadline = self.miner.next_deadline(now)
+        if deadline is None:
+            return
+        delay = min(max(deadline - now, 1.0), 6 * 3600)
+        self._timer = asyncio.get_running_loop().call_later(delay, self._on_timer)
+
+    def _on_timer(self):
+        self._timer = None
+        self.create_async_task(self.tick())
+
+    async def tick(self):
+        if self._stopping:
+            return
+        await self.update_sun()
+        self.miner.advance(time.time())
+        self._dirty = True
+        await self.process_suggestions()
+        self.schedule()
+
+    # --- suggestions ---
+
+    async def process_suggestions(self):
+        new = self.miner.new_suggestions
+        self.miner.new_suggestions = []
+        changed = False
+        for rule in new:
+            covered = await self.covered_by(rule)
+            if covered:
+                self.logger.info(f"{rule.key} is already automated by {covered}")
+                self.miner.cover(rule, covered)
+                continue
+            changed = True
+            text = self.describe(rule)
+            await fhem.readingsSingleUpdate(
+                self.hash, f"suggestion_{rule.suggestion}", text, 1
+            )
+            if int(self._attr_push):
+                await self.push(text)
+        if new or changed:
+            await self.update_readings()
+
+    async def covered_by(self, rule):
+        target = rule.action[0]
+        if rule.kind == "time":
+            args = f"'', '', {fhem.perlString(target)}, {fhem.perlString(_hhmm(rule.trigger[1]))}"
+        else:
+            device, reading, value = rule.trigger
+            event = value if reading == "state" else f"{reading}: {value}"
+            args = ", ".join(fhem.perlString(x) for x in (device, event, target))
+        result = await fhem.sendCommandHash(
+            self.hash,
+            f"defined(&fhempy_habitsCovered) ? fhempy_habitsCovered({args}) : ''",
+        )
+        return str(result or "")
+
+    async def push(self, text):
+        exists = await fhem.sendCommandHash(
+            self.hash,
+            "(grep { ($defs{$_}{TYPE} // '') eq 'fhempy' && "
+            "($defs{$_}{FHEMPYTYPE} // '') eq 'push' } keys %defs) ? 1 : 0",
+        )
+        if str(exists) != "1":
+            return
+        await fhem.sendCommandHash(
+            self.hash, f"fhempy_push({fhem.perlString(text)}, 'habits')"
+        )
+
+    def alias(self, device):
+        return self._aliases.get(device, device)
+
+    def describe_condition(self, condition):
+        name, op, value = condition["f"], condition["op"], condition["v"]
+        if name == "@dark":
+            dark = (value == "yes") == (op == "==")
+            return self.text("dark" if dark else "bright")
+        if name == "@weekend":
+            weekend = (value == "yes") == (op == "==")
+            return self.text("weekend" if weekend else "workday")
+        if name == "@time":
+            word = "before" if op == "<=" else "after"
+            return f"{self.text(word)} {_hhmm(value + 1)}"
+        device, _, reading = name.partition(":")
+        label = self.alias(device) + ("" if reading == "state" else f" {reading}")
+        symbol = {"<=": "≤", ">": ">", "==": "=", "!=": "≠"}[op]
+        shown = f"{value:g}" if isinstance(value, float) else value
+        return f"{label} {symbol} {shown}"
+
+    def describe(self, rule, analysis=None):
+        analysis = analysis or self.miner.analyse(rule)
+        device, command = rule.action
+        if rule.kind == "time":
+            text = f"{self.text('at')} {_hhmm(rule.trigger[1])}"
+        else:
+            trig_dev, reading, value = rule.trigger
+            if reading == "state":
+                text = f"{self.text('if')} {self.alias(trig_dev)} {value}"
+            else:
+                text = f"{self.text('if')} {self.alias(trig_dev)}: {reading} {value}"
+        if rule.conditions:
+            text += (
+                f" ({self.text('only')} "
+                + f" {self.text('and')} ".join(
+                    self.describe_condition(c) for c in rule.conditions
+                )
+                + ")"
+            )
+        text += f", {self.text('then')}: set {device} {command}. "
+        lift = analysis["lift"]
+        text += self.text(
+            "stats",
+            streak=analysis["streak"],
+            rate=round(analysis["confidence"] * 100),
+            lift="∞" if lift == float("inf") else f"{lift:g}",
+        )
+        return text
+
+    async def update_readings(self):
+        open_rules = [r for r in self.miner.suggestions() if r.status == "suggested"]
+        await fhem.readingsBeginUpdate(self.hash)
+        await fhem.readingsBulkUpdateIfChanged(
+            self.hash, "suggestions", len(open_rules)
+        )
+        await fhem.readingsBulkUpdateIfChanged(
+            self.hash, "user_actions", self.miner.user_actions
+        )
+        await fhem.readingsBulkUpdateIfChanged(
+            self.hash, "candidates", len(self.miner.rules)
+        )
+        if self.miner.last_action:
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, "last_user_action", self.miner.last_action
+            )
+        state = (
+            self.text("suggestions", n=len(open_rules))
+            if open_rules
+            else self.text("learning")
+        )
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
+        await fhem.readingsEndUpdate(self.hash, 1)
+
+    # --- set / get ---
+
+    def _rule(self, number):
+        rule = self.miner.by_suggestion(int(number))
+        if rule is None or rule.status != "suggested":
+            return None
+        return rule
+
+    async def set_accept(self, hash, params):
+        number = params["suggestion"]
+        rule = self._rule(number)
+        if rule is None:
+            return self.text("unknown", n=number)
+        own = self.hash["NAME"]
+        name = f"{own}_{number}"
+        exists = await fhem.sendCommandHash(
+            self.hash, f"defined($defs{{{fhem.perlString(name)}}}) ? 1 : 0"
+        )
+        if str(exists) == "1":
+            name = f"{own}_{number}_{int(time.time())}"
+        result = await fhem.CommandDefine(self.hash, definition(rule, name))
+        if result:
+            return str(result)
+        text = self.describe(rule)
+        await fhem.CommandAttr(self.hash, f"{name} room {self._attr_automation_room}")
+        await fhem.CommandAttr(self.hash, f"{name} comment {own}: {text}")
+        self.miner.accept(rule, name)
+        rule.suggestion = None
+        await fhem.CommandDeleteReading(self.hash, f"{own} suggestion_{number}")
+        self._dirty = True
+        await self.save()
+        await self.update_readings()
+        return self.text("accepted", name=name)
+
+    async def set_reject(self, hash, params):
+        number = params["suggestion"]
+        rule = self._rule(number)
+        if rule is None:
+            return self.text("unknown", n=number)
+        self.miner.reject(rule)
+        await fhem.CommandDeleteReading(
+            self.hash, f"{self.hash['NAME']} suggestion_{number}"
+        )
+        self._dirty = True
+        await self.save()
+        await self.update_readings()
+        return self.text("rejected", n=number)
+
+    async def set_reset(self, hash, params):
+        self.miner.reset()
+        await fhem.CommandDeleteReading(self.hash, f"{self.hash['NAME']} suggestion_.*")
+        self._dirty = True
+        await self.save()
+        await self.update_readings()
+        return ""
+
+    async def get_suggestions(self, hash, params):
+        lines = [
+            f"{r.suggestion}: {self.describe(r)}"
+            for r in self.miner.suggestions()
+            if r.status == "suggested"
+        ]
+        return "\n".join(lines) or self.text("none")
+
+    def _analysis_text(self, rule, analysis):
+        low, high = analysis["wilson"]
+        delay = analysis["delay"]
+        lines = [
+            self.describe(rule, analysis),
+            "",
+            f"definition: {definition(rule, self.hash['NAME'] + '_' + str(rule.suggestion))}",
+            f"status: {rule.status}",
+            f"hits/observations (condition): {analysis['hits']}/{analysis['total']}",
+            f"hits/observations (all): {analysis['all_hits']}/{analysis['all_total']}",
+            f"hit rate: {analysis['confidence']:.0%} "
+            f"(95% Wilson interval {low:.0%}-{high:.0%})",
+            f"chance of the action anyway: {analysis['chance']:.4f}, lift "
+            f"{analysis['lift']}, p-value {analysis['p_value']:.2g}",
+            f"coverage of the action: {analysis['coverage']:.0%}",
+        ]
+        if delay is not None:
+            lines.append(f"median delay: {delay:g} s")
+        if analysis["dependencies"]:
+            lines.append("")
+            lines.append("dependency on context values (information gain):")
+            for dep in analysis["dependencies"]:
+                lines.append(
+                    f"  {dep['strength']:.0%}  {self.describe_condition(dep)}"
+                    f"  ({dep['gain']:.2f} bit)"
+                )
+        return "\n".join(lines)
+
+    async def get_rule(self, hash, params):
+        rule = self.miner.by_suggestion(int(params["suggestion"]))
+        if rule is None:
+            return self.text("unknown", n=params["suggestion"])
+        return self._analysis_text(rule, self.miner.analyse(rule))
+
+    async def get_candidates(self, hash, params):
+        rules = [
+            r
+            for r in self.miner.rules.values()
+            if r.status in ("candidate", "redundant")
+        ]
+        scored = []
+        for rule in rules:
+            hits = sum(o[1] for o in rule.observations)
+            if hits >= 2:
+                scored.append((hits, rule))
+        scored.sort(key=lambda item: -item[0])
+        lines = []
+        for _, rule in scored[:15]:
+            analysis = self.miner.analyse(rule)
+            rule_conditions = rule.conditions
+            rule.conditions = analysis["conditions"]
+            lines.append(
+                f"[{rule.status}] {self.describe(rule, analysis)} "
+                f"(p={analysis['p_value']:.2g})"
+            )
+            rule.conditions = rule_conditions
+        return "\n".join(lines) or self.text("none")
+
+    # --- detail page ---
+
+    async def FW_detailFn(self, hash, args, argsh):
+        detail = await super().FW_detailFn(hash, args, argsh)
+        return self.suggestions_html() + str(detail or "")
+
+    def suggestions_html(self):
+        name = self.hash["NAME"]
+        rows = []
+        for rule in self.miner.suggestions():
+            if rule.status != "suggested":
+                continue
+            number = rule.suggestion
+            buttons = []
+            for command, label in (("accept", "accept"), ("reject", "reject")):
+                cmd = html.escape(json.dumps(f"set {name} {command} {number}"))
+                buttons.append(
+                    f'<button class="fhemButton" onclick=\'FW_cmd(FW_root+"?cmd="+'
+                    f'encodeURIComponent({cmd})+"&XHR=1",function(r){{'
+                    f"if(r)FW_okDialog(r);setTimeout(function(){{location.reload()}},500)}})'>"
+                    f"{html.escape(self.text(label))}</button>"
+                )
+            rows.append(
+                f"<tr><td>{number}</td><td>{html.escape(self.describe(rule))}</td>"
+                f"<td style='white-space:nowrap'>{' '.join(buttons)}</td></tr>"
+            )
+        body = "".join(rows) or (f"<tr><td>{html.escape(self.text('none'))}</td></tr>")
+        return (
+            f"<div class='makeTable wide'><span class='mkTitle'>"
+            f"{html.escape(self.text('title'))}</span>"
+            f"<table class='block wide'>{body}</table></div><br>"
+        )

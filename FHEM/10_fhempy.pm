@@ -292,6 +292,7 @@ fhempy_setEventRecorder($$;$)
   delete $hash->{".recordTimer"};
   delete $hash->{".recordedEvents"};
   delete $hash->{".skippedEvents"};
+  delete $hash->{".recordedSets"};
   if (!$enable) {
     delete $hash->{".eventRecorder"};
     delete $hash->{".eventSkip"};
@@ -349,7 +350,8 @@ fhempy_sendRecordedEvents($)
   delete $hash->{".recordTimer"};
   my $events = delete $hash->{".recordedEvents"} // [];
   my $skipped = delete $hash->{".skippedEvents"} // {};
-  return undef if (!@{$events} && !%{$skipped});
+  my $sets = delete $hash->{".recordedSets"} // [];
+  return undef if (!@{$events} && !%{$skipped} && !@{$sets});
 
   my $iohash = $hash->{IODev};
   # fhempy is offline, the events are lost
@@ -360,8 +362,207 @@ fhempy_sendRecordedEvents($)
     $hash->{".recordTimer"} = 1;
     InternalTimer(gettimeofday(), "fhempy_sendRecordedEvents", $hash, 0);
   }
-  IOWrite($hash, $hash, "events", [$events, $skipped], {});
+  IOWrite($hash, $hash, "events", [$events, $skipped, $sets], {});
   return undef;
+}
+
+# --- set recorder (habits): who issued a set command ---
+# FHEM calls DoSet for every set command, also for set commands of modules
+# which call CommandSet or DoSet directly. CommandSet stores the client
+# (FHEMWEB, telnet, ...) in $hash->{CL}, DOIF, notify, at and other modules
+# send their commands without a client.
+our %fhempy_setRecorders;
+our $fhempy_origDoSet;
+# set by BindingsIo while it runs a command of a fhempy device
+our $BindingsIo_commandFrom;
+
+sub
+fhempy_hookDoSet()
+{
+  return if ($fhempy_origDoSet);
+  $fhempy_origDoSet = \&main::DoSet;
+  no warnings 'redefine';
+  # by name, a reload of this module changes the hook as well
+  *main::DoSet = sub(@) { return fhempy_DoSet(@_); };
+  return;
+}
+
+sub
+fhempy_DoSet(@)
+{
+  my @a = @_;
+  if (%fhempy_setRecorders && defined($a[0]) && defined($a[1]) && $a[1] ne "?") {
+    eval { fhempy_recordSet(\@a); 1 }
+      or Log3 undef, 4, "fhempy: failed to record set @a: $@";
+  }
+  return $fhempy_origDoSet->(@a);
+}
+
+# ("user", client TYPE), ("fhempy", fhempy device) or ("auto", module TYPE)
+sub
+fhempy_setSource($)
+{
+  my ($hash) = @_;
+  my $cl = $hash->{CL};
+  return ("user", $cl->{TYPE} // "") if (ref($cl) eq "HASH");
+  for (my $i = 1; $i < 60; $i++) {
+    my @frame = caller($i);
+    last if (!@frame);
+    my $sub = $frame[3] // "";
+    next if ($sub !~ /^main::([A-Za-z0-9]+)_/);
+    my $type = $1;
+    next if (!$modules{$type});
+    next if ($sub =~ /^main::fhempy_(DoSet|recordSet|setSource)$/);
+    return ("fhempy", $BindingsIo_commandFrom // "") if ($type eq "BindingsIo");
+    return ("auto", $type);
+  }
+  return ("auto", "");
+}
+
+sub
+fhempy_recordSet($)
+{
+  my ($a) = @_;
+  my $dev = $a->[0];
+  return if (!defined($defs{$dev}));
+  my ($source, $detail) = fhempy_setSource($defs{$dev});
+  my $now = sprintf("%.3f", time());
+  my $args = join(" ", map { $_ // "" } @{$a}[1..$#{$a}]);
+  foreach my $name (keys %fhempy_setRecorders) {
+    my $hash = $defs{$name};
+    if (!defined($hash)) {
+      delete $fhempy_setRecorders{$name};
+      next;
+    }
+    next if ($name eq $dev);
+    my $queue = $hash->{".recordedSets"} //= [];
+    next if (@{$queue} >= 2000);
+    push(@{$queue}, [$now, $dev, $args, $source, $detail]);
+    if (!$hash->{".recordTimer"}) {
+      $hash->{".recordTimer"} = 1;
+      InternalTimer(gettimeofday() + 1, "fhempy_sendRecordedEvents", $hash, 0);
+    }
+  }
+  return;
+}
+
+# Called by Python modules (habits) to receive all set commands together
+# with the events of fhempy_setEventRecorder: [time, device, args, source,
+# detail], source is user (detail: client TYPE), fhempy (detail: fhempy
+# device) or auto (detail: TYPE of the module, e.g. DOIF, notify, at)
+sub
+fhempy_setSetRecorder($$)
+{
+  my ($name, $enable) = @_;
+  my $hash = $defs{$name};
+  return "Unknown device $name" if (!defined($hash));
+  fhempy_hookDoSet();
+  if ($enable) {
+    $fhempy_setRecorders{$name} = 1;
+  } else {
+    delete $fhempy_setRecorders{$name};
+    delete $hash->{".recordedSets"};
+  }
+  return undef;
+}
+
+sub
+fhempy_habitsMentions($$)
+{
+  my ($text, $name) = @_;
+  return $text =~ /(?<![\w.])\Q$name\E(?![\w.])/;
+}
+
+# Automations (notify, DOIF, at, watchdog, ...) which already react on the
+# event of $trigger ("" for time rules) and change $target, comma separated.
+# $time (HH:MM) for time rules: automations mentioning a time near it.
+sub
+fhempy_habitsCovered($$$;$)
+{
+  my ($trigger, $event, $target, $time) = @_;
+  my @found;
+  my $minutes;
+  if (defined($time) && $time =~ /^(\d\d):(\d\d)$/) {
+    $minutes = $1 * 60 + $2;
+  }
+  foreach my $d (sort keys %defs) {
+    my $h = $defs{$d};
+    next if ($d eq $trigger || $d eq $target || $h->{TEMPORARY});
+    my $def = $h->{DEF} // "";
+    next if ($def eq "" || !fhempy_habitsMentions($def, $target));
+    next if (IsDisabled($d));
+    if (defined($minutes)) {
+      foreach my $hm ($def =~ /\b(\d\d?:\d\d)(?::\d\d)?\b/g) {
+        my ($hh, $mm) = split(":", $hm);
+        my $diff = abs($hh * 60 + $mm - $minutes);
+        $diff = 1440 - $diff if ($diff > 720);
+        if ($diff <= 30) {
+          push(@found, $d);
+          last;
+        }
+      }
+      next;
+    }
+    my $re = $h->{REGEXP};
+    if (($h->{TYPE} // "") eq "notify" && defined($re)) {
+      my $hit = eval { "$trigger:$event" =~ m/^$re$/s || $trigger =~ m/^$re$/s };
+      push(@found, $d) if ($hit);
+      next;
+    }
+    push(@found, $d) if (fhempy_habitsMentions($def, $trigger));
+  }
+  return join(",", @found);
+}
+
+# set commands of a device without their options, for physical changes
+sub
+fhempy_habitsSetCommands($)
+{
+  my ($name) = @_;
+  return "" if (!defined($defs{$name}));
+  my $list = getAllSets($name) // "";
+  return join(" ", map { (split(":", $_))[0] } split(" ", $list));
+}
+
+# TYPE, genericDeviceType, FHEMPYTYPE and alias of all devices for the
+# habits learner, the set commands of devices with an on/off like state
+sub
+fhempy_habitsDevices(;$)
+{
+  my ($only) = @_;
+  my %result;
+  foreach my $d ($only ? ($only) : keys %defs) {
+    my $h = $defs{$d};
+    next if (!defined($h) || $h->{TEMPORARY} || defined($h->{SNIPPET}));
+    my $state = ReadingsVal($d, "state", "");
+    my $sets = "";
+    $sets = fhempy_habitsSetCommands($d)
+      if ($state =~ /^(on|off|open|opened|closed|up|down|lock|unlock|locked|unlocked|play|pause|stop)\b/i);
+    $result{$d} = [$h->{TYPE} // "", AttrVal($d, "genericDeviceType", ""),
+                   $h->{FHEMPYTYPE} // "", AttrVal($d, "alias", ""), $sets];
+  }
+  return \%result;
+}
+
+# current readings of all devices as context for the habits learner:
+# {device: {reading: value}}, only short values, without fhempy devices
+sub
+fhempy_habitsSnapshot($)
+{
+  my ($skip) = @_;
+  my $skipRe = eval { qr/$skip/ } if (defined($skip) && $skip ne "");
+  my %result;
+  foreach my $d (keys %defs) {
+    my $h = $defs{$d};
+    next if ($h->{TEMPORARY} || !$h->{READINGS});
+    foreach my $r (keys %{$h->{READINGS}}) {
+      my $v = $h->{READINGS}{$r}{VAL};
+      next if (!defined($v) || length($v) > 40);
+      next if ($skipRe && "$d:$r: $v" =~ $skipRe);
+      $result{$d}{$r} = $v;
+    }
+  }
+  return \%result;
 }
 
 sub
