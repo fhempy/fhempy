@@ -159,7 +159,11 @@ LAYOUT_KEYS = (
     "speak",
     # days of the calendar shown: today, until tomorrow, 3, 7 or 14 days
     "cal_days",
+    # home page: what is shown in the left and right column, in this order
+    "home",
 )
+# columns of the home page
+HOME_COLUMNS = ("left", "right")
 # small, wide, tall, big
 TILE_SIZES = ("s", "w", "t", "b")
 ACCENTS = ("amber", "teal", "blue", "violet", "pink", "green", "lamps")
@@ -216,6 +220,14 @@ def clean_layout(layout):
             result[key] = value
         elif key == "cal_days" and not isinstance(value, bool) and value in CAL_DAYS:
             result[key] = value
+        elif key == "home":
+            if not isinstance(value, dict):
+                continue
+            result[key] = {
+                side: [str(v)[:200] for v in value[side][:60] if isinstance(v, str)]
+                for side in HOME_COLUMNS
+                if isinstance(value.get(side), list)
+            }
         elif isinstance(value, list):
             result[key] = [str(v)[:200] for v in value[:500]]
     return result

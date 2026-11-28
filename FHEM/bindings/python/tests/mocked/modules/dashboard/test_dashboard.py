@@ -2696,6 +2696,26 @@ def test_layout_calendar_days():
     assert clean_layout({"cal_days": True}) == {}
 
 
+def test_layout_home_columns():
+    layout = clean_layout(
+        {
+            "home": {
+                "left": ["rooms", "cam:Door", 5, "x" * 300],
+                "right": ["#Garden", "tile:lamp"],
+                "middle": ["weather"],
+            }
+        }
+    )
+    assert layout == {
+        "home": {
+            "left": ["rooms", "cam:Door", "x" * 200],
+            "right": ["#Garden", "tile:lamp"],
+        }
+    }
+    assert clean_layout({"home": ["rooms"]}) == {}
+    assert len(clean_layout({"home": {"left": ["a"] * 100}})["home"]["left"]) == 60
+
+
 def test_parse_floors():
     floors = model.parse_floors("EG=Küche, Wohnzimmer;OG=Bad,Küche;EG=Flur; =x")
     assert floors == [
