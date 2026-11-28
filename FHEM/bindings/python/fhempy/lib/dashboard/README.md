@@ -311,7 +311,8 @@ give a suggestion which is applied with one tap. Attribute `floors` holds them:
 ## Designing the home page
 
 Settings → *Design the home page* (per tablet) decides what the home page shows in its left and right column. Every
-section has buttons to move it up or down, to the other column (⇄) or to remove it (×). *Add* at the end of a column
+section is dragged by its bar to another place, also into the other column (on tablets right away, no long press),
+and × removes it. *Add* at the end of a column
 offers the sections not shown yet (notices, good night and leaving home, appliances, open and on, calendar, energy,
 lately at home, rooms, weather), every camera, a heading and any device as a tile. A camera on the home page shows its
 live picture with a red *Live* dot once it runs and still pictures until then; a tap opens it full screen. The room

@@ -99,7 +99,7 @@
     saver: "Bildschirmschoner", saverOff: "Aus", saverMin: "{n} min",
     name: "Name", place: "Standort", room: "Raum", theme: "Design", auto: "Automatisch", dark: "Dunkel", light: "Hell",
     rooms: "Räume", editTiles: "Kacheln bearbeiten", editDone: "Bearbeiten beenden", reset: "Zurücksetzen",
-    hwTitle: "Startseite gestalten", hwSetValue: "Bereiche, Kameras und Geräte links und rechts", hwLead: "↑ ↓ verschiebt, ⇄ wechselt die Seite, × entfernt. Nur für dieses Tablet.", hwAdd: "Hinzufügen", hwLeft: "Linke Spalte", hwRight: "Rechte Spalte", hwParts: "Bereiche", hwCameras: "Kameras", hwDevices: "Geräte", hwHeading: "Überschrift", hwHeadingPh: "z. B. Garten", hwCamera: "Kamera", hwCameraSub: "Livebild, Tippen zeigt sie groß", hwUp: "Nach oben", hwDown: "Nach unten", hwSide: "Auf die andere Seite", hwRemove: "Entfernen", hwGone: "Nicht mehr vorhanden", hwEmptyNow: "Gerade nichts anzuzeigen", hwMore: "{n} weitere, Namen eingeben", hwLive: "Live", hwNotices: "Hinweise", hwNoticesSub: "Eigene Hinweise und Erinnerungen", hwRoutines: "Gute Nacht und Haus verlassen", hwRoutinesSub: "Die zwei großen Knöpfe", hwAppliances: "Haushaltsgeräte", hwAppliancesSub: "Waschmaschine, Trockner, Spülmaschine", hwLeave: "Gerade offen und an", hwLeaveSub: "Offene Fenster, Lichter und Geräte mit „Alles aus“", hwCalendar: "Kalender", hwCalendarSub: "Termine heute und morgen, Müllabfuhr", hwEnergy: "Energie", hwEnergySub: "Solar, Verbrauch, Speicher und Tageskurve", hwLately: "Zuletzt passiert", hwLatelySub: "Die letzten Ereignisse aus dem Verlauf", hwRooms: "Räume", hwRoomsSub: "Die Raumkarten, sortierbar", hwWeather: "Wetter", hwWeatherSub: "Jetzt und die nächsten Tage",
+    hwTitle: "Startseite gestalten", hwSetValue: "Bereiche, Kameras und Geräte links und rechts", hwLead: "Bereiche an ihrer Leiste ziehen, auch in die andere Spalte. × entfernt. Nur für dieses Tablet.", hwAdd: "Hinzufügen", hwLeft: "Linke Spalte", hwRight: "Rechte Spalte", hwParts: "Bereiche", hwCameras: "Kameras", hwDevices: "Geräte", hwHeading: "Überschrift", hwHeadingPh: "z. B. Garten", hwCamera: "Kamera", hwCameraSub: "Livebild, Tippen zeigt sie groß", hwRemove: "Entfernen", hwGone: "Nicht mehr vorhanden", hwEmptyNow: "Gerade nichts anzuzeigen", hwMore: "{n} weitere, Namen eingeben", hwLive: "Live", hwNotices: "Hinweise", hwNoticesSub: "Eigene Hinweise und Erinnerungen", hwRoutines: "Gute Nacht und Haus verlassen", hwRoutinesSub: "Die zwei großen Knöpfe", hwAppliances: "Haushaltsgeräte", hwAppliancesSub: "Waschmaschine, Trockner, Spülmaschine", hwLeave: "Gerade offen und an", hwLeaveSub: "Offene Fenster, Lichter und Geräte mit „Alles aus“", hwCalendar: "Kalender", hwCalendarSub: "Termine heute und morgen, Müllabfuhr", hwEnergy: "Energie", hwEnergySub: "Solar, Verbrauch, Speicher und Tageskurve", hwLately: "Zuletzt passiert", hwLatelySub: "Die letzten Ereignisse aus dem Verlauf", hwRooms: "Räume", hwRoomsSub: "Die Raumkarten, sortierbar", hwWeather: "Wetter", hwWeatherSub: "Jetzt und die nächsten Tage",
     rpLight: "Licht", rpSwitches: "Schalter", rpBlinds: "Rollläden", rpMore: "Mehr in diesem Raum", rpOpenRoom: "Ganzen Raum öffnen", rpNofM: "{n} von {m} an", rpAllOffShort: "Alle aus", rpHeatsNow: "Heizt gerade", rpHoldRing: "Ring ziehen zum Einstellen", rpReached: "Soll erreicht", rpSetTo: "Soll {t}°",
     switchHttps: "Zu https wechseln (für Sprechen)", energy: "Energie", solar: "Solar", usage: "Verbrauch", voltage: "Spannung", current: "Strom", energyToday: "Heute", energyTotal: "Gesamt",
     grid: "Netz", storage: "Speicher", price: "Preis", surplus: "Überschuss", fromGrid: "Netzbezug",
@@ -202,7 +202,7 @@
     saver: "Screensaver", saverOff: "Off", saverMin: "{n} min",
     name: "Name", place: "Place", room: "Room", theme: "Design", auto: "Automatic", dark: "Dark", light: "Light",
     rooms: "Rooms", editTiles: "Edit tiles", editDone: "Done editing", reset: "Reset",
-    hwTitle: "Design the home page", hwSetValue: "Sections, cameras and devices left and right", hwLead: "↑ ↓ moves, ⇄ switches the side, × removes. Only for this tablet.", hwAdd: "Add", hwLeft: "Left column", hwRight: "Right column", hwParts: "Sections", hwCameras: "Cameras", hwDevices: "Devices", hwHeading: "Heading", hwHeadingPh: "e.g. Garden", hwCamera: "Camera", hwCameraSub: "Live picture, a tap shows it big", hwUp: "Move up", hwDown: "Move down", hwSide: "To the other side", hwRemove: "Remove", hwGone: "No longer there", hwEmptyNow: "Nothing to show right now", hwMore: "{n} more, type a name", hwLive: "Live", hwNotices: "Notices", hwNoticesSub: "Own notices and reminders", hwRoutines: "Good night and leaving home", hwRoutinesSub: "The two big buttons", hwAppliances: "Appliances", hwAppliancesSub: "Washer, dryer, dishwasher", hwLeave: "Open and on", hwLeaveSub: "Open windows, lights and devices with “All off”", hwCalendar: "Calendar", hwCalendarSub: "Events today and tomorrow, bin collection", hwEnergy: "Energy", hwEnergySub: "Solar, usage, storage and the day curve", hwLately: "Lately at home", hwLatelySub: "The latest events of the history", hwRooms: "Rooms", hwRoomsSub: "The room cards, sortable", hwWeather: "Weather", hwWeatherSub: "Now and the next days",
+    hwTitle: "Design the home page", hwSetValue: "Sections, cameras and devices left and right", hwLead: "Drag sections by their bar, also into the other column. × removes. Only for this tablet.", hwAdd: "Add", hwLeft: "Left column", hwRight: "Right column", hwParts: "Sections", hwCameras: "Cameras", hwDevices: "Devices", hwHeading: "Heading", hwHeadingPh: "e.g. Garden", hwCamera: "Camera", hwCameraSub: "Live picture, a tap shows it big", hwRemove: "Remove", hwGone: "No longer there", hwEmptyNow: "Nothing to show right now", hwMore: "{n} more, type a name", hwLive: "Live", hwNotices: "Notices", hwNoticesSub: "Own notices and reminders", hwRoutines: "Good night and leaving home", hwRoutinesSub: "The two big buttons", hwAppliances: "Appliances", hwAppliancesSub: "Washer, dryer, dishwasher", hwLeave: "Open and on", hwLeaveSub: "Open windows, lights and devices with “All off”", hwCalendar: "Calendar", hwCalendarSub: "Events today and tomorrow, bin collection", hwEnergy: "Energy", hwEnergySub: "Solar, usage, storage and the day curve", hwLately: "Lately at home", hwLatelySub: "The latest events of the history", hwRooms: "Rooms", hwRoomsSub: "The room cards, sortable", hwWeather: "Weather", hwWeatherSub: "Now and the next days",
     rpLight: "Light", rpSwitches: "Switches", rpBlinds: "Blinds", rpMore: "More in this room", rpOpenRoom: "Open the whole room", rpNofM: "{n} of {m} on", rpAllOffShort: "All off", rpHeatsNow: "Heating now", rpHoldRing: "Drag the ring to set", rpReached: "Target reached", rpSetTo: "Set to {t}°",
     switchHttps: "Switch to https (for talking)", energy: "Energy", solar: "Solar", usage: "Usage", voltage: "Voltage", current: "Current", energyToday: "Today", energyTotal: "Total",
     grid: "Grid", storage: "Battery", price: "Price", surplus: "Surplus", fromGrid: "From grid",
@@ -297,9 +297,6 @@
     tree: '<path d="M12 3l6 9h-3l4 6H5l4-6H6l6-9zM12 18v3"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
     stairs: '<path d="M3 20h5v-4h4v-4h4V8h5"/>',
-    up: '<path d="M6 15l6-6 6 6"/>',
-    down: '<path d="M6 9l6 6 6-6"/>',
-    swap: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',
     cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     type: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>'
   };
@@ -423,7 +420,7 @@
       var setupBefore = JSON.stringify((S.header && S.header.notice_setup) || {});
       S.header = m.header; checkNotices(); checkApplianceAlert();
       if (S.sheet && S.sheet.id && setupBefore !== JSON.stringify(m.header.notice_setup || {})) { renderSheet(); }
-      renderHeader(); if (S.sheet && (S.sheet.batteries || S.sheet.people || S.sheet.routine || S.sheet.weather)) { renderSheet(); } if (S.tab === "home" && !(tdrag && tdrag.active)) { renderContent(); } if (S.saver) { renderSaver(); } return; }
+      renderHeader(); if (S.sheet && (S.sheet.batteries || S.sheet.people || S.sheet.routine || S.sheet.weather)) { renderSheet(); } if (S.tab === "home" && !(tdrag && tdrag.active) && !(hwdrag && hwdrag.active)) { renderContent(); } if (S.saver) { renderSaver(); } return; }
     if (m.type === "bug_info") { S.bugInfo = m.info; if (S.sheet && S.sheet.page === "buginfo") { renderSettings(); } return; }
     if (m.type === "motion") {
       if (S.tablet && S.tablet.room && m.rooms.indexOf(S.tablet.room) >= 0) { wake(); }
@@ -909,7 +906,7 @@
       div.innerHTML = tileHtml(id, S.edit ? editStateOf(id) : null);
       if (div.firstChild) { el.parentNode.replaceChild(div.firstChild, el); }
     }
-    if (S.tab === "home" && !(tdrag && tdrag.active)) { renderContent(); }
+    if (S.tab === "home" && !(tdrag && tdrag.active) && !(hwdrag && hwdrag.active)) { renderContent(); }
   }
   function cssEsc(s) { return String(s).replace(/["\\]/g, "\\$&"); }
   function editStateOf(id) { return (layout().hidden_tiles || []).indexOf(id) >= 0 ? "hidden" : "shown"; }
@@ -1316,12 +1313,9 @@
     return html;
   }
   function homeEditBox(entry, side, i, n, inner) {
-    var at = side + ":" + i;
-    return '<div class="hwbox"><div class="hwbar">' + I(partIcon(entry), 18) + "<b>" + esc(partName(entry)) + "</b>" +
-      '<button class="round sm" data-hwmove="' + at + '" data-hwdir="-1"' + (i ? "" : " disabled") + ' aria-label="' + esc(t("hwUp")) + '">' + I("up", 18) + "</button>" +
-      '<button class="round sm" data-hwmove="' + at + '" data-hwdir="1"' + (i < n - 1 ? "" : " disabled") + ' aria-label="' + esc(t("hwDown")) + '">' + I("down", 18) + "</button>" +
-      '<button class="round sm hwside" data-hwmove="' + at + '" data-hwdir="side" aria-label="' + esc(t("hwSide")) + '">' + I("swap", 18) + "</button>" +
-      '<button class="round sm" data-hwdel="' + at + '" aria-label="' + esc(t("hwRemove")) + '">' + I("x", 18) + "</button></div>" +
+    // the bar is the handle: drag it to another place, also into the other column
+    return '<div class="hwbox" data-hwentry="' + esc(entry) + '"><div class="hwbar" data-hwgrip="1">' + I("grip", 18) + I(partIcon(entry), 18) + "<b>" + esc(partName(entry)) + "</b>" +
+      '<button class="round sm" data-hwdel="' + side + ":" + i + '" aria-label="' + esc(t("hwRemove")) + '">' + I("x", 18) + "</button></div>" +
       // only the room cards can be sorted inside, the rest is a preview
       '<div class="hwin' + (entry === "rooms" ? " act" : "") + '">' + inner + "</div></div>";
   }
@@ -1340,17 +1334,58 @@
     var cols = [homeColumnHtml(h.left, "left", edit), homeColumnHtml(h.right, "right", edit)];
     // one column when a side shows nothing (outside of edit mode)
     if (!edit) { cols = cols.filter(Boolean); }
-    return statusChipsHtml() + top + '<div class="home' + (cols.length > 1 ? " split" : "") + (edit ? " hwedit" : "") + '">' + cols.map(function (c) { return '<div class="hwcol">' + c + "</div>"; }).join("") + "</div>";
+    return statusChipsHtml() + top + '<div class="home' + (cols.length > 1 ? " split" : "") + (edit ? " hwedit" : "") + '">' + cols.map(function (c, i) { return '<div class="hwcol"' + (edit ? ' data-hwcol="' + (i ? "right" : "left") + '"' : "") + ">" + c + "</div>"; }).join("") + "</div>";
   }
-  function homeMove(at, dir) {
-    var h = homeLayout(), p = at.split(":"), side = p[0], i = +p[1], list = h[side]; if (!list || i >= list.length) { return; }
-    var entry = list[i];
-    if (dir === "side") { list.splice(i, 1); h[side === "left" ? "right" : "left"].push(entry); } else {
-      var j = i + Number(dir); if (j < 0 || j >= list.length) { return; }
-      list[i] = list[j]; list[j] = entry;
+  // drag and drop of the parts: the bar of a part is the handle
+  var hwdrag = null;
+  function homeDragStart(ev) {
+    if (!S.edit || S.tab !== "home" || closest(ev.target, "data-hwdel")) { return false; }
+    var grip = closest(ev.target, "data-hwgrip"), box = grip && closest(grip, "data-hwentry"); if (!box) { return false; }
+    hwdrag = { el: box, x: ev.clientX, y: ev.clientY, active: false };
+    return true;
+  }
+  function homeDragMove(x, y) {
+    var content = document.getElementById("content");
+    if (content) {
+      // near the top or the bottom the page scrolls along
+      var r = content.getBoundingClientRect();
+      if (y < r.top + 70) { content.scrollTop -= 14; } else if (y > r.bottom - 70) { content.scrollTop += 14; }
     }
+    var over = document.elementFromPoint(x, y); if (!over) { return; }
+    var target = closest(over, "data-hwentry"), col = closest(over, "data-hwcol");
+    if (target && target !== hwdrag.el) {
+      var tr = target.getBoundingClientRect();
+      target.parentNode.insertBefore(hwdrag.el, y > tr.top + tr.height / 2 ? target.nextSibling : target);
+    } else if (!target && col) {
+      // below the last part of a column, or into an empty column: before its add button
+      var add = col.querySelector("[data-hwadd]"), boxes = col.querySelectorAll("[data-hwentry]"), last = boxes[boxes.length - 1];
+      if (!last || y > last.getBoundingClientRect().bottom) { if (hwdrag.el.nextSibling !== add) { col.insertBefore(hwdrag.el, add); } }
+    }
+  }
+  function homeDragEnd() {
+    var d = hwdrag; hwdrag = null; if (!d || !d.active) { return; }
+    d.el.classList.remove("hwdragging"); document.body.classList.remove("dragging");
+    var h = { left: [], right: [] };
+    document.querySelectorAll("[data-hwcol]").forEach(function (col) {
+      var side = col.getAttribute("data-hwcol");
+      col.querySelectorAll("[data-hwentry]").forEach(function (b) { h[side].push(b.getAttribute("data-hwentry")); });
+    });
+    dragEnded = Date.now();
     saveHome(h);
   }
+  document.addEventListener("pointerdown", function (ev) { if (homeDragStart(ev)) { ev.preventDefault(); } });
+  document.addEventListener("pointermove", function (ev) {
+    if (!hwdrag) { return; }
+    if (!hwdrag.active) {
+      if (Math.abs(ev.clientX - hwdrag.x) + Math.abs(ev.clientY - hwdrag.y) < 6) { return; }
+      hwdrag.active = true; hwdrag.el.classList.add("hwdragging"); document.body.classList.add("dragging");
+      if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) { /* not allowed */ } }
+    }
+    ev.preventDefault(); homeDragMove(ev.clientX, ev.clientY);
+  });
+  document.addEventListener("pointerup", homeDragEnd);
+  document.addEventListener("pointercancel", homeDragEnd);
+  document.addEventListener("touchmove", function (ev) { if (hwdrag && hwdrag.active) { ev.preventDefault(); } }, { passive: false });
   function homeRemove(at) {
     var h = homeLayout(), p = at.split(":"), list = h[p[0]]; if (!list) { return; }
     list.splice(+p[1], 1); saveHome(h);
@@ -4065,7 +4100,6 @@
       S.edit = true; closeSheet(); if (S.tab === "history") { var first = visibleRooms()[0]; if (first) { S.tab = "room:" + first.name; } } renderTabs(); renderContent(); return;
     }
     if ((el = closest(target, "data-editdone"))) { S.edit = false; renderContent(); return; }
-    if ((el = closest(target, "data-hwmove"))) { homeMove(el.getAttribute("data-hwmove"), el.getAttribute("data-hwdir")); return; }
     if ((el = closest(target, "data-hwdel"))) { homeRemove(el.getAttribute("data-hwdel")); return; }
     if ((el = closest(target, "data-hwadd"))) { S.sheet = { hwadd: el.getAttribute("data-hwadd") }; renderSheet(); return; }
     if ((el = closest(target, "data-hwput")) && S.sheet && S.sheet.hwadd) { homeAdd(S.sheet.hwadd, el.getAttribute("data-hwput")); return; }

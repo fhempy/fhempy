@@ -896,10 +896,11 @@ body.lite .apart, body.lite .apbtn, body.lite .apfull * { animation: none !impor
 .hwtop > div { flex: 1 1 260px; display: flex; flex-direction: column; gap: 2px; }
 .hwtop span { color: var(--mu); font-size: 14px; }
 .hwbox { border-radius: 24px; border: 2px dashed var(--line); padding: 10px; display: flex; flex-direction: column; gap: 10px; }
-.hwbar { display: flex; align-items: center; gap: 8px; color: var(--mu); padding: 0 2px; }
+.hwbar { display: flex; align-items: center; gap: 8px; color: var(--mu); padding: 0 2px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.hwdragging { opacity: .85; border-color: var(--amber); background: var(--card); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.hwdragging .hwbar { cursor: grabbing; }
 .hwbar b { flex: 1; color: var(--tx); font-size: 15px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hwbar .round.sm { width: 40px; height: 40px; font-size: 18px; flex: none; }
-.hwbar .round.sm[disabled] { opacity: .3; }
 .hwin { pointer-events: none; }
 .hwin.act { pointer-events: auto; }
 .hwempty { min-height: 64px; display: grid; place-items: center; color: var(--mu); font-size: 14px; border-radius: 18px; background: var(--card); }
