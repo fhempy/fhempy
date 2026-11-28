@@ -202,6 +202,10 @@ The details of a blind show a window whose blind moves like the real one: drag i
 *Up*, *50 %*, *Down* and *Stop* (when the device knows `stop`). Tiles and the room popup show a small window with the
 current position, the room popup also has one slider for all blinds of the room.
 
+Venetian blinds with a set command for their slats taking 0 (closed) to 100 (open), e.g. `pct_slats`, `slats`,
+`tilt` or `tilt_position`, get a row *Slats* in their details: closed, 25 %, 50 %, 75 % or open, with the current
+tilt from the reading of the same name.
+
 ## Thermostats
 
 The details of a thermostat show a ring: drag the knob to the wanted temperature, or use − and +. The range and steps

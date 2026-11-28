@@ -24,6 +24,7 @@
     chMaint: "Wartung", chMaintN: "{n} Geräte", ovMaint: "Wartung", ovMaintLead: "Diese Geräte brauchen Aufmerksamkeit.", mtUnreachable: "nicht erreichbar", mtSilent: "keine Werte {t}", mtOk: "Alles in Ordnung.", mtBattery: "Batterie schwach",
     offDone: "{n} Geräte aus.", offLeft: "Noch an: {names}", offAgain: "Nochmal",
     pinTitle: "PIN eingeben", pinLead: "Die Einstellungen sind mit einer PIN geschützt.", pinWrong: "Falsche PIN.", pinWait: "Zu viele Versuche. Bitte in 5 Minuten nochmal.", pinOpen: "Entsperrt für 10 Minuten.", pinLocked: "Gesperrt, bitte PIN eingeben.", pinOk: "OK",
+    slats: "Lamellen", slatsOpen: "Offen", slatsClosed: "Zu",
     calRange: "Kalender", calRangeLead: "Wie weit im Voraus", calTwo: "Bis morgen", calDaysN: "{n} Tage",
     calTitle: "Heute", calTomorrow: "Morgen", calAllDay: "ganztags", calNow: "jetzt", binTitle: "Müll", binToday: "Heute: {what}", binTomorrow: "Morgen: {what}",
     ntTitle: "Meldung auf Zuhause", ntHint: "Zeigt den Text auf Zuhause, solange das Gerät an, offen oder ausgelöst ist. Mit dem Haken wird es zurückgesetzt.", ntText: "Text, z. B. Post ist da", ntSave: "Speichern", ntDone: "Erledigt", ntSaved: "Gespeichert",
@@ -128,6 +129,7 @@
     chMaint: "Maintenance", chMaintN: "{n} devices", ovMaint: "Maintenance", ovMaintLead: "These devices need attention.", mtUnreachable: "not reachable", mtSilent: "no values {t}", mtOk: "Everything is fine.", mtBattery: "battery low",
     offDone: "{n} devices off.", offLeft: "Still on: {names}", offAgain: "Try again",
     pinTitle: "Enter PIN", pinLead: "The settings are protected by a PIN.", pinWrong: "Wrong PIN.", pinWait: "Too many tries. Please try again in 5 minutes.", pinOpen: "Unlocked for 10 minutes.", pinLocked: "Locked, please enter the PIN.", pinOk: "OK",
+    slats: "Slats", slatsOpen: "Open", slatsClosed: "Closed",
     calRange: "Calendar", calRangeLead: "How far ahead", calTwo: "Until tomorrow", calDaysN: "{n} days",
     calTitle: "Today", calTomorrow: "Tomorrow", calAllDay: "all day", calNow: "now", binTitle: "Bins", binToday: "Today: {what}", binTomorrow: "Tomorrow: {what}",
     ntTitle: "Notice on Home", ntHint: "Shows the text on Home while the device is on, open or triggered. The tick resets it.", ntText: "Text, e.g. Mail is here", ntSave: "Save", ntDone: "Done", ntSaved: "Saved",
@@ -533,6 +535,20 @@
   var VIEWS = ["vacuum", "car", "wallbox", "heatpump", "irrigation"];
   var FAN_MODES = ["off", "low", "medium", "high"];
   function fanText(f) { return f && f.mode ? t("fan" + f.mode.charAt(0).toUpperCase() + f.mode.slice(1)) + (f.percent && f.mode !== "off" ? " · " + f.percent + " %" : "") : "–"; }
+  // slats of venetian blinds: 0 closed .. 100 open
+  var SLAT_STEPS = [0, 25, 50, 75, 100];
+  function slatsHtml(value) {
+    var near = value === undefined || value === null ? null : SLAT_STEPS.reduce(function (a, b) { return Math.abs(b - value) < Math.abs(a - value) ? b : a; });
+    return '<div class="group"><div class="label">' + esc(t("slats")) + (near === null ? "" : " · " + Math.round(value) + " %") + '</div><div class="seg slats">' + SLAT_STEPS.map(function (v) {
+      return '<button class="' + (near === v ? "on" : "") + '" data-slats="' + v + '">' + slatIcon(v) + "<span>" + esc(v === 0 ? t("slatsClosed") : v === 100 ? t("slatsOpen") : v + " %") + "</span></button>";
+    }).join("") + "</div></div>";
+  }
+  // the slats seen from the side: flat when open, steep when closed
+  function slatIcon(v) {
+    var a = (100 - v) / 100 * 70, rad = a * Math.PI / 180, dx = 7 * Math.cos(rad), dy = 7 * Math.sin(rad), p = "";
+    [6, 12, 18].forEach(function (y) { p += "M" + (12 - dx).toFixed(1) + " " + (y - dy).toFixed(1) + "L" + (12 + dx).toFixed(1) + " " + (y + dy).toFixed(1); });
+    return '<svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="' + p + '"/></svg>';
+  }
   function fanHtml(f) {
     return '<div class="group"><div class="label">' + esc(t("fan")) + '</div><div class="seg fanseg">' + FAN_MODES.map(function (m) {
       return '<button class="' + ((f && f.mode) === m ? "on" : "") + '" data-fanmode="' + m + '">' + esc(t("fan" + m.charAt(0).toUpperCase() + m.slice(1))) + "</button>";
@@ -1802,6 +1818,7 @@
       var bp = st.position;
       body += '<div class="group"><div class="actions wbtns"><button class="pill' + (bp >= 99 ? " on" : "") + '" data-do="up">' + esc(t("up")) + '</button><button class="pill' + (bp >= 45 && bp <= 55 ? " on" : "") + '" data-half="1">' + esc(t("half")) + "</button>" +
         '<button class="pill' + (bp !== undefined && bp <= 1 ? " on" : "") + '" data-do="down">' + esc(t("down")) + "</button>" + (tile.stop ? '<button class="pill" data-do="stop">' + esc(t("stop")) + "</button>" : "") + "</div></div>";
+      if (tile.slats) { body += slatsHtml(st.slats); }
     } else if (k === "thermostat") {
       body += '<div class="tring">' + climateHtml(tile) + "</div>";
     } else if (k === "lock") {
@@ -4136,6 +4153,7 @@
     if ((el = closest(target, "data-reload"))) { location.reload(); return; }
     if ((el = closest(target, "data-retry"))) { retry(el.getAttribute("data-retry")); return; }
     if (viewClick(target)) { return; }
+    if ((el = closest(target, "data-slats")) && S.sheet && S.sheet.id) { var sv = +el.getAttribute("data-slats"); act(S.sheet.id, "slats", sv, { slats: sv }); renderSheet(); return; }
     if ((el = closest(target, "data-do"))) {
       var sid = S.sheet.id, what = el.getAttribute("data-do");
       if (what === "unlock" && !armed(el, "unlock:" + sid, t("unlockSure"))) { return; }
