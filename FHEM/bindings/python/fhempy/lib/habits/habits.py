@@ -387,7 +387,7 @@ class habits(generic.FhemModule):
         if isinstance(snapshot, dict):
             own = self.hash["NAME"]
             snapshot.pop(own, None)
-            self.miner.set_initial_state(snapshot)
+            self.miner.set_initial_state(snapshot, time.time())
         if self._stopping:
             return
         fhem.register_recorder_listener(
@@ -746,7 +746,7 @@ class habits(generic.FhemModule):
         rule = self.miner.by_suggestion(int(params["suggestion"]))
         if rule is None:
             return self.text("unknown", n=params["suggestion"])
-        return self._analysis_text(rule, self.miner.analyse(rule))
+        return self._analysis_text(rule, self.miner.analyse(rule, details=True))
 
     def get_candidates(self, hash, params):
         rules = [

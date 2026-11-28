@@ -10,10 +10,10 @@ become candidate rules "trigger -> action", times of day become candidate
 rules "at 07:00 -> action". Each later trigger is an observation: hit if
 the user did the action within the window, miss if not, nothing if the
 target already was in that state (the automation wouldn't have changed
-anything) or an automation switched it. A snapshot of all context values
-(lux, temperature, weather, presence, dark, weekend, time of day) is kept
-with every observation, conditions.learn() finds the condition under which
-the rule holds. A rule is suggested when it would have been right the last
+anything) or an automation switched it. Every reading of every device is
+context (history.py keeps all changes, plus dark, weekend, time of day),
+conditions.learn() finds the condition under which the rule holds, learned
+before and validated on the last min_streak hits. A rule is suggested when it would have been right the last
 min_streak times in a row (under its condition), its hit rate is high and
 chance alone can't explain it (binomial test against the rate of the
 action)."""
@@ -25,6 +25,7 @@ import time
 
 from ..timeline import classify
 from . import conditions, stats
+from .history import History
 
 WINDOW = 60
 # trigger device of time rules and the time of day feature
@@ -37,8 +38,10 @@ MAX_P_VALUE = 0.01
 HALF_LIFE_DAYS = 30
 MAX_OBSERVATIONS = 40
 MAX_RULES = 3000
-MAX_SNAPSHOTS = 1500
-MAX_FEATURES = 250
+# readings used as context (all non technical readings of all devices)
+MAX_FEATURES = 5000
+# contexts of observation times kept in memory for the analysis
+CONTEXT_CACHE = 500
 # new candidate rules of one action, the latest triggers
 MAX_NEW_TRIGGERS = 25
 # set commands and the events they cause belong together
@@ -169,7 +172,7 @@ class Rule:
         )  # (device, reading, value) or (TIME_FEATURE, minute, "")
         self.action = tuple(action)  # (device, command)
         self.created = created
-        self.observations = []  # [time, outcome, snapshot id]
+        self.observations = []  # [time, outcome, time of the context]
         self.delays = []
         self.minutes = []  # time rules: minutes of day of the hits
         self.status = "candidate"
@@ -271,11 +274,10 @@ class Miner:
         self.action_counts = collections.Counter()
         self.user_devices = set()
         self.changed = {}  # (device, reading) -> time of the last change
-        self.snapshots = {}  # id -> (time, features)
-        self.next_snapshot = 1
-        self._last_snapshot = None
-        self.recent = collections.deque()  # (time, trigger, snapshot id)
-        self.pending = {}  # rule key -> (time, snapshot id)
+        self.history = History()
+        self._contexts = collections.OrderedDict()
+        self.recent = collections.deque()  # (time, trigger, context time)
+        self.pending = {}  # rule key -> (time, context time)
         self.last_sets = {}  # device -> (time, source)
         # device -> time until its changes belong to the last set command
         self.echo_until = {}
@@ -291,20 +293,19 @@ class Miner:
 
     def to_json(self):
         return {
-            "version": 1,
+            "version": 2,
             "started": self.started,
             "rules": [rule.to_json() for rule in self.rules.values()],
             "action_counts": [[list(k), v] for k, v in self.action_counts.items()],
             "user_devices": sorted(self.user_devices),
             "ignored": sorted(self.ignored),
-            "snapshots": {str(k): v for k, v in self.snapshots.items()},
-            "next_snapshot": self.next_snapshot,
+            "history": self.history.to_json(),
             "next_id": self.next_id,
             "user_actions": self.user_actions,
         }
 
     def load(self, data):
-        if not data or data.get("version") != 1:
+        if not data or data.get("version") != 2:
             return
         self.started = data.get("started", self.started)
         for item in data.get("rules", []):
@@ -316,10 +317,8 @@ class Miner:
             self.action_counts[tuple(key)] = count
         self.user_devices = set(data.get("user_devices", []))
         self.ignored = set(data.get("ignored", []))
-        self.snapshots = {
-            int(k): (v[0], v[1]) for k, v in data.get("snapshots", {}).items()
-        }
-        self.next_snapshot = data.get("next_snapshot", len(self.snapshots) + 1)
+        self.history.load(data.get("history"))
+        self.features.update(dict.fromkeys(self.history.series, True))
         self.next_id = data.get("next_id", 1)
         self.user_actions = data.get("user_actions", 0)
 
@@ -389,50 +388,40 @@ class Miner:
         return trigger_value(value)
 
     def snapshot(self, timestamp):
-        """id of a snapshot of all context values now"""
-        if self._last_snapshot and timestamp - self._last_snapshot[0] < 2:
-            return self._last_snapshot[1]
-        features = self._builtin_features(timestamp)
-        for (device, reading), value in self.state.items():
-            name = f"{device}:{reading}"
-            if name not in self.features:
-                continue
-            parsed = self._feature_allowed(device, reading, value)
-            if parsed is not None:
-                features[name] = parsed
-        sid = self.next_snapshot
-        self.next_snapshot += 1
-        self.snapshots[sid] = (timestamp, features)
-        self._last_snapshot = (timestamp, sid)
-        if len(self.snapshots) > MAX_SNAPSHOTS * 1.2:
-            self._gc_snapshots()
-        return sid
+        """the context of an observation now: all values are in the history,
+        the time is enough to read them back"""
+        return round(timestamp, 1)
 
-    def _gc_snapshots(self):
-        used = {sid for _, _, sid in self.recent}
-        used.update(sid for _, sid in self.pending.values())
-        for rule in self.rules.values():
-            used.update(o[2] for o in rule.observations)
-        for sid in [sid for sid in self.snapshots if sid not in used]:
-            del self.snapshots[sid]
-        # still too many: the oldest observations lose their context
-        if len(self.snapshots) > MAX_SNAPSHOTS:
-            for sid in sorted(self.snapshots)[: len(self.snapshots) - MAX_SNAPSHOTS]:
-                del self.snapshots[sid]
+    def context(self, timestamp):
+        """all values of all readings at that time and the built-in ones
+        (dark, weekend, time of day)"""
+        cached = self._contexts.get(timestamp)
+        if cached is not None:
+            self._contexts.move_to_end(timestamp)
+            return cached
+        features = self.history.at(timestamp)
+        features.update(self._builtin_features(timestamp))
+        self._contexts[timestamp] = features
+        if len(self._contexts) > CONTEXT_CACHE:
+            self._contexts.popitem(last=False)
+        return features
 
-    def _remember_feature(self, device, reading, value):
+    def _remember_feature(self, timestamp, device, reading, value):
         name = f"{device}:{reading}"
-        if name in self.features or len(self.features) >= MAX_FEATURES:
+        if name not in self.features and len(self.features) >= MAX_FEATURES:
             return
-        if self._feature_allowed(device, reading, value) is not None:
-            self.features[name] = True
+        parsed = self._feature_allowed(device, reading, value)
+        if parsed is None:
+            return
+        self.features[name] = True
+        self.history.record(name, timestamp, parsed)
 
-    def set_initial_state(self, readings):
+    def set_initial_state(self, readings, timestamp):
         """{device: {reading: value}} of FHEM when the learner starts"""
         for device, values in readings.items():
             for reading, value in values.items():
                 self.state[(device, reading)] = str(value)
-                self._remember_feature(device, reading, str(value))
+                self._remember_feature(timestamp, device, reading, str(value))
 
     # --- input ---
 
@@ -457,7 +446,7 @@ class Miner:
         key = (device, reading)
         old = self.state.get(key)
         self.state[key] = value
-        self._remember_feature(device, reading, value)
+        self._remember_feature(timestamp, device, reading, value)
         info = self.device_info.get(device, {})
         if info.get("own"):
             return
@@ -730,11 +719,7 @@ class Miner:
 
     def observations(self, rule):
         """(outcome, features) of the observations with context"""
-        result = []
-        for _, outcome, sid in rule.observations:
-            snapshot = self.snapshots.get(sid)
-            result.append((outcome, snapshot[1] if snapshot else {}))
-        return result
+        return [(outcome, self.context(at)) for _, outcome, at in rule.observations]
 
     def base_rate(self, rule, now):
         """probability that the user does the action by chance within the
@@ -744,11 +729,11 @@ class Miner:
         window = self.window if rule.kind == "event" else 2 * self.time_tolerance * 60
         return stats.chance(rate, window)
 
-    def analyse(self, rule, now=None):
+    def analyse(self, rule, now=None, details=False):
         now = time.time() if now is None else now
         observations = self.observations(rule)
         excluded = self._excluded(rule)
-        learned = conditions.learn(observations, excluded, self.min_streak)
+        learned = self._learn_conditions(observations, excluded)
         selected = [
             (o, obs)
             for o, obs in zip(rule.observations, observations)
@@ -780,8 +765,21 @@ class Miner:
             "lift": round(confidence / p0, 1) if p0 > 0 else math.inf,
             "p_value": p_value,
             "delay": delay,
-            "dependencies": conditions.dependencies(observations, excluded),
+            "dependencies": (
+                conditions.dependencies(observations, excluded) if details else []
+            ),
         }
+
+    def _learn_conditions(self, observations, excluded):
+        """with thousands of context values some separate hits and misses by
+        chance: the condition is learned from the observations before the
+        last min_streak hits and has to predict these (forward validation),
+        so "3 times in a row" are 3 times on new data"""
+        hit_positions = [i for i, (outcome, _) in enumerate(observations) if outcome]
+        if len(hit_positions) < self.min_streak:
+            return []
+        training = observations[: hit_positions[-self.min_streak]]
+        return conditions.learn(training, excluded, min_hits=2)
 
     def qualifies(self, analysis):
         return (
@@ -796,6 +794,8 @@ class Miner:
         by_action = {}
         for rule in rules:
             if rule.status != "candidate":
+                continue
+            if sum(o[1] for o in rule.observations) < self.min_streak:
                 continue
             analysis = self.analyse(rule, now)
             if self.qualifies(analysis):

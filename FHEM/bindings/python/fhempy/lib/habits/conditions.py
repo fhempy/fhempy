@@ -13,6 +13,7 @@ MAX_DEPTH = 2
 MIN_GAIN = 0.1
 # features missing in more observations are not used
 MIN_PRESENT = 0.6
+MIN_EXPLAINED = 2
 # built-in features, they are easier to understand and preferred on ties
 BUILTIN = ("@dark", "@weekend", "@time")
 
@@ -56,27 +57,34 @@ def _round_threshold(value, low, high):
 
 
 def _numeric_split(name, values, pos_all, n_all):
+    """best threshold of a numeric value, one sweep over the sorted values"""
     present = sorted(values, key=lambda item: item[0])
-    distinct = sorted({v for v, _ in present})
-    if len(distinct) < 2:
+    n_present = len(present)
+    pos_present = sum(y for _, y in present)
+    if present[0][0] == present[-1][0]:
         return None
-    spread = distinct[-1] - distinct[0] or 1.0
+    spread = present[-1][0] - present[0][0]
     best = None
-    for low, high in zip(distinct, distinct[1:]):
+    pos_below = 0
+    for index in range(n_present - 1):
+        low = present[index][0]
+        pos_below += present[index][1]
+        high = present[index + 1][0]
+        if high == low:
+            continue
         threshold = _round_threshold((low + high) / 2, low, high)
-        below = [y for v, y in present if v <= threshold]
-        above = [y for v, y in present if v > threshold]
-        for op, side in (("<=", below), (">", above)):
-            n_in = len(side)
-            pos_in = sum(side)
-            gain = stats.information_gain(pos_in, n_in, pos_all, n_all)
-            rate = pos_in / n_in if n_in else 0.0
+        n_below = index + 1
+        sides = (
+            ("<=", pos_below, n_below),
+            (">", pos_present - pos_below, n_present - n_below),
+        )
+        for op, pos_in, n_in in sides:
             candidate = {
                 "f": name,
                 "op": op,
                 "v": threshold,
-                "gain": gain,
-                "rate": rate,
+                "gain": stats.information_gain(pos_in, n_in, pos_all, n_all),
+                "rate": pos_in / n_in,
                 "hits": pos_in,
                 "n": n_in,
                 # wide gaps between hits and misses are robust
@@ -178,7 +186,8 @@ def learn(observations, excluded=(), min_hits=3):
     subset = list(observations)
     for _ in range(MAX_DEPTH):
         hits = sum(y for y, _ in subset)
-        if hits == len(subset) or hits < min_hits:
+        # nothing a condition could explain: no need to look at all values
+        if len(subset) - hits < MIN_EXPLAINED or hits < min_hits:
             break
         splits = feature_splits(subset, excluded)
         if not splits:
@@ -186,6 +195,11 @@ def learn(observations, excluded=(), min_hits=3):
         best = splits[0]
         rate = hits / len(subset)
         if best["gain"] < MIN_GAIN or best["hits"] < min_hits or best["rate"] <= rate:
+            break
+        # a single miss is noise (the hit rate covers it), a condition has to
+        # explain at least MIN_EXPLAINED misses
+        misses_explained = (len(subset) - hits) - (best["n"] - best["hits"])
+        if misses_explained < MIN_EXPLAINED:
             break
         condition = {"f": best["f"], "op": best["op"], "v": best["v"]}
         conditions.append(condition)

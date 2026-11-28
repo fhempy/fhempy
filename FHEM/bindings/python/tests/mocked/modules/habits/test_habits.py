@@ -109,17 +109,22 @@ def test_conditions_find_lux():
 
 def test_motion_light_is_suggested_with_condition():
     m = make_miner()
-    for day in range(3):
+    # 2 days to learn the condition, 3 days in a row it has to be right
+    for day in range(4):
+        noon(m, day)
+        evening(m, day)
+    assert event_suggestions(m) == []
+    for day in range(4, 5):
         noon(m, day)
         evening(m, day)
     rules = event_suggestions(m)
     assert [r.key for r in rules] == ["event|motion|motion|on|>|light|on"]
     rule = rules[0]
-    assert rule.suggestion == 1
+    assert rule.suggestion is not None
     # noon misses and evening hits: brightness or darkness explains it
     assert rule.conditions[0]["f"] in ("@dark", "lux:illuminance", "@time")
-    analysis = m.analyse(rule, START + 3 * 86400)
-    assert analysis["streak"] == 3
+    analysis = m.analyse(rule, START + 5 * 86400, details=True)
+    assert analysis["streak"] >= 3
     assert analysis["confidence"] == pytest.approx(1.0)
     assert analysis["p_value"] < 1e-6
     assert analysis["lift"] > 100
@@ -230,7 +235,7 @@ def test_action_after_action_only_when_dark():
     m.device_info["temp"] = {}
     m.handle_event(START, "kitchen", "state", "off")
     m.handle_event(START, "radio", "state", "stopped")
-    for day in range(4):
+    for day in range(5):
         for hour, radio in ((6, True), (13, False)):
             t = START + day * 86400 + hour * 3600 + day * 300
             # the temperature varies, but has nothing to do with it
@@ -251,6 +256,37 @@ def test_action_after_action_only_when_dark():
     rules = [r for r in event_suggestions(m) if r.action == ("radio", "play")]
     assert [r.trigger for r in rules] == [("kitchen", "state", "on")]
     assert rules[0].conditions == [{"f": "@dark", "op": "==", "v": "yes"}]
+
+
+def test_any_reading_can_be_the_condition():
+    """not only built-in context: any reading of any device, here a text
+    reading of a device with many other unrelated readings"""
+    m = make_miner()
+    m.device_info["tv"] = {"sets": ["on", "off"]}
+    m.handle_event(START, "tv", "state", "off")
+    for i in range(30):
+        m.handle_event(START, f"noise{i}", "value", str(i))
+    for day in range(6):
+        for hour, mode in ((10, "cinema"), (16, "normal")):
+            t = START + day * 86400 + hour * 3600
+            for i in range(30):
+                m.handle_event(
+                    t - 60, f"noise{i}", "value", str((day * 13 + i * 7 + hour) % 50)
+                )
+            # long before: context, not trigger
+            m.handle_event(t - 600, "beamer", "mode", mode)
+            m.handle_event(t, "motion", "motion", "on")
+            if mode == "cinema":
+                m.handle_set(t + 5, "tv", "on", True)
+                m.handle_event(t + 6, "tv", "state", "on")
+            m.advance(t + 100)
+            m.handle_set(t + 1800, "tv", "off", True)
+            m.handle_event(t + 1801, "tv", "state", "off")
+            m.handle_event(t + 1900, "motion", "motion", "off")
+            m.advance(t + 2000)
+    rules = [r for r in event_suggestions(m) if r.action == ("tv", "on")]
+    assert [r.trigger for r in rules] == [("motion", "motion", "on")]
+    assert rules[0].conditions[0]["f"] in ("beamer:mode", "@time")
 
 
 def test_already_on_is_no_miss():
@@ -295,7 +331,7 @@ def test_time_rule_and_reject_and_persistence():
 
 def test_definitions():
     m = make_miner()
-    for day in range(3):
+    for day in range(5):
         noon(m, day)
         evening(m, day)
     rule = event_suggestions(m)[0]

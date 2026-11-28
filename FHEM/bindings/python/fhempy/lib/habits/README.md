@@ -58,12 +58,19 @@ open*, *TV on*) and with the time of day (*every day at 22:30*). Each later trig
 - **nothing**: the device already was in that state (the automation wouldn't have changed anything) or an automation
   switched it
 
-With every observation habits keeps a snapshot of all context values: brightness (lux), temperatures, weather,
-humidity, presence, the state of other devices, dark or bright, workday or weekend and the time of day. For each
-candidate a small decision tree finds the condition under which the rule holds: the split of a context value with the
-highest **information gain** (mutual information between "condition holds" and hit/miss), at most 2 conditions, e.g.
-*only if lux ≤ 40* or *only if it is dark and on workdays*. `get habits rule <n>` shows the dependency of each value
-in percent (information gain relative to the uncertainty of the outcome).
+Every reading of every device FHEM reports is context, nothing is preselected: brightness, temperatures, weather,
+presence, the TV input, the state of the washing machine, a window... plus dark or bright, workday or weekend and the
+time of day. habits keeps every change of every reading as time series (technical readings like RSSI excluded), so
+for each observation it knows all values at that moment, and for text values also how long ago they changed (*door
+opened 2 minutes ago*). Context can matter, but doesn't have to: for each candidate a small decision tree looks at
+all values and takes the split with the highest **information gain** (mutual information between "condition holds"
+and hit/miss), at most 2 conditions, e.g. *only if lux ≤ 40* or *only if it is dark and the TV input is HDMI 2*. A
+condition is only added if it explains at least 2 misses, single misses are noise. `get habits rule <n>` shows the
+dependency of the strongest values in percent (information gain relative to the uncertainty of the outcome).
+
+With thousands of values, some separate hits and misses by pure chance. That's why the condition is learned only from
+the observations *before* the last 3 hits, and these 3 hits have to be predicted correctly with it (forward
+validation): "3 times in a row" are always 3 times on new data.
 
 A rule is suggested when
 
