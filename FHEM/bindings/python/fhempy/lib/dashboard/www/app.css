@@ -892,3 +892,40 @@ body.lite .apart, body.lite .apbtn, body.lite .apfull * { animation: none !impor
 .seg.slats { display: flex; width: 100%; }
 .seg.slats button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; min-width: 0; }
 .seg.slats button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+/* home page: own parts in two columns, edit mode with move buttons */
+.hwcol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.hwprev { grid-template-columns: minmax(0, 1fr); }
+.gh.hwhead { font-size: 13px; color: var(--mu); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; padding: 6px 4px 0; }
+.hwtop { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; padding: 14px 18px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
+.hwtop > div { flex: 1 1 260px; display: flex; flex-direction: column; gap: 2px; }
+.hwtop span { color: var(--mu); font-size: 14px; }
+.hwbox { border-radius: 24px; border: 2px dashed var(--line); padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.hwbar { display: flex; align-items: center; gap: 8px; color: var(--mu); padding: 0 2px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.hwdragging { opacity: .85; border-color: var(--amber); background: var(--card); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.hwdragging .hwbar { cursor: grabbing; }
+.hwbar b { flex: 1; color: var(--tx); font-size: 15px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hwbar .round.sm { width: 40px; height: 40px; font-size: 18px; flex: none; }
+.hwin { pointer-events: none; }
+.hwin.act { pointer-events: auto; }
+.hwempty { min-height: 64px; display: grid; place-items: center; color: var(--mu); font-size: 14px; border-radius: 18px; background: var(--card); }
+.hwadd { height: 52px; border-radius: 18px; border: 2px dashed var(--line); color: var(--mu); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 500; }
+.hwrow { display: flex; gap: 8px; }
+.hwrow input { flex: 1; min-width: 0; }
+.hwwx { display: flex; flex-direction: column; gap: 12px; text-align: left; width: 100%; }
+.hwwx .wxnow { display: flex; align-items: center; gap: 14px; }
+.hwwx .wxnow b { font-size: 34px; font-weight: 600; display: block; line-height: 1.1; }
+.hwwx .wxnow span { color: var(--mu); font-size: 14px; }
+.hwdays { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.hwdays > div { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 14px; background: var(--card); font-size: 14px; }
+.hwdays span { color: var(--mu); margin-left: auto; }
+.camcard.hwcam { width: 100%; }
+.hwslot { position: absolute; inset: 0; }
+.hwslot video { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .3s ease; }
+.hwslot video.on { opacity: 1; }
+.hwcam .livedot { display: none; position: absolute; top: 12px; right: 12px; padding: 3px 9px 3px 20px; border-radius: 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 700; font-style: normal; letter-spacing: .04em; text-transform: uppercase; }
+.hwcam .livedot::before { content: ""; position: absolute; left: 8px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--red); animation: livepulse 1.6s ease-in-out infinite; }
+.hwcam.live .livedot { display: block; }
+@keyframes livepulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .hwcam .livedot::before { animation: none; } }

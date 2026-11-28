@@ -131,7 +131,8 @@ set up without the PIN.
 
 ## Calendar and waste collection
 
-FHEM `Calendar` devices are read every 5 minutes. *Home* shows the entries of today and tomorrow. Pickups of waste get a
+FHEM `Calendar` devices are read every 5 minutes. *Home* shows the entries of today and tomorrow; each tablet can show
+only today or 3, 7 or 14 days instead (Settings → *Calendar*). Pickups of waste get a
 chip on *Home* and a line in the screensaver on the day before and on the day itself (*Tomorrow: Yellow bin*). Pickups
 are found by what an entry says (bin, Tonne, Müll, Altpapier, Gelber Sack, recycling …), and every entry of a calendar
 that mostly holds pickups counts as one, also a bare *Gelb* or *Papier*. Devices with the readings `next_text` and
@@ -311,6 +312,17 @@ FHEM knows no floors. Settings → *Floors* (tablets which arrange rooms) adds f
 then groups the room cards by floor, each with *Lights off* and *Blinds down*. Room names like `EG Küche` or `OG.Bad`
 give a suggestion which is applied with one tap. Attribute `floors` holds them:
 `Ground floor=Kitchen,Living room;Upstairs=Bath,Bedroom`.
+
+## Designing the home page
+
+Settings → *Design the home page* (per tablet) decides what the home page shows in its left and right column. Every
+section is dragged by its bar to another place, also into the other column (on tablets right away, no long press),
+and × removes it. *Add* at the end of a column
+offers the sections not shown yet (notices, good night and leaving home, appliances, open and on, calendar, energy,
+lately at home, rooms, weather), every camera, a heading and any device as a tile. A camera on the home page shows its
+live picture with a red *Live* dot once it runs and still pictures until then; a tap opens it full screen. The room
+cards can still be dragged and hidden right there. When one column is empty the other one uses the whole width, and
+*Reset* brings back the original page.
 
 ## Editing tiles
 
