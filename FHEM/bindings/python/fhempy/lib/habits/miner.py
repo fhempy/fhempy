@@ -258,6 +258,13 @@ class Miner:
         self.is_dark = lambda timestamp: None
         # device -> info dict (TYPE, genericDeviceType, sets)
         self.device_info = {}
+        self.ignored = set()  # keys of rejected rules
+        self.state = {}  # (device, reading) -> value
+        self.features = {}  # "device:reading" -> True if numeric
+        self._clear(now)
+
+    def _clear(self, now):
+        """everything learned"""
         self.started = now
         self.rules = {}
         self.by_trigger = collections.defaultdict(set)
@@ -265,10 +272,7 @@ class Miner:
         self.by_target = collections.defaultdict(set)
         self.action_counts = collections.Counter()
         self.user_devices = set()
-        self.ignored = set()  # keys of rejected rules
-        self.state = {}  # (device, reading) -> value
         self.changed = {}  # (device, reading) -> time of the last change
-        self.features = {}  # "device:reading" -> True if numeric
         self.snapshots = {}  # id -> (time, features)
         self.next_snapshot = 1
         self._last_snapshot = None
@@ -810,22 +814,4 @@ class Miner:
 
     def reset(self):
         """forget everything learned, rejected rules stay rejected"""
-        settings = {
-            name: getattr(self, name)
-            for name in (
-                "window",
-                "time_tolerance",
-                "min_streak",
-                "min_confidence",
-                "max_p_value",
-                "physical",
-                "is_dark",
-                "device_info",
-                "ignored",
-                "state",
-                "features",
-            )
-        }
-        self.__init__()
-        for name, value in settings.items():
-            setattr(self, name, value)
+        self._clear(time.time())

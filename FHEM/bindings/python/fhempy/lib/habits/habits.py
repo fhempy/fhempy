@@ -11,6 +11,7 @@ import asyncio
 import functools
 import html
 import json
+import math
 import os
 import re
 import time
@@ -615,7 +616,7 @@ class habits(generic.FhemModule):
             "stats",
             streak=analysis["streak"],
             rate=round(analysis["confidence"] * 100),
-            lift="∞" if lift == float("inf") else f"{lift:g}",
+            lift="∞" if math.isinf(lift) else f"{lift:g}",
         )
         return text
 

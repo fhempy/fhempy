@@ -66,12 +66,12 @@ def event_suggestions(m):
 
 def test_stats():
     assert stats.entropy(1, 2) == pytest.approx(1.0)
-    assert stats.entropy(3, 3) == 0
+    assert stats.entropy(3, 3) == pytest.approx(0)
     assert stats.information_gain(3, 3, 3, 6) == pytest.approx(1.0)
     low, high = stats.wilson(3, 3)
-    assert 0.4 < low < 0.5 and high == 1.0
+    assert 0.4 < low < 0.5 and high == pytest.approx(1.0)
     assert stats.binomial_tail(3, 3, 0.1) == pytest.approx(0.001)
-    assert stats.binomial_tail(0, 3, 0.1) == 1.0
+    assert stats.binomial_tail(0, 3, 0.1) == pytest.approx(1.0)
     assert stats.circular_mean_minutes([1430, 10]) == 0
     assert stats.minutes_apart(1430, 10) == 20
 
@@ -101,7 +101,7 @@ def test_conditions_find_lux():
     learned = conditions.learn(observations)
     assert learned == [{"f": "x:lux", "op": "<=", "v": 200}]
     deps = conditions.dependencies(observations)
-    assert deps[0]["f"] == "x:lux" and deps[0]["strength"] == 1.0
+    assert deps[0]["f"] == "x:lux" and deps[0]["strength"] == pytest.approx(1.0)
     assert deps[1]["f"] == "@weekend" and deps[1]["strength"] < 0.1
     # nothing to separate: no condition
     assert conditions.learn([(1, {"x:lux": 5.0})] * 3) == []
@@ -120,7 +120,7 @@ def test_motion_light_is_suggested_with_condition():
     assert rule.conditions[0]["f"] in ("@dark", "lux:illuminance", "@time")
     analysis = m.analyse(rule, START + 3 * 86400)
     assert analysis["streak"] == 3
-    assert analysis["confidence"] == 1.0
+    assert analysis["confidence"] == pytest.approx(1.0)
     assert analysis["p_value"] < 1e-6
     assert analysis["lift"] > 100
     assert {d["f"] for d in analysis["dependencies"]} >= {"lux:illuminance", "@dark"}
