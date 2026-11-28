@@ -178,6 +178,26 @@ def test_wall_switch_is_learned():
     ]
 
 
+def test_channel_of_a_device_and_no_sensors():
+    m = make_miner()
+    m.device_info["relay"] = {"sets": ["state_l1", "state_l2"]}
+    m.device_info["dummy_motion"] = {"sets": ["on", "off"], "sensor": True}
+    m.handle_event(START, "relay", "state_l1", "OFF")
+    m.handle_event(START, "dummy_motion", "state", "off")
+    for day in range(3):
+        t = START + day * 86400 + 19 * 3600 + day * 60
+        m.handle_event(t, "motion", "motion", "on")
+        m.handle_event(t + 2, "dummy_motion", "state", "on")
+        m.handle_event(t + 3, "relay", "state_l1", "ON")
+        m.advance(t + 100)
+        m.handle_event(t + 3000, "relay", "state_l1", "OFF")
+        m.handle_event(t + 3001, "dummy_motion", "state", "off")
+        m.advance(t + 3200)
+    # the sensor is a trigger (the closest one), never an action
+    assert [r.action for r in event_suggestions(m)] == [("relay", "state_l1 ON")]
+    assert not any(r.action[0] == "dummy_motion" for r in m.rules.values())
+
+
 def test_already_on_is_no_miss():
     m = make_miner()
     for day in range(3):

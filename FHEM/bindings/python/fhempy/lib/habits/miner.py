@@ -464,14 +464,8 @@ class Miner:
         last_change = self.changed.get(key, 0)
         if changed:
             self.changed[key] = timestamp
-        if (
-            reading == "state"
-            and changed
-            and old is not None
-            and self.physical
-            and not info.get("automation")
-        ):
-            self._physical(timestamp, device, value)
+        if changed and old is not None and self.physical and not info.get("automation"):
+            self._physical(timestamp, device, reading, value)
         if info.get("automation") or classify.is_tech_reading(reading):
             return
         trigger = trigger_value(value)
@@ -483,24 +477,32 @@ class Miner:
             self.changed[key] = timestamp
         self._trigger(timestamp, (device, reading, trigger))
 
-    def _physical(self, timestamp, device, value):
+    def _physical(self, timestamp, device, reading, value):
+        """a change without set command, e.g. a light switched at the wall,
+        by its own button or an app outside FHEM: a user action if FHEM can
+        switch it the same way"""
         last = self.last_sets.get(device)
         if last and timestamp - last[0] <= SET_ECHO_SECONDS:
             return
         if timestamp - self.last_automation <= AUTOMATION_GUARD_SECONDS:
             return
         info = self.device_info.get(device, {})
-        state = str(value).split(" ")[0].lower()
+        if info.get("sensor"):
+            return
+        word = str(value).split(" ")[0]
+        if word.lower() not in ON_OFF:
+            return
         # zigbee2mqtt reports ON, the set command is on
         sets = {s.lower(): s for s in info.get("sets") or ()}
-        command = sets.get(state)
-        if command is None or state not in ON_OFF:
-            return
-        # only devices people operate: switched by a user before or known
-        # as light, switch, blind, ...
-        if device not in self.user_devices and not info.get("actuator"):
-            return
-        self._user_action(timestamp, device, command)
+        if reading == "state":
+            command = sets.get(word.lower())
+        elif reading.lower() in sets:
+            # channels of a device, e.g. state_l1 ON -> set dev state_l1 ON
+            command = f"{sets[reading.lower()]} {word}"
+        else:
+            command = None
+        if command is not None:
+            self._user_action(timestamp, device, command)
 
     def _trigger(self, timestamp, trigger):
         sid = self.snapshot(timestamp)

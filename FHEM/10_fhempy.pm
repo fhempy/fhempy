@@ -524,8 +524,8 @@ fhempy_habitsSetCommands($)
   return join(" ", map { (split(":", $_))[0] } split(" ", $list));
 }
 
-# TYPE, genericDeviceType, FHEMPYTYPE and alias of all devices for the
-# habits learner, the set commands of devices with an on/off like state
+# TYPE, genericDeviceType, FHEMPYTYPE, alias and set commands of all
+# devices for the habits learner
 sub
 fhempy_habitsDevices(;$)
 {
@@ -534,10 +534,11 @@ fhempy_habitsDevices(;$)
   foreach my $d ($only ? ($only) : keys %defs) {
     my $h = $defs{$d};
     next if (!defined($h) || $h->{TEMPORARY} || defined($h->{SNIPPET}));
-    my $state = ReadingsVal($d, "state", "");
-    my $sets = "";
-    $sets = fhempy_habitsSetCommands($d)
-      if ($state =~ /^(on|off|open|opened|closed|up|down|lock|unlock|locked|unlocked|play|pause|stop)\b/i);
+    my $type = $h->{TYPE} // "";
+    # automations and FHEM infrastructure are never switched by people,
+    # fhempy devices would ask fhempy while it waits for this answer
+    my $sets = ($type =~ /^(notify|at|DOIF|watchdog|FileLog|DbLog|FHEMWEB|telnet|Global|SVG|weblink|fhempy|BindingsIo|PythonModule|PythonBinding)$/)
+      ? "" : (eval { fhempy_habitsSetCommands($d) } // "");
     $result{$d} = [$h->{TYPE} // "", AttrVal($d, "genericDeviceType", ""),
                    $h->{FHEMPYTYPE} // "", AttrVal($d, "alias", ""), $sets];
   }
@@ -545,7 +546,7 @@ fhempy_habitsDevices(;$)
 }
 
 # current readings of all devices as context for the habits learner:
-# {device: {reading: value}}, only short values, without fhempy devices
+# {device: {reading: value}}, only short values
 sub
 fhempy_habitsSnapshot($)
 {

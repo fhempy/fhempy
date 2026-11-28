@@ -36,9 +36,11 @@ Only your own actions are learned, never what is already automated:
   other modules come without client and are automations. habits doesn't look at device names for this.
 - **fhempy modules**: set commands of the tablet dashboard, the Matter bridge (Apple Home, Google Home, Alexa) and the
   MCP server (AI) are user actions (attribute `user_modules`), those of all other fhempy modules are automations.
-- **Wall switches**: a change without any set command, e.g. a light switched on at the wall, is a user action too, if
-  the device can be switched with this command and is switched by a user from time to time or is a light, switch,
-  blind, ... (`genericDeviceType`). Changes right after a command of an automation are ignored, they might be caused
+- **Switched outside FHEM**: when a light goes on without any set command (wall switch, the button of a Shelly,
+  Tuya or Zigbee device, its own app), that's a user action too. It doesn't matter which switch it was: habits learns
+  that the light went on and switches it with FHEM in the future. This works for every device FHEM can switch the
+  same way (`set <device> on`, also channels like `set <device> state_l1 ON`). Sensors (`genericDeviceType` motion,
+  contact, ...) are only triggers. Changes right after a command of an automation are ignored, they might be caused
   by it (e.g. a DOIF publishing to MQTT). `attr habits physical 0` turns this off.
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
   never suggested. In addition habits checks before each suggestion whether a notify, DOIF, at or another
@@ -81,7 +83,7 @@ rate, lowest p-value, shortest delay.
 | `min_streak` | 3 | times in a row it must have been right |
 | `min_confidence` | 80 | minimum hit rate in percent |
 | `max_p_value` | 0.01 | highest probability that the hits are chance |
-| `physical` | 1 | learn changes without set command (wall switches) |
+| `physical` | 1 | learn changes without set command (wall switches, buttons on the device, other apps) |
 | `user_modules` | dashboard,matter_bridge,mcp_server | fhempy modules whose set commands come from people |
 | `ignore_devices` | | regexp of devices which are never learned |
 | `automation_room` | Habits | room of the created automations |

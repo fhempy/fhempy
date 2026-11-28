@@ -40,6 +40,20 @@ ACTUATOR_TYPES = {
     "scene",
     "valve",
 }
+# sensors are never switched by people, even if FHEM can set them (dummy)
+SENSOR_TYPES = {
+    "motion",
+    "contact",
+    "sensor",
+    "window",
+    "door",
+    "smoke",
+    "water",
+    "presence",
+    "temperature",
+    "humidity",
+    "button",
+}
 # automations and infrastructure, their changes are never triggers
 AUTOMATION_TYPES = (
     classify.TECH_TYPES
@@ -245,8 +259,8 @@ class habits(generic.FhemModule):
                     "format": "int",
                     "options": "0,1",
                     "help": "Learn changes without set command too, e.g. wall "
-                    "switches (only devices which are switched by a user or "
-                    "are lights, switches, blinds, ...).",
+                    "switches, buttons on the device or other apps (all "
+                    "devices FHEM can switch the same way, except sensors).",
                 },
                 "user_modules": {
                     "default": USER_MODULES,
@@ -423,6 +437,7 @@ class habits(generic.FhemModule):
                 "automation": dev_type in AUTOMATION_TYPES
                 or (dev_type == "fhempy" and fhempy_type in ("habits", "timeline")),
                 "actuator": str(generic_type).lower() in ACTUATOR_TYPES,
+                "sensor": str(generic_type).lower() in SENSOR_TYPES,
                 "sets": str(sets or "").split(),
             }
             self._fhempy_types[device] = fhempy_type if dev_type == "fhempy" else ""
@@ -471,12 +486,6 @@ class habits(generic.FhemModule):
         unknown -= set(self.miner.device_info)
         for device in unknown:
             await self.load_devices(device)
-        new_users = {
-            s[1]
-            for s in sets
-            if self.is_user(s[3], s[4])
-            and not self.miner.device_info.get(s[1], {}).get("sets")
-        }
         records = [(s[0], 0, s) for s in sets] + [(e[0], 1, e) for e in events]
         records.sort(key=lambda item: (item[0], item[1]))
         m = self.miner
@@ -491,9 +500,6 @@ class habits(generic.FhemModule):
                 m.handle_event(timestamp, device, reading, value)
         m.advance(time.time())
         self._dirty = True
-        # switched by a user: its set commands for later wall switch changes
-        for device in new_users:
-            await self.load_devices(device)
         await self.process_suggestions()
         self.schedule()
 
