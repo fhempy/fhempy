@@ -631,7 +631,8 @@ def test_christmas_season():
         "days": 4,
         "ids": ["ku_Kaffeemaschine"],
     }
-    assert model.christmas_header(datetime.date(2026, 12, 25), "x", tiles)["days"] is None
+    after = model.christmas_header(datetime.date(2026, 12, 25), "x", tiles)
+    assert after["days"] is None and after["mode"] == "auto"
     running = {r["id"]: r["christmas"] for r in model.running(tiles)}
     assert running["ku_Kaffeemaschine"] is True
     # a name is only a hint for a suggestion
