@@ -131,7 +131,8 @@ set up without the PIN.
 
 ## Calendar and waste collection
 
-FHEM `Calendar` devices are read every 5 minutes. *Home* shows the entries of today and tomorrow. Pickups of waste get a
+FHEM `Calendar` devices are read every 5 minutes. *Home* shows the entries of today and tomorrow; each tablet can show
+only today or 3, 7 or 14 days instead (Settings → *Calendar*). Pickups of waste get a
 chip on *Home* and a line in the screensaver on the day before and on the day itself (*Tomorrow: Yellow bin*). Pickups
 are found by what an entry says (bin, Tonne, Müll, Altpapier, Gelber Sack, recycling …), and every entry of a calendar
 that mostly holds pickups counts as one, also a bare *Gelb* or *Papier*. Devices with the readings `next_text` and
