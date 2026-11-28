@@ -198,6 +198,29 @@ def test_channel_of_a_device_and_no_sensors():
     assert not any(r.action[0] == "dummy_motion" for r in m.rules.values())
 
 
+def test_blind_moved_by_hand_and_media():
+    m = make_miner()
+    m.device_info["blind"] = {"sets": ["pct", "up", "down"]}
+    m.device_info["radio"] = {"sets": ["play", "pause", "stop"]}
+    m.handle_event(START, "blind", "pct", "0")
+    m.handle_event(START, "radio", "state", "stopped")
+    t = START + 8 * 3600
+    # moved by hand: only the final position is the action
+    for i, pct in enumerate((10, 40, 70, 100)):
+        m.handle_event(t + i, "blind", "pct", str(pct))
+    m.advance(t + 20)
+    assert m.last_action == "blind pct 100"
+    assert m.action_counts[("blind", "pct 100")] == 1
+    # moved by FHEM: the changes while it moves are no user action
+    m.handle_set(t + 100, "blind", "pct 0", False)
+    for i, pct in enumerate((70, 40, 10, 0)):
+        m.handle_event(t + 103 + i * 4, "blind", "pct", str(pct))
+    m.advance(t + 200)
+    assert m.user_actions == 1
+    m.handle_event(t + 300, "radio", "state", "playing")
+    assert m.last_action == "radio play"
+
+
 def test_already_on_is_no_miss():
     m = make_miner()
     for day in range(3):

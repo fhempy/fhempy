@@ -52,23 +52,19 @@ REPEAT_SECONDS = 600
 # is no habit
 MIN_HIT_DISTANCE = 1800
 
-ON_OFF = {
-    "on",
-    "off",
-    "open",
-    "opened",
-    "closed",
-    "close",
-    "up",
-    "down",
-    "stop",
-    "lock",
-    "unlock",
-    "locked",
-    "unlocked",
-    "play",
-    "pause",
+# states reported by devices and the set command which causes them
+STATE_COMMANDS = {
+    "opened": "open",
+    "closed": "close",
+    "locked": "lock",
+    "unlocked": "unlock",
+    "playing": "play",
+    "paused": "pause",
+    "stopped": "stop",
 }
+# a blind or a volume moves through several values: the action is the value
+# it stays at for this long
+SETTLE_SECONDS = 5
 # commands which are no actions to learn
 SKIP_COMMANDS = {
     "toggle",
@@ -281,6 +277,10 @@ class Miner:
         self.recent = collections.deque()  # (time, trigger, snapshot id)
         self.pending = {}  # rule key -> (time, snapshot id)
         self.last_sets = {}  # device -> (time, source)
+        # device -> time until its changes belong to the last set command
+        self.echo_until = {}
+        # (device, reading) -> [first change, set command, value, last change]
+        self.moving = {}
         self.last_automation = 0.0
         self.next_id = 1
         self.new_suggestions = []
@@ -439,6 +439,7 @@ class Miner:
     def handle_set(self, timestamp, device, args, user):
         """a set command, user False for automations"""
         self.last_sets[device] = (timestamp, user)
+        self.echo_until[device] = timestamp + SET_ECHO_SECONDS
         if not user:
             self.last_automation = timestamp
             # someone else switched it: the open observations of the target
@@ -480,29 +481,50 @@ class Miner:
     def _physical(self, timestamp, device, reading, value):
         """a change without set command, e.g. a light switched at the wall,
         by its own button or an app outside FHEM: a user action if FHEM can
-        switch it the same way"""
-        last = self.last_sets.get(device)
-        if last and timestamp - last[0] <= SET_ECHO_SECONDS:
+        cause it with a set command"""
+        if timestamp <= self.echo_until.get(device, 0):
+            # still the result of the last set command, e.g. a moving blind
+            self.echo_until[device] = timestamp + SET_ECHO_SECONDS
+            return
+        key = (device, reading)
+        if key in self.moving:
+            self.moving[key][2:] = [value, timestamp]
             return
         if timestamp - self.last_automation <= AUTOMATION_GUARD_SECONDS:
             return
         info = self.device_info.get(device, {})
         if info.get("sensor"):
             return
-        word = str(value).split(" ")[0]
-        if word.lower() not in ON_OFF:
-            return
         # zigbee2mqtt reports ON, the set command is on
         sets = {s.lower(): s for s in info.get("sets") or ()}
+        word = str(value).split(" ")[0]
         if reading == "state":
-            command = sets.get(word.lower())
+            lower = word.lower()
+            command = sets.get(lower) or sets.get(STATE_COMMANDS.get(lower, ""))
         elif reading.lower() in sets:
+            if _number(word) is not None:
+                # position, brightness, volume: wait until it settled
+                self.moving[key] = [timestamp, sets[reading.lower()], value, timestamp]
+                return
             # channels of a device, e.g. state_l1 ON -> set dev state_l1 ON
             command = f"{sets[reading.lower()]} {word}"
         else:
             command = None
-        if command is not None:
-            self._user_action(timestamp, device, command)
+        action = normalize_action(command) if command else None
+        if action is not None:
+            self._user_action(timestamp, device, action)
+
+    def _settled(self, now):
+        settled = [
+            (key, item)
+            for key, item in self.moving.items()
+            if now - item[3] >= SETTLE_SECONDS
+        ]
+        for key, (first, command, value, _) in settled:
+            del self.moving[key]
+            action = normalize_action(f"{command} {str(value).split(' ')[0]}")
+            if action is not None:
+                self._user_action(first, key[0], action)
 
     def _trigger(self, timestamp, trigger):
         sid = self.snapshot(timestamp)
@@ -644,6 +666,7 @@ class Miner:
 
     def advance(self, now):
         """resolve the observations whose window ended: misses"""
+        self._settled(now)
         expired = [
             (key, value)
             for key, value in self.pending.items()
@@ -677,6 +700,7 @@ class Miner:
     def next_deadline(self, now):
         """time of the next advance() which changes something"""
         times = [occurred + self.window + 2.5 for occurred, _ in self.pending.values()]
+        times.extend(m[3] + SETTLE_SECONDS + 0.5 for m in self.moving.values())
         today = day_number(now)
         start = local_day(now)
         for rule in self.rules.values():

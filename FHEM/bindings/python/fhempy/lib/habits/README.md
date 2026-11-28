@@ -38,8 +38,10 @@ Only your own actions are learned, never what is already automated:
   MCP server (AI) are user actions (attribute `user_modules`), those of all other fhempy modules are automations.
 - **Switched outside FHEM**: when a light goes on without any set command (wall switch, the button of a Shelly,
   Tuya or Zigbee device, its own app), that's a user action too. It doesn't matter which switch it was: habits learns
-  that the light went on and switches it with FHEM in the future. This works for every device FHEM can switch the
-  same way (`set <device> on`, also channels like `set <device> state_l1 ON`). Sensors (`genericDeviceType` motion,
+  that the light went on and switches it with FHEM in the future. This works for lights, radios, blinds, TVs and every
+  other device FHEM can switch the same way: `set <device> on`, *playing* as `play`, channels like
+  `set <device> state_l1 ON`, and positions, brightness or volume (`pct 100`): a blind moving by hand is learned
+  with the position where it stops. Sensors (`genericDeviceType` motion,
   contact, ...) are only triggers. Changes right after a command of an automation are ignored, they might be caused
   by it (e.g. a DOIF publishing to MQTT). `attr habits physical 0` turns this off.
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
