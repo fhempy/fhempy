@@ -1376,6 +1376,13 @@ def _day(epoch, now):
     return (then - datetime.datetime.fromtimestamp(now).date()).days
 
 
+def _bin_shown(event, day, allday, now):
+    """pickups of today and tomorrow, of today only until an hour after"""
+    if day > 1:
+        return False
+    return allday or day == 1 or event["start"] > now - 3600
+
+
 def calendar(events, now):
     """what the tablets show of the calendars: the entries of the next
     CALENDAR_DAYS days (each tablet chooses how many of them it shows) and
@@ -1392,7 +1399,7 @@ def calendar(events, now):
             datetime.datetime.fromtimestamp(event["start"]).strftime("%H:%M") == "00:00"
         )
         if event["cal"] in bin_cals or is_bin(event["summary"]):
-            if day <= 1 and (allday or day == 1 or event["start"] > now - 3600):
+            if _bin_shown(event, day, allday, now):
                 bins.append({"what": event["summary"], "day": day})
             continue
         entries.append(
