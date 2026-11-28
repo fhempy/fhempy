@@ -888,6 +888,10 @@ body.lite .apart, body.lite .apbtn, body.lite .apfull * { animation: none !impor
 .pill.primary.rtauto .lbl { font-variant-numeric: tabular-nums; }
 .row.rtgoes .t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Christmas chip while decoration shines */
+.schip.xmas .sic { background: #E5484D; color: #fff; }
+
+
 /* slats of venetian blinds */
 .seg.slats { display: flex; width: 100%; }
 .seg.slats button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; min-width: 0; }

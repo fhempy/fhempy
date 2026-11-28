@@ -66,6 +66,7 @@ ATTRS_TEXT = (
     "door_camera",
     "door_opener",
     "keep_on",
+    "christmas",
     "measure_only",
     "notices",
     "floors",
@@ -121,6 +122,7 @@ ARRANGE_MESSAGES = (
     "move_device",
     "rename_room",
     "keep_on",
+    "christmas",
     "delete_device",
     "device_view",
     "measure_only",
@@ -542,6 +544,20 @@ class dashboard(generic.FhemModule):
                 "with All off. Separated by commas. Also set on the tablets in "
                 "the details of a plug.",
             },
+            "christmas": {
+                "default": "",
+                "help": "Christmas decoration, separated by commas. In the "
+                "Christmas season the tablets keep it out of 'open and on' and "
+                "'All off' and show a Christmas chip to switch it. Good night "
+                "and leaving home still switch it off. Also chosen on the "
+                "tablets: Settings, Christmas decoration.",
+            },
+            "christmas_season": {
+                "default": "auto",
+                "options": "auto,on,off",
+                "help": "auto: from the first Sunday of Advent to 6 January. "
+                "on/off: always/never Christmas season.",
+            },
             "keep_on": {
                 "default": "",
                 "help": "Devices which 'All off' leaves on, e.g. heating, heat "
@@ -710,6 +726,11 @@ class dashboard(generic.FhemModule):
                 "help": "Show on all tablets what happens when somebody rings."
             },
         }
+        config["christmas_lights"] = {
+            "args": ["state"],
+            "options": "on,off",
+            "help": "Switch all Christmas decoration (attr christmas) on or off.",
+        }
         if self.tablets:
             options = ",".join(t["name"] for t in self.tablets.values())
             config["remove_tablet"] = {
@@ -834,6 +855,13 @@ class dashboard(generic.FhemModule):
 
     def set_attr_keep_on(self, hash):
         self.schedule_reload()
+
+    def set_attr_christmas(self, hash):
+        self.schedule_reload()
+
+    def set_attr_christmas_season(self, hash):
+        if self.ready:
+            self.schedule_header()
 
     def set_attr_measure_only(self, hash):
         self.schedule_reload()
@@ -1062,6 +1090,7 @@ class dashboard(generic.FhemModule):
         self.data = model.build(
             {n: i for n, i in self.infos.items() if n != alarm},
             keep_on=self.keep_on_names(),
+            christmas=self.christmas_names(),
             device_views=views.parse_views(self._attr_device_views),
             measure=self.measure_names(),
         )
@@ -1100,6 +1129,11 @@ class dashboard(generic.FhemModule):
         head["sun"] = self.sun
         head["calendar"] = model.calendar(self.calendar_events, time.time())
         head["calendar"]["bins"] += head.pop("bins", [])
+        head["christmas"] = model.christmas_header(
+            datetime.date.today(),
+            getattr(self, "_attr_christmas_season", "auto"),
+            self.data["tiles"],
+        )
         head["door"] = self.door()
         head["floors"] = model.parse_floors(getattr(self, "_attr_floors", ""))
         head["notices"] = model.active_notices(
@@ -1659,6 +1693,55 @@ class dashboard(generic.FhemModule):
         self._attr_keep_on = value
         await self.reload()
 
+    # --- Christmas decoration ---
+
+    def christmas_names(self):
+        value = getattr(self, "_attr_christmas", "") or ""
+        return {n.strip() for n in value.split(",") if n.strip()}
+
+    async def set_christmas(self, tablet, message):
+        """choose the decoration (attr christmas) or the season mode"""
+        season = message.get("season")
+        if season is not None:
+            if season not in model.CHRISTMAS_MODES:
+                return
+            await self.set_own_attr(tablet, "christmas_season", season)
+            return
+        item = self.data["tiles"].get(str(message.get("id", "")))
+        if item is None or item["kind"] not in model.SWITCHABLE:
+            return
+        names = self.christmas_names() & set(self.data["tiles"])
+        if message.get("on"):
+            names.add(item["id"])
+        else:
+            names.discard(item["id"])
+        await self.set_own_attr(tablet, "christmas", ",".join(sorted(names)))
+        await self.reload()
+
+    async def set_own_attr(self, tablet, attr, value):
+        self.logger.info(f"{tablet['name']}: attr {attr} {value}")
+        target = f"{self.hash['NAME']} {attr}"
+        if value:
+            code = f"CommandAttr(undef, {fhem.perlString(target + ' ' + value)})"
+        else:
+            code = f"CommandDeleteAttr(undef, {fhem.perlString(target)})"
+        await fhem.sendCommandHash(self.hash, code)
+        setattr(self, "_attr_" + attr, value)
+        if attr == "christmas_season":
+            self.schedule_header()
+
+    async def set_christmas_lights(self, hash, params):
+        """set <name> christmas_lights on|off: all decoration on or off"""
+        state = params.get("state")
+        if state not in ("on", "off"):
+            raise ValueError("christmas_lights on|off")
+        for name in sorted(self.christmas_names()):
+            item = self.data["tiles"].get(name)
+            if item is None:
+                continue
+            for arg in model.command(item, self.infos.get(name, {}), state):
+                await self.fhem_set({"name": "FHEM"}, name, arg)
+
     # --- own views of vacuums, cars, wallboxes, heat pumps, irrigation ---
 
     async def set_device_view(self, tablet, message):
@@ -1747,6 +1830,9 @@ class dashboard(generic.FhemModule):
         kind = message.get("type")
         if kind == "keep_on":
             await self.set_keep_on(tablet, message)
+            return
+        if kind == "christmas":
+            await self.set_christmas(tablet, message)
             return
         if kind == "device_view":
             await self.set_device_view(tablet, message)

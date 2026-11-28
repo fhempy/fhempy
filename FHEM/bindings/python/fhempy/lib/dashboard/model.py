@@ -965,8 +965,17 @@ def _set_keep_on(item, name, info, keep_on, measure):
         item["keep_on"] = True
 
 
-def build(infos, order=None, keep_on=None, measure=None, device_views=None):
+def _set_christmas(item, name, christmas):
+    """decoration: plugs and lights chosen as Christmas decoration"""
+    if christmas and name in christmas and item["kind"] in SWITCHABLE:
+        item["christmas"] = True
+
+
+def build(
+    infos, order=None, keep_on=None, measure=None, device_views=None, christmas=None
+):
     """rooms and tiles of all devices.
+    christmas: decoration for Christmas, see christmas_header
     order: names of rooms in the wanted order (others follow sorted)
     keep_on: devices 'All off' leaves on, None: found by their names
     measure: plugs which only measure, the tablets never switch them
@@ -987,6 +996,7 @@ def build(infos, order=None, keep_on=None, measure=None, device_views=None):
         if item is None:
             continue
         _set_keep_on(item, name, info, keep_on, measure)
+        _set_christmas(item, name, christmas)
         tiles[name] = item
         for room in device_rooms:
             rooms.setdefault(room, []).append(item)
@@ -1228,6 +1238,7 @@ def running(tiles):
                     "room": (item["rooms"] or [""])[0],
                     "power": item["state"].get("power"),
                     "keep_on": bool(item.get("keep_on")),
+                    "christmas": bool(item.get("christmas")),
                     "measure": bool(item.get("measure")),
                 }
             )
@@ -1644,6 +1655,54 @@ def all_off(tiles, room=None):
         and not t.get("keep_on")
         and (room is None or room in t["rooms"])
     ]
+
+
+# --- Christmas: decoration which is on on purpose ---
+
+# words in names which hint at decoration: only offered as a suggestion
+CHRISTMAS_HINTS = (
+    "weihnacht",
+    "christbaum",
+    "tannenbaum",
+    "adventskranz",
+    "lichterkette",
+    "krippe",
+    "xmas",
+    "christmas",
+    "fairy",
+)
+CHRISTMAS_MODES = ("auto", "on", "off")
+
+
+def christmas_hint(info):
+    text = f"{info.get('NAME', '')} {info.get('alias', '')}".lower()
+    return any(h in text for h in CHRISTMAS_HINTS)
+
+
+def first_advent(year):
+    """the first Sunday of Advent: four Sundays before Christmas"""
+    eve = datetime.date(year, 12, 24)
+    fourth = eve - datetime.timedelta(days=(eve.weekday() + 1) % 7)
+    return fourth - datetime.timedelta(days=21)
+
+
+def christmas_season(day, mode="auto"):
+    """from the first Sunday of Advent to Epiphany (6 January)"""
+    if mode in ("on", "off"):
+        return mode == "on"
+    return day >= first_advent(day.year) or (day.month == 1 and day.day <= 6)
+
+
+def christmas_header(day, mode, tiles):
+    """what the tablets need: in season, days until Christmas Eve, devices"""
+    ids = sorted(i for i, t in tiles.items() if t.get("christmas"))
+    eve = datetime.date(day.year, 12, 24)
+    return {
+        "season": christmas_season(day, mode),
+        "mode": mode if mode in CHRISTMAS_MODES else "auto",
+        "days": (eve - day).days if day <= eve else None,
+        "ids": ids,
+    }
 
 
 # --- good night and leaving home ---
