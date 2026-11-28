@@ -1491,7 +1491,8 @@ def test_bins_and_calendar():
     assert result["bins"] == [{"what": "Gelb", "day": 1}]
     names = [(e["summary"], e["day"]) for e in result["entries"]]
     assert ("Geburtstag Oma", 0) in names and ("Zahnarzt", 1) in names
-    assert ("Elternabend", 0) in names and ("Urlaub", 5) not in names
+    # the later days too: each tablet chooses how far ahead it shows them
+    assert ("Elternabend", 0) in names and ("Urlaub", 5) in names
     oma = next(e for e in result["entries"] if e["summary"] == "Geburtstag Oma")
     assert oma["allday"] and oma["at"] == ""
 
@@ -2687,6 +2688,12 @@ async def test_energy_page(module, mocker):
 def test_layout_start_page():
     assert clean_layout({"start": "cameras"}) == {"start": "cameras"}
     assert clean_layout({"start": "history"}) == {}
+
+
+def test_layout_calendar_days():
+    assert clean_layout({"cal_days": 7}) == {"cal_days": 7}
+    assert clean_layout({"cal_days": 5}) == {}
+    assert clean_layout({"cal_days": True}) == {}
 
 
 def test_parse_floors():

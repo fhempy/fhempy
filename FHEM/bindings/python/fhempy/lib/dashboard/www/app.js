@@ -24,6 +24,7 @@
     chMaint: "Wartung", chMaintN: "{n} Geräte", ovMaint: "Wartung", ovMaintLead: "Diese Geräte brauchen Aufmerksamkeit.", mtUnreachable: "nicht erreichbar", mtSilent: "keine Werte {t}", mtOk: "Alles in Ordnung.", mtBattery: "Batterie schwach",
     offDone: "{n} Geräte aus.", offLeft: "Noch an: {names}", offAgain: "Nochmal",
     pinTitle: "PIN eingeben", pinLead: "Die Einstellungen sind mit einer PIN geschützt.", pinWrong: "Falsche PIN.", pinWait: "Zu viele Versuche. Bitte in 5 Minuten nochmal.", pinOpen: "Entsperrt für 10 Minuten.", pinLocked: "Gesperrt, bitte PIN eingeben.", pinOk: "OK",
+    calRange: "Kalender", calRangeLead: "Wie weit im Voraus", calTwo: "Bis morgen", calDaysN: "{n} Tage",
     calTitle: "Heute", calTomorrow: "Morgen", calAllDay: "ganztags", calNow: "jetzt", binTitle: "Müll", binToday: "Heute: {what}", binTomorrow: "Morgen: {what}",
     ntTitle: "Meldung auf Zuhause", ntHint: "Zeigt den Text auf Zuhause, solange das Gerät an, offen oder ausgelöst ist. Mit dem Haken wird es zurückgesetzt.", ntText: "Text, z. B. Post ist da", ntSave: "Speichern", ntDone: "Erledigt", ntSaved: "Gespeichert",
     someone: "Jemand da", quietFor: "ruhig {t}",
@@ -126,6 +127,7 @@
     chMaint: "Maintenance", chMaintN: "{n} devices", ovMaint: "Maintenance", ovMaintLead: "These devices need attention.", mtUnreachable: "not reachable", mtSilent: "no values {t}", mtOk: "Everything is fine.", mtBattery: "battery low",
     offDone: "{n} devices off.", offLeft: "Still on: {names}", offAgain: "Try again",
     pinTitle: "Enter PIN", pinLead: "The settings are protected by a PIN.", pinWrong: "Wrong PIN.", pinWait: "Too many tries. Please try again in 5 minutes.", pinOpen: "Unlocked for 10 minutes.", pinLocked: "Locked, please enter the PIN.", pinOk: "OK",
+    calRange: "Calendar", calRangeLead: "How far ahead", calTwo: "Until tomorrow", calDaysN: "{n} days",
     calTitle: "Today", calTomorrow: "Tomorrow", calAllDay: "all day", calNow: "now", binTitle: "Bins", binToday: "Today: {what}", binTomorrow: "Tomorrow: {what}",
     ntTitle: "Notice on Home", ntHint: "Shows the text on Home while the device is on, open or triggered. The tick resets it.", ntText: "Text, e.g. Mail is here", ntSave: "Save", ntDone: "Done", ntSaved: "Saved",
     someone: "Someone here", quietFor: "quiet {t}",
@@ -294,7 +296,8 @@
     car: '<path d="M5 16V12l2-5h10l2 5v4M3 16h18v2H3zM5 12h14M7 18v2M17 18v2"/>',
     tree: '<path d="M12 3l6 9h-3l4 6H5l4-6H6l6-9zM12 18v3"/>',
     star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
-    stairs: '<path d="M3 20h5v-4h4v-4h4V8h5"/>'
+    stairs: '<path d="M3 20h5v-4h4v-4h4V8h5"/>',
+    cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
   };
   function I(name, size) {
     return '<svg class="i" viewBox="0 0 24 24"' + (size ? ' style="width:' + size + 'px;height:' + size + 'px"' : "") + ">" + (P[name] || "") + "</svg>";
@@ -2230,11 +2233,12 @@
     return '<div class="schip warn"><span class="sic">' + I("trash", 20) + '</span><span class="st"><b>' + esc(t("binTitle")) + "</b><span>" + esc(texts.join(" · ")) + "</span></span></div>";
   }
   function calendarHtml() {
-    var entries = (S.header && S.header.calendar && S.header.calendar.entries) || [];
+    // how far ahead this tablet shows the calendar: today ... 14 days
+    var days = calDays(), entries = ((S.header && S.header.calendar && S.header.calendar.entries) || []).filter(function (e) { return e.day < days; });
     if (!entries.length) { return ""; }
-    var html = "", last = -1;
+    var html = "", last = -1, now = new Date();
     entries.forEach(function (e) {
-      if (e.day !== last) { html += '<div class="section">' + esc(e.day === 0 ? t("calTitle") : t("calTomorrow")) + "</div>"; last = e.day; }
+      if (e.day !== last) { html += '<div class="section">' + esc(e.day === 0 ? t("calTitle") : e.day === 1 ? t("calTomorrow") : dateText(new Date(now.getFullYear(), now.getMonth(), now.getDate() + e.day))) + "</div>"; last = e.day; }
       html += '<div class="lrow"><span class="lt">' + esc(e.allday ? t("calAllDay") : e.now ? t("calNow") : e.at) + '</span><span class="ld" style="background:' + (e.now ? "var(--amber)" : "#5AA9FF") + '"></span><span class="lx">' + esc(e.summary) + "</span></div>";
     });
     return '<div class="leave lately cal">' + html + "</div>";
@@ -2368,6 +2372,14 @@
       if (same.length) { u.voice = same.filter(function (v) { return v.localService; })[0] || same[0]; }
       speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) { /* no voice */ }
+  }
+  var CAL_DAYS = [1, 2, 3, 7, 14];
+  function calDays() { var d = layout().cal_days; return CAL_DAYS.indexOf(d) >= 0 ? d : 2; }
+  function calRowHtml() {
+    var cur = calDays();
+    return '<div class="mrow"><span class="mic">' + I("cal", 20) + '</span><span class="ml"><b>' + esc(t("calRange")) + "</b><span>" + esc(t("calRangeLead")) + '</span></span><div class="seg">' + CAL_DAYS.map(function (d) {
+      return '<button class="' + (cur === d ? "on" : "") + '" data-caldays="' + d + '">' + esc(d === 1 ? t("calTitle") : d === 2 ? t("calTwo") : t("calDaysN", { n: d })) + "</button>";
+    }).join("") + "</div></div>";
   }
   function speakRowHtml(lay) {
     if (!canSpeak()) { return '<div class="mrow"><span class="mic">' + I("speaker", 20) + '</span><span class="ml"><b>' + esc(t("speak")) + "</b><span>" + esc(t("speakNone")) + "</span></span></div>"; }
@@ -2770,6 +2782,7 @@
       liteRowHtml(lay) +
       '<div class="mrow"><span class="mic">' + I("clock", 20) + '</span><span class="ml"><b>' + esc(t("saver")) + '</b></span><div class="seg">' + [0, 2, 5, 10, 15, 30].map(function (m) { return '<button class="' + (saverMinutes() === m ? "on" : "") + '" data-saver="' + m + '">' + esc(m ? t("saverMin", { n: m }) : t("saverOff")) + "</button>"; }).join("") + "</div></div>" +
       speakRowHtml(lay) +
+      (S.header && S.header.calendar && (S.header.calendar.entries || []).length ? calRowHtml() : "") +
       settingsRow('data-setpage="rooms"', "home", t("setRooms"), t("setRoomsValue", { n: shown, m: S.rooms.length })) +
       settingsRow('data-edit="1"', "plus", t("editTiles"), "") + "</div></div>";
     if (tb.arrange) {
@@ -3926,6 +3939,7 @@
     if ((el = closest(target, "data-buginfo"))) { S.sheet = { settings: true, page: "buginfo" }; send({ type: "bug_info" }); renderSettings(); return; }
     if ((el = closest(target, "data-bugcopy"))) { copyBugInfo(); return; }
     if ((el = closest(target, "data-lite"))) { var l3 = copyLayout(); l3.lite = el.getAttribute("data-lite"); saveLayout(l3); return; }
+    if ((el = closest(target, "data-caldays"))) { var lc = copyLayout(); lc.cal_days = +el.getAttribute("data-caldays"); saveLayout(lc); return; }
     if ((el = closest(target, "data-saver"))) { var l2 = copyLayout(); l2.saver = +el.getAttribute("data-saver"); saveLayout(l2); return; }
     if ((el = closest(target, "data-theme"))) { var l1 = copyLayout(); l1.theme = el.getAttribute("data-theme"); saveLayout(l1); return; }
     if ((el = closest(target, "data-roomtoggle"))) {

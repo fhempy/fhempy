@@ -1323,6 +1323,8 @@ def clean_pin(value):
 # --- calendars and waste collection ---
 
 CALENDAR_DAYS = 14
+# entries of the calendars sent to the tablets at most
+CALENDAR_ENTRIES = 60
 # a pickup of waste, from the summary of a calendar entry
 _BIN_RE = re.compile(
     r"(rest|bio|papier|wertstoff|plastik|verpackungs?)?(m(ü|ue)ll|tonne|abfall)"
@@ -1375,21 +1377,22 @@ def _day(epoch, now):
 
 
 def calendar(events, now):
-    """what the tablets show of the calendars: the entries of today and
-    tomorrow and the pickups of waste of today and tomorrow"""
+    """what the tablets show of the calendars: the entries of the next
+    CALENDAR_DAYS days (each tablet chooses how many of them it shows) and
+    the pickups of waste of today and tomorrow"""
     bin_cals = bin_calendars(events)
     entries, bins = [], []
     for event in events:
         if event["end"] <= now:
             continue
         day = max(0, _day(event["start"], now))
-        if day > 1:
+        if day >= CALENDAR_DAYS:
             continue
         allday = event["end"] - event["start"] >= 86400 and (
             datetime.datetime.fromtimestamp(event["start"]).strftime("%H:%M") == "00:00"
         )
         if event["cal"] in bin_cals or is_bin(event["summary"]):
-            if allday or day == 1 or event["start"] > now - 3600:
+            if day <= 1 and (allday or day == 1 or event["start"] > now - 3600):
                 bins.append({"what": event["summary"], "day": day})
             continue
         entries.append(
@@ -1407,7 +1410,7 @@ def calendar(events, now):
                 "now": event["start"] <= now,
             }
         )
-    return {"entries": entries[:12], "bins": bins}
+    return {"entries": entries[:CALENDAR_ENTRIES], "bins": bins}
 
 
 def bin_devices(infos):

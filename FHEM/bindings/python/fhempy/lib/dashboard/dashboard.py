@@ -157,10 +157,13 @@ LAYOUT_KEYS = (
     "saver",
     # say "laundry done" with the voice of the browser
     "speak",
+    # days of the calendar shown: today, until tomorrow, 3, 7 or 14 days
+    "cal_days",
 )
 # small, wide, tall, big
 TILE_SIZES = ("s", "w", "t", "b")
 ACCENTS = ("amber", "teal", "blue", "violet", "pink", "green", "lamps")
+CAL_DAYS = (1, 2, 3, 7, 14)
 # minutes until the screensaver, 0: never
 SAVER_MINUTES = (0, 2, 5, 10, 15, 30)
 SETTINGS_ATTRS = (
@@ -210,6 +213,8 @@ def clean_layout(layout):
         elif key == "saver" and not isinstance(value, bool) and value in SAVER_MINUTES:
             result[key] = value
         elif key == "speak" and isinstance(value, bool):
+            result[key] = value
+        elif key == "cal_days" and not isinstance(value, bool) and value in CAL_DAYS:
             result[key] = value
         elif isinstance(value, list):
             result[key] = [str(v)[:200] for v in value[:500]]
