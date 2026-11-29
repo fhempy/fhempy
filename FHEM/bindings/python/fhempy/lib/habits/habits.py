@@ -20,8 +20,11 @@ from .. import fhem, generic, utils
 from ..timeline import classify
 from . import miner as miner_mod
 from .miner import Miner
+from .store import Store
 
-# the learned data is a few MB, not too often on SD cards
+# new values of the time series are written to the database this often
+FLUSH_INTERVAL = 10
+# the learned rules (a few hundred kB), not too often on SD cards
 SAVE_INTERVAL = 3600
 # fhempy modules people use to switch devices, their set commands are user
 # actions (FHEMPYTYPE)
@@ -181,6 +184,8 @@ class habits(generic.FhemModule):
         self._stopping = False
         self._timer = None
         self._dirty = False
+        self._store = None
+        self._write_lock = asyncio.Lock()
         self._sun = {}
         self._aliases = {}
         self._fhempy_types = {}
@@ -306,6 +311,9 @@ class habits(generic.FhemModule):
         await super().Undefine(hash)
         if self._loaded:
             await self.save()
+        if self._store is not None:
+            await utils.run_blocking(functools.partial(self._store.close))
+            self._store = None
 
     # --- settings ---
 
@@ -345,36 +353,40 @@ class habits(generic.FhemModule):
     # --- start ---
 
     def path(self):
-        return os.path.join(
-            os.getcwd(), ".fhempy", "habits", f"{self.hash['NAME']}.json"
-        )
+        return os.path.join(os.getcwd(), ".fhempy", "habits", f"{self.hash['NAME']}.db")
 
-    def _read_state(self):
-        try:
-            with open(self.path(), encoding="utf-8") as file:
-                return json.load(file)
-        except FileNotFoundError:
-            return None
-
-    def _write_state(self, data):
-        path = self.path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as file:
-            json.dump(data, file, separators=(",", ":"))
-        os.replace(tmp, path)
+    async def _write(self, with_state):
+        if self._store is None:
+            # nothing to write to: don't keep the changes
+            self.miner.history.take_changes()
+            return
+        async with self._write_lock:
+            state = self.miner.to_json() if with_state else None
+            changes = self.miner.history.take_changes()
+            await utils.run_blocking(
+                functools.partial(self._store.write, changes, state)
+            )
+        if with_state:
+            self._dirty = False
 
     async def save(self):
-        data = self.miner.to_json()
-        await utils.run_blocking(functools.partial(self._write_state, data))
-        self._dirty = False
+        """new values and the learned rules"""
+        await self._write(True)
+
+    async def flush(self):
+        """only the new values of the time series"""
+        await self._write(False)
 
     async def run(self):
         language = str(await fhem.AttrVal("global", "language", "EN")).upper()
         self._lang = "DE" if language == "DE" else "EN"
         try:
-            data = await utils.run_blocking(self._read_state)
-            self.miner.load(data)
+            store = Store(self.path())
+            await utils.run_blocking(functools.partial(store.open))
+            self._store = store
+            state, rows = await utils.run_blocking(functools.partial(store.load))
+            self.miner.load(state)
+            self.miner.load_history(rows)
         except Exception:
             self.logger.exception("Failed to load what habits learned, starting new")
         self._loaded = True
@@ -412,10 +424,19 @@ class habits(generic.FhemModule):
         self.create_async_task(self.save_loop())
 
     async def save_loop(self):
+        last_save = time.monotonic()
         while not self._stopping:
-            await asyncio.sleep(SAVE_INTERVAL)
-            if self._dirty:
-                await self.save()
+            await asyncio.sleep(FLUSH_INTERVAL)
+            if self._stopping:
+                return
+            try:
+                if self._dirty and time.monotonic() - last_save >= SAVE_INTERVAL:
+                    last_save = time.monotonic()
+                    await self.save()
+                else:
+                    await self.flush()
+            except Exception:
+                self.logger.exception("Failed to write what habits learned")
 
     async def load_devices(self, only=None):
         arg = fhem.perlString(only) if only else ""

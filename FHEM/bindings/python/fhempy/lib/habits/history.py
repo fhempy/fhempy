@@ -1,12 +1,18 @@
 """History of all readings of all devices as time series: every change is
 stored once, the context of an observation (all values at that time) is
 read back from it. This keeps every reading FHEM reports usable as context
-without storing a snapshot of all of them for each observation."""
+without storing a snapshot of all of them for each observation.
+
+The values which were valid at the time of an observation (pinned times)
+are kept when a series is thinned out, only the changes in between are
+dropped. So a reading which changes every minute (lux, power) is still
+known for the observations of the last weeks."""
 
 import bisect
 
-# changes kept per reading, older observations lose this value then
+# changes kept per reading besides the ones valid at observation times
 MAX_PER_SERIES = 400
+# all values, hard limit: pinned values are dropped too above it
 MAX_TOTAL = 300000
 # age of discrete values ("door changed 3 minutes ago"), at most a week
 MAX_AGE_MINUTES = 7 * 1440
@@ -20,36 +26,96 @@ def _same(old, new):
     return old == new
 
 
+def _keep(times, pins):
+    """indices needed for the pinned times: the value valid then and the one
+    before (its age needs to know that it changed)"""
+    keep = set()
+    if not times:
+        return keep
+    for pin in pins:
+        if pin < times[0]:
+            continue
+        index = bisect.bisect_right(times, pin) - 1
+        keep.add(index)
+        if index > 0:
+            keep.add(index - 1)
+    return keep
+
+
 class History:
-    def __init__(self):
+    def __init__(self, pinned=None):
         self.series = {}  # name -> ([times], [values])
         self.total = 0
+        # callable: sorted times whose values must be kept
+        self.pinned = pinned or (lambda: ())
+        # length of a series at which it is thinned out next
+        self._limits = {}
+        # changes not yet written to the database
+        self.cleared = True
+        self.inserted = []  # (name, time, value)
+        self.deleted = []  # (name, time)
+
+    def take_changes(self):
+        """(cleared, inserted, deleted) since the last call, for the store"""
+        changes = (self.cleared, self.inserted, self.deleted)
+        self.cleared = False
+        self.inserted = []
+        self.deleted = []
+        return changes
+
+    def names(self):
+        return list(self.series)
 
     def record(self, name, timestamp, value):
         times, values = self.series.setdefault(name, ([], []))
         if values and _same(values[-1], value):
             return
-        if times and timestamp < times[-1]:
-            timestamp = times[-1]
+        # unique times per reading, the store deletes by time
+        if times and timestamp <= times[-1]:
+            timestamp = round(times[-1] + 0.001, 3)
         times.append(timestamp)
         values.append(value)
+        self.inserted.append((name, timestamp, value))
         self.total += 1
-        if len(times) > MAX_PER_SERIES:
-            drop = MAX_PER_SERIES // 10
-            del times[:drop]
-            del values[:drop]
-            self.total -= drop
+        if len(times) > self._limits.get(name, MAX_PER_SERIES):
+            step = MAX_PER_SERIES // 10
+            self._drop(name, step, self.pinned())
+            # many pinned values: thin out again after some more changes
+            self._limits[name] = max(MAX_PER_SERIES, len(times) + step)
         if self.total > MAX_TOTAL:
             self._trim()
 
+    def _drop(self, name, count, pins=()):
+        """drops the oldest count values of a series which aren't pinned"""
+        times, values = self.series[name]
+        keep = _keep(times, pins)
+        drop = []
+        for index in range(len(times) - 1):
+            if len(drop) >= count:
+                break
+            if index not in keep:
+                drop.append(index)
+        if not drop:
+            return 0
+        dropped = set(drop)
+        self.deleted.extend((name, times[i]) for i in drop)
+        times[:] = [t for i, t in enumerate(times) if i not in dropped]
+        values[:] = [v for i, v in enumerate(values) if i not in dropped]
+        self.total -= len(drop)
+        return len(drop)
+
     def _trim(self):
-        """the readings with the most changes lose their oldest ones"""
-        for name in sorted(self.series, key=lambda n: -len(self.series[n][0]))[:50]:
-            times, values = self.series[name]
-            drop = len(times) // 2
-            del times[:drop]
-            del values[:drop]
-            self.total -= drop
+        """the readings with the most changes lose half of their values,
+        first only values which aren't pinned, above the hard limit also
+        the oldest pinned ones"""
+        pins = self.pinned()
+        busiest = sorted(self.series, key=lambda n: -len(self.series[n][0]))[:50]
+        for name in busiest:
+            self._drop(name, len(self.series[name][0]) // 2, pins)
+        if self.total > MAX_TOTAL:
+            for name in busiest:
+                self._drop(name, len(self.series[name][0]) // 2)
+        self._limits = {}
 
     def at(self, timestamp):
         """all values at that time, discrete ones also with their age in
@@ -66,18 +132,16 @@ class History:
                 features[name + AGE_SUFFIX] = float(min(round(age, 1), MAX_AGE_MINUTES))
         return features
 
-    def to_json(self):
-        return {name: [times, values] for name, (times, values) in self.series.items()}
-
-    def load(self, data):
+    def load_rows(self, rows):
+        """rows (name, time, value) of the store, sorted by name and time"""
         self.series = {}
         self.total = 0
-        for name, item in (data or {}).items():
-            try:
-                times, values = list(item[0]), list(item[1])
-            except (TypeError, IndexError):
-                continue
-            if len(times) != len(values):
-                continue
-            self.series[name] = (times, values)
-            self.total += len(times)
+        self._limits = {}
+        for name, timestamp, value in rows:
+            times, values = self.series.setdefault(name, ([], []))
+            times.append(timestamp)
+            values.append(value)
+            self.total += 1
+        self.cleared = False
+        self.inserted = []
+        self.deleted = []

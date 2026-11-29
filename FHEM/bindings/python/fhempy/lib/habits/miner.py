@@ -274,7 +274,8 @@ class Miner:
         self.action_counts = collections.Counter()
         self.user_devices = set()
         self.changed = {}  # (device, reading) -> time of the last change
-        self.history = History()
+        self._pins = None
+        self.history = History(self._pinned_times)
         self._contexts = collections.OrderedDict()
         self.recent = collections.deque()  # (time, trigger, context time)
         self.pending = {}  # rule key -> (time, context time)
@@ -293,19 +294,18 @@ class Miner:
 
     def to_json(self):
         return {
-            "version": 2,
+            "version": 3,
             "started": self.started,
             "rules": [rule.to_json() for rule in self.rules.values()],
             "action_counts": [[list(k), v] for k, v in self.action_counts.items()],
             "user_devices": sorted(self.user_devices),
             "ignored": sorted(self.ignored),
-            "history": self.history.to_json(),
             "next_id": self.next_id,
             "user_actions": self.user_actions,
         }
 
     def load(self, data):
-        if not data or data.get("version") != 2:
+        if not data or data.get("version") != 3:
             return
         self.started = data.get("started", self.started)
         for item in data.get("rules", []):
@@ -317,10 +317,15 @@ class Miner:
             self.action_counts[tuple(key)] = count
         self.user_devices = set(data.get("user_devices", []))
         self.ignored = set(data.get("ignored", []))
-        self.history.load(data.get("history"))
-        self.features.update(dict.fromkeys(self.history.series, True))
+        self._pins = None
         self.next_id = data.get("next_id", 1)
         self.user_actions = data.get("user_actions", 0)
+
+    def load_history(self, rows):
+        """the time series of the store"""
+        self.history.load_rows(rows)
+        self.features.update(dict.fromkeys(self.history.names(), True))
+        self._contexts.clear()
 
     # --- rules ---
 
@@ -645,8 +650,17 @@ class Miner:
         rule.trigger = (TIME_FEATURE, minute, "")
         self._add_rule(rule)
 
+    def _pinned_times(self):
+        """times of all observations, the history keeps their values"""
+        if self._pins is None:
+            self._pins = sorted(
+                {o[2] for rule in self.rules.values() for o in rule.observations}
+            )
+        return self._pins
+
     def _observe(self, rule, timestamp, outcome, sid):
         rule.last_seen = timestamp
+        self._pins = None
         rule.observations.append([round(timestamp, 1), outcome, sid])
         if len(rule.observations) > MAX_OBSERVATIONS:
             rule.observations = rule.observations[-MAX_OBSERVATIONS:]

@@ -10,6 +10,7 @@ from fhempy.lib import fhem
 from fhempy.lib.habits import conditions, stats
 from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
 from fhempy.lib.habits.miner import Miner, normalize_action, trigger_value
+from fhempy.lib.habits.store import Store
 
 logger = logging.getLogger(__name__)
 
@@ -289,6 +290,70 @@ def test_any_reading_can_be_the_condition():
     assert rules[0].conditions[0]["f"] in ("beamer:mode", "@time")
 
 
+def test_busy_reading_is_kept_for_old_observations():
+    """lux changes every minute, far more often than the history keeps per
+    reading: its value at the time of each observation must survive"""
+    m = make_miner()
+    # same time every day, only the brightness then decides
+    days = [(0, True), (1, False), (2, True), (3, False), (4, True), (5, True)]
+    days += [(6, True)]
+    for day, bright_evening in days:
+        start = START + day * 86400
+        t = start + 19 * 3600
+        for minute in range(0, 1440, 2):
+            at = start + minute * 60
+            if abs(at - t) < 300:
+                value = 5 if bright_evening else 900
+            else:
+                value = 300 + (minute % 7) * 40
+            m.handle_event(at, "lux", "illuminance", str(value))
+            if at < t <= at + 120:
+                m.handle_event(t, "motion", "motion", "on")
+                if bright_evening:
+                    m.handle_set(t + 4, "light", "on", True)
+                    m.handle_event(t + 5, "light", "state", "on")
+                m.advance(t + 100)
+                m.handle_set(t + 1800, "light", "off", True)
+                m.handle_event(t + 1801, "light", "state", "off")
+                m.handle_event(t + 1900, "motion", "motion", "off")
+        m.advance(start + 86399)
+    assert len(m.history.series["lux:illuminance"][0]) > 400
+    rules = [r for r in event_suggestions(m) if r.action == ("light", "on")]
+    assert [r.trigger for r in rules] == [("motion", "motion", "on")]
+    condition = rules[0].conditions[0]
+    assert (condition["f"], condition["op"]) == ("lux:illuminance", "<=")
+    assert 5 <= condition["v"] < 900
+
+
+def test_store_keeps_series_and_rules(tmp_path):
+    m = make_miner()
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+    store = Store(str(tmp_path / "habits" / "habits.db"))
+    store.open()
+    store.write(m.history.take_changes(), m.to_json())
+    # thinned out values are deleted in the database too
+    for i in range(500):
+        m.handle_event(START + 6 * 86400 + i * 60, "power", "power", str(i * 10))
+    store.write(m.history.take_changes())
+    store.close()
+
+    store = Store(str(tmp_path / "habits" / "habits.db"))
+    store.open()
+    state, rows = store.load()
+    store.close()
+    loaded = make_miner()
+    loaded.load(state)
+    loaded.load_history(rows)
+    assert loaded.history.series == m.history.series
+    assert isinstance(loaded.history.series["lux:illuminance"][1][0], float)
+    assert sorted(loaded.rules) == sorted(m.rules)
+    assert [r.key for r in event_suggestions(loaded)] == [
+        r.key for r in event_suggestions(m)
+    ]
+
+
 def test_already_on_is_no_miss():
     m = make_miner()
     for day in range(3):
@@ -453,5 +518,9 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
     assert await module.Set(hash, ["hb", "accept", "1"], {}) == "Unknown suggestion 1"
 
     await module.Undefine(hash)
-    saved = json.loads((tmp_path / ".fhempy" / "habits" / "hb.json").read_text())
+    store = Store(str(tmp_path / ".fhempy" / "habits" / "hb.db"))
+    store.open()
+    saved, rows = store.load()
+    store.close()
+    assert rows
     assert any(r["status"] == "accepted" for r in saved["rules"])

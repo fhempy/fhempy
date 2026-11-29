@@ -60,7 +60,8 @@ open*, *TV on*) and with the time of day (*every day at 22:30*). Each later trig
 
 Every reading of every device FHEM reports is context, nothing is preselected: brightness, temperatures, weather,
 presence, the TV input, the state of the washing machine, a window... plus dark or bright, workday or weekend and the
-time of day. habits keeps every change of every reading as time series (technical readings like RSSI excluded), so
+time of day. habits keeps the changes of every reading as time series (technical readings like RSSI excluded). Readings which
+change often (brightness, power) are thinned out, but the value at the time of every observation is kept, so
 for each observation it knows all values at that moment, and for text values also how long ago they changed (*door
 opened 2 minutes ago*). Context can matter, but doesn't have to: for each candidate a small decision tree looks at
 all values and takes the split with the highest **information gain** (mutual information between "condition holds"
@@ -98,4 +99,5 @@ rate, lowest p-value, shortest delay.
 | `automation_room` | Habits | room of the created automations |
 | `push` | 1 | send new suggestions to the phones of the push module |
 
-What habits learned is stored in `.fhempy/habits/<name>.json`.
+What habits learned is stored in the SQLite database `.fhempy/habits/<name>.db`: new values every 10 seconds, the
+rules every hour and after each accept or reject.
