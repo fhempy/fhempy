@@ -168,6 +168,22 @@ def test_changes_caused_by_automations_are_no_wall_switch():
     assert event_suggestions(m) == []
 
 
+def test_automations_of_other_devices_dont_hide_wall_switches():
+    """a busy FHEM: an automation switches some device every second, a lamp
+    switched at the wall right then is still a user action"""
+    m = make_miner()
+    m.device_info["fan"] = {"sets": ["on", "off"], "actuator": True}
+    m.device_info["mqtt"] = {"automation": True}
+    t = START + 19 * 3600
+    m.handle_set(t, "fan", "on", False)
+    m.handle_event(t + 1, "light", "state", "ON")
+    assert m.user_actions == 1
+    # but a command to the MQTT broker might have switched any device
+    m.handle_set(t + 100, "mqtt", "publish light/set OFF", False)
+    m.handle_event(t + 101, "light", "state", "OFF")
+    assert m.user_actions == 1
+
+
 def test_wall_switch_is_learned():
     m = make_miner()
     for day in range(3):
@@ -485,6 +501,10 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
                 [[f"{t + 4:.3f}", "light", "on", "fhempy", "tablets"]],
             ],
         )
+        # the counter is shown right away, not only with a suggestion
+        assert mock_fhem.readings["hb"]["user_actions"] == module.miner.user_actions
+        assert module.miner.user_actions >= 1
+        assert "user actions, last: light on" in module.get_candidates(hash, {})
         await fhem.dispatch_recorded_events(
             "hb",
             [

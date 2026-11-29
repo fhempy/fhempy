@@ -26,6 +26,8 @@ from .store import Store
 FLUSH_INTERVAL = 10
 # the learned rules (a few hundred kB), not too often on SD cards
 SAVE_INTERVAL = 3600
+# readings candidates and suggestions are updated at least this often
+COUNTERS_INTERVAL = 60
 # fhempy modules people use to switch devices, their set commands are user
 # actions (FHEMPYTYPE)
 USER_MODULES = "dashboard,matter_bridge,mcp_server"
@@ -90,6 +92,8 @@ TEXTS = {
         "rejected": "Suggestion {n} won't come again.",
         "unknown": "Unknown suggestion {n}",
         "title": "Suggested automations",
+        "summary": "{actions} user actions, last: {last}. {rules} candidates, "
+        "{once} of them seen once so far (shown from 2 hits on).",
     },
     "DE": {
         "if": "Wenn",
@@ -116,6 +120,8 @@ TEXTS = {
         "rejected": "Vorschlag {n} kommt nicht wieder.",
         "unknown": "Unbekannter Vorschlag {n}",
         "title": "Vorgeschlagene Automatismen",
+        "summary": "{actions} Benutzeraktionen, zuletzt: {last}. {rules} "
+        "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern).",
     },
 }
 
@@ -185,6 +191,8 @@ class habits(generic.FhemModule):
         self._timer = None
         self._dirty = False
         self._store = None
+        self._shown_actions = None
+        self._counters_updated = 0.0
         self._write_lock = asyncio.Lock()
         self._sun = {}
         self._aliases = {}
@@ -522,7 +530,19 @@ class habits(generic.FhemModule):
         m.advance(time.time())
         self._dirty = True
         await self.process_suggestions()
+        await self.update_counters()
         self.schedule()
+
+    async def update_counters(self):
+        """user actions right away, the number of candidates once a minute"""
+        now = time.monotonic()
+        if (
+            self.miner.user_actions != self._shown_actions
+            or now - self._counters_updated >= COUNTERS_INTERVAL
+        ):
+            self._shown_actions = self.miner.user_actions
+            self._counters_updated = now
+            await self.update_readings()
 
     def schedule(self):
         if self._timer is not None:
@@ -776,12 +796,23 @@ class habits(generic.FhemModule):
             if r.status in ("candidate", "redundant")
         ]
         scored = []
+        once = 0
         for rule in rules:
             hits = sum(o[1] for o in rule.observations)
             if hits >= 2:
                 scored.append((hits, rule))
+            else:
+                once += 1
         scored.sort(key=lambda item: -item[0])
-        lines = []
+        lines = [
+            self.text(
+                "summary",
+                actions=self.miner.user_actions,
+                last=self.miner.last_action or "-",
+                rules=len(rules),
+                once=once,
+            )
+        ]
         for _, rule in scored[:15]:
             analysis = self.miner.analyse(rule)
             rule_conditions = rule.conditions
@@ -791,7 +822,7 @@ class habits(generic.FhemModule):
                 f"(p={analysis['p_value']:.2g})"
             )
             rule.conditions = rule_conditions
-        return "\n".join(lines) or self.text("none")
+        return "\n".join(lines)
 
     # --- detail page ---
 
