@@ -25,7 +25,8 @@ there is a [push](../push/README.md) device, on your phone.
 | `set habits reset` | forgets everything learned |
 | `get habits suggestions` | all open suggestions |
 | `get habits rule <n>` | statistics of a suggestion and how strongly each context value is linked with it |
-| `get habits candidates` | what habits is still learning |
+| `get habits candidates` | what habits is still learning, with the most strongly linked values |
+| `set habits decide <name>` | used by automations with a model over many values, decides whether to switch now |
 
 ## Only what people do
 
@@ -72,6 +73,21 @@ dependency of the strongest values in percent (information gain relative to the 
 With thousands of values, some separate hits and misses by pure chance. That's why the condition is learned only from
 the observations *before* the last 3 hits, and these 3 hits have to be predicted correctly with it (forward
 validation): "3 times in a row" are always 3 times on new data.
+
+### Habits which depend on many values
+
+Some habits depend on many values a little each (brightness, a bit the time, whether the TV is on, the outside
+temperature, ...), no two hard conditions describe them. When the conditions aren't enough and there are at least 40
+observations, habits learns a **model over all values**: a logistic regression with L1 penalty (lasso). Every value
+adds to the probability that you switch now, values which don't help get the weight 0, so with few observations only
+the strongest ones count and with more data more come in. The penalty is chosen by cross validation, and like the
+conditions the model has to predict the last 3 hits on new data. `get habits rule <n>` shows each value with its
+share of the decision.
+
+A model can't be written as condition of a notify: the automation of such a rule is a notify (or at) with
+`set habits decide <name>`, habits calculates the probability with the current values and switches if it is at
+least 50 % (reading `last_decision`). These automations only run while fhempy runs, the ones with conditions run in
+FHEM itself.
 
 A rule is suggested when
 

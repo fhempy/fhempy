@@ -20,6 +20,7 @@ from .. import fhem, generic, utils
 from ..timeline import classify
 from . import miner as miner_mod
 from .miner import Miner
+from .model import importance, probability
 from .store import Store
 
 # new values of the time series are written to the database this often
@@ -92,6 +93,12 @@ TEXTS = {
         "rejected": "Suggestion {n} won't come again.",
         "unknown": "Unknown suggestion {n}",
         "title": "Suggested automations",
+        "not": "not",
+        "linked": "linked values",
+        "model": "depends on {n} values: {top}",
+        "decided": "{name}: {p} % for set {device} {command}, {result}",
+        "switched": "switched",
+        "not_switched": "not switched",
         "summary": "{actions} user actions, last: {last}. {rules} candidates, "
         "{once} of them seen once so far (shown from 2 hits on).",
     },
@@ -120,6 +127,12 @@ TEXTS = {
         "rejected": "Vorschlag {n} kommt nicht wieder.",
         "unknown": "Unbekannter Vorschlag {n}",
         "title": "Vorgeschlagene Automatismen",
+        "not": "nicht",
+        "linked": "verknüpfte Werte",
+        "model": "hängt von {n} Werten ab: {top}",
+        "decided": "{name}: {p} % für set {device} {command}, {result}",
+        "switched": "geschaltet",
+        "not_switched": "nicht geschaltet",
         "summary": "{actions} Benutzeraktionen, zuletzt: {last}. {rules} "
         "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern).",
     },
@@ -171,12 +184,16 @@ def notify_regexp(trigger):
     return f"{device}:{re.escape(reading)}:.{escaped}"
 
 
-def definition(rule, name):
-    """FHEM define of an accepted rule (notify for events, at for times)"""
+def definition(rule, name, own="habits"):
+    """FHEM define of an accepted rule (notify for events, at for times). A
+    rule with a model over many values asks habits (set <own> decide), the
+    model can't be written as condition."""
     device, command = rule.action
     command_text = f"set {device} {command}"
     condition = perl_condition(rule.conditions)
-    if condition:
+    if rule.model:
+        command_text = f"set {own} decide {name}"
+    elif condition:
         command_text = f'{{if ({condition}) {{fhem("{_perl_dq(command_text)}")}}}}'
     if rule.kind == "time":
         return f"{name} at *{_hhmm(rule.trigger[1])}:00 {command_text}"
@@ -217,6 +234,12 @@ class habits(generic.FhemModule):
                     "args": ["suggestion"],
                     "params": {"suggestion": {"format": "int"}},
                     "help": "Never suggest this automation again.",
+                },
+                "decide": {
+                    "args": ["automation"],
+                    "help": "Used by the automations which depend on many "
+                    "values: habits decides with the model whether to switch "
+                    "now.",
                 },
                 "reset": {
                     "help": "Forget everything learned (rejected suggestions "
@@ -638,6 +661,26 @@ class habits(generic.FhemModule):
         shown = f"{value:g}" if isinstance(value, float) else value
         return f"{label} {symbol} {shown}"
 
+    def describe_value(self, item):
+        """a value of the model with the direction it pushes to"""
+        name = item["f"]
+        if item["kind"] == "eq":
+            text = self.describe_condition({"f": name, "op": "==", "v": item["v"]})
+            return text if item["w"] > 0 else f"{self.text('not')} {text}"
+        arrow = "↑" if item["w"] > 0 else "↓"
+        if name == "@time":
+            return f"{arrow} time"
+        device, _, reading = name.partition(":")
+        label = self.alias(device) + ("" if reading == "state" else f" {reading}")
+        return f"{label} {arrow}"
+
+    def describe_model(self, rule_model, limit=3):
+        top = ", ".join(
+            f"{self.describe_value(item)} {item['share']:.0%}"
+            for item in importance(rule_model, limit)
+        )
+        return self.text("model", n=len(rule_model["features"]), top=top)
+
     def describe(self, rule, analysis=None):
         analysis = analysis or self.miner.analyse(rule)
         device, command = rule.action
@@ -649,7 +692,10 @@ class habits(generic.FhemModule):
                 text = f"{self.text('if')} {self.alias(trig_dev)} {value}"
             else:
                 text = f"{self.text('if')} {self.alias(trig_dev)}: {reading} {value}"
-        if rule.conditions:
+        rule_model = analysis.get("model") or rule.model
+        if rule_model:
+            text += f" ({self.describe_model(rule_model)})"
+        elif rule.conditions:
             text += (
                 f" ({self.text('only')} "
                 + f" {self.text('and')} ".join(
@@ -711,7 +757,7 @@ class habits(generic.FhemModule):
         )
         if str(exists) == "1":
             name = f"{own}_{number}_{int(time.time())}"
-        result = await fhem.CommandDefine(self.hash, definition(rule, name))
+        result = await fhem.CommandDefine(self.hash, definition(rule, name, own))
         if result:
             return str(result)
         text = self.describe(rule)
@@ -739,6 +785,41 @@ class habits(generic.FhemModule):
         await self.update_readings()
         return self.text("rejected", n=number)
 
+    async def set_decide(self, hash, params):
+        """an automation with a model over many values was triggered: switch
+        if the model says the user would do it now"""
+        name = params["automation"]
+        rule = next(
+            (
+                r
+                for r in self.miner.rules.values()
+                if r.status == "accepted" and r.accepted == name and r.model
+            ),
+            None,
+        )
+        if rule is None:
+            return f"{name} is no automation of {self.hash['NAME']}"
+        device, command = rule.action
+        chance = probability(rule.model, self.miner.context(time.time()))
+        switch = chance >= rule.model.get("threshold", 0.5) and not self.miner.in_state(
+            rule.action
+        )
+        if switch:
+            await fhem.sendCommandHash(
+                self.hash,
+                f"CommandSet(undef, {fhem.perlString(f'{device} {command}')})",
+            )
+        text = self.text(
+            "decided",
+            name=name,
+            p=round(chance * 100),
+            device=device,
+            command=command,
+            result=self.text("switched" if switch else "not_switched"),
+        )
+        await fhem.readingsSingleUpdate(self.hash, "last_decision", text, 1)
+        return ""
+
     async def set_reset(self, hash, params):
         self.miner.reset()
         await fhem.CommandDeleteReading(self.hash, f"{self.hash['NAME']} suggestion_.*")
@@ -761,7 +842,10 @@ class habits(generic.FhemModule):
         lines = [
             self.describe(rule, analysis),
             "",
-            f"definition: {definition(rule, self.hash['NAME'] + '_' + str(rule.suggestion))}",
+            "definition: "
+            + definition(
+                rule, f"{self.hash['NAME']}_{rule.suggestion}", self.hash["NAME"]
+            ),
             f"status: {rule.status}",
             f"hits/observations (condition): {analysis['hits']}/{analysis['total']}",
             f"hits/observations (all): {analysis['all_hits']}/{analysis['all_total']}",
@@ -773,6 +857,18 @@ class habits(generic.FhemModule):
         ]
         if delay is not None:
             lines.append(f"median delay: {delay:g} s")
+        rule_model = analysis.get("model") or rule.model
+        if rule_model:
+            lines.append("")
+            lines.append(
+                f"model over {len(rule_model['features'])} values (share of "
+                "the decision, weight of the standardized value):"
+            )
+            for item in importance(rule_model):
+                lines.append(
+                    f"  {item['share']:.0%}  {self.describe_value(item)}"
+                    f"  (w={item['w']:+.2f})"
+                )
         if analysis["dependencies"]:
             lines.append("")
             lines.append("dependency on context values (information gain):")
@@ -814,13 +910,20 @@ class habits(generic.FhemModule):
             )
         ]
         for _, rule in scored[:15]:
-            analysis = self.miner.analyse(rule)
+            analysis = self.miner.analyse(rule, details=True)
             rule_conditions = rule.conditions
             rule.conditions = analysis["conditions"]
-            lines.append(
+            line = (
                 f"[{rule.status}] {self.describe(rule, analysis)} "
                 f"(p={analysis['p_value']:.2g})"
             )
+            if not analysis["model"] and analysis["dependencies"]:
+                linked = ", ".join(
+                    f"{self.describe_condition(dep)} {dep['strength']:.0%}"
+                    for dep in analysis["dependencies"][:3]
+                )
+                line += f" {self.text('linked')}: {linked}"
+            lines.append(line)
             rule.conditions = rule_conditions
         return "\n".join(lines)
 

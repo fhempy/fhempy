@@ -7,7 +7,7 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.habits import conditions, stats
+from fhempy.lib.habits import conditions, model, stats
 from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
 from fhempy.lib.habits.miner import Miner, normalize_action, trigger_value
 from fhempy.lib.habits.store import Store
@@ -370,6 +370,58 @@ def test_store_keeps_series_and_rules(tmp_path):
     ]
 
 
+def _value(day, k):
+    """deterministic values between 0 and 1"""
+    state = (day * 1000 + k + 1) * 2654435761 % 2**32
+    for _ in range(4):
+        state ^= (state << 13) % 2**32
+        state ^= state >> 17
+        state ^= (state << 5) % 2**32
+    return round(state / 2**32, 3)
+
+
+def test_many_values_together_give_a_model():
+    """the light is switched when at least five of six values are on, no two
+    hard conditions describe that: a model over all values"""
+    m = make_miner()
+    names = [f"v{k}:value" for k in range(6)]
+    for day in range(200):
+        t = START + day * 86400 + 19 * 3600
+        values = [1.0 if _value(day, k) > 0.5 else 0.0 for k in range(6)]
+        for k, value in enumerate(values):
+            m.handle_event(t - 300, f"v{k}", "value", str(value))
+        for i in range(10):
+            m.handle_event(t - 300, f"noise{i}", "value", str(_value(day, 10 + i)))
+        m.handle_event(t, "motion", "motion", "on")
+        if sum(values) >= 5:
+            m.handle_set(t + 4, "light", "on", True)
+            m.handle_event(t + 5, "light", "state", "on")
+        m.advance(t + 100)
+        m.handle_set(t + 1800, "light", "off", True)
+        m.handle_event(t + 1801, "light", "state", "off")
+        m.handle_event(t + 1900, "motion", "motion", "off")
+        m.advance(t + 2000)
+    rules = [r for r in event_suggestions(m) if r.action == ("light", "on")]
+    assert [r.trigger for r in rules] == [("motion", "motion", "on")]
+    rule = rules[0]
+    assert rule.model is not None and rule.conditions == []
+    used = {item["f"] for item in rule.model["features"]}
+    # the values which matter, hardly any noise
+    assert len(used & set(names)) >= 5
+    noise = sum(
+        item["share"] for item in model.importance(rule.model) if item["f"] not in names
+    )
+    assert noise < 0.25
+    # the automation asks habits, the model can't be a notify condition
+    assert definition(rule, "hb_1", "hb") == (
+        "hb_1 notify motion:motion:.on set hb decide hb_1"
+    )
+    assert model.predicts(rule.model, dict.fromkeys(names, 1.0))
+    assert not model.predicts(rule.model, dict.fromkeys(names, 0.0))
+    shares = model.importance(rule.model)
+    assert sum(item["share"] for item in shares) == pytest.approx(1.0)
+
+
 def test_already_on_is_no_miss():
     m = make_miner()
     for day in range(3):
@@ -536,6 +588,37 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
     assert "hb_1 room Habits" in mock_fhem.command_attr
     assert "suggestion_1" not in mock_fhem.readings["hb"]
     assert await module.Set(hash, ["hb", "accept", "1"], {}) == "Unknown suggestion 1"
+
+    # an automation with a model over many values asks habits
+    rule = module.miner.by_suggestion(None) or next(
+        r for r in module.miner.rules.values() if r.status == "accepted"
+    )
+    rule.model = {
+        "bias": -2.0,
+        "threshold": 0.5,
+        "features": [
+            {
+                "f": "lux:illuminance",
+                "kind": "num",
+                "mean": 300.0,
+                "std": 100.0,
+                "w": -3.0,
+            }
+        ],
+    }
+    assert "Garden illuminance ↓" in module.describe_model(rule.model)
+    module.miner.handle_event(time.time(), "light", "state", "off")
+    module.miner.handle_event(time.time(), "lux", "illuminance", "500")
+    fake.commands.clear()
+    assert await module.Set(hash, ["hb", "decide", "hb_1"], {}) == ""
+    assert not any("CommandSet" in c for c in fake.commands)
+    assert "not switched" in mock_fhem.readings["hb"]["last_decision"]
+    module.miner.handle_event(time.time(), "lux", "illuminance", "5")
+    assert await module.Set(hash, ["hb", "decide", "hb_1"], {}) == ""
+    assert any("CommandSet(undef, 'light on')" in c for c in fake.commands)
+    assert await module.Set(hash, ["hb", "decide", "other"], {}) == (
+        "other is no automation of hb"
+    )
 
     await module.Undefine(hash)
     store = Store(str(tmp_path / ".fhempy" / "habits" / "hb.db"))

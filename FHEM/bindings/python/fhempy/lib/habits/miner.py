@@ -24,7 +24,7 @@ import re
 import time
 
 from ..timeline import classify
-from . import conditions, stats
+from . import conditions, model, stats
 from .history import History
 
 WINDOW = 60
@@ -36,7 +36,12 @@ MIN_CONFIDENCE = 0.8
 MAX_P_VALUE = 0.01
 # decay of old observations for the hit rate
 HALF_LIFE_DAYS = 30
-MAX_OBSERVATIONS = 40
+# enough for a model over many values
+MAX_OBSERVATIONS = 150
+# a model over many values needs more data than a few conditions
+MODEL_MIN_OBSERVATIONS = 40
+MODEL_MIN_MISSES = 4
+MODEL_FITS_PER_ROUND = 1
 MAX_RULES = 3000
 # readings used as context (all non technical readings of all devices)
 MAX_FEATURES = 5000
@@ -178,6 +183,8 @@ class Rule:
         self.status = "candidate"
         self.suggestion = None
         self.conditions = []
+        # many values at once (model.py) when a few conditions aren't enough
+        self.model = None
         self.covered = ""
         self.accepted = ""
         self.last_seen = created
@@ -200,6 +207,7 @@ class Rule:
             "status": self.status,
             "suggestion": self.suggestion,
             "conditions": self.conditions,
+            "model": self.model,
             "covered": self.covered,
             "accepted": self.accepted,
             "last_seen": self.last_seen,
@@ -217,6 +225,7 @@ class Rule:
             "status",
             "suggestion",
             "conditions",
+            "model",
             "covered",
             "accepted",
             "last_seen",
@@ -277,6 +286,8 @@ class Miner:
         self._pins = None
         self.history = History(self._pinned_times)
         self._contexts = collections.OrderedDict()
+        self._models = {}  # rule key -> (observations signature, model)
+        self._model_budget = None
         self.recent = collections.deque()  # (time, trigger, context time)
         self.pending = {}  # rule key -> (time, context time)
         self.last_sets = {}  # device -> (time, source)
@@ -345,6 +356,7 @@ class Miner:
         self.by_action[rule.action].discard(key)
         self.by_target[rule.action[0]].discard(key)
         self.pending.pop(key, None)
+        self._models.pop(key, None)
 
     def _prune(self):
         if len(self.rules) <= MAX_RULES:
@@ -532,7 +544,7 @@ class Miner:
             rule = self.rules[key]
             if rule.status in ("rejected", "accepted", "covered"):
                 continue
-            if self._in_state(rule.action):
+            if self.in_state(rule.action):
                 self.pending.pop(key, None)
                 continue
             self.pending[key] = (timestamp, sid)
@@ -541,7 +553,7 @@ class Miner:
         while self.recent and now - self.recent[0][0] > self.window:
             self.recent.popleft()
 
-    def _in_state(self, action):
+    def in_state(self, action):
         """True if the device already is as the action would set it"""
         device, command = action
         words = command.split(" ")
@@ -699,7 +711,7 @@ class Miner:
             if now < deadline:
                 continue
             rule.last_eval_day = today
-            if self._in_state(rule.action):
+            if self.in_state(rule.action):
                 continue
             self._observe(rule, deadline, 0, self.snapshot(now))
         self._trim_recent(now)
@@ -748,14 +760,42 @@ class Miner:
         return stats.chance(rate, window)
 
     def analyse(self, rule, now=None, details=False):
+        """statistics of the rule under the conditions it needs: a few hard
+        conditions if they are enough, otherwise a model over many values"""
         now = time.time() if now is None else now
         observations = self.observations(rule)
         excluded = self._excluded(rule)
-        learned = self._learn_conditions(observations, excluded)
+        training = self._training(observations, excluded)
+        learned = self._learn_conditions(training, excluded)
+        analysis = self._statistics(
+            rule,
+            observations,
+            [conditions.matches_all(learned, f) for _, f in observations],
+            now,
+        )
+        analysis["conditions"] = learned
+        analysis["model"] = None
+        if not self.qualifies(analysis):
+            learned_model = self._learn_model(rule, training, excluded)
+            if learned_model is not None:
+                with_model = self._statistics(
+                    rule,
+                    observations,
+                    [model.predicts(learned_model, f) for _, f in observations],
+                    now,
+                )
+                if self.qualifies(with_model) or not learned:
+                    analysis = with_model
+                    analysis["conditions"] = []
+                    analysis["model"] = learned_model
+        analysis["dependencies"] = (
+            conditions.dependencies(observations, excluded) if details else []
+        )
+        return analysis
+
+    def _statistics(self, rule, observations, mask, now):
         selected = [
-            (o, obs)
-            for o, obs in zip(rule.observations, observations)
-            if conditions.matches_all(learned, obs[1])
+            (o, obs) for o, obs, ok in zip(rule.observations, observations, mask) if ok
         ]
         streak = _streak(selected)
         confidence = _decayed_rate(selected, now)
@@ -765,9 +805,7 @@ class Miner:
         p_value = stats.binomial_tail(hits, total, p0)
         low, high = stats.wilson(hits, total)
         all_hits = sum(o for o, _ in observations)
-        delay = stats.median(rule.delays)
         return {
-            "conditions": learned,
             "streak": streak,
             "hits": hits,
             "total": total,
@@ -782,22 +820,64 @@ class Miner:
             "chance": p0,
             "lift": round(confidence / p0, 1) if p0 > 0 else math.inf,
             "p_value": p_value,
-            "delay": delay,
-            "dependencies": (
-                conditions.dependencies(observations, excluded) if details else []
-            ),
+            "delay": stats.median(rule.delays),
         }
 
-    def _learn_conditions(self, observations, excluded):
+    def _training(self, observations, excluded):
+        """(training, validation, splits): the observations before the last
+        min_streak hits, the ones from there on and the best split of each
+        value in the training observations (computed once, the conditions
+        and the model use it); None if there are too few hits"""
+        hit_positions = [i for i, (outcome, _) in enumerate(observations) if outcome]
+        if len(hit_positions) < self.min_streak:
+            return None
+        cut = hit_positions[-self.min_streak]
+        training = observations[:cut]
+        hits = sum(y for y, _ in training)
+        # nothing a condition or a model could explain
+        if len(training) - hits < conditions.MIN_EXPLAINED or hits < 2:
+            return training, observations[cut:], []
+        return (
+            training,
+            observations[cut:],
+            conditions.feature_splits(training, excluded),
+        )
+
+    def _learn_conditions(self, training, excluded):
         """with thousands of context values some separate hits and misses by
         chance: the condition is learned from the observations before the
         last min_streak hits and has to predict these (forward validation),
         so "3 times in a row" are 3 times on new data"""
-        hit_positions = [i for i, (outcome, _) in enumerate(observations) if outcome]
-        if len(hit_positions) < self.min_streak:
+        if training is None or not training[2]:
             return []
-        training = observations[: hit_positions[-self.min_streak]]
-        return conditions.learn(training, excluded, min_hits=2)
+        return conditions.learn(training[0], excluded, min_hits=2, splits=training[2])
+
+    def _learn_model(self, rule, training, excluded):
+        """the model over many values, learned like the conditions on the
+        observations before the last min_streak hits; cached until the rule
+        gets a new observation"""
+        signature = (
+            len(rule.observations),
+            rule.observations[-1][0] if rule.observations else 0,
+        )
+        cached = self._models.get(rule.key)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        if training is None or not training[2]:
+            return None
+        observations, validation, splits = training
+        misses = sum(1 for y, _ in observations if not y)
+        if len(observations) < MODEL_MIN_OBSERVATIONS or misses < MODEL_MIN_MISSES:
+            return None
+        if self._model_budget is not None:
+            # a fit takes up to a second on a Pi: one per user action, the
+            # others the next time
+            if self._model_budget <= 0:
+                return cached[1] if cached else None
+            self._model_budget -= 1
+        learned = model.learn(observations, validation, excluded, splits)
+        self._models[rule.key] = (signature, learned)
+        return learned
 
     def qualifies(self, analysis):
         return (
@@ -810,6 +890,15 @@ class Miner:
         # several triggers before the same action (door, then motion): the
         # best one, the others are redundant while it is suggested
         by_action = {}
+        self._model_budget = MODEL_FITS_PER_ROUND
+        try:
+            self._qualified(rules, now, by_action)
+        finally:
+            self._model_budget = None
+        for action, items in by_action.items():
+            self._suggest_best(action, items)
+
+    def _qualified(self, rules, now, by_action):
         for rule in rules:
             if rule.status != "candidate":
                 continue
@@ -818,8 +907,6 @@ class Miner:
             analysis = self.analyse(rule, now)
             if self.qualifies(analysis):
                 by_action.setdefault(rule.action, []).append((rule, analysis))
-        for action, items in by_action.items():
-            self._suggest_best(action, items)
 
     def _has_suggestion(self, action, kind):
         return any(
@@ -843,6 +930,7 @@ class Miner:
         best, analysis = items[0]
         best.status = "suggested"
         best.conditions = analysis["conditions"]
+        best.model = analysis["model"]
         best.suggestion = self.next_id
         self.next_id += 1
         self.new_suggestions.append(best)
