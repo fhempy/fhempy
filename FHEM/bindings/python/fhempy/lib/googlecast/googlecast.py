@@ -43,6 +43,32 @@ SET_WITHOUT_CAST = ("authcode",)
 LISTENER_TIMEOUT = 30
 
 
+def stop_browser(browser):
+    """Stop the cast discovery but keep the zeroconf instance running.
+
+    CastBrowser.stop_discovery() also closes the zeroconf instance. fhempy
+    shares one zeroconf instance with all modules, after a delete or defmod of
+    a googlecast device no cast device (and no other mDNS device) would be
+    found anymore until fhempy restarts.
+    """
+    zc_browser = getattr(browser, "_zc_browser", None)
+    if zc_browser:
+        try:
+            zc_browser.cancel()
+        except RuntimeError:
+            # raised when called from a zeroconf callback thread
+            pass
+    browser.host_browser.stop.set()
+    browser.host_browser.join()
+
+
+def same_name(found, wanted):
+    """Cast names are compared without case and surrounding spaces"""
+    if found is None or wanted is None:
+        return False
+    return found.strip().casefold() == wanted.strip().casefold()
+
+
 class googlecast(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
@@ -170,7 +196,7 @@ class googlecast(generic.FhemModule):
             return 'Usage: define my_fhempy_cast fhempy googlecast "Living Room"'
 
         if self.browser:
-            utils.run_blocking_task(functools.partial(self.browser.stop_discovery))
+            utils.run_blocking_task(functools.partial(stop_browser, self.browser))
         if self.cast:
             utils.run_blocking_task(functools.partial(self.cast.disconnect))
 
@@ -188,7 +214,7 @@ class googlecast(generic.FhemModule):
         await super().Undefine(hash)
         try:
             if self.browser:
-                utils.run_blocking_task(functools.partial(self.browser.stop_discovery))
+                utils.run_blocking_task(functools.partial(stop_browser, self.browser))
             if self.cast:
                 utils.run_blocking_task(functools.partial(self.cast.disconnect))
             if self.tts_server:
@@ -756,7 +782,10 @@ class googlecast(generic.FhemModule):
 
     async def startDiscovery(self):
         def castFound(chromecast):
-            if chromecast.name == self.hash["CASTNAME"] and self.cast is None:
+            if not same_name(chromecast.name, self.hash["CASTNAME"]):
+                self.logger.debug(f"Ignore cast device {chromecast.name}")
+                return
+            if self.cast is None:
                 self.logger.info("Discovered cast: " + chromecast.name)
                 # add status listener
                 chromecast.register_connection_listener(self)
