@@ -26,6 +26,8 @@ from .store import Store
 FLUSH_INTERVAL = 10
 # the learned rules (a few hundred kB), not too often on SD cards
 SAVE_INTERVAL = 3600
+# readings candidates and suggestions are updated at least this often
+COUNTERS_INTERVAL = 60
 # fhempy modules people use to switch devices, their set commands are user
 # actions (FHEMPYTYPE)
 USER_MODULES = "dashboard,matter_bridge,mcp_server"
@@ -185,6 +187,8 @@ class habits(generic.FhemModule):
         self._timer = None
         self._dirty = False
         self._store = None
+        self._shown_actions = None
+        self._counters_updated = 0.0
         self._write_lock = asyncio.Lock()
         self._sun = {}
         self._aliases = {}
@@ -522,7 +526,19 @@ class habits(generic.FhemModule):
         m.advance(time.time())
         self._dirty = True
         await self.process_suggestions()
+        await self.update_counters()
         self.schedule()
+
+    async def update_counters(self):
+        """user actions right away, the number of candidates once a minute"""
+        now = time.monotonic()
+        if (
+            self.miner.user_actions != self._shown_actions
+            or now - self._counters_updated >= COUNTERS_INTERVAL
+        ):
+            self._shown_actions = self.miner.user_actions
+            self._counters_updated = now
+            await self.update_readings()
 
     def schedule(self):
         if self._timer is not None:

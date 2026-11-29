@@ -435,7 +435,11 @@ class Miner:
         self.last_sets[device] = (timestamp, user)
         self.echo_until[device] = timestamp + SET_ECHO_SECONDS
         if not user:
-            self.last_automation = timestamp
+            info = self.device_info.get(device)
+            if info is None or info.get("automation"):
+                # e.g. a DOIF publishes with the MQTT broker: any device might
+                # report the result, without knowing which one
+                self.last_automation = timestamp
             # someone else switched it: the open observations of the target
             # tell nothing
             for key in self.by_target.get(device, ()):
