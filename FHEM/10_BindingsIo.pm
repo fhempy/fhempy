@@ -6,6 +6,7 @@ use strict;
 use warnings;
 
 use Encode;
+use B ();
 
 use DevIo;
 use CoProcess;
@@ -32,9 +33,54 @@ BEGIN {
   }
 }
 
+# a string FHEM passes to fhempy as UTF-8 bytes. FHEM strings are UTF-8 bytes,
+# but some are characters (attr global encoding unicode, JSON decoded by other
+# modules, or bytes Perl upgraded when they were joined with such characters).
+# Encoding such a string as a whole would encode its UTF-8 bytes a second time
+# (an umlaut becomes two garbage characters), so runs of characters up to 0xFF
+# which are valid UTF-8 stay bytes and everything else is encoded.
+sub BindingsIo_toOctets($) {
+  my ($str) = @_;
+  return $str if (!utf8::is_utf8($str) && !$main::unicodeEncoding);
+  my $out = "";
+  foreach my $run ($str =~ m/([\x00-\xFF]+|[^\x00-\xFF]+)/g) {
+    if ($run =~ m/[^\x00-\xFF]/) {
+      $out .= Encode::encode("UTF-8", $run);
+      next;
+    }
+    my $bytes = $run;
+    utf8::downgrade($bytes);
+    my $copy = $bytes;
+    if ($bytes !~ m/[\x80-\xFF]/ || defined(eval { Encode::decode("UTF-8", $copy, Encode::FB_CROAK) })) {
+      $out .= $bytes;
+    } else {
+      # Latin-1 characters
+      $out .= Encode::encode("UTF-8", $run);
+    }
+  }
+  return $out;
+}
+
+# copy of a message with all strings as UTF-8 bytes
+sub BindingsIo_octetsData($);
+sub BindingsIo_octetsData($) {
+  my ($data) = @_;
+  my $ref = ref($data);
+  if ($ref eq "HASH") {
+    return { map { BindingsIo_toOctets($_) => BindingsIo_octetsData($data->{$_}) } keys %$data };
+  } elsif ($ref eq "ARRAY") {
+    return [ map { BindingsIo_octetsData($_) } @$data ];
+  } elsif ($ref eq "" && defined($data)) {
+    # numbers stay numbers (a regex match would make them strings)
+    return $data if (!(B::svref_2object(\$data)->FLAGS & B::SVp_POK));
+    return BindingsIo_toOctets($data);
+  }
+  return $data;
+}
+
 sub BindingsIo_encodeJson($) {
   my ($data) = @_;
-  my $json = $json_codec->encode($data);
+  my $json = $json_codec->encode(BindingsIo_octetsData($data));
   # websocket text frames have to be valid UTF-8, invalid bytes from FHEM
   # (e.g. Latin-1 readings) would make fhempy close the connection
   my $octets = eval { Encode::encode("UTF-8", Encode::decode("UTF-8", $json)) };
