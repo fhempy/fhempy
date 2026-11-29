@@ -54,6 +54,15 @@
   "icon": "🕰️"
  },
  {
+  "id": "habits",
+  "title": "Habits",
+  "description": "Learns what you switch by hand (e.g. light on when the motion sensor triggers) and suggests it as automation after it would have been right 3 times in a row",
+  "category": "tools",
+  "name": "habits",
+  "single": true,
+  "icon": "🧠"
+ },
+ {
   "id": "mcp_server",
   "title": "AI (MCP server)",
   "description": "Control FHEM in plain language with AI apps (Claude, LM Studio...), the AI can also create automations",

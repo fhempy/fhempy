@@ -36,6 +36,7 @@ release_check_lock = asyncio.Lock()
 event_listeners = {}
 # recorder device name -> callback, see setEventRecorder
 recorder_listeners = {}
+recorder_with_sets = set()
 # ids to match FHEM replies to commands sent by fhempy
 await_ids = itertools.count(1)
 # BindingsIo updates readings from a list, no Perl code has to be compiled
@@ -638,16 +639,49 @@ async def setEventRecorder(hash, enable, skip=""):
     return await _op(hash["NAME"], "event_recorder", args, cmd, hash)
 
 
-def register_recorder_listener(device, callback):
+async def set_command_recorder(hash, enable):
+    """with setEventRecorder: FHEM also sends every set command with who
+    issued it, see register_recorder_listener(with_sets=True).
+    Returns "ok", "old" if the FHEM modules are too old or an error message."""
+    cmd = (
+        "defined(&fhempy_setSetRecorder) ? "
+        f"(fhempy_setSetRecorder({perlString(hash['NAME'])}, "
+        f"{1 if enable else 0}) // 'ok') : 'old'"
+    )
+    args = {"enable": 1 if enable else 0}
+    return await _op(hash["NAME"], "set_recorder", args, cmd, hash)
+
+
+def register_recorder_listener(device, callback, with_sets=False):
     """callback(events, skipped) is awaited for each batch of events of the
     recorder device: events is a list of (time, device, reading, value),
-    skipped maps device names to the number of skipped events."""
+    skipped maps device names to the number of skipped events.
+    with_sets: callback(events, skipped, sets), sets is a list of
+    (time, device, args, source, detail) of set_command_recorder."""
     recorder_listeners[device] = callback
+    if with_sets:
+        recorder_with_sets.add(device)
+    else:
+        recorder_with_sets.discard(device)
 
 
 def unregister_recorder_listener(device, callback):
     if recorder_listeners.get(device) == callback:
         del recorder_listeners[device]
+        recorder_with_sets.discard(device)
+
+
+def _recorded_sets(args):
+    sets = []
+    if len(args) < 3 or not isinstance(args[2], list):
+        return sets
+    for entry in args[2]:
+        try:
+            timestamp, name, cmd, source, detail = entry
+            sets.append((float(timestamp), name, str(cmd), str(source), str(detail)))
+        except (TypeError, ValueError):
+            logger.debug(f"Invalid recorded set: {entry}")
+    return sets
 
 
 async def dispatch_recorded_events(device, args):
@@ -668,7 +702,10 @@ async def dispatch_recorded_events(device, args):
             logger.debug(f"Invalid recorded event: {entry}")
     skipped = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
     try:
-        await callback(events, skipped)
+        if device in recorder_with_sets:
+            await callback(events, skipped, _recorded_sets(args))
+        else:
+            await callback(events, skipped)
     except Exception:
         logger.exception(f"Failed to handle recorded events of {device}")
 

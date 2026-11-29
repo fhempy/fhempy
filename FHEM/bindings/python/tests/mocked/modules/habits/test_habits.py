@@ -1,0 +1,526 @@
+import asyncio
+import json
+import logging
+import time
+
+import pytest
+from tests.utils import mock_fhem
+
+from fhempy.lib import fhem
+from fhempy.lib.habits import conditions, stats
+from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
+from fhempy.lib.habits.miner import Miner, normalize_action, trigger_value
+from fhempy.lib.habits.store import Store
+
+logger = logging.getLogger(__name__)
+
+START = time.mktime((2026, 11, 2, 0, 0, 0, 0, 0, -1))
+
+
+def dark(timestamp):
+    hour = time.localtime(timestamp).tm_hour
+    return hour >= 17 or hour < 7
+
+
+def make_miner():
+    m = Miner(now=START)
+    m.started = START - 7 * 86400
+    m.is_dark = dark
+    m.device_info = {
+        "light": {"sets": ["on", "off"], "actuator": True},
+        "motion": {},
+        "lux": {},
+        "doif": {"automation": True},
+    }
+    m.handle_event(START, "light", "state", "off")
+    return m
+
+
+def evening(m, day, user=True, lux="5", act=True):
+    """motion in the evening, the user (or an automation) switches on"""
+    t = START + day * 86400 + 19 * 3600 + day * 60
+    m.handle_event(t - 10, "lux", "illuminance", lux)
+    m.handle_event(t, "motion", "motion", "on")
+    if act:
+        m.handle_set(t + 4, "light", "on", user)
+        m.handle_event(t + 5, "light", "state", "on")
+    m.advance(t + 100)
+    m.handle_set(t + 3600, "light", "off", user)
+    m.handle_event(t + 3601, "light", "state", "off")
+    m.handle_event(t + 3700, "motion", "motion", "off")
+    m.advance(t + 3800)
+
+
+def noon(m, day, lux="500"):
+    """motion at noon, nobody switches the light"""
+    t = START + day * 86400 + 12 * 3600
+    m.handle_event(t - 10, "lux", "illuminance", lux)
+    m.handle_event(t, "motion", "motion", "on")
+    m.advance(t + 70)
+    m.handle_event(t + 200, "motion", "motion", "off")
+    m.advance(t + 300)
+
+
+def event_suggestions(m):
+    return [r for r in m.suggestions() if r.kind == "event"]
+
+
+def test_stats():
+    assert stats.entropy(1, 2) == pytest.approx(1.0)
+    assert stats.entropy(3, 3) == pytest.approx(0)
+    assert stats.information_gain(3, 3, 3, 6) == pytest.approx(1.0)
+    low, high = stats.wilson(3, 3)
+    assert 0.4 < low < 0.5 and high == pytest.approx(1.0)
+    assert stats.binomial_tail(3, 3, 0.1) == pytest.approx(0.001)
+    assert stats.binomial_tail(0, 3, 0.1) == pytest.approx(1.0)
+    assert stats.circular_mean_minutes([1430, 10]) == 0
+    assert stats.minutes_apart(1430, 10) == 20
+
+
+def test_normalize():
+    assert normalize_action("on") == "on"
+    assert normalize_action("pct 47") == "pct 50"
+    assert normalize_action("desired-temp 21.3") == "desired-temp 21.5"
+    assert normalize_action("toggle") is None
+    assert normalize_action("statusRequest") is None
+    assert normalize_action('on"; {system("x")}') is None
+    assert trigger_value("on") == "on"
+    assert trigger_value("21.5") is None
+    assert trigger_value("1") == "1"
+    assert trigger_value("T: 21.5 H: 50") is None
+    assert trigger_value("set_on") is None
+
+
+def test_conditions_find_lux():
+    observations = [
+        (1, {"x:lux": 5.0, "@weekend": "no"}),
+        (1, {"x:lux": 20.0, "@weekend": "yes"}),
+        (0, {"x:lux": 300.0, "@weekend": "no"}),
+        (1, {"x:lux": 12.0, "@weekend": "no"}),
+        (0, {"x:lux": 800.0, "@weekend": "yes"}),
+    ]
+    learned = conditions.learn(observations)
+    assert learned == [{"f": "x:lux", "op": "<=", "v": 200}]
+    deps = conditions.dependencies(observations)
+    assert deps[0]["f"] == "x:lux" and deps[0]["strength"] == pytest.approx(1.0)
+    assert deps[1]["f"] == "@weekend" and deps[1]["strength"] < 0.1
+    # nothing to separate: no condition
+    assert conditions.learn([(1, {"x:lux": 5.0})] * 3) == []
+
+
+def test_motion_light_is_suggested_with_condition():
+    m = make_miner()
+    # 2 days to learn the condition, 3 days in a row it has to be right
+    for day in range(4):
+        noon(m, day)
+        evening(m, day)
+    assert event_suggestions(m) == []
+    for day in range(4, 5):
+        noon(m, day)
+        evening(m, day)
+    rules = event_suggestions(m)
+    assert [r.key for r in rules] == ["event|motion|motion|on|>|light|on"]
+    rule = rules[0]
+    assert rule.suggestion is not None
+    # noon misses and evening hits: brightness or darkness explains it
+    assert rule.conditions[0]["f"] in ("@dark", "lux:illuminance", "@time")
+    analysis = m.analyse(rule, START + 5 * 86400, details=True)
+    assert analysis["streak"] >= 3
+    assert analysis["confidence"] == pytest.approx(1.0)
+    assert analysis["p_value"] < 1e-6
+    assert analysis["lift"] > 100
+    assert {d["f"] for d in analysis["dependencies"]} >= {"lux:illuminance", "@dark"}
+
+
+def test_not_before_three_in_a_row():
+    m = make_miner()
+    evening(m, 0)
+    evening(m, 1)
+    assert event_suggestions(m) == []
+    # a miss in the evening breaks the streak
+    evening(m, 2, act=False)
+    evening(m, 3)
+    evening(m, 4)
+    assert event_suggestions(m) == []
+    evening(m, 5)
+    assert len(event_suggestions(m)) == 1
+
+
+def test_automation_is_not_learned():
+    m = make_miner()
+    for day in range(5):
+        evening(m, day, user=False)
+    assert m.suggestions() == []
+    assert m.user_actions == 0
+
+
+def test_changes_caused_by_automations_are_no_wall_switch():
+    m = make_miner()
+    for day in range(5):
+        t = START + day * 86400 + 19 * 3600
+        m.handle_event(t, "motion", "motion", "on")
+        # e.g. a DOIF publishes to MQTT, the light reports on without set
+        m.handle_set(t + 1, "mqtt", "publish light/set ON", False)
+        m.handle_event(t + 2, "light", "state", "on")
+        m.handle_event(t + 3000, "light", "state", "off")
+        m.advance(t + 3100)
+    assert m.user_actions == 5  # only the "off" at the wall
+    assert event_suggestions(m) == []
+
+
+def test_wall_switch_is_learned():
+    m = make_miner()
+    for day in range(3):
+        t = START + day * 86400 + 19 * 3600 + day * 60
+        m.handle_event(t, "motion", "motion", "on")
+        # zigbee2mqtt reports ON and OFF
+        m.handle_event(t + 3, "light", "state", "ON")
+        m.advance(t + 100)
+        m.handle_event(t + 3000, "light", "state", "OFF")
+        m.handle_event(t + 3100, "motion", "motion", "off")
+        m.advance(t + 3200)
+    assert [r.key for r in event_suggestions(m)] == [
+        "event|motion|motion|on|>|light|on"
+    ]
+
+
+def test_channel_of_a_device_and_no_sensors():
+    m = make_miner()
+    m.device_info["relay"] = {"sets": ["state_l1", "state_l2"]}
+    m.device_info["dummy_motion"] = {"sets": ["on", "off"], "sensor": True}
+    m.handle_event(START, "relay", "state_l1", "OFF")
+    m.handle_event(START, "dummy_motion", "state", "off")
+    for day in range(3):
+        t = START + day * 86400 + 19 * 3600 + day * 60
+        m.handle_event(t, "motion", "motion", "on")
+        m.handle_event(t + 2, "dummy_motion", "state", "on")
+        m.handle_event(t + 3, "relay", "state_l1", "ON")
+        m.advance(t + 100)
+        m.handle_event(t + 3000, "relay", "state_l1", "OFF")
+        m.handle_event(t + 3001, "dummy_motion", "state", "off")
+        m.advance(t + 3200)
+    # the sensor is a trigger (the closest one), never an action
+    assert [r.action for r in event_suggestions(m)] == [("relay", "state_l1 ON")]
+    assert not any(r.action[0] == "dummy_motion" for r in m.rules.values())
+
+
+def test_blind_moved_by_hand_and_media():
+    m = make_miner()
+    m.device_info["blind"] = {"sets": ["pct", "up", "down"]}
+    m.device_info["radio"] = {"sets": ["play", "pause", "stop"]}
+    m.handle_event(START, "blind", "pct", "0")
+    m.handle_event(START, "radio", "state", "stopped")
+    t = START + 8 * 3600
+    # moved by hand: only the final position is the action
+    for i, pct in enumerate((10, 40, 70, 100)):
+        m.handle_event(t + i, "blind", "pct", str(pct))
+    m.advance(t + 20)
+    assert m.last_action == "blind pct 100"
+    assert m.action_counts[("blind", "pct 100")] == 1
+    # moved by FHEM: the changes while it moves are no user action
+    m.handle_set(t + 100, "blind", "pct 0", False)
+    for i, pct in enumerate((70, 40, 10, 0)):
+        m.handle_event(t + 103 + i * 4, "blind", "pct", str(pct))
+    m.advance(t + 200)
+    assert m.user_actions == 1
+    m.handle_event(t + 300, "radio", "state", "playing")
+    assert m.last_action == "radio play"
+
+
+def test_action_after_action_only_when_dark():
+    """kitchen light on by hand, then the radio, but only while it is dark:
+    the context which separates hits and misses is learned, others not"""
+    m = make_miner()
+    m.device_info["kitchen"] = {"sets": ["on", "off"]}
+    m.device_info["radio"] = {"sets": ["play", "stop"]}
+    m.device_info["temp"] = {}
+    m.handle_event(START, "kitchen", "state", "off")
+    m.handle_event(START, "radio", "state", "stopped")
+    for day in range(5):
+        for hour, radio in ((6, True), (13, False)):
+            t = START + day * 86400 + hour * 3600 + day * 300
+            # the temperature varies, but has nothing to do with it
+            m.handle_event(
+                t - 30, "temp", "temperature", str(18 + (day * 7 + hour) % 5)
+            )
+            m.handle_set(t, "kitchen", "on", True)
+            m.handle_event(t + 1, "kitchen", "state", "on")
+            if radio:
+                m.handle_set(t + 20, "radio", "play", True)
+                m.handle_event(t + 21, "radio", "state", "playing")
+            m.advance(t + 100)
+            m.handle_set(t + 1800, "kitchen", "off", True)
+            m.handle_event(t + 1801, "kitchen", "state", "off")
+            m.handle_set(t + 1800, "radio", "stop", True)
+            m.handle_event(t + 1802, "radio", "state", "stopped")
+            m.advance(t + 1900)
+    rules = [r for r in event_suggestions(m) if r.action == ("radio", "play")]
+    assert [r.trigger for r in rules] == [("kitchen", "state", "on")]
+    assert rules[0].conditions == [{"f": "@dark", "op": "==", "v": "yes"}]
+
+
+def test_any_reading_can_be_the_condition():
+    """not only built-in context: any reading of any device, here a text
+    reading of a device with many other unrelated readings"""
+    m = make_miner()
+    m.device_info["tv"] = {"sets": ["on", "off"]}
+    m.handle_event(START, "tv", "state", "off")
+    for i in range(30):
+        m.handle_event(START, f"noise{i}", "value", str(i))
+    for day in range(6):
+        for hour, mode in ((10, "cinema"), (16, "normal")):
+            t = START + day * 86400 + hour * 3600
+            for i in range(30):
+                m.handle_event(
+                    t - 60, f"noise{i}", "value", str((day * 13 + i * 7 + hour) % 50)
+                )
+            # long before: context, not trigger
+            m.handle_event(t - 600, "beamer", "mode", mode)
+            m.handle_event(t, "motion", "motion", "on")
+            if mode == "cinema":
+                m.handle_set(t + 5, "tv", "on", True)
+                m.handle_event(t + 6, "tv", "state", "on")
+            m.advance(t + 100)
+            m.handle_set(t + 1800, "tv", "off", True)
+            m.handle_event(t + 1801, "tv", "state", "off")
+            m.handle_event(t + 1900, "motion", "motion", "off")
+            m.advance(t + 2000)
+    rules = [r for r in event_suggestions(m) if r.action == ("tv", "on")]
+    assert [r.trigger for r in rules] == [("motion", "motion", "on")]
+    assert rules[0].conditions[0]["f"] in ("beamer:mode", "@time")
+
+
+def test_busy_reading_is_kept_for_old_observations():
+    """lux changes every minute, far more often than the history keeps per
+    reading: its value at the time of each observation must survive"""
+    m = make_miner()
+    # same time every day, only the brightness then decides
+    days = [(0, True), (1, False), (2, True), (3, False), (4, True), (5, True)]
+    days += [(6, True)]
+    for day, bright_evening in days:
+        start = START + day * 86400
+        t = start + 19 * 3600
+        for minute in range(0, 1440, 2):
+            at = start + minute * 60
+            if abs(at - t) < 300:
+                value = 5 if bright_evening else 900
+            else:
+                value = 300 + (minute % 7) * 40
+            m.handle_event(at, "lux", "illuminance", str(value))
+            if at < t <= at + 120:
+                m.handle_event(t, "motion", "motion", "on")
+                if bright_evening:
+                    m.handle_set(t + 4, "light", "on", True)
+                    m.handle_event(t + 5, "light", "state", "on")
+                m.advance(t + 100)
+                m.handle_set(t + 1800, "light", "off", True)
+                m.handle_event(t + 1801, "light", "state", "off")
+                m.handle_event(t + 1900, "motion", "motion", "off")
+        m.advance(start + 86399)
+    assert len(m.history.series["lux:illuminance"][0]) > 400
+    rules = [r for r in event_suggestions(m) if r.action == ("light", "on")]
+    assert [r.trigger for r in rules] == [("motion", "motion", "on")]
+    condition = rules[0].conditions[0]
+    assert (condition["f"], condition["op"]) == ("lux:illuminance", "<=")
+    assert 5 <= condition["v"] < 900
+
+
+def test_store_keeps_series_and_rules(tmp_path):
+    m = make_miner()
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+    store = Store(str(tmp_path / "habits" / "habits.db"))
+    store.open()
+    store.write(m.history.take_changes(), m.to_json())
+    # thinned out values are deleted in the database too
+    for i in range(500):
+        m.handle_event(START + 6 * 86400 + i * 60, "power", "power", str(i * 10))
+    store.write(m.history.take_changes())
+    store.close()
+
+    store = Store(str(tmp_path / "habits" / "habits.db"))
+    store.open()
+    state, rows = store.load()
+    store.close()
+    loaded = make_miner()
+    loaded.load(state)
+    loaded.load_history(rows)
+    assert loaded.history.series == m.history.series
+    assert isinstance(loaded.history.series["lux:illuminance"][1][0], float)
+    assert sorted(loaded.rules) == sorted(m.rules)
+    assert [r.key for r in event_suggestions(loaded)] == [
+        r.key for r in event_suggestions(m)
+    ]
+
+
+def test_already_on_is_no_miss():
+    m = make_miner()
+    for day in range(3):
+        evening(m, day)
+        # light already on at the second motion: nothing to observe
+        t = START + day * 86400 + 19 * 3600 + 600
+        m.handle_set(t - 100, "light", "on", False)
+        m.handle_event(t - 99, "light", "state", "on")
+        m.handle_event(t, "motion", "motion", "off")
+        m.handle_event(t + 1, "motion", "motion", "on")
+        m.advance(t + 100)
+        m.handle_set(t + 200, "light", "off", False)
+        m.handle_event(t + 201, "light", "state", "off")
+    assert len(event_suggestions(m)) == 1
+
+
+def test_time_rule_and_reject_and_persistence():
+    m = make_miner()
+    for day in range(4):
+        t = START + day * 86400 + 22 * 3600 + 30 * 60 + day * 120
+        m.handle_event(t - 3600, "light", "state", "on")
+        m.handle_set(t, "light", "off", True)
+        m.handle_event(t + 1, "light", "state", "off")
+        m.advance(t + 3600)
+    # the "on" at the wall an hour before is a habit too
+    assert {r.action for r in m.suggestions() if r.kind == "time"} == {
+        ("light", "on"),
+        ("light", "off"),
+    }
+    rules = [r for r in m.suggestions() if r.action == ("light", "off")]
+    assert 22 * 60 + 30 <= rules[0].trigger[1] <= 22 * 60 + 36
+    restored = Miner()
+    restored.load(json.loads(json.dumps(m.to_json())))
+    assert restored.by_suggestion(rules[0].suggestion).key == rules[0].key
+    restored.reject(restored.by_suggestion(rules[0].suggestion))
+    assert rules[0].key in restored.ignored
+    restored.reset()
+    assert restored.rules == {} and rules[0].key in restored.ignored
+
+
+def test_definitions():
+    m = make_miner()
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+    rule = event_suggestions(m)[0]
+    rule.conditions = [{"f": "lux:illuminance", "op": "<=", "v": 40.0}]
+    assert definition(rule, "habits_1") == (
+        'habits_1 notify motion:motion:.on {if (ReadingsNum("lux","illuminance",1e9)'
+        ' <= 40) {fhem("set light on")}}'
+    )
+    rule.conditions = []
+    assert (
+        definition(rule, "habits_1") == "habits_1 notify motion:motion:.on set light on"
+    )
+    assert notify_regexp(("door", "state", "open")) == "door:open"
+    assert notify_regexp(("rgr", "state", "gone home")) == "rgr:gone.home"
+    assert (
+        perl_condition(
+            [
+                {"f": "@dark", "op": "==", "v": "yes"},
+                {"f": "@weekend", "op": "!=", "v": "yes"},
+                {"f": "@time", "op": "<=", "v": 1049},
+                {"f": "rgr:state", "op": "==", "v": "home"},
+            ]
+        )
+        == '!isday() && !$we && $hms lt "17:30" && ReadingsVal("rgr","state","") eq "home"'
+    )
+
+
+class FakeFhem:
+    def __init__(self):
+        self.commands = []
+
+    async def send(self, hash, cmd, fields=None):
+        self.commands.append(cmd)
+        if "fhempy_habitsDevices" in cmd:
+            return {
+                "light": ["HUEDevice", "light", "", "Hallway light", "on off"],
+                "motion": ["MQTT2_DEVICE", "", "", "Hallway motion", ""],
+                "lux": ["MQTT2_DEVICE", "", "", "Garden", ""],
+                "tablets": ["fhempy", "", "dashboard", "", ""],
+                "hb": ["fhempy", "", "habits", "", ""],
+            }
+        if "fhempy_habitsSnapshot" in cmd:
+            return {"light": {"state": "off"}, "lux": {"illuminance": "500"}}
+        if "sunrise_abs" in cmd:
+            return "07:00:00,17:00:00"
+        if "fhempy_habitsCovered" in cmd:
+            return ""
+        if "$defs{" in cmd:
+            return 0
+        if "keys %defs" in cmd:
+            return 0
+        return "ok"
+
+
+@pytest.mark.asyncio
+async def test_habits_module(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("hb", None)
+    mock_fhem.attributes["hb"] = {}
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mock_fhem.command_define.clear()
+    mock_fhem.command_attr.clear()
+
+    module = habits(logger)
+    hash = {"NAME": "hb", "FHEMPYTYPE": "habits"}
+    assert await module.Define(hash, ["hb", "fhempy", "habits"], {}) is None
+    for _ in range(100):
+        if mock_fhem.readings["hb"].get("state") == "learning":
+            break
+        await asyncio.sleep(0.05)
+    assert mock_fhem.readings["hb"]["state"] == "learning"
+    assert any("fhempy_setSetRecorder('hb', 1)" in c for c in fake.commands)
+
+    module.miner.started = time.time() - 30 * 86400
+    base = time.time() - 3 * 86400
+    for day in range(3):
+        t = base + day * 86400
+        await fhem.dispatch_recorded_events(
+            "hb",
+            [
+                [[f"{t:.3f}", "motion", "motion: on"], [f"{t + 5:.3f}", "light", "on"]],
+                {},
+                # tapped on the dashboard: a user action
+                [[f"{t + 4:.3f}", "light", "on", "fhempy", "tablets"]],
+            ],
+        )
+        await fhem.dispatch_recorded_events(
+            "hb",
+            [
+                [
+                    [f"{t + 3600:.3f}", "light", "off"],
+                    [f"{t + 3700:.3f}", "motion", "motion: off"],
+                ],
+                {},
+                [[f"{t + 3599:.3f}", "light", "off", "user", "FHEMWEB"]],
+            ],
+        )
+    assert mock_fhem.readings["hb"]["suggestions"] >= 1
+    text = await module.Get(hash, ["hb", "suggestions"], {})
+    assert "When Hallway motion: motion on" in text
+    number = module.miner.by_suggestion(1).suggestion
+    details = await module.Get(hash, ["hb", "rule", str(number)], {})
+    assert "p-value" in details and "Wilson" in details
+    html = module.suggestions_html()
+    assert "set hb accept 1" in html
+
+    # DOIF switching is no user action
+    assert not module.is_user("auto", "DOIF")
+    assert not module.is_user("fhempy", "hb")
+    assert module.is_user("user", "telnet")
+
+    result = await module.Set(hash, ["hb", "accept", "1"], {})
+    assert result.startswith("Created hb_1")
+    assert mock_fhem.command_define[-1].startswith("hb_1 notify motion:motion:.on")
+    assert "hb_1 room Habits" in mock_fhem.command_attr
+    assert "suggestion_1" not in mock_fhem.readings["hb"]
+    assert await module.Set(hash, ["hb", "accept", "1"], {}) == "Unknown suggestion 1"
+
+    await module.Undefine(hash)
+    store = Store(str(tmp_path / ".fhempy" / "habits" / "hb.db"))
+    store.open()
+    saved, rows = store.load()
+    store.close()
+    assert rows
+    assert any(r["status"] == "accepted" for r in saved["rules"])

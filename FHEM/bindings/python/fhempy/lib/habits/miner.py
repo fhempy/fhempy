@@ -1,0 +1,874 @@
+"""The habits learner, without FHEM: it gets the set commands with who
+issued them (user or automation) and the events of all devices.
+
+User actions are set commands of a user (FHEMWEB, telnet, apps, dashboard)
+and changes without any set command (e.g. a wall switch). Set commands of
+DOIF, notify, at and other modules are automations and never learned.
+
+For every user action the events of the seconds before (e.g. motion: on)
+become candidate rules "trigger -> action", times of day become candidate
+rules "at 07:00 -> action". Each later trigger is an observation: hit if
+the user did the action within the window, miss if not, nothing if the
+target already was in that state (the automation wouldn't have changed
+anything) or an automation switched it. Every reading of every device is
+context (history.py keeps all changes, plus dark, weekend, time of day),
+conditions.learn() finds the condition under which the rule holds, learned
+before and validated on the last min_streak hits. A rule is suggested when it would have been right the last
+min_streak times in a row (under its condition), its hit rate is high and
+chance alone can't explain it (binomial test against the rate of the
+action)."""
+
+import collections
+import math
+import re
+import time
+
+from ..timeline import classify
+from . import conditions, stats
+from .history import History
+
+WINDOW = 60
+# trigger device of time rules and the time of day feature
+TIME_FEATURE = "@time"
+TIME_TOLERANCE = 20
+MIN_STREAK = 3
+MIN_CONFIDENCE = 0.8
+MAX_P_VALUE = 0.01
+# decay of old observations for the hit rate
+HALF_LIFE_DAYS = 30
+MAX_OBSERVATIONS = 40
+MAX_RULES = 3000
+# readings used as context (all non technical readings of all devices)
+MAX_FEATURES = 5000
+# contexts of observation times kept in memory for the analysis
+CONTEXT_CACHE = 500
+# new candidate rules of one action, the latest triggers
+MAX_NEW_TRIGGERS = 25
+# set commands and the events they cause belong together
+SET_ECHO_SECONDS = 5
+# a change without set command shortly after a command of an automation
+# might be caused by it (e.g. a DOIF publishing to MQTT): not a user action
+AUTOMATION_GUARD_SECONDS = 3
+# the same trigger value again counts as new occurrence after this time
+REPEAT_SECONDS = 600
+# hits of a streak must be apart, switching on and off 3 times in a minute
+# is no habit
+MIN_HIT_DISTANCE = 1800
+
+# states reported by devices and the set command which causes them
+STATE_COMMANDS = {
+    "opened": "open",
+    "closed": "close",
+    "locked": "lock",
+    "unlocked": "unlock",
+    "playing": "play",
+    "paused": "pause",
+    "stopped": "stop",
+}
+# a blind or a volume moves through several values: the action is the value
+# it stays at for this long
+SETTLE_SECONDS = 5
+# commands which are no actions to learn
+SKIP_COMMANDS = {
+    "toggle",
+    "statusrequest",
+    "refresh",
+    "update",
+    "reset",
+    "clear",
+    "reread",
+    "attrtemplate",
+    "rename",
+    "inactive",
+    "active",
+    "reopen",
+    "reconnect",
+    "restart",
+    "getconfig",
+}
+SAFE_ARGS = re.compile(r"^[\w .,:%+#/-]{1,60}$")
+_NUMBER = re.compile(r"^-?\d+(?:[.,]\d+)?$")
+_DISCRETE = re.compile(r"^[\w .:/+-]{1,30}$")
+_COMMAND_ECHO = re.compile(r"^set[ _]", re.IGNORECASE)
+
+
+def _number(value):
+    text = str(value).strip().split(" ")[0]
+    if not _NUMBER.match(text):
+        return None
+    try:
+        return float(text.replace(",", "."))
+    except ValueError:
+        return None
+
+
+def normalize_action(args):
+    """the action of set arguments ("pct 47" -> "pct 50"), None for commands
+    which are no actions"""
+    words = str(args).split()
+    if not words:
+        return None
+    command = words[0]
+    if command.lower() in SKIP_COMMANDS or command.startswith("?"):
+        return None
+    if not SAFE_ARGS.match(str(args).strip()):
+        return None
+    if len(words) == 2:
+        value = _number(words[1])
+        if value is not None:
+            if 0 <= value <= 100 and "temp" not in command.lower():
+                value = round(value / 10) * 10
+            else:
+                value = round(value * 2) / 2
+            text = f"{value:g}"
+            return f"{command} {text}"
+    return " ".join(words)
+
+
+def trigger_value(value):
+    """value of a discrete event usable as trigger, None for measurements"""
+    text = str(value).strip()
+    if not text or not _DISCRETE.match(text) or _COMMAND_ECHO.match(text):
+        return None
+    if ": " in text:
+        return None
+    number = _number(text)
+    if number is not None and text not in ("0", "1"):
+        return None
+    return text
+
+
+def _streak(selected):
+    """hits in a row at the end, at least MIN_HIT_DISTANCE apart"""
+    streak = 0
+    last_hit = None
+    for raw, (outcome, _) in reversed(selected):
+        if not outcome:
+            break
+        if last_hit is None or last_hit - raw[0] >= MIN_HIT_DISTANCE:
+            streak += 1
+            last_hit = raw[0]
+    return streak
+
+
+def _decayed_rate(selected, now):
+    """hit rate, older observations count less (half-life)"""
+    weight_hits = 0.0
+    weight_all = 0.0
+    for raw, (outcome, _) in selected:
+        weight = 0.5 ** ((now - raw[0]) / 86400 / HALF_LIFE_DAYS)
+        weight_all += weight
+        weight_hits += weight * outcome
+    return weight_hits / weight_all if weight_all else 0.0
+
+
+class Rule:
+    """trigger -> action with its observations"""
+
+    def __init__(self, kind, trigger, action, created):
+        self.kind = kind  # "event" or "time"
+        self.trigger = tuple(
+            trigger
+        )  # (device, reading, value) or (TIME_FEATURE, minute, "")
+        self.action = tuple(action)  # (device, command)
+        self.created = created
+        self.observations = []  # [time, outcome, time of the context]
+        self.delays = []
+        self.minutes = []  # time rules: minutes of day of the hits
+        self.status = "candidate"
+        self.suggestion = None
+        self.conditions = []
+        self.covered = ""
+        self.accepted = ""
+        self.last_seen = created
+        self.last_eval_day = 0
+        self.last_hit_day = 0
+
+    @property
+    def key(self):
+        return rule_key(self.kind, self.trigger, self.action)
+
+    def to_json(self):
+        return {
+            "kind": self.kind,
+            "trigger": list(self.trigger),
+            "action": list(self.action),
+            "created": self.created,
+            "observations": self.observations,
+            "delays": self.delays,
+            "minutes": self.minutes,
+            "status": self.status,
+            "suggestion": self.suggestion,
+            "conditions": self.conditions,
+            "covered": self.covered,
+            "accepted": self.accepted,
+            "last_seen": self.last_seen,
+            "last_eval_day": self.last_eval_day,
+            "last_hit_day": self.last_hit_day,
+        }
+
+    @classmethod
+    def from_json(cls, data):
+        rule = cls(data["kind"], data["trigger"], data["action"], data["created"])
+        for name in (
+            "observations",
+            "delays",
+            "minutes",
+            "status",
+            "suggestion",
+            "conditions",
+            "covered",
+            "accepted",
+            "last_seen",
+            "last_eval_day",
+            "last_hit_day",
+        ):
+            if name in data:
+                setattr(rule, name, data[name])
+        return rule
+
+
+def rule_key(kind, trigger, action):
+    return "|".join([kind, *[str(t) for t in trigger], ">", *action])
+
+
+def local_day(timestamp):
+    lt = time.localtime(timestamp)
+    return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+
+
+def minute_of_day(timestamp):
+    lt = time.localtime(timestamp)
+    return lt.tm_hour * 60 + lt.tm_min
+
+
+def day_number(timestamp):
+    return int(local_day(timestamp) // 86400 + 1)
+
+
+class Miner:
+    def __init__(self, now=None):
+        now = time.time() if now is None else now
+        self.window = WINDOW
+        self.time_tolerance = TIME_TOLERANCE
+        self.min_streak = MIN_STREAK
+        self.min_confidence = MIN_CONFIDENCE
+        self.max_p_value = MAX_P_VALUE
+        self.physical = True
+        # is_dark(timestamp) -> True/False/None
+        self.is_dark = lambda timestamp: None
+        # device -> info dict (TYPE, genericDeviceType, sets)
+        self.device_info = {}
+        self.ignored = set()  # keys of rejected rules
+        self.state = {}  # (device, reading) -> value
+        self.features = {}  # "device:reading" -> True if numeric
+        self._clear(now)
+
+    def _clear(self, now):
+        """everything learned"""
+        self.started = now
+        self.rules = {}
+        self.by_trigger = collections.defaultdict(set)
+        self.by_action = collections.defaultdict(set)
+        self.by_target = collections.defaultdict(set)
+        self.action_counts = collections.Counter()
+        self.user_devices = set()
+        self.changed = {}  # (device, reading) -> time of the last change
+        self._pins = None
+        self.history = History(self._pinned_times)
+        self._contexts = collections.OrderedDict()
+        self.recent = collections.deque()  # (time, trigger, context time)
+        self.pending = {}  # rule key -> (time, context time)
+        self.last_sets = {}  # device -> (time, source)
+        # device -> time until its changes belong to the last set command
+        self.echo_until = {}
+        # (device, reading) -> [first change, set command, value, last change]
+        self.moving = {}
+        self.last_automation = 0.0
+        self.next_id = 1
+        self.new_suggestions = []
+        self.user_actions = 0
+        self.last_action = ""
+
+    # --- persistence ---
+
+    def to_json(self):
+        return {
+            "version": 3,
+            "started": self.started,
+            "rules": [rule.to_json() for rule in self.rules.values()],
+            "action_counts": [[list(k), v] for k, v in self.action_counts.items()],
+            "user_devices": sorted(self.user_devices),
+            "ignored": sorted(self.ignored),
+            "next_id": self.next_id,
+            "user_actions": self.user_actions,
+        }
+
+    def load(self, data):
+        if not data or data.get("version") != 3:
+            return
+        self.started = data.get("started", self.started)
+        for item in data.get("rules", []):
+            try:
+                self._add_rule(Rule.from_json(item))
+            except (KeyError, TypeError, ValueError):
+                continue
+        for key, count in data.get("action_counts", []):
+            self.action_counts[tuple(key)] = count
+        self.user_devices = set(data.get("user_devices", []))
+        self.ignored = set(data.get("ignored", []))
+        self._pins = None
+        self.next_id = data.get("next_id", 1)
+        self.user_actions = data.get("user_actions", 0)
+
+    def load_history(self, rows):
+        """the time series of the store"""
+        self.history.load_rows(rows)
+        self.features.update(dict.fromkeys(self.history.names(), True))
+        self._contexts.clear()
+
+    # --- rules ---
+
+    def _add_rule(self, rule):
+        key = rule.key
+        self.rules[key] = rule
+        self.by_trigger[rule.trigger].add(key)
+        self.by_action[rule.action].add(key)
+        self.by_target[rule.action[0]].add(key)
+        return rule
+
+    def _remove_rule(self, key):
+        rule = self.rules.pop(key, None)
+        if rule is None:
+            return
+        self.by_trigger[rule.trigger].discard(key)
+        self.by_action[rule.action].discard(key)
+        self.by_target[rule.action[0]].discard(key)
+        self.pending.pop(key, None)
+
+    def _prune(self):
+        if len(self.rules) <= MAX_RULES:
+            return
+        candidates = [
+            r for r in self.rules.values() if r.status in ("candidate", "redundant")
+        ]
+        candidates.sort(key=lambda r: (sum(o[1] for o in r.observations), r.last_seen))
+        for rule in candidates[: len(self.rules) - int(MAX_RULES * 0.9)]:
+            self._remove_rule(rule.key)
+
+    def suggestions(self):
+        return sorted(
+            (r for r in self.rules.values() if r.suggestion is not None),
+            key=lambda r: r.suggestion,
+        )
+
+    def by_suggestion(self, number):
+        for rule in self.rules.values():
+            if rule.suggestion == number:
+                return rule
+        return None
+
+    # --- context ---
+
+    def _builtin_features(self, timestamp):
+        lt = time.localtime(timestamp)
+        features = {
+            "@weekend": "yes" if lt.tm_wday >= 5 else "no",
+            TIME_FEATURE: float(lt.tm_hour * 60 + lt.tm_min),
+        }
+        dark = self.is_dark(timestamp)
+        if dark is not None:
+            features["@dark"] = "yes" if dark else "no"
+        return features
+
+    def _feature_allowed(self, device, reading, value):
+        info = self.device_info.get(device, {})
+        if info.get("automation") or info.get("own"):
+            return None
+        if classify.is_tech_reading(reading):
+            return None
+        number = _number(value)
+        if number is not None:
+            return number
+        return trigger_value(value)
+
+    def snapshot(self, timestamp):
+        """the context of an observation now: all values are in the history,
+        the time is enough to read them back"""
+        return round(timestamp, 1)
+
+    def context(self, timestamp):
+        """all values of all readings at that time and the built-in ones
+        (dark, weekend, time of day)"""
+        cached = self._contexts.get(timestamp)
+        if cached is not None:
+            self._contexts.move_to_end(timestamp)
+            return cached
+        features = self.history.at(timestamp)
+        features.update(self._builtin_features(timestamp))
+        self._contexts[timestamp] = features
+        if len(self._contexts) > CONTEXT_CACHE:
+            self._contexts.popitem(last=False)
+        return features
+
+    def _remember_feature(self, timestamp, device, reading, value):
+        name = f"{device}:{reading}"
+        if name not in self.features and len(self.features) >= MAX_FEATURES:
+            return
+        parsed = self._feature_allowed(device, reading, value)
+        if parsed is None:
+            return
+        self.features[name] = True
+        self.history.record(name, timestamp, parsed)
+
+    def set_initial_state(self, readings, timestamp):
+        """{device: {reading: value}} of FHEM when the learner starts"""
+        for device, values in readings.items():
+            for reading, value in values.items():
+                self.state[(device, reading)] = str(value)
+                self._remember_feature(timestamp, device, reading, str(value))
+
+    # --- input ---
+
+    def handle_set(self, timestamp, device, args, user):
+        """a set command, user False for automations"""
+        self.last_sets[device] = (timestamp, user)
+        self.echo_until[device] = timestamp + SET_ECHO_SECONDS
+        if not user:
+            self.last_automation = timestamp
+            # someone else switched it: the open observations of the target
+            # tell nothing
+            for key in self.by_target.get(device, ()):
+                self.pending.pop(key, None)
+            return
+        action = normalize_action(args)
+        if action is None:
+            return
+        self.user_devices.add(device)
+        self._user_action(timestamp, device, action)
+
+    def handle_event(self, timestamp, device, reading, value):
+        key = (device, reading)
+        old = self.state.get(key)
+        self.state[key] = value
+        self._remember_feature(timestamp, device, reading, value)
+        info = self.device_info.get(device, {})
+        if info.get("own"):
+            return
+        changed = old != value
+        last_change = self.changed.get(key, 0)
+        if changed:
+            self.changed[key] = timestamp
+        if changed and old is not None and self.physical and not info.get("automation"):
+            self._physical(timestamp, device, reading, value)
+        if info.get("automation") or classify.is_tech_reading(reading):
+            return
+        trigger = trigger_value(value)
+        if trigger is None:
+            return
+        if not changed and timestamp - last_change < REPEAT_SECONDS:
+            return
+        if not changed:
+            self.changed[key] = timestamp
+        self._trigger(timestamp, (device, reading, trigger))
+
+    def _physical(self, timestamp, device, reading, value):
+        """a change without set command, e.g. a light switched at the wall,
+        by its own button or an app outside FHEM: a user action if FHEM can
+        cause it with a set command"""
+        if timestamp <= self.echo_until.get(device, 0):
+            # still the result of the last set command, e.g. a moving blind
+            self.echo_until[device] = timestamp + SET_ECHO_SECONDS
+            return
+        key = (device, reading)
+        if key in self.moving:
+            self.moving[key][2:] = [value, timestamp]
+            return
+        if timestamp - self.last_automation <= AUTOMATION_GUARD_SECONDS:
+            return
+        info = self.device_info.get(device, {})
+        if info.get("sensor"):
+            return
+        # zigbee2mqtt reports ON, the set command is on
+        sets = {s.lower(): s for s in info.get("sets") or ()}
+        word = str(value).split(" ")[0]
+        if reading == "state":
+            lower = word.lower()
+            command = sets.get(lower) or sets.get(STATE_COMMANDS.get(lower, ""))
+        elif reading.lower() in sets:
+            if _number(word) is not None:
+                # position, brightness, volume: wait until it settled
+                self.moving[key] = [timestamp, sets[reading.lower()], value, timestamp]
+                return
+            # channels of a device, e.g. state_l1 ON -> set dev state_l1 ON
+            command = f"{sets[reading.lower()]} {word}"
+        else:
+            command = None
+        action = normalize_action(command) if command else None
+        if action is not None:
+            self._user_action(timestamp, device, action)
+
+    def _settled(self, now):
+        settled = [
+            (key, item)
+            for key, item in self.moving.items()
+            if now - item[3] >= SETTLE_SECONDS
+        ]
+        for key, (first, command, value, _) in settled:
+            del self.moving[key]
+            action = normalize_action(f"{command} {str(value).split(' ')[0]}")
+            if action is not None:
+                self._user_action(first, key[0], action)
+
+    def _trigger(self, timestamp, trigger):
+        sid = self.snapshot(timestamp)
+        self.recent.append((timestamp, trigger, sid))
+        self._trim_recent(timestamp)
+        for key in self.by_trigger.get(trigger, ()):
+            rule = self.rules[key]
+            if rule.status in ("rejected", "accepted", "covered"):
+                continue
+            if self._in_state(rule.action):
+                self.pending.pop(key, None)
+                continue
+            self.pending[key] = (timestamp, sid)
+
+    def _trim_recent(self, now):
+        while self.recent and now - self.recent[0][0] > self.window:
+            self.recent.popleft()
+
+    def _in_state(self, action):
+        """True if the device already is as the action would set it"""
+        device, command = action
+        words = command.split(" ")
+        if len(words) == 1:
+            state = self.state.get((device, "state"))
+            return state is not None and state.split(" ")[0].lower() == words[0].lower()
+        current = self.state.get((device, words[0]))
+        if current is None:
+            return False
+        wanted = _number(words[1])
+        have = _number(current)
+        if wanted is None or have is None:
+            return current.strip().lower() == " ".join(words[1:]).lower()
+        if 0 <= wanted <= 100 and "temp" not in words[0].lower():
+            # brightness, position: like the buckets of normalize_action
+            return abs(wanted - have) <= 5
+        return abs(wanted - have) < 0.25
+
+    def _user_action(self, timestamp, device, command):
+        action = (device, command)
+        self.user_actions += 1
+        self.action_counts[action] += 1
+        self.last_action = f"{device} {command}"
+        self._trim_recent(timestamp)
+        touched = self._resolve_pending(timestamp, action)
+        touched.extend(self._new_candidates(timestamp, action))
+        touched.extend(self._time_action(timestamp, action))
+        self._evaluate(touched, timestamp)
+        self._prune()
+
+    def _resolve_pending(self, timestamp, action):
+        """observations of existing rules of the device: hit or miss"""
+        touched = []
+        for key in self.by_target.get(action[0], ()):
+            pending = self.pending.get(key)
+            if pending is None or timestamp - pending[0] > self.window:
+                continue
+            del self.pending[key]
+            rule = self.rules[key]
+            occurred, sid = pending
+            if rule.action == action:
+                rule.delays = (rule.delays + [round(timestamp - occurred, 1)])[-20:]
+                self._observe(rule, occurred, 1, sid)
+                touched.append(rule)
+            else:
+                self._observe(rule, occurred, 0, sid)
+        return touched
+
+    def _new_candidates(self, timestamp, action):
+        """new rules from the triggers just before the action"""
+        touched = []
+        seen = set()
+        for occurred, trigger, sid in reversed(self.recent):
+            if trigger[0] == action[0] or trigger in seen:
+                continue
+            seen.add(trigger)
+            if len(seen) > MAX_NEW_TRIGGERS:
+                break
+            key = rule_key("event", trigger, action)
+            if key in self.rules or key in self.ignored:
+                continue
+            rule = self._add_rule(Rule("event", trigger, action, timestamp))
+            rule.delays = [round(timestamp - occurred, 1)]
+            self._observe(rule, occurred, 1, sid)
+            touched.append(rule)
+        return touched
+
+    def _time_action(self, timestamp, action):
+        minute = minute_of_day(timestamp)
+        day = day_number(timestamp)
+        touched = []
+        found = False
+        # _move_time_rule changes the keys
+        for key in sorted(self.by_action.get(action, ())):
+            rule = self.rules[key]
+            if rule.kind != "time":
+                continue
+            if stats.minutes_apart(rule.trigger[1], minute) > self.time_tolerance:
+                continue
+            found = True
+            if rule.last_hit_day == day:
+                continue
+            rule.last_hit_day = day
+            rule.last_eval_day = day
+            rule.minutes = (rule.minutes + [minute])[-10:]
+            self._move_time_rule(rule, stats.circular_mean_minutes(rule.minutes))
+            rule = self.rules[rule.key]
+            self._observe(rule, timestamp, 1, self.snapshot(timestamp))
+            touched.append(rule)
+        if not found:
+            key = rule_key("time", (TIME_FEATURE, minute, ""), action)
+            if key not in self.rules and key not in self.ignored:
+                rule = self._add_rule(
+                    Rule("time", (TIME_FEATURE, minute, ""), action, timestamp)
+                )
+                rule.minutes = [minute]
+                rule.last_hit_day = day
+                rule.last_eval_day = day
+                self._observe(rule, timestamp, 1, self.snapshot(timestamp))
+                touched.append(rule)
+        return touched
+
+    def _move_time_rule(self, rule, minute):
+        if minute == rule.trigger[1]:
+            return
+        new_key = rule_key("time", (TIME_FEATURE, minute, ""), rule.action)
+        if new_key in self.rules:
+            return
+        self._remove_rule(rule.key)
+        rule.trigger = (TIME_FEATURE, minute, "")
+        self._add_rule(rule)
+
+    def _pinned_times(self):
+        """times of all observations, the history keeps their values"""
+        if self._pins is None:
+            self._pins = sorted(
+                {o[2] for rule in self.rules.values() for o in rule.observations}
+            )
+        return self._pins
+
+    def _observe(self, rule, timestamp, outcome, sid):
+        rule.last_seen = timestamp
+        self._pins = None
+        rule.observations.append([round(timestamp, 1), outcome, sid])
+        if len(rule.observations) > MAX_OBSERVATIONS:
+            rule.observations = rule.observations[-MAX_OBSERVATIONS:]
+
+    # --- time ---
+
+    def advance(self, now):
+        """resolve the observations whose window ended: misses"""
+        self._settled(now)
+        expired = [
+            (key, value)
+            for key, value in self.pending.items()
+            if now - value[0] > self.window + 2
+        ]
+        for key, (occurred, sid) in expired:
+            del self.pending[key]
+            rule = self.rules.get(key)
+            if rule is not None:
+                self._observe(rule, occurred, 0, sid)
+        today = day_number(now)
+        start = local_day(now)
+        for rule in self.rules.values():
+            if rule.kind != "time" or rule.status in (
+                "rejected",
+                "accepted",
+                "covered",
+            ):
+                continue
+            if rule.last_eval_day >= today:
+                continue
+            deadline = start + (rule.trigger[1] + self.time_tolerance) * 60
+            if now < deadline:
+                continue
+            rule.last_eval_day = today
+            if self._in_state(rule.action):
+                continue
+            self._observe(rule, deadline, 0, self.snapshot(now))
+        self._trim_recent(now)
+
+    def next_deadline(self, now):
+        """time of the next advance() which changes something"""
+        times = [occurred + self.window + 2.5 for occurred, _ in self.pending.values()]
+        times.extend(m[3] + SETTLE_SECONDS + 0.5 for m in self.moving.values())
+        today = day_number(now)
+        start = local_day(now)
+        for rule in self.rules.values():
+            if rule.kind != "time" or rule.status in (
+                "rejected",
+                "accepted",
+                "covered",
+            ):
+                continue
+            if rule.last_eval_day >= today:
+                deadline = start + 86400 + (rule.trigger[1] + self.time_tolerance) * 60
+            else:
+                deadline = start + (rule.trigger[1] + self.time_tolerance) * 60
+            times.append(max(deadline, now + 1))
+        return min(times) if times else None
+
+    # --- statistics ---
+
+    def _excluded(self, rule):
+        excluded = [f"{rule.action[0]}:"]
+        if rule.kind == "event":
+            excluded.append(f"{rule.trigger[0]}:{rule.trigger[1]}")
+        else:
+            # the time of a time rule is its trigger
+            excluded.append(TIME_FEATURE)
+        return excluded
+
+    def observations(self, rule):
+        """(outcome, features) of the observations with context"""
+        return [(outcome, self.context(at)) for _, outcome, at in rule.observations]
+
+    def base_rate(self, rule, now):
+        """probability that the user does the action by chance within the
+        window of the rule"""
+        seconds = max(now - self.started, 3600.0)
+        rate = self.action_counts.get(rule.action, 0) / seconds
+        window = self.window if rule.kind == "event" else 2 * self.time_tolerance * 60
+        return stats.chance(rate, window)
+
+    def analyse(self, rule, now=None, details=False):
+        now = time.time() if now is None else now
+        observations = self.observations(rule)
+        excluded = self._excluded(rule)
+        learned = self._learn_conditions(observations, excluded)
+        selected = [
+            (o, obs)
+            for o, obs in zip(rule.observations, observations)
+            if conditions.matches_all(learned, obs[1])
+        ]
+        streak = _streak(selected)
+        confidence = _decayed_rate(selected, now)
+        hits = sum(outcome for _, (outcome, _) in selected)
+        total = len(selected)
+        p0 = self.base_rate(rule, now)
+        p_value = stats.binomial_tail(hits, total, p0)
+        low, high = stats.wilson(hits, total)
+        all_hits = sum(o for o, _ in observations)
+        delay = stats.median(rule.delays)
+        return {
+            "conditions": learned,
+            "streak": streak,
+            "hits": hits,
+            "total": total,
+            "all_hits": all_hits,
+            "all_total": len(observations),
+            "confidence": round(confidence, 3),
+            "wilson": (round(low, 3), round(high, 3)),
+            "support": round(all_hits / max(self.user_actions, 1), 4),
+            "coverage": round(
+                all_hits / max(self.action_counts.get(rule.action, 0), 1), 3
+            ),
+            "chance": p0,
+            "lift": round(confidence / p0, 1) if p0 > 0 else math.inf,
+            "p_value": p_value,
+            "delay": delay,
+            "dependencies": (
+                conditions.dependencies(observations, excluded) if details else []
+            ),
+        }
+
+    def _learn_conditions(self, observations, excluded):
+        """with thousands of context values some separate hits and misses by
+        chance: the condition is learned from the observations before the
+        last min_streak hits and has to predict these (forward validation),
+        so "3 times in a row" are 3 times on new data"""
+        hit_positions = [i for i, (outcome, _) in enumerate(observations) if outcome]
+        if len(hit_positions) < self.min_streak:
+            return []
+        training = observations[: hit_positions[-self.min_streak]]
+        return conditions.learn(training, excluded, min_hits=2)
+
+    def qualifies(self, analysis):
+        return (
+            analysis["streak"] >= self.min_streak
+            and analysis["confidence"] >= self.min_confidence
+            and analysis["p_value"] <= self.max_p_value
+        )
+
+    def _evaluate(self, rules, now):
+        # several triggers before the same action (door, then motion): the
+        # best one, the others are redundant while it is suggested
+        by_action = {}
+        for rule in rules:
+            if rule.status != "candidate":
+                continue
+            if sum(o[1] for o in rule.observations) < self.min_streak:
+                continue
+            analysis = self.analyse(rule, now)
+            if self.qualifies(analysis):
+                by_action.setdefault(rule.action, []).append((rule, analysis))
+        for action, items in by_action.items():
+            self._suggest_best(action, items)
+
+    def _has_suggestion(self, action, kind):
+        return any(
+            self.rules[k].status in ("suggested", "accepted")
+            and self.rules[k].kind == kind
+            for k in self.by_action.get(action, ())
+        )
+
+    def _suggest_best(self, action, items):
+        if self._has_suggestion(action, items[0][0].kind):
+            for rule, _ in items:
+                rule.status = "redundant"
+            return
+        items.sort(
+            key=lambda item: (
+                -item[1]["confidence"],
+                item[1]["p_value"],
+                item[1]["delay"] if item[1]["delay"] is not None else 0,
+            )
+        )
+        best, analysis = items[0]
+        best.status = "suggested"
+        best.conditions = analysis["conditions"]
+        best.suggestion = self.next_id
+        self.next_id += 1
+        self.new_suggestions.append(best)
+        for rule, _ in items[1:]:
+            rule.status = "redundant"
+
+    # --- user decisions ---
+
+    def reject(self, rule):
+        rule.status = "rejected"
+        rule.suggestion = None
+        self.ignored.add(rule.key)
+        self._release_redundant(rule.action)
+
+    def accept(self, rule, device):
+        rule.status = "accepted"
+        rule.accepted = device
+
+    def cover(self, rule, names):
+        """an existing automation does this already"""
+        rule.status = "covered"
+        rule.covered = names
+        rule.suggestion = None
+        self._release_redundant(rule.action)
+
+    def _release_redundant(self, action):
+        for key in self.by_action.get(action, ()):
+            if self.rules[key].status == "redundant":
+                self.rules[key].status = "candidate"
+
+    def reset(self):
+        """forget everything learned, rejected rules stay rejected"""
+        self._clear(time.time())

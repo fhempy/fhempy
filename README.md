@@ -27,6 +27,7 @@
   <a href="#-ai">AI</a> ·
   <a href="#-remote-access">Remote access</a> ·
   <a href="#-timeline">Timeline</a> ·
+  <a href="#-habits">Habits</a> ·
   <a href="#-tablet-dashboard">Tablets</a> ·
   <a href="#-modules">Modules</a> ·
   <a href="#-troubleshooting">Troubleshooting</a> ·
@@ -38,6 +39,7 @@
 - **Matter support**: control Matter lights, plugs, sensors, thermostats, locks and blinds directly from FHEM, also devices behind Hue, IKEA or Aqara bridges. And the other way round: use your FHEM devices in Apple Home, Google Home and Alexa, with voice control. See [Matter](#-matter).
 - **Talk to FHEM with AI**: ask Claude or a local AI model *"switch off all lights when I leave the house"* and it creates the DOIF for you, which you approve with one click. See [AI](#-ai).
 - **What happened at home?** The timeline shows all events as a readable story per day, e.g. of your holidays, without technical noise. See [Timeline](#-timeline).
+- **Learns your habits**: switch the light on every time the motion sensor triggers, and after 3 times in a row fhempy suggests it as automation. Only what you do by hand counts, DOIF, notify and at are never learned. See [Habits](#-habits).
 - **A modern dashboard for your tablets**: on the wall, next to the couch or at the front door, set up in a minute on the tablet itself, with doorbell camera and door opener. See [Tablet dashboard](#-tablet-dashboard).
 - **FHEM on your phone, from anywhere**: one `define` gives you a fixed https address with password, no VPN app and no port forwarding. See [Remote access](#-remote-access).
 - **Lots of devices out of the box**: Tuya, Xiaomi, Google Cast, Spotify, Zigbee2MQTT, ESPHome, solar inverters, cars, Bluetooth sensors and many more.
@@ -87,6 +89,13 @@ See what happened at home, e.g. during your holidays:
 define timeline fhempy timeline
 ```
 fhempy records the events of all FHEM devices and shows them on the device page as a story per day: doors, lights, motion, who came home. Signal strength, last seen and similar technical events are hidden automatically, temperatures and power become small daily curves, and everything unusual while nobody was at home is highlighted. The [timeline README](FHEM/bindings/python/fhempy/lib/timeline/README.md) explains every step.
+
+## 🧠 Habits
+fhempy learns what you switch by hand and suggests it as automation:
+```
+define habits fhempy habits
+```
+When you switch the light on after the motion sensor triggered and this would have been right 3 times in a row, the device page suggests *"When Hallway motion on (only if it is dark), then: set Hallway_light on"*. `set habits accept 1` creates a notify which switches from then on. Changes by DOIF, notify, at and other modules are never learned, FHEM tells fhempy for every set command who sent it. Conditions like brightness, temperature, weather, presence or the time of day are learned from the data (information gain), chance is ruled out with a binomial test. The [habits README](FHEM/bindings/python/fhempy/lib/habits/README.md) explains every step.
 
 ## 📱 Tablet dashboard
 A modern dashboard for the tablets at home, in its own look and without configuration in FHEM:
@@ -257,6 +266,7 @@ For Bluetooth and Matter (both ways):
 |[geizhals](FHEM/bindings/python/fhempy/lib/geizhals/README.md)|Retrieve prices from geizhals|
 |[github_backup](FHEM/bindings/python/fhempy/lib/github_backup/)|Backup FHEM config to GitHub|
 |[github_restore](FHEM/bindings/python/fhempy/lib/github_restore/)|Restore FHEM config from GitHub|
+|[habits](FHEM/bindings/python/fhempy/lib/habits/README.md)|Learns what you switch by hand (e.g. light on with the motion sensor) and suggests it as automation after 3 times in a row|
 |[ikos](FHEM/bindings/python/fhempy/lib/ikos/README.md)|Check prices for Ikos resorts|
 |[mcp_server](FHEM/bindings/python/fhempy/lib/mcp_server/README.md)|Control FHEM with AI apps (Claude, LM Studio...), the AI can also create automations for you|
 |[object_detection](FHEM/bindings/python/fhempy/lib/object_detection/README.md)|TensorFlow Lite object detection|
