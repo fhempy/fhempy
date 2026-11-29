@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.25.2 (2026-11-29)
+
+### Bug Fixes
+
+- **BindingsIo**: Umlauts are not encoded twice when FHEM data contains characters
+  ([#1091](https://github.com/fhempy/fhempy/pull/1091),
+  [`641f36b`](https://github.com/fhempy/fhempy/commit/641f36b7490660787b9155ec0439d49947263de6))
+
+- **googlecast**: Cast devices are found again after delete or defmod
+  ([#1092](https://github.com/fhempy/fhempy/pull/1092),
+  [`ea906b0`](https://github.com/fhempy/fhempy/commit/ea906b02958c5d4244462458fe11957e7339e3ce))
+
+
 ## v2.25.1 (2026-11-29)
 
 ### Bug Fixes
