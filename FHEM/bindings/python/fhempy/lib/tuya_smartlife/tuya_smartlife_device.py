@@ -2,12 +2,15 @@ import asyncio
 import colorsys
 import functools
 import json
+import re
 import time
 from random import randrange
 
 import fhempy.lib.fhem as fhem
 import fhempy.lib.fhem_pythonbinding as fpb
 import fhempy.lib.utils as utils
+
+from .const import PRODUCT_SCALE_CORRECTIONS
 
 
 class tuya_smartlife_device:
@@ -17,6 +20,10 @@ class tuya_smartlife_device:
         self.hash = fhemdevice.hash
         self.readings_update_lock = asyncio.Lock()
         self.last_status = None
+        # code -> scale, from the device specification of the Tuya product
+        self._scales = {}
+        # code -> scale, from attribute scale_override
+        self._scale_overrides = {}
 
     async def Define(self, hash, args, argsh):
         self._t_setupdev = args[3]
@@ -57,10 +64,14 @@ class tuya_smartlife_device:
         self.tuyaiot.register_tuya_device(self)
         self.device = self.tuyaiot.device_manager.device_map[self._t_deviceid]
         self.device.set_up = True
+        product_id = getattr(self.device, "product_id", "")
+        if product_id:
+            self.hash["PRODUCT_ID"] = product_id
 
     async def _setup_device(self):
         # retrieve functions/status/types
         self._t_specification = self.device.function
+        self._scales = self._build_scales()
 
         # retrieve general infos
         self._t_info = self.device
@@ -95,15 +106,8 @@ class tuya_smartlife_device:
                     "function": "set_enum",
                 }
             elif self._t_specification[fct].type == "Integer":
-                spec = json.loads(self._t_specification[fct].values)
-                slider = f"slider,{spec['min']},{spec['step']},{spec['max']}"
-                set_conf[self._t_specification[fct].code] = {
-                    "options": slider,
-                    "args": ["selected_val"],
-                    "params": {"selected_val": {"format": "int"}},
-                    "function_param": vars(self._t_specification[fct]),
-                    "function": "set_integer",
-                }
+                code = self._t_specification[fct].code
+                set_conf[code] = self._integer_set_conf(self._t_specification[fct])
             elif self._t_specification[fct].type == "String":
                 set_conf[self._t_specification[fct].code] = {
                     "args": ["new_val"],
@@ -139,6 +143,22 @@ class tuya_smartlife_device:
                 break
 
         await self.fhemdev.set_set_config(set_conf)
+
+    def _integer_set_conf(self, function):
+        spec = json.loads(function.values)
+        scale = self.get_scale(function.code)
+        slider = (
+            f"slider,{self._scale_value(spec['min'], scale)},"
+            f"{self._scale_value(spec['step'], scale)},"
+            f"{self._scale_value(spec['max'], scale)}"
+        )
+        return {
+            "options": slider,
+            "args": ["selected_val"],
+            "params": {"selected_val": {"format": "int" if scale <= 0 else "float"}},
+            "function_param": vars(function),
+            "function": "set_integer",
+        }
 
     def prepare_onoff_usage(self, set_conf):
         self.default_code = None
@@ -193,7 +213,82 @@ class tuya_smartlife_device:
 
     async def set_integer(self, hash, params):
         code = params["function_param"]["code"]
-        await self.send_commands([{"code": code, "value": params["selected_val"]}])
+        value = round(float(params["selected_val"]) * (10 ** self.get_scale(code)))
+        await self.send_commands([{"code": code, "value": int(value)}])
+
+    @staticmethod
+    def _parse_scale(values):
+        if isinstance(values, str):
+            try:
+                values = json.loads(values)
+            except ValueError:
+                return None
+        if not isinstance(values, dict):
+            return None
+        try:
+            return int(values.get("scale"))
+        except (TypeError, ValueError):
+            return None
+
+    def _build_scales(self):
+        """Scale of each Integer data point of this Tuya product.
+
+        Tuya reports Integer values multiplied by 10^scale (221 with
+        scale 1 is 22.1). The scale comes with the product specification,
+        known wrong specifications are corrected by product id."""
+        scales = {}
+        specs = [getattr(self.device, "function", None) or {}]
+        # status_range wins: it describes the reported values
+        specs.append(getattr(self.device, "status_range", None) or {})
+        for spec in specs:
+            for code, item in spec.items():
+                if getattr(item, "type", "") != "Integer":
+                    continue
+                scale = self._parse_scale(getattr(item, "values", None))
+                if scale is not None:
+                    scales[getattr(item, "code", code)] = scale
+
+        product_id = getattr(self.device, "product_id", "")
+        for code, offset in PRODUCT_SCALE_CORRECTIONS.get(product_id, {}).items():
+            scales[code] = scales.get(code, 0) + offset
+        return scales
+
+    def get_scale(self, code):
+        if code in self._scale_overrides:
+            return self._scale_overrides[code]
+        return self._scales.get(code, 0)
+
+    def set_scale_overrides(self, attr_value):
+        """attr scale_override, e.g. temp_current:1 humidity_value:0"""
+        overrides = {}
+        for part in re.split(r"[\s,]+", attr_value or ""):
+            if not part:
+                continue
+            code, sep, scale = part.partition(":")
+            if not sep:
+                code, sep, scale = part.partition("=")
+            try:
+                overrides[code] = int(scale)
+            except ValueError:
+                self.logger.error(
+                    f"Ignoring invalid scale_override '{part}', use code:scale"
+                )
+        self._scale_overrides = overrides
+
+    @staticmethod
+    def _scale_value(value, scale):
+        if scale <= 0 or isinstance(value, bool) or not isinstance(value, int):
+            return value
+        return round(value / (10**scale), scale)
+
+    async def apply_scale_overrides(self, attr_value):
+        self.set_scale_overrides(attr_value)
+        if not hasattr(self, "_t_specification"):
+            # device not set up yet, _setup_device uses the overrides
+            return
+        await self._generate_set()
+        self.last_status = None
+        await self.update_readings_arr(self.device.status)
 
     async def set_colour_data(self, hash, params):
         # convert e.g. ff0000 to hsv (360, 255, 255) and set hsv values with json
@@ -268,7 +363,7 @@ class tuya_smartlife_device:
             if value:
                 return "on"
             return "off"
-        return value
+        return self._scale_value(value, self.get_scale(code))
 
     async def reset_reading(self, reading, resetvalue, timeout):
         await asyncio.sleep(timeout)

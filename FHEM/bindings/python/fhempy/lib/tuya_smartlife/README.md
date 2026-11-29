@@ -16,3 +16,16 @@ define tuya_smartlife_integration fhempy tuya_smartlife setup USERCODE
 ```
 
  - USERCODE: From the SmartLife app account settings page
+
+## Decimal places (scale)
+Tuya reports numbers multiplied by 10^scale (e.g. temperature 221 with scale 1 = 22.1 °C).
+The scale is taken from the specification of the Tuya product, so readings and
+set sliders show the real values. A few products with a wrong specification
+are corrected by their product id (internal `PRODUCT_ID`).
+
+If a value is still wrong, set the attribute `scale_override` with
+`code:scale` pairs, e.g.
+```
+attr my_weatherstation scale_override temp_current:1 temp_current_external:1
+```
+Please open an issue with the `PRODUCT_ID` so the correction can be added for everyone.

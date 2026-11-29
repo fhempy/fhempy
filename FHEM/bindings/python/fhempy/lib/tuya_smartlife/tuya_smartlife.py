@@ -40,7 +40,24 @@ class tuya_smartlife(FhemModule):
             self.create_async_task(self.setup_device.login())
         else:
             self.device = tsd.tuya_smartlife_device(self.logger, self)
+            await self.set_attr_config(
+                {
+                    "scale_override": {
+                        "default": "",
+                        "help": (
+                            "Correct the decimal places of values, e.g."
+                            " temp_current:1 (221 becomes 22.1)."
+                            " Only needed if the Tuya specification is wrong."
+                        ),
+                    }
+                }
+            )
+            self.device.set_scale_overrides(self._attr_scale_override)
             await self.device.Define(self.hash, args, argsh)
+
+    async def set_attr_scale_override(self, hash):
+        if self.device:
+            await self.device.apply_scale_overrides(self._attr_scale_override)
 
     async def Undefine(self, hash):
         if self.device:
