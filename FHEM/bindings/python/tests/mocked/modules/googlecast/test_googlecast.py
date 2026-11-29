@@ -171,3 +171,41 @@ def test_alarm_siren_loops_without_click():
     assert memoryview(alarm._cycle()).cast("h")[0] == 0
     # highest harmonic stays below the Nyquist frequency (no aliasing)
     assert alarm.HIGH_FREQ * alarm.HARMONICS[-1][0] < alarm.SAMPLE_RATE / 2
+
+
+@pytest.mark.asyncio
+async def test_stop_browser_keeps_shared_zeroconf_running(mocker):
+    # fhempy shares one zeroconf instance, after delete/defmod of a cast
+    # device a new define must still find cast devices
+    await create_device(mocker)
+    import pychromecast
+    from fhempy.lib.core.zeroconf import zeroconf
+    from fhempy.lib.googlecast import googlecast as googlecast_module
+
+    zc = zeroconf.get_instance(logging.getLogger(__name__)).get_zeroconf()
+    browser = pychromecast.get_chromecasts(
+        blocking=False, callback=lambda cast: None, zeroconf_instance=zc
+    )
+    await asyncio.to_thread(googlecast_module.stop_browser, browser)
+    assert not zc.done
+    assert zeroconf.get_instance(None).get_zeroconf() is zc
+
+
+@pytest.mark.asyncio
+async def test_closed_shared_zeroconf_is_started_again(mocker):
+    from fhempy.lib.core.zeroconf import zeroconf
+
+    instance = zeroconf.get_instance(logging.getLogger(__name__))
+    old = instance.get_zeroconf()
+    await asyncio.to_thread(old.close)
+    new = instance.get_zeroconf()
+    assert new is not old
+    assert not new.done
+
+
+def test_cast_name_matches_without_case_and_spaces():
+    from fhempy.lib.googlecast.googlecast import same_name
+
+    assert same_name("Living Room TV", "living room tv ")
+    assert not same_name("Living Room TV", "Living Room")
+    assert not same_name(None, "Living Room")

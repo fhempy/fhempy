@@ -38,10 +38,20 @@ class zeroconf:
     async def unregister_service(self, info):
         await self.async_zeroconf.async_unregister_service(info)
 
+    def _ensure_running(self):
+        # a library might have closed the shared instance (e.g. pychromecast
+        # CastBrowser.stop_discovery), start a new one instead of a dead one
+        if self.zeroconf.done:
+            self.logger.info("zeroconf was closed, start it again")
+            self.async_zeroconf = AsyncZeroconf()
+            self.zeroconf = self.async_zeroconf.zeroconf
+
     def get_zeroconf(self):
+        self._ensure_running()
         return self.zeroconf
 
     def get_async_zeroconf(self):
+        self._ensure_running()
         return self.async_zeroconf
 
     async def stop(self):
