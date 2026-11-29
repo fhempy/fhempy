@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.25.1 (2026-11-29)
+
+### Bug Fixes
+
+- **habits**: Show user actions right away, automations of other devices don't hide wall switches
+  ([#1090](https://github.com/fhempy/fhempy/pull/1090),
+  [`5dc3610`](https://github.com/fhempy/fhempy/commit/5dc3610a42aba994f63242e6432099f15adb8a1a))
+
+
 ## v2.25.0 (2026-11-29)
 
 ### Bug Fixes
