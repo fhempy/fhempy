@@ -92,6 +92,8 @@ TEXTS = {
         "rejected": "Suggestion {n} won't come again.",
         "unknown": "Unknown suggestion {n}",
         "title": "Suggested automations",
+        "summary": "{actions} user actions, last: {last}. {rules} candidates, "
+        "{once} of them seen once so far (shown from 2 hits on).",
     },
     "DE": {
         "if": "Wenn",
@@ -118,6 +120,8 @@ TEXTS = {
         "rejected": "Vorschlag {n} kommt nicht wieder.",
         "unknown": "Unbekannter Vorschlag {n}",
         "title": "Vorgeschlagene Automatismen",
+        "summary": "{actions} Benutzeraktionen, zuletzt: {last}. {rules} "
+        "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern).",
     },
 }
 
@@ -792,12 +796,23 @@ class habits(generic.FhemModule):
             if r.status in ("candidate", "redundant")
         ]
         scored = []
+        once = 0
         for rule in rules:
             hits = sum(o[1] for o in rule.observations)
             if hits >= 2:
                 scored.append((hits, rule))
+            else:
+                once += 1
         scored.sort(key=lambda item: -item[0])
-        lines = []
+        lines = [
+            self.text(
+                "summary",
+                actions=self.miner.user_actions,
+                last=self.miner.last_action or "-",
+                rules=len(rules),
+                once=once,
+            )
+        ]
         for _, rule in scored[:15]:
             analysis = self.miner.analyse(rule)
             rule_conditions = rule.conditions
@@ -807,7 +822,7 @@ class habits(generic.FhemModule):
                 f"(p={analysis['p_value']:.2g})"
             )
             rule.conditions = rule_conditions
-        return "\n".join(lines) or self.text("none")
+        return "\n".join(lines)
 
     # --- detail page ---
 

@@ -504,6 +504,7 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
         # the counter is shown right away, not only with a suggestion
         assert mock_fhem.readings["hb"]["user_actions"] == module.miner.user_actions
         assert module.miner.user_actions >= 1
+        assert "user actions, last: light on" in module.get_candidates(hash, {})
         await fhem.dispatch_recorded_events(
             "hb",
             [
