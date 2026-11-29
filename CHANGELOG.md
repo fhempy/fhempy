@@ -2,6 +2,40 @@
 
 <!-- version list -->
 
+## v2.25.0 (2026-11-29)
+
+### Bug Fixes
+
+- **core**: Child processes always stop together with fhempy
+  ([#1086](https://github.com/fhempy/fhempy/pull/1086),
+  [`0fe090e`](https://github.com/fhempy/fhempy/commit/0fe090e423cc99133356edf0fcb30dac98f3c9bd))
+
+- **tuya_smartlife**: Apply Tuya product scale to integer values
+  ([#1089](https://github.com/fhempy/fhempy/pull/1089),
+  [`0d30729`](https://github.com/fhempy/fhempy/commit/0d30729b4a5ac03196b605d72568dfe4f5d1b935))
+
+### Features
+
+- **dashboard**: Calendar range per tablet (today, 3, 7 or 14 days)
+  ([#1083](https://github.com/fhempy/fhempy/pull/1083),
+  [`412c8d9`](https://github.com/fhempy/fhempy/commit/412c8d9328848693992afee14c45cb55f0207a71))
+
+- **dashboard**: Christmas mode for decoration ([#1085](https://github.com/fhempy/fhempy/pull/1085),
+  [`cda707a`](https://github.com/fhempy/fhempy/commit/cda707a119a5f2436aeb70383d7b9f53d76d4e33))
+
+- **dashboard**: Design the home page freely, live cameras in a column
+  ([#1082](https://github.com/fhempy/fhempy/pull/1082),
+  [`f29f22d`](https://github.com/fhempy/fhempy/commit/f29f22d1c15afd1bae86e3a567d3b4c54e58149c))
+
+- **dashboard**: Tilt the slats of venetian blinds
+  ([#1084](https://github.com/fhempy/fhempy/pull/1084),
+  [`90b713e`](https://github.com/fhempy/fhempy/commit/90b713ec90271047dd7e3a01462ee6c989809cdd))
+
+- **habits**: Learn what users switch by hand and suggest it as automation
+  ([#1087](https://github.com/fhempy/fhempy/pull/1087),
+  [`e9d7476`](https://github.com/fhempy/fhempy/commit/e9d7476950883936a48b16efb4d90e182261bc38))
+
+
 ## v2.24.10 (2026-11-28)
 
 ### Bug Fixes
