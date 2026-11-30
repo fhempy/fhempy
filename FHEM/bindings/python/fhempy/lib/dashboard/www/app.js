@@ -84,7 +84,7 @@
     enTitle: "Energie", enDay: "Heute", enWeek: "7 Tage", enMonth: "30 Tage", enSolar: "Solar", enLoad: "Verbrauch", enImport: "Netzbezug", enExport: "Eingespeist", enAutarky: "Selbst versorgt", enCost: "Kosten", enRevenue: "Vergütung",
     enTop: "Größte Verbraucher", enTopLead: "Geräte, die ihre Leistung melden", enChart: "Verlauf", enNoTimeline: "Für Tage und Wochen braucht es das timeline-Modul in FHEM, es merkt sich die Leistung.", enEmpty: "Noch keine Werte für diesen Zeitraum.",
     enPrice: "Strompreis", enPriceLead: "Für die Kosten, in €/kWh. Ein Preis-Reading (z. B. tibber) hat Vorrang.", enFeedIn: "Einspeisung €/kWh (optional)", enPriceReading: "Preis vom Stromanbieter", enPriceSave: "Speichern", enPriceEdit: "Ändern", enPriceNone: "Kein Preis eingetragen", enFeedInShort: "Einspeisung",
-    measure: "Nur messen", measureHint: "Für Kühlschrank oder Gefrierschrank: zeigt den Verbrauch, schaltet nie, auch nicht bei „Alles aus“. Gilt für alle Tablets.", measuring: "misst",
+    fhemState: "Status wie in FHEMWEB", fhemStateHint: "Zeigt auf der Kachel den Status aus FHEM (STATE, z. B. per stateFormat) statt der eigenen Anzeige. Links darin lassen sich antippen. Gilt für alle Tablets.", measure: "Nur messen", measureHint: "Für Kühlschrank oder Gefrierschrank: zeigt den Verbrauch, schaltet nie, auch nicht bei „Alles aus“. Gilt für alle Tablets.", measuring: "misst",
     baby: "Babyfon", babyEnd: "Babyfon beenden", babyRoom: "Raum",
     cameras: "Kameras", camStart: "Startseite", camStartAuto: "Automatisch", camStartCams: "Kameras", camNext: "Nächste Kamera", camPrev: "Vorherige Kamera",
     floors: "Etagen", floorsLead: "Fasst die Räume auf Zuhause nach Etagen zusammen, mit „Licht aus“ und „Rollläden zu“ pro Etage. Gilt für alle Tablets.", floorsValue: "{n} Etagen", floorsNone: "keine", floorAdd: "Etage hinzufügen", floorName: "Name, z. B. EG", floorNone: "–", floorSave: "Speichern", floorSuggest: "Vorschlag aus den Raumnamen: {list}", floorTake: "Übernehmen", floorLights: "Licht aus", floorBlinds: "Rollläden zu", floorOther: "Weitere Räume",
@@ -190,7 +190,7 @@
     enTitle: "Energy", enDay: "Today", enWeek: "7 days", enMonth: "30 days", enSolar: "Solar", enLoad: "Usage", enImport: "From grid", enExport: "Fed in", enAutarky: "Self-supplied", enCost: "Cost", enRevenue: "Feed-in pay",
     enTop: "Biggest consumers", enTopLead: "Devices which report their power", enChart: "History", enNoTimeline: "Days and weeks need the timeline module in FHEM, it remembers the power.", enEmpty: "No values for this period yet.",
     enPrice: "Electricity price", enPriceLead: "For the cost, in €/kWh. A price reading (e.g. tibber) wins.", enFeedIn: "Feed-in €/kWh (optional)", enPriceReading: "Price of the supplier", enPriceSave: "Save", enPriceEdit: "Change", enPriceNone: "No price set", enFeedInShort: "Feed-in",
-    measure: "Only measure", measureHint: "For a fridge or freezer: shows the power, never switches, also not with “All off”. Applies to all tablets.", measuring: "measures",
+    fhemState: "State as in FHEMWEB", fhemStateHint: "Shows the state from FHEM (STATE, e.g. built by stateFormat) on the tile instead of the dashboard's own. Links in it can be tapped. Applies to all tablets.", measure: "Only measure", measureHint: "For a fridge or freezer: shows the power, never switches, also not with “All off”. Applies to all tablets.", measuring: "measures",
     baby: "Baby monitor", babyEnd: "End baby monitor", babyRoom: "Room",
     cameras: "Cameras", camStart: "Start page", camStartAuto: "Automatic", camStartCams: "Cameras", camNext: "Next camera", camPrev: "Previous camera",
     floors: "Floors", floorsLead: "Groups the rooms on Home by floor, with “Lights off” and “Blinds down” per floor. Applies to all tablets.", floorsValue: "{n} floors", floorsNone: "none", floorAdd: "Add floor", floorName: "Name, e.g. Ground floor", floorNone: "–", floorSave: "Save", floorSuggest: "Suggestion from the room names: {list}", floorTake: "Apply", floorLights: "Lights off", floorBlinds: "Blinds down", floorOther: "Other rooms",
@@ -686,7 +686,7 @@
     var st = tile.state, playBtn = editState ? "" : '<span class="mplay" data-mplay="' + esc(id) + '" aria-label="' + esc(t("playPause")) + '">' + I(st.playing ? "pause" : "play", 26) + "</span>";
     var logo = st.logo ? coverImg(id, st.logo, "mlogo", "logo") : "";
     var thumb = st.art ? '<div class="mthumb">' + I("music") + coverImg(id, st.art, "mimg") + logo + "</div>" : '<div class="ic">' + I("music") + "</div>";
-    return coverImg(id, st.art, "mcover") + thumb + '<div class="mtext"><div class="n">' + esc(tile.name) + '</div><div class="s">' + esc(look.sub) + "</div></div>" + playBtn;
+    return coverImg(id, st.art, "mcover") + thumb + '<div class="mtext"><div class="n">' + esc(tile.name) + '</div><div class="s">' + subHtml(look) + "</div></div>" + playBtn;
   }
   function mediaSheet(tile) {
     var st = tile.state, f = tile.media || {}, id = tile.id;
@@ -714,7 +714,27 @@
     return { left: left, body: body };
   }
 
+  // state like FHEMWEB (attr fhem_state): parts [{text, href}] from FHEM
   function tileLook(tile) {
+    var look = ownLook(tile), parts = tile.fhem_state && tile.state && tile.state.fhem;
+    if (parts && parts.length) {
+      look.sub = parts.map(function (p) { return p.text; }).join("");
+      look.parts = parts;
+    }
+    return look;
+  }
+  function subHtml(look) {
+    if (!look.parts) { return esc(look.sub); }
+    return look.parts.map(function (p) {
+      return p.href ? '<span class="flink" role="link" tabindex="0" data-href="' + esc(p.href) + '">' + esc(p.text) + "</span>" : esc(p.text);
+    }).join("");
+  }
+  function openLink(href) {
+    if (!/^https?:\/\//i.test(href)) { return; }
+    var w = window.open(href, "_blank", "noopener");
+    if (w) { w.opener = null; }
+  }
+  function ownLook(tile) {
     var st = tile.state || {}, k = tile.kind, cls = "", sub = "", icon = KIND_ICON[k] || "power", bar = null;
     if (k === "light" || k === "dimmer") {
       if (st.on) { cls = "light"; sub = t("on") + (st.level !== undefined && k === "dimmer" ? " · " + st.level + " %" : ""); bar = k === "dimmer" ? st.level : null; } else { sub = t("off"); }
@@ -877,7 +897,7 @@
     } else if (tile.measure) {
       body = measureTileBody(tile);
     } else {
-      body = '<div class="ic' + (TAP_TOGGLES[tile.kind] && !tile.measure ? " sw" : "") + '">' + (tile.kind === "blind" ? winMini(tile.state.position) : I(look.icon)) + '</div><div><div class="n">' + esc(tile.name) + '</div><div class="s">' + esc(look.sub) + "</div></div>";
+      body = '<div class="ic' + (TAP_TOGGLES[tile.kind] && !tile.measure ? " sw" : "") + '">' + (tile.kind === "blind" ? winMini(tile.state.position) : I(look.icon)) + '</div><div><div class="n">' + esc(tile.name) + '</div><div class="s">' + subHtml(look) + "</div></div>";
     }
     var extra = "";
     if (look.bar !== null && look.bar !== undefined) { extra += '<div class="bar" style="width:' + look.bar + '%"></div>'; }
@@ -1796,7 +1816,7 @@
     if (S.sheet.hwadd) { renderHomeAdd(); return; }
     var tile = S.tiles[S.sheet.id]; if (!tile) { closeSheet(); return; }
     var st = tile.state, k = tile.kind, look = tileLook(tile);
-    var head = '<div class="head"><div><h1>' + esc(tile.name) + '</h1><div class="subtitle">' + esc([tile.rooms[0], look.sub].filter(Boolean).join(" · ")) + '</div></div><button class="iconbtn" data-close="1">' + I("x") + "</button></div>";
+    var head = '<div class="head"><div><h1>' + esc(tile.name) + '</h1><div class="subtitle">' + (look.parts ? esc(tile.rooms[0] ? tile.rooms[0] + " · " : "") + subHtml(look) : esc([tile.rooms[0], look.sub].filter(Boolean).join(" · "))) + '</div></div><button class="iconbtn" data-close="1">' + I("x") + "</button></div>";
     var left = "", body = "";
     if (k === "blind") {
       left = "<div>" + winHtml(st.position || 0) + '<div class="hint">' + esc(t("pullWindow")) + "</div></div>";
@@ -1833,11 +1853,16 @@
     }
     if (VIEWS.indexOf(k) >= 0) { body += viewSheetHtml(tile); }
     if (S.tablet && S.tablet.arrange && (VIEWS.indexOf(k) >= 0 || ((k === "switch" || k === "outlet") && !tile.measure))) { body += viewChoiceHtml(tile); }
+    if (S.tablet && S.tablet.arrange) { body += fhemStateHtml(tile); }
     if (tile.fan && k !== "fan") { body += fanHtml(st.fan); }
     if (S.tablet && !S.tablet.readonly && k !== "media") { body += noticeEditHtml(tile); }
     body += sheetTrendsHtml() + sheetHistoryHtml();
     var cols = !!left;
     sheetShell(cols ? left + "<div>" + head + body + "</div>" : head + body, cols ? "cols" + (k === "media" ? " msheet" : "") : "");
+  }
+  function fhemStateHtml(tile) {
+    return '<div class="group"><div class="list"><div class="item"><div class="grow"><div>' + esc(t("fhemState")) + '</div><div class="hint" style="text-align:left;margin:2px 0 0">' + esc(t("fhemStateHint")) + "</div></div>" +
+      '<button class="tg' + (tile.fhem_state ? "" : " off") + '" data-fhemstate="' + esc(tile.id) + '" aria-label="' + esc(t("fhemState")) + '"></button></div></div></div>';
   }
   function measureHtml(tile) {
     return '<div class="group"><div class="list"><div class="item"><div class="grow"><div>' + esc(t("measure")) + '</div><div class="hint" style="text-align:left;margin:2px 0 0">' + esc(t("measureHint")) + "</div></div>" +
@@ -4070,6 +4095,12 @@
     var target = ev.target, el;
     if (Date.now() - dragEnded < 400) { return; }
     if (arrangeClick(target)) { return; }
+    if (!S.edit && (el = closest(target, "data-href"))) { openLink(el.getAttribute("data-href")); return; }
+    if ((el = closest(target, "data-fhemstate"))) {
+      if (!pinOk()) { askPin(null); return; }
+      var ft = S.tiles[el.getAttribute("data-fhemstate")]; if (!ft) { return; }
+      send({ type: "fhem_state", id: ft.id, on: !ft.fhem_state }); return;
+    }
     if ((el = closest(target, "data-measure"))) {
       if (!pinOk()) { askPin(null); return; }
       var mt = S.tiles[el.getAttribute("data-measure")]; if (!mt) { return; }

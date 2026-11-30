@@ -8,6 +8,7 @@ attrs (dict)
 """
 
 import datetime
+import html
 import math
 import re
 
@@ -764,6 +765,95 @@ def tile(info, room=None, view=None):
     return result
 
 
+# --- state as in FHEMWEB (STATE, e.g. from stateFormat) ---
+
+FHEM_STATE_MAX = 200
+FHEM_STATE_INPUT = 4000
+_LINK = re.compile(
+    r"<a\b[^>]*?\bhref\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))[^>]*>(.*?)</a\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_BREAK = re.compile(r"<br\s*/?>|</(?:div|p|li|tr)\s*>", re.IGNORECASE)
+_TAG = re.compile(r"<[^>]*>")
+_URL = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+
+
+def _web_link(href):
+    """only http(s) links can be opened on a tablet, never javascript: and co"""
+    href = html.unescape(str(href or "")).strip()
+    return href if re.match(r"https?://", href, re.IGNORECASE) else None
+
+
+def _plain_parts(text):
+    """text without tags, plain web addresses become links"""
+    text = html.unescape(_TAG.sub("", _BREAK.sub(" ", text)))
+    parts = []
+    pos = 0
+    for match in _URL.finditer(text):
+        if match.start() > pos:
+            parts.append({"text": text[pos : match.start()]})
+        url = match.group(0).rstrip(".,;:!?)")
+        parts.append({"text": url, "href": url})
+        pos = match.start() + len(url)
+    if pos < len(text):
+        parts.append({"text": text[pos:]})
+    return parts
+
+
+def fhem_state(value):
+    """STATE of a device as parts [{text, href?}] for a tile: HTML of
+    stateFormat is left out, links (<a href> and web addresses) stay
+    clickable. None when there is nothing to show."""
+    # STATE is short, a long one can't be shown anyway
+    text = str(value or "")[:FHEM_STATE_INPUT]
+    parts = []
+    pos = 0
+    for match in _LINK.finditer(text):
+        parts += _plain_parts(text[pos : match.start()])
+        href = _web_link(next((g for g in match.groups()[:3] if g is not None), ""))
+        label = " ".join(html.unescape(_TAG.sub("", match.group(4))).split())
+        if href:
+            parts.append({"text": label or href, "href": href})
+        elif label:
+            parts.append({"text": label})
+        pos = match.end()
+    parts += _plain_parts(text[pos:])
+    return _join_parts(parts)
+
+
+def _join_parts(parts):
+    """one space between words, at most FHEM_STATE_MAX characters"""
+    result = []
+    left = FHEM_STATE_MAX
+    for part in parts:
+        words = re.sub(r"\s+", " ", part["text"])
+        if not words or left <= 0:
+            continue
+        if len(words) > left:
+            words = words[: left - 1].rstrip() + "…"
+        left -= len(words)
+        if result and "href" not in part and "href" not in result[-1]:
+            result[-1]["text"] += words
+        else:
+            result.append({**part, "text": words})
+    if result:
+        result[0]["text"] = result[0]["text"].lstrip()
+        result[-1]["text"] = result[-1]["text"].rstrip()
+    return [p for p in result if p["text"]] or None
+
+
+def apply_fhem_state(item, info):
+    """tiles chosen to show the state like FHEMWEB (attr fhem_state)"""
+    if not item.get("fhem_state"):
+        item["state"].pop("fhem", None)
+        return
+    parts = fhem_state(info.get("STATE"))
+    if parts:
+        item["state"]["fhem"] = parts
+    else:
+        item["state"].pop("fhem", None)
+
+
 # --- colour and white of lights ---
 
 HEX6 = re.compile(r"^#?([0-9a-fA-F]{6})(?:[0-9a-fA-F]{2})?$")
@@ -972,10 +1062,17 @@ def _set_christmas(item, name, christmas):
 
 
 def build(
-    infos, order=None, keep_on=None, measure=None, device_views=None, christmas=None
+    infos,
+    order=None,
+    keep_on=None,
+    measure=None,
+    device_views=None,
+    christmas=None,
+    fhem_states=None,
 ):
     """rooms and tiles of all devices.
     christmas: decoration for Christmas, see christmas_header
+    fhem_states: devices whose tiles show the state like FHEMWEB
     order: names of rooms in the wanted order (others follow sorted)
     keep_on: devices 'All off' leaves on, None: found by their names
     measure: plugs which only measure, the tablets never switch them
@@ -997,6 +1094,9 @@ def build(
             continue
         _set_keep_on(item, name, info, keep_on, measure)
         _set_christmas(item, name, christmas)
+        if fhem_states and name in fhem_states:
+            item["fhem_state"] = True
+            apply_fhem_state(item, info)
         tiles[name] = item
         for room in device_rooms:
             rooms.setdefault(room, []).append(item)

@@ -55,6 +55,8 @@ PIN_WAIT = 5 * 60
 
 # seconds between reading the calendars
 CALENDAR_INTERVAL = 300
+# seconds to wait for more events of the same update before reading STATE
+FHEM_STATE_DELAY = 0.1
 # "Laundry done" stays this long on Home unless somebody ticks it off
 APPLIANCE_DONE_HOURS = 12
 ATTRS_TEXT = (
@@ -68,6 +70,7 @@ ATTRS_TEXT = (
     "keep_on",
     "christmas",
     "measure_only",
+    "fhem_state",
     "notices",
     "floors",
     "may_open",
@@ -126,6 +129,7 @@ ARRANGE_MESSAGES = (
     "delete_device",
     "device_view",
     "measure_only",
+    "fhem_state",
     "floors",
 )
 # changes of settings, layout and rooms: only with the PIN when one is set
@@ -401,6 +405,8 @@ class dashboard(generic.FhemModule):
         self._done_by_seen = {}
         # device -> event which wakes its watch_timer up
         self._watch_wakes = {}
+        # devices whose STATE is read again after an event, see schedule_fhem_state
+        self._fhem_state_tasks = {}
         self._done_task = None
         self.ca_pem = ""
         # covers of the presets of music players, learned while they play
@@ -543,6 +549,13 @@ class dashboard(generic.FhemModule):
                 "the tablets show their power but never switch them, also not "
                 "with All off. Separated by commas. Also set on the tablets in "
                 "the details of a plug.",
+            },
+            "fhem_state": {
+                "default": "",
+                "help": "Devices whose tiles show the state like FHEMWEB "
+                "(STATE, e.g. built by stateFormat) instead of the state the "
+                "dashboard finds itself. Links in it can be tapped. Separated "
+                "by commas. Also set on the tablets in the details of a device.",
             },
             "christmas": {
                 "default": "",
@@ -866,6 +879,9 @@ class dashboard(generic.FhemModule):
     def set_attr_measure_only(self, hash):
         self.schedule_reload()
 
+    def set_attr_fhem_state(self, hash):
+        self.schedule_reload()
+
     def set_attr_hidden_devices(self, hash):
         self.schedule_reload()
 
@@ -965,7 +981,7 @@ class dashboard(generic.FhemModule):
             " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''),"
             " alias => AttrVal($d, 'alias', ''), room => AttrVal($d, 'room', ''),"
             " sets => (getAllSets($d) // ''), readings => \\%rd, times => \\%tm,"
-            " last => $last,"
+            " last => $last, STATE => ($h->{STATE} // ''),"
             " attrs => { map { $_ => AttrVal($d, $_, '') }"
             " ('genericDeviceType', 'matterType', 'matterInvert', 'setList') } } }"
             " to_json(\\%r)"
@@ -1093,6 +1109,7 @@ class dashboard(generic.FhemModule):
             christmas=self.christmas_names(),
             device_views=views.parse_views(self._attr_device_views),
             measure=self.measure_names(),
+            fhem_states=self.fhem_state_names(),
         )
         self.apply_timers()
         self.apply_may_open()
@@ -1186,6 +1203,8 @@ class dashboard(generic.FhemModule):
             # inputs of DOIFs have their own reading names
             or model.inputs.has_inputs(info)
         ]
+        # STATE may be built from any reading (stateFormat)
+        everything += [n for n in self.fhem_state_names() if n in self.infos]
         devices = "|".join(re.escape(n) for n in sorted(set(everything)))
         readings = "|".join(re.escape(r) for r in sorted(set(model.READINGS)))
         # events without "reading: " are state events, FHEM leaves out
@@ -1198,6 +1217,9 @@ class dashboard(generic.FhemModule):
         if info is None:
             return
         await self.check_special_event(info, device, reading, value)
+        item = self.data["tiles"].get(device)
+        if item is not None and item.get("fhem_state"):
+            self.schedule_fhem_state(device)
         if reading not in model.device_readings(info):
             if any(
                 n["device"] == device and n["reading"] == reading
@@ -1221,6 +1243,8 @@ class dashboard(generic.FhemModule):
             if "on" in item["state"] and "on" not in state:
                 # e.g. set_off until the device confirms: as before
                 state["on"] = item["state"]["on"]
+            if "fhem" in item["state"]:
+                state["fhem"] = item["state"]["fhem"]
             if state != item["state"]:
                 before = item["state"]
                 item["state"] = state
@@ -1798,6 +1822,65 @@ class dashboard(generic.FhemModule):
         self._attr_measure_only = value
         await self.reload()
 
+    # --- state like FHEMWEB (STATE, e.g. from stateFormat) ---
+
+    def fhem_state_names(self):
+        value = getattr(self, "_attr_fhem_state", "") or ""
+        return {n.strip() for n in value.split(",") if n.strip()}
+
+    async def set_fhem_state(self, tablet, message):
+        item = self.data["tiles"].get(str(message.get("id", "")))
+        if item is None:
+            return
+        names = self.fhem_state_names()
+        if message.get("on"):
+            names.add(item["id"])
+        else:
+            names.discard(item["id"])
+        value = ",".join(sorted(names))
+        self.logger.info(f"{tablet['name']}: fhem_state {value}")
+        if value:
+            command = "CommandAttr(undef, " + fhem.perlString(
+                f"{self.hash['NAME']} fhem_state {value}"
+            )
+        else:
+            command = "CommandDeleteAttr(undef, " + fhem.perlString(
+                f"{self.hash['NAME']} fhem_state"
+            )
+        await fhem.sendCommandHash(self.hash, command + ")")
+        self._attr_fhem_state = value
+        await self.reload()
+
+    def schedule_fhem_state(self, device):
+        """STATE has no event of its own: FHEM builds it from the readings
+        before it sends their events, so it is read again after an event.
+        Several events of one update read it once."""
+        task = self._fhem_state_tasks.get(device)
+        if task is not None and not task.done():
+            return
+        self._fhem_state_tasks[device] = self.create_async_task(
+            self.update_fhem_state(device)
+        )
+
+    async def update_fhem_state(self, device):
+        await asyncio.sleep(FHEM_STATE_DELAY)
+        try:
+            value = await fhem.sendCommandHash(
+                self.hash, f"InternalVal({fhem.perlString(device)}, 'STATE', '')"
+            )
+        except Exception as err:
+            self.logger.error(f"Failed to read STATE of {device}: {err}")
+            return
+        info = self.infos.get(device)
+        item = self.data["tiles"].get(device)
+        if info is None or item is None or not item.get("fhem_state"):
+            return
+        info["STATE"] = value
+        before = item["state"].get("fhem")
+        model.apply_fhem_state(item, info)
+        if item["state"].get("fhem") != before:
+            await self.send_tile(item)
+
     # --- floors ---
 
     async def set_floors(self, tablet, message):
@@ -1839,6 +1922,9 @@ class dashboard(generic.FhemModule):
             return
         if kind == "measure_only":
             await self.set_measure_only(tablet, message)
+            return
+        if kind == "fhem_state":
+            await self.set_fhem_state(tablet, message)
             return
         if kind == "floors":
             await self.set_floors(tablet, message)

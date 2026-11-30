@@ -237,6 +237,7 @@ class FakeFhem:
                 "times": {r: ts(age) for r in d["readings"]},
                 "attrs": dict(d["attrs"]),
                 "last": ts(d.get("idle_minutes", age)) if d["readings"] else "",
+                "STATE": d.get("STATE", d["readings"].get("state", "")),
             }
         return result
 
@@ -244,6 +245,10 @@ class FakeFhem:
         if "my %w = map" in code:
             names = re.findall(r"'([^']+)'", code.split("foreach my $d (", 1)[1])
             return json.dumps(self.infos(names))
+        match = re.search(r"^InternalVal\('([^']+)', 'STATE', ''\)$", code)
+        if match:
+            d = self.devices.get(match.group(1)) or {"readings": {}}
+            return d.get("STATE", d["readings"].get("state", ""))
         if "TYPE=Calendar" in code:
             return "\n".join(f"{c}|{e[0]}|{e[1]}|{e[2]}" for c, e in self.calendar)
         if "devspec2array" in code:
