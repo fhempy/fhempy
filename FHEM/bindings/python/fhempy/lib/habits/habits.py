@@ -102,7 +102,8 @@ TEXTS = {
         "no_twin": "{reading} is no twin (see get twins)",
         "no_twins": "No twins found (no device appears twice).",
         "summary": "{actions} user actions, last: {last}. {rules} candidates, "
-        "{once} of them seen once so far (shown from 2 hits on).",
+        "{once} of them seen once so far (shown from 2 hits on). {scenes} "
+        "scenes (4 or more devices within seconds) not learned.",
     },
     "DE": {
         "if": "Wenn",
@@ -138,7 +139,8 @@ TEXTS = {
         "no_twin": "{reading} ist kein Zwilling (siehe get twins)",
         "no_twins": "Keine Zwillinge gefunden (kein Gerät ist doppelt da).",
         "summary": "{actions} Benutzeraktionen, zuletzt: {last}. {rules} "
-        "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern).",
+        "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern). "
+        "{scenes} Szenen (4 oder mehr Geräte in Sekunden) nicht gelernt.",
     },
 }
 
@@ -605,6 +607,7 @@ class habits(generic.FhemModule):
         self.miner.advance(time.time())
         self._dirty = True
         await self.process_suggestions()
+        await self.update_counters()
         self.schedule()
 
     # --- suggestions ---
@@ -940,6 +943,7 @@ class habits(generic.FhemModule):
                 last=self.miner.last_action or "-",
                 rules=len(rules),
                 once=once,
+                scenes=self.miner.scenes,
             )
         ]
         for _, rule in scored[:15]:

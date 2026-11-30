@@ -74,6 +74,10 @@ STATE_COMMANDS = {
 # a blind or a volume moves through several values: the action is the value
 # it stays at for this long
 SETTLE_SECONDS = 5
+# a scene, script or group: this many devices switched within BURST_SECONDS
+# of each other are no habit of the user
+BURST_DEVICES = 4
+BURST_SECONDS = 4
 # commands which are no actions to learn
 SKIP_COMMANDS = {
     "toggle",
@@ -304,6 +308,9 @@ class Miner:
         self.withdrawn = []
         self.user_actions = 0
         self.last_action = ""
+        # user actions of the last seconds, maybe a scene: (time, device, command)
+        self.burst = []
+        self.scenes = 0
 
     # --- persistence ---
 
@@ -317,6 +324,7 @@ class Miner:
             "ignored": sorted(self.ignored),
             "next_id": self.next_id,
             "user_actions": self.user_actions,
+            "scenes": self.scenes,
             "twins": self.twins.to_json(),
         }
 
@@ -336,6 +344,7 @@ class Miner:
         self._pins = None
         self.next_id = data.get("next_id", 1)
         self.user_actions = data.get("user_actions", 0)
+        self.scenes = data.get("scenes", 0)
         self.twins.load(data.get("twins"))
 
     def load_history(self, rows):
@@ -645,6 +654,24 @@ class Miner:
         return abs(wanted - have) < 0.25
 
     def _user_action(self, timestamp, device, command):
+        """learned once it is clear that it was no scene: nothing else
+        switched for BURST_SECONDS"""
+        if self.burst and timestamp - self.burst[-1][0] > BURST_SECONDS:
+            self._flush_burst()
+        self.burst.append((timestamp, device, command))
+
+    def _flush_burst(self):
+        burst, self.burst = self.burst, []
+        if len({device for _, device, _ in burst}) >= BURST_DEVICES:
+            # a scene, a script or a group of the user: the scene is the
+            # habit, not each of its devices
+            self.scenes += 1
+            self.last_action = f"scene ({len(burst)} devices)"
+            return
+        for timestamp, device, command in burst:
+            self._apply_action(timestamp, device, command)
+
+    def _apply_action(self, timestamp, device, command):
         action = (device, command)
         self.user_actions += 1
         self.action_counts[action] += 1
@@ -758,6 +785,11 @@ class Miner:
     def advance(self, now):
         """resolve the observations whose window ended: misses"""
         self._settled(now)
+        if self.burst:
+            if now - self.burst[-1][0] <= BURST_SECONDS:
+                # the actions of the burst may still be hits
+                return
+            self._flush_burst()
         expired = [
             (key, value)
             for key, value in self.pending.items()
@@ -792,6 +824,8 @@ class Miner:
         """time of the next advance() which changes something"""
         times = [occurred + self.window + 2.5 for occurred, _ in self.pending.values()]
         times.extend(m[3] + SETTLE_SECONDS + 0.5 for m in self.moving.values())
+        if self.burst:
+            times.append(self.burst[-1][0] + BURST_SECONDS + 0.5)
         today = day_number(now)
         start = local_day(now)
         for rule in self.rules.values():
