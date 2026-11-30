@@ -27,6 +27,8 @@ there is a [push](../push/README.md) device, on your phone.
 | `get habits rule <n>` | statistics of a suggestion and how strongly each context value is linked with it |
 | `get habits candidates` | what habits is still learning, with the most strongly linked values |
 | `set habits decide <name>` | used by automations with a model over many values, decides whether to switch now |
+| `get habits twins` | devices which are in FHEM twice |
+| `set habits separate <device:reading>` | they are no twins, learn them separately again |
 
 ## Only what people do
 
@@ -51,6 +53,17 @@ Only your own actions are learned, never what is already automated:
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
   never suggested. In addition habits checks before each suggestion whether a notify, DOIF, at or another
   automation already uses the trigger and the device, and doesn't suggest it then.
+
+### The same device twice
+
+A lamp can be in FHEM twice, e.g. through zigbee2mqtt and a second integration, or as an MQTT2 device and a dummy that
+mirrors it. Without merging, every habit would be learned twice and a switch at one of them would look like a second
+action at the other one. habits recognises twins by behaviour, not by names: their readings change to the same value
+within 1.5 seconds, at least 10 times and for at least 90 % of the changes of both. Two lamps of a group change
+together too, so for devices FHEM can switch, a set command to one of them must also have switched the other one
+(at least twice). The device which gets your set commands stays, the other one is ignored from then on and a set to
+it counts as a set to the one that stays. Twins which later change apart (less than 80 % together) are separated
+again, `get habits twins` lists them and `set habits separate <device:reading>` separates them by hand.
 
 ## How it learns
 

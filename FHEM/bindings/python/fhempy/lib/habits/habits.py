@@ -99,6 +99,8 @@ TEXTS = {
         "decided": "{name}: {p} % for set {device} {command}, {result}",
         "switched": "switched",
         "not_switched": "not switched",
+        "no_twin": "{reading} is no twin (see get twins)",
+        "no_twins": "No twins found (no device appears twice).",
         "summary": "{actions} user actions, last: {last}. {rules} candidates, "
         "{once} of them seen once so far (shown from 2 hits on). {scenes} "
         "scenes (4 or more devices within seconds) not learned.",
@@ -134,6 +136,8 @@ TEXTS = {
         "decided": "{name}: {p} % für set {device} {command}, {result}",
         "switched": "geschaltet",
         "not_switched": "nicht geschaltet",
+        "no_twin": "{reading} ist kein Zwilling (siehe get twins)",
+        "no_twins": "Keine Zwillinge gefunden (kein Gerät ist doppelt da).",
         "summary": "{actions} Benutzeraktionen, zuletzt: {last}. {rules} "
         "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern). "
         "{scenes} Szenen (4 oder mehr Geräte in Sekunden) nicht gelernt.",
@@ -243,6 +247,11 @@ class habits(generic.FhemModule):
                     "values: habits decides with the model whether to switch "
                     "now.",
                 },
+                "separate": {
+                    "args": ["reading"],
+                    "help": "device:reading of get twins: they are no twins, "
+                    "learn them separately again.",
+                },
                 "reset": {
                     "help": "Forget everything learned (rejected suggestions "
                     "stay rejected).",
@@ -262,6 +271,11 @@ class habits(generic.FhemModule):
                 },
                 "candidates": {
                     "help": "The best candidates which are still learned.",
+                },
+                "twins": {
+                    "help": "Readings recognised as the same device twice "
+                    "(e.g. one lamp in two integrations): habits learns only "
+                    "at the first one.",
                 },
             }
         )
@@ -602,6 +616,12 @@ class habits(generic.FhemModule):
         new = self.miner.new_suggestions
         self.miner.new_suggestions = []
         changed = False
+        withdrawn, self.miner.withdrawn = self.miner.withdrawn, []
+        for number in withdrawn:
+            changed = True
+            await fhem.CommandDeleteReading(
+                self.hash, f"{self.hash['NAME']} suggestion_{number}"
+            )
         for rule in new:
             covered = await self.covered_by(rule)
             if covered:
@@ -822,6 +842,19 @@ class habits(generic.FhemModule):
         )
         await fhem.readingsSingleUpdate(self.hash, "last_decision", text, 1)
         return ""
+
+    async def set_separate(self, hash, params):
+        reading = params["reading"]
+        if not self.miner.twins.split(reading):
+            return self.text("no_twin", reading=reading)
+        self._dirty = True
+        await self.save()
+        return ""
+
+    def get_twins(self, hash, params):
+        twins = sorted(self.miner.twins.twins.items(), key=lambda item: item[1])
+        lines = [f"{goes} = {stays}" for goes, stays in twins]
+        return "\n".join(lines) or self.text("no_twins")
 
     async def set_reset(self, hash, params):
         self.miner.reset()

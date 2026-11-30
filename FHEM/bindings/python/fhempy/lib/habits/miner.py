@@ -26,6 +26,7 @@ import time
 from ..timeline import classify
 from . import conditions, model, stats
 from .history import History
+from .twins import Twins
 
 WINDOW = 60
 # trigger device of time rules and the time of day feature
@@ -300,8 +301,11 @@ class Miner:
         # (device, reading) -> [first change, set command, value, last change]
         self.moving = {}
         self.last_automation = 0.0
+        self.twins = Twins()
         self.next_id = 1
         self.new_suggestions = []
+        # numbers of suggestions which are gone, e.g. of the second of twins
+        self.withdrawn = []
         self.user_actions = 0
         self.last_action = ""
         # user actions of the last seconds, maybe a scene: (time, device, command)
@@ -321,6 +325,7 @@ class Miner:
             "next_id": self.next_id,
             "user_actions": self.user_actions,
             "scenes": self.scenes,
+            "twins": self.twins.to_json(),
         }
 
     def load(self, data):
@@ -340,6 +345,7 @@ class Miner:
         self.next_id = data.get("next_id", 1)
         self.user_actions = data.get("user_actions", 0)
         self.scenes = data.get("scenes", 0)
+        self.twins.load(data.get("twins"))
 
     def load_history(self, rows):
         """the time series of the store"""
@@ -451,10 +457,27 @@ class Miner:
 
     # --- input ---
 
+    def _twin_group(self, device):
+        """the device and its twins"""
+        stays = self.twins.device(device)
+        group = {device, stays}
+        group.update(d for d, s in self.twins.devices.items() if s == stays)
+        return group
+
+    def _switchable(self, device):
+        info = self.device_info.get(device, {})
+        return bool(info.get("sets")) and not info.get("sensor")
+
+    def _last_set(self, device):
+        last = self.last_sets.get(device)
+        return last[0] if last else None
+
     def handle_set(self, timestamp, device, args, user):
         """a set command, user False for automations"""
         self.last_sets[device] = (timestamp, user)
-        self.echo_until[device] = timestamp + SET_ECHO_SECONDS
+        for member in self._twin_group(device):
+            # the twin reports the same change without set command
+            self.echo_until[member] = timestamp + SET_ECHO_SECONDS
         if not user:
             info = self.device_info.get(device)
             if info is None or info.get("automation"):
@@ -469,8 +492,43 @@ class Miner:
         action = normalize_action(args)
         if action is None:
             return
+        device, action = self._to_twin(device, action)
         self.user_devices.add(device)
         self._user_action(timestamp, device, action)
+
+    def _to_twin(self, device, action):
+        """an action at the second of twins is an action at the one which
+        stays, if FHEM can switch that one the same way"""
+        stays = self.twins.device(device)
+        if stays == device:
+            return device, action
+        sets = {s.lower(): s for s in self.device_info.get(stays, {}).get("sets") or ()}
+        word, _, rest = action.partition(" ")
+        command = sets.get(word.lower())
+        if command is None:
+            return device, action
+        return stays, f"{command} {rest}".strip()
+
+    def _merge_twins(self, merged):
+        """forget what was learned at the second of new twins, from now on
+        it is learned at the one which stays"""
+        for _, goes in merged:
+            device, _, reading = goes.partition(":")
+            mapped = self.twins.device(device) != device
+            self.recent = collections.deque(
+                item for item in self.recent if tuple(item[1][:2]) != (device, reading)
+            )
+            for key in list(self.rules):
+                rule = self.rules[key]
+                if rule.status not in ("candidate", "redundant", "suggested"):
+                    continue
+                if (
+                    rule.kind == "event"
+                    and tuple(rule.trigger[:2]) == (device, reading)
+                ) or (mapped and rule.action[0] == device):
+                    if rule.suggestion is not None:
+                        self.withdrawn.append(rule.suggestion)
+                    self._remove_rule(key)
 
     def handle_event(self, timestamp, device, reading, value):
         key = (device, reading)
@@ -484,6 +542,20 @@ class Miner:
         last_change = self.changed.get(key, 0)
         if changed:
             self.changed[key] = timestamp
+        if changed and old is not None and not classify.is_tech_reading(reading):
+            merged = self.twins.observe(
+                timestamp,
+                device,
+                reading,
+                value,
+                set_at=self._last_set,
+                actuator=self._switchable,
+            )
+            if merged:
+                self._merge_twins(merged)
+        if self.twins.twin_of(f"{device}:{reading}"):
+            # the same device twice: its twin learns
+            return
         if changed and old is not None and self.physical and not info.get("automation"):
             self._physical(timestamp, device, reading, value)
         if info.get("automation") or classify.is_tech_reading(reading):
