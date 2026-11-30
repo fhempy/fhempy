@@ -1178,29 +1178,34 @@ class Miner:
 
     def _by_automation(self, timestamp, device):
         """an automation which names device probably caused its change"""
-        for name in self.automated_by.get(device, ()):
-            times = self._automation_events.get(name, ())
-            index = bisect.bisect_left(times, timestamp - AUTOMATION_GUARD_SECONDS)
-            if (
-                index < len(times)
-                and times[index] <= timestamp + AUTOMATION_GUARD_SECONDS
-            ):
+        return any(
+            self._own_event_near(name, timestamp)
+            or self._trigger_before(name, timestamp, device)
+            or self._time_near(name, timestamp)
+            for name in self.automated_by.get(device, ())
+        )
+
+    def _own_event_near(self, name, timestamp):
+        times = self._automation_events.get(name, ())
+        index = bisect.bisect_left(times, timestamp - AUTOMATION_GUARD_SECONDS)
+        return (
+            index < len(times) and times[index] <= timestamp + AUTOMATION_GUARD_SECONDS
+        )
+
+    def _trigger_before(self, name, timestamp, device):
+        return any(
+            0 <= timestamp - self._last_event.get(other, -1e12) <= TRIGGER_SECONDS
+            for other in self.automations[name]["devices"]
+            if other != device
+        )
+
+    def _time_near(self, name, timestamp):
+        local = time.localtime(timestamp)
+        second = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
+        for moment in self.automations[name]["times"]:
+            diff = abs(second - moment)
+            if min(diff, 86400 - diff) <= AUTOMATION_TIME_SECONDS:
                 return True
-            automation = self.automations[name]
-            for other in automation["devices"]:
-                if other != device and (
-                    0
-                    <= timestamp - self._last_event.get(other, -1e12)
-                    <= TRIGGER_SECONDS
-                ):
-                    return True
-            if automation["times"]:
-                local = time.localtime(timestamp)
-                second = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
-                for moment in automation["times"]:
-                    diff = abs(second - moment)
-                    if min(diff, 86400 - diff) <= AUTOMATION_TIME_SECONDS:
-                        return True
         return False
 
     def replay(self, events):
