@@ -9,6 +9,7 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
+from fhempy.lib.doif_editor import doif_editor as doif_editor_module
 from fhempy.lib.doif_editor import evaluate, index, parser, values
 from fhempy.lib.doif_editor.doif_editor import (
     decode,
@@ -484,6 +485,10 @@ async def test_module(mocker, tmp_path, monkeypatch):
 
     overview = json.loads(await module.get_overview(hash, {}))
     assert [r["name"] for r in overview["rules"]] == ["di_light"]
+    # the device list comes from the cache built at start
+    await module._catalog_task
+    catalog = json.loads(await module.get_catalog(hash, {}))
+    assert [d["name"] for d in catalog["devices"]] == ["light", "motion"]
     rule = json.loads(await module.get_rule(hash, {"rule": "di_light"}))
     model = rule["model"]
     assert model["cases"][1]["blocks"][0]["wait"] == "120"
@@ -576,3 +581,35 @@ async def test_module(mocker, tmp_path, monkeypatch):
                 ["perl", "-c", "-e", cmd], capture_output=True, text=True
             )
             assert check.returncode == 0, cmd + "\n" + check.stderr
+
+
+@pytest.mark.asyncio
+async def test_catalog_slow_fhem(mocker, tmp_path, monkeypatch):
+    """FHEM waits only 3s for a get: a slow device list answers pending, the
+    page asks again and gets the list built in the background"""
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    fake = FakeFhem()
+    slow = {"on": True}
+
+    async def send(hash, cmd):
+        if "getAllSets" in cmd and slow["on"]:
+            await asyncio.sleep(0.3)
+        return await fake.send(hash, cmd)
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    mocker.patch.object(doif_editor_module, "CATALOG_WAIT", 0.05)
+    module = doif_editor(logger)
+    module.hash = {"NAME": "regeln"}
+    hash = module.hash
+    assert json.loads(await module.get_catalog(hash, {})) == {"pending": True}
+    await module._catalog_task
+    catalog = json.loads(await module.get_catalog(hash, {}))
+    assert len(catalog["devices"]) == 2
+
+    # FHEM answered no JSON: nothing cached, asked again next time
+    module._catalog = None
+    slow["on"] = False
+    mocker.patch.object(fhem, "sendCommandHash", mocker.AsyncMock(return_value="error"))
+    assert json.loads(await module.get_catalog(hash, {})) == {"pending": True}
+    assert module._catalog is None
