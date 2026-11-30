@@ -603,6 +603,10 @@ class habits(generic.FhemModule):
     async def history_sources(self, since):
         """timeline databases, FileLog files and DbLog devices of FHEM"""
         timeline = glob.glob(os.path.join(os.getcwd(), ".fhempy", "timeline", "*.db"))
+        if timeline:
+            # the timeline module stores all events of FHEM, FileLog and
+            # DbLog only a part of them (and big DbLog queries make FHEM wait)
+            return timeline, [], []
         result = await fhem.sendCommandHash(
             self.hash,
             HISTORY_SOURCES,

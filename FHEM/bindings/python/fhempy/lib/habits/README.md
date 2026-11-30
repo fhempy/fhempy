@@ -34,8 +34,8 @@ there is a [push](../push/README.md) device, on your phone.
 ### Start with history
 
 habits doesn't have to wait weeks for new events: right after `define` it replays what FHEM already logged in the
-last 14 days, from the [timeline](../timeline/README.md) module, FileLog files and DbLog databases (the same event of
-several sources counts once). The reading `history` says how many events it learned from, suggestions found in the
+last 14 days. With the [timeline](../timeline/README.md) module it reads its database, which has all events of FHEM;
+without it FileLog files and DbLog databases (the same event of several sources counts once). The reading `history` says how many events it learned from, suggestions found in the
 history appear right away (without a push for each of them). Logged events don't say who switched a device, so a
 change of a device FHEM can switch counts as user action like a wall switch, except right after an event of a DOIF,
 notify or other automation. What is automated already is never suggested anyway (see below).

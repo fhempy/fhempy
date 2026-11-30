@@ -20,10 +20,13 @@ import time
 
 # the newest days which are read
 DAYS = 14
+# layers of the timeline (timeline.store.LAYERS)
+LAYERS = ("story", "trend", "tech")
 # events of one day, more are left out (e.g. a power meter every second)
 MAX_PER_DAY = 200000
 # 2026-11-30_08:00:00 device reading: value
 _FILELOG = re.compile(r"^(\d{4}-\d\d-\d\d)_(\d\d:\d\d:\d\d(?:\.\d+)?) (\S+) (.*)$")
+_FILELOG_BYTES = re.compile(rb"^\d{4}-\d\d-\d\d_\d\d:\d\d:\d\d")
 _READING = re.compile(r"^([\w.\-/]+): ?(.*)$")
 # 2026-11-30 08:00:00 of DbLog
 _DBLOG_TIME = "%Y-%m-%d %H:%M:%S"
@@ -50,6 +53,22 @@ def parse_event(event):
     return "state", event.strip()
 
 
+_HOURS = {}
+
+
+def _hour(day, hour):
+    """local time of the full hour, strptime for each line is too slow for
+    big log files"""
+    key = (day, hour)
+    moment = _HOURS.get(key)
+    if moment is None:
+        if len(_HOURS) > 100000:
+            _HOURS.clear()
+        moment = datetime.datetime.strptime(f"{day} {hour}", "%Y-%m-%d %H").timestamp()
+        _HOURS[key] = moment
+    return moment
+
+
 def parse_filelog_line(line):
     """(time, device, reading, value) or None"""
     match = _FILELOG.match(line.rstrip("\r\n"))
@@ -57,9 +76,7 @@ def parse_filelog_line(line):
         return None
     day, clock, device, event = match.groups()
     try:
-        moment = datetime.datetime.strptime(
-            f"{day} {clock[:8]}", _DBLOG_TIME
-        ).timestamp()
+        moment = _hour(day, clock[:2]) + int(clock[3:5]) * 60 + int(clock[6:8])
     except ValueError:
         return None
     if "." in clock:
@@ -97,18 +114,21 @@ class TimelineSource:
             self.connections.append(db)
 
     def day(self, start, end):
+        """events of a day; one query per layer, so the index (layer, ts) of
+        the timeline is used, not a scan of all events"""
         events = []
         for db in self.connections:
-            try:
-                events.extend(
-                    db.execute(
-                        "SELECT ts, device, reading, value FROM events"
-                        " WHERE ts >= ? AND ts < ? ORDER BY ts LIMIT ?",
-                        (start, end, MAX_PER_DAY),
-                    ).fetchall()
-                )
-            except sqlite3.Error:
-                continue
+            for layer in LAYERS:
+                try:
+                    events.extend(
+                        db.execute(
+                            "SELECT ts, device, reading, value FROM events"
+                            " WHERE layer = ? AND ts >= ? AND ts < ? LIMIT ?",
+                            (layer, start, end, MAX_PER_DAY),
+                        ).fetchall()
+                    )
+                except sqlite3.Error:
+                    continue
         return events
 
     def close(self):
@@ -131,7 +151,9 @@ class FileLogSource:
         self._next = []
         for path in self.files:
             try:
+                offset = _start(path, since)
                 handle = open(path, encoding="utf-8", errors="replace")
+                handle.seek(offset)
             except OSError:
                 continue
             self._handles.append(handle)
@@ -163,6 +185,38 @@ class FileLogSource:
         for handle in self._handles:
             handle.close()
         self._handles = []
+
+
+def _stamp(moment):
+    return time.strftime("%Y-%m-%d_%H:%M:%S", time.localtime(moment))
+
+
+def _start(path, since):
+    """byte offset of the first line at or after since, without reading the
+    lines before it: log files can hold years (bisection, the lines are
+    sorted by time)"""
+    target = _stamp(since).encode()
+    with open(path, "rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        low, high = 0, handle.tell()
+        while high - low > 65536:
+            middle = (low + high) // 2
+            handle.seek(middle)
+            handle.readline()  # the rest of a line
+            line = b""
+            for _ in range(50):
+                line = handle.readline()
+                if not line or _FILELOG_BYTES.match(line):
+                    break
+            if line and line[:19] < target:
+                low = middle
+            else:
+                high = middle
+        if not low:
+            return 0
+        handle.seek(low)
+        handle.readline()
+        return handle.tell()
 
 
 def filelog_files(patterns):
