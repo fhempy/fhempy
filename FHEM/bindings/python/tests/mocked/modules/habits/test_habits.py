@@ -79,6 +79,22 @@ def test_stats():
     assert stats.minutes_apart(1430, 10) == 20
 
 
+def test_split_with_missing_values():
+    """the side above a threshold has another gain than the side below when
+    some observations have no value"""
+    observations = [
+        (1, {"x:lux": 900.0}),
+        (1, {"x:lux": 800.0}),
+        (0, {"x:lux": 10.0}),
+        (0, {"x:lux": 20.0}),
+        (0, {}),
+        (0, {}),
+    ]
+    split = conditions.feature_splits(observations)[0]
+    assert (split["op"], split["v"], split["hits"], split["n"]) == (">", 400, 2, 2)
+    assert split["gain"] == pytest.approx(stats.entropy(2, 6))
+
+
 def test_normalize():
     assert normalize_action("on") == "on"
     assert normalize_action("pct 47") == "pct 50"
@@ -689,7 +705,7 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
         # the counter is shown right away, not only with a suggestion
         assert mock_fhem.readings["hb"]["user_actions"] == module.miner.user_actions
         assert module.miner.user_actions >= 1
-        assert "user actions, last: light on" in module.get_candidates(hash, {})
+        assert "user actions, last: light on" in await module.get_candidates(hash, {})
         assert module.get_twins(hash, {}).startswith("No twins")
         assert "no twin" in await module.set_separate(hash, {"reading": "a:b"})
         await fhem.dispatch_recorded_events(
