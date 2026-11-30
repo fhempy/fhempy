@@ -50,7 +50,7 @@
       };
       var h = '<div class="rgbox" id="fhempyRegelnBox"><div class="hd">' + esc(tr.box) + "</div>";
       if (box.type === "DOIF") {
-        h += '<div><button class="b p" data-rg="edit">' + esc(tr.edit) + "</button></div>";
+        h += '<div><button type="button" class="b p" data-rg="edit">' + esc(tr.edit) + "</button></div>";
       }
       if (box.conflict) h += '<div class="w">' + esc(tr.conflict) + "</div>";
       if (box.controls && box.controls.length) {
@@ -60,7 +60,7 @@
         h += '<div class="sh">' + esc(tr.uses) + "</div>" + box.uses.map(function (c) { return link(c.rule, c.disabled, c.trigger ? tr.trigger : tr.check); }).join("");
       }
       if (!(box.controls || []).length && !(box.uses || []).length && box.type !== "DOIF") h += '<div class="v">' + esc(tr.none) + "</div>";
-      if ((box.controls || []).length) h += '<div style="margin-top:8px"><button class="b" data-rg="why">' + esc(tr.why) + '</button></div><div data-rg-why></div>';
+      if ((box.controls || []).length) h += '<div style="margin-top:8px"><button type="button" class="b" data-rg="why">' + esc(tr.why) + '</button></div><div data-rg-why></div>';
       h += "</div>";
       var $box = $(h);
       // above the internals, below the set/get lines
