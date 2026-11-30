@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.25.5 (2026-11-30)
+
+### Bug Fixes
+
+- **habits**: History import leaves out changes made by automations
+  ([#1108](https://github.com/fhempy/fhempy/pull/1108),
+  [`02717ab`](https://github.com/fhempy/fhempy/commit/02717ab391a49cbf9faccce9a5dea35aec7082af))
+
+- **habits**: Logs and gateways reporting actions are no triggers
+  ([#1109](https://github.com/fhempy/fhempy/pull/1109),
+  [`b879c3f`](https://github.com/fhempy/fhempy/commit/b879c3fd3f5b9509b33c2c07ae8f794737a67abf))
+
+
 ## v2.25.4 (2026-11-30)
 
 ### Bug Fixes
