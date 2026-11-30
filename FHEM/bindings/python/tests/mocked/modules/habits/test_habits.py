@@ -877,37 +877,47 @@ def test_history_of_an_automation_is_no_user_action():
 
 
 @pytest.mark.asyncio
-async def test_habits_module_starts_with_history(mocker, tmp_path, monkeypatch):
+@pytest.mark.parametrize("with_timeline", [True, False])
+async def test_habits_module_starts_with_history(
+    mocker, tmp_path, monkeypatch, with_timeline
+):
     monkeypatch.chdir(tmp_path)
     mock_fhem.mock_module(mocker)
     mock_fhem.readings.pop("hh", None)
     mock_fhem.attributes["hh"] = {}
     now = time.time()
-    # the timeline knows the motion sensor, a FileLog the light
-    timeline = TimelineStore(str(tmp_path / ".fhempy" / "timeline" / "tl.db"))
-    timeline.open()
-    log = tmp_path / "log" / "light.log"
-    log.parent.mkdir()
-    lines = []
+    events = []
     for day in range(1, 5):
         t = now - day * 86400
-        timeline.add(
+        events.extend(
             [
-                (t, "motion", "motion", "on", "story", "motion"),
-                (t + 3700, "motion", "motion", "off", "story", "motion"),
-            ],
-            {},
-            {},
+                (t, "motion", "motion", "on", "story"),
+                (t + 5, "light", "state", "on", "tech"),
+                (t + 3600, "light", "state", "off", "tech"),
+                (t + 3700, "motion", "motion", "off", "story"),
+            ]
         )
-        for offset, value in ((5, "on"), (3600, "off")):
-            stamp = time.strftime("%Y-%m-%d_%H:%M:%S", time.localtime(t + offset))
-            lines.append(f"{stamp} light {value}")
-    timeline.close()
-    log.write_text("\n".join(sorted(lines)) + "\n")
+    log = tmp_path / "log" / "all.log"
+    log.parent.mkdir()
+    if with_timeline:
+        # the timeline has all events: FileLog and DbLog aren't read
+        timeline = TimelineStore(str(tmp_path / ".fhempy" / "timeline" / "tl.db"))
+        timeline.open()
+        timeline.add([(*e, "light") for e in events], {}, {})
+        timeline.close()
+        log.write_text("")
+    else:
+        lines = [
+            time.strftime("%Y-%m-%d_%H:%M:%S", time.localtime(t))
+            + (f" {d} {v}" if r == "state" else f" {d} {r}: {v}")
+            for t, d, r, v, _ in events
+        ]
+        log.write_text("\n".join(sorted(lines)) + "\n")
     fake = FakeFhem()
 
     async def send(hash, cmd, fields=None):
         if cmd == habits_module.HISTORY_SOURCES:
+            assert not with_timeline
             return f"FileLog\t{log}\t{log}"
         return await fake.send(hash, cmd, fields)
 
@@ -931,3 +941,27 @@ async def test_habits_module_starts_with_history(mocker, tmp_path, monkeypatch):
     assert "still learning" in await module.set_accept(hash, {"suggestion": 1})
     module._importing = None
     await module.Undefine(hash)
+
+
+def test_big_filelog_starts_at_the_first_day(tmp_path):
+    """years in one log file: the lines before the first day aren't read"""
+    path = tmp_path / "big.log"
+    start = time.mktime((2025, 1, 1, 0, 0, 0, 0, 0, -1))
+    with open(path, "w") as handle:
+        for i in range(60000):
+            stamp = time.strftime("%Y-%m-%d_%H:%M:%S", time.localtime(start + i * 600))
+            handle.write(f"{stamp} sensor temperature: {i % 30}\n")
+    since = start + 50000 * 600
+    offset = importer._start(str(path), since)
+    assert 0 < offset < path.stat().st_size
+    with open(path) as handle:
+        handle.seek(offset)
+        first = importer.parse_filelog_line(handle.readline())
+    # at most 64 kB of lines before since are read
+    assert first[0] <= since
+    assert offset > path.stat().st_size * 0.8
+    source = importer.FileLogSource([str(path)], since)
+    events = source.day(since, since + 86400)
+    source.close()
+    assert len(events) == 144
+    assert events[0][0] == since
