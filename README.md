@@ -28,6 +28,7 @@
   <a href="#-remote-access">Remote access</a> ·
   <a href="#-timeline">Timeline</a> ·
   <a href="#-habits">Habits</a> ·
+  <a href="#-automations">Automations</a> ·
   <a href="#-tablet-dashboard">Tablets</a> ·
   <a href="#-modules">Modules</a> ·
   <a href="#-troubleshooting">Troubleshooting</a> ·
@@ -96,6 +97,15 @@ fhempy learns what you switch by hand and suggests it as automation:
 define habits fhempy habits
 ```
 When you switch the light on after the motion sensor triggered and this would have been right 3 times in a row, the device page suggests *"When Hallway motion on (only if it is dark), then: set Hallway_light on"*. `set habits accept 1` creates a notify which switches from then on. Changes by DOIF, notify, at and other modules are never learned, FHEM tells fhempy for every set command who sent it. Conditions like brightness, temperature, weather, presence or the time of day are learned from the data (information gain), chance is ruled out with a binomial test. Habits which depend on many values at once get a model over all values (lasso logistic regression) instead of a few conditions. The [habits README](FHEM/bindings/python/fhempy/lib/habits/README.md) explains every step.
+
+## 🧩 Automations
+Build automations without DOIF syntax, for beginners and power users:
+```
+define automations fhempy doif_editor
+```
+A full page editor like in Home Assistant: drag triggers, conditions, actions and devices from the sidebar into *WHEN*, *AND ONLY IF* and *THEN*, or start from a recipe (light on motion, appliance done, window open → heating ...) and fhempy only asks for the devices. The automation is shown as a sentence, live values show what is true right now, and the result is a normal DOIF which you can still edit by hand. Undo, keyboard shortcuts and the live DOIF code are there for power users. The [Automations README](FHEM/bindings/python/fhempy/lib/doif_editor/README.md) explains every step.
+
+<img src="FHEM/bindings/python/fhempy/lib/doif_editor/screenshot-editor.png" width="720" alt="Automations editor">
 
 ## 📱 Tablet dashboard
 A modern dashboard for the tablets at home, in its own look and without configuration in FHEM:
@@ -261,6 +271,7 @@ For Bluetooth and Matter (both ways):
 |Module | Description|
 |-------|------------|
 |[dashboard](FHEM/bindings/python/fhempy/lib/dashboard/README.md)|Modern dashboard for wall, couch and door tablets: set up on the tablet in a minute, doorbell with live video, talking and door opener|
+|[doif_editor](FHEM/bindings/python/fhempy/lib/doif_editor/README.md)|Automations: visual full page editor for DOIF with drag and drop, recipes and the overview of all automations|
 |[ddnssde](FHEM/bindings/python/fhempy/lib/ddnssde/)|Dynamic DNS updater for the free ddnss.de service|
 |[fhem_forum](FHEM/bindings/python/fhempy/lib/fhem_forum/README.md)|Notifies about unread replies and posts in the FHEM forum, with filter for terms|
 |[geizhals](FHEM/bindings/python/fhempy/lib/geizhals/README.md)|Retrieve prices from geizhals|

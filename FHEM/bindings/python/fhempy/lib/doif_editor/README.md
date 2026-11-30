@@ -1,0 +1,100 @@
+# Automations (visual DOIF editor)
+
+Build automations without knowing the DOIF syntax, from the first simple rule to complex ones with several cases,
+waiting times and conditions. The result is always a normal DOIF: existing DOIFs open as they are, everything the editor
+understands is shown as building blocks, the rest stays as code, unchanged parts are written back exactly as they were.
+
+![Editor](screenshot-editor.png)
+
+## The editor
+
+The editor uses the whole page, like the automation editor of Home Assistant:
+
+- **left: building blocks and devices.** Triggers (device reports, time, sunrise/sunset, regularly, period, event),
+  conditions (device has value, only between times, presence, Perl expression), actions (switch device, wait, send
+  message, set reading, FHEM command, Perl) and all devices by room with their current value. Drag them into the
+  automation or tap them. A device dropped into *WHEN* becomes a fitting trigger (motion sensor → motion, contact →
+  open, thermometer → above the current value), dropped into *THEN* a fitting action (light → on, thermostat → 21 °C,
+  notification device → message). Typing in the search and Enter adds the first hit.
+- **middle: the automation** as cards per case: *WHEN* (starts the automation), *AND ONLY IF* (is checked then) and
+  *THEN* with the steps and waiting times as a timeline. *or*/*and* between blocks is one tap, blocks can be dragged
+  between *WHEN* and *AND ONLY IF* (that switches between `[dev]` and `[?dev]`) and actions can be reordered. Above
+  it, the whole automation is shown as a sentence, and every block shows live whether it is true right now.
+- **right: settings of the selected block** with chips instead of typing: values the reading had, commands of the
+  device, sliders, days of the week, waiting time. Without a selection: *Test* (what would happen now, what would have
+  happened in the last days), *Settings* (all DOIF attributes as questions), *Code* (the DOIF as it is in FHEM,
+  editable) and *Versions*.
+- **phones:** blocks and settings open as bottom sheets, *Add* is a button at the bottom.
+- **recipes** on the start page: light on motion, schedule, lights on at dusk, window open → heating, appliance done,
+  door notification, everybody left. fhempy asks only for the devices (suggested by their type, not by name) and uses
+  one device for all places of the recipe. Suggestions of the [habits](../habits/README.md) module are shown there too.
+- **for power users:** undo/redo, Ctrl+S, Del, Ctrl+D (duplicate), `/` (search), nested logic with brackets
+  (case menu), all DOIF attributes, Perl mode, the code view.
+
+Other parts:
+
+- *What would happen now?* shows which case would be executed now and why (not), with hints to typical pitfalls
+- *What would have happened?* replays the last days of the timeline through the rule (needs the timeline module)
+- every save is checked with a temporary DOIF first and kept as version, older versions can be restored
+- German or English, like `attr global language`
+
+![Phone](screenshot-phone.png)
+
+## Set up
+
+```
+define automations fhempy doif_editor
+```
+
+Or use the *Automations* tile in *Install modules* of the fhempy device. The device is put into the room *Automations*.
+
+## Computed values
+
+A value is calculated like a receipt from top to bottom, e.g. a cooking time, the duration of a light or of the
+irrigation:
+
+| Row | Example |
+|---|---|
+| Start with | 20 min |
+| × factor depending on | weather: sunny 100 %, cloudy 80 % |
+| + depending on | temperature: below 15 °C −5 min, from 28 °C +10 min |
+| only if | any condition |
+| Limits, rounding | at least 5, at most 40 |
+
+Sources are readings of devices, the history of a reading (sum, minimum, maximum, average, number of changes or time
+since the last change of the last hours, from the timeline), the time of day, weekday, month, inputs and other
+values. fhempy computes the values and writes them as readings of this device, e.g. `Duration` and for minutes and
+hours also `Duration_s` in seconds. Rules use them like any reading:
+
+```
+attr di_irrigation wait 0,[automations:Duration_s]
+```
+
+Inputs are readings which you set yourself, e.g. `set automations input Guests 4`.
+
+## Overview of all automations
+
+The tab *Relations* reads all DOIF, notify, at and watchdog devices:
+
+- map: what starts each rule and what it switches, for the whole house, a room, a device or a rule
+- health check: devices switched differently by several rules (with *wins* button which adds
+  `[?winner:cmd_nr] != N` to the other rule), rules that trigger each other, missing devices, rules not executed for
+  90 days, identical rules, values nobody uses
+- *Why is it so?*: which rule switched a device last and what triggered it
+- day plan: what happens today (DOIF timers, waiting times, at)
+- changes: who changed which rule when, also changes made directly in FHEM
+
+Every device page gets a box *Who controls this?* and DOIF pages a button *Edit visually* (attribute
+`device_pages`, default 1).
+
+## Commands
+
+| Command | |
+|---|---|
+| `set automations input <name> <value>` | value of an input |
+| `set automations enable/disable <rule>` | switch a rule on or off |
+| `set automations run <rule> <case>` | execute a case now |
+| `set automations restore <rule> <version>` | restore a version |
+| `set automations recompute` | compute all values again |
+
+The other set and get commands are used by the page and take base64 encoded JSON.
