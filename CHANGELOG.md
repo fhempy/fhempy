@@ -2,6 +2,65 @@
 
 <!-- version list -->
 
+## v2.25.3 (2026-11-30)
+
+### Bug Fixes
+
+- **esphome_ble_proxy**: Bump habluetooth from 7.1.2 to 7.2.0
+  ([#1098](https://github.com/fhempy/fhempy/pull/1098),
+  [`69a1651`](https://github.com/fhempy/fhempy/commit/69a16518867637f332a875f391fc04357f0c6c96))
+
+- **googlecast**: Bump yt-dlp from 2026.10.26 to 2026.11.23
+  ([#1094](https://github.com/fhempy/fhempy/pull/1094),
+  [`48ca26a`](https://github.com/fhempy/fhempy/commit/48ca26ac4b5e9d126b0341595b5fecd3c71357fe))
+
+- **gree_climate**: Bump greeclimate from 4.3.0 to 4.3.2
+  ([#1097](https://github.com/fhempy/fhempy/pull/1097),
+  [`981bf24`](https://github.com/fhempy/fhempy/commit/981bf2466de4fe7b947a8744a212d54e5fa7df8d))
+
+- **habits**: Get candidates and get rule don't block FHEM
+  ([#1104](https://github.com/fhempy/fhempy/pull/1104),
+  [`e3d928c`](https://github.com/fhempy/fhempy/commit/e3d928cc6e360f90df4013baba14bf15415d3b12))
+
+- **habits**: Progress of the history import with percent and time left
+  ([#1105](https://github.com/fhempy/fhempy/pull/1105),
+  [`b9b185e`](https://github.com/fhempy/fhempy/commit/b9b185e32cefebb2ff682771c7bc4f6d1d41fc51))
+
+- **object_detection**: Bump ai-edge-litert from 2.4.0 to 2.4.1
+  ([#1096](https://github.com/fhempy/fhempy/pull/1096),
+  [`4133f27`](https://github.com/fhempy/fhempy/commit/4133f27aa0b721219c33fdfe99de85192f9b2315))
+
+- **tuya**: Bump tinytuya from 1.20.0 to 1.21.1
+  ([#1095](https://github.com/fhempy/fhempy/pull/1095),
+  [`e9e37c9`](https://github.com/fhempy/fhempy/commit/e9e37c972432f573d274ff77ea269beebd3f38c8))
+
+### Features
+
+- **dashboard**: Tiles can show the state like FHEMWEB
+  ([#1106](https://github.com/fhempy/fhempy/pull/1106),
+  [`6360c56`](https://github.com/fhempy/fhempy/commit/6360c56d3a048fc7f30cb992dc535f2d5f7adf00))
+
+- **habits**: Habits which depend on many values get a model over all values
+  ([#1093](https://github.com/fhempy/fhempy/pull/1093),
+  [`acdf2f4`](https://github.com/fhempy/fhempy/commit/acdf2f406c82777f3014c76730ef9754b1348c61))
+
+- **habits**: Scenes which switch many devices at once are no habits
+  ([#1101](https://github.com/fhempy/fhempy/pull/1101),
+  [`a63ce52`](https://github.com/fhempy/fhempy/commit/a63ce5237629c2129cf91e28b5c11cecedec2fca))
+
+- **habits**: Start with the history FHEM already logged
+  ([#1102](https://github.com/fhempy/fhempy/pull/1102),
+  [`8f6b8f8`](https://github.com/fhempy/fhempy/commit/8f6b8f8a4d69e3450fa4c2c29b297fef740a058b))
+
+- **habits**: The same device twice is recognised and learned once
+  ([#1100](https://github.com/fhempy/fhempy/pull/1100),
+  [`522f20a`](https://github.com/fhempy/fhempy/commit/522f20a42355b582b528880e12493e7cb12808b2))
+
+- **tuya_smartlife**: Connect automatically after scanning the QR code
+  ([#1099](https://github.com/fhempy/fhempy/pull/1099),
+  [`328ac2b`](https://github.com/fhempy/fhempy/commit/328ac2b3987ecb5333748a813384fdf48ac9e058))
+
+
 ## v2.25.2 (2026-11-29)
 
 ### Bug Fixes
