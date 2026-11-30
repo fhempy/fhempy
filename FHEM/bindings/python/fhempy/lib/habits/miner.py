@@ -304,6 +304,8 @@ class Miner:
         # (device, reading) -> [first change, set command, value, last change]
         self.moving = {}
         self.last_automation = 0.0
+        # replayed history: rule key -> rule which still has to be evaluated
+        self.deferred = None
         self._replayed = now
         self.twins = Twins()
         self.next_id = 1
@@ -687,7 +689,11 @@ class Miner:
         touched = self._resolve_pending(timestamp, action)
         touched.extend(self._new_candidates(timestamp, action))
         touched.extend(self._time_action(timestamp, action))
-        self._evaluate(touched, timestamp)
+        if self.deferred is not None:
+            # replayed history: evaluated once per day, not per action
+            self.deferred.update((rule.key, rule) for rule in touched)
+        else:
+            self._evaluate(touched, timestamp)
         self._prune()
 
     def _resolve_pending(self, timestamp, action):
@@ -1080,6 +1086,27 @@ class Miner:
         self._clear(start)
         self.state = {}
         self.features = {}
+        self.deferred = {}
+
+    def evaluate_deferred(self, now):
+        """evaluate the rules of one action which got new observations in the
+        replayed history; returns how many rules are left (call it again
+        until 0, there is time for other work in between)"""
+        if not self.deferred:
+            return 0
+        action = next(iter(self.deferred.values())).action
+        rules = [
+            rule
+            for key, rule in list(self.deferred.items())
+            if rule.action == action and self.deferred.pop(key) is rule
+        ]
+        self._evaluate([rule for rule in rules if rule.key in self.rules], now)
+        return len(self.deferred)
+
+    def finish_replay(self, now):
+        while self.evaluate_deferred(now):
+            pass
+        self.deferred = None
 
     def replay(self, events):
         """logged events (time, device, reading, value), sorted: like live

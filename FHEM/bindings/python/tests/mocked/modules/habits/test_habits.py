@@ -828,6 +828,13 @@ def test_history_is_replayed():
     m.replay(events)
     m.advance(START + 5 * 86400)
     assert m.user_actions == 8
+    # evaluated once at the end of a day, not after each action
+    assert event_suggestions(m) == []
+    assert m.deferred
+    while m.evaluate_deferred(START + 5 * 86400):
+        pass
+    m.finish_replay(START + 5 * 86400)
+    assert m.deferred is None
     assert [r.key for r in event_suggestions(m)] == [
         "event|motion|motion|on|>|light|on"
     ]

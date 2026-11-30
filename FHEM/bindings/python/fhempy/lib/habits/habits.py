@@ -102,7 +102,12 @@ TEXTS = {
         "switched": "switched",
         "not_switched": "not switched",
         "busy": "habits is still learning from the history, try again later",
-        "importing": "learning from the history: day {day} of {days}",
+        "importing": "learning from the history: {percent} % (day {day} of "
+        "{days}, {phase}{left})",
+        "reading": "reading the logs",
+        "replaying": "replaying",
+        "evaluating": "evaluating",
+        "time_left": ", about {minutes} min left",
         "imported": "learned from {n} logged events of {days} days",
         "no_twin": "{reading} is no twin (see get twins)",
         "no_twins": "No twins found (no device appears twice).",
@@ -142,7 +147,8 @@ TEXTS = {
         "switched": "geschaltet",
         "not_switched": "nicht geschaltet",
         "busy": "habits lernt noch aus der Historie, bitte später nochmal",
-        "importing": "lernt aus der Historie: Tag {day} von {days}",
+        "importing": "lernt aus der Historie: {percent} % (Tag {day} von {days}{left})",
+        "time_left": ", noch etwa {minutes} min",
         "imported": "aus {n} protokollierten Events von {days} Tagen gelernt",
         "no_twin": "{reading} ist kein Zwilling (siehe get twins)",
         "no_twins": "Keine Zwillinge gefunden (kein Gerät ist doppelt da).",
@@ -214,6 +220,46 @@ def definition(rule, name, own="habits"):
     return f"{name} notify {notify_regexp(rule.trigger)} {command_text}"
 
 
+class _Progress:
+    """state while the history is replayed: percent and time left, at most
+    every PROGRESS_SECONDS"""
+
+    def __init__(self, module, days):
+        self.module = module
+        self.days = days
+        self.started = time.monotonic()
+        self.shown = 0.0
+
+    async def show(self, day, part, phase, force=False):
+        now = time.monotonic()
+        if not force and now - self.shown < PROGRESS_SECONDS:
+            return
+        self.shown = now
+        done = (day + part) / self.days
+        elapsed = now - self.started
+        if done > 0.01 and elapsed > 10:
+            left = self.module.text(
+                "time_left", minutes=max(1, round(elapsed / done * (1 - done) / 60))
+            )
+        else:
+            left = ""
+        await fhem.readingsSingleUpdate(
+            self.module.hash,
+            "state",
+            self.module.text(
+                "importing",
+                percent=int(done * 100),
+                day=day + 1,
+                days=self.days,
+                phase=self.module.text(phase),
+                left=left,
+            ),
+            1,
+        )
+
+
+# seconds between two updates of the progress
+PROGRESS_SECONDS = 5
 # replayed events between two breaks for the other modules
 REPLAY_CHUNK = 200
 # FileLog patterns and current files, DbLog devices: one line each
@@ -590,15 +636,12 @@ class habits(generic.FhemModule):
             )
             m.start_replay(ranges[0][0])
             total = 0
+            progress = _Progress(self, len(ranges))
             for index, (start, end) in enumerate(ranges):
                 if self._stopping:
                     return
-                await fhem.readingsSingleUpdate(
-                    self.hash,
-                    "state",
-                    self.text("importing", day=index + 1, days=len(ranges)),
-                    1,
-                )
+                await progress.show(index, 0.0, "reading", force=True)
+                began = time.monotonic()
                 sources = [
                     await utils.run_blocking(
                         functools.partial(timeline_source.day, start, end)
@@ -619,10 +662,29 @@ class habits(generic.FhemModule):
                     )
                 events = importer.merge(*sources)
                 total += len(events)
+                read = time.monotonic()
+                await progress.show(index, 0.0, "replaying", force=True)
+                # replaying is about 3/4 of a day, evaluating the rest
                 for chunk in range(0, len(events), REPLAY_CHUNK):
                     m.replay(events[chunk : chunk + REPLAY_CHUNK])
+                    await progress.show(index, 0.75 * chunk / len(events), "replaying")
                     # let FHEM and the other modules work in between
                     await asyncio.sleep(0)
+                replayed = time.monotonic()
+                left = first = len(m.deferred)
+                while left:
+                    left = m.evaluate_deferred(end)
+                    await progress.show(
+                        index, 0.75 + 0.25 * (1 - left / first), "evaluating"
+                    )
+                    await asyncio.sleep(0)
+                self.logger.info(
+                    f"History day {index + 1} of {len(ranges)}: {len(events)} "
+                    f"events, read in {read - began:.1f} s, replayed in "
+                    f"{replayed - read:.1f} s, {first} rules evaluated in "
+                    f"{time.monotonic() - replayed:.1f} s"
+                )
+            m.finish_replay(time.time())
             m.advance(time.time())
             self.logger.info(
                 f"Learned from {total} logged events of {len(ranges)} days: "
