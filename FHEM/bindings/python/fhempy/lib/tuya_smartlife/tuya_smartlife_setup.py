@@ -21,6 +21,12 @@ from .const import APP_QR_CODE_HEADER, CONF_CLIENT_ID, CONF_SCHEMA
 # a new login with the QR code is needed
 LOGIN_EXPIRED_CODES = ("1010", "-9999999")
 RETRY_CONNECT = 300
+RETRY_QR_CODE = 30
+# poll the login result every few seconds after the QR code is shown
+QR_POLL_INTERVAL = 3
+# request a new QR code after this time, stop after QR_MAX_CODES codes
+QR_CODE_VALID = 240
+QR_MAX_CODES = 5
 
 
 class tuya_smartlife_setup:
@@ -36,89 +42,141 @@ class tuya_smartlife_setup:
         self.login_control = LoginControl()
 
     async def login(self):
-        # use LoginControl.qr_code to login
-
-        # get token_info from reading
+        # get token_info, terminal_id and endpoint from readings
         self.token_info = json.loads(
             await fhem.ReadingsVal(self.hash["NAME"], "token_info", "{}")
         )
-        # get terminal_id from reading
         self.terminal_id = await fhem.ReadingsVal(self.hash["NAME"], "terminal_id", "")
-        # get endpoint from reading
         self.endpoint = await fhem.ReadingsVal(self.hash["NAME"], "endpoint", "")
 
-        # check if token_info is not {}
         if self.token_info == {}:
-            response = await utils.run_blocking(
-                functools.partial(
-                    self.login_control.qr_code,
-                    CONF_CLIENT_ID,
-                    CONF_SCHEMA,
-                    self.usercode,
-                )
-            )
-
-            # check if response has success True
-            if response.get("success", False):
-                qr_code = response["result"]["qrcode"]
-                self._qr_code = qr_code
-                img = self._generate_qr_code(APP_QR_CODE_HEADER + qr_code)
-
-                # set reading qr_code to img
-                await fhem.readingsSingleUpdateIfChanged(
-                    self.hash, "login_qr_code", "<html>" + img + "</html>", 1
-                )
-
-                # set attr webCmd to scan_done
-                await fhem.CommandAttr(
-                    self.hash, f"{self.hash['NAME']} webCmd scan_done"
-                )
-
-                # inform user via state to scan qr_code and press scan_done
-                await fhem.readingsSingleUpdateIfChanged(
-                    self.hash,
-                    "state",
-                    "Please scan QR Code and press scan_done",
-                    1,
-                )
+            # no login yet: show a QR code and wait until it got scanned
+            await self.qr_login()
         else:
-            # connect to smartlife
             self.fhemdev.create_async_task(self.connect_to_smartlife())
 
-    async def set_scan_done(self, hash, params):
-        """Check login_result from LoginControl to get token and secret"""
-        ret, info = await utils.run_blocking(
-            functools.partial(
-                self.login_control.login_result,
-                self._qr_code,
-                CONF_CLIENT_ID,
-                self.usercode,
-            )
-        )
-        if ret:
-            self.token_info = {
-                "t": info.get("t"),
-                "uid": info.get("uid"),
-                "expire_time": info.get("expire_time"),
-                "access_token": info.get("access_token"),
-                "refresh_token": info.get("refresh_token"),
-            }
+    async def qr_login(self):
+        """Show a QR code and connect as soon as the Smart Life app scanned it.
 
-            self.terminal_id = info.get("terminal_id")
-            self.endpoint = info.get("endpoint")
-
-            # remove login_qr_code reading and webCmd attr
-            await fhem.readingsSingleUpdateIfChanged(self.hash, "login_qr_code", "-", 1)
+        The login result is polled in the background, there is nothing else
+        to do for the user. An expired QR code is replaced automatically.
+        """
+        # an old setup asked to press scan_done, that button isn't needed anymore
+        if await fhem.AttrVal(self.hash["NAME"], "webCmd", "") == "scan_done":
             await fhem.CommandDeleteAttr(self.hash, f"{self.hash['NAME']} webCmd")
 
-            await self.save_token_info()
+        for _ in range(QR_MAX_CODES):
+            qr_code = await self._request_qr_code()
+            if qr_code is None:
+                return
+            await self._show_qr_code(qr_code)
+            info = await self._wait_for_scan(qr_code)
+            if info is not None:
+                await self._login_successful(info)
+                return
 
-            self.fhemdev.create_async_task(self.connect_to_smartlife())
-        else:
-            self.logger.error(f"login_result failed: {info}")
-            await fhem.readingsSingleUpdateIfChanged(
-                self.hash, "state", f"login failed: {info}", 1
+        await self._remove_qr_code()
+        await fhem.readingsSingleUpdate(
+            self.hash, "state", "QR code expired, please use set relogin", 1
+        )
+
+    async def _request_qr_code(self):
+        retry = RETRY_QR_CODE
+        while True:
+            try:
+                response = await utils.run_blocking(
+                    functools.partial(
+                        self.login_control.qr_code,
+                        CONF_CLIENT_ID,
+                        CONF_SCHEMA,
+                        self.usercode,
+                    )
+                )
+            except Exception as exc:
+                self.logger.error(
+                    f"Failed to get QR code from Smart Life: {exc}, retry in {retry}s"
+                )
+                await fhem.readingsSingleUpdate(
+                    self.hash, "state", "connection failed, retrying", 1
+                )
+                await asyncio.sleep(retry)
+                retry = min(retry * 2, 600)
+                continue
+
+            if response.get("success", False):
+                return response["result"]["qrcode"]
+
+            # mostly a wrong user code
+            msg = response.get("msg", response.get("code", "unknown error"))
+            self.logger.error(f"Smart Life login failed: {msg}")
+            await fhem.readingsSingleUpdate(
+                self.hash,
+                "state",
+                f"login failed: {msg}. Please check the user code "
+                "(Smart Life app: Me > Settings > Account and Security > User Code)",
+                1,
             )
+            return None
+
+    async def _show_qr_code(self, qr_code):
+        self._qr_code = qr_code
+        img = self._generate_qr_code(APP_QR_CODE_HEADER + qr_code)
+        await fhem.readingsSingleUpdate(
+            self.hash,
+            "login_qr_code",
+            "<html><div>Smart Life app: tap + (top right) and then Scan, "
+            "fhempy connects automatically.</div>" + img + "</html>",
+            1,
+        )
+        await fhem.readingsSingleUpdate(
+            self.hash, "state", "please scan the QR code with the Smart Life app", 1
+        )
+
+    async def _remove_qr_code(self):
+        await fhem.CommandDeleteReading(self.hash, f"{self.hash['NAME']} login_qr_code")
+
+    async def _wait_for_scan(self, qr_code):
+        """Poll the login result until the QR code got scanned or expired."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + QR_CODE_VALID
+        while loop.time() < end:
+            await asyncio.sleep(QR_POLL_INTERVAL)
+            try:
+                ret, info = await utils.run_blocking(
+                    functools.partial(
+                        self.login_control.login_result,
+                        qr_code,
+                        CONF_CLIENT_ID,
+                        self.usercode,
+                    )
+                )
+            except Exception as exc:
+                # temporary network problem, try again with the next poll
+                self.logger.debug(f"login_result failed: {exc}")
+                continue
+            if ret:
+                return info
+            # not scanned/confirmed in the app yet
+        return None
+
+    async def _login_successful(self, info):
+        self.token_info = {
+            "t": info.get("t"),
+            "uid": info.get("uid"),
+            "expire_time": info.get("expire_time"),
+            "access_token": info.get("access_token"),
+            "refresh_token": info.get("refresh_token"),
+        }
+        self.terminal_id = info.get("terminal_id")
+        self.endpoint = info.get("endpoint")
+
+        await self._remove_qr_code()
+        await self.save_token_info()
+        await fhem.readingsSingleUpdate(
+            self.hash, "state", "login successful, connecting", 1
+        )
+
+        self.fhemdev.create_async_task(self.connect_to_smartlife())
 
     async def save_token_info(self):
         # save token_info to reading
@@ -293,10 +351,7 @@ class tuya_smartlife_setup:
             # define each device (CommandDefine ... tuya_cloud_setup_dev deviceid
             await fhem.CommandDefine(
                 self.hash,
-                (
-                    f"{devname} fhempy tuya_smartlife "
-                    f"{self.hash['NAME']} {device_id}"
-                ),
+                (f"{devname} fhempy tuya_smartlife {self.hash['NAME']} {device_id}"),
             )
             await fhem.CommandAttr(self.hash, f"{devname} alias {devalias}")
             # wait for FHEM to handle CommandDefine
