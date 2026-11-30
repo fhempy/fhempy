@@ -485,6 +485,9 @@ async def test_module(mocker, tmp_path, monkeypatch):
 
     overview = json.loads(await module.get_overview(hash, {}))
     assert [r["name"] for r in overview["rules"]] == ["di_light"]
+    page = module.get_page(hash, {})
+    assert 'id="fhempyRegeln"' in page and "rg-sk" in page
+    assert 'fhempyRegeln("regeln")' in page
     # the device list comes from the cache built at start
     await module._catalog_task
     catalog = json.loads(await module.get_catalog(hash, {}))
