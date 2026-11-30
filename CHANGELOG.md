@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v2.25.6 (2026-11-30)
+
+### Bug Fixes
+
+- **habits**: Linked values only when chance cannot explain them, no dates as values
+  ([#1110](https://github.com/fhempy/fhempy/pull/1110),
+  [`2b7a93b`](https://github.com/fhempy/fhempy/commit/2b7a93be74d9dc070be918e915a41263ee9d3b77))
+
+### Features
+
+- **habits**: Leaving a room teaches no motion for N minutes, then off
+  ([#1111](https://github.com/fhempy/fhempy/pull/1111),
+  [`0220122`](https://github.com/fhempy/fhempy/commit/0220122c723c644db672a7532c7d5daf41e0815d))
+
+
 ## v2.25.5 (2026-11-30)
 
 ### Bug Fixes
