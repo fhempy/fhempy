@@ -7,10 +7,12 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.habits import conditions, model, stats
+from fhempy.lib.habits import conditions, importer, model, stats
+from fhempy.lib.habits import habits as habits_module
 from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
 from fhempy.lib.habits.miner import Miner, normalize_action, trigger_value
 from fhempy.lib.habits.store import Store
+from fhempy.lib.timeline.store import Store as TimelineStore
 
 logger = logging.getLogger(__name__)
 
@@ -539,6 +541,12 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
         await asyncio.sleep(0.05)
     assert mock_fhem.readings["hb"]["state"] == "learning"
     assert any("fhempy_setSetRecorder('hb', 1)" in c for c in fake.commands)
+    # nothing learned yet: the history is read first (here there is none)
+    for _ in range(100):
+        if "history" in mock_fhem.readings["hb"]:
+            break
+        await asyncio.sleep(0.05)
+    assert mock_fhem.readings["hb"]["history"].startswith("learned from 0 ")
 
     module.miner.started = time.time() - 30 * 86400
     base = time.time() - 3 * 86400
@@ -627,3 +635,144 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
     store.close()
     assert rows
     assert any(r["status"] == "accepted" for r in saved["rules"])
+
+
+def test_parse_logged_events():
+    t = time.mktime((2026, 11, 30, 8, 0, 0, 0, 0, -1))
+    assert importer.parse_filelog_line("2026-11-30_08:00:00 lamp on\n") == (
+        t,
+        "lamp",
+        "state",
+        "on",
+    )
+    assert importer.parse_filelog_line(
+        "2026-11-30_08:00:00.250 lamp brightness: 50"
+    ) == (t + 0.25, "lamp", "brightness", "50")
+    assert importer.parse_filelog_line("garbage") is None
+    assert importer.parse_dblog_row("2026-11-30 08:00:00\tlamp\tstate\ton") == (
+        t,
+        "lamp",
+        "state",
+        "on",
+    )
+    # the same event in the timeline and in a FileLog only once
+    merged = importer.merge(
+        [(t + 0.3, "lamp", "state", "on")],
+        [(t, "lamp", "state", "on"), (t + 5, "lamp", "state", "off")],
+    )
+    assert [e[3] for e in merged] == ["on", "off"]
+    ranges = importer.days(t, 3)
+    assert len(ranges) == 3 and ranges[-1][1] == t and ranges[0][0] < ranges[1][0]
+
+
+def test_filelog_is_read_day_by_day(tmp_path):
+    path = tmp_path / "lamp-2026.log"
+    path.write_text(
+        "2026-11-28_19:00:00 lamp on\n"
+        "2026-11-28_20:00:00 lamp off\n"
+        "2026-11-29_19:00:00 lamp on\n"
+        "2026-11-30_19:00:00 lamp on\n"
+    )
+    assert importer.filelog_files([str(tmp_path / "lamp-%Y.log")]) == [str(path)]
+    now = time.mktime((2026, 11, 30, 23, 0, 0, 0, 0, -1))
+    source = importer.FileLogSource([str(path)], 0)
+    counts = [len(source.day(start, end)) for start, end in importer.days(now, 4)]
+    source.close()
+    assert counts == [0, 2, 1, 1]
+
+
+def _history_evening(day):
+    """logged: motion, then the light at the wall, without set commands"""
+    t = START + day * 86400 + 19 * 3600 + day * 60
+    return [
+        (t, "motion", "motion", "on"),
+        (t + 5, "light", "state", "on"),
+        (t + 3600, "light", "state", "off"),
+        (t + 3700, "motion", "motion", "off"),
+    ]
+
+
+def test_history_is_replayed():
+    m = make_miner()
+    m.start_replay(START)
+    events = [(START, "light", "state", "off")]
+    for day in range(4):
+        events.extend(_history_evening(day))
+    m.replay(events)
+    m.advance(START + 5 * 86400)
+    assert m.user_actions == 8
+    assert [r.key for r in event_suggestions(m)] == [
+        "event|motion|motion|on|>|light|on"
+    ]
+
+
+def test_history_of_an_automation_is_no_user_action():
+    m = make_miner()
+    m.start_replay(START)
+    events = [(START, "light", "state", "off")]
+    for day in range(4):
+        t = START + day * 86400 + 19 * 3600
+        events.extend(
+            [
+                (t, "motion", "motion", "on"),
+                # a DOIF switched the light
+                (t + 1, "doif", "state", "cmd_1"),
+                (t + 2, "light", "state", "on"),
+            ]
+        )
+    m.replay(events)
+    m.advance(START + 5 * 86400)
+    assert m.user_actions == 0
+    assert m.suggestions() == []
+
+
+@pytest.mark.asyncio
+async def test_habits_module_starts_with_history(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("hh", None)
+    mock_fhem.attributes["hh"] = {}
+    now = time.time()
+    # the timeline knows the motion sensor, a FileLog the light
+    timeline = TimelineStore(str(tmp_path / ".fhempy" / "timeline" / "tl.db"))
+    timeline.open()
+    log = tmp_path / "log" / "light.log"
+    log.parent.mkdir()
+    lines = []
+    for day in range(1, 5):
+        t = now - day * 86400
+        timeline.add(
+            [
+                (t, "motion", "motion", "on", "story", "motion"),
+                (t + 3700, "motion", "motion", "off", "story", "motion"),
+            ],
+            {},
+            {},
+        )
+        for offset, value in ((5, "on"), (3600, "off")):
+            stamp = time.strftime("%Y-%m-%d_%H:%M:%S", time.localtime(t + offset))
+            lines.append(f"{stamp} light {value}")
+    timeline.close()
+    log.write_text("\n".join(sorted(lines)) + "\n")
+    fake = FakeFhem()
+
+    async def send(hash, cmd, fields=None):
+        if cmd == habits_module.HISTORY_SOURCES:
+            return f"FileLog\t{log}\t{log}"
+        return await fake.send(hash, cmd, fields)
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    module = habits(logger)
+    hash = {"NAME": "hh", "FHEMPYTYPE": "habits"}
+    assert await module.Define(hash, ["hh", "fhempy", "habits"], {}) is None
+    for _ in range(200):
+        if "history" in mock_fhem.readings.get("hh", {}):
+            break
+        await asyncio.sleep(0.05)
+    assert mock_fhem.readings["hh"]["history"].startswith("learned from 16 ")
+    # the first "on" has no value before it
+    assert module.miner.user_actions == 7
+    assert "When Hallway motion: motion on" in module.get_suggestions(hash, {})
+    # the current values of FHEM count again after the history
+    assert module.miner.state[("lux", "illuminance")] == "500"
+    await module.Undefine(hash)

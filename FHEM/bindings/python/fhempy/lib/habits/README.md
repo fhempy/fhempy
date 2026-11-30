@@ -23,10 +23,21 @@ there is a [push](../push/README.md) device, on your phone.
 | `set habits accept <n>` | creates the automation (a `notify`, for times of day an `at`) in the room *Habits*. It runs in FHEM itself, also when fhempy is stopped, and you can change or delete it like any other notify |
 | `set habits reject <n>` | never suggests it again |
 | `set habits reset` | forgets everything learned |
+| `set habits import_history [days]` | forgets what was learned and learns again from what FHEM logged (default 14 days) |
 | `get habits suggestions` | all open suggestions |
 | `get habits rule <n>` | statistics of a suggestion and how strongly each context value is linked with it |
 | `get habits candidates` | what habits is still learning, with the most strongly linked values |
 | `set habits decide <name>` | used by automations with a model over many values, decides whether to switch now |
+
+### Start with history
+
+habits doesn't have to wait weeks for new events: right after `define` it replays what FHEM already logged in the
+last 14 days, from the [timeline](../timeline/README.md) module, FileLog files and DbLog databases (the same event of
+several sources counts once). The reading `history` says how many events it learned from, suggestions found in the
+history appear right away (without a push for each of them). Logged events don't say who switched a device, so a
+change of a device FHEM can switch counts as user action like a wall switch, except right after an event of a DOIF,
+notify or other automation. What is automated already is never suggested anyway (see below).
+`set habits import_history 30` learns again from the last 30 days.
 
 ## Only what people do
 

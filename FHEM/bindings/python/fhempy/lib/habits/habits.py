@@ -9,6 +9,7 @@ which then switches automatically, also when fhempy is not running."""
 
 import asyncio
 import functools
+import glob
 import html
 import json
 import math
@@ -18,6 +19,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..timeline import classify
+from . import importer
 from . import miner as miner_mod
 from .miner import Miner
 from .model import importance, probability
@@ -99,6 +101,9 @@ TEXTS = {
         "decided": "{name}: {p} % for set {device} {command}, {result}",
         "switched": "switched",
         "not_switched": "not switched",
+        "busy": "habits is still learning from the history, try again later",
+        "importing": "learning from the history: day {day} of {days}",
+        "imported": "learned from {n} logged events of {days} days",
         "summary": "{actions} user actions, last: {last}. {rules} candidates, "
         "{once} of them seen once so far (shown from 2 hits on).",
     },
@@ -133,6 +138,9 @@ TEXTS = {
         "decided": "{name}: {p} % für set {device} {command}, {result}",
         "switched": "geschaltet",
         "not_switched": "nicht geschaltet",
+        "busy": "habits lernt noch aus der Historie, bitte später nochmal",
+        "importing": "lernt aus der Historie: Tag {day} von {days}",
+        "imported": "aus {n} protokollierten Events von {days} Tagen gelernt",
         "summary": "{actions} Benutzeraktionen, zuletzt: {last}. {rules} "
         "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern).",
     },
@@ -200,6 +208,19 @@ def definition(rule, name, own="habits"):
     return f"{name} notify {notify_regexp(rule.trigger)} {command_text}"
 
 
+# replayed events between two breaks for the other modules
+REPLAY_CHUNK = 200
+# FileLog patterns and current files, DbLog devices: one line each
+HISTORY_SOURCES = (
+    "do { require File::Spec; my $l = AttrVal('global', 'logdir', './log'); "
+    "join(\"\\n\", (map { my $d = $defs{$_}; my $p = (split(' ', $d->{DEF} // ''))[0]"
+    " // ''; $p =~ s/%L/$l/g; join(\"\\t\", 'FileLog', File::Spec->rel2abs($p), "
+    "File::Spec->rel2abs($d->{currentlogfile} // $p)) } grep { $defs{$_} } "
+    "devspec2array('TYPE=FileLog')), (map { \"DbLog\\t$_\" } grep { $defs{$_} } "
+    "devspec2array('TYPE=DbLog'))) }"
+)
+
+
 class habits(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
@@ -217,6 +238,8 @@ class habits(generic.FhemModule):
         self._lang = "EN"
         self._ignore_re = None
         self._loaded = False
+        # live records while the history is replayed
+        self._importing = None
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -240,6 +263,15 @@ class habits(generic.FhemModule):
                     "help": "Used by the automations which depend on many "
                     "values: habits decides with the model whether to switch "
                     "now.",
+                },
+                "import_history": {
+                    "args": ["days"],
+                    "params": {
+                        "days": {"default": importer.DAYS, "format": "int"},
+                    },
+                    "help": "Forget what was learned and learn again from the "
+                    "events FHEM logged (timeline module, FileLog, DbLog) of "
+                    "the last days. Done once automatically after define.",
                 },
                 "reset": {
                     "help": "Forget everything learned (rejected suggestions "
@@ -411,16 +443,20 @@ class habits(generic.FhemModule):
     async def run(self):
         language = str(await fhem.AttrVal("global", "language", "EN")).upper()
         self._lang = "DE" if language == "DE" else "EN"
+        state = None
         try:
             store = Store(self.path())
             await utils.run_blocking(functools.partial(store.open))
             self._store = store
             state, rows = await utils.run_blocking(functools.partial(store.load))
+            state = state or None
             self.miner.load(state)
             self.miner.load_history(rows)
         except Exception:
             self.logger.exception("Failed to load what habits learned, starting new")
         self._loaded = True
+        # nothing learned yet: start with what FHEM already logged
+        fresh = state is None and self._store is not None
         await self.load_devices()
         snapshot = await fhem.sendCommandHash(
             self.hash,
@@ -453,6 +489,8 @@ class habits(generic.FhemModule):
         await self.update_readings()
         self.schedule()
         self.create_async_task(self.save_loop())
+        if fresh:
+            self.create_async_task(self.import_history(importer.DAYS))
 
     async def save_loop(self):
         last_save = time.monotonic()
@@ -495,6 +533,118 @@ class habits(generic.FhemModule):
             self._fhempy_types[device] = fhempy_type if dev_type == "fhempy" else ""
             self._aliases[device] = alias or device
 
+    # --- history ---
+
+    async def history_sources(self, since):
+        """timeline databases, FileLog files and DbLog devices of FHEM"""
+        timeline = glob.glob(os.path.join(os.getcwd(), ".fhempy", "timeline", "*.db"))
+        result = await fhem.sendCommandHash(
+            self.hash,
+            HISTORY_SOURCES,
+        )
+        patterns, dblogs = [], []
+        for line in str(result or "").splitlines():
+            parts = line.split("\t")
+            if parts[0] == "FileLog" and len(parts) == 3:
+                patterns.extend(parts[1:])
+            elif parts[0] == "DbLog" and len(parts) == 2 and parts[1]:
+                dblogs.append(parts[1])
+        files = importer.filelog_files(patterns)
+        return timeline, files, dblogs
+
+    async def import_history(self, days):
+        """replay the logged events of the last days"""
+        if self._importing is not None:
+            return
+        self._importing = []
+        m = self.miner
+        timeline_source = filelog_source = None
+        try:
+            now = time.time()
+            ranges = importer.days(now, max(1, int(days)))
+            timeline, files, dblogs = await self.history_sources(ranges[0][0])
+            timeline_source = await utils.run_blocking(
+                functools.partial(importer.TimelineSource, timeline)
+            )
+            filelog_source = await utils.run_blocking(
+                functools.partial(importer.FileLogSource, files, ranges[0][0])
+            )
+            await fhem.CommandDeleteReading(
+                self.hash, f"{self.hash['NAME']} suggestion_.*"
+            )
+            m.start_replay(ranges[0][0])
+            total = 0
+            for index, (start, end) in enumerate(ranges):
+                if self._stopping:
+                    return
+                await fhem.readingsSingleUpdate(
+                    self.hash,
+                    "state",
+                    self.text("importing", day=index + 1, days=len(ranges)),
+                    1,
+                )
+                sources = [
+                    await utils.run_blocking(
+                        functools.partial(timeline_source.day, start, end)
+                    ),
+                    await utils.run_blocking(
+                        functools.partial(filelog_source.day, start, end)
+                    ),
+                ]
+                for name in dblogs:
+                    rows = await fhem.sendCommandHash(
+                        self.hash, importer.dblog_query(name, start, end)
+                    )
+                    sources.append(
+                        filter(
+                            None,
+                            map(importer.parse_dblog_row, str(rows or "").splitlines()),
+                        )
+                    )
+                events = importer.merge(*sources)
+                total += len(events)
+                for chunk in range(0, len(events), REPLAY_CHUNK):
+                    m.replay(events[chunk : chunk + REPLAY_CHUNK])
+                    # let FHEM and the other modules work in between
+                    await asyncio.sleep(0)
+            m.advance(time.time())
+            self.logger.info(
+                f"Learned from {total} logged events of {len(ranges)} days: "
+                f"{m.user_actions} user actions"
+            )
+            await fhem.readingsSingleUpdate(
+                self.hash,
+                "history",
+                self.text("imported", n=total, days=len(ranges)),
+                1,
+            )
+        except Exception:
+            self.logger.exception("Failed to learn from the history")
+        finally:
+            for source in (timeline_source, filelog_source):
+                if source is not None:
+                    source.close()
+            await self._after_import()
+
+    async def _after_import(self):
+        buffered, self._importing = self._importing or [], None
+        snapshot = await fhem.sendCommandHash(
+            self.hash,
+            "defined(&fhempy_habitsSnapshot) ? "
+            f"fhempy_habitsSnapshot({fhem.perlString(SKIP_EVENTS)}) : {{}}",
+        )
+        if isinstance(snapshot, dict):
+            snapshot.pop(self.hash["NAME"], None)
+            self.miner.set_initial_state(snapshot, time.time())
+        # suggestions of the history: no push for each of them
+        await self.process_suggestions(push=False)
+        for records in buffered:
+            await self.handle_records(*records)
+        self._dirty = True
+        await self.save()
+        await self.update_readings()
+        self.schedule()
+
     # --- sun ---
 
     def is_dark(self, timestamp):
@@ -532,6 +682,9 @@ class habits(generic.FhemModule):
 
     async def handle_records(self, events, skipped, sets):
         if self._stopping:
+            return
+        if self._importing is not None:
+            self._importing.append((events, skipped, sets))
             return
         await self.update_sun()
         unknown = {e[1] for e in events} | {s[1] for s in sets}
@@ -585,7 +738,8 @@ class habits(generic.FhemModule):
         self.create_async_task(self.tick())
 
     async def tick(self):
-        if self._stopping:
+        if self._stopping or self._importing is not None:
+            # the history is replayed, it schedules again when it is done
             return
         await self.update_sun()
         self.miner.advance(time.time())
@@ -595,7 +749,7 @@ class habits(generic.FhemModule):
 
     # --- suggestions ---
 
-    async def process_suggestions(self):
+    async def process_suggestions(self, push=True):
         new = self.miner.new_suggestions
         self.miner.new_suggestions = []
         changed = False
@@ -610,7 +764,7 @@ class habits(generic.FhemModule):
             await fhem.readingsSingleUpdate(
                 self.hash, f"suggestion_{rule.suggestion}", text, 1
             )
-            if int(self._attr_push):
+            if push and int(self._attr_push):
                 await self.push(text)
         if new or changed:
             await self.update_readings()
@@ -820,7 +974,15 @@ class habits(generic.FhemModule):
         await fhem.readingsSingleUpdate(self.hash, "last_decision", text, 1)
         return ""
 
+    async def set_import_history(self, hash, params):
+        if self._importing is not None:
+            return self.text("busy")
+        self.create_async_task(self.import_history(params.get("days", importer.DAYS)))
+        return ""
+
     async def set_reset(self, hash, params):
+        if self._importing is not None:
+            return self.text("busy")
         self.miner.reset()
         await fhem.CommandDeleteReading(self.hash, f"{self.hash['NAME']} suggestion_.*")
         self._dirty = True
