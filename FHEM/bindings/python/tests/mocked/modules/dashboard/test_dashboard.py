@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import json
 import logging
 import socket
@@ -1568,7 +1569,12 @@ def test_bins_and_calendar():
     names = [(e["summary"], e["day"]) for e in result["entries"]]
     assert ("Geburtstag Oma", 0) in names and ("Zahnarzt", 1) in names
     # the later days too: each tablet chooses how far ahead it shows them
-    assert ("Elternabend", 0) in names and ("Urlaub", 5) in names
+    # (in the hour before midnight the parents' evening in an hour is tomorrow)
+    evening_day = (
+        datetime.date.fromtimestamp(fake_home.NOW + 3600)
+        - datetime.date.fromtimestamp(fake_home.NOW)
+    ).days
+    assert ("Elternabend", evening_day) in names and ("Urlaub", 5) in names
     oma = next(e for e in result["entries"] if e["summary"] == "Geburtstag Oma")
     assert oma["allday"] and oma["at"] == ""
 

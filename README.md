@@ -95,7 +95,7 @@ fhempy learns what you switch by hand and suggests it as automation:
 ```
 define habits fhempy habits
 ```
-When you switch the light on after the motion sensor triggered and this would have been right 3 times in a row, the device page suggests *"When Hallway motion on (only if it is dark), then: set Hallway_light on"*. `set habits accept 1` creates a notify which switches from then on. Changes by DOIF, notify, at and other modules are never learned, FHEM tells fhempy for every set command who sent it. Conditions like brightness, temperature, weather, presence or the time of day are learned from the data (information gain), chance is ruled out with a binomial test. The [habits README](FHEM/bindings/python/fhempy/lib/habits/README.md) explains every step.
+When you switch the light on after the motion sensor triggered and this would have been right 3 times in a row, the device page suggests *"When Hallway motion on (only if it is dark), then: set Hallway_light on"*. `set habits accept 1` creates a notify which switches from then on. Changes by DOIF, notify, at and other modules are never learned, FHEM tells fhempy for every set command who sent it. Conditions like brightness, temperature, weather, presence or the time of day are learned from the data (information gain), chance is ruled out with a binomial test. Habits which depend on many values at once get a model over all values (lasso logistic regression) instead of a few conditions. The [habits README](FHEM/bindings/python/fhempy/lib/habits/README.md) explains every step.
 
 ## 📱 Tablet dashboard
 A modern dashboard for the tablets at home, in its own look and without configuration in FHEM:

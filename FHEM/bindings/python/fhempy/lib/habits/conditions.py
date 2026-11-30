@@ -179,17 +179,19 @@ def dependencies(observations, excluded=(), limit=8):
     return result
 
 
-def learn(observations, excluded=(), min_hits=3):
+def learn(observations, excluded=(), min_hits=3, splits=None):
     """conditions (list of {f, op, v}) under which the outcomes are hits,
-    [] if none is needed or none separates hits and misses well"""
+    [] if none is needed or none separates hits and misses well; splits:
+    feature_splits of all observations if already known"""
     conditions = []
     subset = list(observations)
-    for _ in range(MAX_DEPTH):
+    for depth in range(MAX_DEPTH):
         hits = sum(y for y, _ in subset)
         # nothing a condition could explain: no need to look at all values
         if len(subset) - hits < MIN_EXPLAINED or hits < min_hits:
             break
-        splits = feature_splits(subset, excluded)
+        if depth or splits is None:
+            splits = feature_splits(subset, excluded)
         if not splits:
             break
         best = splits[0]
