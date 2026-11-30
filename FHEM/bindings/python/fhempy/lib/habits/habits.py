@@ -68,6 +68,24 @@ AUTOMATION_TYPES = (
     - {"Weather", "PROPLANTA", "Twilight", "Astro", "dewpoint", "Calendar"}
 ) | {"WeekdayTimer", "Heating_Control", "THRESHOLD", "LightScene", "structure"}
 SKIP_EVENTS = f"^[^:]+:(?i:{classify.TECH_READINGS}): "
+# automations whose definitions name the devices they switch
+DEFINED_AUTOMATIONS = (
+    "notify",
+    "DOIF",
+    "at",
+    "watchdog",
+    "WeekdayTimer",
+    "Heating_Control",
+    "THRESHOLD",
+    "sequence",
+)
+AUTOMATION_DEFS = (
+    "do { my %r; foreach my $d (keys %defs) { my $h = $defs{$d}; "
+    "next if ($h->{TEMPORARY} || !defined($h->{DEF}) || IsDisabled($d)); "
+    "next if (($h->{TYPE} // '') !~ /^("
+    + "|".join(DEFINED_AUTOMATIONS)
+    + ")$/); $r{$d} = $h->{DEF}; } \\%r }"
+)
 ROOM = "Habits"
 
 TEXTS = {
@@ -642,6 +660,8 @@ class habits(generic.FhemModule):
                 self.hash, f"{self.hash['NAME']} suggestion_.*"
             )
             m.start_replay(ranges[0][0])
+            definitions = await fhem.sendCommandHash(self.hash, AUTOMATION_DEFS)
+            m.set_automations(definitions if isinstance(definitions, dict) else {})
             total = 0
             progress = _Progress(self, len(ranges))
             for index, (start, end) in enumerate(ranges):
@@ -696,7 +716,8 @@ class habits(generic.FhemModule):
             m.advance(time.time())
             self.logger.info(
                 f"Learned from {total} logged events of {len(ranges)} days: "
-                f"{m.user_actions} user actions"
+                f"{m.user_actions} user actions, {m.automated_changes} changes "
+                f"left out as done by {len(m.automations)} automations"
             )
             await fhem.readingsSingleUpdate(
                 self.hash,
@@ -717,6 +738,7 @@ class habits(generic.FhemModule):
         evaluates the rules which got new observations; status gets the
         progress (share of the day, step)"""
         m = self.miner
+        m.replay_day(events)
         for chunk in range(0, len(events), REPLAY_CHUNK):
             if self._stopping:
                 return 0, time.monotonic()

@@ -923,6 +923,67 @@ def test_history_of_an_automation_is_no_user_action():
     assert m.suggestions() == []
 
 
+def _replay_with_automations(day_events):
+    m = make_miner()
+    m.device_info.update(
+        {"night_at": {"automation": True}, "motion_notify": {"automation": True}}
+    )
+    m.set_automations(
+        {
+            "doif": "([motion:motion] eq 'on') (set light on)",
+            "motion_notify": "motion:motion:.on set light on",
+            "night_at": "*22:30 set light off",
+            "unrelated": "set other on",
+        }
+    )
+    m.start_replay(START)
+    events = [(START, "light", "state", "off")]
+    for day in range(4):
+        events.extend(day_events(START + day * 86400 + 19 * 3600))
+    events.sort()
+    m.replay_day(events)
+    m.replay(events)
+    m.advance(START + 5 * 86400)
+    return m
+
+
+def test_history_doif_writes_its_readings_after_the_command():
+    m = _replay_with_automations(
+        lambda t: [
+            (t + 300, "light", "state", "on"),
+            (t + 300.2, "doif", "state", "cmd_1"),
+            (t + 3600, "light", "state", "off"),
+            (t + 3600.1, "doif", "state", "cmd_2"),
+        ]
+    )
+    assert m.user_actions == 0
+    assert m.automated_changes == 8
+
+
+def test_history_notify_has_no_event_but_its_trigger():
+    m = _replay_with_automations(
+        lambda t: [
+            (t, "motion", "motion", "on"),
+            (t + 1.5, "light", "state", "on"),
+            # 22:30 of the at
+            (t + 3.5 * 3600 + 20, "light", "state", "off"),
+        ]
+    )
+    assert m.user_actions == 0
+    assert m.suggestions() == []
+
+
+def test_history_hand_switched_device_of_an_automation_is_learned():
+    m = _replay_with_automations(
+        lambda t: [
+            (t + 600, "light", "state", "on"),
+            (t + 3600, "light", "state", "off"),
+        ]
+    )
+    assert m.user_actions == 8
+    assert m.automated_changes == 0
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("with_timeline", [True, False])
 async def test_habits_module_starts_with_history(

@@ -37,8 +37,12 @@ habits doesn't have to wait weeks for new events: right after `define` it replay
 last 14 days. With the [timeline](../timeline/README.md) module it reads its database, which has all events of FHEM;
 without it FileLog files and DbLog databases (the same event of several sources counts once). The reading `history` says how many events it learned from, suggestions found in the
 history appear right away (without a push for each of them). Logged events don't say who switched a device, so a
-change of a device FHEM can switch counts as user action like a wall switch, except right after an event of a DOIF,
-notify or other automation. What is automated already is never suggested anyway (see below).
+change of a device FHEM can switch counts as user action like a wall switch. habits first reads the definitions of
+all DOIF, notify, at, watchdog, WeekdayTimer, THRESHOLD and sequence devices. A change of a device which such a
+definition names counts as automated when another device of the definition had an event up to 5 s before, the
+automation itself had an event up to 3 s before or after (a DOIF writes its readings after its commands), or within
+90 s of a time of the definition. Changes right after an event of any automation don't count either. The log says how
+many changes were left out this way. What is automated already is never suggested anyway (see below).
 `set habits import_history 30` learns again from the last 30 days.
 
 ## Only what people do
