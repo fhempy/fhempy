@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.26.2 (2026-11-30)
+
+### Features
+
+- **doif_editor**: Automations room opens the editor page
+  ([#1115](https://github.com/fhempy/fhempy/pull/1115),
+  [`ce154b0`](https://github.com/fhempy/fhempy/commit/ce154b080bc578d9255fc5c6925521a21e404236))
+
+
 ## v2.26.1 (2026-11-30)
 
 ### Bug Fixes
