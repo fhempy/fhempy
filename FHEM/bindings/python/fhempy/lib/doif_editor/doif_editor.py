@@ -29,6 +29,11 @@ ROOM_ICON = "edit_settings"
 DEVICE_ICON = "edit_settings"
 VALUE_INTERVAL = 60
 INDEX_MAX_AGE = 30
+# the device list of the page is built in the background (getAllSets of all
+# devices can take longer than FHEM waits for a get), a get answers from the
+# cache and refreshes it when it is older than this
+CATALOG_MAX_AGE = 60
+CATALOG_WAIT = 2
 GLOBAL_DELAY = 2
 MAX_VERSIONS = 30
 MAX_CHANGES = 500
@@ -135,6 +140,10 @@ class doif_editor(generic.FhemModule):
         self._stopping = False
         self._own_changes = set()
         self._replies = {}
+        self._catalog = None
+        self._catalog_time = 0
+        self._catalog_task = None
+        self._catalog_dirty = False
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -328,6 +337,7 @@ class doif_editor(generic.FhemModule):
         await self.register_events()
         await self.compute_values()
         self.create_async_task(self.value_loop())
+        self.refresh_catalog()
         await fhem.readingsSingleUpdate(self.hash, "state", "ready", 1)
 
     async def global_attr(self, attr, default):
@@ -413,6 +423,8 @@ class doif_editor(generic.FhemModule):
         words = str(value).split(" ")
         if len(words) < 2:
             return
+        if not words[1].endswith(TEMP_SUFFIX):
+            self._catalog_dirty = True
         if words[0] in ("DEFINED", "MODIFIED", "DELETED", "RENAMED"):
             self._index_time = 0
             if not words[1].endswith(TEMP_SUFFIX):
@@ -781,6 +793,36 @@ class doif_editor(generic.FhemModule):
         return {k: v for k, v in (info.get("attrs") or {}).items() if k in DOIF_ATTRS}
 
     async def get_catalog(self, hash, params):
+        """answers from the cache, FHEM waits only a few seconds for a get
+        and getAllSets of all devices can take longer in large setups"""
+        if self._catalog is None:
+            task = self.refresh_catalog()
+            try:
+                await asyncio.wait_for(asyncio.shield(task), CATALOG_WAIT)
+            except asyncio.TimeoutError:
+                return dumps({"pending": True})
+            except Exception as exc:
+                return dumps({"error": utils.describe_exception(exc)})
+            if self._catalog is None:
+                return dumps({"pending": True})
+        elif self._catalog_dirty:
+            # a device was defined, renamed, deleted or got other attributes:
+            # wait a little for the new list, otherwise answer with the old one
+            self._catalog_dirty = False
+            try:
+                await asyncio.wait_for(asyncio.shield(self.refresh_catalog()), CATALOG_WAIT)
+            except Exception:
+                self.logger.debug("Device list not refreshed in time", exc_info=True)
+        elif time.time() - self._catalog_time > CATALOG_MAX_AGE:
+            self.refresh_catalog()
+        return dumps({"devices": self._catalog})
+
+    def refresh_catalog(self):
+        if self._catalog_task is None or self._catalog_task.done():
+            self._catalog_task = self.create_async_task(self.build_catalog())
+        return self._catalog_task
+
+    async def build_catalog(self):
         devices = await self.fetch_devices(with_sets=True)
         result = []
         for name, info in sorted(devices.items(), key=lambda item: item[0].lower()):
@@ -801,7 +843,11 @@ class doif_editor(generic.FhemModule):
                     "rule": info.get("TYPE") in index.RULE_TYPES,
                 }
             )
-        return dumps({"devices": result})
+        if not devices:
+            # FHEM didn't answer with JSON (error is logged), try again later
+            return
+        self._catalog = result
+        self._catalog_time = time.time()
 
     async def get_readings(self, hash, params):
         device = params.get("device", "")

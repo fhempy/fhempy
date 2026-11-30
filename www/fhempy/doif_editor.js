@@ -373,12 +373,25 @@
 
   /* -------------------------------------------------------------- catalog */
 
+  // fhempy builds the device list in the background, in large setups the
+  // first answer is "pending", then the page asks again. An error isn't
+  // cached, the next call asks again.
+  var catalogWaiting = null;
   function withCatalog(cb) {
     if (S.catalog) { cb(S.catalog); return; }
-    getJSON("catalog", function (data) {
-      S.catalog = data.devices || [];
-      cb(S.catalog);
-    });
+    if (catalogWaiting) { catalogWaiting.push(cb); return; }
+    catalogWaiting = [cb];
+    var tries = 0;
+    (function ask() {
+      getJSON("catalog", function (data) {
+        if (data.pending && ++tries < 60) { setTimeout(ask, 1000); return; }
+        var cbs = catalogWaiting;
+        catalogWaiting = null;
+        if (data.devices) S.catalog = data.devices;
+        else if (data.error) toast(data.error);
+        cbs.forEach(function (f) { f(S.catalog || []); });
+      });
+    })();
   }
   function devInfo(name) {
     if (!S.catalog) return null;
@@ -675,6 +688,7 @@
   var T2 = {
     DE: {
       st_blocks: "Bausteine", st_devices: "Geräte", st_search: "Suchen, Enter fügt hinzu",
+      loadingDevices: "Geräte werden geladen …", noMatch: "Kein Gerät passt zur Suche", noDevices: "Keine Geräte gefunden",
       g_when: "Auslöser", g_only: "Bedingungen", g_then: "Aktionen", g_flow: "Ablauf",
       z_when: "WENN", z_whenSub: "das startet die Automation", z_elseif: "SONST WENN", z_only: "UND NUR WENN",
       z_onlySub: "wird dann geprüft", z_then: "DANN", z_else: "SONST", z_elseSub: "wenn keiner der Fälle davor zutrifft",
@@ -736,6 +750,7 @@
     },
     EN: {
       st_blocks: "Blocks", st_devices: "Devices", st_search: "Search, Enter adds",
+      loadingDevices: "Loading devices …", noMatch: "No device matches the search", noDevices: "No devices found",
       g_when: "Triggers", g_only: "Conditions", g_then: "Actions", g_flow: "Flow",
       z_when: "WHEN", z_whenSub: "this starts the automation", z_elseif: "ELSE IF", z_only: "AND ONLY IF",
       z_onlySub: "is checked then", z_then: "THEN", z_else: "ELSE", z_elseSub: "if none of the cases before applies",
@@ -1486,7 +1501,8 @@
       });
     });
     if (slot && !S.pickAll) h += '<div class="st-room"></div><span class="st-chip" data-s="pickall">' + esc(t("showAll")) + "</span>";
-    return h || '<div class="rg-mu" style="padding:12px 4px">–</div>';
+    if (!S.catalog) return '<div class="rg-mu" style="padding:12px 4px">' + esc(t("loadingDevices")) + "</div>";
+    return h || '<div class="rg-mu" style="padding:12px 4px">' + esc(t(q ? "noMatch" : "noDevices")) + "</div>";
   }
 
   /* ------------------------------------------------------------- canvas */
