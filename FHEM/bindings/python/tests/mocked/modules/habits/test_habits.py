@@ -844,6 +844,13 @@ def test_history_is_replayed():
     m.replay(events)
     m.advance(START + 5 * 86400)
     assert m.user_actions == 8
+    # evaluated once at the end of a day, not after each action
+    assert event_suggestions(m) == []
+    assert m.deferred
+    while m.evaluate_deferred(START + 5 * 86400):
+        pass
+    m.finish_replay(START + 5 * 86400)
+    assert m.deferred is None
     assert [r.key for r in event_suggestions(m)] == [
         "event|motion|motion|on|>|light|on"
     ]
@@ -918,4 +925,9 @@ async def test_habits_module_starts_with_history(mocker, tmp_path, monkeypatch):
     assert "When Hallway motion: motion on" in module.get_suggestions(hash, {})
     # the current values of FHEM count again after the history
     assert module.miner.state[("lux", "illuminance")] == "500"
+    # while the history is replayed in another thread nothing reads it
+    module._importing = []
+    assert "still learning" in module.get_suggestions(hash, {})
+    assert "still learning" in await module.set_accept(hash, {"suggestion": 1})
+    module._importing = None
     await module.Undefine(hash)
