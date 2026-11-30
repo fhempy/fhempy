@@ -2,7 +2,7 @@
   "requires_python": "<3.15",
   "requirements": [
     "opencv-python-headless==5.1.0.95",
-    "ai-edge-litert==2.4.0"
+    "ai-edge-litert==2.4.1"
   ],
   "installer": {
     "title": "Object detection",
