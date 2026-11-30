@@ -1181,15 +1181,31 @@ class habits(generic.FhemModule):
                 )
         return "\n".join(lines)
 
-    def get_rule(self, hash, params):
+    async def _analyse(self, rule, details, fit):
+        """analysis of a rule in a worker thread: the statistics of all
+        values take seconds on a Pi, FHEM must not wait meanwhile"""
+        observations = self.miner.observations(rule)
+        return await utils.run_blocking(
+            functools.partial(
+                self.miner.analyse,
+                Miner.copy_rule(rule),
+                time.time(),
+                details,
+                observations,
+                fit,
+            )
+        )
+
+    async def get_rule(self, hash, params):
         if self.busy():
             return self.busy()
         rule = self.miner.by_suggestion(int(params["suggestion"]))
         if rule is None:
             return self.text("unknown", n=params["suggestion"])
-        return self._analysis_text(rule, self.miner.analyse(rule, details=True))
+        analysis = await self._analyse(rule, True, True)
+        return self._analysis_text(rule, analysis)
 
-    def get_candidates(self, hash, params):
+    async def get_candidates(self, hash, params):
         if self.busy():
             return self.busy()
         rules = [
@@ -1217,7 +1233,8 @@ class habits(generic.FhemModule):
             )
         ]
         for _, rule in scored[:15]:
-            analysis = self.miner.analyse(rule, details=True)
+            # no new model fits here: they come with the next user action
+            analysis = await self._analyse(rule, True, False)
             rule_conditions = rule.conditions
             rule.conditions = analysis["conditions"]
             line = (

@@ -57,14 +57,19 @@ def _round_threshold(value, low, high):
 
 
 def _numeric_split(name, values, pos_all, n_all):
-    """best threshold of a numeric value, one sweep over the sorted values"""
+    """best threshold of a numeric value, one sweep over the sorted values;
+    only the best one gets a candidate (with a readable threshold), the
+    others are compared by their score alone"""
     present = sorted(values, key=lambda item: item[0])
     n_present = len(present)
     pos_present = sum(y for _, y in present)
     if present[0][0] == present[-1][0]:
         return None
     spread = present[-1][0] - present[0][0]
-    best = None
+    bonus = 0.5 if name in BUILTIN else 0.0
+    entropy = stats.entropy
+    total = entropy(pos_all, n_all)
+    best = None  # (score, index, op, pos_in, n_in)
     pos_below = 0
     for index in range(n_present - 1):
         low = present[index][0]
@@ -72,37 +77,56 @@ def _numeric_split(name, values, pos_all, n_all):
         high = present[index + 1][0]
         if high == low:
             continue
-        threshold = _round_threshold((low + high) / 2, low, high)
         n_below = index + 1
-        sides = (
+        robust = (high - low) / spread + bonus
+        for op, pos_in, n_in in (
             ("<=", pos_below, n_below),
             (">", pos_present - pos_below, n_present - n_below),
-        )
-        for op, pos_in, n_in in sides:
-            candidate = {
-                "f": name,
-                "op": op,
-                "v": threshold,
-                "gain": stats.information_gain(pos_in, n_in, pos_all, n_all),
-                "rate": pos_in / n_in,
-                "hits": pos_in,
-                "n": n_in,
-                # wide gaps between hits and misses are robust
-                "robust": (high - low) / spread,
-            }
-            if best is None or _better(candidate, best):
-                best = candidate
-    return best
+        ):
+            # like stats.information_gain, inlined: this runs for every
+            # threshold of every value
+            if op == "<=" or n_present < n_all:
+                n_out = n_all - n_in
+                rest = (n_in / n_all) * entropy(pos_in, n_in) + (
+                    n_out / n_all
+                ) * entropy(pos_all - pos_in, n_out)
+                gain = round(max(0.0, total - rest), 6)
+            # else: without missing values both sides have the same gain
+            if best is not None and gain < best[0][0]:
+                continue
+            score = (gain, round(pos_in / n_in, 6), robust)
+            if best is None or score > best[0]:
+                best = (score, index, op, pos_in, n_in)
+    _, index, op, pos_in, n_in = best
+    low, high = present[index][0], present[index + 1][0]
+    return {
+        "f": name,
+        "op": op,
+        "v": _round_threshold((low + high) / 2, low, high),
+        "gain": stats.information_gain(pos_in, n_in, pos_all, n_all),
+        "rate": pos_in / n_in,
+        "hits": pos_in,
+        "n": n_in,
+        # wide gaps between hits and misses are robust
+        "robust": (high - low) / spread,
+    }
 
 
 def _categorical_split(name, values, pos_all, n_all):
+    counts = {}
+    for v, y in values:
+        item = counts.setdefault(str(v), [0, 0])
+        item[0] += y
+        item[1] += 1
+    n_values = len(values)
+    pos_values = sum(y for _, y in values)
     best = None
-    for value in sorted({str(v) for v, _ in values}):
-        inside = [y for v, y in values if str(v) == value]
-        outside = [y for v, y in values if str(v) != value]
-        for op, side in (("==", inside), ("!=", outside)):
-            n_in = len(side)
-            pos_in = sum(side)
+    for value in sorted(counts):
+        pos_value, n_value = counts[value]
+        for op, pos_in, n_in in (
+            ("==", pos_value, n_value),
+            ("!=", pos_values - pos_value, n_values - n_value),
+        ):
             gain = stats.information_gain(pos_in, n_in, pos_all, n_all)
             candidate = {
                 "f": name,
