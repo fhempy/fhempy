@@ -69,6 +69,13 @@ Only your own actions are learned, never what is already automated:
   triggers nor conditions, neither are dates and times (departure times, server time) and seconds since 1970. A reading which comes up to 2 seconds before or after the actions of 3 or more devices, for
   at least 30 % of its changes, reports these actions (e.g. a gateway or hub) instead of causing them: it is no trigger
   from then on, and its suggestions are withdrawn.
+- **Leaving a room**: when you switch off right after a motion or presence sensor reported, and that sensor stays quiet
+  for 5 minutes afterwards, you left the room: the last motion was you walking out, it is no trigger for switching
+  off. These switch offs teach a rule *When the sensor reports no motion for N minutes, then off* instead. N is
+  learned from the times the sensor was quiet while the device was on and someone came back (reading, watching TV): the
+  shortest whole minute which wouldn't have switched off too early in more than 20 % of the cases, plus a margin
+  (2 to 60 minutes). It is suggested after 5 such switch offs and 20 quiet times. Accepted, it becomes a notify which
+  starts an `at +N minutes` with every report of the sensor, so the device goes off N minutes after the last motion.
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
   never suggested. In addition habits checks before each suggestion whether a notify, DOIF, at or another
   automation already uses the trigger and the device, and doesn't suggest it then.

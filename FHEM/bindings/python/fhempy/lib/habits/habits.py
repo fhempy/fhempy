@@ -91,6 +91,9 @@ ROOM = "Habits"
 TEXTS = {
     "EN": {
         "if": "When",
+        "idle": "When {sensor} reports no {value} for {minutes} minutes, then: "
+        "{command}. {hits}x left the room and switched off, would have "
+        "switched off too early {wrong}x while someone was there.",
         "then": "then",
         "at": "Every day at",
         "and": "and",
@@ -135,6 +138,9 @@ TEXTS = {
     },
     "DE": {
         "if": "Wenn",
+        "idle": "Wenn {sensor} {minutes} Minuten lang kein {value} meldet, "
+        "dann: {command}. {hits}x beim Verlassen ausgeschaltet, hätte {wrong}x "
+        "zu früh ausgeschaltet, während jemand da war.",
         "then": "dann",
         "at": "Jeden Tag um",
         "and": "und",
@@ -235,6 +241,14 @@ def definition(rule, name, own="habits"):
         command_text = f'{{if ({condition}) {{fhem("{_perl_dq(command_text)}")}}}}'
     if rule.kind == "time":
         return f"{name} at *{_hhmm(rule.trigger[1])}:00 {command_text}"
+    if rule.kind == "idle":
+        # every report of the sensor starts the time again
+        minutes = (rule.minutes or [10])[0]
+        delay = f"{minutes // 60:02d}:{minutes % 60:02d}:00"
+        return (
+            f"{name} notify {notify_regexp(rule.trigger)} "
+            f"defmod {name}_timer at +{delay} {command_text}"
+        )
     return f"{name} notify {notify_regexp(rule.trigger)} {command_text}"
 
 
@@ -979,6 +993,8 @@ class habits(generic.FhemModule):
     def describe(self, rule, analysis=None):
         analysis = analysis or self.miner.analyse(rule)
         device, command = rule.action
+        if rule.kind == "idle":
+            return self._describe_idle(rule, analysis)
         if rule.kind == "time":
             text = f"{self.text('at')} {_hhmm(rule.trigger[1])}"
         else:
@@ -1007,6 +1023,20 @@ class habits(generic.FhemModule):
             lift="∞" if math.isinf(lift) else f"{lift:g}",
         )
         return text
+
+    def _describe_idle(self, rule, analysis):
+        trig_dev, reading, value = rule.trigger
+        sensor = self.alias(trig_dev) + ("" if reading == "state" else f": {reading}")
+        device, command = rule.action
+        return self.text(
+            "idle",
+            sensor=sensor,
+            value=value,
+            minutes=analysis.get("minutes") or (rule.minutes or [10])[0],
+            command=f"set {device} {command}",
+            hits=analysis["hits"],
+            wrong=analysis.get("wrong", 0),
+        )
 
     async def update_readings(self):
         open_rules = [r for r in self.miner.suggestions() if r.status == "suggested"]

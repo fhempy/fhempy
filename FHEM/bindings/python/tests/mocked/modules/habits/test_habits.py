@@ -912,6 +912,67 @@ def test_hub_reporting_the_actions_of_many_devices_is_no_trigger():
     assert ("hub", "report") in other.relays
 
 
+def _stay(m, day, gap=180, leave=True):
+    """evening in the room: light on by hand, motion every few minutes, then
+    off by hand when leaving (the motion sensor stays quiet)"""
+    t = START + day * 86400 + 19 * 3600
+    m.handle_event(t, "motion", "motion", "on")
+    m.handle_set(t + 4, "light", "on", True)
+    m.handle_event(t + 5, "light", "state", "on")
+    moment = t
+    while moment + gap < t + 3600:
+        moment += gap
+        m.handle_event(moment, "motion", "motion", "on")
+        m.handle_event(moment + 60, "motion", "motion", "off")
+        m.advance(moment + 61)
+    # walking out
+    m.handle_event(moment + 100, "motion", "motion", "on")
+    m.handle_set(moment + 105, "light", "off", True)
+    m.handle_event(moment + 106, "light", "state", "off")
+    m.handle_event(moment + 160, "motion", "motion", "off")
+    m.advance(moment + 200)
+    m.advance(moment + 700)
+    return t
+
+
+def test_leaving_the_room_teaches_no_motion_then_off():
+    m = make_miner()
+    for day in range(6):
+        _stay(m, day)
+    keys = [r.key for r in m.suggestions()]
+    # the last motion was someone walking out: no "motion, then off"
+    assert "event|motion|motion|on|>|light|off" not in keys
+    rule = m.rules["idle|motion|motion|on|>|light|off"]
+    assert rule.status == "suggested"
+    analysis = m.analyse(rule)
+    # quiet up to 3 minutes while someone was there
+    assert analysis["minutes"] == 4
+    assert analysis["hits"] == 6 and analysis["wrong"] == 0
+    text = definition(rule, "habits_1")
+    assert text == (
+        "habits_1 notify motion:motion:.on "
+        "defmod habits_1_timer at +00:04:00 set light off"
+    )
+    # saved and loaded
+    other = Miner(now=START)
+    other.load(json.loads(json.dumps(m.to_json())))
+    loaded = other.rules[rule.key]
+    assert loaded.kind == "idle" and loaded.gaps == rule.gaps
+
+
+def test_motion_again_after_switching_off_is_no_leaving():
+    m = make_miner()
+    for day in range(6):
+        t = START + day * 86400 + 19 * 3600
+        m.handle_event(t, "motion", "motion", "on")
+        m.handle_set(t + 10, "light", "off", True)
+        m.handle_event(t + 11, "light", "state", "off")
+        # still in the room, e.g. switched off to watch TV
+        m.handle_event(t + 120, "motion", "motion", "on")
+        m.advance(t + 1000)
+    assert not [r for r in m.rules.values() if r.kind == "idle"]
+
+
 def test_history_is_replayed():
     m = make_miner()
     m.start_replay(START)

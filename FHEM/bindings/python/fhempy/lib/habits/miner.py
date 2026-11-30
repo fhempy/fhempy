@@ -82,6 +82,44 @@ AUTOMATION_TIME_SECONDS = 90
 # device names and times (07:30, 22:15:00) in definitions of automations
 _NAME = re.compile(r"[\w.\-]+")
 _TIME = re.compile(r"(?<![\d:])(\d\d?):(\d\d)(?::(\d\d))?(?![\d:])")
+# leaving a room: the user switches off and the sensor which reported just
+# before (motion, presence) stays quiet afterwards. That last motion is the
+# person walking out, no trigger for switching off. Such switch offs teach
+# rules "no motion for N minutes, then off" (kind idle) instead: the
+# sensor reported up to LEAVE_WINDOW before and not for LEAVE_CONFIRM after
+LEAVE_WINDOW = 120
+LEAVE_CONFIRM = 300
+LEAVE_SENSORS = 3
+# values of a sensor which mean nothing is going on
+INACTIVE_VALUES = {
+    "off",
+    "false",
+    "0",
+    "clear",
+    "closed",
+    "close",
+    "no_motion",
+    "nomotion",
+    "absent",
+    "idle",
+    "none",
+    "vacant",
+    "unoccupied",
+}
+# commands which switch something off
+OFF_COMMANDS = {"off", "stop", "pause"}
+# N of an idle rule in whole minutes: the shortest which would have switched
+# off wrongly (while the sensor was quiet but someone was there) for at most
+# 1 - min_confidence of the cases
+IDLE_MIN_MINUTES = 2
+IDLE_MAX_MINUTES = 60
+# hits and observed quiet times while switched on before an idle rule is
+# suggested
+IDLE_MIN_HITS = 5
+IDLE_MIN_QUIET = 20
+# quiet times shorter than this never matter
+IDLE_MIN_GAP = 60
+MAX_GAPS = 300
 # the same trigger value again counts as new occurrence after this time
 REPEAT_SECONDS = 600
 # hits of a streak must be apart, switching on and off 3 times in a minute
@@ -169,6 +207,11 @@ def normalize_action(args):
     return " ".join(words)
 
 
+def _mostly_leaving(rule, hits):
+    """most hits of an event rule were someone leaving the room"""
+    return rule.kind == "event" and hits > 0 and rule.leaves * 2 >= hits
+
+
 def _usable(name, value):
     """a stored value of the history which is still a feature"""
     reading = name.partition(":")[2]
@@ -222,7 +265,8 @@ class Rule:
     """trigger -> action with its observations"""
 
     def __init__(self, kind, trigger, action, created):
-        self.kind = kind  # "event" or "time"
+        # "event", "time" or "idle" (the trigger didn't come for minutes)
+        self.kind = kind
         self.trigger = tuple(
             trigger
         )  # (device, reading, value) or (TIME_FEATURE, minute, "")
@@ -241,6 +285,12 @@ class Rule:
         self.last_seen = created
         self.last_eval_day = 0
         self.last_hit_day = 0
+        # event rules: hits which were leaving the room
+        self.leaves = 0
+        # idle rules: quiet times of the sensor (seconds, from IDLE_MIN_GAP)
+        # while the device was on and someone came back, number of all
+        self.gaps = []
+        self.quiet = 0
 
     @property
     def key(self):
@@ -264,6 +314,9 @@ class Rule:
             "last_seen": self.last_seen,
             "last_eval_day": self.last_eval_day,
             "last_hit_day": self.last_hit_day,
+            "leaves": self.leaves,
+            "gaps": self.gaps,
+            "quiet": self.quiet,
         }
 
     @classmethod
@@ -282,6 +335,9 @@ class Rule:
             "last_seen",
             "last_eval_day",
             "last_hit_day",
+            "leaves",
+            "gaps",
+            "quiet",
         ):
             if name in data:
                 setattr(rule, name, data[name])
@@ -370,6 +426,13 @@ class Miner:
         # user actions of the last seconds, maybe a scene: (time, device, command)
         self.burst = []
         self.scenes = 0
+        # trigger -> time it last came (every time, also unchanged values)
+        self.fired = {}
+        # switch offs which may be leaving a room:
+        # (time, action, trigger, time of the trigger, context time)
+        self.leave_checks = []
+        # rules of switch offs which wait for the leave checks: (time, rules)
+        self.held = []
         # (device, reading) of triggers -> occurrences, occurrences around
         # user actions, devices of these actions
         self.trigger_counts = collections.Counter()
@@ -646,6 +709,7 @@ class Miner:
         trigger = trigger_value(value)
         if trigger is None:
             return
+        self._activity(timestamp, (device, reading, trigger))
         if not changed and timestamp - last_change < REPEAT_SECONDS:
             return
         if not changed:
@@ -710,7 +774,11 @@ class Miner:
         self._trim_recent(timestamp)
         for key in self.by_trigger.get(trigger, ()):
             rule = self.rules[key]
-            if rule.status in ("rejected", "accepted", "covered"):
+            if rule.kind != "event" or rule.status in (
+                "rejected",
+                "accepted",
+                "covered",
+            ):
                 continue
             if self.in_state(rule.action):
                 self.pending.pop(key, None)
@@ -768,7 +836,11 @@ class Miner:
         touched = self._resolve_pending(timestamp, action)
         touched.extend(self._new_candidates(timestamp, action))
         touched.extend(self._time_action(timestamp, action))
-        if self.deferred is not None:
+        if self._maybe_leaving(timestamp, action) and self.deferred is None:
+            # maybe leaving the room: suggested once that is clear, a
+            # suggestion which is withdrawn minutes later only confuses
+            self.held.append((timestamp, touched))
+        elif self.deferred is not None:
             # replayed history: evaluated once per day, not per action
             self.deferred.update((rule.key, rule) for rule in touched)
         else:
@@ -815,6 +887,160 @@ class Miner:
             if rule.status in ("candidate", "suggested", "redundant"):
                 self._remove_rule(rule.key)
                 self._release_redundant(rule.action)
+
+    # --- leaving a room ---
+
+    def _activity(self, timestamp, trigger):
+        """a sensor reported something: the quiet time before it, while a
+        device of an idle rule was on, is a time someone was there without
+        the sensor noticing"""
+        if str(trigger[2]).lower() in INACTIVE_VALUES:
+            return
+        last = self.fired.get(trigger)
+        self.fired[trigger] = timestamp
+        for key in self.by_trigger.get(trigger, ()):
+            rule = self.rules[key]
+            if rule.kind != "idle" or rule.status in ("rejected", "covered"):
+                continue
+            if self.in_state(rule.action):
+                continue
+            rule.quiet += 1
+            # quiet since the trigger came or the device was switched on
+            since = max(
+                last or timestamp, self.changed.get((rule.action[0], "state"), 0)
+            )
+            if timestamp - since >= IDLE_MIN_GAP:
+                rule.gaps = (rule.gaps + [round(timestamp - since)])[-MAX_GAPS:]
+
+    def _maybe_leaving(self, timestamp, action):
+        """a switch off right after a sensor reported: leaving, if the
+        sensor stays quiet (checked after LEAVE_CONFIRM)"""
+        if action[1].split(" ")[0].lower() not in OFF_COMMANDS:
+            return False
+        sensors = sorted(
+            (
+                (fired, trigger)
+                for trigger, fired in self.fired.items()
+                if 0 <= timestamp - fired <= LEAVE_WINDOW
+                and self._leave_sensor(trigger, action[0])
+            ),
+            reverse=True,
+        )[:LEAVE_SENSORS]
+        sid = self.snapshot(timestamp)
+        for fired, trigger in sensors:
+            self.leave_checks.append((timestamp, action, trigger, fired, sid))
+        return bool(sensors)
+
+    def _leave_sensor(self, trigger, target):
+        device = trigger[0]
+        if device == target or trigger[:2] in self.relays:
+            return False
+        info = self.device_info.get(device, {})
+        return bool(info.get("sensor") or not info.get("sets"))
+
+    def _check_leaving(self, now):
+        if not self.leave_checks or now - self.leave_checks[0][0] < LEAVE_CONFIRM:
+            return
+        self._leaving_checks(now)
+        held = [item for item in self.held if now - item[0] >= LEAVE_CONFIRM]
+        if held:
+            self.held = [item for item in self.held if now - item[0] < LEAVE_CONFIRM]
+            self._evaluate(
+                [rule for _, rules in held for rule in rules if rule.key in self.rules],
+                now,
+            )
+
+    def _leaving_checks(self, now):
+        waiting = []
+        for check in self.leave_checks:
+            timestamp, action, trigger, fired, sid = check
+            if now - timestamp < LEAVE_CONFIRM:
+                waiting.append(check)
+            elif self.fired.get(trigger, 0) <= timestamp:
+                # nothing since the switch off: someone left
+                self._left(timestamp, action, trigger, fired, sid, now)
+        self.leave_checks = waiting
+
+    def _left(self, timestamp, action, trigger, fired, sid, now):
+        event = self.rules.get(rule_key("event", trigger, action))
+        if event is not None:
+            event.leaves += 1
+            hits = sum(o[1] for o in event.observations)
+            if event.status == "suggested" and _mostly_leaving(event, hits):
+                # the last motion was someone walking out
+                self.withdrawn.append(event.suggestion)
+                event.suggestion = None
+                event.status = "candidate"
+                self._release_redundant(event.action)
+        key = rule_key("idle", trigger, action)
+        if key in self.ignored:
+            return
+        rule = self.rules.get(key)
+        if rule is None:
+            rule = self._add_rule(Rule("idle", trigger, action, timestamp))
+        rule.delays = (rule.delays + [round(timestamp - fired, 1)])[-20:]
+        self._observe(rule, timestamp, 1, sid)
+        self._evaluate_idle(rule, now)
+
+    def idle_minutes(self, rule, hits=None):
+        """minutes without the trigger before switching off: the shortest
+        which wouldn't have switched off wrongly too often"""
+        if hits is None:
+            hits = sum(o[1] for o in rule.observations)
+        for minutes in range(IDLE_MIN_MINUTES, IDLE_MAX_MINUTES + 1):
+            wrong = sum(1 for gap in rule.gaps if gap > minutes * 60)
+            if hits and hits / (hits + wrong) >= self.min_confidence:
+                # a margin: quiet times just below it are likely as well
+                return min(IDLE_MAX_MINUTES, math.ceil(minutes * 1.25))
+        return IDLE_MAX_MINUTES
+
+    def idle_analysis(self, rule):
+        hits = sum(o[1] for o in rule.observations)
+        minutes = self.idle_minutes(rule, hits)
+        wrong = sum(1 for gap in rule.gaps if gap > minutes * 60)
+        total = hits + wrong
+        confidence = hits / total if total else 0.0
+        low, high = stats.wilson(hits, total)
+        return {
+            "streak": hits,
+            "hits": hits,
+            "total": total,
+            "all_hits": hits,
+            "all_total": total,
+            "confidence": round(confidence, 3),
+            "wilson": (round(low, 3), round(high, 3)),
+            "support": round(hits / max(self.user_actions, 1), 4),
+            "coverage": round(hits / max(self.action_counts.get(rule.action, 0), 1), 3),
+            "chance": 0.5,
+            "lift": round(confidence / 0.5, 1),
+            "p_value": stats.binomial_tail(hits, total, 0.5),
+            "delay": stats.median(rule.delays),
+            "conditions": [],
+            "model": None,
+            "dependencies": [],
+            "minutes": minutes,
+            "wrong": wrong,
+            "quiet": rule.quiet,
+        }
+
+    def _evaluate_idle(self, rule, now):
+        if rule.status != "candidate":
+            return
+        analysis = self.idle_analysis(rule)
+        rule.minutes = [analysis["minutes"]]
+        if (
+            analysis["hits"] < IDLE_MIN_HITS
+            or rule.quiet < IDLE_MIN_QUIET
+            or analysis["confidence"] < self.min_confidence
+        ):
+            return
+        if self._has_suggestion(rule.action, "idle"):
+            rule.status = "redundant"
+            return
+        rule.status = "suggested"
+        rule.suggestion = self.next_id
+        self.next_id += 1
+        self.new_suggestions.append(rule)
 
     def _resolve_pending(self, timestamp, action):
         """observations of existing rules of the device: hit or miss"""
@@ -920,6 +1146,7 @@ class Miner:
     def advance(self, now):
         """resolve the observations whose window ended: misses"""
         self._settled(now)
+        self._check_leaving(now)
         if self.burst:
             if now - self.burst[-1][0] <= BURST_SECONDS:
                 # the actions of the burst may still be hits
@@ -961,6 +1188,8 @@ class Miner:
         times.extend(m[3] + SETTLE_SECONDS + 0.5 for m in self.moving.values())
         if self.burst:
             times.append(self.burst[-1][0] + BURST_SECONDS + 0.5)
+        if self.leave_checks:
+            times.append(self.leave_checks[0][0] + LEAVE_CONFIRM + 0.5)
         today = day_number(now)
         start = local_day(now)
         for rule in map(self.rules.get, self.time_rules):
@@ -1008,6 +1237,8 @@ class Miner:
         the rule (copy_rule) it runs in another thread: it reads nothing
         else which changes."""
         now = time.time() if now is None else now
+        if rule.kind == "idle":
+            return self.idle_analysis(rule)
         if observations is None:
             observations = self.observations(rule)
         excluded = self._excluded(rule)
@@ -1156,9 +1387,10 @@ class Miner:
 
     def _qualified(self, rules, now, by_action):
         for rule in rules:
-            if rule.status != "candidate":
+            if rule.status != "candidate" or rule.kind == "idle":
                 continue
-            if sum(o[1] for o in rule.observations) < self.min_streak:
+            hits = sum(o[1] for o in rule.observations)
+            if hits < self.min_streak or _mostly_leaving(rule, hits):
                 continue
             analysis = self.analyse(rule, now)
             if self.qualifies(analysis):
