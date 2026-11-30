@@ -309,7 +309,7 @@ class doif_editor(generic.FhemModule):
         detail = await super().FW_detailFn(hash, args, argsh)
         return self.page() + str(detail)
 
-    async def get_page(self, hash, params):
+    def get_page(self, hash, params):
         """alone in its room the page replaces the device row
         (fhempy_summaryFn), without readings and attributes"""
         return self.page()
