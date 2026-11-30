@@ -560,6 +560,9 @@ class habits(generic.FhemModule):
             await asyncio.sleep(FLUSH_INTERVAL)
             if self._stopping:
                 return
+            if self._importing is not None:
+                # the history is replayed in another thread
+                continue
             try:
                 if self._dirty and time.monotonic() - last_save >= SAVE_INTERVAL:
                     last_save = time.monotonic()
@@ -660,31 +663,32 @@ class habits(generic.FhemModule):
                             map(importer.parse_dblog_row, str(rows or "").splitlines()),
                         )
                     )
-                events = importer.merge(*sources)
+                events = await utils.run_blocking(
+                    functools.partial(importer.merge, *sources)
+                )
                 total += len(events)
                 read = time.monotonic()
-                await progress.show(index, 0.0, "replaying", force=True)
-                # replaying is about 3/4 of a day, evaluating the rest
-                for chunk in range(0, len(events), REPLAY_CHUNK):
-                    m.replay(events[chunk : chunk + REPLAY_CHUNK])
-                    await progress.show(index, 0.75 * chunk / len(events), "replaying")
-                    # let FHEM and the other modules work in between
-                    await asyncio.sleep(0)
-                replayed = time.monotonic()
-                left = first = len(m.deferred)
-                while left:
-                    left = m.evaluate_deferred(end)
-                    await progress.show(
-                        index, 0.75 + 0.25 * (1 - left / first), "evaluating"
+                # nothing else changes what habits learned meanwhile (live
+                # events wait in self._importing), FHEM doesn't have to wait
+                status = {"part": 0.0, "phase": "replaying"}
+                work = asyncio.ensure_future(
+                    utils.run_blocking(
+                        functools.partial(self._replay_day, events, end, status)
                     )
-                    await asyncio.sleep(0)
+                )
+                while not work.done():
+                    await progress.show(index, status["part"], status["phase"])
+                    await asyncio.wait({work}, timeout=PROGRESS_SECONDS)
+                first, replayed = work.result()
+                if self._stopping:
+                    return
                 self.logger.info(
                     f"History day {index + 1} of {len(ranges)}: {len(events)} "
                     f"events, read in {read - began:.1f} s, replayed in "
                     f"{replayed - read:.1f} s, {first} rules evaluated in "
                     f"{time.monotonic() - replayed:.1f} s"
                 )
-            m.finish_replay(time.time())
+            await utils.run_blocking(functools.partial(m.finish_replay, time.time()))
             m.advance(time.time())
             self.logger.info(
                 f"Learned from {total} logged events of {len(ranges)} days: "
@@ -703,6 +707,32 @@ class habits(generic.FhemModule):
                 if source is not None:
                     source.close()
             await self._after_import()
+
+    def _replay_day(self, events, end, status):
+        """runs in a worker thread: replays the events of one day, then
+        evaluates the rules which got new observations; status gets the
+        progress (share of the day, step)"""
+        m = self.miner
+        for chunk in range(0, len(events), REPLAY_CHUNK):
+            if self._stopping:
+                return 0, time.monotonic()
+            m.replay(events[chunk : chunk + REPLAY_CHUNK])
+            # replaying is about 3/4 of a day, evaluating the rest
+            status["part"] = 0.75 * chunk / max(1, len(events))
+        replayed = time.monotonic()
+        status["phase"] = "evaluating"
+        left = first = len(m.deferred)
+        while left and not self._stopping:
+            left = m.evaluate_deferred(end)
+            status["part"] = 0.75 + 0.25 * (1 - left / first)
+        return first, replayed
+
+    def busy(self):
+        """text while the history is replayed in another thread: what
+        habits learned must not be read or changed meanwhile"""
+        if self._importing is None:
+            return None
+        return self.text("busy")
 
     async def _after_import(self):
         buffered, self._importing = self._importing or [], None
@@ -985,6 +1015,8 @@ class habits(generic.FhemModule):
         return rule
 
     async def set_accept(self, hash, params):
+        if self.busy():
+            return self.busy()
         number = params["suggestion"]
         rule = self._rule(number)
         if rule is None:
@@ -1011,6 +1043,8 @@ class habits(generic.FhemModule):
         return self.text("accepted", name=name)
 
     async def set_reject(self, hash, params):
+        if self.busy():
+            return self.busy()
         number = params["suggestion"]
         rule = self._rule(number)
         if rule is None:
@@ -1027,6 +1061,8 @@ class habits(generic.FhemModule):
     async def set_decide(self, hash, params):
         """an automation with a model over many values was triggered: switch
         if the model says the user would do it now"""
+        if self.busy():
+            return self.busy()
         name = params["automation"]
         rule = next(
             (
@@ -1066,6 +1102,8 @@ class habits(generic.FhemModule):
         return ""
 
     async def set_separate(self, hash, params):
+        if self.busy():
+            return self.busy()
         reading = params["reading"]
         if not self.miner.twins.split(reading):
             return self.text("no_twin", reading=reading)
@@ -1074,6 +1112,8 @@ class habits(generic.FhemModule):
         return ""
 
     def get_twins(self, hash, params):
+        if self.busy():
+            return self.busy()
         twins = sorted(self.miner.twins.twins.items(), key=lambda item: item[1])
         lines = [f"{goes} = {stays}" for goes, stays in twins]
         return "\n".join(lines) or self.text("no_twins")
@@ -1089,6 +1129,8 @@ class habits(generic.FhemModule):
         return ""
 
     def get_suggestions(self, hash, params):
+        if self.busy():
+            return self.busy()
         lines = [
             f"{r.suggestion}: {self.describe(r)}"
             for r in self.miner.suggestions()
@@ -1140,12 +1182,16 @@ class habits(generic.FhemModule):
         return "\n".join(lines)
 
     def get_rule(self, hash, params):
+        if self.busy():
+            return self.busy()
         rule = self.miner.by_suggestion(int(params["suggestion"]))
         if rule is None:
             return self.text("unknown", n=params["suggestion"])
         return self._analysis_text(rule, self.miner.analyse(rule, details=True))
 
     def get_candidates(self, hash, params):
+        if self.busy():
+            return self.busy()
         rules = [
             r
             for r in self.miner.rules.values()
@@ -1192,6 +1238,8 @@ class habits(generic.FhemModule):
 
     async def FW_detailFn(self, hash, args, argsh):
         detail = await super().FW_detailFn(hash, args, argsh)
+        if self.busy():
+            return f"<div>{html.escape(self.busy())}</div><br>" + str(detail or "")
         return self.suggestions_html() + str(detail or "")
 
     def suggestions_html(self):

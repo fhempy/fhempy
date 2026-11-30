@@ -909,4 +909,9 @@ async def test_habits_module_starts_with_history(mocker, tmp_path, monkeypatch):
     assert "When Hallway motion: motion on" in module.get_suggestions(hash, {})
     # the current values of FHEM count again after the history
     assert module.miner.state[("lux", "illuminance")] == "500"
+    # while the history is replayed in another thread nothing reads it
+    module._importing = []
+    assert "still learning" in module.get_suggestions(hash, {})
+    assert "still learning" in await module.set_accept(hash, {"suggestion": 1})
+    module._importing = None
     await module.Undefine(hash)
