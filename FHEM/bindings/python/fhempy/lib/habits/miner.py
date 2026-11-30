@@ -74,6 +74,8 @@ STATE_COMMANDS = {
 # a blind or a volume moves through several values: the action is the value
 # it stays at for this long
 SETTLE_SECONDS = 5
+# replayed history: seconds between the calls of advance()
+REPLAY_STEP = 30
 # a scene, script or group: this many devices switched within BURST_SECONDS
 # of each other are no habit of the user
 BURST_DEVICES = 4
@@ -285,6 +287,7 @@ class Miner:
         self.by_trigger = collections.defaultdict(set)
         self.by_action = collections.defaultdict(set)
         self.by_target = collections.defaultdict(set)
+        self.time_rules = set()  # keys of the rules of a time of day
         self.action_counts = collections.Counter()
         self.user_devices = set()
         self.changed = {}  # (device, reading) -> time of the last change
@@ -301,6 +304,7 @@ class Miner:
         # (device, reading) -> [first change, set command, value, last change]
         self.moving = {}
         self.last_automation = 0.0
+        self._replayed = now
         self.twins = Twins()
         self.next_id = 1
         self.new_suggestions = []
@@ -361,6 +365,8 @@ class Miner:
         self.by_trigger[rule.trigger].add(key)
         self.by_action[rule.action].add(key)
         self.by_target[rule.action[0]].add(key)
+        if rule.kind == "time":
+            self.time_rules.add(key)
         return rule
 
     def _remove_rule(self, key):
@@ -368,6 +374,7 @@ class Miner:
         if rule is None:
             return
         self.by_trigger[rule.trigger].discard(key)
+        self.time_rules.discard(key)
         self.by_action[rule.action].discard(key)
         self.by_target[rule.action[0]].discard(key)
         self.pending.pop(key, None)
@@ -802,7 +809,7 @@ class Miner:
                 self._observe(rule, occurred, 0, sid)
         today = day_number(now)
         start = local_day(now)
-        for rule in self.rules.values():
+        for rule in map(self.rules.get, self.time_rules):
             if rule.kind != "time" or rule.status in (
                 "rejected",
                 "accepted",
@@ -828,7 +835,7 @@ class Miner:
             times.append(self.burst[-1][0] + BURST_SECONDS + 0.5)
         today = day_number(now)
         start = local_day(now)
-        for rule in self.rules.values():
+        for rule in map(self.rules.get, self.time_rules):
             if rule.kind != "time" or rule.status in (
                 "rejected",
                 "accepted",
@@ -1066,6 +1073,32 @@ class Miner:
         for key in self.by_action.get(action, ()):
             if self.rules[key].status == "redundant":
                 self.rules[key].status = "candidate"
+
+    def start_replay(self, start):
+        """learn from logged history from start on: everything learned before
+        is forgotten (rejected rules stay rejected)"""
+        self._clear(start)
+        self.state = {}
+        self.features = {}
+
+    def replay(self, events):
+        """logged events (time, device, reading, value), sorted: like live
+        events, but without set commands"""
+        for timestamp, device, reading, value in events:
+            self._advance_until(timestamp)
+            if self.device_info.get(device, {}).get("automation"):
+                # an automation did something, the changes right after it
+                # might be caused by it
+                self.last_automation = timestamp
+            self.handle_event(timestamp, device, reading, value)
+
+    def _advance_until(self, timestamp):
+        """advance() as the timer would have done it, every REPLAY_STEP
+        seconds (open observations end 60 s after their trigger at the
+        earliest, times of day are checked up to REPLAY_STEP later)"""
+        if timestamp >= self._replayed + REPLAY_STEP:
+            self.advance(timestamp)
+            self._replayed = timestamp
 
     def reset(self):
         """forget everything learned, rejected rules stay rejected"""
