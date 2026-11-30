@@ -26,7 +26,7 @@ there is a [push](../push/README.md) device, on your phone.
 | `set habits import_history [days]` | forgets what was learned and learns again from what FHEM logged (default 14 days) |
 | `get habits suggestions` | all open suggestions |
 | `get habits rule <n>` | statistics of a suggestion and how strongly each context value is linked with it |
-| `get habits candidates` | what habits is still learning, with the most strongly linked values |
+| `get habits candidates` | what habits is still learning, with the most strongly linked values (from 10 observations on, only links chance can't explain among all values) |
 | `set habits decide <name>` | used by automations with a model over many values, decides whether to switch now |
 | `get habits twins` | devices which are in FHEM twice |
 | `set habits separate <device:reading>` | they are no twins, learn them separately again |
@@ -66,7 +66,7 @@ Only your own actions are learned, never what is already automated:
   "all off"), none of them is learned: the scene is the habit, not each of its lamps. Up to 3 devices together, and
   devices switched more than 4 seconds apart, still count. `get habits candidates` shows how many scenes were left out.
 - **Messages and gateways**: readings of logs and messages (`log`, `log_level`, `message`, `error`, ...) are neither
-  triggers nor conditions. A reading which comes up to 2 seconds before or after the actions of 3 or more devices, for
+  triggers nor conditions, neither are dates and times (departure times, server time) and seconds since 1970. A reading which comes up to 2 seconds before or after the actions of 3 or more devices, for
   at least 30 % of its changes, reports these actions (e.g. a gateway or hub) instead of causing them: it is no trigger
   from then on, and its suggestions are withdrawn.
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
