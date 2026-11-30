@@ -177,6 +177,7 @@ def test_automations_of_other_devices_dont_hide_wall_switches():
     t = START + 19 * 3600
     m.handle_set(t, "fan", "on", False)
     m.handle_event(t + 1, "light", "state", "ON")
+    m.advance(t + 10)
     assert m.user_actions == 1
     # but a command to the MQTT broker might have switched any device
     m.handle_set(t + 100, "mqtt", "publish light/set OFF", False)
@@ -240,7 +241,39 @@ def test_blind_moved_by_hand_and_media():
     m.advance(t + 200)
     assert m.user_actions == 1
     m.handle_event(t + 300, "radio", "state", "playing")
+    m.advance(t + 310)
     assert m.last_action == "radio play"
+
+
+def test_scene_is_no_habit():
+    """a scene, script or group switches many devices within seconds: none
+    of them is a habit, single lamps right before and after still are"""
+    m = make_miner()
+    lamps = [f"lamp{i}" for i in range(5)]
+    for lamp in lamps:
+        m.device_info[lamp] = {"sets": ["on", "off"], "actuator": True}
+        m.handle_event(START, lamp, "state", "off")
+    for day in range(5):
+        t = START + day * 86400 + 19 * 3600 + day * 60
+        m.handle_event(t, "motion", "motion", "on")
+        # e.g. a scene in the app of the lights, one after another
+        for i, lamp in enumerate(lamps):
+            m.handle_event(t + 2 + i * 1.5, lamp, "state", "on")
+        assert m.next_deadline(t + 9) <= t + 2 + 4 * 1.5 + 5
+        m.advance(t + 100)
+        for lamp in lamps:
+            m.handle_event(t + 3000, lamp, "state", "off")
+        m.advance(t + 3100)
+        m.handle_event(t + 3200, "motion", "motion", "off")
+    assert m.user_actions == 0
+    assert m.scenes == 10
+    assert event_suggestions(m) == []
+    # three lamps switched together are still single actions
+    t = START + 10 * 86400
+    for lamp in lamps[:3]:
+        m.handle_event(t, lamp, "state", "on")
+    m.advance(t + 10)
+    assert m.user_actions == 3
 
 
 def test_action_after_action_only_when_dark():
