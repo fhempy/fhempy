@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.25.4 (2026-11-30)
+
+### Bug Fixes
+
+- **habits**: History import reads the timeline with its index
+  ([#1107](https://github.com/fhempy/fhempy/pull/1107),
+  [`4bd1f59`](https://github.com/fhempy/fhempy/commit/4bd1f598b4e6ff8f64cfda3fb6edfd6e2dc3fef1))
+
+
 ## v2.25.3 (2026-11-30)
 
 ### Bug Fixes
