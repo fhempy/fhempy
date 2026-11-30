@@ -104,8 +104,11 @@ TEXTS = {
         "busy": "habits is still learning from the history, try again later",
         "importing": "learning from the history: day {day} of {days}",
         "imported": "learned from {n} logged events of {days} days",
+        "no_twin": "{reading} is no twin (see get twins)",
+        "no_twins": "No twins found (no device appears twice).",
         "summary": "{actions} user actions, last: {last}. {rules} candidates, "
-        "{once} of them seen once so far (shown from 2 hits on).",
+        "{once} of them seen once so far (shown from 2 hits on). {scenes} "
+        "scenes (4 or more devices within seconds) not learned.",
     },
     "DE": {
         "if": "Wenn",
@@ -141,8 +144,11 @@ TEXTS = {
         "busy": "habits lernt noch aus der Historie, bitte später nochmal",
         "importing": "lernt aus der Historie: Tag {day} von {days}",
         "imported": "aus {n} protokollierten Events von {days} Tagen gelernt",
+        "no_twin": "{reading} ist kein Zwilling (siehe get twins)",
+        "no_twins": "Keine Zwillinge gefunden (kein Gerät ist doppelt da).",
         "summary": "{actions} Benutzeraktionen, zuletzt: {last}. {rules} "
-        "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern).",
+        "Kandidaten, davon {once} bisher einmal gesehen (angezeigt ab 2 Treffern). "
+        "{scenes} Szenen (4 oder mehr Geräte in Sekunden) nicht gelernt.",
     },
 }
 
@@ -273,6 +279,11 @@ class habits(generic.FhemModule):
                     "events FHEM logged (timeline module, FileLog, DbLog) of "
                     "the last days. Done once automatically after define.",
                 },
+                "separate": {
+                    "args": ["reading"],
+                    "help": "device:reading of get twins: they are no twins, "
+                    "learn them separately again.",
+                },
                 "reset": {
                     "help": "Forget everything learned (rejected suggestions "
                     "stay rejected).",
@@ -292,6 +303,11 @@ class habits(generic.FhemModule):
                 },
                 "candidates": {
                     "help": "The best candidates which are still learned.",
+                },
+                "twins": {
+                    "help": "Readings recognised as the same device twice "
+                    "(e.g. one lamp in two integrations): habits learns only "
+                    "at the first one.",
                 },
             }
         )
@@ -745,6 +761,7 @@ class habits(generic.FhemModule):
         self.miner.advance(time.time())
         self._dirty = True
         await self.process_suggestions()
+        await self.update_counters()
         self.schedule()
 
     # --- suggestions ---
@@ -753,6 +770,12 @@ class habits(generic.FhemModule):
         new = self.miner.new_suggestions
         self.miner.new_suggestions = []
         changed = False
+        withdrawn, self.miner.withdrawn = self.miner.withdrawn, []
+        for number in withdrawn:
+            changed = True
+            await fhem.CommandDeleteReading(
+                self.hash, f"{self.hash['NAME']} suggestion_{number}"
+            )
         for rule in new:
             covered = await self.covered_by(rule)
             if covered:
@@ -980,6 +1003,19 @@ class habits(generic.FhemModule):
         self.create_async_task(self.import_history(params.get("days", importer.DAYS)))
         return ""
 
+    async def set_separate(self, hash, params):
+        reading = params["reading"]
+        if not self.miner.twins.split(reading):
+            return self.text("no_twin", reading=reading)
+        self._dirty = True
+        await self.save()
+        return ""
+
+    def get_twins(self, hash, params):
+        twins = sorted(self.miner.twins.twins.items(), key=lambda item: item[1])
+        lines = [f"{goes} = {stays}" for goes, stays in twins]
+        return "\n".join(lines) or self.text("no_twins")
+
     async def set_reset(self, hash, params):
         if self._importing is not None:
             return self.text("busy")
@@ -1069,6 +1105,7 @@ class habits(generic.FhemModule):
                 last=self.miner.last_action or "-",
                 rules=len(rules),
                 once=once,
+                scenes=self.miner.scenes,
             )
         ]
         for _, rule in scored[:15]:

@@ -179,6 +179,7 @@ def test_automations_of_other_devices_dont_hide_wall_switches():
     t = START + 19 * 3600
     m.handle_set(t, "fan", "on", False)
     m.handle_event(t + 1, "light", "state", "ON")
+    m.advance(t + 10)
     assert m.user_actions == 1
     # but a command to the MQTT broker might have switched any device
     m.handle_set(t + 100, "mqtt", "publish light/set OFF", False)
@@ -242,7 +243,39 @@ def test_blind_moved_by_hand_and_media():
     m.advance(t + 200)
     assert m.user_actions == 1
     m.handle_event(t + 300, "radio", "state", "playing")
+    m.advance(t + 310)
     assert m.last_action == "radio play"
+
+
+def test_scene_is_no_habit():
+    """a scene, script or group switches many devices within seconds: none
+    of them is a habit, single lamps right before and after still are"""
+    m = make_miner()
+    lamps = [f"lamp{i}" for i in range(5)]
+    for lamp in lamps:
+        m.device_info[lamp] = {"sets": ["on", "off"], "actuator": True}
+        m.handle_event(START, lamp, "state", "off")
+    for day in range(5):
+        t = START + day * 86400 + 19 * 3600 + day * 60
+        m.handle_event(t, "motion", "motion", "on")
+        # e.g. a scene in the app of the lights, one after another
+        for i, lamp in enumerate(lamps):
+            m.handle_event(t + 2 + i * 1.5, lamp, "state", "on")
+        assert m.next_deadline(t + 9) <= t + 2 + 4 * 1.5 + 5
+        m.advance(t + 100)
+        for lamp in lamps:
+            m.handle_event(t + 3000, lamp, "state", "off")
+        m.advance(t + 3100)
+        m.handle_event(t + 3200, "motion", "motion", "off")
+    assert m.user_actions == 0
+    assert m.scenes == 10
+    assert event_suggestions(m) == []
+    # three lamps switched together are still single actions
+    t = START + 10 * 86400
+    for lamp in lamps[:3]:
+        m.handle_event(t, lamp, "state", "on")
+    m.advance(t + 10)
+    assert m.user_actions == 3
 
 
 def test_action_after_action_only_when_dark():
@@ -424,6 +457,98 @@ def test_many_values_together_give_a_model():
     assert sum(item["share"] for item in shares) == pytest.approx(1.0)
 
 
+def test_sensor_twins_are_merged():
+    """one motion sensor in two integrations: learned only once"""
+    m = make_miner()
+    m.handle_event(START, "motion2", "occupancy", "off")
+    for day in range(6):
+        t = START + day * 86400 + 19 * 3600 + day * 60
+        m.handle_event(t, "motion", "motion", "on")
+        m.handle_event(t + 0.5, "motion2", "occupancy", "ON")
+        m.handle_event(t + 3, "light", "state", "on")
+        m.advance(t + 100)
+        m.handle_event(t + 3000, "light", "state", "off")
+        m.handle_event(t + 3100, "motion", "motion", "off")
+        m.handle_event(t + 3100.4, "motion2", "occupancy", "OFF")
+        m.advance(t + 3200)
+    assert m.twins.twins == {"motion:motion": "motion2:occupancy"}
+    # the one which changed more often stays (the first motion had no
+    # value before)
+    assert not any(
+        r.trigger[0] == "motion" for r in m.rules.values() if r.kind == "event"
+    )
+    assert [r.key for r in event_suggestions(m)] == [
+        "event|motion2|occupancy|ON|>|light|on"
+    ]
+    # persistence
+    copy = Miner(now=START)
+    copy.load(json.loads(json.dumps(m.to_json())))
+    assert copy.twins.twin_of("motion:motion") == "motion2:occupancy"
+    assert copy.twins.split("motion:motion")
+    assert copy.twins.twin_of("motion:motion") is None
+
+
+def _lamps(m, other, echo, days=6):
+    """light is switched by FHEM, other changes at the same time"""
+    m.handle_event(START, other, "state", "off")
+    for day in range(days):
+        t = START + day * 86400 + 12 * 3600
+        for i, value in enumerate(("on", "off")):
+            m.handle_set(t + i * 600, "light", value, True)
+            m.handle_event(t + i * 600 + 0.5, "light", "state", value)
+            if echo:
+                # the same lamp in a second integration reports without set
+                m.handle_event(t + i * 600 + 1, other, "state", value.upper())
+            else:
+                # a lamp of a group: set at the same time by the group
+                m.handle_set(t + i * 600, other, value, False)
+                m.handle_event(t + i * 600 + 1, other, "state", value.upper())
+            m.advance(t + i * 600 + 100)
+
+
+def test_lamp_twin_needs_an_echo_of_a_set():
+    m = make_miner()
+    m.device_info["lamp2"] = {"sets": ["ON", "OFF"], "actuator": True}
+    _lamps(m, "lamp2", echo=True)
+    assert m.twins.twin_of("lamp2:state") == "light:state"
+    assert m.twins.device("lamp2") == "light"
+    # a set to the twin is an action at the one which stays
+    before = m.action_counts[("light", "on")]
+    t = START + 10 * 86400
+    m.handle_set(t, "lamp2", "ON", True)
+    m.advance(t + 10)
+    assert m.action_counts[("light", "on")] == before + 1
+    assert not any(r.action[0] == "lamp2" for r in m.rules.values())
+    # "if light on then lamp2 ON" was suggested before they were twins
+    assert len(m.withdrawn) == 2
+
+
+def test_lamps_of_a_group_are_no_twins():
+    m = make_miner()
+    m.device_info["lamp2"] = {"sets": ["ON", "OFF"], "actuator": True}
+    _lamps(m, "lamp2", echo=False)
+    assert m.twins.twin_of("lamp2:state") is None
+    assert m.twins.twin_of("light:state") is None
+
+
+def test_rarely_together_are_no_twins():
+    m = make_miner()
+    m.handle_event(START, "door", "state", "closed")
+    m.handle_event(START, "window", "state", "closed")
+    for day in range(30):
+        t = START + day * 86400 + 8 * 3600
+        value = "open" if day % 2 == 0 else "closed"
+        m.handle_event(t, "door", "state", value)
+        if day < 12:
+            # opened together the first days
+            m.handle_event(t + 1, "window", "state", value)
+        else:
+            m.handle_event(t + 300, "window", "state", value)
+        if day == 11:
+            assert m.twins.twins == {"window:state": "door:state"}
+    assert m.twins.twins == {}
+
+
 def test_already_on_is_no_miss():
     m = make_miner()
     for day in range(3):
@@ -565,6 +690,8 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
         assert mock_fhem.readings["hb"]["user_actions"] == module.miner.user_actions
         assert module.miner.user_actions >= 1
         assert "user actions, last: light on" in module.get_candidates(hash, {})
+        assert module.get_twins(hash, {}).startswith("No twins")
+        assert "no twin" in await module.set_separate(hash, {"reading": "a:b"})
         await fhem.dispatch_recorded_events(
             "hb",
             [
