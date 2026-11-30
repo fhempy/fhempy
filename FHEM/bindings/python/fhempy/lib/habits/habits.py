@@ -1268,9 +1268,13 @@ class habits(generic.FhemModule):
                 f"(p={analysis['p_value']:.2g})"
             )
             if not analysis["model"] and analysis["dependencies"]:
+                texts = {
+                    self.describe_condition(dep): dep["strength"]
+                    for dep in reversed(analysis["dependencies"])
+                }
                 linked = ", ".join(
-                    f"{self.describe_condition(dep)} {dep['strength']:.0%}"
-                    for dep in analysis["dependencies"][:3]
+                    f"{text} {strength:.0%}"
+                    for text, strength in sorted(texts.items(), key=lambda t: -t[1])[:3]
                 )
                 line += f" {self.text('linked')}: {linked}"
             lines.append(line)

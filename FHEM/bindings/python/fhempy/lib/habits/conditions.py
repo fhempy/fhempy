@@ -14,6 +14,10 @@ MIN_GAIN = 0.1
 # features missing in more observations are not used
 MIN_PRESENT = 0.6
 MIN_EXPLAINED = 2
+# values linked with the outcome ("linked values" of get candidates): only
+# from this many observations on and when chance can't explain the link
+MIN_DEPENDENCY_OBSERVATIONS = 10
+DEPENDENCY_P_VALUE = 0.05
 # built-in features, they are easier to understand and preferred on ties
 BUILTIN = ("@dark", "@weekend", "@time")
 
@@ -193,14 +197,34 @@ def dependencies(observations, excluded=(), limit=8):
     n_all = len(observations)
     pos_all = sum(y for y, _ in observations)
     total = stats.entropy(pos_all, n_all)
-    if total <= 0:
+    if total <= 0 or n_all < MIN_DEPENDENCY_OBSERVATIONS:
+        # with a few observations nearly every value separates them
         return []
+    if min(pos_all, n_all - pos_all) < MIN_EXPLAINED:
+        return []
+    splits = feature_splits(observations, excluded)
     result = []
-    for split in feature_splits(observations, excluded)[:limit]:
+    for split in splits[:limit]:
         strength = split["gain"] / total
-        if strength > 0:
+        if strength <= 0:
+            continue
+        # thousands of values are tested: only a link which chance can't
+        # explain for any of them (Bonferroni)
+        side = _side(split, pos_all, n_all)
+        p_value = stats.binomial_tail(side[0], side[1], side[2]) * len(splits)
+        if p_value <= DEPENDENCY_P_VALUE:
             result.append(dict(split, strength=round(strength, 3)))
     return result
+
+
+def _side(split, pos_all, n_all):
+    """(hits, observations, expected rate) of the side of a split which
+    has more hits than expected, or of the other side for fewer"""
+    rate = pos_all / n_all
+    if split["rate"] >= rate:
+        return split["hits"], split["n"], rate
+    # fewer hits: the misses on this side are the surprise
+    return split["n"] - split["hits"], split["n"], 1 - rate
 
 
 def learn(observations, excluded=(), min_hits=3, splits=None):
