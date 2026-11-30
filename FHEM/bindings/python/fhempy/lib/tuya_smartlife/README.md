@@ -4,18 +4,22 @@ This module uses the official tuya library to communicate with all sort of tuya 
 
 ## Installation
  1. Setup all your devices within the SmartLife app.
- 2. Get the usercode from your SmartLife app account settings page.
+ 2. Get the user code from the SmartLife app: Me > Settings (gear) > Account and Security > User Code.
  3. Define the tuya_smartlife_integration device in FHEM.
- 4. Scan the QR code with the SmartLife app to link your account.
- 5. set tuya_smartlife_integration scan_done within FHEM to finish the login process.
+ 4. Open the device in FHEMWEB and scan the QR code with the SmartLife app (+ > Scan) and confirm the login in the app.
 
+That's it: fhempy notices the scan by itself, stores the login and creates all
+devices of your SmartLife account. An expired QR code is replaced automatically.
+If the login expires later, use `set tuya_smartlife_integration relogin` and scan
+the new QR code.
 
 ## Usage
 ```
-define tuya_smartlife_integration fhempy tuya_smartlife setup USERCODE
+define tuya_smartlife_integration fhempy tuya_smartlife USERCODE
 ```
 
  - USERCODE: From the SmartLife app account settings page
+ - The older form `define tuya_smartlife_integration fhempy tuya_smartlife setup USERCODE` still works.
 
 ## Decimal places (scale)
 Tuya reports numbers multiplied by 10^scale (e.g. temperature 221 with scale 1 = 22.1 °C).
