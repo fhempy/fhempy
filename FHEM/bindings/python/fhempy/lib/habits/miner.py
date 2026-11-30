@@ -19,6 +19,7 @@ chance alone can't explain it (binomial test against the rate of the
 action)."""
 
 import collections
+import copy
 import math
 import re
 import time
@@ -872,11 +873,16 @@ class Miner:
         window = self.window if rule.kind == "event" else 2 * self.time_tolerance * 60
         return stats.chance(rate, window)
 
-    def analyse(self, rule, now=None, details=False):
+    def analyse(self, rule, now=None, details=False, observations=None, fit=True):
         """statistics of the rule under the conditions it needs: a few hard
-        conditions if they are enough, otherwise a model over many values"""
+        conditions if they are enough, otherwise a model over many values.
+        observations: self.observations(rule) if already known; fit False
+        uses a model only if it was fitted before. With both and a copy of
+        the rule (copy_rule) it runs in another thread: it reads nothing
+        else which changes."""
         now = time.time() if now is None else now
-        observations = self.observations(rule)
+        if observations is None:
+            observations = self.observations(rule)
         excluded = self._excluded(rule)
         training = self._training(observations, excluded)
         learned = self._learn_conditions(training, excluded)
@@ -889,7 +895,7 @@ class Miner:
         analysis["conditions"] = learned
         analysis["model"] = None
         if not self.qualifies(analysis):
-            learned_model = self._learn_model(rule, training, excluded)
+            learned_model = self._learn_model(rule, training, excluded, fit)
             if learned_model is not None:
                 with_model = self._statistics(
                     rule,
@@ -965,7 +971,15 @@ class Miner:
             return []
         return conditions.learn(training[0], excluded, min_hits=2, splits=training[2])
 
-    def _learn_model(self, rule, training, excluded):
+    @staticmethod
+    def copy_rule(rule):
+        """a copy whose observations don't change while it is analysed"""
+        copied = copy.copy(rule)
+        copied.observations = list(rule.observations)
+        copied.conditions = list(rule.conditions or [])
+        return copied
+
+    def _learn_model(self, rule, training, excluded, fit=True):
         """the model over many values, learned like the conditions on the
         observations before the last min_streak hits; cached until the rule
         gets a new observation"""
@@ -976,6 +990,8 @@ class Miner:
         cached = self._models.get(rule.key)
         if cached is not None and cached[0] == signature:
             return cached[1]
+        if not fit:
+            return cached[1] if cached else None
         if training is None or not training[2]:
             return None
         observations, validation, splits = training
