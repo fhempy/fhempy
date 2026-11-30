@@ -2955,7 +2955,25 @@
     });
   }
 
+  // FHEMWEB puts the page of a room into a form: buttons without a type
+  // would submit it (the browser leaves the page), so all buttons of the
+  // editor are plain buttons, and Enter in its fields doesn't submit either
+  var OWN = "#fhempyRegeln, #fhempyStudio, .rg-modal, .rg-modal-dim";
+  function guardForms() {
+    if (window.fhempyRegelnGuard) return;
+    window.fhempyRegelnGuard = true;
+    document.addEventListener("click", function (e) {
+      var b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (b && !b.getAttribute("type") && b.closest(OWN)) b.type = "button";
+    }, true);
+    document.addEventListener("keydown", function (e) {
+      var el = e.target;
+      if (e.key === "Enter" && el && el.tagName === "INPUT" && el.form && el.closest && el.closest(OWN)) e.preventDefault();
+    }, true);
+  }
+
   window.fhempyRegeln = function (device) {
+    guardForms();
     S.device = device;
     S.recent = {};
     S.tab = storageGet("tab") || "rules";
