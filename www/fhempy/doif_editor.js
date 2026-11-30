@@ -270,6 +270,8 @@
       "}" +
       ".rg{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--tx);font-size:14px;background:var(--pg);border-radius:16px;padding:16px;margin:0 0 16px;max-width:1200px;line-height:1.4;text-align:left}" +
       ".rg *,.rg-modal *{box-sizing:border-box}" +
+      "@keyframes rgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}.rg.rg-in{animation:rgIn .28s ease-out}" +
+      "@media (prefers-reduced-motion:reduce){.rg.rg-in{animation:none}}" +
       ".rg-i{width:18px;height:18px;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}" +
       ".rg-i,.rg-i *{fill:none!important;stroke:currentColor!important}" +
       ".rg-i.s{width:15px;height:15px}" +
@@ -2962,13 +2964,18 @@
     $root.off();
     bindList($root);
     bindValues($root);
-    loadOverview(function () {
-      withCatalog(function () {
-        var m = location.hash.match(/^#rule=(.+)$/), n = location.hash.match(/^#new=(.+)$/);
-        render();
-        if (m) openRule(decodeURIComponent(m[1]));
-        else if (n) newFromRecipe(decodeURIComponent(n[1]));
-      });
-    });
+    // the detail page shows a skeleton until both answers are there, they
+    // are asked at the same time, then the page fades in
+    var pending = 2;
+    function ready() {
+      if (--pending) return;
+      var m = location.hash.match(/^#rule=(.+)$/), n = location.hash.match(/^#new=(.+)$/);
+      render();
+      $root.children(".rg").addClass("rg-in");
+      if (m) openRule(decodeURIComponent(m[1]));
+      else if (n) newFromRecipe(decodeURIComponent(n[1]));
+    }
+    loadOverview(ready);
+    withCatalog(ready);
   };
 })();
