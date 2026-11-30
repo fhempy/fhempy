@@ -18,6 +18,7 @@ min_streak times in a row (under its condition), its hit rate is high and
 chance alone can't explain it (binomial test against the rate of the
 action)."""
 
+import bisect
 import collections
 import copy
 import math
@@ -56,6 +57,16 @@ SET_ECHO_SECONDS = 5
 # a change without set command shortly after a command of an automation
 # might be caused by it (e.g. a DOIF publishing to MQTT): not a user action
 AUTOMATION_GUARD_SECONDS = 3
+# logged history has no set commands. A change of a device which an
+# automation switches (its definition names the device) belongs to it when
+# another device of the definition had an event up to TRIGGER_SECONDS
+# before, the automation itself had an event (a DOIF writes its readings
+# after its commands) or it is a time of the definition
+TRIGGER_SECONDS = 5
+AUTOMATION_TIME_SECONDS = 90
+# device names and times (07:30, 22:15:00) in definitions of automations
+_NAME = re.compile(r"[\w.\-]+")
+_TIME = re.compile(r"(?<![\d:])(\d\d?):(\d\d)(?::(\d\d))?(?![\d:])")
 # the same trigger value again counts as new occurrence after this time
 REPEAT_SECONDS = 600
 # hits of a streak must be apart, switching on and off 3 times in a minute
@@ -279,6 +290,10 @@ class Miner:
         self.ignored = set()  # keys of rejected rules
         self.state = {}  # (device, reading) -> value
         self.features = {}  # "device:reading" -> True if numeric
+        # automations and what their definitions name:
+        # name -> {"devices": set, "times": [seconds of the day]}
+        self.automations = {}
+        self.automated_by = {}  # device -> names of automations naming it
         self._clear(now)
 
     def _clear(self, now):
@@ -305,6 +320,11 @@ class Miner:
         # (device, reading) -> [first change, set command, value, last change]
         self.moving = {}
         self.last_automation = 0.0
+        # replayed history: device -> time of its last event, automation ->
+        # times of its events of the replayed day, changes caused by them
+        self._last_event = {}
+        self._automation_events = {}
+        self.automated_changes = 0
         # replayed history: rule key -> rule which still has to be evaluated
         self.deferred = None
         self._replayed = now
@@ -592,6 +612,9 @@ class Miner:
             self.moving[key][2:] = [value, timestamp]
             return
         if timestamp - self.last_automation <= AUTOMATION_GUARD_SECONDS:
+            return
+        if self.deferred is not None and self._by_automation(timestamp, device):
+            self.automated_changes += 1
             return
         info = self.device_info.get(device, {})
         if info.get("sensor"):
@@ -1124,6 +1147,67 @@ class Miner:
             pass
         self.deferred = None
 
+    def set_automations(self, definitions):
+        """definitions of the automations of FHEM (name -> DEF): which
+        devices and times they name"""
+        known = set(self.device_info)
+        self.automations = {}
+        self.automated_by = {}
+        for name, definition in definitions.items():
+            definition = str(definition or "")
+            devices = set(_NAME.findall(definition)) & known
+            devices.discard(name)
+            times = sorted(
+                int(h) * 3600 + int(m) * 60 + int(s or 0)
+                for h, m, s in _TIME.findall(definition)
+                if int(h) < 24
+            )
+            if not devices:
+                continue
+            self.automations[name] = {"devices": devices, "times": times}
+            for device in devices:
+                self.automated_by.setdefault(device, []).append(name)
+
+    def replay_day(self, events):
+        """before replay() of the events of one day: the events of the
+        automations, a DOIF writes them after its commands"""
+        self._automation_events = {}
+        for event in events:
+            if event[1] in self.automations:
+                self._automation_events.setdefault(event[1], []).append(event[0])
+
+    def _by_automation(self, timestamp, device):
+        """an automation which names device probably caused its change"""
+        return any(
+            self._own_event_near(name, timestamp)
+            or self._trigger_before(name, timestamp, device)
+            or self._time_near(name, timestamp)
+            for name in self.automated_by.get(device, ())
+        )
+
+    def _own_event_near(self, name, timestamp):
+        times = self._automation_events.get(name, ())
+        index = bisect.bisect_left(times, timestamp - AUTOMATION_GUARD_SECONDS)
+        return (
+            index < len(times) and times[index] <= timestamp + AUTOMATION_GUARD_SECONDS
+        )
+
+    def _trigger_before(self, name, timestamp, device):
+        return any(
+            0 <= timestamp - self._last_event.get(other, -1e12) <= TRIGGER_SECONDS
+            for other in self.automations[name]["devices"]
+            if other != device
+        )
+
+    def _time_near(self, name, timestamp):
+        local = time.localtime(timestamp)
+        second = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
+        for moment in self.automations[name]["times"]:
+            diff = abs(second - moment)
+            if min(diff, 86400 - diff) <= AUTOMATION_TIME_SECONDS:
+                return True
+        return False
+
     def replay(self, events):
         """logged events (time, device, reading, value), sorted: like live
         events, but without set commands"""
@@ -1134,6 +1218,7 @@ class Miner:
                 # might be caused by it
                 self.last_automation = timestamp
             self.handle_event(timestamp, device, reading, value)
+            self._last_event[device] = timestamp
 
     def _advance_until(self, timestamp):
         """advance() as the timer would have done it, every REPLAY_STEP

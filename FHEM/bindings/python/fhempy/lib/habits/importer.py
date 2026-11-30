@@ -4,9 +4,10 @@ before the first suggestion.
 
 Logged events have no origin: it is unknown whether a person or an
 automation switched a device. A change of a device FHEM can switch counts as
-user action like a wall switch, except right after an event of an
-automation (DOIF, notify, ...). Habits which are automated already are
-found before the suggestion anyway (covered_by).
+user action like a wall switch, except when an automation which names the
+device in its definition probably caused it (Miner.set_automations). Habits
+which are automated already are found before the suggestion anyway
+(covered_by).
 
 Each source is read day by day, oldest first, so only one day is in memory
 at a time."""
