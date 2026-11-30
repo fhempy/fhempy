@@ -616,8 +616,8 @@ fhempy_detailFn($$$)
   return IOWrite($hash, $hash, "FW_detailFn", [$FW_wname, $d, $room, $pageHash], {});
 }
 
-# In a room of its own (e.g. Timeline) the timeline is shown on the whole
-# page instead of its device row. In rooms with other devices (fhempy,
+# In a room of its own (e.g. Timeline, Automations) the page is shown on the
+# whole page instead of its device row. In rooms with other devices (fhempy,
 # Everything, ...) and for all other fhempy devices the usual row (undef).
 sub
 fhempy_summaryFn($$$$)
@@ -625,7 +625,8 @@ fhempy_summaryFn($$$$)
   my ($FW_wname, $d, $room, $pageHash) = @_;
   my $hash = $defs{$d};
   my $type = $hash ? ($hash->{FHEMPYTYPE} // '') : '';
-  return undef if (!$room || $room eq 'all' || ($type ne 'timeline' && $type ne 'heating_control'));
+  return undef if (!$room || $room eq 'all' ||
+                   ($type ne 'timeline' && $type ne 'heating_control' && $type ne 'doif_editor'));
   foreach my $other (keys %defs) {
     next if ($other eq $d || $defs{$other}{TEMPORARY} || defined($defs{$other}{SNIPPET}));
     return undef if ((','.AttrVal($other, 'room', '').',') =~ /,\Q$room\E,/);
@@ -638,6 +639,18 @@ fhempy_summaryFn($$$$)
          "FW_cmd(FW_root+\"?cmd=\"+encodeURIComponent(\"get $name page\")+\"&XHR=1\",".
          "function(r){jQuery(\"#fhcRoom\").html(r)})</script>"
     if ($type eq 'heating_control');
+  # Automations: the editor page (skeleton right away, then the editor)
+  # replaces the device row, like the timeline
+  return "<div id=\"fhempyRegelnRoom\"></div><script>(function(){".
+         "var m=jQuery(\"#fhempyRegelnRoom\"),row=m.closest(\"tr\"),".
+         "page=row.parents(\"table\").last(),".
+         "c=jQuery(\"<div></div>\").insertBefore(page.length?page:m);".
+         "row.hide();var b=row.closest(\"table.block\");".
+         "if(b.length&&!b.find(\"tr:visible\").length)".
+         "b.closest(\"tr\").hide().prev(\"tr.devTypeTr\").hide();".
+         "FW_cmd(FW_root+\"?cmd=\"+encodeURIComponent(\"get $name page\")+\"&XHR=1\",".
+         "function(r){c.html(r)})})()</script>"
+    if ($type eq 'doif_editor');
   return "<div id=\"fhempyTimelineRoom\"></div><script>".
          "jQuery.getScript(FW_root+\"/fhempy/timeline.js\",".
          "function(){fhempyTimelineRoom(\"$name\")})</script>";

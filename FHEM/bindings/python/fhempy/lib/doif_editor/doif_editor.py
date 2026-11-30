@@ -248,6 +248,7 @@ class doif_editor(generic.FhemModule):
                     ),
                     ("rule", ["rule"], [], "A rule as model for the editor as JSON."),
                     ("catalog", [], [], "All devices with their commands as JSON."),
+                    ("page", [], [], "The page of the editor (used by its own room)."),
                     ("devicebox", ["device"], [], "Who controls a device, as JSON."),
                     ("now", ["data"], [], "What a rule would do now, as JSON."),
                     ("simulate", ["data"], [], "What a rule would have done, as JSON."),
@@ -296,14 +297,22 @@ class doif_editor(generic.FhemModule):
         if self._history is not None:
             await utils.run_blocking(functools.partial(self._history.close))
 
-    async def FW_detailFn(self, hash, args, argsh):
-        detail = await super().FW_detailFn(hash, args, argsh)
+    def page(self):
         name = json.dumps(self.hash["NAME"]).replace("<", generic._JS_ESCAPED_LT)
         return (
             f'<div id="fhempyRegeln">{SKELETON}</div><script>'
             'jQuery.getScript(FW_root+"/fhempy/doif_editor.js",'
-            f"function(){{fhempyRegeln({name})}})</script>" + str(detail)
+            f"function(){{fhempyRegeln({name})}})</script>"
         )
+
+    async def FW_detailFn(self, hash, args, argsh):
+        detail = await super().FW_detailFn(hash, args, argsh)
+        return self.page() + str(detail)
+
+    async def get_page(self, hash, params):
+        """alone in its room the page replaces the device row
+        (fhempy_summaryFn), without readings and attributes"""
+        return self.page()
 
     async def set_attr_device_pages(self, hash):
         if not self._stopping:
