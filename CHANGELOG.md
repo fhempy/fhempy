@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.26.0 (2026-11-30)
+
+### Features
+
+- **doif_editor**: Automations editor, full page with drag and drop and recipes
+  ([#1112](https://github.com/fhempy/fhempy/pull/1112),
+  [`999ba78`](https://github.com/fhempy/fhempy/commit/999ba78266f4163b6645df98345c9503d0355cdd))
+
+- **doif_editor**: Full page Automations editor with drag and drop and recipes
+  ([#1112](https://github.com/fhempy/fhempy/pull/1112),
+  [`999ba78`](https://github.com/fhempy/fhempy/commit/999ba78266f4163b6645df98345c9503d0355cdd))
+
+
 ## v2.25.6 (2026-11-30)
 
 ### Bug Fixes
