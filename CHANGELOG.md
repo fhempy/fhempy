@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v2.26.1 (2026-11-30)
+
+### Bug Fixes
+
+- **doif_editor**: Device list empty in large setups
+  ([#1113](https://github.com/fhempy/fhempy/pull/1113),
+  [`734d439`](https://github.com/fhempy/fhempy/commit/734d439e0fb788887546c2b112cb38d21ae65c8a))
+
+### Features
+
+- **doif_editor**: Automations page loads like the timeline
+  ([#1114](https://github.com/fhempy/fhempy/pull/1114),
+  [`3b60433`](https://github.com/fhempy/fhempy/commit/3b6043370ee97cea347dc3a7b816bb86da0054fc))
+
+
 ## v2.26.0 (2026-11-30)
 
 ### Features
