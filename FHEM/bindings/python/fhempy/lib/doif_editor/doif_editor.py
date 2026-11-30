@@ -41,6 +41,44 @@ SIMULATE_MAX_DAYS = 14
 FWEXT_KEY = "/fhempy_doif_editor"
 TEMP_SUFFIX = "_doif_editor_check"
 
+# shown right away in the detail page until the script has loaded the data,
+# same layout as the start page (title, tabs, recipes, cards) so nothing jumps
+SKELETON = (
+    "<style>"
+    "@keyframes rgSk{0%{background-position:100% 0}100%{background-position:0 0}}"
+    ".rg-sk{background:#EEF0F3;border-radius:16px;padding:16px;margin:0 0 16px;"
+    "max-width:1200px;box-sizing:border-box}"
+    ".rg-sk *{box-sizing:border-box}"
+    ".rg-sk i{display:block;border-radius:10px;background:linear-gradient(90deg,"
+    "#E3E6EB 30%,#F3F4F6 50%,#E3E6EB 70%) 0 0/300% 100%;"
+    "animation:rgSk 1.3s ease-in-out infinite}"
+    ".rg-sk .h{display:flex;gap:12px;align-items:center;margin-bottom:18px}"
+    ".rg-sk .g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"
+    "gap:10px;margin:10px 0 22px}"
+    ".rg-sk .c{display:grid;grid-template-columns:repeat(auto-fill,"
+    "minmax(280px,1fr));gap:10px;margin-top:10px}"
+    ".rg-sk .t{background:#fff;border:1px solid #E3E6EB;border-radius:16px;"
+    "padding:12px 14px;display:flex;flex-direction:column;gap:9px}"
+    "@media (max-width:820px){.rg-sk{border-radius:0;padding:10px}"
+    ".rg-sk .g{grid-template-columns:repeat(2,minmax(0,1fr))}"
+    ".rg-sk .g .t:nth-child(n+3),.rg-sk .h i:nth-child(n+3){display:none}}"
+    "@media (prefers-reduced-motion:reduce){.rg-sk i{animation:none}}"
+    "</style>"
+    '<div class="rg-sk" aria-busy="true"><div class="h">'
+    '<i style="width:150px;height:26px"></i>'
+    '<i style="width:420px;max-width:50%;height:34px;border-radius:999px"></i>'
+    '<i style="width:170px;height:34px;border-radius:999px;margin-left:auto"></i>'
+    "</div>"
+    '<i style="width:260px;max-width:70%;height:16px"></i><div class="g">'
+    + '<div class="t"><i style="width:36px;height:36px"></i>'
+    '<i style="width:70%;height:14px"></i><i style="width:90%;height:11px"></i></div>'
+    * 8
+    + '</div><i style="width:200px;height:16px"></i><div class="c">'
+    + '<div class="t"><i style="width:60%;height:14px"></i>'
+    '<i style="width:80%;height:22px"></i><i style="width:35%;height:11px;'
+    'align-self:flex-end"></i></div>' * 3 + "</div></div>"
+)
+
 # attributes of DOIF the editor writes, others (room, alias, ...) are kept
 DOIF_ATTRS = (
     "do",
@@ -262,7 +300,7 @@ class doif_editor(generic.FhemModule):
         detail = await super().FW_detailFn(hash, args, argsh)
         name = json.dumps(self.hash["NAME"]).replace("<", generic._JS_ESCAPED_LT)
         return (
-            '<div id="fhempyRegeln"></div><script>'
+            f'<div id="fhempyRegeln">{SKELETON}</div><script>'
             'jQuery.getScript(FW_root+"/fhempy/doif_editor.js",'
             f"function(){{fhempyRegeln({name})}})</script>" + str(detail)
         )
@@ -810,7 +848,9 @@ class doif_editor(generic.FhemModule):
             # wait a little for the new list, otherwise answer with the old one
             self._catalog_dirty = False
             try:
-                await asyncio.wait_for(asyncio.shield(self.refresh_catalog()), CATALOG_WAIT)
+                await asyncio.wait_for(
+                    asyncio.shield(self.refresh_catalog()), CATALOG_WAIT
+                )
             except Exception:
                 self.logger.debug("Device list not refreshed in time", exc_info=True)
         elif time.time() - self._catalog_time > CATALOG_MAX_AGE:
