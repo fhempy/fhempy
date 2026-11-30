@@ -2820,14 +2820,14 @@ files = [
 
 [[package]]
 name = "greeclimate"
-version = "4.3.0"
+version = "4.3.2"
 description = "Discover, connect and control Gree based minisplit systems"
 optional = false
 python-versions = ">=3.10"
 groups = ["all"]
 files = [
-    {file = "greeclimate-4.3.0-py3-none-any.whl", hash = "sha256:c4947d55189efd39e51e8f9e7acfbf1dba94e6301ab0e1091416e7818f322ad3"},
-    {file = "greeclimate-4.3.0.tar.gz", hash = "sha256:ef04fb77b4534c78eec75f40b42f1c63000b5a6e8ad3a80529c15457da53f8ad"},
+    {file = "greeclimate-4.3.2-py3-none-any.whl", hash = "sha256:82caa3c6bd8273f67e0a66637c27def0532c49b884bc29f43a650662f2caadbf"},
+    {file = "greeclimate-4.3.2.tar.gz", hash = "sha256:32ce0f5f80df8d24db4cf0b296dda72e702b2072aa15b99d1cf528d4a9e7d04d"},
 ]
 
 [package.dependencies]
@@ -7052,14 +7052,14 @@ dev = ["bitarray", "build", "hypothesis (>=6.151.0)", "pyright (>=1.1.389)", "py
 
 [[package]]
 name = "tinytuya"
-version = "1.20.0"
+version = "1.21.1"
 description = "Python module to interface with Tuya WiFi smart devices"
 optional = false
-python-versions = "*"
+python-versions = ">=3.10"
 groups = ["all"]
 files = [
-    {file = "tinytuya-1.20.0-py3-none-any.whl", hash = "sha256:ac5650c30f1153b1eae0b8d75f67043fb2397a168d3834e47da2d88d2c08c722"},
-    {file = "tinytuya-1.20.0.tar.gz", hash = "sha256:54bfcd0b3411ae4c94cf473e1ca28a2ffa4d376ed2d8e7e4e4adfcdf4ca1657c"},
+    {file = "tinytuya-1.21.1-py3-none-any.whl", hash = "sha256:2239b7fb1cfcb67705d5cedec5409e19af0b21c3d097f65416ae7cd5ec2d9fb0"},
+    {file = "tinytuya-1.21.1.tar.gz", hash = "sha256:037fd2e11f6bb2a1b879cfba226fa7e925fa43d42be52d718885bba3777b2ce7"},
 ]
 
 [package.dependencies]
@@ -8140,24 +8140,24 @@ propcache = ">=0.2.1"
 
 [[package]]
 name = "yt-dlp"
-version = "2026.10.26"
+version = "2026.11.23"
 description = "A feature-rich command-line audio/video downloader"
 optional = false
 python-versions = ">=3.11"
 groups = ["all"]
 files = [
-    {file = "yt_dlp-2026.10.26-py3-none-any.whl", hash = "sha256:a05c5b5d8562f7e8a62f5334348b406af4930d56d3a65f8021d14af0e22339ae"},
-    {file = "yt_dlp-2026.10.26.tar.gz", hash = "sha256:abe5c6b94c3b2f0560500add1c42e0a97641752743a5b65588ac2007a6e23eb6"},
+    {file = "yt_dlp-2026.11.23-py3-none-any.whl", hash = "sha256:e9188e0c559905f7ee05acc1ba0b6fb3f310e7565bf6dea5f62b5300e0775e35"},
+    {file = "yt_dlp-2026.11.23.tar.gz", hash = "sha256:1db83772a8de7855a2dab551a94d7f617c88629dfdf506531c06b369b47f88a4"},
 ]
 
 [package.extras]
 curl-cffi = ["curl-cffi (>=0.5.10,<0.6 || >=0.10.dev0,<0.18) ; implementation_name == \"cpython\""]
 default = ["brotli ; implementation_name == \"cpython\" and sys_platform != \"ios\"", "brotlicffi ; implementation_name != \"cpython\"", "certifi (>=2026.10.19)", "mutagen", "pycryptodomex", "requests (>=2.32.2,<3)", "urllib3 (>=2.0.2,<3)", "websockets (>=13.0)", "yt-dlp-ejs (==0.8.0)"]
 deno = ["deno (>=2.9.8)"]
-pin = ["brotli (==1.2.1) ; implementation_name == \"cpython\" and sys_platform != \"ios\"", "brotlicffi (==1.2.1.0) ; implementation_name != \"cpython\"", "certifi (==2026.10.23)", "charset-normalizer (==3.5.2)", "idna (==3.20)", "mutagen (==1.48.1)", "pycparser (==3.11) ; implementation_name != \"PyPy\" and implementation_name != \"cpython\"", "pycryptodomex (==3.24.1)", "requests (==2.34.2)", "urllib3 (==2.8.0)", "websockets (==17.3)", "yt-dlp-ejs (==0.8.0)"]
-pin-curl-cffi = ["certifi (==2026.10.23) ; implementation_name == \"cpython\"", "cffi (==2.1.1) ; implementation_name == \"cpython\"", "curl-cffi (==0.17.0) ; implementation_name == \"cpython\"", "pycparser (==3.11) ; implementation_name == \"cpython\""]
+pin = ["brotli (==1.2.1) ; implementation_name == \"cpython\" and sys_platform != \"ios\"", "brotlicffi (==1.2.1.0) ; implementation_name != \"cpython\"", "certifi (==2026.10.23)", "charset-normalizer (==3.5.2)", "idna (==3.20)", "mutagen (==1.48.1)", "pycparser (==3.12) ; implementation_name != \"PyPy\" and implementation_name != \"cpython\"", "pycryptodomex (==3.24.2)", "requests (==2.34.2)", "urllib3 (==2.8.0)", "websockets (==17.4)", "yt-dlp-ejs (==0.8.0)"]
+pin-curl-cffi = ["certifi (==2026.10.23) ; implementation_name == \"cpython\"", "cffi (==2.1.1) ; implementation_name == \"cpython\"", "curl-cffi (==0.17.0) ; implementation_name == \"cpython\"", "pycparser (==3.12) ; implementation_name == \"cpython\""]
 pin-deno = ["deno (==2.9.8)"]
-pin-secretstorage = ["cffi (==2.1.1) ; platform_python_implementation != \"PyPy\"", "cryptography (==50.0.2)", "jeepney (==0.9.0)", "pycparser (==3.11) ; implementation_name != \"PyPy\" and platform_python_implementation != \"PyPy\"", "secretstorage (==3.5.0)"]
+pin-secretstorage = ["cffi (==2.1.1) ; platform_python_implementation != \"PyPy\"", "cryptography (==50.0.2)", "jeepney (==0.9.0)", "pycparser (==3.12) ; implementation_name != \"PyPy\" and platform_python_implementation != \"PyPy\"", "secretstorage (==3.5.0)"]
 secretstorage = ["secretstorage"]
 
 [[package]]
@@ -8265,4 +8265,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "0a36c1c055e496467032b1b9553973443dce231f695e11e3545ae0ec85f8ff3b"
+content-hash = "3f3afcd2e7ee907dfce02f31bc506def787ec84a2f91d7d97b87be21a8989acd"
