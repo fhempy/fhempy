@@ -3136,3 +3136,72 @@ async def test_appliance_done_by_door_contact(module, mocker):
         while (await next_of(ws, "header"))["header"]["appliances"]["known"][0]["by"]:
             pass
         assert module._attr_appliance_done_by == ""
+
+
+def test_fhem_state_parts():
+    assert model.fhem_state("on") == [{"text": "on"}]
+    assert model.fhem_state(
+        '<a href="https://example.org/a?b=1&amp;c=2">Open</a> 21 &deg;C'
+    ) == [
+        {"text": "Open", "href": "https://example.org/a?b=1&c=2"},
+        {"text": " 21 °C"},
+    ]
+    assert model.fhem_state("<div>T: 21<br>H: 40</div>") == [{"text": "T: 21 H: 40"}]
+    assert model.fhem_state("see https://example.org/x. ok") == [
+        {"text": "see "},
+        {"text": "https://example.org/x", "href": "https://example.org/x"},
+        {"text": ". ok"},
+    ]
+    # never a script as link
+    assert model.fhem_state("<a href='javascript:alert(1)'>bad</a>") == [
+        {"text": "bad"}
+    ]
+    assert model.fhem_state('<img src="x.png">') is None
+    assert model.fhem_state(None) is None
+    long = model.fhem_state("x" * 500)
+    assert len(long[0]["text"]) == model.FHEM_STATE_MAX
+
+
+@pytest.mark.asyncio
+async def test_fhem_state_shown_on_tile(module):
+    module.fake.devices["wz_Stehlampe"][
+        "STATE"
+    ] = 'An <a href="https://example.org/lamp">Info</a>'
+    module._attr_fhem_state = "wz_Stehlampe"
+    await module.reload()
+    lamp = module.data["tiles"]["wz_Stehlampe"]
+    assert lamp["fhem_state"] is True
+    assert lamp["state"]["fhem"] == [
+        {"text": "An "},
+        {"text": "Info", "href": "https://example.org/lamp"},
+    ]
+    # STATE has no event of its own: read again after an event of the device
+    assert "wz_Stehlampe" in module.event_filter()
+    module.fake.devices["wz_Stehlampe"]["STATE"] = "Aus"
+    module.fake.devices["wz_Stehlampe"]["readings"]["state"] = "off"
+    await module.handle_event("wz_Stehlampe", "state", "off")
+    assert lamp["state"]["fhem"][0]["text"] == "An "
+    await asyncio.sleep(dash_module.FHEM_STATE_DELAY + 0.2)
+    assert lamp["state"]["fhem"] == [{"text": "Aus"}]
+    assert lamp["state"]["on"] is False
+    # other tiles keep their own state
+    assert "fhem" not in module.data["tiles"]["wz_Deckenlicht"]["state"]
+
+
+@pytest.mark.asyncio
+async def test_fhem_state_switched_on_tablet(module):
+    _, answer = await pair(module)
+    module.tablets[answer["tablet"]["id"]]["rooms"] = []
+    async with aiohttp.ClientSession() as session:
+        ws, _ = await connect(session, module, answer["token"])
+        await ws.send_json({"type": "fhem_state", "id": "wz_Stehlampe", "on": True})
+        await asyncio.sleep(0.1)
+        assert module._attr_fhem_state == "wz_Stehlampe"
+        lamp = module.data["tiles"]["wz_Stehlampe"]
+        assert lamp["fhem_state"] is True
+        assert lamp["state"]["fhem"] == [{"text": "on"}]
+        await ws.send_json({"type": "fhem_state", "id": "wz_Stehlampe", "on": False})
+        await asyncio.sleep(0.1)
+        assert module._attr_fhem_state == ""
+        assert "fhem_state" not in module.data["tiles"]["wz_Stehlampe"]
+        await ws.close()

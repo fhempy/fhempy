@@ -122,6 +122,11 @@ Plugs of a fridge or freezer can be set to *Only measure* in their details (tabl
 attribute `measure_only`: the tile shows the power, a tap opens the details, and neither the tablets, *All off*, timers
 nor routines switch them. They are not listed as *on*.
 
+A tile can show the state like FHEMWEB instead of the state the dashboard finds itself: switch on *State as in FHEMWEB*
+in the details of a device (tablets which arrange rooms) or list the device in attribute `fhem_state`. The tile then shows
+`STATE`, e.g. built by `stateFormat`. HTML in it is left out, links (`<a href="https://…">` and plain web addresses)
+can be tapped and open in a new window. Only `http` and `https` links are opened.
+
 ## PIN for the settings
 
 On a family tablet somebody may rearrange everything by accident. With `attr <dashboard> settings_pin 1234` the
@@ -438,6 +443,7 @@ into the forum or a GitHub issue.
 | energy_price | Price of electricity in €/kWh for the energy page, optionally with the feed-in tariff (`0.32,0.08`) |
 
 | measure_only | Plugs which only measure (fridge, freezer): power shown, never switched |
+| fhem_state | Devices whose tiles show the state like FHEMWEB (`STATE`, e.g. from `stateFormat`), links can be tapped |
 
 | floors | Rooms grouped by floor, e.g. `Ground floor=Kitchen,Living room;Upstairs=Bath` |
 
