@@ -167,6 +167,11 @@ SAFE_ARGS = re.compile(r"^[\w .,:%+#/-]{1,60}$")
 _NUMBER = re.compile(r"^-?\d+(?:[.,]\d+)?$")
 _DISCRETE = re.compile(r"^[\w .:/+-]{1,30}$")
 _COMMAND_ECHO = re.compile(r"^set[ _]", re.IGNORECASE)
+# dates and times (departure times, server time, last update) change all the
+# time: no trigger and no condition, their age neither
+_DATE_TIME = re.compile(r"\d{4}-\d\d-\d\d|\d\d?:\d\d")
+# seconds since 1970 and similar counters are no measurement
+MAX_NUMBER = 1e9
 
 
 def _number(value):
@@ -207,10 +212,22 @@ def _mostly_leaving(rule, hits):
     return rule.kind == "event" and hits > 0 and rule.leaves * 2 >= hits
 
 
+def _usable(name, value):
+    """a stored value of the history which is still a feature"""
+    reading = name.partition(":")[2]
+    if _NOISE_READING.match(reading):
+        return False
+    if isinstance(value, str):
+        return not _DATE_TIME.search(value)
+    return not isinstance(value, (int, float)) or abs(value) < MAX_NUMBER
+
+
 def trigger_value(value):
     """value of a discrete event usable as trigger, None for measurements"""
     text = str(value).strip()
     if not text or not _DISCRETE.match(text) or _COMMAND_ECHO.match(text):
+        return None
+    if _DATE_TIME.search(text):
         return None
     if ": " in text:
         return None
@@ -471,8 +488,9 @@ class Miner:
                 continue
 
     def load_history(self, rows):
-        """the time series of the store"""
-        self.history.load_rows(rows)
+        """the time series of the store; values which aren't used any more
+        (dates, times, logs) are left out"""
+        self.history.load_rows(row for row in rows if _usable(row[0], row[2]))
         self.features.update(dict.fromkeys(self.history.names(), True))
         self._contexts.clear()
 
@@ -542,7 +560,7 @@ class Miner:
             return None
         number = _number(value)
         if number is not None:
-            return number
+            return number if abs(number) < MAX_NUMBER else None
         return trigger_value(value)
 
     def snapshot(self, timestamp):

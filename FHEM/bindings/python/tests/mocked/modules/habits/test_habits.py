@@ -119,9 +119,12 @@ def test_conditions_find_lux():
     ]
     learned = conditions.learn(observations)
     assert learned == [{"f": "x:lux", "op": "<=", "v": 200}]
-    deps = conditions.dependencies(observations)
+    # with 5 observations nearly any value would be linked
+    assert conditions.dependencies(observations) == []
+    deps = conditions.dependencies(observations * 3)
     assert deps[0]["f"] == "x:lux" and deps[0]["strength"] == pytest.approx(1.0)
-    assert deps[1]["f"] == "@weekend" and deps[1]["strength"] < 0.1
+    # weekend doesn't separate them, chance explains it
+    assert [d["f"] for d in deps] == ["x:lux"]
     # nothing to separate: no condition
     assert conditions.learn([(1, {"x:lux": 5.0})] * 3) == []
 
@@ -147,7 +150,34 @@ def test_motion_light_is_suggested_with_condition():
     assert analysis["confidence"] == pytest.approx(1.0)
     assert analysis["p_value"] < 1e-6
     assert analysis["lift"] > 100
+    # linked values need more observations
+    for day in range(5, 9):
+        noon(m, day)
+        evening(m, day)
+    analysis = m.analyse(rule, START + 9 * 86400, details=True)
     assert {d["f"] for d in analysis["dependencies"]} >= {"lux:illuminance", "@dark"}
+
+
+def test_dates_and_times_are_no_values():
+    assert trigger_value("2026-11-30T18:17:30.000+0100") is None
+    assert trigger_value("18:17") is None
+    assert trigger_value("on") == "on"
+    m = make_miner()
+    m.handle_event(START + 10, "tram", "departure", "2026-11-30T18:17:30")
+    m.handle_event(START + 10, "tram", "serverTime", "1764523050")
+    m.handle_event(START + 10, "lux", "illuminance", "300")
+    assert "tram:departure" not in m.features
+    assert "tram:serverTime" not in m.features
+    assert "lux:illuminance" in m.features
+    # stored before: not used any more
+    m.load_history(
+        [
+            ("lux:illuminance", START, 300.0),
+            ("tram:departure", START, "2026-11-30T18:17:30"),
+            ("tram:serverTime", START, 1764523050.0),
+        ]
+    )
+    assert m.history.names() == ["lux:illuminance"]
 
 
 def test_not_before_three_in_a_row():
