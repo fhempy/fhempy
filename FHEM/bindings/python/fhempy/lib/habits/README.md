@@ -61,6 +61,10 @@ Only your own actions are learned, never what is already automated:
 - **Scenes**: when 4 or more devices are switched within seconds of each other (a scene or script in an app, a group,
   "all off"), none of them is learned: the scene is the habit, not each of its lamps. Up to 3 devices together, and
   devices switched more than 4 seconds apart, still count. `get habits candidates` shows how many scenes were left out.
+- **Messages and gateways**: readings of logs and messages (`log`, `log_level`, `message`, `error`, ...) are neither
+  triggers nor conditions. A reading which comes up to 2 seconds before or after the actions of 3 or more devices, for
+  at least 30 % of its changes, reports these actions (e.g. a gateway or hub) instead of causing them: it is no trigger
+  from then on, and its suggestions are withdrawn.
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
   never suggested. In addition habits checks before each suggestion whether a notify, DOIF, at or another
   automation already uses the trigger and the device, and doesn't suggest it then.

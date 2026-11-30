@@ -835,6 +835,53 @@ def _history_evening(day):
     ]
 
 
+def test_log_of_a_gateway_is_no_trigger():
+    m = make_miner()
+    m.device_info["bridge"] = {}
+    for day in range(5):
+        t = START + day * 86400 + 19 * 3600 + day * 60
+        m.handle_event(t - 1, "bridge", "log_level", "info")
+        m.handle_set(t, "light", "on", True)
+        m.handle_event(t + 1, "light", "state", "on")
+        m.advance(t + 100)
+        m.handle_set(t + 3600, "light", "off", True)
+        m.handle_event(t + 3601, "light", "state", "off")
+        m.advance(t + 3700)
+    assert m.user_actions == 10
+    assert not [r for r in m.rules.values() if r.trigger[0] == "bridge"]
+
+
+def test_hub_reporting_the_actions_of_many_devices_is_no_trigger():
+    m = make_miner()
+    m.device_info.update(
+        {
+            "hub": {},
+            "lamp2": {"sets": ["on", "off"]},
+            "lamp3": {"sets": ["on", "off"]},
+        }
+    )
+    for device in ("lamp2", "lamp3"):
+        m.handle_event(START, device, "state", "off")
+    for day in range(6):
+        for index, device in enumerate(("light", "lamp2", "lamp3")):
+            t = START + day * 86400 + 19 * 3600 + index * 900
+            # reported right before and after the command
+            m.handle_event(t - 0.5, "hub", "report", "busy")
+            m.handle_set(t, device, "on", True)
+            m.handle_event(t + 0.5, device, "state", "on")
+            m.handle_event(t + 1, "hub", "report", "idle")
+            m.advance(t + 100)
+            m.handle_set(t + 300, device, "off", True)
+            m.handle_event(t + 300.5, device, "state", "off")
+            m.advance(t + 400)
+    assert ("hub", "report") in m.relays
+    assert not [r for r in m.rules.values() if r.trigger[0] == "hub"]
+    # learned again after a restart
+    other = Miner(now=START)
+    other.load(json.loads(json.dumps(m.to_json())))
+    assert ("hub", "report") in other.relays
+
+
 def test_history_is_replayed():
     m = make_miner()
     m.start_replay(START)

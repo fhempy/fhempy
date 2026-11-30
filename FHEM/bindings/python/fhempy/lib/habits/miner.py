@@ -56,6 +56,21 @@ SET_ECHO_SECONDS = 5
 # a change without set command shortly after a command of an automation
 # might be caused by it (e.g. a DOIF publishing to MQTT): not a user action
 AUTOMATION_GUARD_SECONDS = 3
+# readings of messages and logs (e.g. the log of a gateway) are no triggers
+# and no conditions, they report what happened elsewhere
+_NOISE_READING = re.compile(
+    r"^(.*log|log.*|.*message.*|.*_?msg|notification.*|.*response.*|"
+    r"error.*|.*_error|warning.*|.*request.*|transaction.*)$",
+    re.IGNORECASE,
+)
+# a trigger which happens around the user actions of many devices reports
+# them (a gateway, a hub) instead of causing them: it comes up to
+# ECHO_SECONDS before or after actions of RELAY_DEVICES devices, for at
+# least RELAY_SHARE of its occurrences
+ECHO_SECONDS = 2
+RELAY_DEVICES = 3
+RELAY_MIN_ECHOES = 5
+RELAY_SHARE = 0.3
 # the same trigger value again counts as new occurrence after this time
 REPEAT_SECONDS = 600
 # hits of a streak must be apart, switching on and off 3 times in a minute
@@ -318,6 +333,11 @@ class Miner:
         # user actions of the last seconds, maybe a scene: (time, device, command)
         self.burst = []
         self.scenes = 0
+        # (device, reading) of triggers -> occurrences, occurrences around
+        # user actions, devices of these actions
+        self.trigger_counts = collections.Counter()
+        self.echoes = {}
+        self.relays = set()
 
     # --- persistence ---
 
@@ -333,6 +353,10 @@ class Miner:
             "user_actions": self.user_actions,
             "scenes": self.scenes,
             "twins": self.twins.to_json(),
+            "echoes": [
+                [list(key), self.trigger_counts[key], count, sorted(devices)]
+                for key, (count, devices) in self.echoes.items()
+            ],
         }
 
     def load(self, data):
@@ -353,6 +377,15 @@ class Miner:
         self.user_actions = data.get("user_actions", 0)
         self.scenes = data.get("scenes", 0)
         self.twins.load(data.get("twins"))
+        for item in data.get("echoes", []):
+            try:
+                key, occurrences, count, devices = item
+                key = tuple(key)
+                self.trigger_counts[key] = int(occurrences)
+                self.echoes[key] = [int(count), set(devices)]
+                self._check_relay(key)
+            except (TypeError, ValueError):
+                continue
 
     def load_history(self, rows):
         """the time series of the store"""
@@ -422,7 +455,7 @@ class Miner:
         info = self.device_info.get(device, {})
         if info.get("automation") or info.get("own"):
             return None
-        if classify.is_tech_reading(reading):
+        if classify.is_tech_reading(reading) or _NOISE_READING.match(reading):
             return None
         number = _number(value)
         if number is not None:
@@ -570,6 +603,8 @@ class Miner:
             self._physical(timestamp, device, reading, value)
         if info.get("automation") or classify.is_tech_reading(reading):
             return
+        if _NOISE_READING.match(reading):
+            return
         trigger = trigger_value(value)
         if trigger is None:
             return
@@ -628,6 +663,7 @@ class Miner:
                 self._user_action(first, key[0], action)
 
     def _trigger(self, timestamp, trigger):
+        self.trigger_counts[trigger[:2]] += 1
         sid = self.snapshot(timestamp)
         self.recent.append((timestamp, trigger, sid))
         self._trim_recent(timestamp)
@@ -687,6 +723,7 @@ class Miner:
         self.action_counts[action] += 1
         self.last_action = f"{device} {command}"
         self._trim_recent(timestamp)
+        self._note_echoes(timestamp, device)
         touched = self._resolve_pending(timestamp, action)
         touched.extend(self._new_candidates(timestamp, action))
         touched.extend(self._time_action(timestamp, action))
@@ -696,6 +733,47 @@ class Miner:
         else:
             self._evaluate(touched, timestamp)
         self._prune()
+
+    def _note_echoes(self, timestamp, device):
+        """triggers right before or after a user action (the action is
+        applied after BURST_SECONDS, later triggers are known already)"""
+        seen = set()
+        for occurred, trigger, _ in self.recent:
+            key = trigger[:2]
+            if (
+                abs(occurred - timestamp) > ECHO_SECONDS
+                or trigger[0] == device
+                or key in seen
+            ):
+                continue
+            seen.add(key)
+            entry = self.echoes.setdefault(key, [0, set()])
+            entry[0] += 1
+            if len(entry[1]) < RELAY_DEVICES * 4:
+                entry[1].add(device)
+            self._check_relay(key)
+
+    def _check_relay(self, key):
+        if key in self.relays:
+            return
+        count, devices = self.echoes.get(key, (0, ()))
+        occurrences = max(self.trigger_counts[key], count)
+        if (
+            len(devices) < RELAY_DEVICES
+            or count < RELAY_MIN_ECHOES
+            or count < RELAY_SHARE * occurrences
+        ):
+            return
+        self.relays.add(key)
+        for rule in list(self.rules.values()):
+            if rule.kind != "event" or rule.trigger[:2] != key:
+                continue
+            if rule.suggestion is not None:
+                self.withdrawn.append(rule.suggestion)
+                rule.suggestion = None
+            if rule.status in ("candidate", "suggested", "redundant"):
+                self._remove_rule(rule.key)
+                self._release_redundant(rule.action)
 
     def _resolve_pending(self, timestamp, action):
         """observations of existing rules of the device: hit or miss"""
@@ -721,6 +799,8 @@ class Miner:
         seen = set()
         for occurred, trigger, sid in reversed(self.recent):
             if trigger[0] == action[0] or trigger in seen:
+                continue
+            if trigger[:2] in self.relays:
                 continue
             seen.add(trigger)
             if len(seen) > MAX_NEW_TRIGGERS:
