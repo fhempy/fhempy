@@ -2817,14 +2817,14 @@ files = [
 
 [[package]]
 name = "greeclimate"
-version = "4.3.0"
+version = "4.3.2"
 description = "Discover, connect and control Gree based minisplit systems"
 optional = false
 python-versions = ">=3.10"
 groups = ["all"]
 files = [
-    {file = "greeclimate-4.3.0-py3-none-any.whl", hash = "sha256:c4947d55189efd39e51e8f9e7acfbf1dba94e6301ab0e1091416e7818f322ad3"},
-    {file = "greeclimate-4.3.0.tar.gz", hash = "sha256:ef04fb77b4534c78eec75f40b42f1c63000b5a6e8ad3a80529c15457da53f8ad"},
+    {file = "greeclimate-4.3.2-py3-none-any.whl", hash = "sha256:82caa3c6bd8273f67e0a66637c27def0532c49b884bc29f43a650662f2caadbf"},
+    {file = "greeclimate-4.3.2.tar.gz", hash = "sha256:32ce0f5f80df8d24db4cf0b296dda72e702b2072aa15b99d1cf528d4a9e7d04d"},
 ]
 
 [package.dependencies]
@@ -7049,14 +7049,14 @@ dev = ["bitarray", "build", "hypothesis (>=6.151.0)", "pyright (>=1.1.389)", "py
 
 [[package]]
 name = "tinytuya"
-version = "1.20.0"
+version = "1.21.1"
 description = "Python module to interface with Tuya WiFi smart devices"
 optional = false
-python-versions = "*"
+python-versions = ">=3.10"
 groups = ["all"]
 files = [
-    {file = "tinytuya-1.20.0-py3-none-any.whl", hash = "sha256:ac5650c30f1153b1eae0b8d75f67043fb2397a168d3834e47da2d88d2c08c722"},
-    {file = "tinytuya-1.20.0.tar.gz", hash = "sha256:54bfcd0b3411ae4c94cf473e1ca28a2ffa4d376ed2d8e7e4e4adfcdf4ca1657c"},
+    {file = "tinytuya-1.21.1-py3-none-any.whl", hash = "sha256:2239b7fb1cfcb67705d5cedec5409e19af0b21c3d097f65416ae7cd5ec2d9fb0"},
+    {file = "tinytuya-1.21.1.tar.gz", hash = "sha256:037fd2e11f6bb2a1b879cfba226fa7e925fa43d42be52d718885bba3777b2ce7"},
 ]
 
 [package.dependencies]
@@ -8262,4 +8262,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "037a115fb325ba764e74326372e956270d20beb62f96ff9cd61e9558f749fabb"
+content-hash = "5c2d27fe3e46f804989af7503e8bef3e70dfb17c876ab66096c253eec1ec5527"
