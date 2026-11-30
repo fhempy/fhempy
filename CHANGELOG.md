@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.26.3 (2026-11-30)
+
+### Bug Fixes
+
+- **doif_editor**: New automation in the Automations room left the page
+  ([#1116](https://github.com/fhempy/fhempy/pull/1116),
+  [`32cfb6f`](https://github.com/fhempy/fhempy/commit/32cfb6f458d2e94edda5e7bc19b34d626f79f4ca))
+
+
 ## v2.26.2 (2026-11-30)
 
 ### Features
