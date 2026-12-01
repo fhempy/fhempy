@@ -1399,6 +1399,8 @@
       ".st-dsel .n{font-weight:700}.st-dsel .d{font-size:12px;color:var(--mu)}.st-dsel .c{margin-left:auto;color:var(--blue);font-weight:600;font-size:13px}" +
       ".st-dl{border:1px solid var(--line);border-radius:12px;max-height:340px;overflow:auto;margin-top:8px;padding:4px}" +
       ".st-dl .st-pi{cursor:pointer}" +
+      ".st-ibody:has(>.st-fpick){display:flex;flex-direction:column}.st-fpick{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}" +
+      ".st-ibody>.st-fpick .st-dl{flex:1 1 0;max-height:none;min-height:260px}" +
       ".st-hint{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--amber2);border:1px solid var(--amber3);color:#6E4300;font-size:13px;margin-bottom:10px;flex-wrap:wrap}" +
       ".st-hint.info{background:var(--blue2);border-color:var(--sky3);color:#1F4F80}.st-hint.ok{background:var(--green2);border-color:var(--green3);color:#11643D}.st-hint.err{background:var(--red2);border-color:#F2C2BF;color:#8A2420}" +
       ".st-tabs{display:flex;gap:2px;padding:10px 12px 0;border-bottom:1px solid var(--line2)}" +
@@ -1652,7 +1654,7 @@
   function devField(dev, slot) {
     if (S.pick || !dev) {
       var q = S.pickQ || "";
-      return '<div class="st-f"><label>' + esc(slot ? t("slot_" + slot) : t("device")) + '</label><div class="st-search" style="margin:0">' + icon("search", "s") + '<input data-pickq placeholder="' + attr(t("search")) + '" value="' + attr(q) + '"></div>' +
+      return '<div class="st-f st-fpick"><label>' + esc(slot ? t("slot_" + slot) : t("device")) + '</label><div class="st-search" style="margin:0">' + icon("search", "s") + '<input data-pickq placeholder="' + attr(t("search")) + '" value="' + attr(q) + '"></div>' +
         (slot && !S.pickAll ? '<div class="rg-mu rg-small" style="margin:6px 2px 0">' + esc(t("suitable")) + "</div>" : "") +
         '<div class="st-dl">' + devListHtml(q.toLowerCase(), slot, "data-pickdev") + "</div></div>";
     }
