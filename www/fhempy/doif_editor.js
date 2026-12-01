@@ -35,7 +35,7 @@
       alias: "Anzeigename", room: "Raum", ruleName: "Name in FHEM", template: "Vorlage", t_empty: "Leere Regel",
       t_motion: "Licht bei Bewegung", t_schedule: "Zeitplan", t_window: "Fenster offen: Heizung runter",
       t_notify: "Benachrichtigung", t_irrigation: "Bewässerung nach Wetter", t_cook: "Kochzeit mit Erinnerung",
-      zoomHint: "Mausrad zoomt, ziehen verschiebt", zoomFit: "Alles zeigen", health: "Health Check", healthOk: "Keine Probleme gefunden.", hints: "{n} Hinweise",
+      calcQ: "Vorher rechnen", calcNone: "nicht rechnen", zoomHint: "Mausrad zoomt, ziehen verschiebt", zoomFit: "Alles zeigen", health: "Health Check", healthOk: "Keine Probleme gefunden.", hints: "{n} Hinweise",
       h_conflict: "{d} wird von mehreren Regeln unterschiedlich geschaltet.", h_flaps: "{n}× schnell hin und her in 7 Tagen.",
       h_loop: "Diese Regeln lösen sich gegenseitig aus (Schleife).", h_selfloop: "Diese Regel schaltet ein Gerät, das sie selbst auslöst.",
       h_missing: "Gerät fehlt: {d}", h_dead: "Seit über {n} Tagen nicht mehr ausgeführt.", h_deadNever: "Wurde noch nie ausgeführt.",
@@ -110,7 +110,7 @@
       alias: "Display name", room: "Room", ruleName: "Name in FHEM", template: "Template", t_empty: "Empty rule",
       t_motion: "Light on motion", t_schedule: "Schedule", t_window: "Window open: heating down",
       t_notify: "Notification", t_irrigation: "Irrigation by weather", t_cook: "Cooking time with reminder",
-      zoomHint: "Scroll to zoom, drag to move", zoomFit: "Show all", health: "Health check", healthOk: "No problems found.", hints: "{n} hints",
+      calcQ: "Calculate first", calcNone: "no calculation", zoomHint: "Scroll to zoom, drag to move", zoomFit: "Show all", health: "Health check", healthOk: "No problems found.", hints: "{n} hints",
       h_conflict: "{d} is switched differently by several rules.", h_flaps: "{n}× fast back and forth in 7 days.",
       h_loop: "These rules trigger each other (loop).", h_selfloop: "This rule switches a device that triggers it.",
       h_missing: "Device missing: {d}", h_dead: "Not executed for more than {n} days.", h_deadNever: "Never executed.",
@@ -513,8 +513,17 @@
   function valueLabel(v) {
     if (!v) return "?";
     if (v.k === "text") return "„" + v.v + "“";
-    if (v.k === "reading") return devLabel(v.dev) + (v.reading ? ":" + v.reading : "");
+    if (v.k === "reading") return devLabel(v.dev) + (v.reading ? ":" + v.reading : "") + calcLabel(v.calc);
     return v.v;
+  }
+  var CALC_SIGNS = { "+": "+", "-": "−", "*": "×", "/": "÷" };
+  function calcLabel(c) {
+    return c && c.op && c.v !== undefined && c.v !== "" ? " " + (CALC_SIGNS[c.op] || c.op) + " " + c.v : "";
+  }
+  function valueRef(v) {
+    if (!v || v.k !== "reading") return null;
+    var c = v.calc && v.calc.op && v.calc.v !== "" ? v.calc.op + v.calc.v : "";
+    return "[" + (v.check ? "?" : "") + v.dev + (v.reading ? ":" + v.reading : "") + "]" + c;
   }
   function durationLabel(text) {
     text = String(text || "").trim();
@@ -1102,7 +1111,7 @@
     switch (l.t) {
       case "cmp":
         dev(l.dev);
-        if (readingWord(l.reading)) P.push({ c: "rd", x: l.reading });
+        if (readingWord(l.reading) || l.calc) P.push({ c: "rd", x: (l.reading || "state") + calcLabel(l.calc) });
         P.push({ c: "op", x: OPS[S.lang][l.op] || l.op });
         if (l.value && l.value.k === "text" && l.value.v === "") P.push({ c: "miss", x: t("valueQ") });
         else P.push({ c: "val", x: l.value && l.value.k === "text" ? vword(l.value.v) : valueLabel(l.value) });
@@ -1674,7 +1683,11 @@
       var opNow = l.t === "change" ? "change" : l.t === "event" ? "event" : l.op;
       h += '<div class="st-f"><label>' + esc(t("compare")) + "</label>" + chipsHtml("op", ops.concat(["change"]), opNow, function (o) { return o === "change" ? t("s_changes") : OPS[S.lang][o] || o; }) + "</div>";
       if (l.t === "cmp") {
-        var vals = knownValues(l.dev, l.reading), vtext = l.value ? (l.value.k === "reading" ? "[" + l.value.dev + ":" + l.value.reading + "]" : l.value.v) : "";
+        var vals = knownValues(l.dev, l.reading), vtext = l.value ? (l.value.k === "reading" ? valueRef(l.value) : l.value.v) : "";
+        var co = (l.calc && l.calc.op) || "";
+        h += '<div class="st-f"><label>' + esc(t("calcQ")) + '</label><div class="st-row"><select class="st-in" data-f="calcop" style="width:auto">' +
+          ["", "+", "-", "*", "/"].map(function (o) { return '<option value="' + attr(o) + '"' + (o === co ? " selected" : "") + ">" + esc(o ? CALC_SIGNS[o] : t("calcNone")) + "</option>"; }).join("") +
+          '</select><input class="st-in" data-f="calcv" inputmode="decimal" value="' + attr(l.calc ? l.calc.v : "") + '"' + (co ? "" : " disabled") + ' style="flex:1"></div></div>';
         h += '<div class="st-f"><label>' + esc(t("valueQ")) + "</label>" + (vals.length && !numeric ? chipsHtml("val", vals, vtext, vword) + '<div style="height:8px"></div>' : "") +
           '<input class="st-in" data-f="value" value="' + attr(vtext) + '"' + (numeric ? ' inputmode="decimal"' : "") + "></div>";
       }
@@ -2246,8 +2259,17 @@
       switch (f) {
         case "reading": o.reading = v === "state" ? "" : v; o.fmt = ""; if (o.t === "cmp") o.value = numericReading(o.dev, o.reading) ? { k: "number", v: String(Math.round(parseFloat((devInfo(o.dev).readings || {})[v]) || 0)) } : { k: "text", v: "" }; if (o.t === "cmp") o.op = o.value.k === "number" ? ">" : "eq"; break;
         case "value":
-          var ref = v.match(/^\[(\??)([^:\]]+)(?::([^:\]]+))?\]$/);
-          o.value = ref ? { k: "reading", dev: ref[2], reading: ref[3] || "", fmt: "", check: true } : isNumberText(v) && ["==", "!=", "<", ">", "<=", ">="].indexOf(o.op) >= 0 ? { k: "number", v: v.trim() } : { k: "text", v: v };
+          var ref = $.trim(v).match(/^\(?\s*\[(\??)([^:\]]+)(?::([^:\]]+))?\]\s*(?:([-+*\/])\s*(\d+(?:\.\d+)?))?\s*\)?$/);
+          var oldV = o.value || {};
+          o.value = ref ? { k: "reading", dev: ref[2], reading: ref[3] || "", fmt: "", check: ref[1] === "?" || (oldV.k !== "reading" || oldV.dev !== ref[2] ? true : !!oldV.check) } : isNumberText(v) && ["==", "!=", "<", ">", "<=", ">="].indexOf(o.op) >= 0 ? { k: "number", v: v.trim() } : { k: "text", v: v };
+          if (ref && ref[4]) { o.value.calc = { op: ref[4], v: ref[5], sp: false }; o.value.paren = /^\(/.test($.trim(v)); }
+          break;
+        case "calcop":
+          if (v) { o.calc = { op: v, v: (o.calc && o.calc.v) || "1", sp: false }; o.paren = true; if (["==", "!=", "<", ">", "<=", ">="].indexOf(o.op) < 0) o.op = ">"; }
+          else { delete o.calc; delete o.paren; }
+          break;
+        case "calcv":
+          if (o.calc && isNumberText(v)) o.calc.v = $.trim(v);
           break;
         case "regex": o.regex = v; break;
         case "every": o.every = { k: "clock", v: v }; break;
