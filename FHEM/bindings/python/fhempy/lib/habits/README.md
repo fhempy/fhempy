@@ -69,6 +69,10 @@ Only your own actions are learned, never what is already automated:
   triggers nor conditions, neither are dates and times (departure times, server time) and seconds since 1970. A reading which comes up to 2 seconds before or after the actions of 3 or more devices, for
   at least 30 % of its changes, reports these actions (e.g. a gateway or hub) instead of causing them: it is no trigger
   from then on, and its suggestions are withdrawn.
+- **Devices which follow others by themselves**: when a device changes without a set command within 1.5 seconds after
+  another device (a group, a binding, a bridge or an automation outside FHEM, e.g. lamps which follow each other), no
+  person did that. Rules whose hits are mostly like that aren't suggested, neither are times of day for such an
+  action, and suggestions are withdrawn when it shows later.
 - **Leaving a room**: when you switch off right after a motion or presence sensor reported, and that sensor stays quiet
   for 5 minutes afterwards, you left the room: the last motion was you walking out, it is no trigger for switching
   off. These switch offs teach a rule *When the sensor reports no motion for N minutes, then off* instead. N is
