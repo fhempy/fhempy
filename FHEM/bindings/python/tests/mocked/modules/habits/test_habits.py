@@ -973,6 +973,48 @@ def test_motion_again_after_switching_off_is_no_leaving():
     assert not [r for r in m.rules.values() if r.kind == "idle"]
 
 
+@pytest.mark.asyncio
+async def test_candidates_answer_before_fhem_gives_up(monkeypatch):
+    module = habits(logger)
+    module.hash = {"NAME": "hb"}
+    m = make_miner()
+    # misses and hits, not enough yet for a suggestion
+    for day in range(2):
+        noon(m, day)
+        evening(m, day)
+    module.miner = m
+    slow = []
+    analyse = module._analyse
+
+    async def slow_analyse(rule, details, fit):
+        slow.append(rule.key)
+        await asyncio.sleep(0.2)
+        return await analyse(rule, details, fit)
+
+    monkeypatch.setattr(module, "_analyse", slow_analyse)
+    began = time.monotonic()
+    first = await module.get_candidates(module.hash, {})
+    # statistics right away, the linked values follow
+    assert time.monotonic() - began < 0.1
+    assert "When motion: motion on" in first
+    assert "being computed" in first
+    await module._details_task
+    second = await module.get_candidates(module.hash, {})
+    assert "being computed" not in second
+    assert len(slow) == len(set(slow))
+
+    # get rule: the analysis goes on after FHEM gave up, the next get has it
+    monkeypatch.setattr(habits_module, "ANSWER_SECONDS", 0.05)
+
+    async def compute():
+        await asyncio.sleep(0.2)
+        return "result"
+
+    assert "still computing" in await module._answer("x", compute)
+    await asyncio.sleep(0.3)
+    assert await module._answer("x", compute) == "result"
+
+
 def test_history_is_replayed():
     m = make_miner()
     m.start_replay(START)

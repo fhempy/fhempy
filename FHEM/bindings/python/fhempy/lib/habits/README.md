@@ -26,7 +26,7 @@ there is a [push](../push/README.md) device, on your phone.
 | `set habits import_history [days]` | forgets what was learned and learns again from what FHEM logged (default 14 days) |
 | `get habits suggestions` | all open suggestions |
 | `get habits rule <n>` | statistics of a suggestion and how strongly each context value is linked with it |
-| `get habits candidates` | what habits is still learning, with the most strongly linked values (from 10 observations on, only links chance can't explain among all values) |
+| `get habits candidates` | what habits is still learning, with the most strongly linked values (from 10 observations on, only links chance can't explain among all values). It answers right away; the linked values of the 5 best candidates take a while with thousands of readings and are shown from the next `get` on |
 | `set habits decide <name>` | used by automations with a model over many values, decides whether to switch now |
 | `get habits twins` | devices which are in FHEM twice |
 | `set habits separate <device:reading>` | they are no twins, learn them separately again |

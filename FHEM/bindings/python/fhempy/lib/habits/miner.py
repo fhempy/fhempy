@@ -1270,6 +1270,19 @@ class Miner:
         )
         return analysis
 
+    def quick_analysis(self, rule, now=None):
+        """statistics without conditions and linked values: reads no values
+        of the history, fast enough for thousands of rules"""
+        now = time.time() if now is None else now
+        if rule.kind == "idle":
+            return self.idle_analysis(rule)
+        outcomes = [(o[1], None) for o in rule.observations]
+        analysis = self._statistics(rule, outcomes, [True] * len(outcomes), now)
+        analysis["conditions"] = []
+        analysis["model"] = None
+        analysis["dependencies"] = []
+        return analysis
+
     def _statistics(self, rule, observations, mask, now):
         selected = [
             (o, obs) for o, obs, ok in zip(rule.observations, observations, mask) if ok
