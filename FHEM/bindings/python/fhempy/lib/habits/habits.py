@@ -12,6 +12,7 @@ import functools
 import glob
 import html
 import json
+from urllib.parse import quote
 import math
 import os
 import re
@@ -91,6 +92,9 @@ ROOM = "Habits"
 TEXTS = {
     "EN": {
         "if": "When",
+        "edit": "edit",
+        "draft_title": "Habit {n}",
+        "no_automation": "{name} doesn't exist",
         "idle": "When {sensor} reports no {value} for {minutes} minutes, then: "
         "{command}. {hits}x left the room and switched off, would have "
         "switched off too early {wrong}x while someone was there.",
@@ -141,6 +145,9 @@ TEXTS = {
     },
     "DE": {
         "if": "Wenn",
+        "edit": "bearbeiten",
+        "draft_title": "Gewohnheit {n}",
+        "no_automation": "{name} gibt es nicht",
         "idle": "Wenn {sensor} {minutes} Minuten lang kein {value} meldet, "
         "dann: {command}. {hits}x beim Verlassen ausgeschaltet, hätte {wrong}x "
         "zu früh ausgeschaltet, während jemand da war.",
@@ -223,6 +230,62 @@ def _perl_part(condition):
 def perl_condition(conditions):
     """Perl expression of learned conditions for notify/at"""
     return " && ".join(_perl_part(c) for c in conditions)
+
+
+def _doif_reading(device, reading, check=False):
+    mark = "?" if check else ""
+    if reading == "state":
+        return f"[{mark}{device}]"
+    return f"[{mark}{device}:{reading}]"
+
+
+def _doif_value(value):
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _doif_condition(condition):
+    """a learned condition as DOIF condition (only checked, no trigger)"""
+    name, op, value = condition["f"], condition["op"], condition["v"]
+    if name == "@dark":
+        dark = (value == "yes") == (op == "==")
+        return "[?{sunset()}-{sunrise()}]" if dark else "[?{sunrise()}-{sunset()}]"
+    if name == "@weekend":
+        weekend = (value == "yes") == (op == "==")
+        return "$we" if weekend else "!$we"
+    if name == "@time":
+        limit = _hhmm(value + 1)
+        return f"[?00:00-{limit}]" if op == "<=" else f"[?{limit}-23:59]"
+    device, _, reading = name.partition(":")
+    left = _doif_reading(device, reading, check=True)
+    if op in ("<=", ">"):
+        return f"{left} {op} {value:g}"
+    return f"{left} {'eq' if op == '==' else 'ne'} {_doif_value(value)}"
+
+
+def doif_draft(rule):
+    """DOIF definition and attributes of a suggestion, to be changed in the
+    automations editor before it is saved; None for a rule with a model
+    over many values (only habits can decide it)"""
+    if rule.model:
+        return None
+    device, command = rule.action
+    action = f"(set {device} {command})"
+    attrs = {}
+    if rule.kind == "time":
+        trigger = f"[{_hhmm(rule.trigger[1])}]"
+    elif rule.kind == "idle":
+        # every report starts the waiting time again
+        trig_dev, reading, value = rule.trigger
+        event = value if reading == "state" else f"{reading}: {value}"
+        pattern = re.escape(event).replace("\\ ", " ")
+        trigger = f'["^{re.escape(trig_dev)}$:^{pattern}$"]'
+        attrs["wait"] = str((rule.minutes or [10])[0] * 60)
+        attrs["do"] = "always resetwait"
+    else:
+        trig_dev, reading, value = rule.trigger
+        trigger = f"{_doif_reading(trig_dev, reading)} eq {_doif_value(value)}"
+    parts = [trigger] + [_doif_condition(c) for c in rule.conditions or []]
+    return {"def": f"({' and '.join(parts)}) {action}", "attrs": attrs}
 
 
 def notify_regexp(trigger):
@@ -308,6 +371,10 @@ ANSWER_KEEP = 120
 CONTEXT_STEP = 10
 # candidates whose linked values are computed in the background
 CANDIDATE_DETAILS = 5
+# the device of the automations editor (doif_editor), "" without
+EDITOR_DEVICE = (
+    "(grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'doif_editor' } sort keys %defs)[0] // ''"
+)
 # FileLog patterns and current files, DbLog devices: one line each
 HISTORY_SOURCES = (
     "do { require File::Spec; my $l = AttrVal('global', 'logdir', './log'); "
@@ -356,6 +423,13 @@ class habits(generic.FhemModule):
                     "help": "Create the suggested automation (notify or at), it "
                     "switches automatically from now on.",
                 },
+                "adopted": {
+                    "args": ["suggestion", "automation"],
+                    "params": {"suggestion": {"format": "int"}},
+                    "help": "The suggestion was saved as automation (e.g. "
+                    "changed in the automations editor): it counts as "
+                    "accepted.",
+                },
                 "reject": {
                     "args": ["suggestion"],
                     "params": {"suggestion": {"format": "int"}},
@@ -400,6 +474,13 @@ class habits(generic.FhemModule):
                 },
                 "candidates": {
                     "help": "The best candidates which are still learned.",
+                },
+                "draft": {
+                    "args": ["suggestion"],
+                    "params": {"suggestion": {"format": "int"}},
+                    "help": "A suggestion as DOIF (JSON with def and attrs), "
+                    "the automations editor opens it to be changed before it "
+                    "is saved.",
                 },
                 "twins": {
                     "help": "Readings recognised as the same device twice "
@@ -1117,6 +1198,49 @@ class habits(generic.FhemModule):
         await self.update_readings()
         return self.text("accepted", name=name)
 
+    async def get_draft(self, hash, params):
+        if self.busy():
+            return self.busy()
+        number = params["suggestion"]
+        rule = self._rule(number)
+        if rule is None:
+            return json.dumps({"error": self.text("unknown", n=number)})
+        draft = doif_draft(rule)
+        own = self.hash["NAME"]
+        data = {
+            "device": own,
+            "n": int(number),
+            "title": self.text("draft_title", n=number),
+            "comment": f"{own}: {self.describe(rule)}",
+            "editable": draft is not None,
+        }
+        if draft is not None:
+            data.update(draft)
+        return json.dumps(data)
+
+    async def set_adopted(self, hash, params):
+        if self.busy():
+            return self.busy()
+        number = params["suggestion"]
+        rule = self._rule(number)
+        if rule is None:
+            return self.text("unknown", n=number)
+        name = str(params.get("automation") or "").strip()
+        exists = await fhem.sendCommandHash(
+            self.hash, f"defined($defs{{{fhem.perlString(name)}}}) ? 1 : 0"
+        )
+        if not name or str(exists) != "1":
+            return self.text("no_automation", name=name)
+        self.miner.accept(rule, name)
+        rule.suggestion = None
+        await fhem.CommandDeleteReading(
+            self.hash, f"{self.hash['NAME']} suggestion_{number}"
+        )
+        self._dirty = True
+        await self.save()
+        await self.update_readings()
+        return self.text("accepted", name=name)
+
     async def set_reject(self, hash, params):
         if self.busy():
             return self.busy()
@@ -1406,9 +1530,12 @@ class habits(generic.FhemModule):
         detail = await super().FW_detailFn(hash, args, argsh)
         if self.busy():
             return f"<div>{html.escape(self.busy())}</div><br>" + str(detail or "")
-        return self.suggestions_html() + str(detail or "")
+        editor = await fhem.sendCommandHash(self.hash, EDITOR_DEVICE)
+        return self.suggestions_html(str(editor or "")) + str(detail or "")
 
-    def suggestions_html(self):
+    def suggestions_html(self, editor=""):
+        """editor: a device of the automations editor, the suggestions can be
+        changed there before they are saved"""
         name = self.hash["NAME"]
         rows = []
         for rule in self.miner.suggestions():
@@ -1423,6 +1550,15 @@ class habits(generic.FhemModule):
                     f'encodeURIComponent({cmd})+"&XHR=1",function(r){{'
                     f"if(r)FW_okDialog(r);setTimeout(function(){{location.reload()}},500)}})'>"
                     f"{html.escape(self.text(label))}</button>"
+                )
+            if editor and not rule.model:
+                url = json.dumps(
+                    f"?detail={quote(editor)}#habit={quote(name)}:{number}"
+                )
+                buttons.insert(
+                    0,
+                    f'<button class="fhemButton" onclick=\'location.href=FW_root+'
+                    f"{html.escape(url)}'>{html.escape(self.text('edit'))}</button>",
                 )
             rows.append(
                 f"<tr><td>{number}</td><td>{html.escape(self.describe(rule))}</td>"

@@ -1047,6 +1047,77 @@ def test_device_following_another_by_itself_is_no_habit():
     assert other.coupled_actions[("lamp_b", "color_temp 186")] == 6
 
 
+def test_suggestion_as_doif_draft_for_the_editor():
+    from fhempy.lib.doif_editor import parser
+    from fhempy.lib.habits.habits import doif_draft
+    from fhempy.lib.habits.miner import Rule
+
+    rule = Rule("event", ("motion", "motion", "on"), ("light", "on"), START)
+    rule.conditions = [
+        {"f": "lux:illuminance", "op": "<=", "v": 200.0},
+        {"f": "@dark", "op": "==", "v": "yes"},
+        {"f": "@time", "op": ">", "v": 1019},
+    ]
+    draft = doif_draft(rule)
+    assert draft["def"] == (
+        '([motion:motion] eq "on" and [?lux:illuminance] <= 200 and '
+        "[?{sunset()}-{sunrise()}] and [?17:00-23:59]) (set light on)"
+    )
+    idle = Rule("idle", ("motion", "motion", "on"), ("light", "off"), START)
+    idle.minutes = [4]
+    assert doif_draft(idle) == {
+        "def": '(["^motion$:^motion: on$"]) (set light off)',
+        "attrs": {"wait": "240", "do": "always resetwait"},
+    }
+    timed = Rule("time", ("@time", 450, ""), ("blind", "up"), START)
+    assert doif_draft(timed)["def"] == "([07:30]) (set blind up)"
+    # the editor understands all of them as building blocks
+    for item in (draft, doif_draft(idle), doif_draft(timed)):
+        model = parser.parse_rule(item["def"], item["attrs"])
+        assert model["error"] == ""
+        assert parser.generate_definition(model) == item["def"]
+    # a model over many values only habits can decide
+    rule.model = {"features": []}
+    assert doif_draft(rule) is None
+
+
+@pytest.mark.asyncio
+async def test_suggestion_saved_in_the_editor_counts_as_accepted(mocker):
+    mock_fhem.mock_module(mocker)
+    module = habits(logger)
+    module.hash = {"NAME": "hb"}
+    m = make_miner()
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+    module.miner = m
+    rule = event_suggestions(m)[0]
+    draft = json.loads(
+        await module.get_draft(module.hash, {"suggestion": rule.suggestion})
+    )
+    assert draft["editable"] and draft["def"].endswith("(set light on)")
+    # the detail page of habits links to the editor
+    assert f"#habit=hb:{rule.suggestion}" in module.suggestions_html("automations")
+    assert "#habit=" not in module.suggestions_html("")
+
+    async def send(hash, cmd, fields=None):
+        return "1" if "di_motion" in cmd else "0"
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    mocker.patch.object(module, "save", mocker.AsyncMock())
+    mocker.patch.object(module, "update_readings", mocker.AsyncMock())
+    number = rule.suggestion
+    assert "doesn't exist" in await module.set_adopted(
+        module.hash, {"suggestion": number, "automation": "missing"}
+    )
+    result = await module.set_adopted(
+        module.hash, {"suggestion": number, "automation": "di_motion"}
+    )
+    assert "di_motion" in result
+    assert rule.status == "accepted" and rule.accepted == "di_motion"
+    assert rule.suggestion is None
+
+
 def test_history_is_replayed():
     m = make_miner()
     m.start_replay(START)

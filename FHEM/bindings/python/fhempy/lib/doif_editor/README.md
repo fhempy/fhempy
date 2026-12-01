@@ -27,7 +27,8 @@ The editor uses the whole page, like the automation editor of Home Assistant:
 - **phones:** blocks and settings open as bottom sheets, *Add* is a button at the bottom.
 - **recipes** on the start page: light on motion, schedule, lights on at dusk, window open → heating, appliance done,
   door notification, everybody left. fhempy asks only for the devices (suggested by their type, not by name) and uses
-  one device for all places of the recipe. Suggestions of the [habits](../habits/README.md) module are shown there too.
+  one device for all places of the recipe. Suggestions of the [habits](../habits/README.md) module are shown there too:
+  *Edit* opens one as a new automation to change it before saving, saved it counts as accepted in habits.
 - **for power users:** undo/redo, Ctrl+S, Del, Ctrl+D (duplicate), `/` (search), nested logic with brackets
   (case menu), all DOIF attributes, Perl mode, the code view.
 
