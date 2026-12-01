@@ -707,7 +707,7 @@
       g_when: "Auslöser", g_only: "Bedingungen", g_then: "Aktionen", g_flow: "Ablauf",
       z_when: "WENN", z_whenSub: "das startet die Automation", z_elseif: "SONST WENN", z_only: "UND NUR WENN",
       ways_: "wenn eine dieser Möglichkeiten zutrifft", allCases: "gilt für alle Möglichkeiten", editLogic: "Experten-Ansicht", overview_: "Einfache Ansicht",
-      wayNew: "Weitere Möglichkeit (oder)", wayAdd: "Zu dieser Möglichkeit hinzufügen", allAdd: "Bedingung für alle Möglichkeiten",
+      wayNew: "Weitere Möglichkeit (oder)", wayAdd: "Zu dieser Möglichkeit hinzufügen", wayDel: "Diese Möglichkeit entfernen", allAdd: "Bedingung für alle Möglichkeiten",
       wk_time: "Uhrzeit", wk_sun: "Sonnenauf-/untergang", wk_cmp: "Gerät meldet / hat Wert", wk_range: "Nur zwischen Uhrzeiten",
       s_when: "wenn", s_soon: "sobald", s_each: "jeweils nur wenn",
       z_onlySub: "wird dann geprüft", z_then: "DANN", z_else: "SONST", z_elseSub: "wenn keiner der Fälle davor zutrifft",
@@ -773,7 +773,7 @@
       g_when: "Triggers", g_only: "Conditions", g_then: "Actions", g_flow: "Flow",
       z_when: "WHEN", z_whenSub: "this starts the automation", z_elseif: "ELSE IF", z_only: "AND ONLY IF",
       ways_: "when one of these options applies", allCases: "applies to all options", editLogic: "Expert view", overview_: "Simple view",
-      wayNew: "Another option (or)", wayAdd: "Add to this option", allAdd: "Condition for all options",
+      wayNew: "Another option (or)", wayAdd: "Add to this option", wayDel: "Remove this option", allAdd: "Condition for all options",
       wk_time: "Time", wk_sun: "Sunrise / sunset", wk_cmp: "Device reports / has value", wk_range: "Only between times",
       s_when: "if", s_soon: "as soon as", s_each: "in each case only if",
       z_onlySub: "is checked then", z_then: "THEN", z_else: "ELSE", z_elseSub: "if none of the cases before applies",
@@ -1540,7 +1540,10 @@
       ".st-tree{border-left:3px solid var(--line);padding-left:10px;margin:4px 0}.st-tree.or{border-color:#E7C8FF}.st-tree .hd{font-size:11px;font-weight:800;color:var(--mu);letter-spacing:.06em;margin:4px 0;display:flex;gap:6px;align-items:center}" +
       ".st-tree .hd button{height:22px;padding:0 9px;border-radius:11px;border:1px solid var(--line);background:#fff;font-size:11px;font-weight:800;color:var(--violet);cursor:pointer}" +
       ".st-tree .st-b{margin:5px 0}" +
-      ".st-wplus{width:30px;height:30px;margin-left:auto;align-self:center;opacity:.55}.st-way:hover .st-wplus{opacity:1}" +
+      ".st-bdel{width:28px;height:28px;opacity:0}.st-b:hover .st-bdel,.st-b.sel .st-bdel{opacity:.7}.st-bdel:hover{opacity:1!important;color:var(--red)}" +
+      ".st-lx{display:none;vertical-align:middle;margin-left:3px;color:var(--mu);cursor:pointer}.st-lx svg{width:13px;height:13px}.st-lf:hover .st-lx,.st-lf.sel .st-lx{display:inline-block}.st-lx:hover{color:var(--red)}" +
+      "@media (hover:none){.st-bdel{opacity:.6}}" +
+      ".st-wplus{width:30px;height:30px;align-self:center;opacity:.55}.st-way .st-wplus:first-of-type{margin-left:auto}.st-way:hover .st-wplus{opacity:1}" +
       ".st-wmenu{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px 22px}.st-wmenu button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;color:var(--tx);cursor:pointer}.st-wmenu button:hover{border-color:var(--blue);color:var(--blue)}" +
       ".st-wnew{display:inline-flex;align-items:center;gap:6px;margin:8px 0 0 4px;font-size:13px;font-weight:600;color:var(--blue);cursor:pointer}.st-wnew:hover{text-decoration:underline}" +
       ".st-zr{margin-left:auto;font-size:12px}.st-way{cursor:default;align-items:flex-start;line-height:1.55}.st-way .ic{margin-top:1px}.st-way .tx{padding-top:5px}" +
@@ -1700,7 +1703,9 @@
   function blockHtml(sel, iconName, P, missing, live) {
     var s = attr(JSON.stringify(sel));
     return '<div class="st-b st-item' + (sameSel(sel, S.sel) ? " sel" : "") + (missing ? " miss" : "") + '" draggable="true" data-sel="' + s + '" data-idx="' + (sel.i !== undefined ? sel.i : sel.flat) + '">' +
-      '<div class="ic">' + icon(iconName) + '</div><div class="tx">' + partsHtml(P) + "</div>" + (live || "") + '<span class="grip">' + icon("grip", "s") + "</span></div>";
+      '<div class="ic">' + icon(iconName) + '</div><div class="tx">' + partsHtml(P) + "</div>" + (live || "") +
+      '<button class="st-ib st-bdel" data-s="itemdel" data-sel="' + s + '" title="' + attr(t("remove")) + '">' + icon("x", "s") + "</button>" +
+      '<span class="grip">' + icon("grip", "s") + "</span></div>";
   }
   function zoneHtml(ci, z, items, join) {
     var h = "";
@@ -1739,7 +1744,8 @@
         var inner = partsHtml(g.p);
         if (!g.x) return inner;
         var sel = { ci: ci, z: "tree", path: g.x.path };
-        return '<span class="st-lf st-item' + (sameSel(sel, S.sel) ? " sel" : "") + (leafMissing(g.x.l) ? " miss" : "") + '" data-sel="' + attr(JSON.stringify(sel)) + '">' + inner + "</span>";
+        return '<span class="st-lf st-item' + (sameSel(sel, S.sel) ? " sel" : "") + (leafMissing(g.x.l) ? " miss" : "") + '" data-sel="' + attr(JSON.stringify(sel)) + '">' + inner +
+          '<i class="st-lx" data-s="itemdel" data-sel="' + attr(JSON.stringify(sel)) + '" title="' + attr(t("remove")) + '">' + icon("x", "s") + "</i></span>";
       }).join(" ");
     }
     function leaves(list, join) {
@@ -1761,7 +1767,8 @@
       } else P = [{ c: "op", x: t("s_soon") }].concat(leaves(r.states, "s_and"));
       if (P.length && P[0].c === "op") P[0] = { c: P[0].c, x: cap(P[0].x), x2: P[0].x2 };
       h += '<div class="st-b st-way"><div class="ic">' + icon(leafIcon(first)) + '</div><div class="tx">' + lk(P) + "</div>" +
-        '<button class="st-ib st-wplus" data-s="waymenu" data-ci="' + ci + '" data-w="' + i + '" title="' + attr(t("wayAdd")) + '">' + icon("plus", "s") + "</button></div>" + wayMenuHtml(ci, String(i));
+        '<button class="st-ib st-wplus" data-s="waymenu" data-ci="' + ci + '" data-w="' + i + '" title="' + attr(t("wayAdd")) + '">' + icon("plus", "s") + "</button>" +
+        '<button class="st-ib st-wplus" data-s="waydel" data-ci="' + ci + '" data-w="' + i + '" title="' + attr(t("wayDel")) + '">' + icon("trash", "s") + "</button></div>" + wayMenuHtml(ci, String(i));
     });
     h += '<div class="st-add" data-s="waymenu" data-ci="' + ci + '" data-w="new">' + icon("plus", "s") + esc(t("wayNew")) + "</div>" + wayMenuHtml(ci, "new") + "</div>";
     h += '<div class="st-z z-only"><div class="st-zl"><b>' + esc(t("z_only")) + "</b><span>" + esc(t("allCases")) + "</span></div>";
@@ -2176,7 +2183,11 @@
     if (sel.z === "case") { if (S.model.cases.length > 1) { S.model.cases.splice(sel.ci, 1); fixKinds(); } }
     else if (sel.z === "when" || sel.z === "only") { var sp = splitCond(c.cond); sp[sel.z].splice(sel.i, 1); c.cond = joinCond(sp); }
     else if (sel.z === "tree") { if (c._treeEdit || !wayRemove(c, selObj(sel))) removeNode(c, sel.path); }
-    else if (sel.z === "then") c.blocks[sel.bi].cmds.splice(sel.k, 1);
+    else if (sel.z === "then") {
+      c.blocks[sel.bi].cmds.splice(sel.k, 1);
+      // an emptied step goes away together with its wait
+      if (!c.blocks[sel.bi].cmds.length && c.blocks.length > 1) c.blocks.splice(sel.bi, 1);
+    }
     else if (sel.z === "wait") removeWait(c, sel.bi);
     S.sel = null; S.phoneInsp = false;
     changed();
@@ -2370,6 +2381,12 @@
         case "waymenu":
           var wk = String($t.data("w")), wm = S.wayMenu;
           S.wayMenu = wm && wm.ci === ci && wm.w === wk ? null : { ci: ci, w: wk }; renderCanvas(); break;
+        case "itemdel":
+          var dsel = JSON.parse($t.attr("data-sel")); delete dsel.flat; S.sel = dsel; removeSel(); break;
+        case "waydel":
+          var wc = m.cases[ci], ww = waysOf(wc);
+          if (ww) { ww.rows.splice(+$t.data("w"), 1); wc.cond = waysToCond(ww); S.sel = null; S.wayMenu = null; changed(); }
+          break;
         case "waypick": wayAdd(ci, String($t.data("w")), String($t.data("k"))); break;
         case "treeedit": var te = m.cases[ci]; if (te._treeEdit) delete te._treeEdit; else te._treeEdit = true; renderStudio(); break;
         case "treeview": var tc2 = m.cases[S.sel.ci]; if (splitCond(tc2.cond).ok) { tc2._tree = !tc2._tree; renderStudio(); } break;
