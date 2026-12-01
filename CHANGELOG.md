@@ -2,6 +2,33 @@
 
 <!-- version list -->
 
+## v2.26.5 (2026-12-01)
+
+### Bug Fixes
+
+- **habits**: Devices which follow others by themselves are no habit
+  ([#1125](https://github.com/fhempy/fhempy/pull/1125),
+  [`902ddf2`](https://github.com/fhempy/fhempy/commit/902ddf2a63c8e14f675eb0c3f8ff5bad7c35d418))
+
+- **habits**: Get candidates answers before FHEM stops waiting
+  ([#1124](https://github.com/fhempy/fhempy/pull/1124),
+  [`b172658`](https://github.com/fhempy/fhempy/commit/b172658fba0062f29a18438a34881f75f5a11d04))
+
+### Features
+
+- **doif_editor**: Device picker uses the full inspector height
+  ([#1126](https://github.com/fhempy/fhempy/pull/1126),
+  [`2b4ee0a`](https://github.com/fhempy/fhempy/commit/2b4ee0a68a67f4323e85158ef9c651841322240a))
+
+- **doif_editor**: Nested conditions shown and edited as simple options
+  ([#1127](https://github.com/fhempy/fhempy/pull/1127),
+  [`b81153f`](https://github.com/fhempy/fhempy/commit/b81153f24ad55c798b3b23bbea6d2338441802c0))
+
+- **doif_editor**: Reading calculations and comparisons as blocks
+  ([#1123](https://github.com/fhempy/fhempy/pull/1123),
+  [`c337022`](https://github.com/fhempy/fhempy/commit/c33702223eb0cf7ab2c4d56325f4a57849c1fb07))
+
+
 ## v2.26.4 (2026-12-01)
 
 ### Features
