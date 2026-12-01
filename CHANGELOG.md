@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.26.4 (2026-12-01)
+
+### Features
+
+- **doif_editor**: Full width, zoomable relation map, Health check tab
+  ([#1122](https://github.com/fhempy/fhempy/pull/1122),
+  [`8d34c7d`](https://github.com/fhempy/fhempy/commit/8d34c7d1499c405145ae744918132d3f5a1ca7f5))
+
+
 ## v2.26.3 (2026-11-30)
 
 ### Bug Fixes
