@@ -120,6 +120,11 @@ IDLE_MIN_QUIET = 20
 # quiet times shorter than this never matter
 IDLE_MIN_GAP = 60
 MAX_GAPS = 300
+# a device which changes by itself (no set command) within COUPLED_SECONDS
+# after the trigger follows it: a group, a binding, a bridge or an
+# automation outside FHEM. A person doesn't react that fast, and it is
+# automated already: no habit when most hits are like that
+COUPLED_SECONDS = 1.5
 # the same trigger value again counts as new occurrence after this time
 REPEAT_SECONDS = 600
 # hits of a streak must be apart, switching on and off 3 times in a minute
@@ -212,6 +217,11 @@ def _mostly_leaving(rule, hits):
     return rule.kind == "event" and hits > 0 and rule.leaves * 2 >= hits
 
 
+def _mostly_automatic(rule, hits):
+    """the device followed the trigger by itself in most hits"""
+    return rule.kind == "event" and hits > 0 and rule.coupled * 2 >= hits
+
+
 def _usable(name, value):
     """a stored value of the history which is still a feature"""
     reading = name.partition(":")[2]
@@ -285,8 +295,10 @@ class Rule:
         self.last_seen = created
         self.last_eval_day = 0
         self.last_hit_day = 0
-        # event rules: hits which were leaving the room
+        # event rules: hits which were leaving the room, hits where the
+        # device followed the trigger by itself within COUPLED_SECONDS
         self.leaves = 0
+        self.coupled = 0
         # idle rules: quiet times of the sensor (seconds, from IDLE_MIN_GAP)
         # while the device was on and someone came back, number of all
         self.gaps = []
@@ -315,6 +327,7 @@ class Rule:
             "last_eval_day": self.last_eval_day,
             "last_hit_day": self.last_hit_day,
             "leaves": self.leaves,
+            "coupled": self.coupled,
             "gaps": self.gaps,
             "quiet": self.quiet,
         }
@@ -336,6 +349,7 @@ class Rule:
             "last_eval_day",
             "last_hit_day",
             "leaves",
+            "coupled",
             "gaps",
             "quiet",
         ):
@@ -393,6 +407,8 @@ class Miner:
         self.by_target = collections.defaultdict(set)
         self.time_rules = set()  # keys of the rules of a time of day
         self.action_counts = collections.Counter()
+        # actions which followed a change of another device by itself
+        self.coupled_actions = collections.Counter()
         self.user_devices = set()
         self.changed = {}  # (device, reading) -> time of the last change
         self._pins = None
@@ -447,6 +463,7 @@ class Miner:
             "started": self.started,
             "rules": [rule.to_json() for rule in self.rules.values()],
             "action_counts": [[list(k), v] for k, v in self.action_counts.items()],
+            "coupled_actions": [[list(k), v] for k, v in self.coupled_actions.items()],
             "user_devices": sorted(self.user_devices),
             "ignored": sorted(self.ignored),
             "next_id": self.next_id,
@@ -470,6 +487,8 @@ class Miner:
                 continue
         for key, count in data.get("action_counts", []):
             self.action_counts[tuple(key)] = count
+        for key, count in data.get("coupled_actions", []):
+            self.coupled_actions[tuple(key)] = count
         self.user_devices = set(data.get("user_devices", []))
         self.ignored = set(data.get("ignored", []))
         self._pins = None
@@ -833,8 +852,20 @@ class Miner:
         self.last_action = f"{device} {command}"
         self._trim_recent(timestamp)
         self._note_echoes(timestamp, device)
-        touched = self._resolve_pending(timestamp, action)
-        touched.extend(self._new_candidates(timestamp, action))
+        # no set command: the device changed by itself
+        physical = (
+            timestamp - self.last_sets.get(device, (-1e12,))[0] > SET_ECHO_SECONDS
+        )
+        if physical and any(
+            0 <= timestamp - occurred <= COUPLED_SECONDS and trigger[0] != device
+            for occurred, trigger, _ in self.recent
+        ):
+            # followed another device by itself
+            self.coupled_actions[action] += 1
+            if self._automatic_action(action):
+                self._withdraw_action(action)
+        touched = self._resolve_pending(timestamp, action, physical)
+        touched.extend(self._new_candidates(timestamp, action, physical))
         touched.extend(self._time_action(timestamp, action))
         if self._maybe_leaving(timestamp, action) and self.deferred is None:
             # maybe leaving the room: suggested once that is clear, a
@@ -1042,7 +1073,32 @@ class Miner:
         self.next_id += 1
         self.new_suggestions.append(rule)
 
-    def _resolve_pending(self, timestamp, action):
+    def _automatic_action(self, action):
+        """the device does it mostly by itself, following other devices"""
+        return self.coupled_actions[action] * 2 >= max(self.action_counts[action], 1)
+
+    def _withdraw_action(self, action):
+        for key in list(self.by_action.get(action, ())):
+            rule = self.rules[key]
+            if rule.status == "suggested":
+                self.withdrawn.append(rule.suggestion)
+                rule.suggestion = None
+                rule.status = "candidate"
+
+    def _hit(self, rule, timestamp, occurred, physical):
+        delay = round(timestamp - occurred, 1)
+        rule.delays = (rule.delays + [delay])[-20:]
+        if physical and delay <= COUPLED_SECONDS:
+            rule.coupled += 1
+            hits = sum(o[1] for o in rule.observations) + 1
+            if rule.status == "suggested" and _mostly_automatic(rule, hits):
+                # it follows the trigger by itself, e.g. a group
+                self.withdrawn.append(rule.suggestion)
+                rule.suggestion = None
+                rule.status = "candidate"
+                self._release_redundant(rule.action)
+
+    def _resolve_pending(self, timestamp, action, physical=False):
         """observations of existing rules of the device: hit or miss"""
         touched = []
         for key in self.by_target.get(action[0], ()):
@@ -1053,14 +1109,14 @@ class Miner:
             rule = self.rules[key]
             occurred, sid = pending
             if rule.action == action:
-                rule.delays = (rule.delays + [round(timestamp - occurred, 1)])[-20:]
+                self._hit(rule, timestamp, occurred, physical)
                 self._observe(rule, occurred, 1, sid)
                 touched.append(rule)
             else:
                 self._observe(rule, occurred, 0, sid)
         return touched
 
-    def _new_candidates(self, timestamp, action):
+    def _new_candidates(self, timestamp, action, physical=False):
         """new rules from the triggers just before the action"""
         touched = []
         seen = set()
@@ -1076,7 +1132,7 @@ class Miner:
             if key in self.rules or key in self.ignored:
                 continue
             rule = self._add_rule(Rule("event", trigger, action, timestamp))
-            rule.delays = [round(timestamp - occurred, 1)]
+            self._hit(rule, timestamp, occurred, physical)
             self._observe(rule, occurred, 1, sid)
             touched.append(rule)
         return touched
@@ -1404,6 +1460,8 @@ class Miner:
                 continue
             hits = sum(o[1] for o in rule.observations)
             if hits < self.min_streak or _mostly_leaving(rule, hits):
+                continue
+            if _mostly_automatic(rule, hits) or self._automatic_action(rule.action):
                 continue
             analysis = self.analyse(rule, now)
             if self.qualifies(analysis):

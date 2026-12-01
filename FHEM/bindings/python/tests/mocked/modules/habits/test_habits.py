@@ -259,7 +259,8 @@ def test_channel_of_a_device_and_no_sensors():
         t = START + day * 86400 + 19 * 3600 + day * 60
         m.handle_event(t, "motion", "motion", "on")
         m.handle_event(t + 2, "dummy_motion", "state", "on")
-        m.handle_event(t + 3, "relay", "state_l1", "ON")
+        # by hand, a few seconds later
+        m.handle_event(t + 6, "relay", "state_l1", "ON")
         m.advance(t + 100)
         m.handle_event(t + 3000, "relay", "state_l1", "OFF")
         m.handle_event(t + 3001, "dummy_motion", "state", "off")
@@ -565,8 +566,9 @@ def test_lamp_twin_needs_an_echo_of_a_set():
     m.advance(t + 10)
     assert m.action_counts[("light", "on")] == before + 1
     assert not any(r.action[0] == "lamp2" for r in m.rules.values())
-    # "if light on then lamp2 ON" was suggested before they were twins
-    assert len(m.withdrawn) == 2
+    # "if light on then lamp2 ON" is never suggested: lamp2 follows by
+    # itself within a second, before and after they are twins
+    assert not [r for r in m.suggestions() if r.action[0] == "lamp2"]
 
 
 def test_lamps_of_a_group_are_no_twins():
@@ -1013,6 +1015,36 @@ async def test_candidates_answer_before_fhem_gives_up(monkeypatch):
     assert "still computing" in await module._answer("x", compute)
     await asyncio.sleep(0.3)
     assert await module._answer("x", compute) == "result"
+
+
+def test_device_following_another_by_itself_is_no_habit():
+    m = make_miner()
+    m.device_info.update(
+        {
+            "lamp_a": {"sets": ["on", "off", "color_temp"]},
+            "lamp_b": {"sets": ["on", "off", "color_temp"]},
+        }
+    )
+    m.handle_event(START, "lamp_a", "color_mode", "xy")
+    m.handle_event(START, "lamp_b", "color_temp", "300")
+    for day in range(6):
+        t = START + day * 86400 + 20 * 3600
+        # a group or a bridge: lamp b follows lamp a within a fraction of
+        # a second, without set command
+        m.handle_event(t, "lamp_a", "color_mode", "color_temp")
+        m.handle_event(t + 0.3, "lamp_b", "color_temp", "186")
+        m.advance(t + 100)
+        m.handle_event(t + 3600, "lamp_a", "color_mode", "xy")
+        m.handle_event(t + 3600.3, "lamp_b", "color_temp", "300")
+        m.advance(t + 3700)
+    assert m.user_actions >= 6
+    rule = m.rules["event|lamp_a|color_mode|color_temp|>|lamp_b|color_temp 186"]
+    assert rule.coupled >= 5
+    # neither "when lamp a, then lamp b" nor "every day at 20:00"
+    assert m.suggestions() == []
+    other = Miner(now=START)
+    other.load(json.loads(json.dumps(m.to_json())))
+    assert other.coupled_actions[("lamp_b", "color_temp 186")] == 6
 
 
 def test_history_is_replayed():
