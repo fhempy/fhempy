@@ -706,7 +706,9 @@
       loadingDevices: "Geräte werden geladen …", noMatch: "Kein Gerät passt zur Suche", noDevices: "Keine Geräte gefunden",
       g_when: "Auslöser", g_only: "Bedingungen", g_then: "Aktionen", g_flow: "Ablauf",
       z_when: "WENN", z_whenSub: "das startet die Automation", z_elseif: "SONST WENN", z_only: "UND NUR WENN",
-      ways_: "in einem dieser Fälle", allCases: "gilt in allen Fällen", editLogic: "Logik bearbeiten", overview_: "Übersicht",
+      ways_: "wenn eine dieser Möglichkeiten zutrifft", allCases: "gilt für alle Möglichkeiten", editLogic: "Experten-Ansicht", overview_: "Einfache Ansicht",
+      wayNew: "Weitere Möglichkeit (oder)", wayAdd: "Zu dieser Möglichkeit hinzufügen", allAdd: "Bedingung für alle Möglichkeiten",
+      wk_time: "Uhrzeit", wk_sun: "Sonnenauf-/untergang", wk_cmp: "Gerät meldet / hat Wert", wk_range: "Nur zwischen Uhrzeiten",
       s_when: "wenn", s_soon: "sobald", s_each: "jeweils nur wenn",
       z_onlySub: "wird dann geprüft", z_then: "DANN", z_else: "SONST", z_elseSub: "wenn keiner der Fälle davor zutrifft",
       drop_when: "Auslöser hierher ziehen oder tippen", drop_only: "Bedingung (optional)", drop_then: "Aktion hierher ziehen oder tippen",
@@ -770,7 +772,9 @@
       loadingDevices: "Loading devices …", noMatch: "No device matches the search", noDevices: "No devices found",
       g_when: "Triggers", g_only: "Conditions", g_then: "Actions", g_flow: "Flow",
       z_when: "WHEN", z_whenSub: "this starts the automation", z_elseif: "ELSE IF", z_only: "AND ONLY IF",
-      ways_: "in one of these cases", allCases: "applies to all cases", editLogic: "Edit logic", overview_: "Overview",
+      ways_: "when one of these options applies", allCases: "applies to all options", editLogic: "Expert view", overview_: "Simple view",
+      wayNew: "Another option (or)", wayAdd: "Add to this option", allAdd: "Condition for all options",
+      wk_time: "Time", wk_sun: "Sunrise / sunset", wk_cmp: "Device reports / has value", wk_range: "Only between times",
       s_when: "if", s_soon: "as soon as", s_each: "in each case only if",
       z_onlySub: "is checked then", z_then: "THEN", z_else: "ELSE", z_elseSub: "if none of the cases before applies",
       drop_when: "Drag a trigger here or tap", drop_only: "Condition (optional)", drop_then: "Drag an action here or tap",
@@ -1277,6 +1281,66 @@
     rows.sort(function (a, b) { return (a.starts.length ? clockMin(a.starts[0].l) : 10000) - (b.starts.length ? clockMin(b.starts[0].l) : 10000); });
     return { rows: rows, common: common };
   }
+  // back from ways to a condition: ((starts) and states) or ... , and common
+  function waysToCond(w) {
+    function grp(t, list) { return list.length === 1 ? list[0] : { t: t, items: list }; }
+    var rows = w.rows.map(function (r) {
+      var items = [];
+      if (r.starts.length) items.push(grp("or", r.starts.map(function (x) { return x.l; })));
+      r.states.forEach(function (x) { items.push(x.l); });
+      return items.length ? grp("and", items) : null;
+    }).filter(function (n) { return n; });
+    var items = rows.length ? [grp("or", rows)] : [];
+    if (items.length && items[0].t === "and" && w.common.length) items = items[0].items.slice();
+    w.common.forEach(function (x) { items.push(x.l); });
+    return items.length ? grp("and", items) : { t: "and", items: [] };
+  }
+  function pathOf(node, obj, path) {
+    if (node === obj) return path;
+    if (!isGroup(node)) return null;
+    for (var k = 0; k < node.items.length; k++) { var r = pathOf(node.items[k], obj, path.concat([k])); if (r) return r; }
+    return null;
+  }
+  // cases in a plain WHEN / ONLY IF view become ways when another option is added
+  function waysOf(c) {
+    var w = caseWays(isGroup(c.cond) ? c.cond : { t: "and", items: c.cond ? [c.cond] : [] });
+    if (!w) return null;
+    if (w.rows.length === 1 && !w.common.length) {
+      // a single way: its checked-only conditions belong to all options
+      var r = w.rows[0];
+      if (r.starts.length) { w.common = r.states; r.states = []; }
+    }
+    return w;
+  }
+  function wayAdd(ci, target, kind) {
+    var c = S.model.cases[ci], w = waysOf(c);
+    if (!w) return;
+    var start = kind === "time" || kind === "sun", row;
+    if (target === "new") { row = { starts: [], states: [] }; w.rows.push(row); }
+    else if (target !== "all") row = w.rows[+target];
+    var holdsAll = target === "all" || (row && (row.starts.length || start));
+    var leaf = newPalLeaf(kind, !start && holdsAll), x = { l: leaf, path: [] };
+    if (target === "all") w.common.push(x);
+    else if (start) row.starts.push(x);
+    else row.states.push(x);
+    c.cond = waysToCond(w);
+    delete c._treeEdit;
+    var path = pathOf(c.cond, leaf, []);
+    S.sel = { ci: ci, z: "tree", path: path || [] };
+    S.pick = needsPick(leaf); S.pickQ = ""; S.pickAll = false; S.pickFocus = S.pick; S.phoneInsp = phone(); S.wayMenu = null;
+    changed(true);
+  }
+  // remove a leaf so that the ways stay a clean OR of ANDs
+  function wayRemove(c, leaf) {
+    var w = waysOf(c);
+    if (!w) return false;
+    function keep(x) { return x.l !== leaf; }
+    w.common = w.common.filter(keep);
+    w.rows.forEach(function (r) { r.starts = r.starts.filter(keep); r.states = r.states.filter(keep); });
+    w.rows = w.rows.filter(function (r) { return r.starts.length || r.states.length; });
+    c.cond = waysToCond(w);
+    return true;
+  }
   // parts of the moments of a way: "at 8:00 and 17:00"
   function startParts(starts) {
     var P = [];
@@ -1476,6 +1540,9 @@
       ".st-tree{border-left:3px solid var(--line);padding-left:10px;margin:4px 0}.st-tree.or{border-color:#E7C8FF}.st-tree .hd{font-size:11px;font-weight:800;color:var(--mu);letter-spacing:.06em;margin:4px 0;display:flex;gap:6px;align-items:center}" +
       ".st-tree .hd button{height:22px;padding:0 9px;border-radius:11px;border:1px solid var(--line);background:#fff;font-size:11px;font-weight:800;color:var(--violet);cursor:pointer}" +
       ".st-tree .st-b{margin:5px 0}" +
+      ".st-wplus{width:30px;height:30px;margin-left:auto;align-self:center;opacity:.55}.st-way:hover .st-wplus{opacity:1}" +
+      ".st-wmenu{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px 22px}.st-wmenu button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;color:var(--tx);cursor:pointer}.st-wmenu button:hover{border-color:var(--blue);color:var(--blue)}" +
+      ".st-wnew{display:inline-flex;align-items:center;gap:6px;margin:8px 0 0 4px;font-size:13px;font-weight:600;color:var(--blue);cursor:pointer}.st-wnew:hover{text-decoration:underline}" +
       ".st-zr{margin-left:auto;font-size:12px}.st-way{cursor:default;align-items:flex-start;line-height:1.55}.st-way .ic{margin-top:1px}.st-way .tx{padding-top:5px}" +
       ".st-lf{cursor:pointer;border-radius:6px;padding:1px 3px;margin:0 -1px}.st-lf:hover{background:var(--line2)}.st-lf.sel{background:#E3EEFB;box-shadow:0 0 0 1px #9BC1EC}.st-lf.miss .sx{color:var(--red)}" +
       ".st-join>span{display:inline-block;height:22px;line-height:22px;padding:0 10px;border-radius:11px;background:var(--line2);font-size:11px;font-weight:800;color:var(--mu);text-transform:uppercase;letter-spacing:.06em}" +
@@ -1652,6 +1719,14 @@
       '</span><span class="st-chip" data-s="treegroup" data-ci="' + ci + '" data-path="' + attr(JSON.stringify(path)) + '">' + icon("plus", "s") + esc(t("addGroup2")) + "</span></div>";
     return h + "</div>";
   }
+  function wayMenuHtml(ci, target) {
+    var wm = S.wayMenu;
+    if (!wm || wm.ci !== ci || wm.w !== target) return "";
+    var kinds = target === "all" ? ["cmp", "range"] : ["time", "sun", "cmp", "range"];
+    return '<div class="st-wmenu">' + kinds.map(function (k) {
+      return '<button data-s="waypick" data-ci="' + ci + '" data-w="' + target + '" data-k="' + k + '">' + icon(k === "time" ? "clock" : k === "sun" ? "sun" : k === "range" ? "range" : "zap", "s") + esc(t("wk_" + k)) + "</button>";
+    }).join("") + "</div>";
+  }
   function waysHtml(ci, w) {
     function lk(P) {
       var groups = [];
@@ -1685,17 +1760,16 @@
         if (r.states.length) P = P.concat([{ c: "op", x: "· " + t("s_when") }]).concat(leaves(r.states, "s_and"));
       } else P = [{ c: "op", x: t("s_soon") }].concat(leaves(r.states, "s_and"));
       if (P.length && P[0].c === "op") P[0] = { c: P[0].c, x: cap(P[0].x), x2: P[0].x2 };
-      h += '<div class="st-b st-way"><div class="ic">' + icon(leafIcon(first)) + '</div><div class="tx">' + lk(P) + "</div></div>";
+      h += '<div class="st-b st-way"><div class="ic">' + icon(leafIcon(first)) + '</div><div class="tx">' + lk(P) + "</div>" +
+        '<button class="st-ib st-wplus" data-s="waymenu" data-ci="' + ci + '" data-w="' + i + '" title="' + attr(t("wayAdd")) + '">' + icon("plus", "s") + "</button></div>" + wayMenuHtml(ci, String(i));
     });
-    h += "</div>";
-    if (w.common.length) {
-      h += '<div class="st-z z-only"><div class="st-zl"><b>' + esc(t("z_only")) + "</b><span>" + esc(t("allCases")) + "</span></div>";
-      w.common.forEach(function (x, i) {
-        if (i) h += '<div class="st-join"><span>' + esc(t("s_and")) + "</span></div>";
-        h += blockHtml({ ci: ci, z: "tree", path: x.path }, leafIcon(x.l), leafParts(x.l), leafMissing(x.l), liveHtml(x.l)).replace(' draggable="true"', "");
-      });
-      h += "</div>";
-    }
+    h += '<div class="st-add" data-s="waymenu" data-ci="' + ci + '" data-w="new">' + icon("plus", "s") + esc(t("wayNew")) + "</div>" + wayMenuHtml(ci, "new") + "</div>";
+    h += '<div class="st-z z-only"><div class="st-zl"><b>' + esc(t("z_only")) + "</b><span>" + esc(t("allCases")) + "</span></div>";
+    w.common.forEach(function (x, i) {
+      if (i) h += '<div class="st-join"><span>' + esc(t("s_and")) + "</span></div>";
+      h += blockHtml({ ci: ci, z: "tree", path: x.path }, leafIcon(x.l), leafParts(x.l), leafMissing(x.l), liveHtml(x.l)).replace(' draggable="true"', "");
+    });
+    h += '<div class="st-add" data-s="waymenu" data-ci="' + ci + '" data-w="all">' + icon("plus", "s") + esc(t("allAdd")) + "</div>" + wayMenuHtml(ci, "all") + "</div>";
     return h;
   }
   function renderCanvas() {
@@ -1726,7 +1800,8 @@
         var sp = splitCond(c.cond);
         if (sp.ok && !c._tree) {
           h += '<div class="st-z z-when" data-zone="' + ci + '|when"><div class="st-zl"><b>' + esc(ci ? t("z_elseif") : t("z_when")) + "</b><span>" + esc(t("z_whenSub")) + "</span></div>" +
-            zoneHtml(ci, "when", sp.when, sp.wj) + '<div class="st-add' + (!sp.when.length && !sp.only.length ? " miss" : "") + '" data-s="add" data-ci="' + ci + '" data-z="when">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "when")) + "</div></div>";
+            zoneHtml(ci, "when", sp.when, sp.wj) + '<div class="st-add' + (!sp.when.length && !sp.only.length ? " miss" : "") + '" data-s="add" data-ci="' + ci + '" data-z="when">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "when")) + "</div>" +
+            (sp.when.length ? '<div class="st-wnew" data-s="waymenu" data-ci="' + ci + '" data-w="new">' + icon("plus", "s") + esc(t("wayNew")) + "</div>" + wayMenuHtml(ci, "new") : "") + "</div>";
           h += '<div class="st-z z-only" data-zone="' + ci + '|only"><div class="st-zl"><b>' + esc(t("z_only")) + "</b><span>" + esc(t("z_onlySub")) + "</span></div>" +
             zoneHtml(ci, "only", sp.only, sp.oj) + '<div class="st-add" data-s="add" data-ci="' + ci + '" data-z="only">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "only")) + "</div></div>";
         } else {
@@ -2100,7 +2175,7 @@
     if (!c) return;
     if (sel.z === "case") { if (S.model.cases.length > 1) { S.model.cases.splice(sel.ci, 1); fixKinds(); } }
     else if (sel.z === "when" || sel.z === "only") { var sp = splitCond(c.cond); sp[sel.z].splice(sel.i, 1); c.cond = joinCond(sp); }
-    else if (sel.z === "tree") removeNode(c, sel.path);
+    else if (sel.z === "tree") { if (c._treeEdit || !wayRemove(c, selObj(sel))) removeNode(c, sel.path); }
     else if (sel.z === "then") c.blocks[sel.bi].cmds.splice(sel.k, 1);
     else if (sel.z === "wait") removeWait(c, sel.bi);
     S.sel = null; S.phoneInsp = false;
@@ -2292,6 +2367,10 @@
           break;
         case "trigflip": var lf = selObj(S.sel); lf.check = !lf.check; changed(true); break;
         case "negate": var ln = selObj(S.sel); if (ln.not) delete ln.not; else ln.not = true; changed(true); break;
+        case "waymenu":
+          var wk = String($t.data("w")), wm = S.wayMenu;
+          S.wayMenu = wm && wm.ci === ci && wm.w === wk ? null : { ci: ci, w: wk }; renderCanvas(); break;
+        case "waypick": wayAdd(ci, String($t.data("w")), String($t.data("k"))); break;
         case "treeedit": var te = m.cases[ci]; if (te._treeEdit) delete te._treeEdit; else te._treeEdit = true; renderStudio(); break;
         case "treeview": var tc2 = m.cases[S.sel.ci]; if (splitCond(tc2.cond).ok) { tc2._tree = !tc2._tree; renderStudio(); } break;
         case "caseup": case "casedown":
