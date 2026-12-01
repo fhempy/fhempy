@@ -29,6 +29,14 @@ TEXT_OPS = ("eq", "ne", "lt", "gt", "le", "ge", "=~", "!~")
 OP_RE = r"(==|!=|<=|>=|=~|!~|<|>|\beq\b|\bne\b|\blt\b|\bgt\b|\ble\b|\bge\b)"
 VALUE_RE = r'("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|\[[^\[\]]+\])'
 READ_RE = rf"\[(\??)({NAME})(?::({READING}))?(?::({FORMAT}))?\]"
+# one side of a comparison: a reading, optionally calculated with a number,
+# e.g. ([outside:temperature]-2), [a:b] * 1.5
+SIDE_RE = re.compile(
+    rf"(?P<lp>\(\s*)?\[(?P<chk>\??)(?P<dev>{NAME})(?::(?P<rd>{READING}))?"
+    rf"(?::(?P<fmt>{FORMAT}))?\](?:(?P<sp>\s*)(?P<cop>[-+*/])\s*"
+    r"(?P<cv>\d+(?:\.\d+)?))?(?P<rp>\s*\))?"
+)
+CALC_OPS = ("+", "-", "*", "/")
 TIME_RE = r"\d{1,2}:\d{2}(?::\d{2})?"
 SUN_RE = r"\{(sunset|sunrise)(?:_abs)?\((-?\d*)\)\}"
 DAYS_RE = r"[0-9A-Za-zäöüÄÖÜ ]+|\[[^\[\]]+\]"
@@ -258,7 +266,13 @@ def _tokens(cond):
                 continue
         if char == "(" and atom_start is None:
             end = block_end(masked, i, "(", ")")
-            tokens.append(("(", cond[i + 1 : end - 1]))
+            after = skip_space(masked, end)
+            if not re.match(OP_RE, masked[after:]):
+                tokens.append(("(", cond[i + 1 : end - 1]))
+                i = end
+                continue
+            # "([a:b]-2) > ..." is one comparison, not a group
+            atom_start = i
             i = end
             continue
         if atom_start is None:
@@ -447,16 +461,73 @@ def _value(text):
         return {"k": "text", "v": text[1:-1]}
     if re.fullmatch(r"-?\d+(?:\.\d+)?", text):
         return {"k": "number", "v": text}
-    match = re.fullmatch(READ_RE, text)
-    if match:
-        return {
-            "k": "reading",
-            "dev": match.group(2),
-            "reading": match.group(3) or "",
-            "fmt": match.group(4) or "",
-            "check": match.group(1) == "?",
-        }
+    side = _side(text)
+    if side:
+        return dict(side, k="reading")
     return {"k": "code", "v": text}
+
+
+def _side(text):
+    """a reading, optionally calculated with a number: {dev, reading, fmt,
+    check, calc: {op, v, sp}, paren}"""
+    match = SIDE_RE.fullmatch(text.strip())
+    if not match or bool(match.group("lp")) != bool(match.group("rp")):
+        return None
+    side = {
+        "dev": match.group("dev"),
+        "reading": match.group("rd") or "",
+        "fmt": match.group("fmt") or "",
+        "check": match.group("chk") == "?",
+    }
+    if match.group("cop"):
+        side["calc"] = {
+            "op": match.group("cop"),
+            "v": match.group("cv"),
+            "sp": bool(match.group("sp")),
+        }
+    if match.group("lp"):
+        side["paren"] = True
+    return side
+
+
+def side_text(side, check_key="check"):
+    out = "[" + ("?" if side.get(check_key) else "") + side["dev"]
+    if side.get("reading"):
+        out += ":" + side["reading"]
+    if side.get("fmt"):
+        out += ":" + side["fmt"]
+    out += "]"
+    calc = side.get("calc")
+    if calc and calc.get("op") in CALC_OPS and calc.get("v") not in (None, ""):
+        sp = " " if calc.get("sp") else ""
+        out += f"{sp}{calc['op']}{sp}{calc['v']}"
+        if side.get("paren"):
+            out = "(" + out + ")"
+    return out
+
+
+def _split_compare(raw):
+    """left side, operator, right side of a comparison at the top level"""
+    masked = mask_comments(raw)
+    depth = 0
+    i = 0
+    while i < len(masked):
+        char = masked[i]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == '"':
+            end = masked.find('"', i + 1)
+            i = (end + 1) if end != -1 else len(masked)
+            continue
+        elif depth == 0:
+            match = re.match(OP_RE, masked[i:])
+            if match and (not match.group(0).isalpha() or masked[i - 1 : i].isspace()):
+                op = match.group(0)
+                return raw[:i], op, raw[i + len(op) :]
+        i += 1
+    return None
 
 
 def value_text(value):
@@ -464,12 +535,7 @@ def value_text(value):
     if kind == "text":
         return '"' + value.get("v", "") + '"'
     if kind == "reading":
-        out = "[" + ("?" if value.get("check") else "") + value["dev"]
-        if value.get("reading"):
-            out += ":" + value["reading"]
-        if value.get("fmt"):
-            out += ":" + value["fmt"]
-        return out + "]"
+        return side_text(value)
     return str(value.get("v", ""))
 
 
@@ -497,6 +563,25 @@ def _parse_leaf(raw):
             "op": match.group(5),
             "value": _value(match.group(6)),
         }
+    # ([device:reading]-2) op value or op [other:reading]+1
+    parts = _split_compare(raw)
+    if parts:
+        left = _side(parts[0])
+        right = _value(parts[2])
+        if left and right.get("k") != "code":
+            leaf = {
+                "t": "cmp",
+                "check": left["check"],
+                "dev": left["dev"],
+                "reading": left["reading"],
+                "fmt": left["fmt"],
+                "op": parts[1],
+                "value": right,
+            }
+            for key in ("calc", "paren"):
+                if key in left:
+                    leaf[key] = left[key]
+            return leaf
     # [device:reading] alone: any change, true if the value is true
     match = re.fullmatch(READ_RE, raw)
     if match:
@@ -575,12 +660,11 @@ def _leaf_body(leaf):
     if kind == "every":
         return f"[{check}+{time_text(leaf['every'])}{_days(leaf)}]"
     if kind in ("cmp", "change"):
-        out = "[" + check + leaf["dev"]
-        if leaf.get("reading"):
-            out += ":" + leaf["reading"]
-        if leaf.get("fmt"):
-            out += ":" + leaf["fmt"]
-        out += "]"
+        out = (
+            side_text(leaf)
+            if kind == "cmp"
+            else side_text({k: leaf.get(k) for k in ("dev", "reading", "fmt", "check")})
+        )
         if kind == "cmp":
             out += f" {leaf['op']} {value_text(leaf['value'])}"
         return out
@@ -1029,7 +1113,10 @@ def reads_and_writes(rule):
             )
             value = tree.get("value") or {}
             if value.get("k") == "reading":
-                checks.add((value["dev"], value.get("reading") or "state"))
+                # [a] > [b] triggers on both, [a] > [?b] only on a
+                (checks if value.get("check") else triggers).add(
+                    (value["dev"], value.get("reading") or "state")
+                )
         elif kind in ("time", "range", "every"):
             times.append(tree)
             for key in ("at", "from", "to"):

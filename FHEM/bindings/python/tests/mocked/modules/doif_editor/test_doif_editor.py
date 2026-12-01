@@ -43,6 +43,9 @@ DEFINITIONS = [
     '{if ([lamp] eq "on") {fhem_set("light on")}}\n'
     'evening {if ([20:00]) {fhem_set("blind down")}}',
     "([lamp]) (setreading $SELF counter 1)",
+    '(([outside:temperature]-2) > [inside:temperature] and [door] eq "open")'
+    " (set push message close)",
+    "([a:power] * 1.5 >= [?b:limit] + 10) (set c off)",
 ]
 
 
@@ -65,6 +68,28 @@ def test_parse_leaves():
     assert sun["k"] == "sun" and sun["event"] == "sunrise" and sun["offset"] == -600
     # unknown expressions stay code
     assert parser.parse_condition("ReadingsNum('x','y',0) > 3")["t"] == "code"
+
+
+def test_reading_calculation():
+    tree = parser.parse_condition(
+        '([outside:temperature]-2) > [inside:temperature] and [door] eq "open"'
+    )
+    assert tree["t"] == "and"
+    leaf = tree["items"][0]
+    assert leaf["t"] == "cmp" and leaf["dev"] == "outside"
+    assert leaf["calc"] == {"op": "-", "v": "2", "sp": False} and leaf["paren"]
+    assert leaf["value"]["k"] == "reading" and leaf["value"]["dev"] == "inside"
+    right = parser.parse_condition("[a:t] > ([?b:t] + 1)")["value"]
+    assert right["calc"]["op"] == "+" and right["check"] and right["paren"]
+    # a reading on both sides triggers on both
+    triggers, _, _, _ = parser.reads_and_writes(
+        {"mode": "fhem", "cases": [{"cond": tree, "blocks": []}]}
+    )
+    assert ("outside", "temperature") in triggers
+    assert ("inside", "temperature") in triggers
+    assert evaluate.calculate("25", leaf["calc"]) == 23
+    assert evaluate.calculate("3", {"op": "/", "v": "0"}) is None
+    assert evaluate.compare(evaluate.calculate("25", leaf["calc"]), ">", "22")
 
 
 def test_edit_keeps_untouched_parts():
