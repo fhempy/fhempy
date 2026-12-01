@@ -35,7 +35,7 @@
       alias: "Anzeigename", room: "Raum", ruleName: "Name in FHEM", template: "Vorlage", t_empty: "Leere Regel",
       t_motion: "Licht bei Bewegung", t_schedule: "Zeitplan", t_window: "Fenster offen: Heizung runter",
       t_notify: "Benachrichtigung", t_irrigation: "Bewässerung nach Wetter", t_cook: "Kochzeit mit Erinnerung",
-      health: "Gesundheitscheck", healthOk: "Keine Probleme gefunden.", hints: "{n} Hinweise",
+      zoomHint: "Mausrad zoomt, ziehen verschiebt", zoomFit: "Alles zeigen", health: "Health Check", healthOk: "Keine Probleme gefunden.", hints: "{n} Hinweise",
       h_conflict: "{d} wird von mehreren Regeln unterschiedlich geschaltet.", h_flaps: "{n}× schnell hin und her in 7 Tagen.",
       h_loop: "Diese Regeln lösen sich gegenseitig aus (Schleife).", h_selfloop: "Diese Regel schaltet ein Gerät, das sie selbst auslöst.",
       h_missing: "Gerät fehlt: {d}", h_dead: "Seit über {n} Tagen nicht mehr ausgeführt.", h_deadNever: "Wurde noch nie ausgeführt.",
@@ -110,7 +110,7 @@
       alias: "Display name", room: "Room", ruleName: "Name in FHEM", template: "Template", t_empty: "Empty rule",
       t_motion: "Light on motion", t_schedule: "Schedule", t_window: "Window open: heating down",
       t_notify: "Notification", t_irrigation: "Irrigation by weather", t_cook: "Cooking time with reminder",
-      health: "Health check", healthOk: "No problems found.", hints: "{n} hints",
+      zoomHint: "Scroll to zoom, drag to move", zoomFit: "Show all", health: "Health check", healthOk: "No problems found.", hints: "{n} hints",
       h_conflict: "{d} is switched differently by several rules.", h_flaps: "{n}× fast back and forth in 7 days.",
       h_loop: "These rules trigger each other (loop).", h_selfloop: "This rule switches a device that triggers it.",
       h_missing: "Device missing: {d}", h_dead: "Not executed for more than {n} days.", h_deadNever: "Never executed.",
@@ -250,7 +250,8 @@
     rule: '<path d="M4 6h10M4 12h16M4 18h7"/><circle cx="18" cy="6" r="2"/>', dev: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M10 17h4"/>',
     hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
-    up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>'
+    up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
+    maximize: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
   };
   function icon(name, cls) {
     return '<svg class="rg-i ' + (cls || "") + '" viewBox="0 0 24 24">' + (ICONS[name] || "") + "</svg>";
@@ -268,7 +269,7 @@
       ".rg,.rg-modal-dim{--pg:#EEF0F3;--card:#fff;--line:#E3E6EB;--line2:#EEF0F3;--tx:#1C2128;--mu:#69717D;--mu2:#9AA1AC;--blue:#3D7FC4;--blue2:#E8F1FB;--blue3:#C9DDF3;" +
       "--green:#1E9E5A;--green2:#E5F6EC;--amber:#C77700;--amber2:#FFF4DF;--amber3:#F4D49A;--violet:#6B5BD6;--violet2:#EEEBFD;--red:#D2453F;--red2:#FCE9E8;" +
       "}" +
-      ".rg{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--tx);font-size:14px;background:var(--pg);border-radius:16px;padding:16px;margin:0 0 16px;max-width:1200px;line-height:1.4;text-align:left}" +
+      ".rg{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--tx);font-size:14px;background:var(--pg);border-radius:16px;padding:16px;margin:0 0 16px;line-height:1.4;text-align:left}" +
       ".rg *,.rg-modal *{box-sizing:border-box}" +
       "@keyframes rgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}.rg.rg-in{animation:rgIn .28s ease-out}" +
       "@media (prefers-reduced-motion:reduce){.rg.rg-in{animation:none}}" +
@@ -341,7 +342,10 @@
       ".rg-receipt .rr{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px dashed var(--line);flex-wrap:wrap}" +
       ".rg-receipt .rr .sum{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}" +
       ".rg-receipt .tot{display:flex;padding:10px 0 0;font-weight:800;font-size:16px}.rg-receipt .tot span:last-child{margin-left:auto}" +
-      ".rg-map svg{width:100%;display:block}.rg-map .node{cursor:pointer}" +
+      ".rg-map{position:relative;height:max(420px,calc(100vh - 290px));border:1px solid var(--line);border-radius:12px;background:#FBFCFD;overflow:hidden}" +
+      ".rg-map>svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none}.rg-map.grab>svg{cursor:grabbing}.rg-map .node{cursor:pointer}" +
+      ".rg-zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.08)}" +
+      ".rg-zoom button{width:34px;height:32px;border:0;background:#fff;font-size:18px;line-height:1;cursor:pointer;color:var(--tx);display:flex;align-items:center;justify-content:center}.rg-zoom button+button{border-top:1px solid var(--line2)}.rg-zoom button:hover{background:var(--blue2)}" +
       ".rg-plan .pe{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid var(--line2);align-items:center;flex-wrap:wrap}" +
       ".rg-plan .pe.past{opacity:.55}.rg-plan .tm{font-weight:700;width:52px;font-variant-numeric:tabular-nums}" +
       ".rg-plan .nowl{border-top:2px solid var(--red);margin:6px 0;position:relative}.rg-plan .nowl span{position:absolute;top:-10px;left:0;background:var(--red);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px}" +
@@ -2480,7 +2484,7 @@
       }).join("") + "</div>";
     }
     var warn = health.filter(function (x) { return x.severity !== "info"; });
-    if (warn.length) h += '<div class="rg-hint" data-act="tab" data-tab="map" style="cursor:pointer">' + icon("warn") + "<span>" + esc(t("health")) + ": " + esc(t("hints", { n: warn.length })) + "</span></div>";
+    if (warn.length) h += '<div class="rg-hint" data-act="tab" data-tab="health" style="cursor:pointer">' + icon("warn") + "<span>" + esc(t("health")) + ": " + esc(t("hints", { n: warn.length })) + "</span></div>";
     h += '<div class="hm-h" style="margin-top:6px"><b>' + esc(t("allAuto")) + '</b></div><div class="hm-bar"><div class="st-search" style="margin:0;flex:1;max-width:380px">' + icon("search", "s") + '<input data-filter placeholder="' + attr(t("search")) + '" value="' + attr(S.filter) + '"></div>' +
       '<div class="st-chips">' + ["all", "on", "off", "hint"].map(function (k) { return '<span class="st-chip' + (f === k ? " on" : "") + '" data-lf="' + k + '">' + esc(t("f_" + k)) + "</span>"; }).join("") + "</div></div>";
     if (!rules.length) h += '<div class="rg-card rg-mu">' + esc(t("nothingYet")) + "</div>";
@@ -2748,15 +2752,102 @@
   /* ------------------------------------------------------------------ map */
 
   function renderMap($body) {
-    var h = '<div class="rg-grid"><div><div class="rg-card"><div class="rg-flex" style="margin-bottom:8px"><b>' + esc(t("focus")) + '</b><select data-focus>' +
+    var h = '<div class="rg-card"><div class="rg-flex" style="margin-bottom:8px"><b>' + esc(t("focus")) + '</b><select data-focus>' +
       '<option value="house:">' + esc(t("house")) + "</option>" + (S.overview.rooms || []).map(function (r) {
         return '<option value="room:' + attr(r) + '"' + (S.focus.kind === "room" && S.focus.id === r ? " selected" : "") + ">" + esc(t("room") + ": " + r) + "</option>";
       }).join("") + (S.focus.kind === "device" || S.focus.kind === "rule" ? '<option selected value="' + attr(S.focus.kind + ":" + S.focus.id) + '">' + esc(devLabel(S.focus.id)) + "</option>" : "") +
-      '</select><button class="rg-btn sm" data-act="focusdev">' + icon("search", "s") + esc(t("device")) + '</button></div><div class="rg-map" data-map><div class="rg-mu">' + esc(t("loading")) + "</div></div></div>" +
-      '<div class="rg-card"><b>' + esc(t("whyQ")) + '</b><div class="rg-flex" style="margin-top:8px"><button class="rg-btn sm" data-act="why">' + icon("search", "s") + esc(t("chooseDevice")) + '</button></div><div data-why></div></div></div><div class="rg-side">' +
-      '<div class="rg-card"><b>' + esc(t("health")) + "</b>" + healthView(S.overview.health || []) + "</div></div></div>";
+      '</select><button class="rg-btn sm" data-act="focusdev">' + icon("search", "s") + esc(t("device")) + '</button>' +
+      '<span class="rg-mu rg-small rg-ml">' + esc(t("zoomHint")) + '</span></div>' +
+      '<div class="rg-map" data-map><div class="rg-mu" style="padding:12px">' + esc(t("loading")) + "</div></div></div>" +
+      '<div class="rg-card"><b>' + esc(t("whyQ")) + '</b><div class="rg-flex" style="margin-top:8px"><button class="rg-btn sm" data-act="why">' + icon("search", "s") + esc(t("chooseDevice")) + '</button></div><div data-why></div></div>';
     $body.html(h);
-    getJSON("graph " + S.focus.kind + (S.focus.id ? " " + S.focus.id : ""), function (data) { $body.find("[data-map]").html(graphSvg(data)); });
+    getJSON("graph " + S.focus.kind + (S.focus.id ? " " + S.focus.id : ""), function (data) {
+      var $m = $body.find("[data-map]");
+      $m.html(graphSvg(data));
+      panZoom($m);
+    });
+  }
+
+  function renderHealth($body) {
+    $body.html('<div class="rg-card"><b>' + esc(t("health")) + "</b>" + healthView(S.overview.health || []) + "</div>");
+  }
+
+  // the relation map: mouse wheel or pinch zooms at the pointer, dragging
+  // moves it, the buttons zoom, "fit" shows everything. The view box of the
+  // SVG is changed, so lines and text stay sharp.
+  function panZoom($m) {
+    var svg = $m.find("svg")[0];
+    if (!svg) return;
+    var full = svg.viewBox.baseVal, base = { x: full.x, y: full.y, w: full.width, h: full.height };
+    var v = { x: base.x, y: base.y, w: base.w, h: base.h }, pointers = {}, drag = null, moved = false, pinch = null;
+    function apply() { svg.setAttribute("viewBox", v.x + " " + v.y + " " + v.w + " " + v.h); }
+    function fit() {
+      var box = svg.getBoundingClientRect(), ratio = box.height ? box.width / box.height : 1, w = base.w, h = base.h;
+      if (w / h < ratio) w = h * ratio; else h = w / ratio;
+      v = { x: base.x - (w - base.w) / 2, y: base.y - (h - base.h) / 2, w: w, h: h };
+      apply();
+    }
+    function point(cx, cy) {
+      var box = svg.getBoundingClientRect();
+      return { x: v.x + (cx - box.left) / box.width * v.w, y: v.y + (cy - box.top) / box.height * v.h, box: box };
+    }
+    function zoom(factor, cx, cy) {
+      var p = point(cx, cy), w = Math.min(Math.max(v.w * factor, base.w / 12), base.w * 6), f = w / v.w;
+      v = { x: p.x - (p.x - v.x) * f, y: p.y - (p.y - v.y) * f, w: w, h: v.h * f };
+      apply();
+    }
+    function center() { var b = svg.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }
+    $m.append('<div class="rg-zoom"><button type="button" data-z="in" title="+">+</button><button type="button" data-z="out" title="−">−</button>' +
+      '<button type="button" data-z="fit" title="' + attr(t("zoomFit")) + '">' + icon("maximize", "s") + "</button></div>");
+    $m.find("[data-z]").on("click", function (e) {
+      e.stopPropagation();
+      var z = $(this).data("z"), c = center();
+      if (z === "fit") fit(); else zoom(z === "in" ? 0.8 : 1.25, c[0], c[1]);
+    });
+    svg.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      zoom(Math.pow(1.0015, e.deltaY * (e.deltaMode === 1 ? 30 : 1)), e.clientX, e.clientY);
+    }, { passive: false });
+    svg.addEventListener("pointerdown", function (e) {
+      if (e.button !== undefined && e.button > 0) return;
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (ids.length === 1) { drag = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y }; moved = false; }
+      else if (ids.length === 2) {
+        var a = pointers[ids[0]], b = pointers[ids[1]];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, w: v.w };
+        drag = null;
+      }
+    });
+    svg.addEventListener("pointermove", function (e) {
+      if (!pointers[e.pointerId]) return;
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (pinch && ids.length === 2) {
+        var a = pointers[ids[0]], b = pointers[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        zoom(pinch.w * pinch.d / d / v.w, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        moved = true;
+        return;
+      }
+      if (!drag) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      if (!moved) { moved = true; try { svg.setPointerCapture(e.pointerId); } catch (err) { /* old browsers */ } $m.addClass("grab"); }
+      var box = svg.getBoundingClientRect();
+      v.x = drag.vx - dx / box.width * v.w;
+      v.y = drag.vy - dy / box.height * v.h;
+      apply();
+    });
+    function up(e) {
+      delete pointers[e.pointerId];
+      if (Object.keys(pointers).length < 2) pinch = null;
+      if (!Object.keys(pointers).length) { drag = null; $m.removeClass("grab"); }
+    }
+    svg.addEventListener("pointerup", up);
+    svg.addEventListener("pointercancel", up);
+    // a drag isn't a click on the device or rule under the pointer
+    svg.addEventListener("click", function (e) { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+    fit();
   }
 
   function healthView(list) {
@@ -2887,10 +2978,10 @@
   function render() {
     var $root = $("#fhempyRegeln");
     renderStudio();
-    var tabs = ["rules", "values", "map", "plan", "changes"];
+    var tabs = ["rules", "values", "map", "health", "plan", "changes"];
     var health = (S.overview.health || []).filter(function (f) { return f.severity !== "info"; }).length;
     var html = '<div class="rg"><div class="rg-head"><h2>' + esc(t("title")) + '</h2><div class="rg-tabs">' + tabs.map(function (tab) {
-      return '<a class="' + (S.tab === tab ? "on" : "") + '" data-tab="' + tab + '">' + esc(t(tab)) + (tab === "map" && health ? ' <span class="rg-badge a">' + health + "</span>" : "") + "</a>";
+      return '<a class="' + (S.tab === tab ? "on" : "") + '" data-tab="' + tab + '">' + esc(t(tab)) + (tab === "health" && health ? ' <span class="rg-badge a">' + health + "</span>" : "") + "</a>";
     }).join("") + '</div>' + (S.tab === "rules" ? '<button class="rg-btn p rg-ml" data-recipe="empty">' + icon("plus", "s") + esc(t("newAuto")) + "</button>" : "") +
       (S.tab === "values" ? '<button class="rg-btn p rg-ml" data-act="newvalue">' + icon("plus", "s") + esc(t("newValue")) + "</button>" : "") +
       '</div><div data-body></div></div>';
@@ -2899,6 +2990,7 @@
     if (S.tab === "rules") renderHome($body);
     else if (S.tab === "values") renderValues($body);
     else if (S.tab === "map") renderMap($body);
+    else if (S.tab === "health") renderHealth($body);
     else if (S.tab === "plan") renderPlan($body);
     else renderChanges($body);
   }
