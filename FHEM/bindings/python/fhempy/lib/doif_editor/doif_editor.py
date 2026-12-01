@@ -47,7 +47,7 @@ SKELETON = (
     "<style>"
     "@keyframes rgSk{0%{background-position:100% 0}100%{background-position:0 0}}"
     ".rg-sk{background:#EEF0F3;border-radius:16px;padding:16px;margin:0 0 16px;"
-    "max-width:1200px;box-sizing:border-box}"
+    "box-sizing:border-box}"
     ".rg-sk *{box-sizing:border-box}"
     ".rg-sk i{display:block;border-radius:10px;background:linear-gradient(90deg,"
     "#E3E6EB 30%,#F3F4F6 50%,#E3E6EB 70%) 0 0/300% 100%;"
