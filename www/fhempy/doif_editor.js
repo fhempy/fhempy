@@ -706,6 +706,8 @@
       loadingDevices: "Geräte werden geladen …", noMatch: "Kein Gerät passt zur Suche", noDevices: "Keine Geräte gefunden",
       g_when: "Auslöser", g_only: "Bedingungen", g_then: "Aktionen", g_flow: "Ablauf",
       z_when: "WENN", z_whenSub: "das startet die Automation", z_elseif: "SONST WENN", z_only: "UND NUR WENN",
+      ways_: "in einem dieser Fälle", allCases: "gilt in allen Fällen", editLogic: "Logik bearbeiten", overview_: "Übersicht",
+      s_when: "wenn", s_soon: "sobald", s_each: "jeweils nur wenn",
       z_onlySub: "wird dann geprüft", z_then: "DANN", z_else: "SONST", z_elseSub: "wenn keiner der Fälle davor zutrifft",
       drop_when: "Auslöser hierher ziehen oder tippen", drop_only: "Bedingung (optional)", drop_then: "Aktion hierher ziehen oder tippen",
       tap_when: "Auslöser hinzufügen", tap_only: "Bedingung hinzufügen (optional)", tap_then: "Aktion hinzufügen", missing1: "Noch 1 Angabe fehlt",
@@ -758,7 +760,7 @@
       s_changes: "ändert sich", s_reports: "meldet", s_at: "um", s_sunAt: "bei", s_between: "zwischen", s_and: "und",
       s_every: "alle", s_then: "dann", s_if: "Wenn", s_onlyIf: "nur wenn", s_after: "nach", s_else: "Sonst", s_or: "oder",
       s_msg: "Nachricht", s_set: "setze", s_code: "Code", s_nothing: "nichts", s_wait: "{t} warten", s_any: "irgendein Ereignis",
-      noWaitLabel: "sofort", minShort: "Min.", secShort: "Sek.", hShort: "Std.",
+      noWaitLabel: "sofort", thenDirect: "danach direkt", minShort: "Min.", secShort: "Sek.", hShort: "Std.",
       perlBlocks: "Perl-Modus: jeder Block ist ein eigener Ablauf.", codeOnly: "{t} wird als Code bearbeitet.",
       editCode: "Bearbeiten", liveCode: "So steht es in FHEM", phoneAdd: "Hinzufügen", whatNow: "Jetzt",
       saveFirst: "Erst speichern, dann ausführen.", deleted: "Gelöscht"
@@ -768,6 +770,8 @@
       loadingDevices: "Loading devices …", noMatch: "No device matches the search", noDevices: "No devices found",
       g_when: "Triggers", g_only: "Conditions", g_then: "Actions", g_flow: "Flow",
       z_when: "WHEN", z_whenSub: "this starts the automation", z_elseif: "ELSE IF", z_only: "AND ONLY IF",
+      ways_: "in one of these cases", allCases: "applies to all cases", editLogic: "Edit logic", overview_: "Overview",
+      s_when: "if", s_soon: "as soon as", s_each: "in each case only if",
       z_onlySub: "is checked then", z_then: "THEN", z_else: "ELSE", z_elseSub: "if none of the cases before applies",
       drop_when: "Drag a trigger here or tap", drop_only: "Condition (optional)", drop_then: "Drag an action here or tap",
       tap_when: "Add trigger", tap_only: "Add condition (optional)", tap_then: "Add action", missing1: "1 detail missing",
@@ -820,7 +824,7 @@
       s_changes: "changes", s_reports: "reports", s_at: "at", s_sunAt: "at", s_between: "between", s_and: "and",
       s_every: "every", s_then: "then", s_if: "When", s_onlyIf: "only if", s_after: "after", s_else: "Else", s_or: "or",
       s_msg: "Message", s_set: "set", s_code: "Code", s_nothing: "nothing", s_wait: "wait {t}", s_any: "any event",
-      noWaitLabel: "immediately", minShort: "min", secShort: "s", hShort: "h",
+      noWaitLabel: "immediately", thenDirect: "then right away", minShort: "min", secShort: "s", hShort: "h",
       perlBlocks: "Perl mode: every block is a flow of its own.", codeOnly: "{t} is edited as code.",
       editCode: "Edit", liveCode: "As it is in FHEM", phoneAdd: "Add", whatNow: "Now",
       saveFirst: "Save first, then run.", deleted: "Deleted"
@@ -1209,6 +1213,90 @@
     });
     return out;
   }
+  /* Nested conditions read as "ways": every way it can become true, the
+     moments that start it (times, events) merged, and what has to hold in
+     all ways pulled out. ((12:00 or (8:00 or 17:00) and t>20) and rain<8)
+     reads as "at 12:00 | at 8:00 and 17:00 if t>20" + "always: rain<8". */
+  var START_T = ["time", "every", "event", "anyevent"];
+  function condWays(node, path) {
+    if (!isGroup(node)) return [[{ l: node, path: path }]];
+    if (node.not || !node.items.length) return null;
+    var parts = [];
+    for (var k = 0; k < node.items.length; k++) {
+      var w = condWays(node.items[k], path.concat([k]));
+      if (!w) return null;
+      parts.push(w);
+    }
+    var out = [];
+    if (node.t === "or") parts.forEach(function (p) { out = out.concat(p); });
+    else {
+      out = [[]];
+      parts.forEach(function (p) {
+        var nx = [];
+        out.forEach(function (a) { p.forEach(function (b) { nx.push(a.concat(b)); }); });
+        out = nx;
+      });
+    }
+    return out.length > 16 ? null : out;
+  }
+  function wayKey(x) { return x.path.join("."); }
+  function clockMin(l) {
+    var v = l.t === "time" && l.at && l.at.k === "clock" ? /^(\d+):(\d\d)/.exec(l.at.v) : null;
+    return v ? parseInt(v[1], 10) * 60 + parseInt(v[2], 10) : 9999;
+  }
+  function caseWays(cond) {
+    if (!isGroup(cond)) return null;
+    var ways = condWays(cond, []);
+    if (!ways || !ways.length) return null;
+    ways = ways.map(function (w) {
+      var seen = {};
+      return w.filter(function (x) { var k = wayKey(x); if (seen[k]) return false; seen[k] = 1; return true; });
+    });
+    // A or (A and B) is A
+    ways = ways.filter(function (w, i) {
+      return !ways.some(function (o, j) {
+        if (j === i || o.length > w.length || (o.length === w.length && j > i)) return false;
+        return o.every(function (x) { return w.some(function (y) { return wayKey(y) === wayKey(x); }); });
+      });
+    });
+    var rows = [], byKey = {};
+    ways.forEach(function (w) {
+      var starts = w.filter(function (x) { return START_T.indexOf(x.l.t) >= 0; }),
+        states = w.filter(function (x) { return START_T.indexOf(x.l.t) < 0; }),
+        key = (starts.length ? "s|" : "n|") + states.map(wayKey).sort().join(",");
+      if (byKey[key]) {
+        starts.forEach(function (x) { if (!byKey[key].starts.some(function (y) { return wayKey(y) === wayKey(x); })) byKey[key].starts.push(x); });
+      } else { byKey[key] = { starts: starts, states: states }; rows.push(byKey[key]); }
+    });
+    var common = [];
+    if (rows.length > 1) {
+      common = rows[0].states.filter(function (x) { return rows.every(function (r) { return r.states.some(function (y) { return wayKey(y) === wayKey(x); }); }); });
+      rows.forEach(function (r) { r.states = r.states.filter(function (x) { return !common.some(function (y) { return wayKey(y) === wayKey(x); }); }); });
+    }
+    rows.forEach(function (r) { r.starts.sort(function (a, b) { return clockMin(a.l) - clockMin(b.l); }); });
+    rows.sort(function (a, b) { return (a.starts.length ? clockMin(a.starts[0].l) : 10000) - (b.starts.length ? clockMin(b.starts[0].l) : 10000); });
+    return { rows: rows, common: common };
+  }
+  // parts of the moments of a way: "at 8:00 and 17:00"
+  function startParts(starts) {
+    var P = [];
+    starts.forEach(function (x, i) {
+      var lp = leafParts(x.l);
+      if (i > 0) {
+        var prevTime = starts[i - 1].l.t === "time" && x.l.t === "time";
+        P.push({ c: "op", x: t(prevTime ? "s_and" : "s_or") });
+        if (prevTime && lp.length > 1 && lp[0].c === "op") lp = lp.slice(1);
+      }
+      lp.forEach(function (p) { p.x2 = x; P.push(p); });
+    });
+    return P;
+  }
+  function wayText(r) {
+    var st = r.states.map(function (x) { return partsText(leafParts(x.l)); }).join(" " + t("s_and") + " ");
+    if (!r.starts.length) return t("s_soon") + " " + st;
+    return partsText(startParts(r.starts)) + (st ? " (" + t("s_when") + " " + st + ")" : "");
+  }
+  function cap(x) { return x ? x.charAt(0).toUpperCase() + x.slice(1) : x; }
   function sentence() {
     var m = S.model, out = [];
     if (!m || m.mode !== "fhem") return "";
@@ -1221,7 +1309,14 @@
           s = (ci > 0 ? t("s_else") + ", " + t("s_if").toLowerCase() : t("s_if")) + " " +
             (sp.when.map(function (l) { return partsText(leafParts(l)); }).join(" " + t(sp.wj === "or" ? "s_or" : "s_and") + " ") || "…");
           if (sp.only.length) s += " (" + t("s_onlyIf") + " " + sp.only.map(function (l) { return partsText(leafParts(l)); }).join(" " + t(sp.oj === "or" ? "s_or" : "s_and") + " ") + ")";
-        } else s = (ci > 0 ? t("s_else") + ", " + t("s_if").toLowerCase() : t("s_if")) + " …";
+        } else {
+          var cw = caseWays(c.cond);
+          if (cw) {
+            s = cw.rows.map(wayText).join(", " + t("s_or") + " ");
+            if (cw.common.length) s += ", " + t("s_each") + " " + cw.common.map(function (x) { return partsText(leafParts(x.l)); }).join(" " + t("s_and") + " ");
+            s = ci > 0 ? t("s_else") + ", " + s : cap(s);
+          } else s = (ci > 0 ? t("s_else") + ", " + t("s_if").toLowerCase() : t("s_if")) + " …";
+        }
         s += ", " + t("s_then") + " ";
       }
       var acts = [];
@@ -1371,6 +1466,7 @@
       ".z-only .st-add{min-height:36px}.st-add.miss{border-color:#E3A39F;color:var(--red)}" +
       ".st-z.over .st-add,.st-z.over{background:var(--blue2)}.st-z.over .st-add{border-color:var(--blue);color:var(--blue)}" +
       ".st-ins{height:3px;border-radius:2px;background:var(--blue);margin:2px 0}" +
+      ".st-w.zero{background:transparent;border-color:transparent;color:var(--mu);font-weight:600;font-size:12px}.st-w.zero:hover{border-color:var(--line)}" +
       ".st-steps{position:relative}.st-steps .st-b,.st-steps .st-w{margin-left:0}" +
       ".st-w{display:flex;align-items:center;gap:8px;margin:6px 0 6px 10px;padding:4px 12px 4px 8px;border-radius:16px;background:var(--amber2);border:1px solid var(--amber3);color:#8A5300;font-weight:700;font-size:13px;width:max-content;cursor:pointer}" +
       ".st-w.sel{box-shadow:0 0 0 3px rgba(47,116,192,.25);border-color:var(--blue)}" +
@@ -1380,6 +1476,9 @@
       ".st-tree{border-left:3px solid var(--line);padding-left:10px;margin:4px 0}.st-tree.or{border-color:#E7C8FF}.st-tree .hd{font-size:11px;font-weight:800;color:var(--mu);letter-spacing:.06em;margin:4px 0;display:flex;gap:6px;align-items:center}" +
       ".st-tree .hd button{height:22px;padding:0 9px;border-radius:11px;border:1px solid var(--line);background:#fff;font-size:11px;font-weight:800;color:var(--violet);cursor:pointer}" +
       ".st-tree .st-b{margin:5px 0}" +
+      ".st-zr{margin-left:auto;font-size:12px}.st-way{cursor:default;align-items:flex-start;line-height:1.55}.st-way .ic{margin-top:1px}.st-way .tx{padding-top:5px}" +
+      ".st-lf{cursor:pointer;border-radius:6px;padding:1px 3px;margin:0 -1px}.st-lf:hover{background:var(--line2)}.st-lf.sel{background:#E3EEFB;box-shadow:0 0 0 1px #9BC1EC}.st-lf.miss .sx{color:var(--red)}" +
+      ".st-join>span{display:inline-block;height:22px;line-height:22px;padding:0 10px;border-radius:11px;background:var(--line2);font-size:11px;font-weight:800;color:var(--mu);text-transform:uppercase;letter-spacing:.06em}" +
       ".st-insp{background:#fff;border-left:1px solid var(--line);overflow:auto;min-height:0;display:flex;flex-direction:column}" +
       ".st-ih{padding:14px 16px 10px;border-bottom:1px solid var(--line2);display:flex;align-items:center;gap:10px}" +
       ".st-ih h3{margin:0;font-size:15px;font-weight:700;flex:1}.st-ib2{display:flex;gap:4px}" +
@@ -1553,6 +1652,52 @@
       '</span><span class="st-chip" data-s="treegroup" data-ci="' + ci + '" data-path="' + attr(JSON.stringify(path)) + '">' + icon("plus", "s") + esc(t("addGroup2")) + "</span></div>";
     return h + "</div>";
   }
+  function waysHtml(ci, w) {
+    function lk(P) {
+      var groups = [];
+      P.forEach(function (p) {
+        var g = groups[groups.length - 1];
+        if (g && g.x && g.x === p.x2) g.p.push(p);
+        else groups.push({ x: p.x2, p: [p] });
+      });
+      return groups.map(function (g) {
+        var inner = partsHtml(g.p);
+        if (!g.x) return inner;
+        var sel = { ci: ci, z: "tree", path: g.x.path };
+        return '<span class="st-lf st-item' + (sameSel(sel, S.sel) ? " sel" : "") + (leafMissing(g.x.l) ? " miss" : "") + '" data-sel="' + attr(JSON.stringify(sel)) + '">' + inner + "</span>";
+      }).join(" ");
+    }
+    function leaves(list, join) {
+      var P = [];
+      list.forEach(function (x, i) {
+        if (i) P.push({ c: "op", x: t(join) });
+        leafParts(x.l).forEach(function (p) { p.x2 = x; P.push(p); });
+      });
+      return P;
+    }
+    var h = '<div class="st-z z-when" data-zone="' + ci + '|tree"><div class="st-zl"><b>' + esc(ci ? t("z_elseif") : t("z_when")) + "</b><span>" +
+      esc(w.rows.length > 1 ? t("ways_") : t("z_whenSub")) + '</span><span class="st-chip st-zr" data-s="treeedit" data-ci="' + ci + '">' + icon("edit", "s") + esc(t("editLogic")) + "</span></div>";
+    w.rows.forEach(function (r, i) {
+      if (i) h += '<div class="st-join"><span>' + esc(t("s_or")) + "</span></div>";
+      var first = (r.starts[0] || r.states[0] || {}).l || {}, P = [];
+      if (r.starts.length) {
+        P = startParts(r.starts);
+        if (r.states.length) P = P.concat([{ c: "op", x: "· " + t("s_when") }]).concat(leaves(r.states, "s_and"));
+      } else P = [{ c: "op", x: t("s_soon") }].concat(leaves(r.states, "s_and"));
+      if (P.length && P[0].c === "op") P[0] = { c: P[0].c, x: cap(P[0].x), x2: P[0].x2 };
+      h += '<div class="st-b st-way"><div class="ic">' + icon(leafIcon(first)) + '</div><div class="tx">' + lk(P) + "</div></div>";
+    });
+    h += "</div>";
+    if (w.common.length) {
+      h += '<div class="st-z z-only"><div class="st-zl"><b>' + esc(t("z_only")) + "</b><span>" + esc(t("allCases")) + "</span></div>";
+      w.common.forEach(function (x, i) {
+        if (i) h += '<div class="st-join"><span>' + esc(t("s_and")) + "</span></div>";
+        h += blockHtml({ ci: ci, z: "tree", path: x.path }, leafIcon(x.l), leafParts(x.l), leafMissing(x.l), liveHtml(x.l)).replace(' draggable="true"', "");
+      });
+      h += "</div>";
+    }
+    return h;
+  }
   function renderCanvas() {
     var $c = $("#fhempyStudio .st-canvas"), m = S.model, h = '<div class="st-cw">';
     if (!$c.length) return;
@@ -1585,15 +1730,22 @@
           h += '<div class="st-z z-only" data-zone="' + ci + '|only"><div class="st-zl"><b>' + esc(t("z_only")) + "</b><span>" + esc(t("z_onlySub")) + "</span></div>" +
             zoneHtml(ci, "only", sp.only, sp.oj) + '<div class="st-add" data-s="add" data-ci="' + ci + '" data-z="only">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "only")) + "</div></div>";
         } else {
-          h += '<div class="st-z z-when" data-zone="' + ci + '|tree"><div class="st-zl"><b>' + esc(ci ? t("z_elseif") : t("z_when")) + "</b><span>" + esc(t("logicTree")) + "</span></div>" +
-            treeHtml(ci, isGroup(c.cond) ? c.cond : { t: "and", items: c.cond ? [c.cond] : [] }, []) + "</div>";
+          var ways = c._treeEdit ? null : caseWays(c.cond);
+          if (ways) h += waysHtml(ci, ways);
+          else {
+            h += '<div class="st-z z-when" data-zone="' + ci + '|tree"><div class="st-zl"><b>' + esc(ci ? t("z_elseif") : t("z_when")) + "</b><span>" + esc(t("logicTree")) + "</span>" +
+              (c._treeEdit ? '<span class="st-chip st-zr" data-s="treeedit" data-ci="' + ci + '">' + esc(t("overview_")) + "</span>" : "") + "</div>" +
+              treeHtml(ci, isGroup(c.cond) ? c.cond : { t: "and", items: c.cond ? [c.cond] : [] }, []) + "</div>";
+          }
         }
       }
       h += '<div class="st-z z-then" data-zone="' + ci + '|then"><div class="st-zl"><b>' + esc(t("z_then")) + "</b></div><div class=\"st-steps\">";
       flatSteps(c).forEach(function (it, flat) {
         if (it.type === "wait") {
           var wsel = { ci: ci, z: "wait", bi: it.bi };
-          h += '<div class="st-w st-item' + (sameSel(wsel, S.sel) ? " sel" : "") + '" data-sel="' + attr(JSON.stringify(wsel)) + '" data-idx="' + flat + '">' + icon("clock", "s") + esc(t("s_wait", { t: waitWords(c.blocks[it.bi].wait) })) + "</div>";
+          var w0 = waitWords(c.blocks[it.bi].wait) === t("noWaitLabel");
+          h += '<div class="st-w st-item' + (w0 ? " zero" : "") + (sameSel(wsel, S.sel) ? " sel" : "") + '" data-sel="' + attr(JSON.stringify(wsel)) + '" data-idx="' + flat + '">' +
+            (w0 ? icon("down", "s") + esc(t("thenDirect")) : icon("clock", "s") + esc(t("s_wait", { t: waitWords(c.blocks[it.bi].wait) }))) + "</div>";
         } else {
           var cm = c.blocks[it.bi].cmds[it.k];
           h += blockHtml({ ci: ci, z: "then", bi: it.bi, k: it.k, flat: flat }, cmdIcon(cm), cmdParts(cm), cmdMissing(cm), "");
@@ -2140,6 +2292,7 @@
           break;
         case "trigflip": var lf = selObj(S.sel); lf.check = !lf.check; changed(true); break;
         case "negate": var ln = selObj(S.sel); if (ln.not) delete ln.not; else ln.not = true; changed(true); break;
+        case "treeedit": var te = m.cases[ci]; if (te._treeEdit) delete te._treeEdit; else te._treeEdit = true; renderStudio(); break;
         case "treeview": var tc2 = m.cases[S.sel.ci]; if (splitCond(tc2.cond).ok) { tc2._tree = !tc2._tree; renderStudio(); } break;
         case "caseup": case "casedown":
           var from = S.sel.ci, to = s === "caseup" ? from - 1 : from + 1, moved = m.cases.splice(from, 1)[0];
