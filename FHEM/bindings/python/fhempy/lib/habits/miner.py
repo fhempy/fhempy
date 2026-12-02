@@ -108,6 +108,17 @@ INACTIVE_VALUES = {
 }
 # commands which switch something off
 OFF_COMMANDS = {"off", "stop", "pause"}
+# someone is there: motion, occupancy or presence reported. Switching off
+# because of that is no habit, the person walking out triggered the sensor
+# (an idle rule "no motion for N minutes, then off" fits) or it was chance
+_PRESENCE_READING = re.compile(
+    r"(?i)^(motion|occupancy|occupied|presence|present|person|people|bewegung)"
+)
+PRESENCE_VALUES = {"motion", "presence", "present", "occupied", "detected"}
+# a rule which needs conditions (or a model) to be right picked them out of
+# thousands of values: its hits under the conditions need a lower bound of
+# the 95% Wilson interval of at least this, 3 of 3 (44%) is too few
+MIN_CONDITIONAL_WILSON = 0.5
 # N of an idle rule in whole minutes: the shortest which would have switched
 # off wrongly (while the sensor was quiet but someone was there) for at most
 # 1 - min_confidence of the cases
@@ -220,6 +231,19 @@ def _mostly_leaving(rule, hits):
 def _mostly_automatic(rule, hits):
     """the device followed the trigger by itself in most hits"""
     return rule.kind == "event" and hits > 0 and rule.coupled * 2 >= hits
+
+
+def presence_off(rule):
+    """an event rule which switches off when someone is there"""
+    if rule.kind != "event":
+        return False
+    if rule.action[1].split(" ")[0].lower() not in OFF_COMMANDS:
+        return False
+    _, reading, value = rule.trigger
+    value = str(value).lower()
+    if value in INACTIVE_VALUES:
+        return False
+    return value in PRESENCE_VALUES or bool(_PRESENCE_READING.match(reading))
 
 
 def _usable(name, value):
@@ -505,6 +529,12 @@ class Miner:
                 self._check_relay(key)
             except (TypeError, ValueError):
                 continue
+        # suggestions of older versions which aren't made any more
+        for rule in self.rules.values():
+            if rule.status == "suggested" and presence_off(rule):
+                self.withdrawn.append(rule.suggestion)
+                rule.suggestion = None
+                rule.status = "candidate"
 
     def load_history(self, rows):
         """the time series of the store; values which aren't used any more
@@ -1463,9 +1493,21 @@ class Miner:
                 continue
             if _mostly_automatic(rule, hits) or self._automatic_action(rule.action):
                 continue
+            if presence_off(rule):
+                continue
             analysis = self.analyse(rule, now)
+            if not self._enough_evidence(analysis):
+                continue
             if self.qualifies(analysis):
                 by_action.setdefault(rule.action, []).append((rule, analysis))
+
+    @staticmethod
+    def _enough_evidence(analysis):
+        """conditions or a model picked out of many values need more hits
+        than a rule which is right without them"""
+        if not analysis.get("conditions") and not analysis.get("model"):
+            return True
+        return analysis["wilson"][0] >= MIN_CONDITIONAL_WILSON
 
     def _has_suggestion(self, action, kind):
         return any(

@@ -82,6 +82,9 @@ Only your own actions are learned, never what is already automated:
   shortest whole minute which wouldn't have switched off too early in more than 20 % of the cases, plus a margin
   (2 to 60 minutes). It is suggested after 5 such switch offs and 20 quiet times. Accepted, it becomes a notify which
   starts an `at +N minutes` with every report of the sensor, so the device goes off N minutes after the last motion.
+- **Off when someone is there**: *When motion (occupancy, presence) is reported, then off* is never suggested, even if
+  the sensor reported right before you switched off many times. Someone is there when it reports, switching off
+  because of that makes no sense. Leaving the room is learned as rule *no motion for N minutes, then off* (above).
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
   never suggested. In addition habits checks before each suggestion whether a notify, DOIF, at or another
   automation already uses the trigger and the device, and doesn't suggest it then.
@@ -145,6 +148,8 @@ A rule is suggested when
 - chance can't explain it: a binomial test against how often you do the action anyway gives p ≤ 0.01
   (`max_p_value`). This also gives the **lift**: how many times more often the action follows the trigger than by
   chance.
+- with a condition or a model it needs more hits: the condition was picked out of thousands of values, 3 of 3 under it
+  can be chance. The lower bound of the 95 % Wilson interval of its hit rate must be at least 50 % (4 of 4).
 
 When several triggers come before the same action (door open, then motion), the best one is suggested: highest hit
 rate, lowest p-value, shortest delay.
