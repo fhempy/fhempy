@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.26.7 (2026-12-02)
+
+### Bug Fixes
+
+- **habits**: No switch off suggestions when motion is reported in the same room
+  ([#1129](https://github.com/fhempy/fhempy/pull/1129),
+  [`0fb0a47`](https://github.com/fhempy/fhempy/commit/0fb0a479eafad83cda9075d49fcd21e5529e6ff3))
+
+
 ## v2.26.6 (2026-12-02)
 
 ### Features
