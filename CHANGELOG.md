@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.26.6 (2026-12-02)
+
+### Features
+
+- **habits**: Edit suggestions in the automations editor before accepting
+  ([#1128](https://github.com/fhempy/fhempy/pull/1128),
+  [`ff001d8`](https://github.com/fhempy/fhempy/commit/ff001d89cbb436c9c687514d9a71576bd2ca5129))
+
+
 ## v2.26.5 (2026-12-01)
 
 ### Bug Fixes
