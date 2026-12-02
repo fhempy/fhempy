@@ -109,12 +109,16 @@ INACTIVE_VALUES = {
 # commands which switch something off
 OFF_COMMANDS = {"off", "stop", "pause"}
 # someone is there: motion, occupancy or presence reported. Switching off
-# because of that is no habit, the person walking out triggered the sensor
-# (an idle rule "no motion for N minutes, then off" fits) or it was chance
+# a device in the same area because of that is no habit, the person walking
+# out triggered the sensor (an idle rule "no motion for N minutes, then off"
+# fits) or it was chance. Motion in another room can be one (moved to the
+# living room, bathroom light off)
 _PRESENCE_READING = re.compile(
     r"(?i)^(motion|occupancy|occupied|presence|present|person|people|bewegung)"
 )
 PRESENCE_VALUES = {"motion", "presence", "present", "occupied", "detected"}
+# rooms which say nothing about where a device is
+GENERIC_ROOMS = {"", "hidden", "unsorted", "everything", "habits", "automations"}
 # a rule which needs conditions (or a model) to be right picked them out of
 # thousands of values: its hits under the conditions need a lower bound of
 # the 95% Wilson interval of at least this, 3 of 3 (44%) is too few
@@ -234,7 +238,7 @@ def _mostly_automatic(rule, hits):
 
 
 def presence_off(rule):
-    """an event rule which switches off when someone is there"""
+    """an event rule which switches off when someone is reported"""
     if rule.kind != "event":
         return False
     if rule.action[1].split(" ")[0].lower() not in OFF_COMMANDS:
@@ -413,6 +417,7 @@ class Miner:
         self.is_dark = lambda timestamp: None
         # device -> info dict (TYPE, genericDeviceType, sets)
         self.device_info = {}
+        self._type_names = None
         self.ignored = set()  # keys of rejected rules
         self.state = {}  # (device, reading) -> value
         self.features = {}  # "device:reading" -> True if numeric
@@ -529,12 +534,6 @@ class Miner:
                 self._check_relay(key)
             except (TypeError, ValueError):
                 continue
-        # suggestions of older versions which aren't made any more
-        for rule in self.rules.values():
-            if rule.status == "suggested" and presence_off(rule):
-                self.withdrawn.append(rule.suggestion)
-                rule.suggestion = None
-                rule.status = "candidate"
 
     def load_history(self, rows):
         """the time series of the store; values which aren't used any more
@@ -1502,7 +1501,67 @@ class Miner:
             return False
         if _mostly_automatic(rule, hits) or self._automatic_action(rule.action):
             return False
-        return not presence_off(rule)
+        return not self.off_while_there(rule)
+
+    # --- someone is there ---
+
+    def rooms(self, device):
+        """rooms of a device which say where it is: no generic ones and none
+        named like a TYPE (autocreate puts all devices of a type there)"""
+        types = self._types()
+        return {
+            room
+            for room in self.device_info.get(device, {}).get("rooms", ())
+            if room.lower() not in GENERIC_ROOMS and room not in types
+        }
+
+    def _types(self):
+        if self._type_names is None:
+            self._type_names = {
+                info.get("type") for info in self.device_info.values()
+            } - {None, ""}
+        return self._type_names
+
+    def same_area(self, trigger, device):
+        """the sensor of the trigger watches the area of the device: a
+        common room, or without rooms by behaviour (it switches the device
+        on, or someone left with it)"""
+        sensor_rooms = self.rooms(trigger[0])
+        device_rooms = self.rooms(device)
+        if sensor_rooms and device_rooms:
+            return bool(sensor_rooms & device_rooms)
+        for key in self.by_trigger.get(tuple(trigger), ()):
+            rule = self.rules[key]
+            if rule.action[0] != device or rule.kind != "event":
+                continue
+            if rule.leaves:
+                return True
+            command = rule.action[1].split(" ")[0].lower()
+            hits = sum(o[1] for o in rule.observations)
+            if command not in OFF_COMMANDS and hits >= self.min_streak:
+                return True
+        return False
+
+    def off_while_there(self, rule):
+        """switches a device off when its own area reports someone"""
+        return presence_off(rule) and self.same_area(rule.trigger, rule.action[0])
+
+    def devices_loaded(self, full):
+        """device_info changed; with all devices the rooms are known:
+        suggestions which switch off while someone is there go away"""
+        self._type_names = None
+        if full:
+            self.withdraw_contrary()
+
+    def withdraw_contrary(self):
+        """suggestions which switch off while someone is there (older
+        versions made them, or the rooms are known only now)"""
+        for rule in self.rules.values():
+            if rule.status == "suggested" and self.off_while_there(rule):
+                self.withdrawn.append(rule.suggestion)
+                rule.suggestion = None
+                rule.status = "candidate"
+                self._release_redundant(rule.action)
 
     @staticmethod
     def _enough_evidence(analysis):

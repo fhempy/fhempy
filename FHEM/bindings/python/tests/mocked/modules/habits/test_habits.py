@@ -981,25 +981,56 @@ def test_motion_again_after_switching_off_is_no_leaving():
     assert not [r for r in m.rules.values() if r.kind == "idle"]
 
 
-def test_switching_off_when_someone_is_there_is_no_habit():
-    m = make_miner()
+def _off_after_motion(m, sensor="motion"):
     for day in range(10):
         t = START + day * 86400 + (15 + (day * 5) % 8) * 3600
         m.handle_event(t - 1000, "light", "state", "on")
         m.advance(t - 900)
-        m.handle_event(t, "motion", "occupancy", "true")
+        m.handle_event(t, sensor, "occupancy", "true")
         m.handle_set(t + 30, "light", "off", True)
         m.handle_event(t + 31, "light", "state", "off")
         m.advance(t + 60)
-        m.handle_event(t + 100, "motion", "occupancy", "false")
-        # still there: motion again, nobody left
-        m.handle_event(t + 400, "motion", "occupancy", "true")
+        m.handle_event(t + 100, sensor, "occupancy", "false")
+        # motion again, nobody left
+        m.handle_event(t + 400, sensor, "occupancy", "true")
         m.advance(t + 1000)
-    rule = m.rules["event|motion|occupancy|true|>|light|off"]
+    return m.rules[f"event|{sensor}|occupancy|true|>|light|off"]
+
+
+def test_switching_off_when_someone_is_in_the_room_is_no_habit():
+    m = make_miner()
+    m.device_info["motion"] = {"sensor": True, "type": "PIR", "rooms": ["Bath"]}
+    m.device_info["light"] = {"type": "Lamp", "rooms": ["Bath", "Lights"]}
+    rule = _off_after_motion(m)
     hits = sum(o[1] for o in rule.observations)
     assert hits == 10 and rule.leaves == 0
-    # someone is there: switching off because of that is no habit
+    # someone is in the bathroom: switching its light off is no habit
     assert rule.status == "candidate"
+
+
+def test_motion_in_another_room_may_switch_off():
+    m = make_miner()
+    m.device_info["motion"] = {"sensor": True, "type": "PIR", "rooms": ["Living"]}
+    m.device_info["light"] = {"type": "Lamp", "rooms": ["Bath"]}
+    # moved to the living room, bathroom light off
+    assert _off_after_motion(m).status == "suggested"
+
+
+def test_rooms_named_like_a_type_say_nothing():
+    m = make_miner()
+    m.device_info["motion"] = {"type": "MQTT2_DEVICE", "rooms": ["MQTT2_DEVICE"]}
+    m.device_info["light"] = {
+        "type": "MQTT2_DEVICE",
+        "rooms": ["MQTT2_DEVICE", "hidden"],
+    }
+    assert m.rooms("light") == set()
+    # no rooms: the sensor which switches the light on is in its area
+    trigger = ("motion", "occupancy", "true")
+    assert not m.same_area(trigger, "light")
+    on = Rule("event", trigger, ("light", "on"), START)
+    on.observations = [[START + i * 3600, 1, 0] for i in range(3)]
+    m._add_rule(on)
+    assert m.same_area(trigger, "light")
 
 
 def test_presence_off_only_for_presence_and_off():
@@ -1020,13 +1051,15 @@ def test_old_suggestion_switching_off_when_someone_is_there_is_withdrawn():
     rule = Rule("event", ("pir", "occupancy", "true"), ("lamp", "off"), START)
     rule.status = "suggested"
     rule.suggestion = 7
-    data = m.to_json()
-    data["rules"].append(rule.to_json())
-    other = Miner(now=START)
-    other.load(json.loads(json.dumps(data)))
-    loaded = other.rules[rule.key]
-    assert loaded.status == "candidate" and loaded.suggestion is None
-    assert other.withdrawn == [7]
+    m._add_rule(rule)
+    m.devices_loaded(full=True)
+    # rooms not known: kept
+    assert rule.status == "suggested"
+    m.device_info["pir"] = {"rooms": ["Bath"]}
+    m.device_info["lamp"] = {"rooms": ["Bath"]}
+    m.devices_loaded(full=True)
+    assert rule.status == "candidate" and rule.suggestion is None
+    assert m.withdrawn == [7]
 
 
 def test_conditions_need_more_than_three_hits():

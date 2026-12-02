@@ -82,9 +82,13 @@ Only your own actions are learned, never what is already automated:
   shortest whole minute which wouldn't have switched off too early in more than 20 % of the cases, plus a margin
   (2 to 60 minutes). It is suggested after 5 such switch offs and 20 quiet times. Accepted, it becomes a notify which
   starts an `at +N minutes` with every report of the sensor, so the device goes off N minutes after the last motion.
-- **Off when someone is there**: *When motion (occupancy, presence) is reported, then off* is never suggested, even if
-  the sensor reported right before you switched off many times. Someone is there when it reports, switching off
-  because of that makes no sense. Leaving the room is learned as rule *no motion for N minutes, then off* (above).
+- **Off when someone is there**: *When motion (occupancy, presence) is reported, then off* is not suggested when the
+  sensor is in the area of the device, even if it reported right before you switched off many times. Someone is there
+  when it reports, switching off because of that makes no sense; leaving the room is learned as rule *no motion for N
+  minutes, then off* (above). Same area means a common FHEM room (`attr room`, without `hidden` and rooms named like a
+  TYPE, e.g. from autocreate), or without rooms a sensor which switches the device on or with which someone left.
+  Motion in another room is allowed: *motion in the living room (and none in the bathroom any more), then bathroom
+  light off*.
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
   never suggested. In addition habits checks before each suggestion whether a notify, DOIF, at or another
   automation already uses the trigger and the device, and doesn't suggest it then.

@@ -715,9 +715,10 @@ class habits(generic.FhemModule):
         own = self.hash["NAME"]
         for device, values in result.items():
             try:
-                dev_type, generic_type, fhempy_type, alias, sets = values
+                dev_type, generic_type, fhempy_type, alias, sets, *rest = values
             except (TypeError, ValueError):
                 continue
+            rooms = str(rest[0] or "") if rest else ""
             ignored = bool(self._ignore_re and self._ignore_re.search(device))
             self.miner.device_info[device] = {
                 "own": device == own or ignored,
@@ -726,9 +727,12 @@ class habits(generic.FhemModule):
                 "actuator": str(generic_type).lower() in ACTUATOR_TYPES,
                 "sensor": str(generic_type).lower() in SENSOR_TYPES,
                 "sets": str(sets or "").split(),
+                "type": dev_type,
+                "rooms": [r.strip() for r in rooms.split(",") if r.strip()],
             }
             self._fhempy_types[device] = fhempy_type if dev_type == "fhempy" else ""
             self._aliases[device] = alias or device
+        self.miner.devices_loaded(full=not only)
 
     # --- history ---
 
