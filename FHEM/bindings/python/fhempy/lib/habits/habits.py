@@ -386,6 +386,18 @@ HISTORY_SOURCES = (
 )
 
 
+def _device_values(values):
+    """TYPE, genericDeviceType, FHEMPYTYPE, alias, set commands and rooms
+    of fhempy_habitsDevices; older 10_fhempy.pm send no rooms"""
+    try:
+        dev_type, generic_type, fhempy_type, alias, sets, *rest = values
+    except (TypeError, ValueError):
+        return None
+    rooms = str(rest[0] or "") if rest else ""
+    rooms = [room.strip() for room in rooms.split(",") if room.strip()]
+    return dev_type, generic_type, fhempy_type, alias, sets, rooms
+
+
 class habits(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
@@ -714,11 +726,10 @@ class habits(generic.FhemModule):
             return
         own = self.hash["NAME"]
         for device, values in result.items():
-            try:
-                dev_type, generic_type, fhempy_type, alias, sets, *rest = values
-            except (TypeError, ValueError):
+            parsed = _device_values(values)
+            if parsed is None:
                 continue
-            rooms = str(rest[0] or "") if rest else ""
+            dev_type, generic_type, fhempy_type, alias, sets, rooms = parsed
             ignored = bool(self._ignore_re and self._ignore_re.search(device))
             self.miner.device_info[device] = {
                 "own": device == own or ignored,
@@ -728,7 +739,7 @@ class habits(generic.FhemModule):
                 "sensor": str(generic_type).lower() in SENSOR_TYPES,
                 "sets": str(sets or "").split(),
                 "type": dev_type,
-                "rooms": [r.strip() for r in rooms.split(",") if r.strip()],
+                "rooms": rooms,
             }
             self._fhempy_types[device] = fhempy_type if dev_type == "fhempy" else ""
             self._aliases[device] = alias or device
