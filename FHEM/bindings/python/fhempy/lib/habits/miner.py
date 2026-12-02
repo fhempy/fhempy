@@ -1486,20 +1486,23 @@ class Miner:
 
     def _qualified(self, rules, now, by_action):
         for rule in rules:
-            if rule.status != "candidate" or rule.kind == "idle":
-                continue
-            hits = sum(o[1] for o in rule.observations)
-            if hits < self.min_streak or _mostly_leaving(rule, hits):
-                continue
-            if _mostly_automatic(rule, hits) or self._automatic_action(rule.action):
-                continue
-            if presence_off(rule):
+            if not self._may_suggest(rule):
                 continue
             analysis = self.analyse(rule, now)
-            if not self._enough_evidence(analysis):
-                continue
-            if self.qualifies(analysis):
+            if self._enough_evidence(analysis) and self.qualifies(analysis):
                 by_action.setdefault(rule.action, []).append((rule, analysis))
+
+    def _may_suggest(self, rule):
+        """checks before the statistics: enough hits, no leaving, nothing
+        which follows by itself and no switch off while someone is there"""
+        if rule.status != "candidate" or rule.kind == "idle":
+            return False
+        hits = sum(o[1] for o in rule.observations)
+        if hits < self.min_streak or _mostly_leaving(rule, hits):
+            return False
+        if _mostly_automatic(rule, hits) or self._automatic_action(rule.action):
+            return False
+        return not presence_off(rule)
 
     @staticmethod
     def _enough_evidence(analysis):
