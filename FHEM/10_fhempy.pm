@@ -524,8 +524,8 @@ fhempy_habitsSetCommands($)
   return join(" ", map { (split(":", $_))[0] } split(" ", $list));
 }
 
-# TYPE, genericDeviceType, FHEMPYTYPE, alias and set commands of all
-# devices for the habits learner
+# TYPE, genericDeviceType, FHEMPYTYPE, alias, set commands and rooms of
+# all devices for the habits learner
 sub
 fhempy_habitsDevices(;$)
 {
@@ -540,7 +540,8 @@ fhempy_habitsDevices(;$)
     my $sets = ($type =~ /^(notify|at|DOIF|watchdog|FileLog|DbLog|FHEMWEB|telnet|Global|SVG|weblink|fhempy|BindingsIo|PythonModule|PythonBinding)$/)
       ? "" : (eval { fhempy_habitsSetCommands($d) } // "");
     $result{$d} = [$h->{TYPE} // "", AttrVal($d, "genericDeviceType", ""),
-                   $h->{FHEMPYTYPE} // "", AttrVal($d, "alias", ""), $sets];
+                   $h->{FHEMPYTYPE} // "", AttrVal($d, "alias", ""), $sets,
+                   AttrVal($d, "room", "")];
   }
   return \%result;
 }

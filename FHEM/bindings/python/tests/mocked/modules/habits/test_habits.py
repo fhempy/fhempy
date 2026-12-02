@@ -10,7 +10,13 @@ from fhempy.lib import fhem
 from fhempy.lib.habits import conditions, importer, model, stats
 from fhempy.lib.habits import habits as habits_module
 from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
-from fhempy.lib.habits.miner import Miner, normalize_action, trigger_value
+from fhempy.lib.habits.miner import (
+    Miner,
+    Rule,
+    normalize_action,
+    presence_off,
+    trigger_value,
+)
 from fhempy.lib.habits.store import Store
 from fhempy.lib.timeline.store import Store as TimelineStore
 
@@ -973,6 +979,97 @@ def test_motion_again_after_switching_off_is_no_leaving():
         m.handle_event(t + 120, "motion", "motion", "on")
         m.advance(t + 1000)
     assert not [r for r in m.rules.values() if r.kind == "idle"]
+
+
+def _off_after_motion(m, sensor="motion"):
+    for day in range(10):
+        t = START + day * 86400 + (15 + (day * 5) % 8) * 3600
+        m.handle_event(t - 1000, "light", "state", "on")
+        m.advance(t - 900)
+        m.handle_event(t, sensor, "occupancy", "true")
+        m.handle_set(t + 30, "light", "off", True)
+        m.handle_event(t + 31, "light", "state", "off")
+        m.advance(t + 60)
+        m.handle_event(t + 100, sensor, "occupancy", "false")
+        # motion again, nobody left
+        m.handle_event(t + 400, sensor, "occupancy", "true")
+        m.advance(t + 1000)
+    return m.rules[f"event|{sensor}|occupancy|true|>|light|off"]
+
+
+def test_switching_off_when_someone_is_in_the_room_is_no_habit():
+    m = make_miner()
+    m.device_info["motion"] = {"sensor": True, "type": "PIR", "rooms": ["Bath"]}
+    m.device_info["light"] = {"type": "Lamp", "rooms": ["Bath", "Lights"]}
+    rule = _off_after_motion(m)
+    hits = sum(o[1] for o in rule.observations)
+    assert hits == 10 and rule.leaves == 0
+    # someone is in the bathroom: switching its light off is no habit
+    assert rule.status == "candidate"
+
+
+def test_motion_in_another_room_may_switch_off():
+    m = make_miner()
+    m.device_info["motion"] = {"sensor": True, "type": "PIR", "rooms": ["Living"]}
+    m.device_info["light"] = {"type": "Lamp", "rooms": ["Bath"]}
+    # moved to the living room, bathroom light off
+    assert _off_after_motion(m).status == "suggested"
+
+
+def test_rooms_named_like_a_type_say_nothing():
+    m = make_miner()
+    m.device_info["motion"] = {"type": "MQTT2_DEVICE", "rooms": ["MQTT2_DEVICE"]}
+    m.device_info["light"] = {
+        "type": "MQTT2_DEVICE",
+        "rooms": ["MQTT2_DEVICE", "hidden"],
+    }
+    assert m.rooms("light") == set()
+    # no rooms: the sensor which switches the light on is in its area
+    trigger = ("motion", "occupancy", "true")
+    assert not m.same_area(trigger, "light")
+    on = Rule("event", trigger, ("light", "on"), START)
+    on.observations = [[START + i * 3600, 1, 0] for i in range(3)]
+    m._add_rule(on)
+    assert m.same_area(trigger, "light")
+
+
+def test_presence_off_only_for_presence_and_off():
+    def rule(trigger, action):
+        return Rule("event", trigger, action, START)
+
+    assert presence_off(rule(("pir", "occupancy", "true"), ("lamp", "off")))
+    assert presence_off(rule(("pir", "state", "motion"), ("lamp", "off")))
+    assert not presence_off(rule(("pir", "occupancy", "false"), ("lamp", "off")))
+    assert not presence_off(rule(("pir", "occupancy", "true"), ("lamp", "on")))
+    # window open, then heating off is a real habit
+    assert not presence_off(rule(("window", "state", "open"), ("heater", "off")))
+    assert not presence_off(Rule("idle", ("pir", "motion", "on"), ("lamp", "off"), 0))
+
+
+def test_old_suggestion_switching_off_when_someone_is_there_is_withdrawn():
+    m = make_miner()
+    rule = Rule("event", ("pir", "occupancy", "true"), ("lamp", "off"), START)
+    rule.status = "suggested"
+    rule.suggestion = 7
+    m._add_rule(rule)
+    m.devices_loaded(full=True)
+    # rooms not known: kept
+    assert rule.status == "suggested"
+    m.device_info["pir"] = {"rooms": ["Bath"]}
+    m.device_info["lamp"] = {"rooms": ["Bath"]}
+    m.devices_loaded(full=True)
+    assert rule.status == "candidate" and rule.suggestion is None
+    assert m.withdrawn == [7]
+
+
+def test_conditions_need_more_than_three_hits():
+    enough = Miner._enough_evidence
+    assert enough({"conditions": [], "model": None, "wilson": (0.44, 1.0)})
+    # 3 of 3 under conditions picked out of many values
+    assert not enough({"conditions": [1], "model": None, "wilson": (0.44, 1.0)})
+    assert not enough({"conditions": [], "model": "fit", "wilson": (0.44, 1.0)})
+    # 4 of 4
+    assert enough({"conditions": [1], "model": None, "wilson": (0.51, 1.0)})
 
 
 @pytest.mark.asyncio
