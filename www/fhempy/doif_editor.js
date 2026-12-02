@@ -739,7 +739,7 @@
       treeHint: "Diese Bedingung ist verschachtelt und wird als Logik-Baum gezeigt.", addLeaf: "Bedingung", addGroup2: "Gruppe",
       startedBy: "Startet bei", checkedOnly: "geprüft", trueNow: "trifft gerade zu", falseNow: "trifft gerade nicht zu",
       runCase: "Diesen Fall jetzt ausführen", quick: "Schnellstart", quickSub: "Wähle ein Rezept, fhempy fragt nur noch nach den Geräten.",
-      suggestions: "Vorschläge aus deinem Alltag", accept: "Übernehmen", reject: "Nein danke", allAuto: "Deine Automations",
+      suggestions: "Vorschläge aus deinem Alltag", accept: "Übernehmen", reject: "Nein danke", habitModel: "Dieser Vorschlag entscheidet mit vielen Werten in habits und kann nur so übernommen werden", allAuto: "Deine Automations",
       f_all: "Alle", f_on: "Aktiv", f_off: "Aus", f_hint: "Mit Hinweisen", newAuto: "Neue Automation",
       r_empty: "Leer beginnen", r_emptyD: "Alles selbst zusammenstellen",
       r_motion: "Licht bei Bewegung", r_motionD: "Bewegung → Licht an, nach 3 Min. ohne Bewegung aus",
@@ -805,7 +805,7 @@
       treeHint: "This condition is nested and shown as logic tree.", addLeaf: "Condition", addGroup2: "Group",
       startedBy: "Starts on", checkedOnly: "checked", trueNow: "true right now", falseNow: "not true right now",
       runCase: "Run this case now", quick: "Quick start", quickSub: "Pick a recipe, fhempy only asks for the devices.",
-      suggestions: "Suggestions from your daily routine", accept: "Accept", reject: "No thanks", allAuto: "Your automations",
+      suggestions: "Suggestions from your daily routine", accept: "Accept", reject: "No thanks", habitModel: "This suggestion decides with many values in habits and can only be accepted as it is", allAuto: "Your automations",
       f_all: "All", f_on: "Active", f_off: "Off", f_hint: "With hints", newAuto: "New automation",
       r_empty: "Start empty", r_emptyD: "Put it together yourself",
       r_motion: "Light on motion", r_motionD: "Motion → light on, off after 3 min without motion",
@@ -2251,7 +2251,7 @@
       if (miss.length) { toast(t("missing", { n: miss.length })); nextMissing(); return; }
       cleanBlocks(S.model);
     }
-    var data = { name: r.name, type: r.type, "new": !!r.isNew, title: r.attrs.alias || r.name, alias: r.attrs.alias || "", room: r.attrs.room || "", summary: sentence().slice(0, 200) };
+    var data = { name: r.name, type: r.type, "new": !!r.isNew, title: r.attrs.alias || r.name, alias: r.attrs.alias || "", room: r.attrs.room || "", comment: r.isNew ? r.attrs.comment || "" : "", summary: sentence().slice(0, 200) };
     var $code = $("#fhempyStudio [data-code=def]");
     if ($code.length && (!S.model || S.model.mode !== "fhem" || S.model.error || S.codeEdit)) {
       var code = readStudioCode();
@@ -2262,7 +2262,9 @@
       if (err) { modal(t("error"), '<div class="rg-hint err" style="white-space:pre-wrap">' + esc(err) + "</div>", null); return; }
       toast(t("saved"));
       S.catalog = null;
-      openRule(result && result.name ? result.name : r.name, true);
+      var saved = result && result.name ? result.name : r.name;
+      if (r.habit) cmd("set " + r.habit.device + " adopted " + r.habit.n + " " + saved, function () { S.overview = null; });
+      openRule(saved, true);
     });
   }
   function readStudioCode() {
@@ -2742,6 +2744,29 @@
     });
   }
 
+  // a suggestion of habits as new automation: changed here and saved, then
+  // habits counts it as accepted (set <habits> adopted <n> <name>)
+  function newFromHabit(dev, n) {
+    cmd("get " + dev + " draft " + n, function (r) {
+      var draft;
+      try { draft = JSON.parse(r); } catch (e) { draft = { error: String(r || "") }; }
+      if (draft.error) { toast(draft.error); return; }
+      if (!draft.editable) { toast(t("habitModel")); return; }
+      withCatalog(function () {
+        getJSON("parse " + b64({ def: draft.def, attrs: draft.attrs || {}, name: "" }), function (data) {
+          if (!data.model) { toast(data.error || t("error")); return; }
+          var title = draft.title || "Habit";
+          S.rule = { name: "di_" + translit(title).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: title, room: "", comment: draft.comment || "" }, isNew: true, versions: 0, readings: {}, habit: { device: dev, n: n } };
+          S.model = data.model;
+          S.now = null; S.sim = null; S.insp = "test";
+          studioState();
+          S.dirty = true;
+          renderStudio();
+        });
+      });
+    });
+  }
+
   /* ---------------------------------------------------------- start page */
 
   function renderHome($body) {
@@ -2752,7 +2777,8 @@
     var sugg = S.overview.habits || [];
     if (sugg.length) {
       h += '<div class="hm-sec"><div class="hm-h"><b>' + icon("wand", "s") + " " + esc(t("suggestions")) + "</b></div>" + sugg.slice(0, 4).map(function (s) {
-        return '<div class="hm-sg"><div style="flex:1;min-width:200px">' + esc(s.text) + '</div><button class="st-btn sm p" data-habit="accept" data-dev="' + attr(s.device) + '" data-n="' + s.n + '">' + esc(t("accept")) +
+        return '<div class="hm-sg"><div style="flex:1;min-width:200px">' + esc(s.text) + '</div><button class="st-btn sm" data-habit-edit data-dev="' + attr(s.device) + '" data-n="' + s.n + '">' + esc(t("edit")) +
+          '</button><button class="st-btn sm p" data-habit="accept" data-dev="' + attr(s.device) + '" data-n="' + s.n + '">' + esc(t("accept")) +
           '</button><button class="st-btn sm" data-habit="reject" data-dev="' + attr(s.device) + '" data-n="' + s.n + '">' + esc(t("reject")) + "</button></div>";
       }).join("") + "</div>";
     }
@@ -3272,6 +3298,10 @@
     $root.on("click", "[data-tab]", function () { S.tab = $(this).data("tab"); storageSet("tab", S.tab); render(); });
     $root.on("click", "[data-recipe]", function () { newFromRecipe($(this).data("recipe")); });
     $root.on("click", "[data-lf]", function () { S.listFilter = $(this).data("lf"); render(); });
+    $root.on("click", "[data-habit-edit]", function (e) {
+      e.stopPropagation();
+      newFromHabit($(this).attr("data-dev"), $(this).data("n"));
+    });
     $root.on("click", "[data-habit]", function (e) {
       e.stopPropagation();
       var $t = $(this);
@@ -3352,11 +3382,12 @@
     var pending = 2;
     function ready() {
       if (--pending) return;
-      var m = location.hash.match(/^#rule=(.+)$/), n = location.hash.match(/^#new=(.+)$/);
+      var m = location.hash.match(/^#rule=(.+)$/), n = location.hash.match(/^#new=(.+)$/), hb = location.hash.match(/^#habit=([^:]+):(\d+)$/);
       render();
       $root.children(".rg").addClass("rg-in");
       if (m) openRule(decodeURIComponent(m[1]));
       else if (n) newFromRecipe(decodeURIComponent(n[1]));
+      else if (hb) newFromHabit(decodeURIComponent(hb[1]), parseInt(hb[2], 10));
     }
     loadOverview(ready);
     withCatalog(ready);

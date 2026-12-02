@@ -22,6 +22,8 @@ there is a [push](../push/README.md) device, on your phone.
 |---|---|
 | `set habits accept <n>` | creates the automation (a `notify`, for times of day an `at`) in the room *Habits*. It runs in FHEM itself, also when fhempy is stopped, and you can change or delete it like any other notify |
 | `set habits reject <n>` | never suggests it again |
+| *edit* (button) | with the [automations editor](../doif_editor/README.md): opens the suggestion there as a new DOIF, e.g. to change the time, add a condition or another device. Saving it there counts as accepted (`set habits adopted <n> <name>`). Not for suggestions with a model over many values, only habits can decide them |
+| `get habits draft <n>` | the suggestion as DOIF definition and attributes (JSON), used by the editor |
 | `set habits reset` | forgets everything learned |
 | `set habits import_history [days]` | forgets what was learned and learns again from what FHEM logged (default 14 days) |
 | `get habits suggestions` | all open suggestions |
