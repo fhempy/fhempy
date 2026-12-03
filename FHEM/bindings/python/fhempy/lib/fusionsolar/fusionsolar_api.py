@@ -42,6 +42,38 @@ def to_float(value, default=None):
         return default
 
 
+# rptNrgKpi periods of station-detail -> reading prefix
+ENERGY_PERIODS = {
+    "dailyNrg": "day",
+    "monthNrg": "month",
+    "yearNrg": "year",
+    "lifeNrg": "lifetime",
+}
+# rptNrgKpi values -> reading name, all kWh
+ENERGY_KINDS = {
+    "pvNrg": "pv",
+    "useNrg": "consumption",
+    "buyNrg": "grid_import",
+    "onGridNrg": "grid_export",
+    "selfUseNrg": "self_use",
+    "chgNrg": "battery_charge",
+    "disNrg": "battery_discharge",
+}
+
+
+def rounded(value):
+    # FusionSolar sends sums like 5.6499999999999995
+    value = to_float(value)
+    return None if value is None else round(value, 3)
+
+
+def text(value):
+    if value is None:
+        return None
+    value = " ".join(str(value).split())
+    return value or None
+
+
 def latest_value(series_data, key):
     """Last valid value of an energy balance series (5 minute values).
 
@@ -143,6 +175,7 @@ class FusionSolarRestApi:
         self._stationdetail = None
         self._stationrealkpi = None
         self._energy_balance = None
+        self._energyflowdata = None
         self._device_signals = None
         self._inverter_station = None
         self._inverter_output_power = 0
@@ -696,6 +729,38 @@ class FusionSolarRestApi:
                 last_val = row["counterValue"]
             device_signals[sig_name] = last_val
         return device_signals
+
+    @property
+    def extra_readings(self):
+        """Energy totals, battery and status values, None values are left out."""
+        readings = {}
+        detail = self._stationdetail if isinstance(self._stationdetail, dict) else {}
+        kpi = detail.get("rptNrgKpi") or {}
+        for period, prefix in ENERGY_PERIODS.items():
+            values = kpi.get(period) or {}
+            for key, name in ENERGY_KINDS.items():
+                readings[f"{prefix}_{name}_energy"] = rounded(values.get(key))
+
+        readings["plant_status"] = detail.get("plantStatus")
+        readings["daily_income"] = rounded(detail.get("dailyIncome"))
+        readings["battery_capacity"] = rounded(detail.get("batteryCapacity"))
+
+        balance = self._energy_balance if isinstance(self._energy_balance, dict) else {}
+        # share of the consumption bought from the grid
+        readings["daily_grid_use_ratio"] = rounded(balance.get("buyPowerRatio"))
+        # share of the production fed into the grid
+        readings["daily_feed_in_ratio"] = rounded(balance.get("onGridPowerRatio"))
+
+        flow = self._energyflowdata if isinstance(self._energyflowdata, dict) else {}
+        nodes = (flow.get("flow") or {}).get("nodes") or []
+        for node in nodes:
+            tips = node.get("deviceTips") or {}
+            if node.get("name") == "neteco.pvms.devTypeLangKey.inverter":
+                readings["inverter_status"] = text(tips.get("runningStatus"))
+            elif node.get("name") == "neteco.pvms.devTypeLangKey.energy_store":
+                readings["battery_mode"] = text(tips.get("CHARGE_MODE_VALUE"))
+
+        return {name: value for name, value in readings.items() if value is not None}
 
     @property
     def data_string(self):

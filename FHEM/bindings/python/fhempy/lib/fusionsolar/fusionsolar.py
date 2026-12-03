@@ -224,6 +224,10 @@ class fusionsolar(generic.FhemModule):
                         self.restapi.battery_discharge_capacity,
                     )
 
+                # energy totals, battery and status values
+                for name, value in self.restapi.extra_readings.items():
+                    await fhem.readingsBulkUpdate(self.hash, name, value)
+
                 # device signals
                 for sig_name in self.restapi.device_signals:
                     await fhem.readingsBulkUpdate(
