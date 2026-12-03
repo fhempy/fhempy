@@ -156,3 +156,57 @@ def test_latest_value_skips_missing():
     balance = energy_balance("--", "--")
     assert latest_value(balance, "usePower") == 0.2
     assert latest_value(balance, "unknown") is None
+
+
+def test_extra_readings():
+    api = FusionSolarRestApi(logging.getLogger(__name__), "user", "pass")
+    api._stationdetail = {
+        "plantStatus": "connected",
+        "dailyIncome": 0.68,
+        "batteryCapacity": "10.0",
+        "rptNrgKpi": {
+            "dailyNrg": {
+                "pvNrg": 3.04,
+                "useNrg": 8.21,
+                "buyNrg": 5.6499999999999995,
+                "onGridNrg": 0.02,
+                "selfUseNrg": 3.02,
+                "chgNrg": 0.79,
+                "disNrg": 0.4,
+            },
+            "lifeNrg": {"pvNrg": 29479.35},
+        },
+    }
+    api._energy_balance = {"buyPowerRatio": "66.67", "onGridPowerRatio": "--"}
+    flow = energy_flow()
+    flow["flow"]["nodes"][1]["deviceTips"]["runningStatus"] = "Standby :  no sunlight"
+    flow["flow"]["nodes"][2]["deviceTips"][
+        "CHARGE_MODE_VALUE"
+    ] = "Maximum self-consumption"
+    api._energyflowdata = flow
+
+    readings = api.extra_readings
+
+    assert readings["day_grid_import_energy"] == 5.65
+    assert readings["day_grid_export_energy"] == 0.02
+    assert readings["day_pv_energy"] == 3.04
+    assert readings["day_consumption_energy"] == 8.21
+    assert readings["day_self_use_energy"] == 3.02
+    assert readings["day_battery_charge_energy"] == 0.79
+    assert readings["day_battery_discharge_energy"] == 0.4
+    assert readings["lifetime_pv_energy"] == 29479.35
+    # missing periods and values are left out
+    assert "month_pv_energy" not in readings
+    assert "lifetime_consumption_energy" not in readings
+    assert "daily_feed_in_ratio" not in readings
+    assert readings["daily_grid_use_ratio"] == 66.67
+    assert readings["plant_status"] == "connected"
+    assert readings["daily_income"] == 0.68
+    assert readings["battery_capacity"] == 10.0
+    assert readings["inverter_status"] == "Standby : no sunlight"
+    assert readings["battery_mode"] == "Maximum self-consumption"
+
+
+def test_extra_readings_without_data():
+    api = FusionSolarRestApi(logging.getLogger(__name__), "user", "pass")
+    assert api.extra_readings == {}
