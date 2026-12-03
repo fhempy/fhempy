@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v2.26.8 (2026-12-03)
+
+### Bug Fixes
+
+- **fusionsolar**: Read load and grid power from energy balance
+  ([#1131](https://github.com/fhempy/fhempy/pull/1131),
+  [`e9dfce8`](https://github.com/fhempy/fhempy/commit/e9dfce84c2cc0a187ef59b0a3d7cda12b2591d4f))
+
+### Features
+
+- **fusionsolar**: Energy totals, battery mode and status readings
+  ([#1132](https://github.com/fhempy/fhempy/pull/1132),
+  [`95d61d6`](https://github.com/fhempy/fhempy/commit/95d61d6ed4eff4f4a6eeb77d53a55a6d1b91f164))
+
+
 ## v2.26.7 (2026-12-02)
 
 ### Bug Fixes
