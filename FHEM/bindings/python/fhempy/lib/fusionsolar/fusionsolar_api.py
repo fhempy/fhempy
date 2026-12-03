@@ -5,7 +5,8 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import aiohttp
 from Cryptodome.Cipher import PKCS1_OAEP
@@ -16,6 +17,62 @@ from .. import utils
 
 # without timeout a request to an unreachable server can hang for minutes
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
+# energy balance values are 5 minute values, the newest can lag a bit
+BALANCE_MAX_AGE = timedelta(minutes=20)
+
+
+EMPTY_VALUES = ("", "-", "--", "null", "None")
+
+
+def to_float(value, default=None):
+    """Convert FusionSolar values like '1.2 kW', '--' or '' to float."""
+    if value is None:
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    value = str(value).strip()
+    for unit in (" kWh", " kW", " W", "%"):
+        if value.endswith(unit):
+            value = value[: -len(unit)].strip()
+    if value in EMPTY_VALUES:
+        return default
+    try:
+        return float(value)
+    except ValueError:
+        return default
+
+
+def latest_value(series_data, key):
+    """Last valid value of an energy balance series (5 minute values).
+
+    Returns None if there is no valid value or the newest value is older
+    than BALANCE_MAX_AGE, e.g. after midnight or when the data is delayed.
+    """
+    series = series_data.get(key)
+    times = series_data.get("xAxis") or []
+    if not isinstance(series, list):
+        return None
+    for index in range(len(series) - 1, -1, -1):
+        value = to_float(series[index])
+        if value is None:
+            continue
+        if index < len(times) and not _is_recent(
+            times[index], series_data.get("stationTimezone")
+        ):
+            return None
+        return value
+    return None
+
+
+def _is_recent(timestamp, timezone_name):
+    try:
+        tz = ZoneInfo(timezone_name) if timezone_name else None
+        point = datetime.strptime(timestamp, "%Y-%m-%d %H:%M").replace(tzinfo=tz)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        # unknown format, trust the value
+        return True
+    now = datetime.now(point.tzinfo) if point.tzinfo else datetime.now()
+    return now - point <= BALANCE_MAX_AGE
 
 
 class FusionSolarError(Exception):
@@ -421,62 +478,75 @@ class FusionSolarRestApi:
         self._battery_charge_capacity = 0
         self._battery_discharge_capacity = 0
         self._energyflowdata = None
+        load_found = False
+        grid_found = False
 
         # https://region01eu5.fusionsolar.huawei.com/rest/pvms/web/station/v1/overview/energy-flow?stationDn=STATION&_
         result = await self._get_rest_data(FusionSolarRestApi.ENERGY_FLOW_PATH)
         self._energyflowdata = result
-        if "flow" in result:
-            for node in result["flow"]["nodes"]:
-                if node["name"] == "neteco.pvms.devTypeLangKey.inverter":
-                    if node["deviceTips"]["ACTIVE_POWER"] == "--":
-                        self._inverter_output_power = 0
-                    else:
-                        self._inverter_output_power = float(
-                            node["deviceTips"]["ACTIVE_POWER"]
+        flow = result.get("flow") if isinstance(result, dict) else None
+        if isinstance(flow, dict):
+            for node in flow.get("nodes", []):
+                name = node.get("name")
+                tips = node.get("deviceTips") or {}
+                value = (node.get("description") or {}).get("value")
+                if name == "neteco.pvms.devTypeLangKey.inverter":
+                    self._inverter_output_power = to_float(tips.get("ACTIVE_POWER"), 0)
+                    if node.get("devIds"):
+                        self._inverter_station = node["devIds"][0]
+                elif name == "neteco.pvms.KPI.kpiView.electricalLoad":
+                    load = to_float(value)
+                    if load is not None:
+                        self._electrical_load = load
+                        load_found = True
+                elif name == "neteco.pvms.devTypeLangKey.energy_store":
+                    if to_float(tips.get("SOC")) is not None:
+                        self._battery_soc = to_float(tips.get("SOC"), 0)
+                        self._battery_charge_capacity = to_float(
+                            tips.get("CHARGE_CAPACITY"), 0
                         )
-                    self._inverter_station = node["devIds"][0]
-                elif node["name"] == "neteco.pvms.KPI.kpiView.electricalLoad":
-                    self._electrical_load = float(
-                        node["description"]["value"].replace(" kW", "")
-                    )
-                elif node["name"] == "neteco.pvms.devTypeLangKey.energy_store":
-                    if node["deviceTips"]["SOC"] != "--":
-                        self._battery_soc = float(node["deviceTips"]["SOC"])
-                        self._battery_charge_capacity = float(
-                            node["deviceTips"]["CHARGE_CAPACITY"]
+                        self._battery_battery_power = to_float(
+                            tips.get("BATTERY_POWER"), 0
                         )
-                        self._battery_battery_power = float(
-                            node["deviceTips"]["BATTERY_POWER"]
+                        self._battery_discharge_capacity = to_float(
+                            tips.get("DISCHARGE_CAPACITY"), 0
                         )
-                        self._battery_discharge_capacity = float(
-                            node["deviceTips"]["DISCHARGE_CAPACITY"]
-                        )
-                elif node["name"] == "neteco.pvms.devTypeLangKey.string":
-                    self._string_output_power = float(
-                        node["description"]["value"].replace(" kW", "")
-                    )
-            for node in result["flow"]["links"]:
-                if "description" in node and "label" in node["description"]:
-                    if (
-                        node["description"]["label"]
-                        == "neteco.pvms.energy.flow.buy.power"
-                    ):
-                        if node["description"]["value"] == "--":
-                            self._to_grid = 0
-                            self._from_grid = 0
-                        else:
-                            if node["fromNode"] == "3":
-                                # from grid is fromNode 3
-                                self._from_grid = float(
-                                    node["description"]["value"].replace(" kW", "")
-                                )
-                                self._to_grid = 0
-                            else:
-                                # to grid is fromNode 2
-                                self._to_grid = float(
-                                    node["description"]["value"].replace(" kW", "")
-                                )
-                                self._from_grid = 0
+                elif name == "neteco.pvms.devTypeLangKey.string":
+                    self._string_output_power = to_float(value, "-")
+            for link in flow.get("links", []):
+                description = link.get("description") or {}
+                if description.get("label") != "neteco.pvms.energy.flow.buy.power":
+                    continue
+                power = to_float(description.get("value"))
+                if power is None:
+                    continue
+                grid_found = True
+                if link.get("fromNode") == "3":
+                    # from grid is fromNode 3
+                    self._from_grid = power
+                else:
+                    # to grid is fromNode 2
+                    self._to_grid = power
+
+        # FusionSolar stopped filling the load and grid values of the energy
+        # flow (issue #1130), the energy balance still has them
+        if not load_found or not grid_found:
+            self._apply_energy_balance_power(load_found, grid_found)
+
+    def _apply_energy_balance_power(self, load_found, grid_found):
+        balance = self._energy_balance
+        if not isinstance(balance, dict):
+            return
+        if not load_found:
+            load = latest_value(balance, "usePower")
+            if load is not None:
+                self._electrical_load = load
+        if not grid_found:
+            # grid meter: positive = power from grid, negative = to grid
+            meter = latest_value(balance, "meterActivePower")
+            if meter is not None:
+                self._from_grid = max(meter, 0)
+                self._to_grid = max(-meter, 0)
 
     async def update_energy_balance(self):
         self._energy_balance = await self._get_rest_data(
