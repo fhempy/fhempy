@@ -285,3 +285,16 @@ async def test_module(mocker, tmp_path, monkeypatch):
 
     await module.Undefine(hash)
     assert "delete $data{FWEXT}" in fake.commands[-1]
+
+
+def test_dummy_lamp_shown_in_room():
+    """a dummy which stands for a device is shown in its room, a helper
+    dummy without kind is still logic"""
+    infos = devices()
+    infos["Dummy_Lamp"] = dev("Dummy_Lamp", "Küche", type_="dummy")
+    infos["Dummy_Lamp"]["HOME"] = True
+    infos["Flag"] = dev("Flag", "Küche", type_="dummy")
+    classes = classify.classify(infos, {})
+    rooms = {r["name"]: r for r in overview(infos, classes)["rooms"]}
+    ids = [d["id"] for d in rooms["Küche"]["devices"]]
+    assert "Dummy_Lamp" in ids and "Flag" not in ids

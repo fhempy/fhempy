@@ -303,6 +303,10 @@ class home_organizer(generic.FhemModule):
             self.logger.error(f"Unexpected answer of FHEM: {str(answer)[:300]}")
             return False
         self.infos = data.get("devices", {})
+        for info in self.infos.values():
+            # a dummy which the dashboard shows as device (lamp, sensor, ...)
+            if info.get("TYPE") == "dummy":
+                info["HOME"] = dashboard_model.kind_of(info) is not None
         self.gateways = set(data.get("gateways", []))
         return True
 

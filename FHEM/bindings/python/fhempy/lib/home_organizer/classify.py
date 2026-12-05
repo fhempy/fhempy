@@ -375,7 +375,11 @@ def by_name(room, module_types=()):
 
 def is_home_device(info, gateways=()):
     """a device which is somewhere in the home (lamp, sensor, thermostat),
-    not logic, gateway or fhempy tool"""
+    not logic, gateway or fhempy tool. A dummy counts when it stands for a
+    device (the dashboard shows it as lamp, switch, sensor, ...): HOME is set
+    by the module then."""
+    if info.get("TYPE") == "dummy" and info.get("HOME"):
+        return info.get("NAME") not in gateways
     if info.get("TYPE") in LOGIC_TYPES:
         return False
     if info.get("FHEMPYTYPE") in TOOL_FHEMPY:
