@@ -199,7 +199,7 @@ def candidate(entry, rule, values, source):
         "action": rule.get("action", "define"),
         "define": [render(arg, values) for arg in rule.get("define", [])],
         "params": rule.get("params", []),
-        "hint": rule.get("hint", ""),
+        "hint": render(rule.get("hint", ""), values),
         # searched in the DEF of existing devices of the module
         "exists": render(rule.get("exists") or rule.get("unique", ""), values)
         or unique,
@@ -207,6 +207,14 @@ def candidate(entry, rule, values, source):
     for key in ("logo", "icon"):
         if entry.get(key):
             found[key] = entry[key]
+    replaces = rule.get("replaces")
+    if replaces and found["action"] == "define":
+        # a device of an old FHEM module which the module replaces
+        found["legacy"] = {
+            "type": replaces["type"],
+            "internal": replaces["internal"],
+            "value": render(replaces.get("value", "{unique}"), dict(values, unique=unique)),
+        }
     if found["action"] == "set":
         found["set"] = {
             **rule["set"],

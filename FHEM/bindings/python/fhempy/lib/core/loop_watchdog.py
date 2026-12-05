@@ -39,6 +39,17 @@ STACK_LIMIT = 8
 # garbage collection time is mentioned from this share of the blockade on
 GC_SHARE = 0.5
 
+# fhempy restarts or shuts down: all modules stop at once and child processes
+# (e.g. the Matter server) exit, the process gets little CPU time meanwhile.
+# FHEM doesn't wait for answers anymore, so blockades aren't reported.
+_shutting_down = False
+
+
+def shutting_down():
+    """Called once a restart or shutdown of fhempy has started."""
+    global _shutting_down
+    _shutting_down = True
+
 
 def _module_of(stack):
     """Name of the innermost fhempy module in the stack, e.g. tuya_cloud."""
@@ -132,7 +143,7 @@ class LoopWatchdog:
     def check(self, now):
         """Called by the thread, the loop keeps running meanwhile."""
         since = self._running_since
-        if since is None:
+        if since is None or _shutting_down:
             return
         lag = now - since
         if lag < self._interval:
@@ -152,6 +163,12 @@ class LoopWatchdog:
 
     def finished(self, since, duration):
         """Called in the loop after a callback which ran >= threshold."""
+        if _shutting_down:
+            logger.debug(
+                f"Event loop was blocked for {duration * 1000:.0f}ms "
+                "while fhempy stops"
+            )
+            return
         seen = self._seen
         stack = seen[1] if seen is not None and seen[0] == since else None
         gc_time = self._gc_time
