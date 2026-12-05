@@ -56,6 +56,10 @@ VERBS = {
 }
 # commands which take a percentage, "Küche 50%"
 PERCENT_SETS = ("pct", "dim", "brightness", "position", "volume", "level")
+# commands which take a temperature, "Heizung Bad 21"
+TEMP_SETS = ("desired-temp", "desiredTemperature", "desired_temp", "target_temp")
+# "alle Lichter aus": every device of the kind
+ALL_WORDS = {"alle", "allen", "all", "every", "ueberall", "everywhere", "ganze"}
 # words which only fill the sentence
 FILLERS = {
     "das",
@@ -142,6 +146,45 @@ PAGES = (
     ("Save config", "Konfiguration speichern", "", "save speichern"),
 )
 
+# pages of fhempy modules: FHEMPYTYPE -> (EN, DE, words)
+MODULE_PAGES = {
+    "home_organizer": (
+        "Set up rooms",
+        "Räume einrichten",
+        "rooms raeume raum zimmer einrichten technik groups gruppen",
+    ),
+    "doctor": (
+        "Health check",
+        "Gesundheitscheck",
+        "doctor health fehler errors probleme problems batterie battery warnungen",
+    ),
+    "doif_editor": (
+        "Automations",
+        "Automationen",
+        "automations automationen regeln rules doif editor",
+    ),
+    "timeline": ("Timeline", "Verlauf", "timeline verlauf history events"),
+    "dashboard": ("Dashboard", "Dashboard", "dashboard tablet"),
+    "habits": ("Habits", "Gewohnheiten", "habits gewohnheiten vorschlaege"),
+}
+# German words for common readings
+READING_WORDS = {
+    "batterie": "battery",
+    "akku": "battery",
+    "temperatur": "temperature",
+    "feuchte": "humidity",
+    "luftfeuchtigkeit": "humidity",
+    "feuchtigkeit": "humidity",
+    "helligkeit": "brightness",
+    "leistung": "power",
+    "strom": "current",
+    "spannung": "voltage",
+    "energie": "energy",
+    "verbrauch": "energy",
+    "druck": "pressure",
+    "bewegung": "motion",
+}
+
 _UMLAUTS = (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"))
 
 
@@ -173,7 +216,7 @@ def match(query, text):
         return 75
     if q in t:
         return 60
-    if len(q) >= 3 and _subsequence(q, t):
+    if len(q) >= 3 and len(t) <= 3 * len(q) and _subsequence(q, t):
         return 25
     return 0
 
@@ -254,6 +297,7 @@ def search(catalog, query, lang="EN", hidden=(), limit=MAX_RESULTS):
     results += action_results(catalog, query, de, hidden)
     results += room_results(catalog, query, de)
     results += page_results(query, de)
+    results += module_page_results(catalog, query, de)
     for device in devices:
         score = device_score(device, query, hidden)
         if score <= 0:
@@ -312,6 +356,34 @@ def page_results(query, de):
     return results
 
 
+def module_page_results(catalog, query, de):
+    """pages of fhempy modules (rooms, health check ...) when one is defined"""
+    results = []
+    for device in catalog.get("devices", []):
+        page = MODULE_PAGES.get(device.get("fhempy", ""))
+        if not page:
+            continue
+        en, ger, extra = page
+        score = max(
+            match(query, en),
+            match(query, ger),
+            max((match(query, w) for w in extra.split()), default=0) * 0.9,
+        )
+        if score < 60:
+            continue
+        results.append(
+            {
+                "kind": "page",
+                "title": ger if de else en,
+                "sub": device["name"],
+                "device": device["name"],
+                "go": _url("?detail=" + quote(device["name"])),
+                "score": score + 4,
+            }
+        )
+    return results
+
+
 def room_results(catalog, query, de):
     results = []
     for room, count in catalog.get("rooms", {}).items():
@@ -322,7 +394,7 @@ def room_results(catalog, query, de):
             {
                 "kind": "room",
                 "title": room,
-                "sub": f"{count} " + ("Geräte" if de else "devices"),
+                "sub": _count(count, de),
                 "go": _url("?room=" + quote(room)),
                 "score": score + 3,
             }
@@ -330,21 +402,34 @@ def room_results(catalog, query, de):
     return results
 
 
+def _count(n, de):
+    if n == 1:
+        return "1 Gerät" if de else "1 device"
+    return f"{n} " + ("Geräte" if de else "devices")
+
+
 def _sets_of(device):
     return {s["cmd"]: s.get("options", "") for s in device.get("sets", [])}
 
 
 def parse_sentence(query):
-    """'Licht Küche an' -> (verbs, kinds, percent, rest words)"""
+    """'Licht Küche an' -> (verbs, kinds, number, rest words, all)"""
     verbs = ()
     kinds = ()
-    percent = None
+    number = None
+    every = False
     rest = []
+    # "Licht 2 an": a bare number with a verb is part of the name
+    verb = any(plain(w) in VERBS and plain(w) != "auf" for w in query.split())
     for word in query.split():
         key = plain(word)
-        number = re.fullmatch(r"(\d{1,3})\s*%?", word.strip())
-        if number and (word.endswith("%") or rest):
-            percent = min(100, int(number.group(1)))
+        value = re.fullmatch(
+            r"(\d{1,3}(?:[.,]\d)?)\s*(%|°c?|grad)?", word.strip().lower()
+        )
+        if value and (value.group(2) or ((rest or kinds) and not verb)):
+            number = float(value.group(1).replace(",", "."))
+            continue
+        if key in ("grad", "prozent", "percent", "c") and number is not None:
             continue
         if key in VERBS and not verbs:
             verbs = VERBS[key]
@@ -352,10 +437,13 @@ def parse_sentence(query):
         if key in KIND_WORDS and not kinds:
             kinds = KIND_WORDS[key]
             continue
+        if key in ALL_WORDS:
+            every = True
+            continue
         if key in FILLERS:
             continue
         rest.append(word)
-    return verbs, kinds, percent, rest
+    return verbs, kinds, number, rest, every
 
 
 def _room_of(rest, rooms):
@@ -382,43 +470,49 @@ def _sentence_score(device, rest, room, kinds, hidden):
     return score + (20 if in_room else 0)
 
 
-def _command_for(sets, verbs, percent):
-    if percent is not None:
+def _command_for(sets, verbs, number):
+    if number is not None:
+        temp = next((s for s in TEMP_SETS if s in sets), None)
+        if temp and 4 <= number <= 35:
+            return f"{temp} {number:g}"
+        percent = int(min(100, number))
         return next((f"{s} {percent}" for s in PERCENT_SETS if s in sets), None)
     return next((v for v in verbs if v in sets), None)
 
 
 def action_results(catalog, query, de, hidden=()):
-    """'Küche Licht an', 'Rollo Bad 50%': the set command for matching devices"""
-    verbs, kinds, percent, rest = parse_sentence(query)
-    if not verbs and percent is None:
+    """'Küche Licht an', 'Rollo Bad 50%', 'alle Lichter aus': the set command
+    for matching devices"""
+    verbs, kinds, number, rest, every = parse_sentence(query)
+    if not verbs and number is None:
         return []
     results = []
     room = _room_of(rest, catalog.get("rooms", {}))
+    every = every and kinds and not rest
     candidates = []
     for device in catalog.get("devices", []):
         sets = _sets_of(device)
         if not sets or (kinds and device.get("kind") not in kinds):
             continue
-        score = _sentence_score(device, rest, room, kinds, hidden)
-        cmd = _command_for(sets, verbs, percent) if score is not None else None
+        if every:
+            score = 0
+        else:
+            score = _sentence_score(device, rest, room, kinds, hidden)
+        cmd = _command_for(sets, verbs, number) if score is not None else None
         if cmd is not None:
             candidates.append((score, device, cmd))
     candidates.sort(key=lambda c: -c[0])
-    if kinds and room is not None and len(candidates) > 1:
-        names = [c[1]["name"] for c in candidates if c[0] > 0]
+    if kinds and (room is not None or every) and len(candidates) > 1:
+        names = [c[1]["name"] for c in candidates if c[0] > 0 or every]
         same = {c[2] for c in candidates}
         if names and len(same) == 1:
             cmd = candidates[0][2]
+            where = room if room is not None else ("Alle" if de else "All")
             results.append(
                 {
                     "kind": "action",
-                    "title": (
-                        f"{room}: {len(names)} Geräte → {cmd}"
-                        if de
-                        else f"{room}: {len(names)} devices → {cmd}"
-                    ),
-                    "sub": ", ".join(names[:6]),
+                    "title": f"{where}: {_count(len(names), de)} → {cmd}",
+                    "sub": ", ".join(names[:6]) + (" …" if len(names) > 6 else ""),
                     "go": {"cmd": f"set {','.join(names)} {cmd}"},
                     "score": 130,
                 }
@@ -467,10 +561,12 @@ def reading_name_results(catalog, query, de):
     """devices which have a reading of this name (only exact matches, there
     are many readings)"""
     q = plain(query)
+    q = READING_WORDS.get(q, q)
     results = []
     for device in catalog.get("devices", []):
         for rd in device.get("readings", []):
-            if plain(rd) == q:
+            name = plain(rd)
+            if name == q or (len(q) >= 5 and name.startswith(q)):
                 results.append(
                     {
                         "kind": "reading",

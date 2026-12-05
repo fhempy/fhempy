@@ -208,3 +208,35 @@ async def test_module(mocker):
 
     await module.Undefine(hash)
     assert any("delete $data{FWEXT}" in c for c in fake.commands)
+
+
+def test_all_lights_temperature_pages_and_readings():
+    devices = dict(DEVICES)
+    devices["hz_Bad"] = {
+        "TYPE": "CUL_HM",
+        "room": "Bad",
+        "readings": ["state", "measured-temp", "batteryLevel"],
+        "sets": "desired-temp:slider,5,0.5,30",
+        "gets": "",
+        "attrs": "alias",
+        "genericDeviceType": "thermostat",
+    }
+    devices["rooms"] = {"TYPE": "fhempy", "FHEMPYTYPE": "home_organizer"}
+    cat = build_catalog(devices)
+    first = engine.search(cat, "alle Lichter aus", "DE")[0]
+    assert first["go"]["cmd"] == "set ku_Licht,ku_Spot,wz_Lampe off"
+    assert first["title"].startswith("Alle: 3 Geräte")
+    first = engine.search(cat, "Heizung Bad 21,5", "DE")[0]
+    assert first["go"]["cmd"] == "set hz_Bad desired-temp 21.5"
+    first = engine.search(cat, "Räume", "DE")[0]
+    assert first["title"] == "Räume einrichten"
+    titles = [r["title"] for r in engine.search(cat, "batterie", "DE")]
+    assert "hz_Bad: batteryLevel" in titles
+    # a long text isn't a fuzzy hit of a short word
+    assert all(
+        r["title"] != "Konfiguration speichern"
+        for r in engine.search(cat, "küche", "DE")
+    )
+    assert [
+        r["sub"] for r in engine.search(cat, "Bad", "DE") if r["kind"] == "room"
+    ] == ["2 Geräte"]

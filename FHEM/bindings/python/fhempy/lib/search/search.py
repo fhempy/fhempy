@@ -108,6 +108,7 @@ def build_catalog(devices):
                 "room": info.get("room", ""),
                 "group": info.get("group", ""),
                 "type": info.get("TYPE", ""),
+                "fhempy": info.get("FHEMPYTYPE", ""),
                 "kind": device_kind(info),
                 "sets": parse_sets(info.get("sets", "")),
                 "gets": names_of(info.get("gets", "")),
@@ -254,6 +255,7 @@ class search(generic.FhemModule):
             "my %r; foreach my $d (keys %defs) { my $h = $defs{$d};"
             " next if (!$h || $h->{TEMPORARY} || defined($h->{SNIPPET}));"
             " $r{$d} = { NAME => $d, TYPE => $h->{TYPE},"
+            " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''),"
             " alias => AttrVal($d, 'alias', ''), room => AttrVal($d, 'room', ''),"
             " group => AttrVal($d, 'group', ''),"
             " genericDeviceType => AttrVal($d, 'genericDeviceType', ''),"

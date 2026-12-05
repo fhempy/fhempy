@@ -83,8 +83,10 @@
   function button() {
     if ($("#fhempySearchBtn").length) return;
     var mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+    // phones and tablets have no keyboard shortcut
+    var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
     var btn = $('<button type="button" id="fhempySearchBtn" title="' + esc(tr().button) + '">🔍 ' +
-      esc(tr().button) + " <kbd>" + (mac ? "⌘K" : "Ctrl K") + "</kbd></button>");
+      esc(tr().button) + (touch ? "" : " <kbd>" + (mac ? "⌘K" : "Ctrl K") + "</kbd>") + "</button>");
     btn.on("click", function (e) { e.preventDefault(); show(); });
     var input = $("#hdr input.maininput");
     if (input.length) input.after(btn);
