@@ -17,9 +17,9 @@ window.fhempyProEditor = (function () {
   };
   var T = {
     DE: { ok: "Keine Probleme", fhemOk: "FHEM hat die Definition geprüft: keine Fehler", checking: "Prüfe …", line: "Zeile",
-      errors: "{n} Fehler", warnings: "{n} Hinweise", keys: "Strg+Leertaste Vorschläge · Tab einrücken · Strg+/ Kommentar" },
+      errors: "{n} Fehler", warnings: "{n} Hinweise", warning: "1 Hinweis", keys: "Strg+Leertaste Vorschläge · Tab einrücken · Strg+/ Kommentar" },
     EN: { ok: "No problems", fhemOk: "FHEM checked the definition: no errors", checking: "Checking …", line: "Line",
-      errors: "{n} errors", warnings: "{n} hints", keys: "Ctrl+Space suggestions · Tab indent · Ctrl+/ comment" }
+      errors: "{n} errors", error: "1 error", warnings: "{n} hints", warning: "1 hint", keys: "Ctrl+Space suggestions · Tab indent · Ctrl+/ comment" }
   };
   var PERL_WORDS = "if|elsif|else|unless|my|our|return|foreach|for|while|sub|and|or|not|eq|ne|lt|gt|le|ge|cmp|defined|undef|last|next";
   var FHEM_WORDS = "fhem_set|fhem|set_Exec|set_Reading|set_State|get_Exec|del_Exec|ReadingsVal|ReadingsNum|ReadingsAge|AttrVal|InternalVal|Log3|Log|CommandSet|fhem_setreading";
@@ -146,8 +146,8 @@ window.fhempyProEditor = (function () {
       if (ed.busy) h = "<span>" + esc(tr("checking")) + "</span>";
       else if (!ed.problems.length) h = '<span class="ok">✓ ' + esc(ed.checked ? tr("fhemOk") : tr("ok")) + "</span>";
       else {
-        if (errors) h += '<span class="er">' + esc(tr("errors", { n: errors })) + "</span>";
-        if (warnings) h += '<span class="wa">' + esc(tr("warnings", { n: warnings })) + "</span>";
+        if (errors) h += '<span class="er">' + esc(errors === 1 && T.EN.error && src.lang() !== "DE" ? tr("error") : tr("errors", { n: errors })) + "</span>";
+        if (warnings) h += '<span class="wa">' + esc(warnings === 1 ? tr("warning") : tr("warnings", { n: warnings })) + "</span>";
       }
       $st.html(h + '<span class="ky">' + esc(tr("keys")) + "</span>");
       $pb.toggle(ed.problems.length > 0).html(ed.problems.map(function (p, i) {
