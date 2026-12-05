@@ -1708,11 +1708,14 @@
       return;
     }
     var code = readStudioCode();
+    // switching the view alone changes nothing: a saved rule stays saved
+    var wasDirty = S.dirty;
     getJSON("parse " + b64({ def: code.def, attrs: code.attrs, name: S.rule.name }), function (data) {
       if (!data.model || data.model.error) { toast((data.model && data.model.error) || data.error || t("error")); return; }
       S.model = data.model; S.code = code; S.pro = false; S.codeEdit = false; S.sel = null;
       try { localStorage.setItem("fhempyDoifPro", "0"); } catch (e) { /* ignore */ }
       changed();
+      if (!wasDirty) { S.dirty = false; renderStudio(); }
     });
   }
 
