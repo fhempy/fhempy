@@ -114,6 +114,40 @@ def test_bridge_creates_device_per_bridged_endpoint():
     assert strip.command_args("on_4", None)["endpoint_id"] == 4
 
 
+def test_power_on_state():
+    attrs = {
+        "1/29/0": [{"0": 266, "1": 1}],
+        "1/6/0": True,
+        "1/6/16387": None,
+        "2/29/0": [{"0": 266, "1": 1}],
+        "2/6/0": False,
+        "2/6/16387": 1,
+    }
+    model = clusters.DeviceModel(attrs, [1, 2])
+    # null means: restore the last state
+    assert model.convert("1/6/16387", None) == ("power_on_state", "last")
+    assert model.convert("2/6/16387", 2) == ("power_on_state_2", "toggle")
+    assert model.convert("1/6/16387", 0) == ("power_on_state", "off")
+    assert model.sets["power_on_state"]["options"] == "off,on,toggle,last"
+    assert model.command_args("power_on_state", "on") == {
+        "kind": "write",
+        "attribute_path": "1/6/16387",
+        "value": 1,
+    }
+    assert model.command_args("power_on_state_2", "last")["value"] is None
+    assert model.command_args("power_on_state", "off")["value"] == 0
+    assert model.command_args("power_on_state", "toggle")["value"] == 2
+    with pytest.raises(ValueError):
+        model.command_args("power_on_state", "dim")
+    # other attributes still ignore null values
+    assert model.convert("1/6/0", None) is None
+
+    # devices without StartUpOnOff don't get the set command
+    plain = clusters.DeviceModel({"1/6/0": True}, [1])
+    assert "on" in plain.sets
+    assert "power_on_state" not in plain.sets
+
+
 def test_default_icon():
     attrs = bridge_node()["attributes"]
     assert clusters.default_icon(attrs, clusters.device_endpoints(attrs, 2)) == (

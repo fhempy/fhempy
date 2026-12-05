@@ -41,6 +41,8 @@ TVOC_MEASUREMENT = 1070
 EVE = 0x130AFC01
 
 FEATURE_MAP = 65532
+# OnOff cluster: what the device does when power comes back
+START_UP_ON_OFF = 0x4003
 
 # device types
 DEVICE_TYPE_AGGREGATOR = 14
@@ -64,6 +66,8 @@ AIR_QUALITY_STATES = {
     6: "extremely_poor",
 }
 ALARM_STATES = {0: "ok", 1: "warning", 2: "critical"}
+# StartUpOnOff, null = restore the state before the power loss
+POWER_ON_STATES = {0: "off", 1: "on", 2: "toggle", None: "last"}
 THREAD_ROLES = {
     0: "unspecified",
     1: "unassigned",
@@ -180,6 +184,10 @@ def _energy(value, ctx):
         return None
     # mWh -> kWh
     return _round(value / 1000000, 3)
+
+
+def _power_on_state(value, ctx):
+    return POWER_ON_STATES.get(value, str(value))
 
 
 def _int(value, ctx):
@@ -334,6 +342,7 @@ MULTI_ATTRIBUTES = {
 # (cluster, attribute): (reading name or function(ctx), converter)
 ATTRIBUTES = {
     (ON_OFF, 0): ("onoff", _on_off),
+    (ON_OFF, START_UP_ON_OFF): ("power_on_state", _power_on_state),
     (LEVEL_CONTROL, 0): ("pct", _level_to_pct),
     (COLOR_CONTROL, 0): ("hue", _hue),
     (COLOR_CONTROL, 1): ("sat", _sat),
@@ -381,9 +390,13 @@ ATTRIBUTES = {
     (EVE, 0x130A000B): ("energy", _scaled(1, 3)),
 }
 
+# attributes where null is a real value and not "unknown"
+NULLABLE_ATTRIBUTES = {(ON_OFF, START_UP_ON_OFF)}
+
 # set commands per cluster: name -> definition
 #   command: Matter command (device_command) or write: attribute id
 #   options: FHEMWEB widget
+#   attribute: only offered if the device has this attribute
 SET_COMMANDS = {
     IDENTIFY: {
         "identify": {
@@ -397,6 +410,13 @@ SET_COMMANDS = {
         "on": {"command": "On", "help": "Switch on."},
         "off": {"command": "Off", "help": "Switch off."},
         "toggle": {"command": "Toggle", "help": "Switch on if off, off if on."},
+        "power_on_state": {
+            "write": START_UP_ON_OFF,
+            "attribute": START_UP_ON_OFF,
+            "options": "off,on,toggle,last",
+            "help": "What the device does when power comes back after a "
+            "power cut: off, on, toggle or last (state before the power cut).",
+        },
     },
     LEVEL_CONTROL: {
         "pct": {
@@ -620,6 +640,11 @@ def _set_candidates(attributes, endpoint):
                 and not features & definition["feature"]
             ):
                 continue
+            if (
+                "attribute" in definition
+                and f"{endpoint}/{cluster}/{definition['attribute']}" not in attributes
+            ):
+                continue
             yield set_name, cluster, definition
 
 
@@ -685,7 +710,9 @@ class DeviceModel:
 
     def convert(self, path, value):
         """Returns (reading, value) or None if the attribute isn't mapped"""
-        if path not in self.readings or value is None:
+        if path not in self.readings:
+            return None
+        if value is None and parse_path(path)[1:] not in NULLABLE_ATTRIBUTES:
             return None
         name, converter, ctx = self.readings[path]
         try:
@@ -774,6 +801,8 @@ def write_value(set_name, value):
         return _reverse(THERMOSTAT_MODES, value)
     if set_name == "fan_mode":
         return _reverse(FAN_MODES, value)
+    if set_name == "power_on_state":
+        return _reverse(POWER_ON_STATES, value)
     return value
 
 
