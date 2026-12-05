@@ -1,0 +1,207 @@
+import asyncio
+import datetime
+import json
+import logging
+
+import pytest
+from tests.utils import mock_fhem
+
+from fhempy.lib import fhem
+from fhempy.lib.doctor import checks
+from fhempy.lib.doctor.doctor import doctor
+
+logger = logging.getLogger(__name__)
+NOW = datetime.datetime(2026, 12, 5, 12, 0, 0)
+
+
+def dev(name, type_="MQTT2_DEVICE", readings=None, last="2026-12-05 11:00:00", **extra):
+    info = {
+        "NAME": name,
+        "TYPE": type_,
+        "STATE": extra.pop("state", "ok"),
+        "alias": extra.pop("alias", ""),
+        "readings": readings if readings is not None else {"state": "on"},
+        "last": last,
+    }
+    info.update(extra)
+    return info
+
+
+def infos():
+    items = [
+        dev("Fenster", readings={"battery": "8"}, alias="Fenster Bad"),
+        dev("Rauch", readings={"battery": "low"}),
+        dev("Volt", readings={"battery": "2.9"}),
+        dev("Voll", readings={"battery": "100", "batteryState": "ok"}),
+        dev("Alt", last="2026-11-20 10:00:00"),
+        dev("Plug", readings={"state": "unreachable"}, last="2026-11-01 10:00:00"),
+        dev("Zigbee", readings={"availability": "offline"}),
+        dev("di_test", "DOIF", readings={"error": "syntax error in condition"}),
+        dev("di_ok", "DOIF", readings={"error": ""}),
+        dev("Var", "dummy", last="2020-01-01 00:00:00"),
+        dev("Aus", last="2020-01-01 00:00:00", disable="1"),
+        dev("Hue", "HUEBridge", state="Error: connect failed"),
+        dev("Tool", "fhempy", last="2020-01-01 00:00:00", TOOL=True),
+    ]
+    return {i["NAME"]: i for i in items}
+
+
+def test_device_findings():
+    found = {
+        f["id"]: f
+        for f in checks.device_findings(infos(), "DE", NOW, editor="automations")
+    }
+    assert set(found) == {
+        "battery:Fenster",
+        "battery:Rauch",
+        "dead:Alt",
+        "offline:Plug",
+        "offline:Zigbee",
+        "rule:di_test",
+        "state:Hue",
+    }
+    assert found["battery:Fenster"]["title"] == "Batterie von Fenster Bad schwach (8 %)"
+    assert found["dead:Alt"]["title"] == "Alt meldet sich seit 15 Tagen nicht"
+    assert found["offline:Plug"]["title"].endswith("(state: unreachable)")
+    assert found["rule:di_test"]["fixes"][0] == {
+        "editor": "automations",
+        "rule": "di_test",
+    }
+    assert found["rule:di_test"]["level"] == "error"
+
+
+def test_battery():
+    assert checks.battery_low({"battery": "12 %"}) == ("battery", "12 %")
+    assert checks.battery_low({"battery": "3"}) == ("battery", "3 %")
+    assert checks.battery_low({"battery": "3.0"}) is None
+    assert checks.battery_low({"battery_low": "true"}) == ("battery_low", "true")
+    assert checks.battery_low({"battery_low": "false"}) is None
+    assert checks.battery_low({"batteryState": "ok"}) is None
+    assert checks.battery_low({"batteryState": "critical"}) is not None
+
+
+def test_global_findings():
+    found = checks.global_findings(
+        {"unsaved": 3, "motd": "SecurityCheck:\n  WEB is not password protected"}, "EN"
+    )
+    assert [f["id"] for f in found] == ["unsaved", "motd"]
+    assert found[0]["title"] == "3 changes are not saved"
+    assert checks.global_findings({"unsaved": 0, "motd": "none"}) == []
+
+
+LOG = [
+    "2026.12.05 10:00:01 1: Cannot load module MAX\n",
+    "2026.12.05 10:00:02 2: PERL WARNING: Use of uninitialized value in concatenation at ./FHEM/99_myUtils.pm line 12.\n",
+    "2026.12.05 10:05:02 2: PERL WARNING: Use of uninitialized value in concatenation at ./FHEM/99_myUtils.pm line 15.\n",
+    "2026.12.05 10:06:00 3: just info\n",
+    "2026.12.05 10:07:00 2: HttpUtils: connect to http://192.168.1.20:80 timed out\n",
+    "2026.12.05 10:08:00 2: HttpUtils: connect to http://192.168.1.21:80 timed out\n",
+]
+
+
+def test_log_groups():
+    groups = checks.group_log(checks.parse_log(LOG))
+    assert len(groups) == 3
+    found = checks.log_findings(groups, "DE")
+    by_count = sorted((f["count"], f["level"]) for f in found)
+    assert by_count == [(1, "error"), (2, "warning"), (2, "warning")]
+    timeout = next(f for f in found if "timed out" in f["title"])
+    assert "antwortet nicht" in timeout["help"]
+    module = next(f for f in found if "MAX" in f["title"])
+    assert "MAX" in module["help"] and module["id"].startswith("log:")
+    assert " " not in module["id"] and "=" not in module["id"]
+
+
+class FakeFhem:
+    def __init__(self):
+        self.commands = []
+        self.devices = infos()
+        self.unsaved = 2
+        self.buffer = []
+
+    async def send(self, hash, cmd):
+        self.commands.append(cmd)
+        if "structChangeHist" in cmd:
+            return json.dumps(
+                {
+                    "devices": self.devices,
+                    "unsaved": self.unsaved,
+                    "motd": "none",
+                    "editor": "",
+                    "logfile": "fhem-2026-12.log",
+                }
+            )
+        if "open(my $fh" in cmd:
+            return json.dumps(LOG[:3])
+        if "'.doctorLog'} = []" in cmd:
+            lines, self.buffer = self.buffer, []
+            return json.dumps(lines)
+        if "CommandSave" in cmd:
+            self.unsaved = 0
+            return ""
+        if "AttrVal('global', 'language'" in cmd:
+            return "EN"
+        return ""
+
+
+@pytest.mark.asyncio
+async def test_module(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("doc", None)
+    mock_fhem.attributes["doc"] = {}
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    events = mocker.patch.object(
+        fhem, "setEventDevices", mocker.AsyncMock(return_value=True)
+    )
+    module = doctor(logger)
+    hash = {"NAME": "doc", "FHEMPYTYPE": "doctor"}
+    await module.Define(hash, ["doc", "fhempy", "doctor"], {})
+    for _ in range(100):
+        if mock_fhem.readings["doc"].get("state") not in (None, "starting"):
+            break
+        await asyncio.sleep(0.05)
+    assert events.call_args[0][1] == ["global", "doc"]
+    assert any("$logInform{'doc'}" in c for c in fake.commands)
+    data = json.loads(await module.get_findings(hash, {}))
+    ids = [f["id"] for f in data["findings"]]
+    assert "unsaved" in ids and "battery:Fenster" in ids
+    assert sum(i.startswith("log:") for i in ids) == 2
+    assert data["logfile"] == "fhem-2026-12.log"
+    readings = mock_fhem.readings["doc"]
+    assert readings["errors"] == 2  # rule and Cannot load module
+    assert readings["state"].startswith("2 errors")
+
+    # new log lines come with an event
+    fake.buffer = [LOG[4], LOG[5]]
+    await module.handle_event("doc", "log_new", "2")
+    data = json.loads(await module.get_findings(hash, {}))
+    assert sum(f["id"].startswith("log:") for f in data["findings"]) == 3
+
+    # fixes and hiding
+    await module.set_fix(hash, {"id": "save"})
+    assert "unsaved" not in [
+        f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]
+    ]
+    log_id = next(f["id"] for f in data["findings"] if "timed out" in f["title"])
+    await module.set_fix(hash, {"id": log_id})
+    await module.set_ignore(hash, {"id": "battery:Fenster"})
+    data = json.loads(await module.get_findings(hash, {}))
+    ids = [f["id"] for f in data["findings"]]
+    assert log_id not in ids and "battery:Fenster" not in ids and data["ignored"] == 1
+    stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
+    assert stored["ignored"] == ["battery:Fenster"]
+    await module.set_unignore_all(hash, {})
+    assert "unknown fix" in await module.set_fix(hash, {"id": "nope"})
+
+    # global changes check again
+    count = sum("structChangeHist" in c for c in fake.commands)
+    mocker.patch("fhempy.lib.doctor.doctor.GLOBAL_DELAY", 0)
+    await module.handle_event("global", "", "DEFINED x_doif_editor_check")
+    await module.handle_event("global", "", "DELETED Alt")
+    await asyncio.sleep(0.1)
+    assert sum("structChangeHist" in c for c in fake.commands) == count + 1
+
+    await module.Undefine(hash)
+    assert "delete $logInform{'doc'}" in fake.commands[-1]

@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Health check",
+    "description": "Finds what is wrong in FHEM: empty batteries, quiet devices, rule errors and log errors, explained with a fix button",
+    "category": "tools",
+    "order": 12,
+    "name": "doctor",
+    "single": true,
+    "icon": "🩺"
+  }
+}

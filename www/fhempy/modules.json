@@ -166,6 +166,15 @@
   ]
  },
  {
+  "id": "doctor",
+  "title": "Health check",
+  "description": "Finds what is wrong in FHEM: empty batteries, quiet devices, rule errors and log errors, explained with a fix button",
+  "category": "tools",
+  "name": "doctor",
+  "single": true,
+  "icon": "🩺"
+ },
+ {
   "id": "eq3bt",
   "title": "eQ-3 thermostat",
   "description": "Control EQ3 Bluetooth radiator thermostats",

@@ -1,0 +1,108 @@
+/* Health check (fhempy doctor): what is wrong in FHEM, in plain language,
+   with a button to fix or open it. */
+/* global FW_cmd, FW_root, $ */
+function fhempyDoctor(device) {
+  "use strict";
+  var T = {
+    DE: {
+      title: "Gesundheitscheck", ok: "Alles in Ordnung", okSub: "Keine Fehler, keine leeren Batterien, nichts im Log.",
+      error: "Fehler", warning: "Warnungen", info: "Hinweise", checked: "geprüft um {t}", again: "Jetzt prüfen",
+      open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden",
+      forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
+      loading: "Prüfe …"
+    },
+    EN: {
+      title: "Health check", ok: "Everything is fine", okSub: "No errors, no empty batteries, nothing in the log.",
+      error: "Errors", warning: "Warnings", info: "Notes", checked: "checked at {t}", again: "Check now",
+      open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide",
+      forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
+      loading: "Checking …"
+    }
+  };
+  var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {};
+
+  function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
+  function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
+  function cmd(c, cb) { FW_cmd(FW_root + "?cmd=" + encodeURIComponent(c) + "&XHR=1", function (r) { if (cb) cb(r); }); }
+  function load() {
+    cmd("get " + device + " findings", function (r) {
+      try { data = JSON.parse(r); } catch (e) { root.html('<div class="dc-e">' + esc(r) + "</div>"); return; }
+      lang = data.lang === "DE" ? "DE" : "EN";
+      show();
+    });
+  }
+  function css() {
+    if ($("#fhempyDoctorCss").length) return;
+    $("head").append('<style id="fhempyDoctorCss">' +
+      "#fhempyDoctor{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1C2128;background:#F4F5F7;border-radius:16px;padding:18px;margin:0 0 16px;max-width:1000px;text-align:left;font-size:14px}" +
+      "#fhempyDoctor *{box-sizing:border-box}.dc-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}" +
+      ".dc-top h2{margin:0;font-size:22px;color:#1C2128}.dc-top .s{color:#69717D}.dc-top .sp{flex:1}" +
+      ".dc-sum{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}.dc-n{background:#fff;border:1px solid #E3E6EB;border-radius:14px;padding:10px 16px;min-width:120px}" +
+      ".dc-n b{display:block;font-size:26px}.dc-n.e b{color:#C62828}.dc-n.w b{color:#B26A00}.dc-n.i b{color:#3D7FC4}" +
+      ".dc-ok{background:#E9F7EE;border:1px solid #BFE5CB;border-radius:14px;padding:22px;display:flex;gap:14px;align-items:center}.dc-ok b{font-size:18px;display:block}" +
+      ".dc-h{font-size:12px;color:#69717D;text-transform:uppercase;letter-spacing:.07em;font-weight:700;margin:16px 0 8px}" +
+      ".dc-f{background:#fff;border:1px solid #E3E6EB;border-left:4px solid #C9CED6;border-radius:12px;padding:10px 12px;margin-bottom:8px}" +
+      ".dc-f.error{border-left-color:#C62828}.dc-f.warning{border-left-color:#E3A008}.dc-f.info{border-left-color:#3D7FC4}" +
+      ".dc-r{display:flex;align-items:flex-start;gap:10px}.dc-i{font-size:18px;line-height:22px}.dc-t{flex:1;min-width:0}.dc-t b{display:block;font-weight:600;word-break:break-word}" +
+      ".dc-t p{margin:3px 0 0;color:#4A525E;font-size:13px;line-height:1.4}.dc-d{margin:8px 0 0;background:#F6F7F9;border-radius:8px;padding:8px 10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#3D4450}" +
+      ".dc-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.dc-b button,.dc-top button{height:28px;padding:0 12px;border-radius:14px;border:1px solid #E3E6EB;background:#fff;font-weight:600;font-size:12.5px;cursor:pointer;color:#1C2128}" +
+      ".dc-b button.p,.dc-top button.p{background:#3D7FC4;border-color:#3D7FC4;color:#fff}.dc-b button.q{border:0;color:#69717D;background:transparent}" +
+      ".dc-e{background:#FDECEC;color:#8A1F1F;border-radius:10px;padding:8px 10px}.dc-x{color:#69717D;font-size:12.5px;margin-top:10px}.dc-x a{cursor:pointer;text-decoration:underline}" +
+      "@media (max-width:700px){#fhempyDoctor{border-radius:0;padding:12px}.dc-n{min-width:0;flex:1}}" +
+      "</style>");
+  }
+  function buttons(f) {
+    var h = "";
+    (f.fixes || []).forEach(function (x) {
+      if (x.editor) h += '<button type="button" class="p" data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.editor) + "#rule=" + encodeURIComponent(x.rule)) + '">' + esc(tr("editor")) + "</button>";
+      else if (x.open) h += '<button type="button"' + (f.fixes.length === 1 ? ' class="p"' : "") + ' data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.open)) + '">' + esc(tr("open")) + "</button>";
+      else if (x.log && data.logfile) h += '<button type="button" data-go="' + esc(FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile)) + '">' + esc(tr("log")) + "</button>";
+      else if (x.fix === "forget_log") h += '<button type="button" class="p" data-fix="' + esc(f.id) + '">' + esc(tr("forget")) + "</button>";
+      else if (x.fix) h += '<button type="button" class="p" data-fix="' + esc(x.fix) + '">' + esc(tr(x.fix)) + "</button>";
+    });
+    if (f.detail && f.kind !== "battery") h += '<button type="button" class="q" data-more="' + esc(f.id) + '">' + esc(tr("more")) + "</button>";
+    h += '<button type="button" class="q" data-ignore="' + esc(f.id) + '">' + esc(tr("ignore")) + "</button>";
+    return '<div class="dc-b">' + h + "</div>";
+  }
+  function show() {
+    var items = data.findings || [], counts = { error: 0, warning: 0, info: 0 };
+    items.forEach(function (f) { counts[f.level]++; });
+    var h = '<div class="dc-top"><h2>' + esc(tr("title")) + '</h2><span class="s">' + (data.checked ? esc(tr("checked", { t: data.checked })) : "") +
+      '</span><span class="sp"></span><button type="button" data-act="check">' + esc(tr("again")) + "</button></div>";
+    if (!items.length) {
+      h += '<div class="dc-ok"><span style="font-size:30px">✅</span><div><b>' + esc(tr("ok")) + "</b>" + esc(tr("okSub")) + "</div></div>";
+    } else {
+      h += '<div class="dc-sum">' + ["error", "warning", "info"].map(function (l) {
+        return '<div class="dc-n ' + l.charAt(0) + '"><b>' + counts[l] + "</b>" + esc(tr(l)) + "</div>";
+      }).join("") + "</div>";
+      ["error", "warning", "info"].forEach(function (l) {
+        var list = items.filter(function (f) { return f.level === l; });
+        if (!list.length) return;
+        h += '<div class="dc-h">' + esc(tr(l)) + " (" + list.length + ")</div>";
+        list.forEach(function (f) {
+          h += '<div class="dc-f ' + l + '"><div class="dc-r"><span class="dc-i">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t"><b>' + esc(f.title) + "</b>" +
+            (f.help ? "<p>" + esc(f.help) + "</p>" : "") +
+            (open[f.id] && f.detail ? '<div class="dc-d">' + esc(f.detail) + "</div>" : "") + buttons(f) + "</div></div></div>";
+        });
+      });
+    }
+    if (data.ignored) h += '<div class="dc-x">' + esc(tr("ignored", { n: data.ignored })) + ' · <a data-act="unignore">' + esc(tr("unignore")) + "</a></div>";
+    root.html(h);
+  }
+  function setThen(c) { root.css("opacity", 0.6); cmd("set " + device + " " + c, function (r) { root.css("opacity", 1); if (r && r.trim()) root.prepend('<div class="dc-e">' + esc(r) + "</div>"); load(); }); }
+
+  root.on("click", "[data-go]", function () {
+    location.href = $(this).attr("data-go");
+  });
+  root.on("click", "[data-fix]", function () { setThen("fix " + $(this).attr("data-fix")); });
+  root.on("click", "[data-ignore]", function () { setThen("ignore " + $(this).attr("data-ignore")); });
+  root.on("click", "[data-more]", function () { var id = $(this).attr("data-more"); open[id] = !open[id]; show(); });
+  root.on("click", "[data-act=check]", function () { setThen("check"); });
+  root.on("click", "[data-act=unignore]", function () { setThen("unignore_all"); });
+
+  css();
+  root.html('<div class="dc-x">' + esc(T.EN.loading) + "</div>");
+  load();
+}
