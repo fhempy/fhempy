@@ -301,3 +301,9 @@ def test_dummy_lamp_shown_in_room():
     infos["Dummy_Lamp"]["room"] = ""
     unassigned = [d["id"] for d in overview(infos, classes)["unassigned"]]
     assert "Dummy_Lamp" in unassigned and "Flag" not in unassigned
+
+
+def test_move_out_of_unsorted():
+    infos = {"L": dev("L", "Unsorted,Zigbee"), "K": dev("K", "Küche")}
+    classes = classify.classify(infos, {})
+    assert classify.moved(infos["L"], classes, "Küche") == "Küche,Zigbee"

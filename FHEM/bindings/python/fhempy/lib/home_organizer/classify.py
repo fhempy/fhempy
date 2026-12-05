@@ -457,6 +457,9 @@ def moved(info, classes, target):
     """attribute room after moving a device to the real room target ("":
     out of all real rooms). Technical rooms stay, the real room comes first."""
     keep = technical_rooms_of(info, classes)
+    if target:
+        # FHEM's marker for devices without room
+        keep = [r for r in keep if r != "Unsorted"]
     rooms = ([target] if target else []) + [r for r in keep if r != target]
     return ",".join(rooms)
 
