@@ -95,6 +95,25 @@
   ]
  },
  {
+  "module": "bose_soundtouch",
+  "title": "Bose SoundTouch",
+  "name": "soundtouch",
+  "icon": "🔊",
+  "rules": [
+   {
+    "search": true,
+    "title": "{title}",
+    "model": "{model}",
+    "unique": "{device_id}",
+    "exists": "{device_id}",
+    "define": [
+     "{device_id}"
+    ],
+    "hint": "fhempy replaces the Bose cloud. The speaker is switched over automatically and restarts once."
+   }
+  ]
+ },
+ {
   "module": "chefbbq",
   "title": "CHEFBBQ thermometer",
   "name": "bbq",
