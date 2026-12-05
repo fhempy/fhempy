@@ -27,7 +27,8 @@ The editor uses the whole page, like the automation editor of Home Assistant:
 - **phones:** blocks and settings open as bottom sheets, *Add* is a button at the bottom.
 - **recipes** on the start page: light on motion, schedule, lights on at dusk, window open → heating, appliance done,
   door notification, everybody left. fhempy asks only for the devices (suggested by their type, not by name) and uses
-  one device for all places of the recipe. Suggestions of the [habits](../habits/README.md) module are shown there too.
+  one device for all places of the recipe. Suggestions of the [habits](../habits/README.md) module are shown there too:
+  *Edit* opens one as a new automation to change it before saving, saved it counts as accepted in habits.
 - **for power users:** undo/redo, Ctrl+S, Del, Ctrl+D (duplicate), `/` (search), nested logic with brackets
   (case menu), all DOIF attributes, Perl mode, the code view.
 
@@ -72,6 +73,35 @@ attr di_irrigation wait 0,[automations:Duration_s]
 
 Inputs are readings which you set yourself, e.g. `set automations input Guests 4`.
 
+## Whole rooms
+
+A rule can watch a whole room instead of single devices, e.g. *a window or door in the living room is open* or *the
+lowest temperature in the bedroom is below 18 °C*. Choose *Whole room* under the room in the device list of the editor
+(only offered if the room has fitting devices) or use the set command:
+
+```
+set automations room_value Wohnzimmer open
+set automations room_value Schlafzimmer temperature min
+```
+
+| Kind | Value | Devices |
+|---|---|---|
+| `open` | number of open windows/doors | contacts (`contact` reading, genericDeviceType contact/door) |
+| `motion` | number of motion sensors with motion | `motion`/`occupancy` readings, genericDeviceType motion |
+| `light` | number of lights on | lights and dimmers (on/off and brightness commands) |
+| `temperature` | `min` (default), `max` or `avg` | temperature sensors and thermostats |
+| `humidity` | `min` (default), `max` or `avg` | humidity sensors |
+
+The devices are found by the room attribute and what they can do (readings, commands, genericDeviceType), not by their
+names. New devices in the room count automatically. fhempy writes the readings `Wohnzimmer_open` and
+`Wohnzimmer_open_devices` (which devices, e.g. for a message) to this device, rules use them like any reading:
+
+```
+define di_heating DOIF ([automations:Wohnzimmer_open] > 0) (set heating desired-temp 12)
+```
+
+The tab *Values* lists all room values with their devices.
+
 ## Overview of all automations
 
 The tab *Relations* reads all DOIF, notify, at and watchdog devices:
@@ -96,5 +126,7 @@ Every device page gets a box *Who controls this?* and DOIF pages a button *Edit 
 | `set automations run <rule> <case>` | execute a case now |
 | `set automations restore <rule> <version>` | restore a version |
 | `set automations recompute` | compute all values again |
+| `set automations room_value <room> <kind> [min/max/avg]` | value for a whole room, see above |
+| `set automations room_value_delete <name>` | delete a room value |
 
 The other set and get commands are used by the page and take base64 encoded JSON.

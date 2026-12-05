@@ -30,6 +30,7 @@ class FakeApi:
     def __init__(self, *args):
         self.battery_soc = None
         self.device_signals = {}
+        self.extra_readings = {}
         self.data_string = ""
 
     def __getattr__(self, name):

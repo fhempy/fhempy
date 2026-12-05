@@ -11,7 +11,9 @@ import re
 
 from ..matter_bridge import devices as kinds
 
-MEDIA_FHEMPY_TYPES = ("googlecast", "dlna_dmr")
+MEDIA_FHEMPY_TYPES = ("googlecast", "dlna_dmr", "bose_soundtouch")
+# modules whose state "online" means: reachable, but switched off
+ONLINE_IS_OFF = ("BOSEST", "bose_soundtouch")
 MEDIA_TYPES = (
     "BOSEST",
     "SONOSPLAYER",
@@ -102,7 +104,8 @@ def _off(info):
     if _playing(info) or _paused(info):
         return False
     # BOSEST: 'online' means switched off but reachable
-    return state in OFF_WORDS or (state == "online" and info.get("TYPE") == "BOSEST")
+    online_off = info.get("TYPE") in ONLINE_IS_OFF or info.get("FHEMPYTYPE") in ONLINE_IS_OFF
+    return state in OFF_WORDS or (state == "online" and online_off)
 
 
 def art_url(info):
