@@ -91,7 +91,25 @@ function fhempyDoctor(device) {
     if (data.ignored) h += '<div class="dc-x">' + esc(tr("ignored", { n: data.ignored })) + ' · <a data-act="unignore">' + esc(tr("unignore")) + "</a></div>";
     root.html(h);
   }
-  function setThen(c) { root.css("opacity", 0.6); cmd("set " + device + " " + c, function (r) { root.css("opacity", 1); if (r && r.trim()) root.prepend('<div class="dc-e">' + esc(r) + "</div>"); load(); }); }
+  // FHEM answers a set empty when fhempy needs longer than 50 ms: the page
+  // waits until the findings have a new version
+  function setThen(c) {
+    var before = data ? data.version : -1, tries = 0;
+    root.css("opacity", 0.6);
+    function wait() {
+      cmd("get " + device + " findings", function (r) {
+        var d = null;
+        try { d = JSON.parse(r); } catch (e) { d = null; }
+        if (d && d.version === before && ++tries < 60) { setTimeout(wait, 250); return; }
+        root.css("opacity", 1);
+        load();
+      });
+    }
+    cmd("set " + device + " " + c, function (r) {
+      if (r && r.trim()) { root.css("opacity", 1); load(); setTimeout(function () { root.prepend('<div class="dc-e">' + esc(r) + "</div>"); }, 300); return; }
+      wait();
+    });
+  }
 
   root.on("click", "[data-go]", function () {
     location.href = $(this).attr("data-go");

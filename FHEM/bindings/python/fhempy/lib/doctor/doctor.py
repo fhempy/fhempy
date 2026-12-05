@@ -72,6 +72,7 @@ class doctor(generic.FhemModule):
         self.findings = []
         self.checked = None
         self.logfile = ""
+        self.version = 0
         self._global_task = None
         self._stopping = False
         self._lock = asyncio.Lock()
@@ -374,6 +375,9 @@ class doctor(generic.FhemModule):
             )
         await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
         await fhem.readingsEndUpdate(self.hash, 1)
+        # the page waits for a new version after a set: FHEM answers a set
+        # empty when fhempy needs longer than 50 ms
+        self.version += 1
         return items
 
     # --- commands -----------------------------------------------------------
@@ -392,6 +396,7 @@ class doctor(generic.FhemModule):
                 "findings": items,
                 "ignored": len(self.ignored),
                 "checked": checked,
+                "version": self.version,
                 "log": str(self._attr_read_log) == "1",
                 "logfile": self.logfile,
             }
@@ -416,9 +421,11 @@ class doctor(generic.FhemModule):
     async def set_fix(self, hash, params):
         fix = str(params["id"])
         if fix == "save":
-            result = await fhem.sendCommandHash(hash, "CommandSave(undef, undef)")
+            result = str(
+                await fhem.sendCommandHash(hash, "CommandSave(undef, undef)") or ""
+            )
             await self.check()
-            return str(result or "")
+            return "" if result.startswith("Wrote configuration") else result
         if fix == "motd":
             result = await fhem.sendCommandHash(
                 hash, "CommandAttr(undef, 'global motd none')"
