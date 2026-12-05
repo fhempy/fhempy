@@ -3,7 +3,7 @@
     "aioesphomeapi==46.12.0",
     "bleak==3.0.2",
     "bleak-esphome==4.1.0",
-    "habluetooth==7.2.0",
+    "habluetooth==7.2.1",
     "bluetooth-adapters==2.4.0"
   ],
   "installer": {
