@@ -2,6 +2,157 @@
 
 <!-- version list -->
 
+## v2.27.0 (2026-12-05)
+
+### Bug Fixes
+
+- **core**: No event loop warnings while fhempy restarts
+  ([#1139](https://github.com/fhempy/fhempy/pull/1139),
+  [`a7f9a59`](https://github.com/fhempy/fhempy/commit/a7f9a590d05fc982f1fdb5b26c4821fc91ecf75a))
+
+- **deps**: Bump filelock from 4.2.4 to 4.3.0 in /.github/requirements
+  ([#1136](https://github.com/fhempy/fhempy/pull/1136),
+  [`fbb26f9`](https://github.com/fhempy/fhempy/commit/fbb26f9ec65badfd6872bc478669e51899c84f07))
+
+- **deps**: Bump lxml from 6.1.3 to 6.2.0 ([#1118](https://github.com/fhempy/fhempy/pull/1118),
+  [`3d8e406`](https://github.com/fhempy/fhempy/commit/3d8e40608d4b3c006a1407566df1482e901dd7fc))
+
+- **deps**: Bump tox from 4.67.12 to 4.67.17 ([#1120](https://github.com/fhempy/fhempy/pull/1120),
+  [`51808d7`](https://github.com/fhempy/fhempy/commit/51808d75f1ea60815e8e46107022840ff3315905))
+
+- **deps**: Bump tox from 4.67.16 to 4.67.17 in /.github/requirements
+  ([#1133](https://github.com/fhempy/fhempy/pull/1133),
+  [`4afedf6`](https://github.com/fhempy/fhempy/commit/4afedf643595f94719f9d589dc8765aef78110d5))
+
+- **deps**: Bump uv from 0.13.7 to 0.13.10 ([#1117](https://github.com/fhempy/fhempy/pull/1117),
+  [`6e01f18`](https://github.com/fhempy/fhempy/commit/6e01f18862d12e1f56e62e12a249b7c564783ca4))
+
+- **deps-dev**: Bump asyncssh from 2.24.1 to 2.24.2
+  ([#1119](https://github.com/fhempy/fhempy/pull/1119),
+  [`46bb1d4`](https://github.com/fhempy/fhempy/commit/46bb1d4ad731877866ea5390d95a3f7588a59cdf))
+
+- **deps-dev**: Bump habluetooth from 7.2.0 to 7.2.1
+  ([#1121](https://github.com/fhempy/fhempy/pull/1121),
+  [`e7b041f`](https://github.com/fhempy/fhempy/commit/e7b041f0e4999a846c525996ec6f2f6f5915f49e))
+
+- **deps-dev**: Bump lxml from 6.1.3 to 6.2.0 ([#1118](https://github.com/fhempy/fhempy/pull/1118),
+  [`3d8e406`](https://github.com/fhempy/fhempy/commit/3d8e40608d4b3c006a1407566df1482e901dd7fc))
+
+- **doctor**: Harmless FHEM log lines are no errors, rules with missing devices
+  ([#1147](https://github.com/fhempy/fhempy/pull/1147),
+  [`89cc408`](https://github.com/fhempy/fhempy/commit/89cc408af35601b9512b5e5b448d67e7a877cde7))
+
+- **doctor**: Icon for rules with missing devices
+  ([#1147](https://github.com/fhempy/fhempy/pull/1147),
+  [`89cc408`](https://github.com/fhempy/fhempy/commit/89cc408af35601b9512b5e5b448d67e7a877cde7))
+
+- **doctor**: Page waits for the result of slow checks and fixes
+  ([#1147](https://github.com/fhempy/fhempy/pull/1147),
+  [`89cc408`](https://github.com/fhempy/fhempy/commit/89cc408af35601b9512b5e5b448d67e7a877cde7))
+
+- **doctor**: Perl warnings of one place are one group
+  ([#1147](https://github.com/fhempy/fhempy/pull/1147),
+  [`89cc408`](https://github.com/fhempy/fhempy/commit/89cc408af35601b9512b5e5b448d67e7a877cde7))
+
+- **doif_editor**: '1 hint' instead of '1 hints' in the code editor
+  ([#1146](https://github.com/fhempy/fhempy/pull/1146),
+  [`648f116`](https://github.com/fhempy/fhempy/commit/648f1164bb123813b12ab221fe5fa83156e85684))
+
+- **doif_editor**: Switching back from code view keeps a saved rule saved
+  ([#1146](https://github.com/fhempy/fhempy/pull/1146),
+  [`648f116`](https://github.com/fhempy/fhempy/commit/648f1164bb123813b12ab221fe5fa83156e85684))
+
+- **esphome_ble_proxy**: Bump habluetooth from 7.2.0 to 7.2.1
+  ([#1121](https://github.com/fhempy/fhempy/pull/1121),
+  [`e7b041f`](https://github.com/fhempy/fhempy/commit/e7b041f0e4999a846c525996ec6f2f6f5915f49e))
+
+- **home_organizer**: Clearer 'Not a room' button, '1 device'
+  ([#1145](https://github.com/fhempy/fhempy/pull/1145),
+  [`d3e4819`](https://github.com/fhempy/fhempy/commit/d3e4819e57537dfffd470d92d7995c335c7ec260))
+
+- **home_organizer**: Dummies which stand for a device without room are listed
+  ([#1145](https://github.com/fhempy/fhempy/pull/1145),
+  [`d3e4819`](https://github.com/fhempy/fhempy/commit/d3e4819e57537dfffd470d92d7995c335c7ec260))
+
+- **home_organizer**: Fold the technical groups in every FHEMWEB style
+  ([#1145](https://github.com/fhempy/fhempy/pull/1145),
+  [`d3e4819`](https://github.com/fhempy/fhempy/commit/d3e4819e57537dfffd470d92d7995c335c7ec260))
+
+- **home_organizer**: Moving a device into a room removes Unsorted
+  ([#1145](https://github.com/fhempy/fhempy/pull/1145),
+  [`d3e4819`](https://github.com/fhempy/fhempy/commit/d3e4819e57537dfffd470d92d7995c335c7ec260))
+
+- **home_organizer**: Page gets the result of slow changes with get reply
+  ([#1145](https://github.com/fhempy/fhempy/pull/1145),
+  [`d3e4819`](https://github.com/fhempy/fhempy/commit/d3e4819e57537dfffd470d92d7995c335c7ec260))
+
+- **home_organizer**: Show dummies which stand for a device in their room
+  ([#1145](https://github.com/fhempy/fhempy/pull/1145),
+  [`d3e4819`](https://github.com/fhempy/fhempy/commit/d3e4819e57537dfffd470d92d7995c335c7ec260))
+
+- **peer_installer**: Bump asyncssh from 2.24.1 to 2.24.2
+  ([#1119](https://github.com/fhempy/fhempy/pull/1119),
+  [`46bb1d4`](https://github.com/fhempy/fhempy/commit/46bb1d4ad731877866ea5390d95a3f7588a59cdf))
+
+- **readme**: Module count 80 after infrared and bose_soundtouch
+  ([#1143](https://github.com/fhempy/fhempy/pull/1143),
+  [`75f31d8`](https://github.com/fhempy/fhempy/commit/75f31d8019636300b1e65e62a6b9448a0b8a422e))
+
+- **search**: 'alle Lichter aus', temperatures, module pages, German reading words
+  ([#1144](https://github.com/fhempy/fhempy/pull/1144),
+  [`9aa2ec2`](https://github.com/fhempy/fhempy/commit/9aa2ec25cfe2e919d5053d5d50198c205f7d7fcc))
+
+- **search**: No '???' state badge ([#1144](https://github.com/fhempy/fhempy/pull/1144),
+  [`9aa2ec2`](https://github.com/fhempy/fhempy/commit/9aa2ec25cfe2e919d5053d5d50198c205f7d7fcc))
+
+- **search**: Results show only rooms of the home, icons per device kind
+  ([#1144](https://github.com/fhempy/fhempy/pull/1144),
+  [`9aa2ec2`](https://github.com/fhempy/fhempy/commit/9aa2ec25cfe2e919d5053d5d50198c205f7d7fcc))
+
+### Features
+
+- **bose_soundtouch**: Bose SoundTouch without the Bose cloud, BOSEST compatible
+  ([#1138](https://github.com/fhempy/fhempy/pull/1138),
+  [`3c20706`](https://github.com/fhempy/fhempy/commit/3c2070681945210f5fd810cecaaca40e9f1f3b27))
+
+- **doctor**: Health check for FHEM in plain language
+  ([#1147](https://github.com/fhempy/fhempy/pull/1147),
+  [`89cc408`](https://github.com/fhempy/fhempy/commit/89cc408af35601b9512b5e5b448d67e7a877cde7))
+
+- **doif_editor**: Code editor for power users ([#1146](https://github.com/fhempy/fhempy/pull/1146),
+  [`648f116`](https://github.com/fhempy/fhempy/commit/648f1164bb123813b12ab221fe5fa83156e85684))
+
+- **doif_editor**: Room triggers for whole rooms
+  ([#1140](https://github.com/fhempy/fhempy/pull/1140),
+  [`8705525`](https://github.com/fhempy/fhempy/commit/87055258b43d3fe176fa120388435d567ab790d0))
+
+- **home_organizer**: Rooms of the home kept apart from technical groups
+  ([#1145](https://github.com/fhempy/fhempy/pull/1145),
+  [`d3e4819`](https://github.com/fhempy/fhempy/commit/d3e4819e57537dfffd470d92d7995c335c7ec260))
+
+- **infrared**: Infrared and 433 MHz remotes via ESPHome IR/RF proxies
+  ([#1141](https://github.com/fhempy/fhempy/pull/1141),
+  [`0806b79`](https://github.com/fhempy/fhempy/commit/0806b7922aefd651fd205af60280f356dcb41c67))
+
+- **infrared**: New module for infrared and 433 MHz remotes via ESPHome IR/RF proxies
+  ([#1141](https://github.com/fhempy/fhempy/pull/1141),
+  [`0806b79`](https://github.com/fhempy/fhempy/commit/0806b7922aefd651fd205af60280f356dcb41c67))
+
+- **search**: One search box for everything in FHEM (Ctrl+K)
+  ([#1144](https://github.com/fhempy/fhempy/pull/1144),
+  [`9aa2ec2`](https://github.com/fhempy/fhempy/commit/9aa2ec25cfe2e919d5053d5d50198c205f7d7fcc))
+
+- **timeline**: Who switched it - action history with cause
+  ([#1142](https://github.com/fhempy/fhempy/pull/1142),
+  [`789aaf1`](https://github.com/fhempy/fhempy/commit/789aaf1e9f2d00dd57ef2549118580a4f5c81087))
+
+### Testing
+
+- **home_organizer**: Helper dummy without kind
+  ([#1145](https://github.com/fhempy/fhempy/pull/1145),
+  [`d3e4819`](https://github.com/fhempy/fhempy/commit/d3e4819e57537dfffd470d92d7995c335c7ec260))
+
+
 ## v2.26.9 (2026-12-05)
 
 ### Features
