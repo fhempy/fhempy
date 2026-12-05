@@ -23,7 +23,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import fhemweb
-from . import evaluate, index, parser, rooms, values
+from . import evaluate, index, lint, parser, rooms, values
 from .history import History
 
 ROOM = "Automations"
@@ -287,6 +287,12 @@ class doif_editor(generic.FhemModule):
                     ("simulate", ["data"], [], "What a rule would have done, as JSON."),
                     ("code", ["data"], [], "Definition and attributes of a model."),
                     ("parse", ["data"], [], "Model of a definition and attributes."),
+                    (
+                        "check",
+                        ["data"],
+                        [],
+                        "Problems of code in the code editor as JSON.",
+                    ),
                     ("graph", ["kind", "focus"], ["focus"], "Relation map as JSON."),
                     ("health", [], [], "Health check of all rules as JSON."),
                     ("plan", [], [], "Day plan of today as JSON."),
@@ -1316,6 +1322,73 @@ class doif_editor(generic.FhemModule):
         model = parser.parse_rule(data.get("def", ""), data.get("attrs") or {})
         model["name"] = data.get("name", "")
         return dumps({"model": model})
+
+    def lint_devices(self):
+        """devices of the cached list for the checks of the code editor"""
+        return {
+            d["name"]: {
+                "readings": set(d.get("readings") or {}),
+                "sets": {s["cmd"] for s in d.get("sets") or []},
+            }
+            for d in self._catalog or []
+        }
+
+    async def fhem_check(self, rule_type, definition):
+        """FHEM parses the definition with a temporary device: DOIF reports
+        syntax errors of its conditions and Perl code"""
+        tmp = "check" + TEMP_SUFFIX
+        cmd = (
+            "my $tmp = " + fhem.perlString(tmp) + ";"
+            " CommandDelete(undef, $tmp) if (defined($defs{$tmp}));"
+            " my $e = CommandDefine(undef, '-temporary ' . $tmp . ' ' . "
+            + fhem.perlString(rule_type)
+            + " . ' ' . "
+            + fhem.perlString(definition)
+            + "); CommandDelete(undef, $tmp) if (defined($defs{$tmp})); $e // ''"
+        )
+        result = await fhem.sendCommandHash(self.hash, cmd)
+        return str(result or "").strip()
+
+    async def get_check(self, hash, params):
+        """data: {text, mode (doif, perl, fhem, attrs), type, name, fhem}"""
+        try:
+            data = decode(params.get("data"))
+        except ValueError as exc:
+            return dumps({"error": str(exc)})
+        text = str(data.get("text", ""))[:20000]
+        mode = data.get("mode", "doif")
+        lang = await self.language()
+        if self._catalog is None:
+            self.refresh_catalog()
+        problems = lint.check(
+            text, self.lint_devices(), mode, lang, str(data.get("name", ""))
+        )
+        rule_type = data.get("type", "DOIF")
+        checked = False
+        if (
+            data.get("fhem")
+            and mode == "doif"
+            and rule_type in index.RULE_TYPES
+            and text.strip()
+            and not any(p["level"] == "error" for p in problems)
+        ):
+            error = await self.fhem_check(rule_type, text)
+            checked = True
+            if error:
+                problems.insert(
+                    0,
+                    {
+                        "line": lint.fhem_error_line(text, error),
+                        "col": 1,
+                        "len": 1,
+                        "level": "error",
+                        "msg": error.replace(
+                            "check" + TEMP_SUFFIX, str(data.get("name") or rule_type)
+                        )[:500],
+                        "fhem": True,
+                    },
+                )
+        return dumps({"problems": problems, "checked": checked})
 
     async def get_graph(self, hash, params):
         idx = await self.get_index()
