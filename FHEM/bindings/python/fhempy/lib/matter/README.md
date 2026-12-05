@@ -67,7 +67,7 @@ device can do:
 
 | Device | Commands | Readings |
 |--------|----------|----------|
-| Plug, switch, light | `on`, `off`, `toggle` | `onoff` |
+| Plug, switch, light | `on`, `off`, `toggle`, `power_on_state` (off, on, toggle, last; only if the device supports it) | `onoff`, `power_on_state` |
 | Dimmable light | `pct` (0-100), `dim_up`, `dim_down`, `dim_stop` | `pct` |
 | Color light | `ct` (Kelvin), `hue` (0-360), `sat` (0-100) | `ct`, `hue`, `sat` |
 | Blinds/shutters | `open`, `close`, `stop`, `position` (100 = open, 0 = closed) | `position` |
