@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>80 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>81 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -106,6 +106,15 @@ define automations fhempy doif_editor
 A full page editor like in Home Assistant: drag triggers, conditions, actions and devices from the sidebar into *WHEN*, *AND ONLY IF* and *THEN*, or start from a recipe (light on motion, appliance done, window open → heating ...) and fhempy only asks for the devices. The automation is shown as a sentence, live values show what is true right now, and the result is a normal DOIF which you can still edit by hand. Undo, keyboard shortcuts and the live DOIF code are there for power users. The [Automations README](FHEM/bindings/python/fhempy/lib/doif_editor/README.md) explains every step.
 
 <img src="FHEM/bindings/python/fhempy/lib/doif_editor/screenshot-editor.png" width="720" alt="Automations editor">
+
+## 🔍 Search
+One search box for everything in FHEM, on every page:
+```
+define search fhempy search
+```
+Press **Ctrl+K** (⌘K on the Mac) or **/** and type: `kitchen` shows the room and its devices, `kitchen light off` switches the lights right away, `blind bath 50%` sets the blind, `set ` suggests devices, commands and values (Tab completes), `lamp:bri` finds readings and `list lamp` runs the command and shows the answer. Umlauts and upper case don't matter. The [search README](FHEM/bindings/python/fhempy/lib/search/README.md) explains every step.
+
+<img src="FHEM/bindings/python/fhempy/lib/search/screenshot.png" width="720" alt="Search box">
 
 ## 📱 Tablet dashboard
 A modern dashboard for the tablets at home, in its own look and without configuration in FHEM:
@@ -288,6 +297,7 @@ For Bluetooth and Matter (both ways):
 |[prusalink](FHEM/bindings/python/fhempy/lib/prusalink/README.md)|Prusa 3D printer|
 |[push](FHEM/bindings/python/fhempy/lib/push/README.md)|Push notifications to phones and tablets (Android, iPhone), no app and no account, replaces Pushbullet|
 |[remote_access](FHEM/bindings/python/fhempy/lib/remote_access/README.md)|FHEM on your phone from anywhere: https address with password via Tailscale Funnel, no VPN app or port forwarding|
+|[search](FHEM/bindings/python/fhempy/lib/search/README.md)|One search box for everything in FHEM (Ctrl+K on every page): devices, rooms, readings, commands with suggestions, "kitchen light off" switches right away|
 |[system_update](FHEM/bindings/python/fhempy/lib/system_update/README.md)|Keeps the Raspberry Pi up to date: security updates every night, backup before and health check after each update, critical packages only on your click|
 |[timeline](FHEM/bindings/python/fhempy/lib/timeline/README.md)|What happened at home, e.g. during the holidays: all events as readable story per day, without technical noise|
 |[websitetests](FHEM/bindings/python/fhempy/lib/websitetests/)|Do some basic website checks|
