@@ -99,9 +99,11 @@ class MatterClient:
             if not future.done():
                 future.set_exception(ConnectionError("Matter server disconnected"))
         self._pending.clear()
-        if self._ws is not None:
-            await self._ws.close()
-        if self._session is not None:
-            await self._session.close()
-        self._ws = None
-        self._session = None
+        # Undefine and the end of listen() both close, only the first one
+        # closes the connection
+        ws, self._ws = self._ws, None
+        session, self._session = self._session, None
+        if ws is not None:
+            await ws.close()
+        if session is not None:
+            await session.close()

@@ -108,6 +108,21 @@ INACTIVE_VALUES = {
 }
 # commands which switch something off
 OFF_COMMANDS = {"off", "stop", "pause"}
+# someone is there: motion, occupancy or presence reported. Switching off
+# a device in the same area because of that is no habit, the person walking
+# out triggered the sensor (an idle rule "no motion for N minutes, then off"
+# fits) or it was chance. Motion in another room can be one (moved to the
+# living room, bathroom light off)
+_PRESENCE_READING = re.compile(
+    r"(?i)^(motion|occupancy|occupied|presence|present|person|people|bewegung)"
+)
+PRESENCE_VALUES = {"motion", "presence", "present", "occupied", "detected"}
+# rooms which say nothing about where a device is
+GENERIC_ROOMS = {"", "hidden", "unsorted", "everything", "habits", "automations"}
+# a rule which needs conditions (or a model) to be right picked them out of
+# thousands of values: its hits under the conditions need a lower bound of
+# the 95% Wilson interval of at least this, 3 of 3 (44%) is too few
+MIN_CONDITIONAL_WILSON = 0.5
 # N of an idle rule in whole minutes: the shortest which would have switched
 # off wrongly (while the sensor was quiet but someone was there) for at most
 # 1 - min_confidence of the cases
@@ -120,6 +135,11 @@ IDLE_MIN_QUIET = 20
 # quiet times shorter than this never matter
 IDLE_MIN_GAP = 60
 MAX_GAPS = 300
+# a device which changes by itself (no set command) within COUPLED_SECONDS
+# after the trigger follows it: a group, a binding, a bridge or an
+# automation outside FHEM. A person doesn't react that fast, and it is
+# automated already: no habit when most hits are like that
+COUPLED_SECONDS = 1.5
 # the same trigger value again counts as new occurrence after this time
 REPEAT_SECONDS = 600
 # hits of a streak must be apart, switching on and off 3 times in a minute
@@ -212,6 +232,24 @@ def _mostly_leaving(rule, hits):
     return rule.kind == "event" and hits > 0 and rule.leaves * 2 >= hits
 
 
+def _mostly_automatic(rule, hits):
+    """the device followed the trigger by itself in most hits"""
+    return rule.kind == "event" and hits > 0 and rule.coupled * 2 >= hits
+
+
+def presence_off(rule):
+    """an event rule which switches off when someone is reported"""
+    if rule.kind != "event":
+        return False
+    if rule.action[1].split(" ")[0].lower() not in OFF_COMMANDS:
+        return False
+    _, reading, value = rule.trigger
+    value = str(value).lower()
+    if value in INACTIVE_VALUES:
+        return False
+    return value in PRESENCE_VALUES or bool(_PRESENCE_READING.match(reading))
+
+
 def _usable(name, value):
     """a stored value of the history which is still a feature"""
     reading = name.partition(":")[2]
@@ -285,8 +323,10 @@ class Rule:
         self.last_seen = created
         self.last_eval_day = 0
         self.last_hit_day = 0
-        # event rules: hits which were leaving the room
+        # event rules: hits which were leaving the room, hits where the
+        # device followed the trigger by itself within COUPLED_SECONDS
         self.leaves = 0
+        self.coupled = 0
         # idle rules: quiet times of the sensor (seconds, from IDLE_MIN_GAP)
         # while the device was on and someone came back, number of all
         self.gaps = []
@@ -315,6 +355,7 @@ class Rule:
             "last_eval_day": self.last_eval_day,
             "last_hit_day": self.last_hit_day,
             "leaves": self.leaves,
+            "coupled": self.coupled,
             "gaps": self.gaps,
             "quiet": self.quiet,
         }
@@ -336,6 +377,7 @@ class Rule:
             "last_eval_day",
             "last_hit_day",
             "leaves",
+            "coupled",
             "gaps",
             "quiet",
         ):
@@ -375,6 +417,7 @@ class Miner:
         self.is_dark = lambda timestamp: None
         # device -> info dict (TYPE, genericDeviceType, sets)
         self.device_info = {}
+        self._type_names = None
         self.ignored = set()  # keys of rejected rules
         self.state = {}  # (device, reading) -> value
         self.features = {}  # "device:reading" -> True if numeric
@@ -393,6 +436,8 @@ class Miner:
         self.by_target = collections.defaultdict(set)
         self.time_rules = set()  # keys of the rules of a time of day
         self.action_counts = collections.Counter()
+        # actions which followed a change of another device by itself
+        self.coupled_actions = collections.Counter()
         self.user_devices = set()
         self.changed = {}  # (device, reading) -> time of the last change
         self._pins = None
@@ -447,6 +492,7 @@ class Miner:
             "started": self.started,
             "rules": [rule.to_json() for rule in self.rules.values()],
             "action_counts": [[list(k), v] for k, v in self.action_counts.items()],
+            "coupled_actions": [[list(k), v] for k, v in self.coupled_actions.items()],
             "user_devices": sorted(self.user_devices),
             "ignored": sorted(self.ignored),
             "next_id": self.next_id,
@@ -470,6 +516,8 @@ class Miner:
                 continue
         for key, count in data.get("action_counts", []):
             self.action_counts[tuple(key)] = count
+        for key, count in data.get("coupled_actions", []):
+            self.coupled_actions[tuple(key)] = count
         self.user_devices = set(data.get("user_devices", []))
         self.ignored = set(data.get("ignored", []))
         self._pins = None
@@ -833,8 +881,20 @@ class Miner:
         self.last_action = f"{device} {command}"
         self._trim_recent(timestamp)
         self._note_echoes(timestamp, device)
-        touched = self._resolve_pending(timestamp, action)
-        touched.extend(self._new_candidates(timestamp, action))
+        # no set command: the device changed by itself
+        physical = (
+            timestamp - self.last_sets.get(device, (-1e12,))[0] > SET_ECHO_SECONDS
+        )
+        if physical and any(
+            0 <= timestamp - occurred <= COUPLED_SECONDS and trigger[0] != device
+            for occurred, trigger, _ in self.recent
+        ):
+            # followed another device by itself
+            self.coupled_actions[action] += 1
+            if self._automatic_action(action):
+                self._withdraw_action(action)
+        touched = self._resolve_pending(timestamp, action, physical)
+        touched.extend(self._new_candidates(timestamp, action, physical))
         touched.extend(self._time_action(timestamp, action))
         if self._maybe_leaving(timestamp, action) and self.deferred is None:
             # maybe leaving the room: suggested once that is clear, a
@@ -1042,7 +1102,32 @@ class Miner:
         self.next_id += 1
         self.new_suggestions.append(rule)
 
-    def _resolve_pending(self, timestamp, action):
+    def _automatic_action(self, action):
+        """the device does it mostly by itself, following other devices"""
+        return self.coupled_actions[action] * 2 >= max(self.action_counts[action], 1)
+
+    def _withdraw_action(self, action):
+        for key in list(self.by_action.get(action, ())):
+            rule = self.rules[key]
+            if rule.status == "suggested":
+                self.withdrawn.append(rule.suggestion)
+                rule.suggestion = None
+                rule.status = "candidate"
+
+    def _hit(self, rule, timestamp, occurred, physical):
+        delay = round(timestamp - occurred, 1)
+        rule.delays = (rule.delays + [delay])[-20:]
+        if physical and delay <= COUPLED_SECONDS:
+            rule.coupled += 1
+            hits = sum(o[1] for o in rule.observations) + 1
+            if rule.status == "suggested" and _mostly_automatic(rule, hits):
+                # it follows the trigger by itself, e.g. a group
+                self.withdrawn.append(rule.suggestion)
+                rule.suggestion = None
+                rule.status = "candidate"
+                self._release_redundant(rule.action)
+
+    def _resolve_pending(self, timestamp, action, physical=False):
         """observations of existing rules of the device: hit or miss"""
         touched = []
         for key in self.by_target.get(action[0], ()):
@@ -1053,14 +1138,14 @@ class Miner:
             rule = self.rules[key]
             occurred, sid = pending
             if rule.action == action:
-                rule.delays = (rule.delays + [round(timestamp - occurred, 1)])[-20:]
+                self._hit(rule, timestamp, occurred, physical)
                 self._observe(rule, occurred, 1, sid)
                 touched.append(rule)
             else:
                 self._observe(rule, occurred, 0, sid)
         return touched
 
-    def _new_candidates(self, timestamp, action):
+    def _new_candidates(self, timestamp, action, physical=False):
         """new rules from the triggers just before the action"""
         touched = []
         seen = set()
@@ -1076,7 +1161,7 @@ class Miner:
             if key in self.rules or key in self.ignored:
                 continue
             rule = self._add_rule(Rule("event", trigger, action, timestamp))
-            rule.delays = [round(timestamp - occurred, 1)]
+            self._hit(rule, timestamp, occurred, physical)
             self._observe(rule, occurred, 1, sid)
             touched.append(rule)
         return touched
@@ -1270,6 +1355,19 @@ class Miner:
         )
         return analysis
 
+    def quick_analysis(self, rule, now=None):
+        """statistics without conditions and linked values: reads no values
+        of the history, fast enough for thousands of rules"""
+        now = time.time() if now is None else now
+        if rule.kind == "idle":
+            return self.idle_analysis(rule)
+        outcomes = [(o[1], None) for o in rule.observations]
+        analysis = self._statistics(rule, outcomes, [True] * len(outcomes), now)
+        analysis["conditions"] = []
+        analysis["model"] = None
+        analysis["dependencies"] = []
+        return analysis
+
     def _statistics(self, rule, observations, mask, now):
         selected = [
             (o, obs) for o, obs, ok in zip(rule.observations, observations, mask) if ok
@@ -1387,14 +1485,91 @@ class Miner:
 
     def _qualified(self, rules, now, by_action):
         for rule in rules:
-            if rule.status != "candidate" or rule.kind == "idle":
-                continue
-            hits = sum(o[1] for o in rule.observations)
-            if hits < self.min_streak or _mostly_leaving(rule, hits):
+            if not self._may_suggest(rule):
                 continue
             analysis = self.analyse(rule, now)
-            if self.qualifies(analysis):
+            if self._enough_evidence(analysis) and self.qualifies(analysis):
                 by_action.setdefault(rule.action, []).append((rule, analysis))
+
+    def _may_suggest(self, rule):
+        """checks before the statistics: enough hits, no leaving, nothing
+        which follows by itself and no switch off while someone is there"""
+        if rule.status != "candidate" or rule.kind == "idle":
+            return False
+        hits = sum(o[1] for o in rule.observations)
+        if hits < self.min_streak or _mostly_leaving(rule, hits):
+            return False
+        if _mostly_automatic(rule, hits) or self._automatic_action(rule.action):
+            return False
+        return not self.off_while_there(rule)
+
+    # --- someone is there ---
+
+    def rooms(self, device):
+        """rooms of a device which say where it is: no generic ones and none
+        named like a TYPE (autocreate puts all devices of a type there)"""
+        types = self._types()
+        return {
+            room
+            for room in self.device_info.get(device, {}).get("rooms", ())
+            if room.lower() not in GENERIC_ROOMS and room not in types
+        }
+
+    def _types(self):
+        if self._type_names is None:
+            self._type_names = {
+                info.get("type") for info in self.device_info.values()
+            } - {None, ""}
+        return self._type_names
+
+    def same_area(self, trigger, device):
+        """the sensor of the trigger watches the area of the device: a
+        common room, or without rooms by behaviour (it switches the device
+        on, or someone left with it)"""
+        sensor_rooms = self.rooms(trigger[0])
+        device_rooms = self.rooms(device)
+        if sensor_rooms and device_rooms:
+            return bool(sensor_rooms & device_rooms)
+        for key in self.by_trigger.get(tuple(trigger), ()):
+            rule = self.rules[key]
+            if rule.action[0] != device or rule.kind != "event":
+                continue
+            if rule.leaves:
+                return True
+            command = rule.action[1].split(" ")[0].lower()
+            hits = sum(o[1] for o in rule.observations)
+            if command not in OFF_COMMANDS and hits >= self.min_streak:
+                return True
+        return False
+
+    def off_while_there(self, rule):
+        """switches a device off when its own area reports someone"""
+        return presence_off(rule) and self.same_area(rule.trigger, rule.action[0])
+
+    def devices_loaded(self, full):
+        """device_info changed; with all devices the rooms are known:
+        suggestions which switch off while someone is there go away"""
+        self._type_names = None
+        if full:
+            self.withdraw_contrary()
+
+    def withdraw_contrary(self):
+        """suggestions which switch off while someone is there (older
+        versions made them, or the rooms are known only now)"""
+        for rule in self.rules.values():
+            if rule.status == "suggested" and self.off_while_there(rule):
+                self.withdrawn.append(rule.suggestion)
+                rule.suggestion = None
+                rule.status = "candidate"
+                self._release_redundant(rule.action)
+
+    @staticmethod
+    def _enough_evidence(analysis):
+        """conditions or a model picked out of many values need more hits
+        than a rule which is right without them"""
+        if not analysis.get("conditions") and not analysis.get("model"):
+            return True
+        return analysis["wilson"][0] >= MIN_CONDITIONAL_WILSON
 
     def _has_suggestion(self, action, kind):
         return any(

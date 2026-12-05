@@ -244,10 +244,33 @@ def _value_of(ctx, value):
     if kind in ("text", "number"):
         return value.get("v")
     if kind == "reading":
-        return _reading_value(
-            ctx, value["dev"], value.get("reading") or "state", value.get("fmt")
+        return calculate(
+            _reading_value(
+                ctx, value["dev"], value.get("reading") or "state", value.get("fmt")
+            ),
+            value.get("calc"),
         )
     return None
+
+
+def calculate(value, calc):
+    """reading value with its calculation like [a:b]-2 (Perl: numbers only)"""
+    if not calc or value is None:
+        return value
+    a, b = to_number(value), to_number(calc.get("v"))
+    a = 0.0 if a is None else a
+    if b is None:
+        return None
+    op = calc.get("op")
+    if op == "+":
+        return a + b
+    if op == "-":
+        return a - b
+    if op == "*":
+        return a * b
+    if op == "/":
+        return a / b if b else None
+    return value
 
 
 def _in_range(ctx, leaf):
@@ -275,6 +298,7 @@ def eval_leaf(ctx, leaf):
         left = _reading_value(
             ctx, leaf["dev"], leaf.get("reading") or "state", leaf.get("fmt")
         )
+        left = calculate(left, leaf.get("calc"))
         result = compare(left, leaf["op"], _value_of(ctx, leaf["value"]))
     elif kind == "change":
         result = perl_true(

@@ -26,6 +26,15 @@ SCHEMA = (
     # readings which became tech because they change too often
     "CREATE TABLE IF NOT EXISTS frequent ("
     " device TEXT NOT NULL, reading TEXT NOT NULL, PRIMARY KEY (device, reading))",
+    # set commands with who issued them: source user/fhempy/auto, module (client
+    # TYPE, DOIF, notify...), by (FHEMWEB, the DOIF, the fhempy device) and
+    # trigger ("device: event" or "timer") of fhempy_setSource
+    "CREATE TABLE IF NOT EXISTS actions ("
+    " ts REAL NOT NULL, device TEXT NOT NULL, args TEXT NOT NULL,"
+    " source TEXT NOT NULL, module TEXT NOT NULL, by TEXT NOT NULL,"
+    " trigger TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS actions_device_ts ON actions (device, ts)",
+    "CREATE INDEX IF NOT EXISTS actions_ts ON actions (ts)",
 )
 
 
@@ -77,13 +86,17 @@ class Store:
                 self._db.close()
                 self._db = None
 
-    def add(self, events, hourly, hidden):
+    def add(self, events, hourly, hidden, actions=()):
         """events: (ts, device, reading, value, layer, category)
         hourly: (hour, device, reading) -> [category, min, max, sum, n, last]
-        hidden: day -> number of hidden events"""
+        hidden: day -> number of hidden events
+        actions: (ts, device, args, source, module, by, trigger)"""
         with self._lock:
             db = self._db
             db.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)", events)
+            db.executemany(
+                "INSERT INTO actions VALUES (?, ?, ?, ?, ?, ?, ?)", list(actions)
+            )
             db.executemany(
                 "INSERT INTO hourly"
                 " (hour, device, reading, category, min, max, sum, n, last)"
@@ -103,6 +116,44 @@ class Store:
                 list(hidden.items()),
             )
             db.commit()
+
+    def actions(self, start, end, devices=None):
+        """(ts, device, args, source, module, by, trigger) sorted by ts"""
+        with self._lock:
+            if devices is None:
+                return self._db.execute(
+                    "SELECT ts, device, args, source, module, by, trigger"
+                    " FROM actions WHERE ts >= ? AND ts < ? ORDER BY ts",
+                    (start, end),
+                ).fetchall()
+            rows = []
+            for device in sorted(set(devices)):
+                rows += self._db.execute(
+                    "SELECT ts, device, args, source, module, by, trigger"
+                    " FROM actions WHERE device = ? AND ts >= ? AND ts < ?",
+                    (device, start, end),
+                ).fetchall()
+            return sorted(rows)
+
+    def last_actions(self, device, before, limit=10):
+        """the newest set commands of a device before a time, newest first"""
+        with self._lock:
+            return self._db.execute(
+                "SELECT ts, device, args, source, module, by, trigger FROM actions"
+                " WHERE device = ? AND ts <= ? ORDER BY ts DESC LIMIT ?",
+                (device, before, limit),
+            ).fetchall()
+
+    def last_events(self, device, before, limit=10, story_only=True):
+        """the newest events of a device before a time, newest first:
+        (ts, reading, value)"""
+        layer = " AND layer = 'story'" if story_only else ""
+        with self._lock:
+            return self._db.execute(
+                "SELECT ts, reading, value FROM events WHERE device = ?"
+                " AND ts <= ?" + layer + " ORDER BY ts DESC LIMIT ?",
+                (device, before, limit),
+            ).fetchall()
 
     def story(self, start, end):
         with self._lock:
@@ -346,6 +397,14 @@ class Store:
                 if deleted:
                     db.commit()
                     return deleted
+            deleted = db.execute(
+                "DELETE FROM actions WHERE rowid IN (SELECT rowid FROM actions"
+                " WHERE ts < ? LIMIT ?)",
+                (story_end, limit),
+            ).rowcount
+            if deleted:
+                db.commit()
+                return deleted
             deleted = db.execute(
                 "DELETE FROM hourly WHERE rowid IN (SELECT rowid FROM hourly"
                 " WHERE hour < ? LIMIT ?)",

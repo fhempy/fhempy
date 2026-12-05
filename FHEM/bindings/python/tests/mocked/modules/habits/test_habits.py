@@ -10,7 +10,13 @@ from fhempy.lib import fhem
 from fhempy.lib.habits import conditions, importer, model, stats
 from fhempy.lib.habits import habits as habits_module
 from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
-from fhempy.lib.habits.miner import Miner, normalize_action, trigger_value
+from fhempy.lib.habits.miner import (
+    Miner,
+    Rule,
+    normalize_action,
+    presence_off,
+    trigger_value,
+)
 from fhempy.lib.habits.store import Store
 from fhempy.lib.timeline.store import Store as TimelineStore
 
@@ -259,7 +265,8 @@ def test_channel_of_a_device_and_no_sensors():
         t = START + day * 86400 + 19 * 3600 + day * 60
         m.handle_event(t, "motion", "motion", "on")
         m.handle_event(t + 2, "dummy_motion", "state", "on")
-        m.handle_event(t + 3, "relay", "state_l1", "ON")
+        # by hand, a few seconds later
+        m.handle_event(t + 6, "relay", "state_l1", "ON")
         m.advance(t + 100)
         m.handle_event(t + 3000, "relay", "state_l1", "OFF")
         m.handle_event(t + 3001, "dummy_motion", "state", "off")
@@ -565,8 +572,9 @@ def test_lamp_twin_needs_an_echo_of_a_set():
     m.advance(t + 10)
     assert m.action_counts[("light", "on")] == before + 1
     assert not any(r.action[0] == "lamp2" for r in m.rules.values())
-    # "if light on then lamp2 ON" was suggested before they were twins
-    assert len(m.withdrawn) == 2
+    # "if light on then lamp2 ON" is never suggested: lamp2 follows by
+    # itself within a second, before and after they are twins
+    assert not [r for r in m.suggestions() if r.action[0] == "lamp2"]
 
 
 def test_lamps_of_a_group_are_no_twins():
@@ -971,6 +979,240 @@ def test_motion_again_after_switching_off_is_no_leaving():
         m.handle_event(t + 120, "motion", "motion", "on")
         m.advance(t + 1000)
     assert not [r for r in m.rules.values() if r.kind == "idle"]
+
+
+def _off_after_motion(m, sensor="motion"):
+    for day in range(10):
+        t = START + day * 86400 + (15 + (day * 5) % 8) * 3600
+        m.handle_event(t - 1000, "light", "state", "on")
+        m.advance(t - 900)
+        m.handle_event(t, sensor, "occupancy", "true")
+        m.handle_set(t + 30, "light", "off", True)
+        m.handle_event(t + 31, "light", "state", "off")
+        m.advance(t + 60)
+        m.handle_event(t + 100, sensor, "occupancy", "false")
+        # motion again, nobody left
+        m.handle_event(t + 400, sensor, "occupancy", "true")
+        m.advance(t + 1000)
+    return m.rules[f"event|{sensor}|occupancy|true|>|light|off"]
+
+
+def test_switching_off_when_someone_is_in_the_room_is_no_habit():
+    m = make_miner()
+    m.device_info["motion"] = {"sensor": True, "type": "PIR", "rooms": ["Bath"]}
+    m.device_info["light"] = {"type": "Lamp", "rooms": ["Bath", "Lights"]}
+    rule = _off_after_motion(m)
+    hits = sum(o[1] for o in rule.observations)
+    assert hits == 10 and rule.leaves == 0
+    # someone is in the bathroom: switching its light off is no habit
+    assert rule.status == "candidate"
+
+
+def test_motion_in_another_room_may_switch_off():
+    m = make_miner()
+    m.device_info["motion"] = {"sensor": True, "type": "PIR", "rooms": ["Living"]}
+    m.device_info["light"] = {"type": "Lamp", "rooms": ["Bath"]}
+    # moved to the living room, bathroom light off
+    assert _off_after_motion(m).status == "suggested"
+
+
+def test_rooms_named_like_a_type_say_nothing():
+    m = make_miner()
+    m.device_info["motion"] = {"type": "MQTT2_DEVICE", "rooms": ["MQTT2_DEVICE"]}
+    m.device_info["light"] = {
+        "type": "MQTT2_DEVICE",
+        "rooms": ["MQTT2_DEVICE", "hidden"],
+    }
+    assert m.rooms("light") == set()
+    # no rooms: the sensor which switches the light on is in its area
+    trigger = ("motion", "occupancy", "true")
+    assert not m.same_area(trigger, "light")
+    on = Rule("event", trigger, ("light", "on"), START)
+    on.observations = [[START + i * 3600, 1, 0] for i in range(3)]
+    m._add_rule(on)
+    assert m.same_area(trigger, "light")
+
+
+def test_presence_off_only_for_presence_and_off():
+    def rule(trigger, action):
+        return Rule("event", trigger, action, START)
+
+    assert presence_off(rule(("pir", "occupancy", "true"), ("lamp", "off")))
+    assert presence_off(rule(("pir", "state", "motion"), ("lamp", "off")))
+    assert not presence_off(rule(("pir", "occupancy", "false"), ("lamp", "off")))
+    assert not presence_off(rule(("pir", "occupancy", "true"), ("lamp", "on")))
+    # window open, then heating off is a real habit
+    assert not presence_off(rule(("window", "state", "open"), ("heater", "off")))
+    assert not presence_off(Rule("idle", ("pir", "motion", "on"), ("lamp", "off"), 0))
+
+
+def test_old_suggestion_switching_off_when_someone_is_there_is_withdrawn():
+    m = make_miner()
+    rule = Rule("event", ("pir", "occupancy", "true"), ("lamp", "off"), START)
+    rule.status = "suggested"
+    rule.suggestion = 7
+    m._add_rule(rule)
+    m.devices_loaded(full=True)
+    # rooms not known: kept
+    assert rule.status == "suggested"
+    m.device_info["pir"] = {"rooms": ["Bath"]}
+    m.device_info["lamp"] = {"rooms": ["Bath"]}
+    m.devices_loaded(full=True)
+    assert rule.status == "candidate" and rule.suggestion is None
+    assert m.withdrawn == [7]
+
+
+def test_conditions_need_more_than_three_hits():
+    enough = Miner._enough_evidence
+    assert enough({"conditions": [], "model": None, "wilson": (0.44, 1.0)})
+    # 3 of 3 under conditions picked out of many values
+    assert not enough({"conditions": [1], "model": None, "wilson": (0.44, 1.0)})
+    assert not enough({"conditions": [], "model": "fit", "wilson": (0.44, 1.0)})
+    # 4 of 4
+    assert enough({"conditions": [1], "model": None, "wilson": (0.51, 1.0)})
+
+
+@pytest.mark.asyncio
+async def test_candidates_answer_before_fhem_gives_up(monkeypatch):
+    module = habits(logger)
+    module.hash = {"NAME": "hb"}
+    m = make_miner()
+    # misses and hits, not enough yet for a suggestion
+    for day in range(2):
+        noon(m, day)
+        evening(m, day)
+    module.miner = m
+    slow = []
+    analyse = module._analyse
+
+    async def slow_analyse(rule, details, fit):
+        slow.append(rule.key)
+        await asyncio.sleep(0.2)
+        return await analyse(rule, details, fit)
+
+    monkeypatch.setattr(module, "_analyse", slow_analyse)
+    began = time.monotonic()
+    first = await module.get_candidates(module.hash, {})
+    # statistics right away, the linked values follow
+    assert time.monotonic() - began < 0.1
+    assert "When motion: motion on" in first
+    assert "being computed" in first
+    await module._details_task
+    second = await module.get_candidates(module.hash, {})
+    assert "being computed" not in second
+    assert len(slow) == len(set(slow))
+
+    # get rule: the analysis goes on after FHEM gave up, the next get has it
+    monkeypatch.setattr(habits_module, "ANSWER_SECONDS", 0.05)
+
+    async def compute():
+        await asyncio.sleep(0.2)
+        return "result"
+
+    assert "still computing" in await module._answer("x", compute)
+    await asyncio.sleep(0.3)
+    assert await module._answer("x", compute) == "result"
+
+
+def test_device_following_another_by_itself_is_no_habit():
+    m = make_miner()
+    m.device_info.update(
+        {
+            "lamp_a": {"sets": ["on", "off", "color_temp"]},
+            "lamp_b": {"sets": ["on", "off", "color_temp"]},
+        }
+    )
+    m.handle_event(START, "lamp_a", "color_mode", "xy")
+    m.handle_event(START, "lamp_b", "color_temp", "300")
+    for day in range(6):
+        t = START + day * 86400 + 20 * 3600
+        # a group or a bridge: lamp b follows lamp a within a fraction of
+        # a second, without set command
+        m.handle_event(t, "lamp_a", "color_mode", "color_temp")
+        m.handle_event(t + 0.3, "lamp_b", "color_temp", "186")
+        m.advance(t + 100)
+        m.handle_event(t + 3600, "lamp_a", "color_mode", "xy")
+        m.handle_event(t + 3600.3, "lamp_b", "color_temp", "300")
+        m.advance(t + 3700)
+    assert m.user_actions >= 6
+    rule = m.rules["event|lamp_a|color_mode|color_temp|>|lamp_b|color_temp 186"]
+    assert rule.coupled >= 5
+    # neither "when lamp a, then lamp b" nor "every day at 20:00"
+    assert m.suggestions() == []
+    other = Miner(now=START)
+    other.load(json.loads(json.dumps(m.to_json())))
+    assert other.coupled_actions[("lamp_b", "color_temp 186")] == 6
+
+
+def test_suggestion_as_doif_draft_for_the_editor():
+    from fhempy.lib.doif_editor import parser
+    from fhempy.lib.habits.habits import doif_draft
+    from fhempy.lib.habits.miner import Rule
+
+    rule = Rule("event", ("motion", "motion", "on"), ("light", "on"), START)
+    rule.conditions = [
+        {"f": "lux:illuminance", "op": "<=", "v": 200.0},
+        {"f": "@dark", "op": "==", "v": "yes"},
+        {"f": "@time", "op": ">", "v": 1019},
+    ]
+    draft = doif_draft(rule)
+    assert draft["def"] == (
+        '([motion:motion] eq "on" and [?lux:illuminance] <= 200 and '
+        "[?{sunset()}-{sunrise()}] and [?17:00-23:59]) (set light on)"
+    )
+    idle = Rule("idle", ("motion", "motion", "on"), ("light", "off"), START)
+    idle.minutes = [4]
+    assert doif_draft(idle) == {
+        "def": '(["^motion$:^motion: on$"]) (set light off)',
+        "attrs": {"wait": "240", "do": "always resetwait"},
+    }
+    timed = Rule("time", ("@time", 450, ""), ("blind", "up"), START)
+    assert doif_draft(timed)["def"] == "([07:30]) (set blind up)"
+    # the editor understands all of them as building blocks
+    for item in (draft, doif_draft(idle), doif_draft(timed)):
+        model = parser.parse_rule(item["def"], item["attrs"])
+        assert model["error"] == ""
+        assert parser.generate_definition(model) == item["def"]
+    # a model over many values only habits can decide
+    rule.model = {"features": []}
+    assert doif_draft(rule) is None
+
+
+@pytest.mark.asyncio
+async def test_suggestion_saved_in_the_editor_counts_as_accepted(mocker):
+    mock_fhem.mock_module(mocker)
+    module = habits(logger)
+    module.hash = {"NAME": "hb"}
+    m = make_miner()
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+    module.miner = m
+    rule = event_suggestions(m)[0]
+    draft = json.loads(
+        await module.get_draft(module.hash, {"suggestion": rule.suggestion})
+    )
+    assert draft["editable"] and draft["def"].endswith("(set light on)")
+    # the detail page of habits links to the editor
+    assert f"#habit=hb:{rule.suggestion}" in module.suggestions_html("automations")
+    assert "#habit=" not in module.suggestions_html("")
+
+    async def send(hash, cmd, fields=None):
+        return "1" if "di_motion" in cmd else "0"
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    mocker.patch.object(module, "save", mocker.AsyncMock())
+    mocker.patch.object(module, "update_readings", mocker.AsyncMock())
+    number = rule.suggestion
+    assert "doesn't exist" in await module.set_adopted(
+        module.hash, {"suggestion": number, "automation": "missing"}
+    )
+    result = await module.set_adopted(
+        module.hash, {"suggestion": number, "automation": "di_motion"}
+    )
+    assert "di_motion" in result
+    assert rule.status == "accepted" and rule.accepted == "di_motion"
+    assert rule.suggestion is None
 
 
 def test_history_is_replayed():

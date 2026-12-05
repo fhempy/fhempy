@@ -10,7 +10,7 @@ import functools
 import re
 import time
 
-from . import classify
+from . import classify, why
 from .store import day_of, day_start
 
 # a second "on" within this time continues the previous entry
@@ -796,10 +796,21 @@ def curve_readings(reading, readings):
 
 
 def build(
-    first_day, last_day, rows, hourly_rows, hidden, absences, infos, now, carry=()
+    first_day,
+    last_day,
+    rows,
+    hourly_rows,
+    hidden,
+    absences,
+    infos,
+    now,
+    carry=(),
+    actions=(),
 ):
     """the response of get entries, newest day first"""
     entries = build_entries(rows, infos, absences, now)
+    if actions:
+        why.attach(entries, actions, infos)
     by_day = collections.defaultdict(list)
     for entry in entries:
         by_day[day_of(entry["ts"])].append(entry)

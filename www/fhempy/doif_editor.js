@@ -35,7 +35,7 @@
       alias: "Anzeigename", room: "Raum", ruleName: "Name in FHEM", template: "Vorlage", t_empty: "Leere Regel",
       t_motion: "Licht bei Bewegung", t_schedule: "Zeitplan", t_window: "Fenster offen: Heizung runter",
       t_notify: "Benachrichtigung", t_irrigation: "Bewässerung nach Wetter", t_cook: "Kochzeit mit Erinnerung",
-      health: "Gesundheitscheck", healthOk: "Keine Probleme gefunden.", hints: "{n} Hinweise",
+      calcQ: "Vorher rechnen", calcNone: "nicht rechnen", zoomHint: "Mausrad zoomt, ziehen verschiebt", zoomFit: "Alles zeigen", health: "Health Check", healthOk: "Keine Probleme gefunden.", hints: "{n} Hinweise",
       h_conflict: "{d} wird von mehreren Regeln unterschiedlich geschaltet.", h_flaps: "{n}× schnell hin und her in 7 Tagen.",
       h_loop: "Diese Regeln lösen sich gegenseitig aus (Schleife).", h_selfloop: "Diese Regel schaltet ein Gerät, das sie selbst auslöst.",
       h_missing: "Gerät fehlt: {d}", h_dead: "Seit über {n} Tagen nicht mehr ausgeführt.", h_deadNever: "Wurde noch nie ausgeführt.",
@@ -56,6 +56,7 @@
       limits: "Grenzen", min: "mindestens", max: "höchstens", round: "runden auf", useIn: "In Regeln: {a} (bei Warten: {b})",
       f_sum: "Summe", f_min: "Minimum", f_max: "Maximum", f_avg: "Durchschnitt", f_count: "Anzahl Änderungen",
       f_since: "Sekunden seit letzter Änderung", hours: "der letzten Stunden", hour: "Stunde", weekday: "Wochentag",
+      roomValuesT: "Raumwerte", roomValuesHelp: "Ein Wert für einen ganzen Raum, z. B. wie viele Fenster offen sind. Neue Geräte im Raum zählen automatisch mit. Anlegen: in einer Regel „Ganzer Raum“ aus der Geräteliste wählen oder set {d} room_value <Raum> <Art>.",
       month: "Monat", addRow: "Zeile", inputsT: "Eingaben", newInput: "Neue Eingabe", inputKind: "Art", number: "Zahl",
       choice: "Auswahl", options: "Auswahl (mit Komma)", current: "aktuell", unknown: "unbekannt", noValues: "Noch keine berechneten Werte.",
       valuesHelp: "Ein Wert wird wie ein Kassenzettel von oben nach unten gerechnet. fhempy schreibt das Ergebnis als Reading, jede Regel kann es benutzen.",
@@ -110,7 +111,7 @@
       alias: "Display name", room: "Room", ruleName: "Name in FHEM", template: "Template", t_empty: "Empty rule",
       t_motion: "Light on motion", t_schedule: "Schedule", t_window: "Window open: heating down",
       t_notify: "Notification", t_irrigation: "Irrigation by weather", t_cook: "Cooking time with reminder",
-      health: "Health check", healthOk: "No problems found.", hints: "{n} hints",
+      calcQ: "Calculate first", calcNone: "no calculation", zoomHint: "Scroll to zoom, drag to move", zoomFit: "Show all", health: "Health check", healthOk: "No problems found.", hints: "{n} hints",
       h_conflict: "{d} is switched differently by several rules.", h_flaps: "{n}× fast back and forth in 7 days.",
       h_loop: "These rules trigger each other (loop).", h_selfloop: "This rule switches a device that triggers it.",
       h_missing: "Device missing: {d}", h_dead: "Not executed for more than {n} days.", h_deadNever: "Never executed.",
@@ -131,6 +132,7 @@
       limits: "Limits", min: "at least", max: "at most", round: "round to", useIn: "In rules: {a} (for waiting: {b})",
       f_sum: "Sum", f_min: "Minimum", f_max: "Maximum", f_avg: "Average", f_count: "Number of changes",
       f_since: "Seconds since last change", hours: "of the last hours", hour: "Hour", weekday: "Weekday",
+      roomValuesT: "Room values", roomValuesHelp: "One value for a whole room, e.g. how many windows are open. New devices in the room count automatically. Create: choose \u201cWhole room\u201d in the device list of a rule or set {d} room_value <room> <kind>.",
       month: "Month", addRow: "Row", inputsT: "Inputs", newInput: "New input", inputKind: "Kind", number: "Number",
       choice: "Choice", options: "Choices (comma separated)", current: "current", unknown: "unknown", noValues: "No computed values yet.",
       valuesHelp: "A value is calculated like a receipt from top to bottom. fhempy writes the result as reading, every rule can use it.",
@@ -250,7 +252,8 @@
     rule: '<path d="M4 6h10M4 12h16M4 18h7"/><circle cx="18" cy="6" r="2"/>', dev: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M10 17h4"/>',
     hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
-    up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>'
+    up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
+    maximize: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
   };
   function icon(name, cls) {
     return '<svg class="rg-i ' + (cls || "") + '" viewBox="0 0 24 24">' + (ICONS[name] || "") + "</svg>";
@@ -268,7 +271,7 @@
       ".rg,.rg-modal-dim{--pg:#EEF0F3;--card:#fff;--line:#E3E6EB;--line2:#EEF0F3;--tx:#1C2128;--mu:#69717D;--mu2:#9AA1AC;--blue:#3D7FC4;--blue2:#E8F1FB;--blue3:#C9DDF3;" +
       "--green:#1E9E5A;--green2:#E5F6EC;--amber:#C77700;--amber2:#FFF4DF;--amber3:#F4D49A;--violet:#6B5BD6;--violet2:#EEEBFD;--red:#D2453F;--red2:#FCE9E8;" +
       "}" +
-      ".rg{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--tx);font-size:14px;background:var(--pg);border-radius:16px;padding:16px;margin:0 0 16px;max-width:1200px;line-height:1.4;text-align:left}" +
+      ".rg{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--tx);font-size:14px;background:var(--pg);border-radius:16px;padding:16px;margin:0 0 16px;line-height:1.4;text-align:left}" +
       ".rg *,.rg-modal *{box-sizing:border-box}" +
       "@keyframes rgIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}.rg.rg-in{animation:rgIn .28s ease-out}" +
       "@media (prefers-reduced-motion:reduce){.rg.rg-in{animation:none}}" +
@@ -341,7 +344,10 @@
       ".rg-receipt .rr{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px dashed var(--line);flex-wrap:wrap}" +
       ".rg-receipt .rr .sum{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}" +
       ".rg-receipt .tot{display:flex;padding:10px 0 0;font-weight:800;font-size:16px}.rg-receipt .tot span:last-child{margin-left:auto}" +
-      ".rg-map svg{width:100%;display:block}.rg-map .node{cursor:pointer}" +
+      ".rg-map{position:relative;height:max(420px,calc(100vh - 290px));border:1px solid var(--line);border-radius:12px;background:#FBFCFD;overflow:hidden}" +
+      ".rg-map>svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none}.rg-map.grab>svg{cursor:grabbing}.rg-map .node{cursor:pointer}" +
+      ".rg-zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.08)}" +
+      ".rg-zoom button{width:34px;height:32px;border:0;background:#fff;font-size:18px;line-height:1;cursor:pointer;color:var(--tx);display:flex;align-items:center;justify-content:center}.rg-zoom button+button{border-top:1px solid var(--line2)}.rg-zoom button:hover{background:var(--blue2)}" +
       ".rg-plan .pe{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid var(--line2);align-items:center;flex-wrap:wrap}" +
       ".rg-plan .pe.past{opacity:.55}.rg-plan .tm{font-weight:700;width:52px;font-variant-numeric:tabular-nums}" +
       ".rg-plan .nowl{border-top:2px solid var(--red);margin:6px 0;position:relative}.rg-plan .nowl span{position:absolute;top:-10px;left:0;background:var(--red);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:6px}" +
@@ -408,6 +414,52 @@
     return info && info.alias ? info.alias : name;
   }
 
+  // room values of the editor device: one reading for a whole room (rooms.py)
+  var ROOM_KINDS = { open: ["contact"], motion: ["motion"], light: ["light", "dimmer"], temperature: ["temperature", "thermostat"], humidity: ["humidity"] };
+  var ROOM_BINARY = ["open", "motion", "light"];
+  function roomValue(dev, reading) {
+    if (dev !== S.device || !S.overview) return null;
+    return (S.overview.room_values || []).filter(function (r) { return r.name === reading; })[0] || null;
+  }
+  function roomKinds(room) {
+    var found = {};
+    (S.catalog || []).forEach(function (d) {
+      if (d.rule || d.name === S.device || String(d.room || "").split(",").indexOf(room) < 0) return;
+      Object.keys(ROOM_KINDS).forEach(function (k) {
+        if ((d.kinds || [d.kind]).some(function (x) { return ROOM_KINDS[k].indexOf(x) >= 0; })) found[k] = (found[k] || 0) + 1;
+      });
+    });
+    return found;
+  }
+  function roomTitle(rv) {
+    return rv.room + ": " + (ROOM_BINARY.indexOf(rv.kind) >= 0 ? t("rkn_" + rv.kind) : t("rf_" + rv.func) + " " + t("rk_" + rv.kind));
+  }
+  // asks what to watch in a room, creates the room value and gives the block
+  function pickRoomLeaf(room, check, cb) {
+    var found = roomKinds(room), kinds = Object.keys(ROOM_KINDS).filter(function (k) { return found[k]; });
+    if (!kinds.length) { toast(t("roomNone")); return; }
+    var body = '<div class="rg-devs">' + kinds.map(function (k) {
+      var choices = ROOM_BINARY.indexOf(k) >= 0 ? [["count", t("rk_" + k)]] : ["min", "max", "avg"].map(function (f) { return [f, t("rk_" + k) + " (" + t("rf_" + f) + ")"]; });
+      return choices.map(function (c) {
+        return '<div class="rg-dev" data-rk="' + k + '" data-rf="' + c[0] + '"><div class="ic">' + icon(kindIcon(ROOM_KINDS[k][0])) + '</div><div><div class="n">' + esc(c[1]) +
+          '</div><div class="t">' + esc(found[k] === 1 ? t("roomDevice1") : t("roomDevices", { n: found[k] })) + "</div></div></div>";
+      }).join("");
+    }).join("") + "</div>";
+    var $m = modal(t("roomWhat", { r: room }), body, null);
+    $m.on("click", "[data-rk]", function () {
+      var kind = $(this).attr("data-rk"), func = $(this).attr("data-rf");
+      $m.remove();
+      setData("room_value_save", { room_value: { room: room, kind: kind, func: func } }, function (err, res) {
+        if (err) { toast(err); return; }
+        var list = S.overview.room_values = (S.overview.room_values || []).filter(function (r) { return r.name !== res.name; });
+        list.push(Object.assign({}, res.item, { members: res.members || [] }));
+        var binary = ROOM_BINARY.indexOf(kind) >= 0;
+        cb({ t: "cmp", check: !!check, dev: S.device, reading: res.name, fmt: "", op: binary ? ">" : "<",
+          value: { k: "number", v: binary ? "0" : kind === "temperature" ? "18" : "40" } });
+      });
+    });
+  }
+
   var KINDS = { light: ["light", "dimmer"], switch: ["switch", "outlet"], sensor: ["contact", "motion", "temperature", "humidity", "lock"],
     climate: ["thermostat"], blind: ["blind"] };
 
@@ -455,6 +507,7 @@
       names = [];
       (S.overview.values || []).forEach(function (v) { names.push(v.name); if (["min", "h"].indexOf(v.unit) >= 0) names.push(v.name + "_s"); });
       (S.overview.inputs || []).forEach(function (v) { names.push(v.name); });
+      (S.overview.room_values || []).forEach(function (v) { names.push(v.name); });
     } else if (info) {
       Object.keys(info.readings || {}).sort().forEach(function (r) { if (r !== "state") names.push(r); });
     }
@@ -509,8 +562,17 @@
   function valueLabel(v) {
     if (!v) return "?";
     if (v.k === "text") return "„" + v.v + "“";
-    if (v.k === "reading") return devLabel(v.dev) + (v.reading ? ":" + v.reading : "");
+    if (v.k === "reading") return devLabel(v.dev) + (v.reading ? ":" + v.reading : "") + calcLabel(v.calc);
     return v.v;
+  }
+  var CALC_SIGNS = { "+": "+", "-": "−", "*": "×", "/": "÷" };
+  function calcLabel(c) {
+    return c && c.op && c.v !== undefined && c.v !== "" ? " " + (CALC_SIGNS[c.op] || c.op) + " " + c.v : "";
+  }
+  function valueRef(v) {
+    if (!v || v.k !== "reading") return null;
+    var c = v.calc && v.calc.op && v.calc.v !== "" ? v.calc.op + v.calc.v : "";
+    return "[" + (v.check ? "?" : "") + v.dev + (v.reading ? ":" + v.reading : "") + "]" + c;
   }
   function durationLabel(text) {
     text = String(text || "").trim();
@@ -693,6 +755,10 @@
       loadingDevices: "Geräte werden geladen …", noMatch: "Kein Gerät passt zur Suche", noDevices: "Keine Geräte gefunden",
       g_when: "Auslöser", g_only: "Bedingungen", g_then: "Aktionen", g_flow: "Ablauf",
       z_when: "WENN", z_whenSub: "das startet die Automation", z_elseif: "SONST WENN", z_only: "UND NUR WENN",
+      ways_: "wenn eine dieser Möglichkeiten zutrifft", allCases: "gilt für alle Möglichkeiten", editLogic: "Experten-Ansicht", overview_: "Einfache Ansicht",
+      wayNew: "Weitere Möglichkeit (oder)", wayAdd: "Zu dieser Möglichkeit hinzufügen", wayDel: "Diese Möglichkeit entfernen", allAdd: "Bedingung für alle Möglichkeiten",
+      wk_time: "Uhrzeit", wk_sun: "Sonnenauf-/untergang", wk_cmp: "Gerät meldet / hat Wert", wk_range: "Nur zwischen Uhrzeiten",
+      s_when: "wenn", s_soon: "sobald", s_each: "jeweils nur wenn",
       z_onlySub: "wird dann geprüft", z_then: "DANN", z_else: "SONST", z_elseSub: "wenn keiner der Fälle davor zutrifft",
       drop_when: "Auslöser hierher ziehen oder tippen", drop_only: "Bedingung (optional)", drop_then: "Aktion hierher ziehen oder tippen",
       tap_when: "Auslöser hinzufügen", tap_only: "Bedingung hinzufügen (optional)", tap_then: "Aktion hinzufügen", missing1: "Noch 1 Angabe fehlt",
@@ -722,7 +788,7 @@
       treeHint: "Diese Bedingung ist verschachtelt und wird als Logik-Baum gezeigt.", addLeaf: "Bedingung", addGroup2: "Gruppe",
       startedBy: "Startet bei", checkedOnly: "geprüft", trueNow: "trifft gerade zu", falseNow: "trifft gerade nicht zu",
       runCase: "Diesen Fall jetzt ausführen", quick: "Schnellstart", quickSub: "Wähle ein Rezept, fhempy fragt nur noch nach den Geräten.",
-      suggestions: "Vorschläge aus deinem Alltag", accept: "Übernehmen", reject: "Nein danke", allAuto: "Deine Automations",
+      suggestions: "Vorschläge aus deinem Alltag", accept: "Übernehmen", reject: "Nein danke", habitModel: "Dieser Vorschlag entscheidet mit vielen Werten in habits und kann nur so übernommen werden", allAuto: "Deine Automations",
       f_all: "Alle", f_on: "Aktiv", f_off: "Aus", f_hint: "Mit Hinweisen", newAuto: "Neue Automation",
       r_empty: "Leer beginnen", r_emptyD: "Alles selbst zusammenstellen",
       r_motion: "Licht bei Bewegung", r_motionD: "Bewegung → Licht an, nach 3 Min. ohne Bewegung aus",
@@ -745,16 +811,24 @@
       s_changes: "ändert sich", s_reports: "meldet", s_at: "um", s_sunAt: "bei", s_between: "zwischen", s_and: "und",
       s_every: "alle", s_then: "dann", s_if: "Wenn", s_onlyIf: "nur wenn", s_after: "nach", s_else: "Sonst", s_or: "oder",
       s_msg: "Nachricht", s_set: "setze", s_code: "Code", s_nothing: "nichts", s_wait: "{t} warten", s_any: "irgendein Ereignis",
-      noWaitLabel: "sofort", minShort: "Min.", secShort: "Sek.", hShort: "Std.",
+      noWaitLabel: "sofort", thenDirect: "danach direkt", minShort: "Min.", secShort: "Sek.", hShort: "Std.",
       perlBlocks: "Perl-Modus: jeder Block ist ein eigener Ablauf.", codeOnly: "{t} wird als Code bearbeitet.",
       editCode: "Bearbeiten", liveCode: "So steht es in FHEM", phoneAdd: "Hinzufügen", whatNow: "Jetzt",
-      saveFirst: "Erst speichern, dann ausführen.", deleted: "Gelöscht"
+      saveFirst: "Erst speichern, dann ausführen.", deleted: "Gelöscht",
+      wholeRoom: "Ganzer Raum", wholeRoomD: "zählt auch neue Geräte im Raum", roomWhat: "{r}: worauf soll die Regel achten?",
+      rk_open: "ein Fenster oder eine Tür ist offen", rk_motion: "Bewegung erkannt", rk_light: "ein Licht ist an", rk_temperature: "Temperatur", rk_humidity: "Luftfeuchte",
+      rkn_open: "offene Fenster/Türen", rkn_motion: "Bewegungsmelder mit Bewegung", rkn_light: "Lichter an",
+      rf_min: "niedrigste", rf_max: "höchste", rf_avg: "Durchschnitt", roomDevices: "{n} Geräte im Raum zählen", roomDevice1: "1 Gerät im Raum zählt", roomNone: "Keine passenden Geräte im Raum"
     },
     EN: {
       st_blocks: "Blocks", st_devices: "Devices", st_search: "Search, Enter adds",
       loadingDevices: "Loading devices …", noMatch: "No device matches the search", noDevices: "No devices found",
       g_when: "Triggers", g_only: "Conditions", g_then: "Actions", g_flow: "Flow",
       z_when: "WHEN", z_whenSub: "this starts the automation", z_elseif: "ELSE IF", z_only: "AND ONLY IF",
+      ways_: "when one of these options applies", allCases: "applies to all options", editLogic: "Expert view", overview_: "Simple view",
+      wayNew: "Another option (or)", wayAdd: "Add to this option", wayDel: "Remove this option", allAdd: "Condition for all options",
+      wk_time: "Time", wk_sun: "Sunrise / sunset", wk_cmp: "Device reports / has value", wk_range: "Only between times",
+      s_when: "if", s_soon: "as soon as", s_each: "in each case only if",
       z_onlySub: "is checked then", z_then: "THEN", z_else: "ELSE", z_elseSub: "if none of the cases before applies",
       drop_when: "Drag a trigger here or tap", drop_only: "Condition (optional)", drop_then: "Drag an action here or tap",
       tap_when: "Add trigger", tap_only: "Add condition (optional)", tap_then: "Add action", missing1: "1 detail missing",
@@ -784,7 +858,7 @@
       treeHint: "This condition is nested and shown as logic tree.", addLeaf: "Condition", addGroup2: "Group",
       startedBy: "Starts on", checkedOnly: "checked", trueNow: "true right now", falseNow: "not true right now",
       runCase: "Run this case now", quick: "Quick start", quickSub: "Pick a recipe, fhempy only asks for the devices.",
-      suggestions: "Suggestions from your daily routine", accept: "Accept", reject: "No thanks", allAuto: "Your automations",
+      suggestions: "Suggestions from your daily routine", accept: "Accept", reject: "No thanks", habitModel: "This suggestion decides with many values in habits and can only be accepted as it is", allAuto: "Your automations",
       f_all: "All", f_on: "Active", f_off: "Off", f_hint: "With hints", newAuto: "New automation",
       r_empty: "Start empty", r_emptyD: "Put it together yourself",
       r_motion: "Light on motion", r_motionD: "Motion → light on, off after 3 min without motion",
@@ -807,10 +881,14 @@
       s_changes: "changes", s_reports: "reports", s_at: "at", s_sunAt: "at", s_between: "between", s_and: "and",
       s_every: "every", s_then: "then", s_if: "When", s_onlyIf: "only if", s_after: "after", s_else: "Else", s_or: "or",
       s_msg: "Message", s_set: "set", s_code: "Code", s_nothing: "nothing", s_wait: "wait {t}", s_any: "any event",
-      noWaitLabel: "immediately", minShort: "min", secShort: "s", hShort: "h",
+      noWaitLabel: "immediately", thenDirect: "then right away", minShort: "min", secShort: "s", hShort: "h",
       perlBlocks: "Perl mode: every block is a flow of its own.", codeOnly: "{t} is edited as code.",
       editCode: "Edit", liveCode: "As it is in FHEM", phoneAdd: "Add", whatNow: "Now",
-      saveFirst: "Save first, then run.", deleted: "Deleted"
+      saveFirst: "Save first, then run.", deleted: "Deleted",
+      wholeRoom: "Whole room", wholeRoomD: "new devices in the room count too", roomWhat: "{r}: what should the rule watch?",
+      rk_open: "a window or door is open", rk_motion: "motion detected", rk_light: "a light is on", rk_temperature: "temperature", rk_humidity: "humidity",
+      rkn_open: "open windows/doors", rkn_motion: "motion sensors with motion", rkn_light: "lights on",
+      rf_min: "lowest", rf_max: "highest", rf_avg: "average", roomDevices: "{n} devices of the room count", roomDevice1: "1 device of the room counts", roomNone: "No fitting devices in the room"
     }
   };
   Object.keys(T2).forEach(function (l) { Object.keys(T2[l]).forEach(function (k) { T[l][k] = T2[l][k]; }); });
@@ -1097,8 +1175,14 @@
     function dev(n) { P.push({ c: n ? "dev" : "miss", x: n ? devLabel(n) : t("choose") + ": " + t("slot_" + (l._slot || "any")) }); }
     switch (l.t) {
       case "cmp":
-        dev(l.dev);
-        if (readingWord(l.reading)) P.push({ c: "rd", x: l.reading });
+        var rv = roomValue(l.dev, l.reading);
+        if (rv && ROOM_BINARY.indexOf(rv.kind) >= 0 && l.op === ">" && l.value && String(l.value.v) === "0" && !l.calc) {
+          P.push({ c: "dev", x: rv.room + ":" }); P.push({ c: "op", x: t("rk_" + rv.kind) });
+          break;
+        }
+        if (rv) { P.push({ c: "dev", x: rv.room }); P.push({ c: "rd", x: ROOM_BINARY.indexOf(rv.kind) >= 0 ? t("rkn_" + rv.kind) : t("rf_" + rv.func) + " " + t("rk_" + rv.kind) }); }
+        else dev(l.dev);
+        if (!rv && (readingWord(l.reading) || l.calc)) P.push({ c: "rd", x: (l.reading || "state") + calcLabel(l.calc) });
         P.push({ c: "op", x: OPS[S.lang][l.op] || l.op });
         if (l.value && l.value.k === "text" && l.value.v === "") P.push({ c: "miss", x: t("valueQ") });
         else P.push({ c: "val", x: l.value && l.value.k === "text" ? vword(l.value.v) : valueLabel(l.value) });
@@ -1154,6 +1238,7 @@
     if (l.t === "range") return "range";
     if (l.t === "every") return "repeat";
     if (l.t === "code" || l.t === "anyevent" || l.t === "agg") return "code";
+    if (roomValue(l.dev, l.reading)) return "home";
     var k = devKind(l.dev);
     if (k === "presence") return "person";
     return l.dev ? kindIcon(k) : "zap";
@@ -1196,6 +1281,150 @@
     });
     return out;
   }
+  /* Nested conditions read as "ways": every way it can become true, the
+     moments that start it (times, events) merged, and what has to hold in
+     all ways pulled out. ((12:00 or (8:00 or 17:00) and t>20) and rain<8)
+     reads as "at 12:00 | at 8:00 and 17:00 if t>20" + "always: rain<8". */
+  var START_T = ["time", "every", "event", "anyevent"];
+  function condWays(node, path) {
+    if (!isGroup(node)) return [[{ l: node, path: path }]];
+    if (node.not || !node.items.length) return null;
+    var parts = [];
+    for (var k = 0; k < node.items.length; k++) {
+      var w = condWays(node.items[k], path.concat([k]));
+      if (!w) return null;
+      parts.push(w);
+    }
+    var out = [];
+    if (node.t === "or") parts.forEach(function (p) { out = out.concat(p); });
+    else {
+      out = [[]];
+      parts.forEach(function (p) {
+        var nx = [];
+        out.forEach(function (a) { p.forEach(function (b) { nx.push(a.concat(b)); }); });
+        out = nx;
+      });
+    }
+    return out.length > 16 ? null : out;
+  }
+  function wayKey(x) { return x.path.join("."); }
+  function clockMin(l) {
+    var v = l.t === "time" && l.at && l.at.k === "clock" ? /^(\d+):(\d\d)/.exec(l.at.v) : null;
+    return v ? parseInt(v[1], 10) * 60 + parseInt(v[2], 10) : 9999;
+  }
+  function caseWays(cond) {
+    if (!isGroup(cond)) return null;
+    var ways = condWays(cond, []);
+    if (!ways || !ways.length) return null;
+    ways = ways.map(function (w) {
+      var seen = {};
+      return w.filter(function (x) { var k = wayKey(x); if (seen[k]) return false; seen[k] = 1; return true; });
+    });
+    // A or (A and B) is A
+    ways = ways.filter(function (w, i) {
+      return !ways.some(function (o, j) {
+        if (j === i || o.length > w.length || (o.length === w.length && j > i)) return false;
+        return o.every(function (x) { return w.some(function (y) { return wayKey(y) === wayKey(x); }); });
+      });
+    });
+    var rows = [], byKey = {};
+    ways.forEach(function (w) {
+      var starts = w.filter(function (x) { return START_T.indexOf(x.l.t) >= 0; }),
+        states = w.filter(function (x) { return START_T.indexOf(x.l.t) < 0; }),
+        key = (starts.length ? "s|" : "n|") + states.map(wayKey).sort().join(",");
+      if (byKey[key]) {
+        starts.forEach(function (x) { if (!byKey[key].starts.some(function (y) { return wayKey(y) === wayKey(x); })) byKey[key].starts.push(x); });
+      } else { byKey[key] = { starts: starts, states: states }; rows.push(byKey[key]); }
+    });
+    var common = [];
+    if (rows.length > 1) {
+      common = rows[0].states.filter(function (x) { return rows.every(function (r) { return r.states.some(function (y) { return wayKey(y) === wayKey(x); }); }); });
+      rows.forEach(function (r) { r.states = r.states.filter(function (x) { return !common.some(function (y) { return wayKey(y) === wayKey(x); }); }); });
+    }
+    rows.forEach(function (r) { r.starts.sort(function (a, b) { return clockMin(a.l) - clockMin(b.l); }); });
+    rows.sort(function (a, b) { return (a.starts.length ? clockMin(a.starts[0].l) : 10000) - (b.starts.length ? clockMin(b.starts[0].l) : 10000); });
+    return { rows: rows, common: common };
+  }
+  // back from ways to a condition: ((starts) and states) or ... , and common
+  function waysToCond(w) {
+    function grp(t, list) { return list.length === 1 ? list[0] : { t: t, items: list }; }
+    var rows = w.rows.map(function (r) {
+      var items = [];
+      if (r.starts.length) items.push(grp("or", r.starts.map(function (x) { return x.l; })));
+      r.states.forEach(function (x) { items.push(x.l); });
+      return items.length ? grp("and", items) : null;
+    }).filter(function (n) { return n; });
+    var items = rows.length ? [grp("or", rows)] : [];
+    if (items.length && items[0].t === "and" && w.common.length) items = items[0].items.slice();
+    w.common.forEach(function (x) { items.push(x.l); });
+    return items.length ? grp("and", items) : { t: "and", items: [] };
+  }
+  function pathOf(node, obj, path) {
+    if (node === obj) return path;
+    if (!isGroup(node)) return null;
+    for (var k = 0; k < node.items.length; k++) { var r = pathOf(node.items[k], obj, path.concat([k])); if (r) return r; }
+    return null;
+  }
+  // cases in a plain WHEN / ONLY IF view become ways when another option is added
+  function waysOf(c) {
+    var w = caseWays(isGroup(c.cond) ? c.cond : { t: "and", items: c.cond ? [c.cond] : [] });
+    if (!w) return null;
+    if (w.rows.length === 1 && !w.common.length) {
+      // a single way: its checked-only conditions belong to all options
+      var r = w.rows[0];
+      if (r.starts.length) { w.common = r.states; r.states = []; }
+    }
+    return w;
+  }
+  function wayAdd(ci, target, kind) {
+    var c = S.model.cases[ci], w = waysOf(c);
+    if (!w) return;
+    var start = kind === "time" || kind === "sun", row;
+    if (target === "new") { row = { starts: [], states: [] }; w.rows.push(row); }
+    else if (target !== "all") row = w.rows[+target];
+    var holdsAll = target === "all" || (row && (row.starts.length || start));
+    var leaf = newPalLeaf(kind, !start && holdsAll), x = { l: leaf, path: [] };
+    if (target === "all") w.common.push(x);
+    else if (start) row.starts.push(x);
+    else row.states.push(x);
+    c.cond = waysToCond(w);
+    delete c._treeEdit;
+    var path = pathOf(c.cond, leaf, []);
+    S.sel = { ci: ci, z: "tree", path: path || [] };
+    S.pick = needsPick(leaf); S.pickQ = ""; S.pickAll = false; S.pickFocus = S.pick; S.phoneInsp = phone(); S.wayMenu = null;
+    changed(true);
+  }
+  // remove a leaf so that the ways stay a clean OR of ANDs
+  function wayRemove(c, leaf) {
+    var w = waysOf(c);
+    if (!w) return false;
+    function keep(x) { return x.l !== leaf; }
+    w.common = w.common.filter(keep);
+    w.rows.forEach(function (r) { r.starts = r.starts.filter(keep); r.states = r.states.filter(keep); });
+    w.rows = w.rows.filter(function (r) { return r.starts.length || r.states.length; });
+    c.cond = waysToCond(w);
+    return true;
+  }
+  // parts of the moments of a way: "at 8:00 and 17:00"
+  function startParts(starts) {
+    var P = [];
+    starts.forEach(function (x, i) {
+      var lp = leafParts(x.l);
+      if (i > 0) {
+        var prevTime = starts[i - 1].l.t === "time" && x.l.t === "time";
+        P.push({ c: "op", x: t(prevTime ? "s_and" : "s_or") });
+        if (prevTime && lp.length > 1 && lp[0].c === "op") lp = lp.slice(1);
+      }
+      lp.forEach(function (p) { p.x2 = x; P.push(p); });
+    });
+    return P;
+  }
+  function wayText(r) {
+    var st = r.states.map(function (x) { return partsText(leafParts(x.l)); }).join(" " + t("s_and") + " ");
+    if (!r.starts.length) return t("s_soon") + " " + st;
+    return partsText(startParts(r.starts)) + (st ? " (" + t("s_when") + " " + st + ")" : "");
+  }
+  function cap(x) { return x ? x.charAt(0).toUpperCase() + x.slice(1) : x; }
   function sentence() {
     var m = S.model, out = [];
     if (!m || m.mode !== "fhem") return "";
@@ -1208,7 +1437,14 @@
           s = (ci > 0 ? t("s_else") + ", " + t("s_if").toLowerCase() : t("s_if")) + " " +
             (sp.when.map(function (l) { return partsText(leafParts(l)); }).join(" " + t(sp.wj === "or" ? "s_or" : "s_and") + " ") || "…");
           if (sp.only.length) s += " (" + t("s_onlyIf") + " " + sp.only.map(function (l) { return partsText(leafParts(l)); }).join(" " + t(sp.oj === "or" ? "s_or" : "s_and") + " ") + ")";
-        } else s = (ci > 0 ? t("s_else") + ", " + t("s_if").toLowerCase() : t("s_if")) + " …";
+        } else {
+          var cw = caseWays(c.cond);
+          if (cw) {
+            s = cw.rows.map(wayText).join(", " + t("s_or") + " ");
+            if (cw.common.length) s += ", " + t("s_each") + " " + cw.common.map(function (x) { return partsText(leafParts(x.l)); }).join(" " + t("s_and") + " ");
+            s = ci > 0 ? t("s_else") + ", " + s : cap(s);
+          } else s = (ci > 0 ? t("s_else") + ", " + t("s_if").toLowerCase() : t("s_if")) + " …";
+        }
         s += ", " + t("s_then") + " ";
       }
       var acts = [];
@@ -1358,6 +1594,7 @@
       ".z-only .st-add{min-height:36px}.st-add.miss{border-color:#E3A39F;color:var(--red)}" +
       ".st-z.over .st-add,.st-z.over{background:var(--blue2)}.st-z.over .st-add{border-color:var(--blue);color:var(--blue)}" +
       ".st-ins{height:3px;border-radius:2px;background:var(--blue);margin:2px 0}" +
+      ".st-w.zero{background:transparent;border-color:transparent;color:var(--mu);font-weight:600;font-size:12px}.st-w.zero:hover{border-color:var(--line)}" +
       ".st-steps{position:relative}.st-steps .st-b,.st-steps .st-w{margin-left:0}" +
       ".st-w{display:flex;align-items:center;gap:8px;margin:6px 0 6px 10px;padding:4px 12px 4px 8px;border-radius:16px;background:var(--amber2);border:1px solid var(--amber3);color:#8A5300;font-weight:700;font-size:13px;width:max-content;cursor:pointer}" +
       ".st-w.sel{box-shadow:0 0 0 3px rgba(47,116,192,.25);border-color:var(--blue)}" +
@@ -1367,6 +1604,15 @@
       ".st-tree{border-left:3px solid var(--line);padding-left:10px;margin:4px 0}.st-tree.or{border-color:#E7C8FF}.st-tree .hd{font-size:11px;font-weight:800;color:var(--mu);letter-spacing:.06em;margin:4px 0;display:flex;gap:6px;align-items:center}" +
       ".st-tree .hd button{height:22px;padding:0 9px;border-radius:11px;border:1px solid var(--line);background:#fff;font-size:11px;font-weight:800;color:var(--violet);cursor:pointer}" +
       ".st-tree .st-b{margin:5px 0}" +
+      ".st-bdel{width:28px;height:28px;opacity:0}.st-b:hover .st-bdel,.st-b.sel .st-bdel{opacity:.7}.st-bdel:hover{opacity:1!important;color:var(--red)}" +
+      ".st-lx{display:none;vertical-align:middle;margin-left:3px;color:var(--mu);cursor:pointer}.st-lx svg{width:13px;height:13px}.st-lf:hover .st-lx,.st-lf.sel .st-lx{display:inline-block}.st-lx:hover{color:var(--red)}" +
+      "@media (hover:none){.st-bdel{opacity:.6}}" +
+      ".st-wplus{width:30px;height:30px;align-self:center;opacity:.55}.st-way .st-wplus:first-of-type{margin-left:auto}.st-way:hover .st-wplus{opacity:1}" +
+      ".st-wmenu{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px 22px}.st-wmenu button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;color:var(--tx);cursor:pointer}.st-wmenu button:hover{border-color:var(--blue);color:var(--blue)}" +
+      ".st-wnew{display:inline-flex;align-items:center;gap:6px;margin:8px 0 0 4px;font-size:13px;font-weight:600;color:var(--blue);cursor:pointer}.st-wnew:hover{text-decoration:underline}" +
+      ".st-zr{margin-left:auto;font-size:12px}.st-way{cursor:default;align-items:flex-start;line-height:1.55}.st-way .ic{margin-top:1px}.st-way .tx{padding-top:5px}" +
+      ".st-lf{cursor:pointer;border-radius:6px;padding:1px 3px;margin:0 -1px}.st-lf:hover{background:var(--line2)}.st-lf.sel{background:#E3EEFB;box-shadow:0 0 0 1px #9BC1EC}.st-lf.miss .sx{color:var(--red)}" +
+      ".st-join>span{display:inline-block;height:22px;line-height:22px;padding:0 10px;border-radius:11px;background:var(--line2);font-size:11px;font-weight:800;color:var(--mu);text-transform:uppercase;letter-spacing:.06em}" +
       ".st-insp{background:#fff;border-left:1px solid var(--line);overflow:auto;min-height:0;display:flex;flex-direction:column}" +
       ".st-ih{padding:14px 16px 10px;border-bottom:1px solid var(--line2);display:flex;align-items:center;gap:10px}" +
       ".st-ih h3{margin:0;font-size:15px;font-weight:700;flex:1}.st-ib2{display:flex;gap:4px}" +
@@ -1386,6 +1632,8 @@
       ".st-dsel .n{font-weight:700}.st-dsel .d{font-size:12px;color:var(--mu)}.st-dsel .c{margin-left:auto;color:var(--blue);font-weight:600;font-size:13px}" +
       ".st-dl{border:1px solid var(--line);border-radius:12px;max-height:340px;overflow:auto;margin-top:8px;padding:4px}" +
       ".st-dl .st-pi{cursor:pointer}" +
+      ".st-ibody:has(>.st-fpick){display:flex;flex-direction:column}.st-fpick{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}" +
+      ".st-ibody>.st-fpick .st-dl{flex:1 1 0;max-height:none;min-height:260px}" +
       ".st-hint{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--amber2);border:1px solid var(--amber3);color:#6E4300;font-size:13px;margin-bottom:10px;flex-wrap:wrap}" +
       ".st-hint.info{background:var(--blue2);border-color:var(--sky3);color:#1F4F80}.st-hint.ok{background:var(--green2);border-color:var(--green3);color:#11643D}.st-hint.err{background:var(--red2);border-color:#F2C2BF;color:#8A2420}" +
       ".st-tabs{display:flex;gap:2px;padding:10px 12px 0;border-bottom:1px solid var(--line2)}" +
@@ -1494,8 +1742,12 @@
       var room = (d.room || "").split(",")[0] || t("noRoom");
       (rooms[room] = rooms[room] || []).push(d);
     });
+    var roomEntry = !slot && (!S.sheet || S.sheet.z !== "then");
     Object.keys(rooms).sort().forEach(function (room) {
       h += '<div class="st-room">' + esc(room) + "</div>";
+      if (roomEntry && room !== t("noRoom") && Object.keys(roomKinds(room)).length)
+        h += '<div class="st-pi k-when" draggable="true" data-palroom="' + attr(room) + '"><div class="ic">' + icon("home") + '</div><div><div class="n">' +
+          esc(t("wholeRoom")) + '</div><div class="d">' + esc(t("wholeRoomD")) + "</div></div></div>";
       rooms[room].slice(0, 150).forEach(function (d) {
         var k = PRESENCE_TYPES.indexOf(d.type) >= 0 ? "presence" : isNotifier(d) ? "notify" : d.kind;
         h += '<div class="st-pi k-dev" ' + attrName + '="' + attr(d.name) + '"><div class="ic">' + icon(k === "presence" ? "person" : k === "notify" ? "msg" : kindIcon(k)) +
@@ -1519,7 +1771,9 @@
   function blockHtml(sel, iconName, P, missing, live) {
     var s = attr(JSON.stringify(sel));
     return '<div class="st-b st-item' + (sameSel(sel, S.sel) ? " sel" : "") + (missing ? " miss" : "") + '" draggable="true" data-sel="' + s + '" data-idx="' + (sel.i !== undefined ? sel.i : sel.flat) + '">' +
-      '<div class="ic">' + icon(iconName) + '</div><div class="tx">' + partsHtml(P) + "</div>" + (live || "") + '<span class="grip">' + icon("grip", "s") + "</span></div>";
+      '<div class="ic">' + icon(iconName) + '</div><div class="tx">' + partsHtml(P) + "</div>" + (live || "") +
+      '<button class="st-ib st-bdel" data-s="itemdel" data-sel="' + s + '" title="' + attr(t("remove")) + '">' + icon("x", "s") + "</button>" +
+      '<span class="grip">' + icon("grip", "s") + "</span></div>";
   }
   function zoneHtml(ci, z, items, join) {
     var h = "";
@@ -1537,6 +1791,61 @@
     h += '<div class="st-row" style="margin:4px 0"><span class="st-chip" data-s="treeadd" data-ci="' + ci + '" data-path="' + attr(JSON.stringify(path)) + '">' + icon("plus", "s") + esc(t("addLeaf")) +
       '</span><span class="st-chip" data-s="treegroup" data-ci="' + ci + '" data-path="' + attr(JSON.stringify(path)) + '">' + icon("plus", "s") + esc(t("addGroup2")) + "</span></div>";
     return h + "</div>";
+  }
+  function wayMenuHtml(ci, target) {
+    var wm = S.wayMenu;
+    if (!wm || wm.ci !== ci || wm.w !== target) return "";
+    var kinds = target === "all" ? ["cmp", "range"] : ["time", "sun", "cmp", "range"];
+    return '<div class="st-wmenu">' + kinds.map(function (k) {
+      return '<button data-s="waypick" data-ci="' + ci + '" data-w="' + target + '" data-k="' + k + '">' + icon(k === "time" ? "clock" : k === "sun" ? "sun" : k === "range" ? "range" : "zap", "s") + esc(t("wk_" + k)) + "</button>";
+    }).join("") + "</div>";
+  }
+  function waysHtml(ci, w) {
+    function lk(P) {
+      var groups = [];
+      P.forEach(function (p) {
+        var g = groups[groups.length - 1];
+        if (g && g.x && g.x === p.x2) g.p.push(p);
+        else groups.push({ x: p.x2, p: [p] });
+      });
+      return groups.map(function (g) {
+        var inner = partsHtml(g.p);
+        if (!g.x) return inner;
+        var sel = { ci: ci, z: "tree", path: g.x.path };
+        return '<span class="st-lf st-item' + (sameSel(sel, S.sel) ? " sel" : "") + (leafMissing(g.x.l) ? " miss" : "") + '" data-sel="' + attr(JSON.stringify(sel)) + '">' + inner +
+          '<i class="st-lx" data-s="itemdel" data-sel="' + attr(JSON.stringify(sel)) + '" title="' + attr(t("remove")) + '">' + icon("x", "s") + "</i></span>";
+      }).join(" ");
+    }
+    function leaves(list, join) {
+      var P = [];
+      list.forEach(function (x, i) {
+        if (i) P.push({ c: "op", x: t(join) });
+        leafParts(x.l).forEach(function (p) { p.x2 = x; P.push(p); });
+      });
+      return P;
+    }
+    var h = '<div class="st-z z-when" data-zone="' + ci + '|tree"><div class="st-zl"><b>' + esc(ci ? t("z_elseif") : t("z_when")) + "</b><span>" +
+      esc(w.rows.length > 1 ? t("ways_") : t("z_whenSub")) + '</span><span class="st-chip st-zr" data-s="treeedit" data-ci="' + ci + '">' + icon("edit", "s") + esc(t("editLogic")) + "</span></div>";
+    w.rows.forEach(function (r, i) {
+      if (i) h += '<div class="st-join"><span>' + esc(t("s_or")) + "</span></div>";
+      var first = (r.starts[0] || r.states[0] || {}).l || {}, P = [];
+      if (r.starts.length) {
+        P = startParts(r.starts);
+        if (r.states.length) P = P.concat([{ c: "op", x: "· " + t("s_when") }]).concat(leaves(r.states, "s_and"));
+      } else P = [{ c: "op", x: t("s_soon") }].concat(leaves(r.states, "s_and"));
+      if (P.length && P[0].c === "op") P[0] = { c: P[0].c, x: cap(P[0].x), x2: P[0].x2 };
+      h += '<div class="st-b st-way"><div class="ic">' + icon(leafIcon(first)) + '</div><div class="tx">' + lk(P) + "</div>" +
+        '<button class="st-ib st-wplus" data-s="waymenu" data-ci="' + ci + '" data-w="' + i + '" title="' + attr(t("wayAdd")) + '">' + icon("plus", "s") + "</button>" +
+        '<button class="st-ib st-wplus" data-s="waydel" data-ci="' + ci + '" data-w="' + i + '" title="' + attr(t("wayDel")) + '">' + icon("trash", "s") + "</button></div>" + wayMenuHtml(ci, String(i));
+    });
+    h += '<div class="st-add" data-s="waymenu" data-ci="' + ci + '" data-w="new">' + icon("plus", "s") + esc(t("wayNew")) + "</div>" + wayMenuHtml(ci, "new") + "</div>";
+    h += '<div class="st-z z-only"><div class="st-zl"><b>' + esc(t("z_only")) + "</b><span>" + esc(t("allCases")) + "</span></div>";
+    w.common.forEach(function (x, i) {
+      if (i) h += '<div class="st-join"><span>' + esc(t("s_and")) + "</span></div>";
+      h += blockHtml({ ci: ci, z: "tree", path: x.path }, leafIcon(x.l), leafParts(x.l), leafMissing(x.l), liveHtml(x.l)).replace(' draggable="true"', "");
+    });
+    h += '<div class="st-add" data-s="waymenu" data-ci="' + ci + '" data-w="all">' + icon("plus", "s") + esc(t("allAdd")) + "</div>" + wayMenuHtml(ci, "all") + "</div>";
+    return h;
   }
   function renderCanvas() {
     var $c = $("#fhempyStudio .st-canvas"), m = S.model, h = '<div class="st-cw">';
@@ -1566,19 +1875,27 @@
         var sp = splitCond(c.cond);
         if (sp.ok && !c._tree) {
           h += '<div class="st-z z-when" data-zone="' + ci + '|when"><div class="st-zl"><b>' + esc(ci ? t("z_elseif") : t("z_when")) + "</b><span>" + esc(t("z_whenSub")) + "</span></div>" +
-            zoneHtml(ci, "when", sp.when, sp.wj) + '<div class="st-add' + (!sp.when.length && !sp.only.length ? " miss" : "") + '" data-s="add" data-ci="' + ci + '" data-z="when">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "when")) + "</div></div>";
+            zoneHtml(ci, "when", sp.when, sp.wj) + '<div class="st-add' + (!sp.when.length && !sp.only.length ? " miss" : "") + '" data-s="add" data-ci="' + ci + '" data-z="when">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "when")) + "</div>" +
+            (sp.when.length ? '<div class="st-wnew" data-s="waymenu" data-ci="' + ci + '" data-w="new">' + icon("plus", "s") + esc(t("wayNew")) + "</div>" + wayMenuHtml(ci, "new") : "") + "</div>";
           h += '<div class="st-z z-only" data-zone="' + ci + '|only"><div class="st-zl"><b>' + esc(t("z_only")) + "</b><span>" + esc(t("z_onlySub")) + "</span></div>" +
             zoneHtml(ci, "only", sp.only, sp.oj) + '<div class="st-add" data-s="add" data-ci="' + ci + '" data-z="only">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "only")) + "</div></div>";
         } else {
-          h += '<div class="st-z z-when" data-zone="' + ci + '|tree"><div class="st-zl"><b>' + esc(ci ? t("z_elseif") : t("z_when")) + "</b><span>" + esc(t("logicTree")) + "</span></div>" +
-            treeHtml(ci, isGroup(c.cond) ? c.cond : { t: "and", items: c.cond ? [c.cond] : [] }, []) + "</div>";
+          var ways = c._treeEdit ? null : caseWays(c.cond);
+          if (ways) h += waysHtml(ci, ways);
+          else {
+            h += '<div class="st-z z-when" data-zone="' + ci + '|tree"><div class="st-zl"><b>' + esc(ci ? t("z_elseif") : t("z_when")) + "</b><span>" + esc(t("logicTree")) + "</span>" +
+              (c._treeEdit ? '<span class="st-chip st-zr" data-s="treeedit" data-ci="' + ci + '">' + esc(t("overview_")) + "</span>" : "") + "</div>" +
+              treeHtml(ci, isGroup(c.cond) ? c.cond : { t: "and", items: c.cond ? [c.cond] : [] }, []) + "</div>";
+          }
         }
       }
       h += '<div class="st-z z-then" data-zone="' + ci + '|then"><div class="st-zl"><b>' + esc(t("z_then")) + "</b></div><div class=\"st-steps\">";
       flatSteps(c).forEach(function (it, flat) {
         if (it.type === "wait") {
           var wsel = { ci: ci, z: "wait", bi: it.bi };
-          h += '<div class="st-w st-item' + (sameSel(wsel, S.sel) ? " sel" : "") + '" data-sel="' + attr(JSON.stringify(wsel)) + '" data-idx="' + flat + '">' + icon("clock", "s") + esc(t("s_wait", { t: waitWords(c.blocks[it.bi].wait) })) + "</div>";
+          var w0 = waitWords(c.blocks[it.bi].wait) === t("noWaitLabel");
+          h += '<div class="st-w st-item' + (w0 ? " zero" : "") + (sameSel(wsel, S.sel) ? " sel" : "") + '" data-sel="' + attr(JSON.stringify(wsel)) + '" data-idx="' + flat + '">' +
+            (w0 ? icon("down", "s") + esc(t("thenDirect")) : icon("clock", "s") + esc(t("s_wait", { t: waitWords(c.blocks[it.bi].wait) }))) + "</div>";
         } else {
           var cm = c.blocks[it.bi].cmds[it.k];
           h += blockHtml({ ci: ci, z: "then", bi: it.bi, k: it.k, flat: flat }, cmdIcon(cm), cmdParts(cm), cmdMissing(cm), "");
@@ -1639,7 +1956,7 @@
   function devField(dev, slot) {
     if (S.pick || !dev) {
       var q = S.pickQ || "";
-      return '<div class="st-f"><label>' + esc(slot ? t("slot_" + slot) : t("device")) + '</label><div class="st-search" style="margin:0">' + icon("search", "s") + '<input data-pickq placeholder="' + attr(t("search")) + '" value="' + attr(q) + '"></div>' +
+      return '<div class="st-f st-fpick"><label>' + esc(slot ? t("slot_" + slot) : t("device")) + '</label><div class="st-search" style="margin:0">' + icon("search", "s") + '<input data-pickq placeholder="' + attr(t("search")) + '" value="' + attr(q) + '"></div>' +
         (slot && !S.pickAll ? '<div class="rg-mu rg-small" style="margin:6px 2px 0">' + esc(t("suitable")) + "</div>" : "") +
         '<div class="st-dl">' + devListHtml(q.toLowerCase(), slot, "data-pickdev") + "</div></div>";
     }
@@ -1654,12 +1971,18 @@
   }
   function leafInspector(l) {
     var inWhen = S.sel.z === "when" || (S.sel.z === "tree" && !l.check), h = ihead(inWhen ? t("g_when") : t("g_only"), true) + '<div class="st-ibody">';
-    if (LEAF_DEV.indexOf(l.t) >= 0) {
+    var rvi = roomValue(l.dev, l.reading);
+    if (LEAF_DEV.indexOf(l.t) >= 0 && rvi && !S.pick) {
+      h += '<div class="st-f"><label>' + esc(t("wholeRoom")) + '</label><div class="st-dsel" data-s="repick"><div class="ic">' + icon("home") + '</div><div><div class="n">' +
+        esc(roomTitle(rvi)) + '</div><div class="d">' + esc((rvi.members || []).map(devLabel).join(", ") || t("roomNone")) + '</div></div><span class="c">' + esc(t("change_")) + "</span></div></div>";
+    } else if (LEAF_DEV.indexOf(l.t) >= 0) {
       h += devField(l.dev, l._slot);
+    }
+    if (LEAF_DEV.indexOf(l.t) >= 0) {
       if (!l.dev || S.pick) return h + "</div>";
       var d = devInfo(l.dev), readings = ["state"].concat(Object.keys((d && d.readings) || {}).filter(function (r) { return r !== "state"; }).sort());
       if (l.dev === S.device) readings = readingOptionsList();
-      if (l.t !== "event") {
+      if (l.t !== "event" && !rvi) {
         h += '<div class="st-f"><label>' + esc(t("what")) + '</label><select data-f="reading">' + readings.map(function (r) {
           var cur = d && d.readings ? d.readings[r] : "";
           return '<option value="' + attr(r) + '"' + (r === (l.reading || "state") ? " selected" : "") + ">" + esc(r === "state" ? t("stateR") : r) + (cur !== undefined && cur !== "" ? " · " + esc(String(cur).slice(0, 24)) : "") + "</option>";
@@ -1670,7 +1993,11 @@
       var opNow = l.t === "change" ? "change" : l.t === "event" ? "event" : l.op;
       h += '<div class="st-f"><label>' + esc(t("compare")) + "</label>" + chipsHtml("op", ops.concat(["change"]), opNow, function (o) { return o === "change" ? t("s_changes") : OPS[S.lang][o] || o; }) + "</div>";
       if (l.t === "cmp") {
-        var vals = knownValues(l.dev, l.reading), vtext = l.value ? (l.value.k === "reading" ? "[" + l.value.dev + ":" + l.value.reading + "]" : l.value.v) : "";
+        var vals = knownValues(l.dev, l.reading), vtext = l.value ? (l.value.k === "reading" ? valueRef(l.value) : l.value.v) : "";
+        var co = (l.calc && l.calc.op) || "";
+        h += '<div class="st-f"><label>' + esc(t("calcQ")) + '</label><div class="st-row"><select class="st-in" data-f="calcop" style="width:auto">' +
+          ["", "+", "-", "*", "/"].map(function (o) { return '<option value="' + attr(o) + '"' + (o === co ? " selected" : "") + ">" + esc(o ? CALC_SIGNS[o] : t("calcNone")) + "</option>"; }).join("") +
+          '</select><input class="st-in" data-f="calcv" inputmode="decimal" value="' + attr(l.calc ? l.calc.v : "") + '"' + (co ? "" : " disabled") + ' style="flex:1"></div></div>';
         h += '<div class="st-f"><label>' + esc(t("valueQ")) + "</label>" + (vals.length && !numeric ? chipsHtml("val", vals, vtext, vword) + '<div style="height:8px"></div>' : "") +
           '<input class="st-in" data-f="value" value="' + attr(vtext) + '"' + (numeric ? ' inputmode="decimal"' : "") + "></div>";
       }
@@ -1699,6 +2026,7 @@
     var names = [];
     (S.overview.values || []).forEach(function (v) { names.push(v.name); });
     (S.overview.inputs || []).forEach(function (v) { names.push(v.name); });
+    (S.overview.room_values || []).forEach(function (v) { names.push(v.name); });
     return names.length ? names : ["state"];
   }
   function timeFields(key, tm, withSun) {
@@ -1924,13 +2252,29 @@
     fetchRecent(name, function () { if (S.rule) renderInspector(); });
     changed(true);
   }
+  function addRoom(room, ci, z, at) {
+    if (ci === undefined) ci = S.sel ? S.sel.ci : 0;
+    if (!z || z === "then") z = "when";
+    var c = S.model.cases[ci];
+    if (!c || (ci > 0 && !c.cond)) return;
+    pickRoomLeaf(room, z === "only", function (leaf) {
+      if (!S.model || S.model.cases[ci] !== c) return;
+      S.sel = addLeafTo(ci, z, leaf, at);
+      S.pick = false; S.phoneInsp = phone(); S.sheet = null;
+      changed(true);
+    });
+  }
   function removeSel() {
     var sel = S.sel, c = S.model.cases[sel.ci];
     if (!c) return;
     if (sel.z === "case") { if (S.model.cases.length > 1) { S.model.cases.splice(sel.ci, 1); fixKinds(); } }
     else if (sel.z === "when" || sel.z === "only") { var sp = splitCond(c.cond); sp[sel.z].splice(sel.i, 1); c.cond = joinCond(sp); }
-    else if (sel.z === "tree") removeNode(c, sel.path);
-    else if (sel.z === "then") c.blocks[sel.bi].cmds.splice(sel.k, 1);
+    else if (sel.z === "tree") { if (c._treeEdit || !wayRemove(c, selObj(sel))) removeNode(c, sel.path); }
+    else if (sel.z === "then") {
+      c.blocks[sel.bi].cmds.splice(sel.k, 1);
+      // an emptied step goes away together with its wait
+      if (!c.blocks[sel.bi].cmds.length && c.blocks.length > 1) c.blocks.splice(sel.bi, 1);
+    }
     else if (sel.z === "wait") removeWait(c, sel.bi);
     S.sel = null; S.phoneInsp = false;
     changed();
@@ -1994,7 +2338,7 @@
       if (miss.length) { toast(t("missing", { n: miss.length })); nextMissing(); return; }
       cleanBlocks(S.model);
     }
-    var data = { name: r.name, type: r.type, "new": !!r.isNew, title: r.attrs.alias || r.name, alias: r.attrs.alias || "", room: r.attrs.room || "", summary: sentence().slice(0, 200) };
+    var data = { name: r.name, type: r.type, "new": !!r.isNew, title: r.attrs.alias || r.name, alias: r.attrs.alias || "", room: r.attrs.room || "", comment: r.isNew ? r.attrs.comment || "" : "", summary: sentence().slice(0, 200) };
     var $code = $("#fhempyStudio [data-code=def]");
     if ($code.length && (!S.model || S.model.mode !== "fhem" || S.model.error || S.codeEdit)) {
       var code = readStudioCode();
@@ -2005,7 +2349,9 @@
       if (err) { modal(t("error"), '<div class="rg-hint err" style="white-space:pre-wrap">' + esc(err) + "</div>", null); return; }
       toast(t("saved"));
       S.catalog = null;
-      openRule(result && result.name ? result.name : r.name, true);
+      var saved = result && result.name ? result.name : r.name;
+      if (r.habit) cmd("set " + r.habit.device + " adopted " + r.habit.n + " " + saved, function () { S.overview = null; });
+      openRule(saved, true);
     });
   }
   function readStudioCode() {
@@ -2121,6 +2467,17 @@
           break;
         case "trigflip": var lf = selObj(S.sel); lf.check = !lf.check; changed(true); break;
         case "negate": var ln = selObj(S.sel); if (ln.not) delete ln.not; else ln.not = true; changed(true); break;
+        case "waymenu":
+          var wk = String($t.data("w")), wm = S.wayMenu;
+          S.wayMenu = wm && wm.ci === ci && wm.w === wk ? null : { ci: ci, w: wk }; renderCanvas(); break;
+        case "itemdel":
+          var dsel = JSON.parse($t.attr("data-sel")); delete dsel.flat; S.sel = dsel; removeSel(); break;
+        case "waydel":
+          var wc = m.cases[ci], ww = waysOf(wc);
+          if (ww) { ww.rows.splice(+$t.data("w"), 1); wc.cond = waysToCond(ww); S.sel = null; S.wayMenu = null; changed(); }
+          break;
+        case "waypick": wayAdd(ci, String($t.data("w")), String($t.data("k"))); break;
+        case "treeedit": var te = m.cases[ci]; if (te._treeEdit) delete te._treeEdit; else te._treeEdit = true; renderStudio(); break;
         case "treeview": var tc2 = m.cases[S.sel.ci]; if (splitCond(tc2.cond).ok) { tc2._tree = !tc2._tree; renderStudio(); } break;
         case "caseup": case "casedown":
           var from = S.sel.ci, to = s === "caseup" ? from - 1 : from + 1, moved = m.cases.splice(from, 1)[0];
@@ -2168,6 +2525,10 @@
       if (o && needsPick(o)) { pickInto(name); return; }
       if (S.sheet && S.sheet.z !== "any") addDevice(name, S.sheet.ci, S.sheet.z === "tree" ? "when" : S.sheet.z);
       else addDevice(name, S.sheet ? S.sheet.ci : undefined);
+    });
+    $st.on("click", "[data-palroom]", function () {
+      var z = S.sheet && S.sheet.z !== "any" ? (S.sheet.z === "tree" ? "tree" : S.sheet.z) : "when";
+      addRoom($(this).attr("data-palroom"), S.sheet ? S.sheet.ci : undefined, z);
     });
     $st.on("click", "[data-pickdev]", function () { pickInto($(this).attr("data-pickdev")); });
     $st.on("input", "[data-pickq]", function () {
@@ -2242,8 +2603,17 @@
       switch (f) {
         case "reading": o.reading = v === "state" ? "" : v; o.fmt = ""; if (o.t === "cmp") o.value = numericReading(o.dev, o.reading) ? { k: "number", v: String(Math.round(parseFloat((devInfo(o.dev).readings || {})[v]) || 0)) } : { k: "text", v: "" }; if (o.t === "cmp") o.op = o.value.k === "number" ? ">" : "eq"; break;
         case "value":
-          var ref = v.match(/^\[(\??)([^:\]]+)(?::([^:\]]+))?\]$/);
-          o.value = ref ? { k: "reading", dev: ref[2], reading: ref[3] || "", fmt: "", check: true } : isNumberText(v) && ["==", "!=", "<", ">", "<=", ">="].indexOf(o.op) >= 0 ? { k: "number", v: v.trim() } : { k: "text", v: v };
+          var ref = $.trim(v).match(/^\(?\s*\[(\??)([^:\]]+)(?::([^:\]]+))?\]\s*(?:([-+*\/])\s*(\d+(?:\.\d+)?))?\s*\)?$/);
+          var oldV = o.value || {};
+          o.value = ref ? { k: "reading", dev: ref[2], reading: ref[3] || "", fmt: "", check: ref[1] === "?" || (oldV.k !== "reading" || oldV.dev !== ref[2] ? true : !!oldV.check) } : isNumberText(v) && ["==", "!=", "<", ">", "<=", ">="].indexOf(o.op) >= 0 ? { k: "number", v: v.trim() } : { k: "text", v: v };
+          if (ref && ref[4]) { o.value.calc = { op: ref[4], v: ref[5], sp: false }; o.value.paren = /^\(/.test($.trim(v)); }
+          break;
+        case "calcop":
+          if (v) { o.calc = { op: v, v: (o.calc && o.calc.v) || "1", sp: false }; o.paren = true; if (["==", "!=", "<", ">", "<=", ">="].indexOf(o.op) < 0) o.op = ">"; }
+          else { delete o.calc; delete o.paren; }
+          break;
+        case "calcv":
+          if (o.calc && isNumberText(v)) o.calc.v = $.trim(v);
           break;
         case "regex": o.regex = v; break;
         case "every": o.every = { k: "clock", v: v }; break;
@@ -2287,10 +2657,11 @@
     });
 
     // drag and drop
-    $st.on("dragstart", "[data-pal],[data-paldev],.st-item", function (e) {
+    $st.on("dragstart", "[data-pal],[data-paldev],[data-palroom],.st-item", function (e) {
       var $t = $(this), dt = e.originalEvent.dataTransfer;
       if ($t.is("[data-pal]")) S.drag = { pal: $t.data("pal") };
       else if ($t.is("[data-paldev]")) S.drag = { dev: $t.attr("data-paldev") };
+      else if ($t.is("[data-palroom]")) S.drag = { room: $t.attr("data-palroom") };
       else { var sel = JSON.parse($t.attr("data-sel")); delete sel.flat; if (sel.z === "wait" || sel.z === "tree") { e.preventDefault(); return; } S.drag = { sel: sel }; }
       try { dt.setData("text/plain", "fhempy"); dt.effectAllowed = "copyMove"; } catch (err) { /* old browsers */ }
       $st.addClass("dragging");
@@ -2318,7 +2689,8 @@
         var o = S.sel ? selObj(S.sel) : null;
         addDevice(d.dev, ci, z === "tree" ? "when" : z, at);
         if (o) { /* selection replaced by the new block */ }
-      } else if (d.sel) moveSel(d.sel, ci, z, at);
+      } else if (d.room) addRoom(d.room, ci, z, at);
+      else if (d.sel) moveSel(d.sel, ci, z, at);
     });
     $st.on("dragover", ".st-canvas", function (e) { if (S.drag && S.drag.pal && S.drag.pal.indexOf("flow:") === 0) e.preventDefault(); });
     $st.on("drop", ".st-canvas", function (e) { if (S.drag && S.drag.pal && S.drag.pal.indexOf("flow:") === 0) { e.preventDefault(); var p = S.drag.pal; S.drag = null; addFromPalette(p); } });
@@ -2339,6 +2711,7 @@
   function dropAllowed(d, z) {
     if (z === "tree") z = "when";
     if (d.dev) return true;
+    if (d.room) return z !== "then";
     if (d.pal) {
       var g = d.pal.split(":")[0], k = d.pal.split(":")[1];
       if (g === "flow") return true;
@@ -2465,6 +2838,29 @@
     });
   }
 
+  // a suggestion of habits as new automation: changed here and saved, then
+  // habits counts it as accepted (set <habits> adopted <n> <name>)
+  function newFromHabit(dev, n) {
+    cmd("get " + dev + " draft " + n, function (r) {
+      var draft;
+      try { draft = JSON.parse(r); } catch (e) { draft = { error: String(r || "") }; }
+      if (draft.error) { toast(draft.error); return; }
+      if (!draft.editable) { toast(t("habitModel")); return; }
+      withCatalog(function () {
+        getJSON("parse " + b64({ def: draft.def, attrs: draft.attrs || {}, name: "" }), function (data) {
+          if (!data.model) { toast(data.error || t("error")); return; }
+          var title = draft.title || "Habit";
+          S.rule = { name: "di_" + translit(title).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: title, room: "", comment: draft.comment || "" }, isNew: true, versions: 0, readings: {}, habit: { device: dev, n: n } };
+          S.model = data.model;
+          S.now = null; S.sim = null; S.insp = "test";
+          studioState();
+          S.dirty = true;
+          renderStudio();
+        });
+      });
+    });
+  }
+
   /* ---------------------------------------------------------- start page */
 
   function renderHome($body) {
@@ -2475,12 +2871,13 @@
     var sugg = S.overview.habits || [];
     if (sugg.length) {
       h += '<div class="hm-sec"><div class="hm-h"><b>' + icon("wand", "s") + " " + esc(t("suggestions")) + "</b></div>" + sugg.slice(0, 4).map(function (s) {
-        return '<div class="hm-sg"><div style="flex:1;min-width:200px">' + esc(s.text) + '</div><button class="st-btn sm p" data-habit="accept" data-dev="' + attr(s.device) + '" data-n="' + s.n + '">' + esc(t("accept")) +
+        return '<div class="hm-sg"><div style="flex:1;min-width:200px">' + esc(s.text) + '</div><button class="st-btn sm" data-habit-edit data-dev="' + attr(s.device) + '" data-n="' + s.n + '">' + esc(t("edit")) +
+          '</button><button class="st-btn sm p" data-habit="accept" data-dev="' + attr(s.device) + '" data-n="' + s.n + '">' + esc(t("accept")) +
           '</button><button class="st-btn sm" data-habit="reject" data-dev="' + attr(s.device) + '" data-n="' + s.n + '">' + esc(t("reject")) + "</button></div>";
       }).join("") + "</div>";
     }
     var warn = health.filter(function (x) { return x.severity !== "info"; });
-    if (warn.length) h += '<div class="rg-hint" data-act="tab" data-tab="map" style="cursor:pointer">' + icon("warn") + "<span>" + esc(t("health")) + ": " + esc(t("hints", { n: warn.length })) + "</span></div>";
+    if (warn.length) h += '<div class="rg-hint" data-act="tab" data-tab="health" style="cursor:pointer">' + icon("warn") + "<span>" + esc(t("health")) + ": " + esc(t("hints", { n: warn.length })) + "</span></div>";
     h += '<div class="hm-h" style="margin-top:6px"><b>' + esc(t("allAuto")) + '</b></div><div class="hm-bar"><div class="st-search" style="margin:0;flex:1;max-width:380px">' + icon("search", "s") + '<input data-filter placeholder="' + attr(t("search")) + '" value="' + attr(S.filter) + '"></div>' +
       '<div class="st-chips">' + ["all", "on", "off", "hint"].map(function (k) { return '<span class="st-chip' + (f === k ? " on" : "") + '" data-lf="' + k + '">' + esc(t("f_" + k)) + "</span>"; }).join("") + "</div></div>";
     if (!rules.length) h += '<div class="rg-card rg-mu">' + esc(t("nothingYet")) + "</div>";
@@ -2563,6 +2960,13 @@
         '<button class="rg-x" data-act="delinput" data-name="' + attr(inp.name) + '">' + icon("trash", "s") + "</button></div>";
     });
     if (!(S.overview.inputs || []).length) h += '<div class="rg-mu">–</div>';
+    h += '</div><div class="rg-sh" style="margin:16px 0 8px">' + esc(t("roomValuesT")) + '</div><div class="rg-hint info">' + icon("info") + "<span>" + esc(t("roomValuesHelp", { d: S.device })) + '</span></div><div class="rg-card rg-list" style="padding:0">';
+    (S.overview.room_values || []).forEach(function (rv) {
+      h += '<div class="rg-item"><div class="ic" style="color:var(--amber)">' + icon("home") + '</div><div style="flex:1"><div class="n">' + esc(roomTitle(rv)) +
+        '</div><div class="d">[' + esc(S.device + ":" + rv.name) + "] · " + esc((rv.members || []).map(devLabel).join(", ") || "–") + "</div></div><b>" +
+        esc(res[rv.name] !== undefined && res[rv.name] !== "" ? res[rv.name] : "?") + '</b><button class="rg-x" data-act="delroom" data-name="' + attr(rv.name) + '">' + icon("trash", "s") + "</button></div>";
+    });
+    if (!(S.overview.room_values || []).length) h += '<div class="rg-item rg-mu">–</div>';
     $body.html(h + "</div>");
   }
 
@@ -2748,15 +3152,102 @@
   /* ------------------------------------------------------------------ map */
 
   function renderMap($body) {
-    var h = '<div class="rg-grid"><div><div class="rg-card"><div class="rg-flex" style="margin-bottom:8px"><b>' + esc(t("focus")) + '</b><select data-focus>' +
+    var h = '<div class="rg-card"><div class="rg-flex" style="margin-bottom:8px"><b>' + esc(t("focus")) + '</b><select data-focus>' +
       '<option value="house:">' + esc(t("house")) + "</option>" + (S.overview.rooms || []).map(function (r) {
         return '<option value="room:' + attr(r) + '"' + (S.focus.kind === "room" && S.focus.id === r ? " selected" : "") + ">" + esc(t("room") + ": " + r) + "</option>";
       }).join("") + (S.focus.kind === "device" || S.focus.kind === "rule" ? '<option selected value="' + attr(S.focus.kind + ":" + S.focus.id) + '">' + esc(devLabel(S.focus.id)) + "</option>" : "") +
-      '</select><button class="rg-btn sm" data-act="focusdev">' + icon("search", "s") + esc(t("device")) + '</button></div><div class="rg-map" data-map><div class="rg-mu">' + esc(t("loading")) + "</div></div></div>" +
-      '<div class="rg-card"><b>' + esc(t("whyQ")) + '</b><div class="rg-flex" style="margin-top:8px"><button class="rg-btn sm" data-act="why">' + icon("search", "s") + esc(t("chooseDevice")) + '</button></div><div data-why></div></div></div><div class="rg-side">' +
-      '<div class="rg-card"><b>' + esc(t("health")) + "</b>" + healthView(S.overview.health || []) + "</div></div></div>";
+      '</select><button class="rg-btn sm" data-act="focusdev">' + icon("search", "s") + esc(t("device")) + '</button>' +
+      '<span class="rg-mu rg-small rg-ml">' + esc(t("zoomHint")) + '</span></div>' +
+      '<div class="rg-map" data-map><div class="rg-mu" style="padding:12px">' + esc(t("loading")) + "</div></div></div>" +
+      '<div class="rg-card"><b>' + esc(t("whyQ")) + '</b><div class="rg-flex" style="margin-top:8px"><button class="rg-btn sm" data-act="why">' + icon("search", "s") + esc(t("chooseDevice")) + '</button></div><div data-why></div></div>';
     $body.html(h);
-    getJSON("graph " + S.focus.kind + (S.focus.id ? " " + S.focus.id : ""), function (data) { $body.find("[data-map]").html(graphSvg(data)); });
+    getJSON("graph " + S.focus.kind + (S.focus.id ? " " + S.focus.id : ""), function (data) {
+      var $m = $body.find("[data-map]");
+      $m.html(graphSvg(data));
+      panZoom($m);
+    });
+  }
+
+  function renderHealth($body) {
+    $body.html('<div class="rg-card"><b>' + esc(t("health")) + "</b>" + healthView(S.overview.health || []) + "</div>");
+  }
+
+  // the relation map: mouse wheel or pinch zooms at the pointer, dragging
+  // moves it, the buttons zoom, "fit" shows everything. The view box of the
+  // SVG is changed, so lines and text stay sharp.
+  function panZoom($m) {
+    var svg = $m.find("svg")[0];
+    if (!svg) return;
+    var full = svg.viewBox.baseVal, base = { x: full.x, y: full.y, w: full.width, h: full.height };
+    var v = { x: base.x, y: base.y, w: base.w, h: base.h }, pointers = {}, drag = null, moved = false, pinch = null;
+    function apply() { svg.setAttribute("viewBox", v.x + " " + v.y + " " + v.w + " " + v.h); }
+    function fit() {
+      var box = svg.getBoundingClientRect(), ratio = box.height ? box.width / box.height : 1, w = base.w, h = base.h;
+      if (w / h < ratio) w = h * ratio; else h = w / ratio;
+      v = { x: base.x - (w - base.w) / 2, y: base.y - (h - base.h) / 2, w: w, h: h };
+      apply();
+    }
+    function point(cx, cy) {
+      var box = svg.getBoundingClientRect();
+      return { x: v.x + (cx - box.left) / box.width * v.w, y: v.y + (cy - box.top) / box.height * v.h, box: box };
+    }
+    function zoom(factor, cx, cy) {
+      var p = point(cx, cy), w = Math.min(Math.max(v.w * factor, base.w / 12), base.w * 6), f = w / v.w;
+      v = { x: p.x - (p.x - v.x) * f, y: p.y - (p.y - v.y) * f, w: w, h: v.h * f };
+      apply();
+    }
+    function center() { var b = svg.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }
+    $m.append('<div class="rg-zoom"><button type="button" data-z="in" title="+">+</button><button type="button" data-z="out" title="−">−</button>' +
+      '<button type="button" data-z="fit" title="' + attr(t("zoomFit")) + '">' + icon("maximize", "s") + "</button></div>");
+    $m.find("[data-z]").on("click", function (e) {
+      e.stopPropagation();
+      var z = $(this).data("z"), c = center();
+      if (z === "fit") fit(); else zoom(z === "in" ? 0.8 : 1.25, c[0], c[1]);
+    });
+    svg.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      zoom(Math.pow(1.0015, e.deltaY * (e.deltaMode === 1 ? 30 : 1)), e.clientX, e.clientY);
+    }, { passive: false });
+    svg.addEventListener("pointerdown", function (e) {
+      if (e.button !== undefined && e.button > 0) return;
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (ids.length === 1) { drag = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y }; moved = false; }
+      else if (ids.length === 2) {
+        var a = pointers[ids[0]], b = pointers[ids[1]];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, w: v.w };
+        drag = null;
+      }
+    });
+    svg.addEventListener("pointermove", function (e) {
+      if (!pointers[e.pointerId]) return;
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (pinch && ids.length === 2) {
+        var a = pointers[ids[0]], b = pointers[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+        zoom(pinch.w * pinch.d / d / v.w, (a.x + b.x) / 2, (a.y + b.y) / 2);
+        moved = true;
+        return;
+      }
+      if (!drag) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      if (!moved) { moved = true; try { svg.setPointerCapture(e.pointerId); } catch (err) { /* old browsers */ } $m.addClass("grab"); }
+      var box = svg.getBoundingClientRect();
+      v.x = drag.vx - dx / box.width * v.w;
+      v.y = drag.vy - dy / box.height * v.h;
+      apply();
+    });
+    function up(e) {
+      delete pointers[e.pointerId];
+      if (Object.keys(pointers).length < 2) pinch = null;
+      if (!Object.keys(pointers).length) { drag = null; $m.removeClass("grab"); }
+    }
+    svg.addEventListener("pointerup", up);
+    svg.addEventListener("pointercancel", up);
+    // a drag isn't a click on the device or rule under the pointer
+    svg.addEventListener("click", function (e) { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+    fit();
   }
 
   function healthView(list) {
@@ -2887,10 +3378,10 @@
   function render() {
     var $root = $("#fhempyRegeln");
     renderStudio();
-    var tabs = ["rules", "values", "map", "plan", "changes"];
+    var tabs = ["rules", "values", "map", "health", "plan", "changes"];
     var health = (S.overview.health || []).filter(function (f) { return f.severity !== "info"; }).length;
     var html = '<div class="rg"><div class="rg-head"><h2>' + esc(t("title")) + '</h2><div class="rg-tabs">' + tabs.map(function (tab) {
-      return '<a class="' + (S.tab === tab ? "on" : "") + '" data-tab="' + tab + '">' + esc(t(tab)) + (tab === "map" && health ? ' <span class="rg-badge a">' + health + "</span>" : "") + "</a>";
+      return '<a class="' + (S.tab === tab ? "on" : "") + '" data-tab="' + tab + '">' + esc(t(tab)) + (tab === "health" && health ? ' <span class="rg-badge a">' + health + "</span>" : "") + "</a>";
     }).join("") + '</div>' + (S.tab === "rules" ? '<button class="rg-btn p rg-ml" data-recipe="empty">' + icon("plus", "s") + esc(t("newAuto")) + "</button>" : "") +
       (S.tab === "values" ? '<button class="rg-btn p rg-ml" data-act="newvalue">' + icon("plus", "s") + esc(t("newValue")) + "</button>" : "") +
       '</div><div data-body></div></div>';
@@ -2899,6 +3390,7 @@
     if (S.tab === "rules") renderHome($body);
     else if (S.tab === "values") renderValues($body);
     else if (S.tab === "map") renderMap($body);
+    else if (S.tab === "health") renderHealth($body);
     else if (S.tab === "plan") renderPlan($body);
     else renderChanges($body);
   }
@@ -2907,6 +3399,10 @@
     $root.on("click", "[data-tab]", function () { S.tab = $(this).data("tab"); storageSet("tab", S.tab); render(); });
     $root.on("click", "[data-recipe]", function () { newFromRecipe($(this).data("recipe")); });
     $root.on("click", "[data-lf]", function () { S.listFilter = $(this).data("lf"); render(); });
+    $root.on("click", "[data-habit-edit]", function (e) {
+      e.stopPropagation();
+      newFromHabit($(this).attr("data-dev"), $(this).data("n"));
+    });
     $root.on("click", "[data-habit]", function (e) {
       e.stopPropagation();
       var $t = $(this);
@@ -2929,6 +3425,8 @@
         case "newvalue": openValue(""); break;
         case "openvalue": openValue($t.attr("data-name")); break;
         case "newinput": newInput(); break;
+        case "delroom":
+          e.stopPropagation(); setCmd("room_value_delete " + $t.attr("data-name"), function (err) { if (err) toast(err); loadOverview(render); }); break;
         case "delinput":
           e.stopPropagation(); setCmd("input_delete " + $t.attr("data-name"), function () { loadOverview(render); }); break;
         case "focusdev":
@@ -2987,11 +3485,12 @@
     var pending = 2;
     function ready() {
       if (--pending) return;
-      var m = location.hash.match(/^#rule=(.+)$/), n = location.hash.match(/^#new=(.+)$/);
+      var m = location.hash.match(/^#rule=(.+)$/), n = location.hash.match(/^#new=(.+)$/), hb = location.hash.match(/^#habit=([^:]+):(\d+)$/);
       render();
       $root.children(".rg").addClass("rg-in");
       if (m) openRule(decodeURIComponent(m[1]));
       else if (n) newFromRecipe(decodeURIComponent(n[1]));
+      else if (hb) newFromHabit(decodeURIComponent(hb[1]), parseInt(hb[2], 10));
     }
     loadOverview(ready);
     withCatalog(ready);

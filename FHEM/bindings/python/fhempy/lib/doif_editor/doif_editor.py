@@ -7,6 +7,8 @@ parser.py, unchanged parts are written back exactly as they were.
 
 Computed values (values.py) are calculated here and written as readings of
 this device, rules use them like any other reading, e.g. [automations:Dauer_s].
+Room values (rooms.py) are one reading for a whole room, e.g. the number of
+open windows in a room, rules use them as trigger [automations:Bad_open] > 0.
 """
 
 import asyncio
@@ -21,7 +23,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import fhemweb
-from . import evaluate, index, parser, values
+from . import evaluate, index, parser, rooms, values
 from .history import History
 
 ROOM = "Automations"
@@ -35,6 +37,10 @@ INDEX_MAX_AGE = 30
 CATALOG_MAX_AGE = 60
 CATALOG_WAIT = 2
 GLOBAL_DELAY = 2
+# a room value is written this long after the last event of its devices
+ROOM_DELAY = 0.2
+# attributes which change which devices belong to a room value
+ROOM_ATTRS = ("room", "genericDeviceType", "matterType")
 MAX_VERSIONS = 30
 MAX_CHANGES = 500
 SIMULATE_MAX_DAYS = 14
@@ -47,7 +53,7 @@ SKELETON = (
     "<style>"
     "@keyframes rgSk{0%{background-position:100% 0}100%{background-position:0 0}}"
     ".rg-sk{background:#EEF0F3;border-radius:16px;padding:16px;margin:0 0 16px;"
-    "max-width:1200px;box-sizing:border-box}"
+    "box-sizing:border-box}"
     ".rg-sk *{box-sizing:border-box}"
     ".rg-sk i{display:block;border-radius:10px;background:linear-gradient(90deg,"
     "#E3E6EB 30%,#F3F4F6 50%,#E3E6EB 70%) 0 0/300% 100%;"
@@ -164,7 +170,16 @@ UMLAUTS = {"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue
 class doif_editor(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
-        self.data = {"values": [], "inputs": [], "versions": {}, "changes": []}
+        self.data = {
+            "values": [],
+            "inputs": [],
+            "rooms": [],
+            "versions": {},
+            "changes": [],
+        }
+        self._room_members = {}
+        self._room_task = None
+        self._room_resolve_task = None
         self._index = None
         self._index_time = 0
         self._index_lock = asyncio.Lock()
@@ -230,6 +245,24 @@ class doif_editor(generic.FhemModule):
                     "Gaeste 4. Rules use it as reading of this device.",
                 },
                 "recompute": {"help": "Computes all values again."},
+                "room_value": {
+                    "args": ["room", "kind", "func"],
+                    "params": {"func": {"optional": True}},
+                    "help": "Creates a value for a whole room, e.g. set automations "
+                    "room_value Wohnzimmer open. Kinds: open (open windows/doors), "
+                    "motion, light (lights on), temperature, humidity. func: "
+                    "count for open/motion/light, min (default), max or avg for "
+                    "temperature/humidity. New devices in the room count "
+                    "automatically.",
+                },
+                "room_value_save": {
+                    "args": ["data"],
+                    "help": "Saves a room value (used by the detail page).",
+                },
+                "room_value_delete": {
+                    "args": ["name"],
+                    "help": "Deletes a room value.",
+                },
             }
         )
         await self.set_get_config(
@@ -263,6 +296,12 @@ class doif_editor(generic.FhemModule):
                     ("changes", [], [], "Change history as JSON."),
                     ("reply", ["rid"], [], "Result of a set of the page."),
                     ("readings", ["device"], [], "Readings of a device as JSON."),
+                    (
+                        "room_values",
+                        [],
+                        [],
+                        "Room values with their devices as JSON.",
+                    ),
                 )
             }
         )
@@ -381,7 +420,7 @@ class doif_editor(generic.FhemModule):
         await fhemweb.setup_room(self.hash, ROOM, ROOM_ICON, DEVICE_ICON)
         await self.setup_device_pages(str(self._attr_device_pages) == "1")
         await self.find_history()
-        await self.register_events()
+        await self.resolve_rooms()
         await self.compute_values()
         self.create_async_task(self.value_loop())
         self.refresh_catalog()
@@ -445,6 +484,8 @@ class doif_editor(generic.FhemModule):
             for row in value.get("rows", []):
                 if row.get("only_if"):
                     devices |= {d for d, _ in self.pairs_of_tree(row["only_if"])}
+        for members in self._room_members.values():
+            devices |= set(members)
         devices.discard("")
         devices.discard(self.hash["NAME"])
         names = sorted(devices) + ["global"]
@@ -464,6 +505,8 @@ class doif_editor(generic.FhemModule):
         if device == "global":
             self.handle_global(value)
             return
+        if any(device in members for members in self._room_members.values()):
+            self.schedule_rooms()
         self.schedule_values()
 
     def handle_global(self, value):
@@ -472,6 +515,15 @@ class doif_editor(generic.FhemModule):
             return
         if not words[1].endswith(TEMP_SUFFIX):
             self._catalog_dirty = True
+        if self.data["rooms"] and (
+            words[0] in ("DEFINED", "DELETED", "RENAMED")
+            or (
+                words[0] in ("ATTR", "DELETEATTR")
+                and len(words) > 2
+                and words[2] in ROOM_ATTRS
+            )
+        ):
+            self.schedule_resolve_rooms()
         if words[0] in ("DEFINED", "MODIFIED", "DELETED", "RENAMED"):
             self._index_time = 0
             if not words[1].endswith(TEMP_SUFFIX):
@@ -721,7 +773,150 @@ class doif_editor(generic.FhemModule):
         }
         return ctx, results
 
+    # --- room values --------------------------------------------------------
+
+    def schedule_rooms(self):
+        if self._room_task is not None and not self._room_task.done():
+            return
+
+        async def later():
+            await asyncio.sleep(ROOM_DELAY)
+            await self.compute_rooms()
+
+        self._room_task = self.create_async_task(later())
+
+    def schedule_resolve_rooms(self):
+        if self._room_resolve_task is not None and not self._room_resolve_task.done():
+            return
+
+        async def later():
+            await asyncio.sleep(GLOBAL_DELAY)
+            await self.resolve_rooms()
+            await self.compute_rooms()
+
+        self._room_resolve_task = self.create_async_task(later())
+
+    async def room_devices(self, wanted_rooms):
+        """devices of the rooms with sets (getAllSets only for those)"""
+        everything = await self.fetch_devices()
+        names = [
+            name
+            for name, info in everything.items()
+            if set(rooms.rooms_of(info)) & set(wanted_rooms)
+        ]
+        if not names:
+            return {}
+        return await self.fetch_devices(with_sets=True, names=names)
+
+    async def resolve_rooms(self):
+        """which devices belong to each room value, listens to their events"""
+        items = self.data["rooms"]
+        members = {}
+        if items:
+            devices = await self.room_devices({item["room"] for item in items})
+            for item in items:
+                members[item["name"]] = rooms.members(
+                    devices, item["room"], item["kind"], own=self.hash["NAME"]
+                )
+        if members != self._room_members:
+            self._room_members = members
+            await self.register_events()
+        elif not self._listening:
+            await self.register_events()
+
+    async def compute_rooms(self):
+        if not self.data["rooms"]:
+            return
+        names = sorted({n for members in self._room_members.values() for n in members})
+        infos = await self.fetch_devices(names=names) if names else {}
+        await fhem.readingsBeginUpdate(self.hash)
+        for item in self.data["rooms"]:
+            result = rooms.compute(
+                item, self._room_members.get(item["name"], []), infos
+            )
+            for reading, text in rooms.readings_of(item, result).items():
+                if self._results.get(reading) != text:
+                    await fhem.readingsBulkUpdate(self.hash, reading, text)
+                    self._results[reading] = text
+        await fhem.readingsEndUpdate(self.hash, 1)
+
+    def name_in_use(self, name, own_list):
+        for key in ("values", "inputs", "rooms"):
+            if key == own_list:
+                continue
+            if any(item.get("name") == name for item in self.data[key]):
+                return True
+        return False
+
+    async def room_value(self, item):
+        """creates or updates a room value, returns it"""
+        item = rooms.validate(item)
+        if self.name_in_use(item["name"], "rooms"):
+            raise ValueError(f"name {item['name']} in use")
+        old = next((r for r in self.data["rooms"] if r["name"] == item["name"]), None)
+        if old != item:
+            self.data["rooms"] = [
+                r for r in self.data["rooms"] if r["name"] != item["name"]
+            ] + [item]
+            self.add_change(self.hash["NAME"], "room_value", item["name"])
+            await self.save_data()
+        await self.resolve_rooms()
+        await self.compute_rooms()
+        return item
+
+    async def set_room_value(self, hash, params):
+        try:
+            item = await self.room_value(
+                {
+                    "room": params.get("room", ""),
+                    "kind": params.get("kind", ""),
+                    "func": params.get("func", ""),
+                }
+            )
+        except ValueError as exc:
+            return str(exc)
+        return f"reading {item['name']}"
+
+    async def set_room_value_save(self, hash, params):
+        return await self.with_reply(params, self.room_value_save)
+
+    async def room_value_save(self, data):
+        try:
+            item = await self.room_value(data.get("room_value") or {})
+        except ValueError as exc:
+            return str(exc)
+        return dumps(
+            {
+                "ok": True,
+                "name": item["name"],
+                "item": item,
+                "members": self._room_members.get(item["name"], []),
+            }
+        )
+
+    async def set_room_value_delete(self, hash, params):
+        name = params.get("name", "")
+        if not any(r["name"] == name for r in self.data["rooms"]):
+            return f"unknown room value {name}"
+        self.data["rooms"] = [r for r in self.data["rooms"] if r["name"] != name]
+        for reading in (name, name + "_devices"):
+            self._results.pop(reading, None)
+            await fhem.CommandDeleteReading(self.hash, f"{self.hash['NAME']} {reading}")
+        self.add_change(self.hash["NAME"], "room_value_deleted", name)
+        await self.save_data()
+        await self.resolve_rooms()
+        return ""
+
+    async def get_room_values(self, hash, params):
+        return dumps(
+            [
+                dict(item, members=self._room_members.get(item["name"], []))
+                for item in self.data["rooms"]
+            ]
+        )
+
     async def compute_values(self):
+        await self.compute_rooms()
         if not self.data["values"] and not self.data["inputs"]:
             return
         ctx, results = await self.value_context(self.data["values"])
@@ -762,6 +957,10 @@ class doif_editor(generic.FhemModule):
                 "health": findings,
                 "values": self.data["values"],
                 "inputs": self.data["inputs"],
+                "room_values": [
+                    dict(item, members=self._room_members.get(item["name"], []))
+                    for item in self.data["rooms"]
+                ],
                 "results": self._results,
                 "history": self._history is not None,
                 "rooms": rooms,
@@ -886,6 +1085,7 @@ class doif_editor(generic.FhemModule):
                     "type": info.get("TYPE", ""),
                     "fhempytype": info.get("FHEMPYTYPE", ""),
                     "kind": device_kind(info),
+                    "kinds": sorted(rooms.device_types(info)),
                     "state": info.get("STATE", ""),
                     "sets": parse_sets(info.get("sets", "")),
                     "readings": info.get("readings", {}),
@@ -1534,8 +1734,9 @@ class doif_editor(generic.FhemModule):
         name = value.get("name") or values.reading_name(value.get("title"))
         if not values.NAME_RE.match(name):
             return "invalid name"
-        if name != old_name and any(
-            item["name"] == name for item in self.data["inputs"]
+        if name != old_name and (
+            any(item["name"] == name for item in self.data["inputs"])
+            or any(item["name"] == name for item in self.data["rooms"])
         ):
             return "name in use"
         value["name"] = name
@@ -1582,7 +1783,9 @@ class doif_editor(generic.FhemModule):
         name = item.get("name") or values.reading_name(item.get("title"))
         if not values.NAME_RE.match(name):
             return "invalid name"
-        if any(v.get("name") == name for v in self.data["values"]):
+        if any(v.get("name") == name for v in self.data["values"]) or any(
+            r.get("name") == name for r in self.data["rooms"]
+        ):
             return "name in use"
         item["name"] = name
         old = next((i for i in self.data["inputs"] if i["name"] == name), None)

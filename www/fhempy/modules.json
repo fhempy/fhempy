@@ -296,6 +296,21 @@
   ]
  },
  {
+  "id": "bose_soundtouch",
+  "title": "Bose SoundTouch",
+  "description": "Bose SoundTouch speakers work again without the Bose cloud: presets, internet radio, multiroom. Autodiscovery finds them",
+  "category": "media",
+  "name": "soundtouch",
+  "icon": "🔊",
+  "params": [
+   {
+    "label": "Device ID or IP",
+    "placeholder": "192.168.1.50",
+    "help": "Autodiscovery fills it in, the IP is only needed if the speaker isn't found"
+   }
+  ]
+ },
+ {
   "id": "ble_monitor",
   "title": "BLE monitor",
   "description": "Supports a lot of Bluetooth sensors (Xiaomi, Govee, Inkbird...)",
@@ -487,6 +502,26 @@
     "label": "Bluetooth address (MAC)",
     "placeholder": "AA:BB:CC:DD:EE:FF",
     "help": "Bluetooth address, e.g. A4:C1:38:12:34:56. Autodiscovery finds most devices on its own."
+   }
+  ]
+ },
+ {
+  "id": "infrared",
+  "title": "Infrared remote",
+  "description": "Control TVs, air conditioners and fans with infrared (and 433 MHz) via ESPHome IR/RF proxies, learn the buttons of the original remote",
+  "category": "media",
+  "name": "ir_remote",
+  "logo": "infrared.svg",
+  "params": [
+   {
+    "label": "Host",
+    "placeholder": "ir-proxy.local",
+    "help": "Hostname or IP of the ESPHome device with infrared: platform ir_rf_proxy"
+   },
+   {
+    "label": "Encryption key",
+    "help": "API encryption key of the ESPHome device (api: encryption: key:), empty if none",
+    "optional": true
    }
   ]
  },
