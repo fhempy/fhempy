@@ -318,7 +318,8 @@ class search(generic.FhemModule):
                 names.append(result["device"])
         states = await self.current_states(names[:STATE_RESULTS])
         for result in results:
-            if result.get("device") in states and result["kind"] in (
+            # ??? is FHEM's state of a device which never reported
+            if states.get(result.get("device"), "???") != "???" and result["kind"] in (
                 "device",
                 "action",
             ):
