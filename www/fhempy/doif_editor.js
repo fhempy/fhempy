@@ -56,6 +56,7 @@
       limits: "Grenzen", min: "mindestens", max: "höchstens", round: "runden auf", useIn: "In Regeln: {a} (bei Warten: {b})",
       f_sum: "Summe", f_min: "Minimum", f_max: "Maximum", f_avg: "Durchschnitt", f_count: "Anzahl Änderungen",
       f_since: "Sekunden seit letzter Änderung", hours: "der letzten Stunden", hour: "Stunde", weekday: "Wochentag",
+      roomValuesT: "Raumwerte", roomValuesHelp: "Ein Wert für einen ganzen Raum, z. B. wie viele Fenster offen sind. Neue Geräte im Raum zählen automatisch mit. Anlegen: in einer Regel „Ganzer Raum“ aus der Geräteliste wählen oder set {d} room_value <Raum> <Art>.",
       month: "Monat", addRow: "Zeile", inputsT: "Eingaben", newInput: "Neue Eingabe", inputKind: "Art", number: "Zahl",
       choice: "Auswahl", options: "Auswahl (mit Komma)", current: "aktuell", unknown: "unbekannt", noValues: "Noch keine berechneten Werte.",
       valuesHelp: "Ein Wert wird wie ein Kassenzettel von oben nach unten gerechnet. fhempy schreibt das Ergebnis als Reading, jede Regel kann es benutzen.",
@@ -131,6 +132,7 @@
       limits: "Limits", min: "at least", max: "at most", round: "round to", useIn: "In rules: {a} (for waiting: {b})",
       f_sum: "Sum", f_min: "Minimum", f_max: "Maximum", f_avg: "Average", f_count: "Number of changes",
       f_since: "Seconds since last change", hours: "of the last hours", hour: "Hour", weekday: "Weekday",
+      roomValuesT: "Room values", roomValuesHelp: "One value for a whole room, e.g. how many windows are open. New devices in the room count automatically. Create: choose \u201cWhole room\u201d in the device list of a rule or set {d} room_value <room> <kind>.",
       month: "Month", addRow: "Row", inputsT: "Inputs", newInput: "New input", inputKind: "Kind", number: "Number",
       choice: "Choice", options: "Choices (comma separated)", current: "current", unknown: "unknown", noValues: "No computed values yet.",
       valuesHelp: "A value is calculated like a receipt from top to bottom. fhempy writes the result as reading, every rule can use it.",
@@ -412,6 +414,52 @@
     return info && info.alias ? info.alias : name;
   }
 
+  // room values of the editor device: one reading for a whole room (rooms.py)
+  var ROOM_KINDS = { open: ["contact"], motion: ["motion"], light: ["light", "dimmer"], temperature: ["temperature", "thermostat"], humidity: ["humidity"] };
+  var ROOM_BINARY = ["open", "motion", "light"];
+  function roomValue(dev, reading) {
+    if (dev !== S.device || !S.overview) return null;
+    return (S.overview.room_values || []).filter(function (r) { return r.name === reading; })[0] || null;
+  }
+  function roomKinds(room) {
+    var found = {};
+    (S.catalog || []).forEach(function (d) {
+      if (d.rule || d.name === S.device || String(d.room || "").split(",").indexOf(room) < 0) return;
+      Object.keys(ROOM_KINDS).forEach(function (k) {
+        if ((d.kinds || [d.kind]).some(function (x) { return ROOM_KINDS[k].indexOf(x) >= 0; })) found[k] = (found[k] || 0) + 1;
+      });
+    });
+    return found;
+  }
+  function roomTitle(rv) {
+    return rv.room + ": " + (ROOM_BINARY.indexOf(rv.kind) >= 0 ? t("rkn_" + rv.kind) : t("rf_" + rv.func) + " " + t("rk_" + rv.kind));
+  }
+  // asks what to watch in a room, creates the room value and gives the block
+  function pickRoomLeaf(room, check, cb) {
+    var found = roomKinds(room), kinds = Object.keys(ROOM_KINDS).filter(function (k) { return found[k]; });
+    if (!kinds.length) { toast(t("roomNone")); return; }
+    var body = '<div class="rg-devs">' + kinds.map(function (k) {
+      var choices = ROOM_BINARY.indexOf(k) >= 0 ? [["count", t("rk_" + k)]] : ["min", "max", "avg"].map(function (f) { return [f, t("rk_" + k) + " (" + t("rf_" + f) + ")"]; });
+      return choices.map(function (c) {
+        return '<div class="rg-dev" data-rk="' + k + '" data-rf="' + c[0] + '"><div class="ic">' + icon(kindIcon(ROOM_KINDS[k][0])) + '</div><div><div class="n">' + esc(c[1]) +
+          '</div><div class="t">' + esc(found[k] === 1 ? t("roomDevice1") : t("roomDevices", { n: found[k] })) + "</div></div></div>";
+      }).join("");
+    }).join("") + "</div>";
+    var $m = modal(t("roomWhat", { r: room }), body, null);
+    $m.on("click", "[data-rk]", function () {
+      var kind = $(this).attr("data-rk"), func = $(this).attr("data-rf");
+      $m.remove();
+      setData("room_value_save", { room_value: { room: room, kind: kind, func: func } }, function (err, res) {
+        if (err) { toast(err); return; }
+        var list = S.overview.room_values = (S.overview.room_values || []).filter(function (r) { return r.name !== res.name; });
+        list.push(Object.assign({}, res.item, { members: res.members || [] }));
+        var binary = ROOM_BINARY.indexOf(kind) >= 0;
+        cb({ t: "cmp", check: !!check, dev: S.device, reading: res.name, fmt: "", op: binary ? ">" : "<",
+          value: { k: "number", v: binary ? "0" : kind === "temperature" ? "18" : "40" } });
+      });
+    });
+  }
+
   var KINDS = { light: ["light", "dimmer"], switch: ["switch", "outlet"], sensor: ["contact", "motion", "temperature", "humidity", "lock"],
     climate: ["thermostat"], blind: ["blind"] };
 
@@ -459,6 +507,7 @@
       names = [];
       (S.overview.values || []).forEach(function (v) { names.push(v.name); if (["min", "h"].indexOf(v.unit) >= 0) names.push(v.name + "_s"); });
       (S.overview.inputs || []).forEach(function (v) { names.push(v.name); });
+      (S.overview.room_values || []).forEach(function (v) { names.push(v.name); });
     } else if (info) {
       Object.keys(info.readings || {}).sort().forEach(function (r) { if (r !== "state") names.push(r); });
     }
@@ -765,7 +814,11 @@
       noWaitLabel: "sofort", thenDirect: "danach direkt", minShort: "Min.", secShort: "Sek.", hShort: "Std.",
       perlBlocks: "Perl-Modus: jeder Block ist ein eigener Ablauf.", codeOnly: "{t} wird als Code bearbeitet.",
       editCode: "Bearbeiten", liveCode: "So steht es in FHEM", phoneAdd: "Hinzufügen", whatNow: "Jetzt",
-      saveFirst: "Erst speichern, dann ausführen.", deleted: "Gelöscht"
+      saveFirst: "Erst speichern, dann ausführen.", deleted: "Gelöscht",
+      wholeRoom: "Ganzer Raum", wholeRoomD: "zählt auch neue Geräte im Raum", roomWhat: "{r}: worauf soll die Regel achten?",
+      rk_open: "ein Fenster oder eine Tür ist offen", rk_motion: "Bewegung erkannt", rk_light: "ein Licht ist an", rk_temperature: "Temperatur", rk_humidity: "Luftfeuchte",
+      rkn_open: "offene Fenster/Türen", rkn_motion: "Bewegungsmelder mit Bewegung", rkn_light: "Lichter an",
+      rf_min: "niedrigste", rf_max: "höchste", rf_avg: "Durchschnitt", roomDevices: "{n} Geräte im Raum zählen", roomDevice1: "1 Gerät im Raum zählt", roomNone: "Keine passenden Geräte im Raum"
     },
     EN: {
       st_blocks: "Blocks", st_devices: "Devices", st_search: "Search, Enter adds",
@@ -831,7 +884,11 @@
       noWaitLabel: "immediately", thenDirect: "then right away", minShort: "min", secShort: "s", hShort: "h",
       perlBlocks: "Perl mode: every block is a flow of its own.", codeOnly: "{t} is edited as code.",
       editCode: "Edit", liveCode: "As it is in FHEM", phoneAdd: "Add", whatNow: "Now",
-      saveFirst: "Save first, then run.", deleted: "Deleted"
+      saveFirst: "Save first, then run.", deleted: "Deleted",
+      wholeRoom: "Whole room", wholeRoomD: "new devices in the room count too", roomWhat: "{r}: what should the rule watch?",
+      rk_open: "a window or door is open", rk_motion: "motion detected", rk_light: "a light is on", rk_temperature: "temperature", rk_humidity: "humidity",
+      rkn_open: "open windows/doors", rkn_motion: "motion sensors with motion", rkn_light: "lights on",
+      rf_min: "lowest", rf_max: "highest", rf_avg: "average", roomDevices: "{n} devices of the room count", roomDevice1: "1 device of the room counts", roomNone: "No fitting devices in the room"
     }
   };
   Object.keys(T2).forEach(function (l) { Object.keys(T2[l]).forEach(function (k) { T[l][k] = T2[l][k]; }); });
@@ -1118,8 +1175,14 @@
     function dev(n) { P.push({ c: n ? "dev" : "miss", x: n ? devLabel(n) : t("choose") + ": " + t("slot_" + (l._slot || "any")) }); }
     switch (l.t) {
       case "cmp":
-        dev(l.dev);
-        if (readingWord(l.reading) || l.calc) P.push({ c: "rd", x: (l.reading || "state") + calcLabel(l.calc) });
+        var rv = roomValue(l.dev, l.reading);
+        if (rv && ROOM_BINARY.indexOf(rv.kind) >= 0 && l.op === ">" && l.value && String(l.value.v) === "0" && !l.calc) {
+          P.push({ c: "dev", x: rv.room + ":" }); P.push({ c: "op", x: t("rk_" + rv.kind) });
+          break;
+        }
+        if (rv) { P.push({ c: "dev", x: rv.room }); P.push({ c: "rd", x: ROOM_BINARY.indexOf(rv.kind) >= 0 ? t("rkn_" + rv.kind) : t("rf_" + rv.func) + " " + t("rk_" + rv.kind) }); }
+        else dev(l.dev);
+        if (!rv && (readingWord(l.reading) || l.calc)) P.push({ c: "rd", x: (l.reading || "state") + calcLabel(l.calc) });
         P.push({ c: "op", x: OPS[S.lang][l.op] || l.op });
         if (l.value && l.value.k === "text" && l.value.v === "") P.push({ c: "miss", x: t("valueQ") });
         else P.push({ c: "val", x: l.value && l.value.k === "text" ? vword(l.value.v) : valueLabel(l.value) });
@@ -1175,6 +1238,7 @@
     if (l.t === "range") return "range";
     if (l.t === "every") return "repeat";
     if (l.t === "code" || l.t === "anyevent" || l.t === "agg") return "code";
+    if (roomValue(l.dev, l.reading)) return "home";
     var k = devKind(l.dev);
     if (k === "presence") return "person";
     return l.dev ? kindIcon(k) : "zap";
@@ -1678,8 +1742,12 @@
       var room = (d.room || "").split(",")[0] || t("noRoom");
       (rooms[room] = rooms[room] || []).push(d);
     });
+    var roomEntry = !slot && (!S.sheet || S.sheet.z !== "then");
     Object.keys(rooms).sort().forEach(function (room) {
       h += '<div class="st-room">' + esc(room) + "</div>";
+      if (roomEntry && room !== t("noRoom") && Object.keys(roomKinds(room)).length)
+        h += '<div class="st-pi k-when" draggable="true" data-palroom="' + attr(room) + '"><div class="ic">' + icon("home") + '</div><div><div class="n">' +
+          esc(t("wholeRoom")) + '</div><div class="d">' + esc(t("wholeRoomD")) + "</div></div></div>";
       rooms[room].slice(0, 150).forEach(function (d) {
         var k = PRESENCE_TYPES.indexOf(d.type) >= 0 ? "presence" : isNotifier(d) ? "notify" : d.kind;
         h += '<div class="st-pi k-dev" ' + attrName + '="' + attr(d.name) + '"><div class="ic">' + icon(k === "presence" ? "person" : k === "notify" ? "msg" : kindIcon(k)) +
@@ -1903,12 +1971,18 @@
   }
   function leafInspector(l) {
     var inWhen = S.sel.z === "when" || (S.sel.z === "tree" && !l.check), h = ihead(inWhen ? t("g_when") : t("g_only"), true) + '<div class="st-ibody">';
-    if (LEAF_DEV.indexOf(l.t) >= 0) {
+    var rvi = roomValue(l.dev, l.reading);
+    if (LEAF_DEV.indexOf(l.t) >= 0 && rvi && !S.pick) {
+      h += '<div class="st-f"><label>' + esc(t("wholeRoom")) + '</label><div class="st-dsel" data-s="repick"><div class="ic">' + icon("home") + '</div><div><div class="n">' +
+        esc(roomTitle(rvi)) + '</div><div class="d">' + esc((rvi.members || []).map(devLabel).join(", ") || t("roomNone")) + '</div></div><span class="c">' + esc(t("change_")) + "</span></div></div>";
+    } else if (LEAF_DEV.indexOf(l.t) >= 0) {
       h += devField(l.dev, l._slot);
+    }
+    if (LEAF_DEV.indexOf(l.t) >= 0) {
       if (!l.dev || S.pick) return h + "</div>";
       var d = devInfo(l.dev), readings = ["state"].concat(Object.keys((d && d.readings) || {}).filter(function (r) { return r !== "state"; }).sort());
       if (l.dev === S.device) readings = readingOptionsList();
-      if (l.t !== "event") {
+      if (l.t !== "event" && !rvi) {
         h += '<div class="st-f"><label>' + esc(t("what")) + '</label><select data-f="reading">' + readings.map(function (r) {
           var cur = d && d.readings ? d.readings[r] : "";
           return '<option value="' + attr(r) + '"' + (r === (l.reading || "state") ? " selected" : "") + ">" + esc(r === "state" ? t("stateR") : r) + (cur !== undefined && cur !== "" ? " · " + esc(String(cur).slice(0, 24)) : "") + "</option>";
@@ -1952,6 +2026,7 @@
     var names = [];
     (S.overview.values || []).forEach(function (v) { names.push(v.name); });
     (S.overview.inputs || []).forEach(function (v) { names.push(v.name); });
+    (S.overview.room_values || []).forEach(function (v) { names.push(v.name); });
     return names.length ? names : ["state"];
   }
   function timeFields(key, tm, withSun) {
@@ -2176,6 +2251,18 @@
     S.pick = false; S.phoneInsp = phone(); S.sheet = null;
     fetchRecent(name, function () { if (S.rule) renderInspector(); });
     changed(true);
+  }
+  function addRoom(room, ci, z, at) {
+    if (ci === undefined) ci = S.sel ? S.sel.ci : 0;
+    if (!z || z === "then") z = "when";
+    var c = S.model.cases[ci];
+    if (!c || (ci > 0 && !c.cond)) return;
+    pickRoomLeaf(room, z === "only", function (leaf) {
+      if (!S.model || S.model.cases[ci] !== c) return;
+      S.sel = addLeafTo(ci, z, leaf, at);
+      S.pick = false; S.phoneInsp = phone(); S.sheet = null;
+      changed(true);
+    });
   }
   function removeSel() {
     var sel = S.sel, c = S.model.cases[sel.ci];
@@ -2439,6 +2526,10 @@
       if (S.sheet && S.sheet.z !== "any") addDevice(name, S.sheet.ci, S.sheet.z === "tree" ? "when" : S.sheet.z);
       else addDevice(name, S.sheet ? S.sheet.ci : undefined);
     });
+    $st.on("click", "[data-palroom]", function () {
+      var z = S.sheet && S.sheet.z !== "any" ? (S.sheet.z === "tree" ? "tree" : S.sheet.z) : "when";
+      addRoom($(this).attr("data-palroom"), S.sheet ? S.sheet.ci : undefined, z);
+    });
     $st.on("click", "[data-pickdev]", function () { pickInto($(this).attr("data-pickdev")); });
     $st.on("input", "[data-pickq]", function () {
       S.pickQ = this.value; var pos = this.selectionStart;
@@ -2566,10 +2657,11 @@
     });
 
     // drag and drop
-    $st.on("dragstart", "[data-pal],[data-paldev],.st-item", function (e) {
+    $st.on("dragstart", "[data-pal],[data-paldev],[data-palroom],.st-item", function (e) {
       var $t = $(this), dt = e.originalEvent.dataTransfer;
       if ($t.is("[data-pal]")) S.drag = { pal: $t.data("pal") };
       else if ($t.is("[data-paldev]")) S.drag = { dev: $t.attr("data-paldev") };
+      else if ($t.is("[data-palroom]")) S.drag = { room: $t.attr("data-palroom") };
       else { var sel = JSON.parse($t.attr("data-sel")); delete sel.flat; if (sel.z === "wait" || sel.z === "tree") { e.preventDefault(); return; } S.drag = { sel: sel }; }
       try { dt.setData("text/plain", "fhempy"); dt.effectAllowed = "copyMove"; } catch (err) { /* old browsers */ }
       $st.addClass("dragging");
@@ -2597,7 +2689,8 @@
         var o = S.sel ? selObj(S.sel) : null;
         addDevice(d.dev, ci, z === "tree" ? "when" : z, at);
         if (o) { /* selection replaced by the new block */ }
-      } else if (d.sel) moveSel(d.sel, ci, z, at);
+      } else if (d.room) addRoom(d.room, ci, z, at);
+      else if (d.sel) moveSel(d.sel, ci, z, at);
     });
     $st.on("dragover", ".st-canvas", function (e) { if (S.drag && S.drag.pal && S.drag.pal.indexOf("flow:") === 0) e.preventDefault(); });
     $st.on("drop", ".st-canvas", function (e) { if (S.drag && S.drag.pal && S.drag.pal.indexOf("flow:") === 0) { e.preventDefault(); var p = S.drag.pal; S.drag = null; addFromPalette(p); } });
@@ -2618,6 +2711,7 @@
   function dropAllowed(d, z) {
     if (z === "tree") z = "when";
     if (d.dev) return true;
+    if (d.room) return z !== "then";
     if (d.pal) {
       var g = d.pal.split(":")[0], k = d.pal.split(":")[1];
       if (g === "flow") return true;
@@ -2866,6 +2960,13 @@
         '<button class="rg-x" data-act="delinput" data-name="' + attr(inp.name) + '">' + icon("trash", "s") + "</button></div>";
     });
     if (!(S.overview.inputs || []).length) h += '<div class="rg-mu">–</div>';
+    h += '</div><div class="rg-sh" style="margin:16px 0 8px">' + esc(t("roomValuesT")) + '</div><div class="rg-hint info">' + icon("info") + "<span>" + esc(t("roomValuesHelp", { d: S.device })) + '</span></div><div class="rg-card rg-list" style="padding:0">';
+    (S.overview.room_values || []).forEach(function (rv) {
+      h += '<div class="rg-item"><div class="ic" style="color:var(--amber)">' + icon("home") + '</div><div style="flex:1"><div class="n">' + esc(roomTitle(rv)) +
+        '</div><div class="d">[' + esc(S.device + ":" + rv.name) + "] · " + esc((rv.members || []).map(devLabel).join(", ") || "–") + "</div></div><b>" +
+        esc(res[rv.name] !== undefined && res[rv.name] !== "" ? res[rv.name] : "?") + '</b><button class="rg-x" data-act="delroom" data-name="' + attr(rv.name) + '">' + icon("trash", "s") + "</button></div>";
+    });
+    if (!(S.overview.room_values || []).length) h += '<div class="rg-item rg-mu">–</div>';
     $body.html(h + "</div>");
   }
 
@@ -3324,6 +3425,8 @@
         case "newvalue": openValue(""); break;
         case "openvalue": openValue($t.attr("data-name")); break;
         case "newinput": newInput(); break;
+        case "delroom":
+          e.stopPropagation(); setCmd("room_value_delete " + $t.attr("data-name"), function (err) { if (err) toast(err); loadOverview(render); }); break;
         case "delinput":
           e.stopPropagation(); setCmd("input_delete " + $t.attr("data-name"), function () { loadOverview(render); }); break;
         case "focusdev":

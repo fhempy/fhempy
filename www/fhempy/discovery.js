@@ -329,11 +329,17 @@
       return html + "</div></div>";
     }
     html += (d.deleted && !st.created ? '<div class="fdHint">Deleted in FHEM, Create sets it up again.</div>' : "") +
+      (d.replaces && !st.created ? '<div class="fdHint"><b>' +
+        tr("Switch over: ", "Umstieg: ") + "</b>" + esc(d.replaces) + " " +
+        tr("uses an old FHEM module. It is deleted and defined again with the same name for this module, " +
+          "the attributes are kept, so notifies and DOIFs keep working.",
+          "nutzt ein altes FHEM-Modul. Es wird gelöscht und mit gleichem Namen für dieses Modul neu definiert, " +
+          "die Attribute bleiben erhalten, notify und DOIF funktionieren weiter.") + "</div>" : "") +
       (d.hint && !x ? '<div class="fdHint">' + esc(d.hint) + "</div>" : "");
     if (st.created) {
       /* a click on the link opens the new device */
       var done = d.action == "set" ? tr("pairing started, see the " + d.kind + " device", "Anlernen gestartet, siehe " + d.kind + "-Gerät") :
-        tr("created, see the room fhempy", "angelegt, siehe Raum fhempy");
+        d.replaces ? tr("switched over", "umgestellt") : tr("created, see the room fhempy", "angelegt, siehe Raum fhempy");
       if (st.device) {
         done = d.action == "set" ? tr("pairing started", "Anlernen gestartet") : tr("created", "angelegt");
       }
@@ -347,7 +353,7 @@
         '<input type="' + (p.secret ? "password" : "text") + '" class="fdParam" data-j="' + j + '" placeholder="' + esc(p.placeholder) + '"' +
         (p.help ? ' title="' + esc(p.help) + '"' : "") + "></label>";
     });
-    var label = d.action == "installer" ? "Set up..." : "Create";
+    var label = d.action == "installer" ? "Set up..." : d.replaces ? tr("Switch over", "Umsteigen") : "Create";
     html += '<div class="fdBtns"><span class="fdBtn fdCreate">' +
       (st.busy ? '<span class="fdSpin" style="border-color:#fff;border-top-color:transparent"></span>' : "") + label +
       '</span><span class="fdBtn fdGrey fdIgnore">Ignore</span>' +
@@ -501,7 +507,7 @@
 
   function createAll(container) {
     devices.forEach(function (d) {
-      if (d.status == "new" && !(d.params || []).length && d.action == "define" && !(state[d.id] || {}).created) {
+      if (d.status == "new" && !(d.params || []).length && d.action == "define" && !d.replaces && !(state[d.id] || {}).created) {
         create(container, d);
       }
     });
@@ -551,7 +557,7 @@
     render(container, empty);
     refreshDetails(d, container, empty);
     var list = [{ text: "Later", click: function () { $(this).dialog("close"); } }];
-    var simple = devices.filter(function (x) { return x.status == "new" && !(x.params || []).length && x.action == "define"; });
+    var simple = devices.filter(function (x) { return x.status == "new" && !(x.params || []).length && x.action == "define" && !x.replaces; });
     if (simple.length > 1) list.unshift({ text: "Create all", click: function () { createAll(container); } });
     buttons(d, list);
   }

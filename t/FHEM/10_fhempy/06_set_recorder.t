@@ -7,7 +7,7 @@ our %defs;
 our %modules;
 
 InternalTimer(time()+0.5, sub {
-	plan(14);
+	plan(17);
 
 	CommandDefine(undef, q[fhempy_local BindingsIo 10.33.11.27:15733 fhempy]);
 	RemoveInternalTimer($defs{fhempy_local});
@@ -38,6 +38,7 @@ InternalTimer(time()+0.5, sub {
 	my @sets = @{$hash->{".recordedSets"} // []};
 	is([map { [$_->[1], $_->[2], $_->[3], $_->[4]] } @sets],
 	   [[q[lamp], q[on], q[user], q[FHEMWEB]]], q[set of a client is a user action]);
+	is($sets[0][5], q[WEB_1], q[the client is recorded]);
 
 	# a notify: no client, the notify module is found in the caller frames
 	CommandDefine(undef, q[n1 notify sensor:motion set lamp off]);
@@ -47,6 +48,8 @@ InternalTimer(time()+0.5, sub {
 	is([map { [$_->[1], $_->[2], $_->[3], $_->[4]] } @sets],
 	   [[q[sensor], q[motion], q[auto], q[]], [q[lamp], q[off], q[auto], q[notify]]],
 	   q[set of a notify is an automation]);
+	is([@{$sets[1]}[5, 6]], [q[n1], q[sensor: motion]],
+	   q[the notify and the event which started it are recorded]);
 
 	# a command of a fhempy device (e.g. a tap on the dashboard) via BindingsIo
 	delete $hash->{".recordedSets"};
@@ -60,6 +63,7 @@ InternalTimer(time()+0.5, sub {
 	@sets = @{$hash->{".recordedSets"} // []};
 	is([map { [$_->[1], $_->[3], $_->[4]] } @sets], [[q[lamp], q[fhempy], q[tablets]]],
 	   q[set of a fhempy device is attributed to it]);
+	is($sets[0][5], q[tablets], q[the fhempy device is recorded as origin]);
 
 	# queries are no actions
 	delete $hash->{".recordedSets"};

@@ -95,6 +95,30 @@
   ]
  },
  {
+  "module": "bose_soundtouch",
+  "title": "Bose SoundTouch",
+  "name": "soundtouch",
+  "icon": "🔊",
+  "rules": [
+   {
+    "search": true,
+    "title": "{title}",
+    "model": "{model}",
+    "unique": "{device_id}",
+    "exists": "{device_id}",
+    "define": [
+     "{device_id}"
+    ],
+    "hint": "{hint}",
+    "replaces": {
+     "type": "BOSEST",
+     "internal": "DEVICEID",
+     "value": "{device_id}"
+    }
+   }
+  ]
+ },
+ {
   "module": "chefbbq",
   "title": "CHEFBBQ thermometer",
   "name": "bbq",
@@ -331,6 +355,26 @@
       "placeholder": "123-45-678",
       "help": "HomeKit code printed on the device or its box"
      }
+    ]
+   }
+  ]
+ },
+ {
+  "module": "infrared",
+  "title": "Infrared remote",
+  "name": "ir_remote",
+  "logo": "infrared.svg",
+  "rules": [
+   {
+    "search": true,
+    "title": "{title}",
+    "name": "ir_remote",
+    "model": "ESPHome IR/RF proxy",
+    "unique": "{mac}",
+    "exists": "{host}",
+    "define": [
+     "{host}",
+     "{key}"
     ]
    }
   ]

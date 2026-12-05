@@ -17,7 +17,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import fhemweb
-from . import classify, story
+from . import classify, story, why
 from .store import Store, day_of, day_start
 
 FLUSH_INTERVAL = 60
@@ -111,12 +111,17 @@ def visible_rows(rules, rows):
     return result
 
 
+# changes of a device get why explains
+WHY_CHANGES = 5
+
+
 class timeline(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.store = None
         self.infos = {}
         self._pending = []
+        self._pending_actions = []
         self._hourly = {}
         self._hidden = collections.Counter()
         self._recent = {}
@@ -207,6 +212,14 @@ class timeline(generic.FhemModule):
                     "args": ["day"],
                     "help": "Hidden events of a day (YYYY-MM-DD) as JSON.",
                 },
+                "why": {
+                    "args": ["device", "format"],
+                    "help": "Why a device did what it did: its last changes with "
+                    "who switched it (you in FHEMWEB, a DOIF/notify/at with what "
+                    "started it, the dashboard, ...), followed back over "
+                    "several steps. Add 'json' for the detail page.",
+                    "params": {"format": {"optional": True}},
+                },
                 "noisy": {
                     "args": ["day"],
                     "params": {"day": {"optional": True}},
@@ -247,6 +260,10 @@ class timeline(generic.FhemModule):
     async def Undefine(self, hash):
         self._stopping = True
         fhem.unregister_recorder_listener(self.hash["NAME"], self.handle_events)
+        try:
+            await fhem.set_command_recorder(self.hash, False)
+        except Exception:
+            self.logger.debug("Failed to stop the set recorder", exc_info=True)
         try:
             await fhem.setEventRecorder(self.hash, False)
         except Exception:
@@ -302,7 +319,9 @@ class timeline(generic.FhemModule):
         self.create_async_task(self.cleanup_loop())
 
     async def start_recorder(self):
-        fhem.register_recorder_listener(self.hash["NAME"], self.handle_events)
+        fhem.register_recorder_listener(
+            self.hash["NAME"], self.handle_events, with_sets=True
+        )
         skip = SKIP_EVENTS
         if self._attr_skip_events:
             skip = f"{SKIP_EVENTS}|{self._attr_skip_events}"
@@ -318,6 +337,10 @@ class timeline(generic.FhemModule):
         if result != "ok":
             await fhem.readingsSingleUpdate(self.hash, "state", f"error: {result}", 1)
             return False
+        # who switched what: optional, older FHEM modules don't have it
+        result = await fhem.set_command_recorder(self.hash, True)
+        if result != "ok":
+            self.logger.info(f"Set commands are not recorded: {result}")
         return True
 
     async def set_attr_skip_events(self, hash):
@@ -401,9 +424,22 @@ class timeline(generic.FhemModule):
         )
         return True
 
-    async def handle_events(self, events, skipped):
+    async def handle_events(self, events, skipped, sets=()):
         if self.store is None or self._stopping:
             return
+        for record in sets:
+            ts, device, args, source, module, *rest = list(record) + ["", ""]
+            self._pending_actions.append(
+                (
+                    float(ts),
+                    str(device),
+                    str(args)[:200],
+                    str(source),
+                    str(module or ""),
+                    str(rest[0] or ""),
+                    str(rest[1] or "")[:200],
+                )
+            )
         today = day_of(time.time())
         if today != self._today:
             self._today = today
@@ -478,14 +514,22 @@ class timeline(generic.FhemModule):
 
     async def flush(self):
         async with self._flush_lock:
-            if not self._pending and not self._hourly and not self._hidden:
+            if (
+                not self._pending
+                and not self._hourly
+                and not self._hidden
+                and not self._pending_actions
+            ):
                 return
             events, self._pending = self._pending, []
+            actions, self._pending_actions = self._pending_actions, []
             hourly, self._hourly = self._hourly, {}
             hidden, self._hidden = self._hidden, collections.Counter()
             try:
                 await utils.run_blocking(
-                    functools.partial(self.store.add, events, hourly, dict(hidden))
+                    functools.partial(
+                        self.store.add, events, hourly, dict(hidden), actions
+                    )
                 )
             except Exception:
                 self.logger.exception("Failed to write the timeline database")
@@ -706,6 +750,7 @@ class timeline(generic.FhemModule):
             data["absences"],
             self.infos,
             now,
+            actions=data["actions"],
         )
         for day in days:
             del day["trends"]
@@ -718,6 +763,7 @@ class timeline(generic.FhemModule):
             "absences": self.store.absences(start - 86400, end),
             "periods": self.store.long_absences(PERIOD_MIN_SECONDS),
             "first": self.store.first_ts(),
+            "actions": self.store.actions(start - why.MATCH_BEFORE, end),
         }
 
     async def get_trends(self, hash, params):
@@ -766,6 +812,7 @@ class timeline(generic.FhemModule):
             functools.partial(self.query_device, device, start, end)
         )
         entries = story.build_entries(data["story"], self.infos, data["absences"], now)
+        why.attach(entries, data["actions"], self.infos)
         activity = story.build_activity(data["story"], self.infos, now)
         entries.reverse()
         info = self.infos[device]
@@ -864,7 +911,60 @@ class timeline(generic.FhemModule):
             "hourly": self.store.device_hourly(device, start, end),
             "carry": self.store.values_before(start, device),
             "absences": self.store.absences(start - 86400, end),
+            "actions": self.store.actions(start - why.MATCH_BEFORE, end, [device]),
         }
+
+    async def get_why(self, hash, params):
+        if self.store is None:
+            return self.not_ready()
+        device = params.get("device", "")
+        if device not in self.infos:
+            await self.reload_infos()
+        if device not in self.infos:
+            return f"Unknown device {device}"
+        await self.flush()
+        result = await utils.run_blocking(
+            functools.partial(self.query_why, device, time.time())
+        )
+        if params.get("format") == "json":
+            return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        if not result["changes"]:
+            return f"No changes of {device} recorded yet."
+        lines = []
+        for change in result["changes"]:
+            stamp = datetime.datetime.fromtimestamp(change["ts"]).strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+            lines.append(f"{stamp} {change['text']}")
+            for step in change["steps"]:
+                lines.append(f"  <- {step['text']}")
+        return "\n".join(lines)
+
+    def query_why(self, device, now, limit=WHY_CHANGES):
+        store = self.store
+
+        def find_action(name, ts):
+            rows = store.actions(ts - why.MATCH_BEFORE, ts + why.MATCH_AFTER, [name])
+            return why.find(why.index(rows), name, ts)
+
+        def find_change(name, before):
+            rows = store.last_events(name, before, 1, story_only=False)
+            return rows[0] if rows else None
+
+        changes = []
+        for ts, reading, value in store.last_events(device, now, limit):
+            changes.append(
+                {
+                    "ts": ts,
+                    "reading": reading,
+                    "value": value,
+                    "text": story.entry_text(self.infos, device, reading, value),
+                    "steps": why.chain(
+                        device, ts, find_action, find_change, self.infos
+                    ),
+                }
+            )
+        return {"device": device, "changes": changes}
 
     async def get_noisy(self, hash, params):
         if self.store is None:
