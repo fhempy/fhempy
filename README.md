@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>78 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>79 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -213,6 +213,7 @@ For Bluetooth and Matter (both ways):
 |[gree_climate](FHEM/bindings/python/fhempy/lib/gree_climate/README.md)|Control Gree HVAC devices|
 |[heating_control](FHEM/bindings/python/fhempy/lib/heating_control/README.md)|Heating control for mixer, circulation pump and room thermostats: very simple schedules, vacation in one tap, learns the right flow temperature with the weather forecast|
 |[homekit](FHEM/bindings/python/fhempy/lib/homekit/README.md)|Control HomeKit devices|
+|[infrared](FHEM/bindings/python/fhempy/lib/infrared/README.md)|Control TVs, air conditioners and fans by infrared (and 433 MHz) via ESPHome IR/RF proxies, learn the buttons of the original remote|
 |[matter](FHEM/bindings/python/fhempy/lib/matter/README.md)|Control Matter devices (lights, plugs, sensors, thermostats, locks, blinds), also devices behind Hue/IKEA/Aqara bridges|
 |[matter_bridge](FHEM/bindings/python/fhempy/lib/matter_bridge/README.md)|Use FHEM devices in Apple Home, Google Home, Alexa and SmartThings, including voice control|
 |[meross](FHEM/bindings/python/fhempy/lib/meross/README.md)|Control Meross devices|
