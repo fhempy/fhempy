@@ -1,5 +1,5 @@
 {
   "requirements": [
-    "asyncssh==2.24.1"
+    "asyncssh==2.24.2"
   ]
 }

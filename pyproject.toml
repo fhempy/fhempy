@@ -67,7 +67,7 @@ aionefit = "==0.14"
 alphaessopenapi = "==0.0.21"
 async-timeout = "==5.0.1"
 async-upnp-client = "==0.49.0"
-asyncssh = "==2.24.1"
+asyncssh = "==2.24.2"
 # aiomqtt 2 and meross-iot 0.4.10 need paho-mqtt 2, tuya needs 1.6.1. fhempy runs
 # them in their own worker process (core/worker_groups.py), their versions are
 # only in the manifest.json of autodiscovery, bmw, mqtt_ha_discovery and meross.
