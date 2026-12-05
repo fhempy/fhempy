@@ -254,6 +254,7 @@ For Bluetooth and Matter (both ways):
 ### 🎵 Media
 |Module | Description|
 |-------|------------|
+|[bose_soundtouch](FHEM/bindings/python/fhempy/lib/bose_soundtouch/README.md)|Bose SoundTouch speakers usable again after the Bose cloud shutdown: presets, internet radio, multiroom, text to speech, set up automatically, same commands as BOSEST|
 |[dlna_dmr](FHEM/bindings/python/fhempy/lib/dlna_dmr/)|Control DLNA MediaRenderer devices|
 |[googlecast](FHEM/bindings/python/fhempy/lib/googlecast/README.md)|Control Cast devices and stream Spotify|
 |[spotify](FHEM/bindings/python/fhempy/lib/spotify/README.md)|Control Spotify Connect and use FHEM as Spotify Connect player|

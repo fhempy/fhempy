@@ -296,6 +296,21 @@
   ]
  },
  {
+  "id": "bose_soundtouch",
+  "title": "Bose SoundTouch",
+  "description": "Bose SoundTouch speakers work again without the Bose cloud: presets, internet radio, multiroom. Autodiscovery finds them",
+  "category": "media",
+  "name": "soundtouch",
+  "icon": "🔊",
+  "params": [
+   {
+    "label": "Device ID or IP",
+    "placeholder": "192.168.1.50",
+    "help": "Autodiscovery fills it in, the IP is only needed if the speaker isn't found"
+   }
+  ]
+ },
+ {
   "id": "ble_monitor",
   "title": "BLE monitor",
   "description": "Supports a lot of Bluetooth sensors (Xiaomi, Govee, Inkbird...)",
