@@ -41,6 +41,7 @@ KEYS = (
     "PRESET_4",
     "PRESET_5",
     "PRESET_6",
+    "AUX_INPUT",
 )
 
 # the cloud addresses of a speaker which was never changed
@@ -50,6 +51,9 @@ BOSE_URLS = {
     "swUpdateUrl": "https://worldwide.bose.com/updates/soundtouch",
     "bmxRegistryUrl": "https://content.api.bose.io/bmx/registry/v1/services",
 }
+
+# app key of the SoundTouch notification API, the same as FHEM's BOSEST uses
+APP_KEY = "Ml7YGAI9JWjFhU7D348e86JPXtisddBa"
 
 DEVICE_ID = re.compile(r"^[0-9A-Fa-f]{12}$")
 ACCOUNT_ID = re.compile(r"^\d{1,20}$")
@@ -93,6 +97,7 @@ def parse_content_item(element):
         "account": element.attrib.get("sourceAccount", ""),
         "name": text(element, "itemName"),
         "art": text(element, "containerArt"),
+        "presetable": element.attrib.get("isPresetable", ""),
     }
 
 
@@ -127,6 +132,8 @@ def parse_info(root):
 
 def parse_now_playing(root):
     art = root.find("art")
+    play_time = root.find("time")
+    connection = root.find("connectionStatusInfo")
     return {
         "source": root.attrib.get("source", ""),
         "account": root.attrib.get("sourceAccount", ""),
@@ -140,6 +147,17 @@ def parse_now_playing(root):
         "shuffle": text(root, "shuffleSetting"),
         "repeat": text(root, "repeatSetting"),
         "stream_type": text(root, "streamType"),
+        "station_location": text(root, "stationLocation"),
+        "track_id": text(root, "trackID"),
+        "artist_id": text(root, "artistID"),
+        "rating": text(root, "rating"),
+        "description": text(root, "description"),
+        "time": (play_time.text or "").strip() if play_time is not None else "",
+        "time_total": play_time.attrib.get("total", "") if play_time is not None else "",
+        "art_status": art.attrib.get("artImageStatus", "") if art is not None else "",
+        "connection_status": connection.attrib.get("status", "")
+        if connection is not None
+        else "",
     }
 
 
@@ -198,6 +216,27 @@ def parse_zone(root):
             {"device_id": (member.text or "").strip(), "ip": member.attrib.get("ipaddress", "")}
         )
     return {"master": root.attrib.get("master", ""), "members": members}
+
+
+def _attr_or_child(element, name):
+    value = element.attrib.get(name)
+    if value is None:
+        value = text(element, name)
+    return value.strip()
+
+
+def parse_media_servers(root):
+    """DLNA servers the speaker sees: list of dicts id, name, ip"""
+    servers = []
+    for server in root.iter("media_server") if root is not None else []:
+        servers.append(
+            {
+                "id": _attr_or_child(server, "id"),
+                "name": _attr_or_child(server, "friendly_name"),
+                "ip": _attr_or_child(server, "ip"),
+            }
+        )
+    return [s for s in servers if s["id"]]
 
 
 def zone_xml(master_id, members, sender_ip=""):
@@ -298,6 +337,61 @@ class SoundTouchClient:
     async def set_bass(self, value):
         await self.post("/bass", f"<bass>{int(value)}</bass>")
 
+    async def capabilities(self):
+        """features of the speaker, e.g. {"clockDisplay": True}"""
+        try:
+            root = await self.get("/capabilities")
+        except SoundTouchError:
+            return {}
+        result = {}
+        for child in root if root is not None else []:
+            value = (child.text or "").strip().lower()
+            if value in ("true", "false"):
+                result[child.tag] = value == "true"
+        return result
+
+    async def clock_display(self, enable):
+        value = "true" if enable else "false"
+        await self.post(
+            "/clockDisplay",
+            f'<clockDisplay><clockConfig userEnable="{value}"/></clockDisplay>',
+        )
+
+    async def media_servers(self):
+        try:
+            return parse_media_servers(await self.get("/listMediaServers"))
+        except SoundTouchError:
+            return []
+
+    @staticmethod
+    def _credentials(name, user):
+        return (
+            f'<credentials source="STORED_MUSIC" displayName={quoteattr(name)}>'
+            f"<user>{escape(user)}</user><pass/></credentials>"
+        )
+
+    async def add_media_server(self, name, server_id):
+        await self.post("/setMusicServiceAccount", self._credentials(name, server_id + "/0"))
+
+    async def remove_media_server(self, name, account):
+        await self.post("/removeMusicServiceAccount", self._credentials(name, account))
+
+    async def search_track(self, account, name):
+        """first track called name on a DLNA server (STORED_MUSIC account)"""
+        root = await self.post(
+            "/search",
+            f'<search source="STORED_MUSIC" sourceAccount={quoteattr(account)}>'
+            "<startItem>1</startItem><numItems>1</numItems>"
+            f'<searchTerm filter="track">{escape(name)}</searchTerm></search>',
+        )
+        if root is None:
+            return None
+        found = root.find(".//item/ContentItem")
+        return parse_content_item(found)
+
+    async def bluetooth_pairing(self):
+        await self.get("/enterBluetoothPairing")
+
     async def key(self, key):
         if key not in KEYS:
             raise SoundTouchError(f"unknown key {key}")
@@ -341,7 +435,7 @@ class SoundTouchClient:
     async def play_url(self, url, volume=None, message="fhempy"):
         """Short audio (notification) on top of the music, ST 10/20/30 III"""
         body = (
-            "<play_info><app_key>fhempy</app_key>"
+            f"<play_info><app_key>{APP_KEY}</app_key>"
             f"<url>{escape(url)}</url><service>fhempy</service>"
             f"<reason>{escape(message)}</reason><message>{escape(message)}</message>"
         )

@@ -4,17 +4,23 @@ Every speaker is one FHEM device. fhempy answers the cloud requests of the
 speakers itself (cloud.py) and switches the speakers over to it on its own
 through their diagnostic console (no USB stick, no app). Afterwards presets,
 TuneIn, own radio streams, multiroom and the buttons work again.
+
+The set commands, readings and attributes are the same as those of the FHEM
+module BOSEST, so notifies, DOIFs and dashboards keep working.
 """
 
 import asyncio
-import secrets
 import re
+import secrets
 import socket
+import time
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 import aiohttp
 
 from .. import fhem, generic, utils
+from ..googlecast import tts as gtts
 from . import api, cloud, discovery
 
 USAGE = (
@@ -22,20 +28,42 @@ USAGE = (
     "Autodiscovery finds the speakers and creates them."
 )
 
+# FHEM state like BOSEST
 PLAY_STATES = {
     "PLAY_STATE": "playing",
     "PAUSE_STATE": "paused",
     "STOP_STATE": "stopped",
     "BUFFERING_STATE": "buffering",
-    "INVALID_PLAY_STATUS": "stopped",
+    "INVALID_PLAY_STATUS": "invalid",
+}
+STANDBY_SOURCES = ("STANDBY", "INVALID_SOURCE")
+LOCAL_SOURCES = ("AUX", "BLUETOOTH", "PRODUCT", "AIRPLAY", "HDMI_1")
+
+# set source <value>: (speaker source, shown when the speaker has it)
+SOURCE_COMMANDS = {
+    "bluetooth": "BLUETOOTH",
+    "bt-discover": "BLUETOOTH",
+    "aux": "AUX",
+    "airplay": "AIRPLAY",
+    "tv": "PRODUCT",
+    "hdmi": "HDMI_1",
 }
 
-SOURCE_NAMES = {
-    "AUX": "aux",
-    "BLUETOOTH": "bluetooth",
-    "PRODUCT": "tv",
-    "HDMI_1": "hdmi",
-}
+PRESETS = 6
+CHANNELS = 20
+RECENTS = 15
+SAVE_CHANNELS = [f"{n:02d}" for n in range(PRESETS + 1, CHANNELS + 1)]
+DOUBLE_TAP = 1.0  # seconds between two presses of the same preset button
+TTS_BYTES_PER_SECOND = 4000  # Google speech: 32 kbit/s mp3
+TIMER_COMMANDS = (
+    "on-for-timer",
+    "off-for-timer",
+    "on-till",
+    "off-till",
+    "on-till-overnight",
+    "off-till-overnight",
+    "intervals",
+)
 
 
 def _on_off(value):
@@ -49,7 +77,7 @@ def _preset(value):
         number = int(value)
     except (TypeError, ValueError):
         raise ValueError("expected 1 to 6") from None
-    if not 1 <= number <= 6:
+    if not 1 <= number <= PRESETS:
         raise ValueError("expected 1 to 6")
     return number
 
@@ -72,6 +100,104 @@ def _port(value):
     if not 1024 <= number <= 65535:
         raise ValueError("expected a port 1024 to 65535")
     return number
+
+
+def _zero_one(value):
+    if str(value) not in ("0", "1"):
+        raise ValueError("choose 0 or 1")
+    return str(value)
+
+
+def volume_value(value, current):
+    """BOSEST volume: 0..100 or relative +x / -x"""
+    text = str(value).strip()
+    try:
+        number = int(float(text))
+    except ValueError:
+        raise ValueError(f"invalid volume {value!r}, expected 0 to 100, +x or -x") from None
+    if text[:1] in ("+", "-"):
+        number = int(current) + number
+    return max(0, min(100, number))
+
+
+def channel_numbers(spec):
+    """attribute speakChannel: '1-6', '1,3,7-9' or BOSEST style '123456'"""
+    numbers = set()
+    for part in re.split(r"[,\s]+", str(spec or "").strip()):
+        if not part:
+            continue
+        match = re.fullmatch(r"(\d+)-(\d+)", part)
+        if match:
+            numbers.update(range(int(match.group(1)), int(match.group(2)) + 1))
+        elif part.isdigit() and len(part) > 2:
+            numbers.update(int(digit) for digit in part)
+        elif part.isdigit():
+            numbers.add(int(part))
+    return numbers
+
+
+def parse_channel(value):
+    """attribute channel_NN: itemName|type|location|source|sourceAccount"""
+    fields = (str(value or "").split("|") + [""] * 5)[:5]
+    if not fields[2] and not fields[3]:
+        return None
+    return {
+        "name": fields[0],
+        "type": fields[1],
+        "location": fields[2],
+        "source": fields[3],
+        "account": fields[4],
+    }
+
+
+def channel_value(item):
+    return "|".join(
+        (item.get(key) or "").replace("|", "/")
+        for key in ("name", "type", "location", "source", "account")
+    )
+
+
+def split_speak_args(words):
+    """speak "text" [volume|+x|-x] [language]: FHEM's parseParams already
+    joined the quoted text into one word. Unquoted text is all text."""
+    if not words:
+        return "", None, None
+    if len(words) == 1 or " " not in words[0]:
+        rest = words[1:]
+        looks_like_options = rest and len(rest) <= 2 and all(
+            re.fullmatch(r"[+-]?\d+|[a-z]{2}(-[A-Za-z]{2})?", w) for w in rest
+        )
+        if not looks_like_options or len(words) > 3:
+            return " ".join(words).strip('"'), None, None
+    text, rest = words[0].strip('"'), words[1:]
+    volume = lang = None
+    for word in rest:
+        if re.fullmatch(r"[+-]?\d+", word) and volume is None:
+            volume = word
+        else:
+            lang = word
+    return text, volume, lang
+
+
+def parse_time_of_day(value):
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?", str(value).strip())
+    if not match:
+        raise ValueError(f"invalid time {value!r}, expected HH:MM or HH:MM:SS")
+    hour, minute, second = (int(match.group(i) or 0) for i in (1, 2, 3))
+    if hour > 23 or minute > 59 or second > 59:
+        raise ValueError(f"invalid time {value!r}")
+    return hour, minute, second
+
+
+def seconds_until(value, overnight=False, now=None):
+    now = now or datetime.now()
+    hour, minute, second = parse_time_of_day(value)
+    target = now.replace(hour=hour, minute=minute, second=second, microsecond=0)
+    if target <= now:
+        if not overnight:
+            return None
+        target += timedelta(days=1)
+    return (target - now).total_seconds()
 
 
 def local_ip_for(host):
@@ -100,14 +226,31 @@ class bose_soundtouch(generic.FhemModule):
         self.host = ""
         self.info = {}
         self.now_playing = {}
+        self.presets = {}
+        self.recents = []
         self.sources = []
+        self.media_servers = []
+        self.supported_urls = set()
+        self.capabilities = {}
         self.bass_range = None
         self.zone = {"master": "", "members": []}
-        self._ws_task = None
         self._setup_task = None
         self._setup_attempted = False
         self._errors = None
         self._restart_until = 0.0
+        self._timer_task = None
+        self._speech_task = None
+        self._speech_done = None
+        self._speech_location = ""
+        self._speech_seen = False
+        self._switch_source = None
+        self._tap = ("", 0.0)
+        self._last_zone_change = 0.0
+        self._spoken_channel = ""
+        self._zone_member_count = 0
+        self._dlna_added = set()
+        self._track_account = ""
+        self._auto_zone_location = ""
 
     @staticmethod
     def validate_define(args, argsh):
@@ -128,41 +271,97 @@ class bose_soundtouch(generic.FhemModule):
             self.host = self.target
         bose_soundtouch.speakers[hash["NAME"]] = self
 
-        await self.set_attr_config(
-            {
-                "local_cloud": {
-                    "default": "on",
-                    "options": "on,off",
-                    "format": _on_off,
-                    "help": (
-                        "on (default): fhempy replaces the switched off Bose cloud, the "
-                        "speaker is switched over automatically (it restarts once).<br>"
-                        "off: the speaker gets the Bose addresses back."
-                    ),
-                },
-                "cloud_port": {
-                    "default": cloud.DEFAULT_PORT,
-                    "format": _port,
-                    "help": (
-                        f"Port of the local SoundTouch cloud in fhempy, default "
-                        f"{cloud.DEFAULT_PORT}. All speakers must use the same port."
-                    ),
-                },
+        attr_config = {
+            "local_cloud": {
+                "default": "on",
+                "options": "on,off",
+                "format": _on_off,
+                "help": (
+                    "on (default): fhempy replaces the switched off Bose cloud, the "
+                    "speaker is switched over automatically (it restarts once).<br>"
+                    "off: the speaker gets the Bose addresses back."
+                ),
+            },
+            "cloud_port": {
+                "default": cloud.DEFAULT_PORT,
+                "format": _port,
+                "help": (
+                    f"Port of the local SoundTouch cloud in fhempy, default "
+                    f"{cloud.DEFAULT_PORT}. All speakers must use the same port."
+                ),
+            },
+            "ttsLanguage": {
+                "default": "en",
+                "help": "Language of speak, e.g. de, en, fr (default en).",
+            },
+            "ttsVolume": {
+                "default": "",
+                "help": (
+                    "Volume of speak: 0 to 100 or +x/-x relative to the current "
+                    "volume. Empty: current volume."
+                ),
+            },
+            "ttsSpeakOnError": {
+                "default": "1",
+                "options": "0,1",
+                "format": _zero_one,
+                "help": "1 (default): a failed speak is written to the log as warning.",
+            },
+            "ttsDirectory": {
+                "default": "",
+                "help": "Not needed with fhempy (speech is served by fhempy itself), "
+                "kept for BOSEST compatibility.",
+            },
+            "speakChannel": {
+                "default": "",
+                "help": (
+                    "Speaks the name of a channel when it is selected, e.g. 1-6 or "
+                    "1,3,7-9 (BOSEST style 123456 works too)."
+                ),
+            },
+            "autoZone": {
+                "default": "off",
+                "options": "on,off",
+                "format": _on_off,
+                "help": (
+                    "on: the speaker joins another speaker automatically when both "
+                    "play the same."
+                ),
+            },
+            "autoAddDLNAServers": {
+                "default": "0",
+                "options": "0,1",
+                "format": _zero_one,
+                "help": (
+                    "1: all DLNA servers in the network are added to the music "
+                    "library of the speaker. 0 (default): only a DLNA server on the "
+                    "fhempy computer."
+                ),
+            },
+        }
+        for number in SAVE_CHANNELS:
+            attr_config[f"channel_{number}"] = {
+                "default": "",
+                "help": (
+                    "Channel 7 to 20: itemName|type|location|source|sourceAccount, "
+                    "best stored with set saveChannel."
+                ),
             }
-        )
+        await self.set_attr_config(attr_config)
         await self.set_icon("audio_volume_high")
         self._errors = utils.ErrorLogger(self.logger, hash, state="offline")
         await self.update_set_config()
         await fhem.readingsSingleUpdateIfChanged(hash, "state", "connecting", 1)
         self.session = aiohttp.ClientSession()
         self.create_async_task(self.run())
-        for name, other in list(bose_soundtouch.speakers.items()):
+        for other in list(bose_soundtouch.speakers.values()):
             if other is not self and hasattr(other, "hash"):
                 utils.create_background_task(other.update_set_config())
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
         await super().Undefine(hash)
+        self._cancel_timer()
         if bose_soundtouch.speakers.get(hash["NAME"]) is self:
             del bose_soundtouch.speakers[hash["NAME"]]
         if self.cloud is not None:
@@ -172,6 +371,20 @@ class bose_soundtouch(generic.FhemModule):
         if self.session is not None:
             await self.session.close()
             self.session = None
+
+    # FHEM FUNCTION
+    async def Set(self, hash, args, argsh):
+        if len(args) > 2 and args[2] == "?" or len(args) < 2 or args[1] == "?":
+            return await super().Set(hash, args, argsh)
+        command = args[1]
+        if command not in TIMER_COMMANDS:
+            # like FHEM's SetExtensions: every set ends a running timer
+            self._cancel_timer()
+        if command in ("speak", "speakOff"):
+            return await self.speak_command(command, args[2:])
+        if command in TIMER_COMMANDS:
+            return await self.timer_command(command, args[2:])
+        return await super().Set(hash, args, argsh)
 
     async def set_attr_local_cloud(self, hash):
         if self.client is not None and self.info:
@@ -189,49 +402,119 @@ class bose_soundtouch(generic.FhemModule):
 
     # -- set commands -----------------------------------------------------
 
+    def _source_options(self):
+        have = {s["source"] for s in self.sources}
+        if not have:
+            return "bluetooth,bt-discover,aux"
+        return ",".join(cmd for cmd, source in SOURCE_COMMANDS.items() if source in have)
+
+    def _others(self):
+        return sorted(n for n in bose_soundtouch.speakers if n != self.hash["NAME"])
+
     async def update_set_config(self):
-        sources = sorted(
-            {
-                SOURCE_NAMES[s["source"]]
-                for s in self.sources
-                if s["source"] in SOURCE_NAMES and s["status"] == "READY"
-            }
-            | {"aux", "bluetooth"}
-        )
-        others = sorted(n for n in bose_soundtouch.speakers if n != self.hash["NAME"])
+        others = self._others()
+        zone_options = {"options": "multiple," + ",".join(others)} if others else {}
+        dlna = sorted({s["name"].replace(" ", "_") for s in self.media_servers})
+        connected = self._connected_dlna()
         set_config = {
             "on": {"help": "Switch the speaker on (last source)."},
             "off": {"help": "Switch the speaker to standby."},
+            "power": {"help": "Like the power button: on or standby."},
             "play": {},
             "pause": {},
-            "playpause": {"help": "Toggle play and pause."},
+            "playPause": {"help": "Toggle play and pause."},
             "stop": {},
-            "next": {},
-            "previous": {},
-            "volume": {
-                "args": ["volume"],
-                "params": {"volume": {"format": _volume}},
-                "options": "slider,0,1,100",
-                "help": "Volume 0 to 100.",
-            },
-            "volumeUp": {"help": "Volume +5."},
-            "volumeDown": {"help": "Volume -5."},
+            "nextTrack": {},
+            "prevTrack": {},
             "mute": {
                 "args": ["value"],
                 "params": {"value": {"default": "toggle"}},
                 "options": "on,off,toggle",
             },
-            "preset": {
+            "volume": {
+                "args": ["volume"],
+                "options": "slider,0,1,100",
+                "help": "Volume 0 to 100, or relative: +5, -5.",
+            },
+            "channel": {
+                "args": ["channel"],
+                "options": ",".join(str(n) for n in range(1, CHANNELS + 1)),
+                "help": (
+                    "Channel 1 to 6 are the presets of the speaker, 7 to 20 are "
+                    "stored in fhempy (set saveChannel)."
+                ),
+            },
+            "saveChannel": {
+                "args": ["channel"],
+                "options": ",".join(SAVE_CHANNELS),
+                "help": "Store what is playing now as channel 07 to 20.",
+            },
+            "recent": {
                 "args": ["number"],
-                "params": {"number": {"format": _preset}},
-                "options": "1,2,3,4,5,6",
-                "help": "Play preset 1 to 6 (like the buttons on the speaker).",
+                "options": ",".join(str(n) for n in range(1, len(self.recents[:RECENTS]) + 1))
+                or "1",
+                "help": "Play an entry of the recently played list (reading recent_NN).",
             },
             "source": {
                 "args": ["source"],
-                "options": ",".join(sources),
-                "help": "Switch to AUX, Bluetooth (or TV/HDMI on soundbars).",
+                "options": self._source_options(),
+                "help": "bluetooth, bt-discover (pairing mode), aux, airplay.",
             },
+            "shuffle": {
+                "args": ["value"],
+                "params": {"value": {"format": _on_off}},
+                "options": "on,off",
+            },
+            "repeat": {"args": ["value"], "options": "all,one,off"},
+            "playTrack": {
+                "args": ["name"],
+                "text": True,
+                "help": "Search a track on the DLNA servers of the speaker and play it.",
+            },
+            "speak": {
+                "args": ["text"],
+                "text": True,
+                "help": (
+                    '<b>speak "text" [volume|+x|-x] [language]</b><br>Speaks the text, '
+                    "afterwards the speaker plays what it played before."
+                ),
+            },
+            "speakOff": {
+                "args": ["text"],
+                "text": True,
+                "help": 'Like speak, the speaker switches off afterwards.',
+            },
+            "playEverywhere": {"help": "Multiroom: all speakers play what this one plays."},
+            "stopPlayEverywhere": {"help": "Multiroom: end the group."},
+            "createZone": {
+                "args": ["deviceIDs"],
+                **zone_options,
+                "help": "Multiroom group with these speakers (deviceIDs or FHEM names).",
+            },
+            "addToZone": {"args": ["deviceIDs"], **zone_options},
+            "removeFromZone": {"args": ["deviceIDs"], **zone_options},
+            "addDLNAServer": {
+                "args": ["name"],
+                **({"options": ",".join(dlna)} if dlna else {}),
+                "help": "Add a DLNA server of the network to the music library.",
+            },
+            "removeDLNAServer": {
+                "args": ["name"],
+                **({"options": ",".join(connected)} if connected else {}),
+            },
+            "toggle": {},
+            "on-for-timer": {"args": ["seconds"]},
+            "off-for-timer": {"args": ["seconds"]},
+            "on-till": {"args": ["time"]},
+            "off-till": {"args": ["time"]},
+            "on-till-overnight": {"args": ["time"]},
+            "off-till-overnight": {"args": ["time"]},
+            "intervals": {
+                "args": ["intervals"],
+                "text": True,
+                "help": "on during the intervals, e.g. 07:00-08:00 18:00-19:30",
+            },
+            # fhempy extras
             "play_radio": {
                 "args": ["station"],
                 "text": True,
@@ -246,15 +529,13 @@ class bose_soundtouch(generic.FhemModule):
                 "args": ["number"],
                 "params": {"number": {"format": _preset}},
                 "options": "1,2,3,4,5,6",
-                "help": "Store what is playing now as preset 1 to 6.",
+                "help": "Store what is playing now as preset 1 to 6 (speaker buttons).",
             },
             "remove_preset": {
                 "args": ["number"],
                 "params": {"number": {"format": _preset}},
                 "options": "1,2,3,4,5,6",
             },
-            "shuffle": {"args": ["value"], "params": {"value": {"format": _on_off}}, "options": "on,off"},
-            "repeat": {"args": ["value"], "options": "off,one,all"},
             "notify": {
                 "args": ["url", "volume"],
                 "params": {"volume": {"optional": True, "format": _volume}},
@@ -271,24 +552,14 @@ class bose_soundtouch(generic.FhemModule):
                 )
             },
         }
-        if others:
-            set_config["zone_add"] = {
-                "args": ["speakers"],
-                "options": "multiple-strict," + ",".join(others),
-                "help": "Multiroom: these speakers play the same as this one.",
-            }
-            set_config["zone_remove"] = {
-                "args": ["speakers"],
-                "options": "multiple-strict," + ",".join(others),
-            }
-        set_config["zone_off"] = {"help": "Multiroom: end the group of this speaker."}
         if self.bass_range is not None:
-            low, high = self.bass_range
             set_config["bass"] = {
                 "args": ["bass"],
-                "params": {"bass": {"format": "int"}},
-                "options": f"slider,{low},1,{high}",
+                "options": "slider,1,1,10",
+                "help": "Bass 1 to 10.",
             }
+        if self.capabilities.get("clockDisplay"):
+            set_config["clock"] = {"args": ["value"], "options": "enable,disable"}
         await self.set_set_config(set_config)
 
     def _client(self):
@@ -303,15 +574,24 @@ class bose_soundtouch(generic.FhemModule):
             return f"SoundTouch: {exc}"
         return ""
 
+    def _standby(self):
+        return (self.now_playing or {}).get("source", "STANDBY") in STANDBY_SOURCES
+
+    async def _power(self, on):
+        if self._standby() == on:
+            await self._client().key("POWER")
+
     async def set_on(self, hash, params):
-        if self.now_playing.get("source") == "STANDBY":
-            return await self._run_set(self._client().key("POWER"))
-        return ""
+        return await self._run_set(self._power(True))
 
     async def set_off(self, hash, params):
-        if self.now_playing.get("source") != "STANDBY":
-            return await self._run_set(self._client().key("POWER"))
-        return ""
+        return await self._run_set(self._power(False))
+
+    async def set_power(self, hash, params):
+        return await self._run_set(self._client().key("POWER"))
+
+    async def set_toggle(self, hash, params):
+        return await self._run_set(self._client().key("POWER"))
 
     async def set_play(self, hash, params):
         return await self._run_set(self._client().key("PLAY"))
@@ -319,54 +599,99 @@ class bose_soundtouch(generic.FhemModule):
     async def set_pause(self, hash, params):
         return await self._run_set(self._client().key("PAUSE"))
 
-    async def set_playpause(self, hash, params):
+    async def set_playPause(self, hash, params):
         return await self._run_set(self._client().key("PLAY_PAUSE"))
 
     async def set_stop(self, hash, params):
         return await self._run_set(self._client().key("STOP"))
 
-    async def set_next(self, hash, params):
+    async def set_nextTrack(self, hash, params):
         return await self._run_set(self._client().key("NEXT_TRACK"))
 
-    async def set_previous(self, hash, params):
+    async def set_prevTrack(self, hash, params):
         return await self._run_set(self._client().key("PREV_TRACK"))
 
+    async def _current_volume(self):
+        value = await fhem.ReadingsVal(self.hash["NAME"], "volume", "0")
+        try:
+            return int(float(value or 0))
+        except ValueError:
+            return 0
+
     async def set_volume(self, hash, params):
-        return await self._run_set(self._client().set_volume(params["volume"]))
-
-    async def _volume_step(self, step):
-        current = int(await fhem.ReadingsVal(self.hash["NAME"], "volume", "0") or 0)
-        await self._client().set_volume(max(0, min(100, current + step)))
-
-    async def set_volumeUp(self, hash, params):
-        return await self._run_set(self._volume_step(5))
-
-    async def set_volumeDown(self, hash, params):
-        return await self._run_set(self._volume_step(-5))
+        try:
+            volume = volume_value(params["volume"], await self._current_volume())
+        except ValueError as exc:
+            return str(exc)
+        return await self._run_set(self._client().set_volume(volume))
 
     async def set_mute(self, hash, params):
         value = params["value"]
         if value not in ("on", "off", "toggle"):
             return "choose on, off or toggle"
-        muted = await fhem.ReadingsVal(hash["NAME"], "mute", "off") == "on"
+        muted = await fhem.ReadingsVal(hash["NAME"], "mute", "false") == "true"
         if value == "toggle" or (value == "on") != muted:
             return await self._run_set(self._client().key("MUTE"))
         return ""
 
-    async def set_preset(self, hash, params):
-        return await self._run_set(self._client().key(f"PRESET_{params['number']}"))
+    async def set_bass(self, hash, params):
+        if self.bass_range is None:
+            return "This speaker has no bass setting"
+        try:
+            value = int(float(params["bass"]))
+        except ValueError:
+            return "bass expects 1 to 10"
+        low, high = self.bass_range
+        return await self._run_set(self._client().set_bass(max(low, min(high, value - 10))))
 
-    async def set_source(self, hash, params):
-        wanted = params["source"]
-        for source, name in SOURCE_NAMES.items():
-            if name == wanted:
-                account = next(
-                    (s["account"] for s in self.sources if s["source"] == source),
-                    source if source == "AUX" else "",
-                )
-                item = {"source": source, "account": account, "name": wanted}
-                return await self._run_set(self._client().select(item))
-        return f"Unknown source {wanted}"
+    def channel_item(self, number):
+        return parse_channel(getattr(self, f"_attr_channel_{number:02d}", ""))
+
+    async def set_channel(self, hash, params):
+        try:
+            number = int(params["channel"])
+        except ValueError:
+            return "channel expects 1 to 20"
+        if 1 <= number <= PRESETS:
+            return await self._run_set(self._client().key(f"PRESET_{number}"))
+        if not PRESETS < number <= CHANNELS:
+            return "channel expects 1 to 20"
+        item = self.channel_item(number)
+        if item is None:
+            return f"channel_{number:02d} is empty, store a channel with set saveChannel {number:02d}"
+        return await self._run_set(self._client().select(item))
+
+    def _playing_item(self):
+        item = (self.now_playing or {}).get("item")
+        if not item or not item.get("location") or item["source"] in STANDBY_SOURCES:
+            return None
+        item = dict(item)
+        item["name"] = item.get("name") or self.now_playing.get("station") or "Channel"
+        return item
+
+    async def set_saveChannel(self, hash, params):
+        try:
+            number = int(params["channel"])
+        except ValueError:
+            number = 0
+        if not PRESETS < number <= CHANNELS:
+            return "saveChannel expects 07 to 20"
+        item = self._playing_item()
+        if item is None:
+            return "No active channel."
+        value = channel_value(item)
+        await fhem.CommandAttr(hash, f"{hash['NAME']} channel_{number:02d} {value}")
+        setattr(self, f"_attr_channel_{number:02d}", value)
+        return ""
+
+    async def set_recent(self, hash, params):
+        try:
+            number = int(params["number"])
+        except ValueError:
+            return "recent expects a number"
+        if not 1 <= number <= len(self.recents):
+            return f"recent_{number:02d} is empty"
+        return await self._run_set(self._client().select(self.recents[number - 1]))
 
     async def set_shuffle(self, hash, params):
         return await self._run_set(
@@ -376,8 +701,63 @@ class bose_soundtouch(generic.FhemModule):
     async def set_repeat(self, hash, params):
         keys = {"off": "REPEAT_OFF", "one": "REPEAT_ONE", "all": "REPEAT_ALL"}
         if params["value"] not in keys:
-            return "choose off, one or all"
+            return "choose all, one or off"
+        if params["value"] == "one" and self.now_playing.get("source") == "SPOTIFY":
+            return "repeat one is not supported by Spotify"
         return await self._run_set(self._client().key(keys[params["value"]]))
+
+    # -- source -------------------------------------------------------------
+
+    async def set_source(self, hash, params):
+        wanted = params["source"]
+        if wanted not in SOURCE_COMMANDS:
+            return f"Unknown source {wanted}"
+        try:
+            await self.switch_source(wanted)
+        except api.SoundTouchError as exc:
+            return f"SoundTouch: {exc}"
+        return ""
+
+    async def switch_source(self, wanted):
+        client = self._client()
+        source = SOURCE_COMMANDS[wanted]
+        connection = (self.now_playing or {}).get("connection_status", "")
+        if wanted == "bt-discover":
+            if connection == "DISCOVERABLE":
+                return
+            if "/enterBluetoothPairing" in self.supported_urls:
+                await client.bluetooth_pairing()
+                return
+        elif self.now_playing.get("source") == source and connection != "DISCOVERABLE":
+            return
+        if source in ("AUX", "BLUETOOTH", "PRODUCT", "HDMI_1") and wanted != "bt-discover":
+            account = next(
+                (s["account"] for s in self.sources if s["source"] == source), ""
+            ) or (source if source == "AUX" else "")
+            await client.select({"source": source, "account": account, "name": wanted})
+            return
+        # like the AUX button on the speaker: it steps through AUX, Bluetooth
+        # (and pairing mode), the next now playing event decides on more steps
+        self._switch_source = {"wanted": wanted, "steps": 4}
+        await client.key("AUX_INPUT")
+
+    async def _continue_source_switch(self, playing):
+        switch = self._switch_source
+        if switch is None:
+            return
+        wanted = switch["wanted"]
+        reached = playing["source"] == SOURCE_COMMANDS[wanted] and (
+            wanted != "bt-discover" or playing.get("connection_status") == "DISCOVERABLE"
+        )
+        if wanted == "bluetooth" and playing.get("connection_status") == "DISCOVERABLE":
+            reached = False
+        if reached or switch["steps"] <= 0:
+            self._switch_source = None
+            return
+        switch["steps"] -= 1
+        await self._client().key("AUX_INPUT")
+
+    # -- radio, presets, notifications -----------------------------------------
 
     async def set_notify(self, hash, params):
         url = params["url"]
@@ -421,8 +801,11 @@ class bose_soundtouch(generic.FhemModule):
             (hit.get("name") or station).strip()[:60], stream, hit.get("favicon") or ""
         )
 
+    async def _own_cloud(self):
+        return await fhem.ReadingsVal(self.hash["NAME"], "cloud", "") == "fhempy"
+
     async def set_play_radio(self, hash, params):
-        if await fhem.ReadingsVal(hash["NAME"], "cloud", "") != "fhempy":
+        if not await self._own_cloud():
             return (
                 "Internet radio needs the local cloud: the speaker is not switched "
                 "over yet (reading cloud_setup)."
@@ -435,11 +818,9 @@ class bose_soundtouch(generic.FhemModule):
         return ""
 
     async def set_save_preset(self, hash, params):
-        item = (self.now_playing or {}).get("item")
-        if not item or not item.get("location") or item["source"] in ("STANDBY", "AUX", "BLUETOOTH"):
+        item = self._playing_item()
+        if item is None or item["source"] in LOCAL_SOURCES:
             return "Nothing which can be stored is playing (e.g. a radio station)."
-        item = dict(item)
-        item["name"] = item.get("name") or self.now_playing.get("station") or "Preset"
         if not item.get("art"):
             item["art"] = self.now_playing.get("art", "")
         return await self._run_set(self._client().store_preset(params["number"], item))
@@ -447,72 +828,419 @@ class bose_soundtouch(generic.FhemModule):
     async def set_remove_preset(self, hash, params):
         return await self._run_set(self._client().remove_preset(params["number"]))
 
-    async def set_bass(self, hash, params):
-        return await self._run_set(self._client().set_bass(params["bass"]))
+    async def set_clock(self, hash, params):
+        if not self.capabilities.get("clockDisplay"):
+            return "clock not supported."
+        if params["value"] not in ("enable", "disable"):
+            return "choose enable or disable"
+        return await self._run_set(self._client().clock_display(params["value"] == "enable"))
+
+    # -- DLNA ---------------------------------------------------------------
+
+    def _connected_dlna(self):
+        return sorted(
+            {
+                s["name"].replace(" ", "_")
+                for s in self.sources
+                if s["source"] == "STORED_MUSIC" and s["name"]
+            }
+        )
+
+    async def set_addDLNAServer(self, hash, params):
+        wanted = params["name"]
+        try:
+            client = self._client()
+            self.media_servers = await client.media_servers()
+            for server in self.media_servers:
+                if server["name"].replace(" ", "_") == wanted:
+                    await client.add_media_server(server["name"].replace(" ", "_"), server["id"])
+                    return ""
+        except api.SoundTouchError as exc:
+            return f"SoundTouch: {exc}"
+        return f"DLNA server {wanted} not found"
+
+    async def set_removeDLNAServer(self, hash, params):
+        wanted = params["name"]
+        for source in self.sources:
+            name = source["name"].replace(" ", "_")
+            if source["source"] == "STORED_MUSIC" and name == wanted:
+                return await self._run_set(
+                    self._client().remove_media_server(name, source["account"])
+                )
+        return f"DLNA server {wanted} is not connected"
+
+    async def auto_add_dlna(self):
+        """DLNA servers on the fhempy computer (or all with autoAddDLNAServers 1)
+        become part of the music library, like BOSEST does it."""
+        client = self._client()
+        self.media_servers = await client.media_servers()
+        own_ip = local_ip_for(self.host)
+        connected = [s["account"] for s in self.sources if s["source"] == "STORED_MUSIC"]
+        for server in self.media_servers:
+            if any(account.startswith(server["id"]) for account in connected):
+                continue
+            if server["id"] in self._dlna_added:
+                continue
+            if server["ip"] != own_ip and self._attr_autoAddDLNAServers != "1":
+                continue
+            self._dlna_added.add(server["id"])
+            name = server["name"].replace(" ", "_")
+            try:
+                await client.add_media_server(name, server["id"])
+                self.logger.info(f"{self.hash['NAME']}: DLNA server {name} added")
+            except api.SoundTouchError as exc:
+                self.logger.warning(f"{self.hash['NAME']}: adding DLNA server {name} failed: {exc}")
+
+    async def find_track(self, name):
+        client = self._client()
+        accounts = [
+            s["account"]
+            for s in self.sources
+            if s["source"] == "STORED_MUSIC" and s["status"] == "READY" and s["account"]
+        ]
+        if self._track_account in accounts:
+            accounts.remove(self._track_account)
+            accounts.insert(0, self._track_account)
+        for account in accounts:
+            try:
+                item = await client.search_track(account, name)
+            except api.SoundTouchError:
+                item = None
+            if item is not None and item.get("location"):
+                self._track_account = account
+                return item
+            await asyncio.sleep(0.1)  # the speaker answers errors when asked too fast
+        return None
+
+    async def set_playTrack(self, hash, params):
+        try:
+            item = await self.find_track(params["name"])
+            if item is None:
+                return f"Track {params['name']} not found on the DLNA servers of the speaker"
+            await self._client().select(item)
+        except api.SoundTouchError as exc:
+            return f"SoundTouch: {exc}"
+        return ""
+
+    # -- multiroom ------------------------------------------------------------
+
+    def _speaker_by_id_or_name(self, key):
+        key = key.strip()
+        other = bose_soundtouch.speakers.get(key)
+        if other is not None:
+            return other
+        for candidate in bose_soundtouch.speakers.values():
+            if candidate.device_id and candidate.device_id == key.upper():
+                return candidate
+        return None
 
     def _zone_targets(self, names):
         targets = []
         for name in [n for n in re.split(r"[,\s]+", names or "") if n]:
-            other = bose_soundtouch.speakers.get(name)
+            other = self._speaker_by_id_or_name(name)
             if other is None or other is self:
                 raise api.SoundTouchError(f"{name} is no other SoundTouch speaker")
-            if not other.device_id or not other.host:
+            if not other.device_id or not other.host or other.client is None:
                 raise api.SoundTouchError(f"{name} is not connected")
             targets.append((other.device_id, other.host))
         if not targets:
             raise api.SoundTouchError("no speaker selected")
         return targets
 
-    async def set_zone_add(self, hash, params):
+    def _all_other_targets(self):
+        return [
+            (other.device_id, other.host)
+            for other in bose_soundtouch.speakers.values()
+            if other is not self and other.device_id and other.host and other.client
+        ]
+
+    async def create_zone(self, targets):
+        await self._client().set_zone(self.device_id, targets, self.host)
+        self._last_zone_change = time.monotonic()
+
+    async def set_createZone(self, hash, params):
         try:
-            targets = self._zone_targets(params["speakers"])
-            client = self._client()
-            zone = await client.zone()
-            if zone["master"] == self.device_id and zone["members"]:
-                await client.add_zone_slave(self.device_id, targets)
-            else:
-                members = [(self.device_id, self.host)] + targets
-                await client.set_zone(self.device_id, members, self.host)
+            await self.create_zone(self._zone_targets(params["deviceIDs"]))
         except api.SoundTouchError as exc:
             return f"SoundTouch: {exc}"
         return ""
 
-    async def set_zone_remove(self, hash, params):
+    async def set_addToZone(self, hash, params):
         try:
-            targets = self._zone_targets(params["speakers"])
+            targets = self._zone_targets(params["deviceIDs"])
+            zone = await self._client().zone()
+            if zone["master"] == self.device_id and zone["members"]:
+                await self.client.add_zone_slave(self.device_id, targets)
+            else:
+                await self.create_zone(targets)
+        except api.SoundTouchError as exc:
+            return f"SoundTouch: {exc}"
+        return ""
+
+    async def set_removeFromZone(self, hash, params):
+        try:
+            targets = self._zone_targets(params["deviceIDs"])
             await self._client().remove_zone_slave(self.device_id, targets)
         except api.SoundTouchError as exc:
             return f"SoundTouch: {exc}"
         return ""
 
-    async def set_zone_off(self, hash, params):
+    async def play_everywhere(self):
+        targets = self._all_other_targets()
+        if not targets:
+            raise api.SoundTouchError("no other SoundTouch speaker is connected")
+        await self.create_zone(targets)
+
+    async def stop_play_everywhere(self):
+        zone = await self._client().zone()
+        master = zone["master"]
+        self._last_zone_change = time.monotonic()
+        if not master:
+            return
+        if master == self.device_id:
+            others = [
+                (m["device_id"], m["ip"])
+                for m in zone["members"]
+                if m["device_id"] != self.device_id
+            ]
+            if others:
+                await self.client.remove_zone_slave(self.device_id, others)
+            return
+        # a member leaves the group of its master
+        master_ip = next((m["ip"] for m in zone["members"] if m["device_id"] == master), "")
+        for other in bose_soundtouch.speakers.values():
+            if other.device_id == master and other.host:
+                master_ip = other.host
+        if not master_ip:
+            raise api.SoundTouchError("master of the group not found")
+        await api.SoundTouchClient(self.session, master_ip).remove_zone_slave(
+            master, [(self.device_id, self.host)]
+        )
+
+    async def set_playEverywhere(self, hash, params):
+        return await self._run_set(self.play_everywhere())
+
+    async def set_stopPlayEverywhere(self, hash, params):
+        return await self._run_set(self.stop_play_everywhere())
+
+    async def check_double_tap(self, channel):
+        """the same preset button twice within a second: play everywhere or
+        end the group (like BOSEST)"""
+        if not channel or channel == "0":
+            return
+        now = time.monotonic()
+        last_channel, last_time = self._tap
+        self._tap = (channel, now)
+        if channel != last_channel or now - last_time >= DOUBLE_TAP:
+            return
+        self._tap = ("", 0.0)
+        master = self.zone.get("master", "")
+        if master == self.device_id:
+            await self.stop_play_everywhere()
+        elif not master and now - self._last_zone_change > 2:
+            await self.play_everywhere()
+
+    async def auto_zone(self, item):
+        """attribute autoZone: join a speaker which plays the same"""
+        if self._attr_autoZone != "on" or not item or not item.get("location"):
+            return
+        if self.zone.get("master") or item["location"] == self._auto_zone_location:
+            return
+        for other in bose_soundtouch.speakers.values():
+            if other is self or other.client is None or other._standby():
+                continue
+            other_item = (other.now_playing or {}).get("item") or {}
+            if other_item.get("location") != item["location"]:
+                continue
+            other_master = other.zone.get("master", "")
+            if other_master and other_master != other.device_id:
+                continue
+            self._auto_zone_location = item["location"]
+            if other_master:
+                await other.client.add_zone_slave(other.device_id, [(self.device_id, self.host)])
+            else:
+                await other.create_zone([(self.device_id, self.host)])
+            return
+
+    # -- speak ------------------------------------------------------------------
+
+    async def speak_command(self, command, words):
+        text, volume, lang = split_speak_args(words)
+        if not text:
+            return f"Usage: set {self.hash['NAME']} {command} \"text\" [volume|+x|-x] [language]"
+        if self.client is None:
+            return "Speaker is not connected"
+        if self._speech_task is not None and not self._speech_task.done():
+            self._speech_task.cancel()
+        self._speech_task = self.create_async_task(
+            self.speak(text, volume, lang, off_after=command == "speakOff")
+        )
+        return ""
+
+    async def speak(self, text, volume=None, lang=None, off_after=False):
         try:
-            zone = await self._client().zone()
-            master = zone["master"]
-            if not master:
-                return ""
-            if master == self.device_id:
-                others = [
-                    (m["device_id"], m["ip"])
-                    for m in zone["members"]
-                    if m["device_id"] != self.device_id
-                ]
-                if others:
-                    await self.client.remove_zone_slave(self.device_id, others)
-                return ""
-            master_ip = next(
-                (m["ip"] for m in zone["members"] if m["device_id"] == master), ""
-            )
-            for other in bose_soundtouch.speakers.values():
-                if other.device_id == master and other.host:
-                    master_ip = other.host
-            if not master_ip:
-                return "Master of the group not found"
-            await api.SoundTouchClient(self.session, master_ip).remove_zone_slave(
-                master, [(self.device_id, self.host)]
-            )
+            await self._speak(text, volume, lang, off_after)
+        except (api.SoundTouchError, aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            if self._attr_ttsSpeakOnError == "1":
+                self.logger.warning(f"{self.hash['NAME']}: speak failed: {exc}")
+
+    async def _speak(self, text, volume, lang, off_after):
+        client = self._client()
+        lang = lang or self._attr_ttsLanguage or "en"
+        current = await self._current_volume()
+        wanted = volume if volume not in (None, "") else self._attr_ttsVolume
+        try:
+            volume = volume_value(wanted, current) if wanted not in (None, "") else current
+        except ValueError as exc:
+            raise api.SoundTouchError(str(exc)) from None
+        await self.ensure_cloud()
+        async with asyncio.timeout(30):
+            data = await gtts.fetch_tts(self.session, text, lang)
+        if not data:
+            raise api.SoundTouchError("no speech received")
+        url = self.cloud.base_url(local_ip_for(self.host)) + self.cloud.add_clip(data)
+        duration = len(data) / TTS_BYTES_PER_SECOND
+        if "/speaker" in self.supported_urls:
+            # newer speakers play notifications over the music themselves
+            await client.play_url(url, volume, message=gtts.shorten(text, 60))
+            await asyncio.sleep(duration + 2)
+            if off_after:
+                await self._power(False)
+            return
+        if not await self._own_cloud():
+            raise api.SoundTouchError("speak needs the local cloud on this speaker model")
+        saved = await self._save_state()
+        item = cloud.stream_item(gtts.shorten(text, 60), url)
+        self._speech_location = item["location"]
+        self._speech_seen = False
+        self._speech_done = asyncio.Event()
+        try:
+            if volume != current:
+                await client.set_volume(volume)
+            await client.select(item)
+            try:
+                async with asyncio.timeout(duration + 15):
+                    await self._speech_done.wait()
+            except TimeoutError:
+                pass
+        finally:
+            self._speech_done = None
+            self._speech_location = ""
+        await self._restore_state(saved, off_after)
+
+    def _speech_progress(self, playing):
+        if self._speech_done is None:
+            return
+        item = playing.get("item") or {}
+        if item.get("location") == self._speech_location:
+            if playing["play_status"] in ("PLAY_STATE", "BUFFERING_STATE"):
+                self._speech_seen = True
+            elif self._speech_seen:
+                self._speech_done.set()
+        elif self._speech_seen:
+            self._speech_done.set()
+
+    async def _save_state(self):
+        client = self._client()
+        bass = await client.bass() if self.bass_range is not None else None
+        return {
+            "volume": await self._current_volume(),
+            "bass": bass,
+            "standby": self._standby(),
+            "item": (self.now_playing or {}).get("item"),
+            "play_status": (self.now_playing or {}).get("play_status", ""),
+        }
+
+    async def _restore_state(self, saved, off_after):
+        client = self._client()
+        await client.set_volume(saved["volume"])
+        if saved["bass"] is not None:
+            await client.set_bass(saved["bass"])
+        if off_after or saved["standby"]:
+            await self._power(False)
+            return
+        item = saved["item"]
+        if item and item.get("source"):
+            await client.select(item)
+            if saved["play_status"] in ("STOP_STATE", "PAUSE_STATE"):
+                await asyncio.sleep(0.8)
+                await client.key("STOP" if saved["play_status"] == "STOP_STATE" else "PAUSE")
+
+    async def speak_channel(self, channel, name):
+        """attribute speakChannel: say the name of the selected channel"""
+        spec = self._attr_speakChannel
+        if not spec or not channel:
+            if channel:
+                self._spoken_channel = ""
+            return
+        if int(channel) not in channel_numbers(spec):
+            self._spoken_channel = ""
+            return
+        if not name or name == self._spoken_channel:
+            return
+        self._spoken_channel = name
+        if self._speech_task is None or self._speech_task.done():
+            self._speech_task = self.create_async_task(self.speak(name))
+
+    # -- timers (like FHEM's SetExtensions) ----------------------------------------
+
+    def _cancel_timer(self):
+        if self._timer_task is not None and not self._timer_task.done():
+            self._timer_task.cancel()
+        self._timer_task = None
+
+    async def _after(self, delay, on):
+        await asyncio.sleep(delay)
+        try:
+            await self._power(on)
         except api.SoundTouchError as exc:
-            return f"SoundTouch: {exc}"
+            self.logger.warning(f"{self.hash['NAME']}: timer failed: {exc}")
+
+    async def _intervals(self, spans):
+        for start, end in spans:
+            now = datetime.now()
+            begin = seconds_until(start, now=now)
+            finish = seconds_until(end, now=now)
+            if finish is None:
+                continue
+            if begin is not None:
+                await asyncio.sleep(begin)
+            await self._power(True)
+            await asyncio.sleep(max(0.0, seconds_until(end) or 0.0))
+            await self._power(False)
+
+    async def timer_command(self, command, words):
+        self._cancel_timer()
+        if not words:
+            return f"Usage: set {self.hash['NAME']} {command} <value>"
+        on = command.startswith("on")
+        try:
+            if command == "intervals":
+                spans = []
+                for span in " ".join(words).split():
+                    start, _, end = span.partition("-")
+                    parse_time_of_day(start)
+                    parse_time_of_day(end)
+                    spans.append((start, end))
+                self._timer_task = self.create_async_task(self._intervals(spans))
+                return ""
+            if command.endswith("for-timer"):
+                delay = float(words[0])
+                if delay <= 0:
+                    return f"{command} expects seconds > 0"
+            else:
+                delay = seconds_until(words[0], overnight=command.endswith("overnight"))
+                if delay is None:
+                    return (
+                        f"{command}: {words[0]} has already passed today, "
+                        f"use {command}-overnight"
+                    )
+        except ValueError as exc:
+            return f"{command}: {exc}"
+        error = await self._run_set(self._power(on))
+        if error:
+            return error
+        self._timer_task = self.create_async_task(self._after(delay, not on))
         return ""
 
     async def set_local_cloud_setup(self, hash, params):
@@ -527,8 +1255,8 @@ class bose_soundtouch(generic.FhemModule):
     async def resolve_host(self):
         if self.host and not self.device_id:
             return self.host
-        cached = await fhem.ReadingsVal(self.hash["NAME"], "ip", "")
-        if cached:
+        cached = self.host or await fhem.ReadingsVal(self.hash["NAME"], "IP", "")
+        if cached and cached != "unknown":
             try:
                 info = await api.SoundTouchClient(self.session, cached).info()
                 if info["device_id"].upper() == self.device_id:
@@ -555,6 +1283,7 @@ class bose_soundtouch(generic.FhemModule):
             except Exception:
                 self._errors.failed(f"SoundTouch {self.target} failed")
             self.client = None
+            await fhem.readingsSingleUpdateIfChanged(self.hash, "presence", "offline", 1)
             delay = self._errors.next_delay(maximum=120)
             if asyncio.get_running_loop().time() < self._restart_until:
                 delay = 5  # the speaker restarts after the switch, back soon
@@ -570,26 +1299,39 @@ class bose_soundtouch(generic.FhemModule):
         self.info = info
         self.client = client
         self.bass_range = await client.bass_capabilities()
+        self.supported_urls = await client.supported_urls()
+        self.capabilities = await client.capabilities()
         await self.ensure_cloud()
         await self.update_info(info)
         await self.refresh_all()
+        await fhem.readingsSingleUpdateIfChanged(self.hash, "presence", "online", 1)
         self._errors.success()
         self.start_cloud_setup()
+        try:
+            await self.auto_add_dlna()
+        except api.SoundTouchError as exc:
+            self.logger.debug(f"DLNA servers not available: {exc}")
         await self.update_set_config()
         async for event in client.events():
-            await self.handle_event(event)
+            try:
+                await self.handle_event(event)
+            except api.SoundTouchError as exc:
+                self.logger.debug(f"{self.hash['NAME']}: event not handled: {exc}")
         raise api.SoundTouchError("websocket closed")
 
     async def refresh_all(self):
         client = self._client()
         self.sources = await client.sources()
+        await self.update_sources()
         self.zone = await client.zone()
         await self.update_volume(await client.volume())
         await self.update_presets(await client.presets())
+        await self.update_recents(await client.recents())
         await self.update_now_playing(await client.now_playing())
         await self.update_zone(self.zone)
         if self.bass_range is not None:
-            await fhem.readingsSingleUpdateIfChanged(self.hash, "bass", await client.bass(), 1)
+            await self.update_bass(await client.bass())
+        await self.update_clock()
 
     async def handle_event(self, root):
         if root.tag != "updates":
@@ -601,108 +1343,191 @@ class bose_soundtouch(generic.FhemModule):
                 await self.update_now_playing(api.parse_now_playing(update.find("nowPlaying")))
             elif tag == "volumeUpdated" and update.find("volume") is not None:
                 await self.update_volume(api.parse_volume(update.find("volume")))
+            elif tag == "nowSelectionUpdated":
+                preset = update.find("preset")
+                if preset is not None:
+                    await self.check_double_tap(preset.attrib.get("id", ""))
             elif tag == "presetsUpdated":
                 presets = update.find("presets")
                 parsed = api.parse_presets(presets) if presets is not None else await client.presets()
                 await self.update_presets(parsed)
+            elif tag == "recentsUpdated":
+                recents = update.find("recents")
+                parsed = api.parse_recents(recents) if recents is not None else await client.recents()
+                await self.update_recents(parsed)
             elif tag == "zoneUpdated":
                 self.zone = await client.zone()
                 await self.update_zone(self.zone)
             elif tag == "bassUpdated" and self.bass_range is not None:
-                await fhem.readingsSingleUpdateIfChanged(self.hash, "bass", await client.bass(), 1)
+                await self.update_bass(await client.bass())
             elif tag == "sourcesUpdated":
                 self.sources = await client.sources()
+                await self.update_sources()
                 await self.update_set_config()
             elif tag in ("infoUpdated", "nameUpdated"):
                 self.info = await client.info()
                 await self.update_info(self.info)
+            elif tag == "clockTimeUpdated":
+                clock = update.find(".//clockTime")
+                if clock is not None and clock.attrib.get("brightness") is not None:
+                    value = "off" if clock.attrib.get("brightness") == "0" else "on"
+                    await fhem.readingsSingleUpdateIfChanged(self.hash, "clockDisplay", value, 1)
+            elif tag == "clockDisplayUpdated":
+                await self.update_clock()
 
-    # -- readings -------------------------------------------------------------
+    # -- readings (names and values like BOSEST) -------------------------------
 
     async def update_info(self, info):
         await fhem.readingsBeginUpdate(self.hash)
         try:
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "name", info["name"])
+            await fhem.readingsBulkUpdateIfChanged(self.hash, "deviceName", info["name"])
             await fhem.readingsBulkUpdateIfChanged(self.hash, "model", info["type"])
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "firmware", info["firmware"])
             await fhem.readingsBulkUpdateIfChanged(self.hash, "deviceID", self.device_id)
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "ip", self.host)
+            await fhem.readingsBulkUpdateIfChanged(self.hash, "softwareVersion", info["firmware"])
+            await fhem.readingsBulkUpdateIfChanged(self.hash, "IP", self.host)
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash,
+                "supportClockDisplay",
+                "true" if self.capabilities.get("clockDisplay") else "false",
+            )
             await fhem.readingsBulkUpdateIfChanged(self.hash, "account", info["account"])
             await fhem.readingsBulkUpdateIfChanged(self.hash, "cloud", self.cloud_kind(info))
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
+
+    async def update_clock(self):
+        if not self.capabilities.get("clockDisplay"):
+            return
+        try:
+            root = await self._client().get("/clockDisplay")
+        except api.SoundTouchError:
+            return
+        config = root.find(".//clockConfig") if root is not None else None
+        if config is not None and config.attrib.get("userEnable"):
+            value = "on" if config.attrib["userEnable"] == "true" else "off"
+            await fhem.readingsSingleUpdateIfChanged(self.hash, "clockDisplay", value, 1)
 
     async def update_volume(self, volume):
         await fhem.readingsBeginUpdate(self.hash)
         try:
             await fhem.readingsBulkUpdateIfChanged(self.hash, "volume", volume["volume"])
             await fhem.readingsBulkUpdateIfChanged(
-                self.hash, "mute", "on" if volume["mute"] else "off"
+                self.hash, "mute", "true" if volume["mute"] else "false"
             )
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
 
+    async def update_bass(self, bass):
+        await fhem.readingsSingleUpdateIfChanged(self.hash, "bass", bass + 10, 1)
+
     async def update_presets(self, presets):
+        self.presets = presets
         await fhem.readingsBeginUpdate(self.hash)
         try:
-            for number in range(1, 7):
+            for number in range(1, PRESETS + 1):
                 item = presets.get(str(number))
                 await fhem.readingsBulkUpdateIfChanged(
-                    self.hash, f"preset{number}", item["name"] if item else "-"
+                    self.hash, f"channel_{number:02d}", item["name"] if item else "-"
                 )
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
 
-    async def update_now_playing(self, playing):
-        self.now_playing = playing
-        standby = playing["source"] in ("STANDBY", "INVALID_SOURCE")
-        if standby:
-            state = "standby"
-        else:
-            state = PLAY_STATES.get(playing["play_status"], "on")
-            if playing["source"] in ("AUX", "BLUETOOTH", "PRODUCT") and not playing["play_status"]:
-                state = "playing"
-        item = playing.get("item") or {}
+    async def update_recents(self, recents):
+        self.recents = recents[:RECENTS]
         await fhem.readingsBeginUpdate(self.hash)
         try:
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "power", "off" if standby else "on")
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "source", playing["source"])
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "playStatus", state)
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "track", playing["track"] or "-")
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "artist", playing["artist"] or "-")
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "album", playing["album"] or "-")
-            await fhem.readingsBulkUpdateIfChanged(
-                self.hash, "station", playing["station"] or item.get("name") or "-"
-            )
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "cover", playing["art"] or "-")
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
+            for number in range(1, RECENTS + 1):
+                item = self.recents[number - 1] if number <= len(self.recents) else None
+                await fhem.readingsBulkUpdateIfChanged(
+                    self.hash, f"recent_{number:02d}", item["name"] if item else "-"
+                )
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
 
-    def _speaker_name(self, device_id):
-        for name, other in bose_soundtouch.speakers.items():
-            if other.device_id == device_id:
-                return name
-        return device_id
+    async def update_sources(self):
+        await fhem.readingsSingleUpdateIfChanged(
+            self.hash, "connectedDLNAServers", ",".join(self._connected_dlna()), 1
+        )
+
+    def current_channel(self, item):
+        """number of the preset or channel_NN attribute which plays"""
+        if not item or not item.get("location"):
+            return ""
+        key = (item.get("source"), item.get("location"))
+        for number, preset in self.presets.items():
+            if (preset.get("source"), preset.get("location")) == key:
+                return str(number)
+        for number in range(PRESETS + 1, CHANNELS + 1):
+            channel = self.channel_item(number)
+            if channel and (channel["source"], channel["location"]) == key:
+                return str(number)
+        return ""
+
+    async def update_now_playing(self, playing):
+        self.now_playing = playing
+        if playing["source"] in STANDBY_SOURCES:
+            state = "online"
+        else:
+            state = PLAY_STATES.get(playing["play_status"], "playing")
+        item = playing.get("item") or {}
+        channel = self.current_channel(item)
+        values = {
+            "stationName": playing["station"],
+            "track": playing["track"],
+            "source": playing["source"],
+            "album": playing["album"],
+            "artist": playing["artist"],
+            "playStatus": playing["play_status"],
+            "stationLocation": playing["station_location"],
+            "trackID": playing["track_id"],
+            "artistID": playing["artist_id"],
+            "rating": playing["rating"],
+            "description": playing["description"],
+            "shuffle": playing["shuffle"],
+            "repeat": playing["repeat"],
+            "time": playing["time"],
+            "timeTotal": playing["time_total"],
+            "art": playing["art"],
+            "artStatus": playing["art_status"],
+            "contentItemItemName": item.get("name", ""),
+            "contentItemLocation": item.get("location", ""),
+            "contentItemSourceAccount": item.get("account", ""),
+            "contentItemSource": item.get("source", ""),
+            "contentItemIsPresetable": item.get("presetable", ""),
+            "contentItemType": item.get("type", ""),
+            "connectionStatusInfo": playing["connection_status"],
+            "channel": channel,
+            "state": state,
+        }
+        await fhem.readingsBeginUpdate(self.hash)
+        try:
+            for reading, value in values.items():
+                await fhem.readingsBulkUpdateIfChanged(self.hash, reading, value)
+        finally:
+            await fhem.readingsEndUpdate(self.hash, 1)
+        self._speech_progress(playing)
+        if self._switch_source is not None:
+            await self._continue_source_switch(playing)
+        elif self._speech_done is None:
+            await self.speak_channel(channel, item.get("name", ""))
+        if item:
+            await self.auto_zone(item)
 
     async def update_zone(self, zone):
         master = zone["master"]
-        if not master:
-            role, members = "none", "-"
-        else:
-            role = "master" if master == self.device_id else "member"
-            names = [
-                self._speaker_name(m["device_id"])
-                for m in zone["members"]
-                if m["device_id"] != master
-            ]
-            members = ",".join([self._speaker_name(master)] + names)
+        members = [m["device_id"] for m in zone["members"] if m["device_id"] != master]
         await fhem.readingsBeginUpdate(self.hash)
         try:
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "zone", role)
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "zoneMembers", members)
+            await fhem.readingsBulkUpdateIfChanged(self.hash, "zoneMaster", master)
+            for number, device_id in enumerate(members, start=1):
+                await fhem.readingsBulkUpdateIfChanged(
+                    self.hash, f"zoneMember_{number}", device_id
+                )
+            for number in range(len(members) + 1, self._zone_member_count + 1):
+                await fhem.readingsBulkUpdateIfChanged(self.hash, f"zoneMember_{number}", "")
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
+        self._zone_member_count = len(members)
 
     # -- local cloud --------------------------------------------------------
 

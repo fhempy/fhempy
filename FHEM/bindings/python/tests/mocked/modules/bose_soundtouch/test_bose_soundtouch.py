@@ -63,6 +63,8 @@ class FakeSpeaker:
         }
         self.rebooted = asyncio.Event()
         self.ws = None
+        self.supported = ["/info"]
+        self.capabilities = "<capabilities />"
 
     def info(self):
         return f"""<info deviceID="{DEVICE_ID}"><name>Kitchen</name>
@@ -87,7 +89,15 @@ class FakeSpeaker:
             "/volume": "<volume><targetvolume>20</targetvolume><actualvolume>20</actualvolume><muteenabled>false</muteenabled></volume>",
             "/getZone": "<zone />",
             "/bassCapabilities": "<bassCapabilities><bassAvailable>false</bassAvailable></bassCapabilities>",
-            "/supportedURLs": '<supportedURLs><URL location="/info"/></supportedURLs>',
+            "/supportedURLs": "<supportedURLs>"
+            + "".join(f'<URL location="{u}"/>' for u in self.supported)
+            + "</supportedURLs>",
+            "/capabilities": self.capabilities,
+            "/clockDisplay": '<clockDisplay><clockConfig userEnable="false"/></clockDisplay>',
+            "/listMediaServers": '<ListMediaServersResponse><media_server id="uuid-1" '
+            'mac="" ip="127.0.0.1" manufacturer="x" model_name="minidlna" '
+            'friendly_name="Music Box" model_description="" location="" />'
+            "</ListMediaServersResponse>",
         }
         if path not in pages:
             raise web.HTTPNotFound()
@@ -214,15 +224,23 @@ async def test_define_reads_speaker_and_switches_to_local_cloud(speaker):
             f"http://127.0.0.1:{port}/bmx/registry/v1/services"
         )
         assert any(c.startswith("envswitch boseurls set") for c in speaker.console_commands)
-        assert reading("preset1") == "Station One"
-        assert reading("preset3") == "-"
+        assert reading("channel_01") == "Station One"
+        assert reading("channel_03") == "-"
+        assert reading("recent_01") == "Recent"
+        assert reading("recent_02") == "-"
         assert reading("volume") == 20
+        assert reading("mute") == "false"
         assert reading("deviceID") == DEVICE_ID
+        assert reading("deviceName") == "Kitchen"
+        assert reading("softwareVersion") == "27.0.6.46330"
+        assert reading("contentItemLocation") == "/v1/playback/station/s24896"
+        assert reading("channel") == "1"
 
         # the speaker comes back with the local cloud
         await wait_for(lambda: reading("cloud") == "fhempy", timeout=20)
         await wait_for(lambda: reading("cloud_setup") == "done")
         assert reading("state") == "playing"
+        assert reading("presence") == "online"
 
         # the local cloud gives the speaker its presets back
         async with aiohttp.ClientSession() as session:
@@ -242,8 +260,30 @@ async def test_define_reads_speaker_and_switches_to_local_cloud(speaker):
         # set commands go to the local API
         assert await module.Set(hash, ["x", "volume", "35"], {}) == ""
         assert ("/volume", "<volume>35</volume>") in speaker.posts
-        assert await module.Set(hash, ["x", "preset", "2"], {}) == ""
+        assert await module.Set(hash, ["x", "volume", "+5"], {}) == ""
+        assert ("/volume", "<volume>25</volume>") in speaker.posts
+        assert await module.Set(hash, ["x", "channel", "2"], {}) == ""
         assert any("PRESET_2" in body for path, body in speaker.posts if path == "/key")
+        assert await module.Set(hash, ["x", "recent", "1"], {}) == ""
+        selected = [body for path, body in speaker.posts if path == "/select"][-1]
+        assert "/v1/playback/station/s1" in selected
+        # channel 7..20 are stored in attributes
+        assert "channel_07 is empty" in await module.Set(hash, ["x", "channel", "7"], {})
+        assert await module.Set(hash, ["x", "saveChannel", "07"], {}) == ""
+        assert mock_fhem.command_attr[-1] == (
+            f"{NAME} channel_07 Station One|stationurl|/v1/playback/station/s24896|TUNEIN|"
+        )
+        assert await module.Set(hash, ["x", "channel", "7"], {}) == ""
+        selected = [body for path, body in speaker.posts if path == "/select"][-1]
+        assert 's24896' in selected and 'source="TUNEIN"' in selected
+        # the DLNA server on the fhempy computer was added automatically
+        added = [body for path, body in speaker.posts if path == "/setMusicServiceAccount"]
+        assert added and "<user>uuid-1/0</user>" in added[0] and "Music_Box" in added[0]
+        # timers like SetExtensions
+        assert await module.Set(hash, ["x", "off-for-timer", "60"], {}) == ""
+        assert module._timer_task is not None
+        assert await module.Set(hash, ["x", "play"], {}) == ""
+        assert module._timer_task is None
         assert await module.Set(hash, ["x", "save_preset", "4"], {}) == ""
         stored = [body for path, body in speaker.posts if path == "/storePreset"]
         assert stored and 'id="4"' in stored[0] and "s24896" in stored[0]
@@ -266,14 +306,15 @@ async def test_websocket_updates_readings(speaker):
             "<muteenabled>true</muteenabled></volume></volumeUpdated></updates>"
         )
         await wait_for(lambda: reading("volume") == 42)
-        assert reading("mute") == "on"
+        assert reading("mute") == "true"
         await speaker.ws.send_str(
             f'<updates deviceID="{DEVICE_ID}"><nowPlayingUpdated><nowPlaying '
             f'deviceID="{DEVICE_ID}" source="STANDBY"><ContentItem source="STANDBY" '
             'isPresetable="false" /></nowPlaying></nowPlayingUpdated></updates>'
         )
-        await wait_for(lambda: reading("state") == "standby")
-        assert reading("power") == "off"
+        await wait_for(lambda: reading("state") == "online")
+        assert reading("source") == "STANDBY"
+        assert reading("contentItemLocation") == ""
     finally:
         await module.Undefine(hash)
 
@@ -398,3 +439,139 @@ def test_empty_presets_never_replace_stored(tmp_path):
     store.add_device(ACCOUNT, info, presets, [], [])
     store.add_device(ACCOUNT, info, {}, [], [])
     assert set(store.account(ACCOUNT)["devices"][DEVICE_ID]["presets"]) == {"1", "2"}
+
+
+@pytest.mark.asyncio
+async def test_speak_with_notification_api(speaker, mocker):
+    from fhempy.lib.googlecast import tts
+
+    speaker.supported = ["/info", "/speaker"]
+    speaker.capabilities = "<capabilities><clockDisplay>true</clockDisplay></capabilities>"
+    mocker.patch.object(tts, "fetch_tts", mocker.AsyncMock(return_value=b"\xff" * 400))
+    port = free_tcp_port()
+    module, hash = await define(port)
+    try:
+        await wait_for(lambda: reading("cloud") == "fhempy", timeout=20)
+        assert reading("supportClockDisplay") == "true"
+        assert await module.Set(hash, ["x", "clock", "enable"], {}) == ""
+        assert (
+            "/clockDisplay",
+            '<clockDisplay><clockConfig userEnable="true"/></clockDisplay>',
+        ) in speaker.posts
+        assert await module.Set(hash, ["x", "speak", "Hallo Welt", "+10", "de"], {}) == ""
+        await wait_for(lambda: any(p == "/speaker" for p, _ in speaker.posts))
+        body = next(b for p, b in speaker.posts if p == "/speaker")
+        assert "<volume>30</volume>" in body
+        tts.fetch_tts.assert_awaited_with(module.session, "Hallo Welt", "de")
+        url = ET.fromstring(body).find("url").text
+        assert url.startswith(f"http://127.0.0.1:{port}/tts/")
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as resp:
+                assert resp.status == 200
+                assert await resp.read() == b"\xff" * 400
+    finally:
+        await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_speak_without_notification_api_restores_state(speaker, mocker):
+    from fhempy.lib.googlecast import tts
+
+    mocker.patch.object(tts, "fetch_tts", mocker.AsyncMock(return_value=b"\xff" * 400))
+    module, hash = await define(free_tcp_port())
+    try:
+        await wait_for(lambda: reading("cloud") == "fhempy", timeout=20)
+        await wait_for(lambda: speaker.ws is not None)
+        speaker.posts.clear()
+        assert await module.Set(hash, ["x", "speak", "Hallo"], {}) == ""
+        await wait_for(lambda: any(p == "/select" for p, _ in speaker.posts))
+        item = ET.fromstring(next(b for p, b in speaker.posts if p == "/select"))
+        assert item.attrib["source"] == "LOCAL_INTERNET_RADIO"
+        location = item.attrib["location"]
+        for status in ("PLAY_STATE", "STOP_STATE"):
+            await speaker.ws.send_str(
+                f'<updates deviceID="{DEVICE_ID}"><nowPlayingUpdated><nowPlaying '
+                f'deviceID="{DEVICE_ID}" source="LOCAL_INTERNET_RADIO"><ContentItem '
+                f'source="LOCAL_INTERNET_RADIO" location="{location}" /><playStatus>'
+                f"{status}</playStatus></nowPlaying></nowPlayingUpdated></updates>"
+            )
+        # the station that played before comes back
+        await wait_for(
+            lambda: sum(1 for p, _ in speaker.posts if p == "/select") == 2, timeout=5
+        )
+        restored = [b for p, b in speaker.posts if p == "/select"][-1]
+        assert "s24896" in restored
+        assert ("/volume", "<volume>20</volume>") in speaker.posts
+    finally:
+        await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_play_everywhere_and_zone_readings(speaker):
+    from types import SimpleNamespace
+
+    from fhempy.lib.bose_soundtouch import bose_soundtouch
+
+    module, hash = await define(free_tcp_port())
+    try:
+        await wait_for(lambda: module.client is not None and speaker.ws is not None)
+        bose_soundtouch.bose_soundtouch.speakers["other"] = SimpleNamespace(
+            device_id="112233445566", host="10.0.0.2", client=object()
+        )
+        assert await module.Set(hash, ["x", "playEverywhere"], {}) == ""
+        zone = [b for p, b in speaker.posts if p == "/setZone"][-1]
+        assert '<member ipaddress="10.0.0.2">112233445566</member>' in zone
+        assert f'master="{DEVICE_ID}"' in zone
+        assert await module.Set(hash, ["x", "createZone", "112233445566"], {}) == ""
+        assert "no other SoundTouch" in await module.Set(
+            hash, ["x", "addToZone", "FFFFFFFFFFFF"], {}
+        )
+        await module.update_zone(
+            {
+                "master": DEVICE_ID,
+                "members": [
+                    {"device_id": DEVICE_ID, "ip": "127.0.0.1"},
+                    {"device_id": "112233445566", "ip": "10.0.0.2"},
+                ],
+            }
+        )
+        assert reading("zoneMaster") == DEVICE_ID
+        assert reading("zoneMember_1") == "112233445566"
+        await module.update_zone({"master": "", "members": []})
+        assert reading("zoneMaster") == ""
+        assert reading("zoneMember_1") == ""
+    finally:
+        await module.Undefine(hash)
+
+
+def test_bosest_compatible_helpers():
+    from datetime import datetime
+
+    from fhempy.lib.bose_soundtouch import bose_soundtouch as bs
+
+    assert bs.volume_value("+5", 20) == 25
+    assert bs.volume_value("-30", 20) == 0
+    assert bs.volume_value("70", 20) == 70
+    with pytest.raises(ValueError):
+        bs.volume_value("loud", 20)
+    assert bs.channel_numbers("1-3,7") == {1, 2, 3, 7}
+    assert bs.channel_numbers("123456") == {1, 2, 3, 4, 5, 6}
+    assert bs.parse_channel("Radio|stationurl|/v1/x|TUNEIN|") == {
+        "name": "Radio",
+        "type": "stationurl",
+        "location": "/v1/x",
+        "source": "TUNEIN",
+        "account": "",
+    }
+    assert bs.parse_channel("") is None
+    assert bs.split_speak_args(["Hallo Welt", "30", "de"]) == ("Hallo Welt", "30", "de")
+    assert bs.split_speak_args(["Hallo"]) == ("Hallo", None, None)
+    assert bs.split_speak_args(["Hallo", "Welt", "wie", "geht's"]) == (
+        "Hallo Welt wie geht's",
+        None,
+        None,
+    )
+    now = datetime(2026, 12, 5, 12, 0, 0)
+    assert bs.seconds_until("13:00", now=now) == 3600
+    assert bs.seconds_until("11:00", now=now) is None
+    assert bs.seconds_until("11:00", overnight=True, now=now) == 23 * 3600

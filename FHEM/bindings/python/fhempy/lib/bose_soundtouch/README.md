@@ -29,32 +29,74 @@ address changes. An IP address or host name works as well.
 
 ## Commands
 
+The commands, readings and attributes are the same as in the FHEM module BOSEST, so existing
+notifies, DOIFs and dashboards keep working when you switch from BOSEST to this module.
+
 | Command | |
 |---|---|
-| `on`, `off` | switch on (last source) or to standby |
-| `play`, `pause`, `playpause`, `stop`, `next`, `previous` | |
-| `volume 0..100`, `volumeUp`, `volumeDown`, `mute on\|off\|toggle` | |
-| `preset 1..6` | plays a preset, like the buttons on the speaker |
+| `on`, `off`, `power` | switch on (last source), to standby, or like the power button |
+| `play`, `pause`, `playPause`, `stop`, `nextTrack`, `prevTrack` | |
+| `volume 0..100` | also relative: `volume +5`, `volume -5` |
+| `mute on\|off\|toggle` | |
+| `bass 1..10` | only on speakers with bass setting |
+| `channel 1..20` | 1-6 are the presets of the speaker, 7-20 are stored in fhempy (`saveChannel`) |
+| `saveChannel 07..20` | stores what is playing now as channel 7-20 (attribute `channel_NN`) |
+| `recent <n>` | plays entry n of the recently played list (reading `recent_NN`) |
+| `source bluetooth\|bt-discover\|aux\|airplay` | `bt-discover` starts Bluetooth pairing (soundbars also `tv`, `hdmi`) |
+| `shuffle on\|off`, `repeat all\|one\|off` | |
+| `speak "text" [volume\|+x\|-x] [language]` | speaks the text, afterwards the speaker continues with what it played before |
+| `speakOff "text" [volume] [language]` | like `speak`, the speaker switches off afterwards |
+| `playTrack <name>` | searches a track on the DLNA servers of the speaker and plays it |
+| `playEverywhere`, `stopPlayEverywhere` | multiroom: all speakers play the same / end the group |
+| `createZone <deviceIDs>`, `addToZone <deviceIDs>`, `removeFromZone <deviceIDs>` | multiroom with some speakers, comma separated device IDs or FHEM names |
+| `clock enable\|disable` | clock display, only on speakers with a display |
+| `addDLNAServer <name>`, `removeDLNAServer <name>` | DLNA servers in the music library of the speaker |
+| `on-for-timer`, `off-for-timer`, `on-till`, `off-till`, `on-till-overnight`, `off-till-overnight`, `intervals`, `toggle` | timers like FHEM's SetExtensions |
+
+Additional commands of fhempy:
+
+| Command | |
+|---|---|
 | `play_radio <station>` | internet radio: a station name, searched on [radio-browser.info](https://www.radio-browser.info) (`set soundtouch_kitchen play_radio Radio Wien`), a stream URL or a TuneIn id like `s24896` |
-| `save_preset 1..6` | stores what is playing now as preset, e.g. after `play_radio` |
+| `save_preset 1..6` | stores what is playing now on a preset button of the speaker, e.g. after `play_radio` |
 | `remove_preset 1..6` | |
-| `source aux\|bluetooth` | AUX or Bluetooth (soundbars also `tv`, `hdmi`) |
-| `shuffle on\|off`, `repeat off\|one\|all` | |
-| `bass` | only on speakers with bass setting |
-| `zone_add <speakers>` | multiroom: the other speakers play the same as this one |
-| `zone_remove <speakers>`, `zone_off` | end multiroom for some or all speakers |
 | `notify <url> [volume]` | plays a short mp3 over the music, e.g. a door bell (SoundTouch 10/20/30 series III) |
 | `local_cloud_setup` | switch the speaker over to fhempy again, normally not needed |
 
+Pressing the same preset button twice within one second starts `playEverywhere` (or ends the
+group on the master), like with BOSEST.
+
+`speak` downloads the speech from Google and fhempy serves it to the speaker, no
+`ttsDirectory` or DLNA server is needed. SoundTouch 10/20/30 series III play it over the
+music, older models play it as a stream and then return to the previous station, volume and
+bass.
+
 ## Readings
 
-`state` (playing, paused, stopped, standby, offline), `power`, `playStatus`, `source`,
-`station`, `track`, `artist`, `album`, `cover`, `volume`, `mute`, `bass`, `preset1` ..
-`preset6`, `zone` (none, master, member), `zoneMembers`, `name`, `model`, `firmware`, `ip`,
-`deviceID`, `account`, `cloud` (fhempy, bose, other), `cloud_setup`.
+Like BOSEST: `state` (online = standby, playing, paused, stopped, buffering, invalid,
+offline), `presence`, `IP`, `deviceName`, `model`, `deviceID`, `softwareVersion`, `source`,
+`playStatus`, `stationName`, `stationLocation`, `track`, `trackID`, `artist`, `artistID`,
+`album`, `rating`, `description`, `shuffle`, `repeat`, `time`, `timeTotal`, `art`,
+`artStatus`, `contentItemItemName`, `contentItemLocation`, `contentItemSource`,
+`contentItemSourceAccount`, `contentItemType`, `contentItemIsPresetable`,
+`connectionStatusInfo`, `volume`, `mute` (true/false), `bass` (1..10), `channel`,
+`channel_01` .. `channel_06` (preset names), `recent_01` .. `recent_15`, `zoneMaster`,
+`zoneMember_1` .., `connectedDLNAServers`, `supportClockDisplay`, `clockDisplay`.
+
+Additional: `account`, `cloud` (fhempy, bose, other), `cloud_setup`.
 
 ## Attributes
 
+- `channel_07` .. `channel_20`: channels 7-20 (itemName|type|location|source|sourceAccount),
+  best stored with `set saveChannel`. Values copied from BOSEST work as they are.
+- `ttsLanguage` (default en), `ttsVolume` (0..100 or +x/-x, empty = current volume).
+- `ttsSpeakOnError` 0/1: 1 (default) writes a failed `speak` to the log.
+- `ttsDirectory`: not needed with fhempy, accepted for BOSEST compatibility.
+- `speakChannel`: speaks the name of a channel when it is selected, e.g. `1-6` or `1,3,7-9`
+  (BOSEST style `123456` works too).
+- `autoZone` on/off: the speaker joins another speaker automatically when both play the same.
+- `autoAddDLNAServers` 0/1: a DLNA server on the fhempy computer is always added to the music
+  library, with 1 all DLNA servers in the network.
 - `local_cloud` on (default) / off: with `off` the speaker gets the Bose addresses back.
 - `cloud_port`: port of the local SoundTouch cloud in fhempy, default 18090. All speakers
   use the same port. If you change it, the speakers are switched over again.

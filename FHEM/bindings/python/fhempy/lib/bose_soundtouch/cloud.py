@@ -15,6 +15,7 @@ of another speaker of the same account.
 import asyncio
 import base64
 import binascii
+import collections
 import json
 import os
 import re
@@ -30,6 +31,7 @@ from aiohttp import web
 from .. import utils
 
 DEFAULT_PORT = 18090
+MAX_CLIPS = 5
 XML_TYPE = "application/vnd.bose.streaming-v1.2+xml"
 DEFAULT_DATE = "2012-09-19T12:43:00.000+00:00"
 RESOURCES = os.path.join(os.path.dirname(__file__), "resources")
@@ -328,6 +330,7 @@ class LocalCloud:
         self.session = None
         self._start_lock = asyncio.Lock()
         self.listeners = []
+        self.clips = collections.OrderedDict()
         self.routes = [
             ("GET", r"/marge/streaming/sourceproviders", self.source_providers),
             ("POST", r"/marge/streaming/support/power_on", self.power_on),
@@ -362,6 +365,7 @@ class LocalCloud:
             ("POST", r"/v1/(?:scmudc|stapp)/\w+", self.empty),
             ("POST", r"/?", self.empty),
             ("GET", r"/fhempy-soundtouch", self.hello),
+            ("GET", r"/tts/([0-9a-f]{32})\.mp3", self.tts_clip),
         ]
         self.routes = [(m, re.compile(p + "$"), h) for m, p, h in self.routes]
 
@@ -406,6 +410,20 @@ class LocalCloud:
             "swUpdateUrl": base + "/updates/soundtouch",
             "bmxRegistryUrl": base + "/bmx/registry/v1/services",
         }
+
+    def add_clip(self, data):
+        """keeps a spoken text (mp3) for the speakers, returns its path"""
+        clip_id = secrets.token_hex(16)
+        self.clips[clip_id] = data
+        while len(self.clips) > MAX_CLIPS:
+            self.clips.popitem(last=False)
+        return f"/tts/{clip_id}.mp3"
+
+    async def tts_clip(self, request, clip_id):
+        data = self.clips.get(clip_id)
+        if data is None:
+            raise web.HTTPNotFound()
+        return web.Response(body=data, content_type="audio/mpeg")
 
     def add_listener(self, callback):
         self.listeners.append(callback)
