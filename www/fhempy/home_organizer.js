@@ -9,8 +9,8 @@ function fhempyRooms(device) {
       title: "Räume einrichten", intro: "FHEM nutzt das Attribut room für zwei Dinge: echte Räume im Haus und technische Gruppen wie Zigbee oder Logs. Hier ist beides getrennt. Technische Gruppen bleiben erhalten, das Dashboard zeigt nur die echten Räume.",
       rooms: "Räume im Haus", groups: "Technische Gruppen", unassigned: "Geräte ohne Raum",
       none: "Alle Geräte haben einen Raum. 🎉", accept: "Alle Vorschläge übernehmen", newRoom: "Neuer Raum",
-      newRoomName: "Name des neuen Raums", isGroup: "Gruppe", isGroupHelp: "Ist kein Raum, sondern eine technische Gruppe", isRoom: "Ist ein Raum", remove: "Leeren Raum entfernen", rename: "Umbenennen",
-      renameTo: "Neuer Name für {r}", empty: "Geräte hierher ziehen", devices: "{n} Geräte", check: "bitte prüfen",
+      newRoomName: "Name des neuen Raums", isGroup: "Kein Raum", isGroupHelp: "Ist kein Raum, sondern eine technische Gruppe", isRoom: "Ist ein Raum", remove: "Leeren Raum entfernen", rename: "Umbenennen",
+      renameTo: "Neuer Name für {r}", empty: "Geräte hierher ziehen", devices: "{n} Geräte", device: "1 Gerät", check: "bitte prüfen",
       drop: "Ziehen oder antippen, dann Raum antippen", chosen: "{d} gewählt: jetzt den Raum antippen", cancel: "Abbrechen",
       to: "nach", other: "Raum wählen …", noRoom: "aus dem Raum nehmen", also: "auch in",
       reasons: { user: "von dir festgelegt", system: "von FHEM", module: "Name eines Modultyps", name: "am Namen erkannt",
@@ -22,8 +22,8 @@ function fhempyRooms(device) {
       title: "Set up rooms", intro: "FHEM uses the attribute room for two things: rooms of the home and technical groups like Zigbee or Logs. This page keeps them apart. Technical groups stay, the dashboard only shows the rooms of the home.",
       rooms: "Rooms of the home", groups: "Technical groups", unassigned: "Devices without room",
       none: "Every device has a room. 🎉", accept: "Accept all suggestions", newRoom: "New room",
-      newRoomName: "Name of the new room", isGroup: "Group", isGroupHelp: "Is no room but a technical group", isRoom: "Is a room", remove: "Remove empty room", rename: "Rename",
-      renameTo: "New name for {r}", empty: "Drag devices here", devices: "{n} devices", check: "please check",
+      newRoomName: "Name of the new room", isGroup: "Not a room", isGroupHelp: "Is no room but a technical group", isRoom: "Is a room", remove: "Remove empty room", rename: "Rename",
+      renameTo: "New name for {r}", empty: "Drag devices here", devices: "{n} devices", device: "1 device", check: "please check",
       drop: "Drag, or tap and then tap the room", chosen: "{d} chosen: now tap the room", cancel: "Cancel",
       to: "to", other: "Choose room …", noRoom: "take out of the room", also: "also in",
       reasons: { user: "set by you", system: "by FHEM", module: "name of a module type", name: "recognized by the name",
@@ -135,7 +135,7 @@ function fhempyRooms(device) {
     h += '<div class="ho-groups">' + data.technical.map(function (g) {
       return '<div class="ho-g" title="' + esc(g.examples.join(", ")) + '"><div><b>' + esc(g.name) + "</b> " +
         (g.sure ? "" : '<span class="ho-check">' + esc(t.check) + "</span>") +
-        "<i>" + esc(fmt(t.devices, { n: g.count })) + " · " + esc(t.reasons[g.reason] || g.reason) + "</i></div>" +
+        "<i>" + esc(g.count === 1 ? t.device : fmt(t.devices, { n: g.count })) + " · " + esc(t.reasons[g.reason] || g.reason) + "</i></div>" +
         '<button type="button" class="ho-b s" data-act="kind" data-kind="real" data-room="' + esc(g.name) + '">' + esc(t.isRoom) + "</button></div>";
     }).join("") + "</div>";
 
