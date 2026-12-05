@@ -51,7 +51,31 @@ function fhempyRooms(device) {
     });
   }
   function load() { call("get " + device + " overview", show); }
-  function apply(ops) { root.addClass("busy"); call("set " + device + " apply " + b64({ ops: ops }), show); }
+  // FHEM answers a set empty when fhempy needs longer than 50 ms, the result
+  // is fetched with get reply <rid> then
+  function apply(ops) {
+    root.addClass("busy");
+    var rid = Math.random().toString(36).slice(2);
+    var tries = 0;
+    function poll() {
+      call("get " + device + " reply " + rid, function (res) {
+        if (res.pending && ++tries < 80) { setTimeout(poll, 250); return; }
+        show(res.pending ? { error: "FHEM did not answer" } : res);
+      });
+    }
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + device + " apply " + b64({ ops: ops, rid: rid })) + "&XHR=1", function (answer) {
+      var parsed = null;
+      try { parsed = JSON.parse(answer); } catch (e) { parsed = null; }
+      if (parsed && parsed.rooms) {
+        call("get " + device + " reply " + rid, function () { /* drop the stored copy */ });
+        show(parsed);
+      } else if (answer && String(answer).trim() && !parsed) {
+        show({ error: String(answer) });
+      } else {
+        poll();
+      }
+    });
+  }
 
   function css() {
     if ($("#fhempyRoomsCss").length) return;
@@ -91,7 +115,7 @@ function fhempyRooms(device) {
 
   function show(answer) {
     root.removeClass("busy");
-    if (answer.error) { root.html('<div class="ho-err">' + esc(answer.error) + "</div>"); return; }
+    if (answer.error || !answer.rooms) { root.html('<div class="ho-err">' + esc(answer.error || "?") + "</div>"); return; }
     data = answer;
     if (answer.lang) lang = answer.lang;
     var t = tr();

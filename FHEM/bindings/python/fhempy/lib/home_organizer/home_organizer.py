@@ -143,6 +143,7 @@ class home_organizer(generic.FhemModule):
         self._global_task = None
         self._stopping = False
         self._lock = asyncio.Lock()
+        self._replies = {}
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -183,6 +184,10 @@ class home_organizer(generic.FhemModule):
                     "as JSON.",
                 },
                 "page": {"args": [], "help": "The page (used by FHEMWEB)."},
+                "reply": {
+                    "args": ["rid"],
+                    "help": "Result of a change of the page (used by the page).",
+                },
             }
         )
         await self.set_attr_config(
@@ -485,7 +490,21 @@ class home_organizer(generic.FhemModule):
             return dumps({"error": str(exc)})
         ops = data.get("ops", []) if isinstance(data, dict) else []
         errors = await self.run_ops([o for o in ops if isinstance(o, dict)][:500])
-        return await self.answer(errors)
+        result = await self.answer(errors)
+        # FHEM gets an empty answer when a set takes longer than 50 ms, the
+        # page fetches the result with get reply <rid> then
+        rid = str(data.get("rid") or "") if isinstance(data, dict) else ""
+        if rid:
+            self._replies[rid] = result
+            while len(self._replies) > 20:
+                self._replies.pop(next(iter(self._replies)))
+        return result
+
+    async def get_reply(self, hash, params):
+        rid = params.get("rid", "")
+        if rid not in self._replies:
+            return dumps({"pending": True})
+        return self._replies.pop(rid)
 
     async def set_room_kind(self, hash, params):
         await self.update(notify=False)
