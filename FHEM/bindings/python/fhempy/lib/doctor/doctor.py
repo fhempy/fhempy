@@ -315,7 +315,9 @@ class doctor(generic.FhemModule):
             " $r{$d} = {NAME => $d, TYPE => $h->{TYPE},"
             " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''), STATE => ($h->{STATE} // ''),"
             " alias => AttrVal($d, 'alias', ''), disable => AttrVal($d, 'disable', 0),"
-            " readings => \\%rd, last => $last } }"
+            " readings => \\%rd, last => $last,"
+            " DEF => ($h->{TYPE} =~ /^(?:DOIF|notify|at|watchdog)$/"
+            " ? ($h->{DEF} // '') : '') } }"
             " my ($ed) = grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'doif_editor' }"
             " sort keys %defs;"
             " my $lf = ResolveDateWildcards(AttrVal('global', 'logfile', ''),"
@@ -336,7 +338,8 @@ class doctor(generic.FhemModule):
             infos = data.get("devices", {})
             for info in infos.values():
                 info["TOOL"] = info.get("FHEMPYTYPE") in TOOL_FHEMPY
-            infos.pop(self.hash["NAME"], None)
+            if self.hash["NAME"] in infos:
+                infos[self.hash["NAME"]]["TOOL"] = True
             findings = checks.device_findings(
                 infos,
                 lang,

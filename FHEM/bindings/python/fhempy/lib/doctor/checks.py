@@ -105,6 +105,8 @@ TEXTS = {
         "dead_help": "Batterie leer, außer Reichweite, abgelernt oder entfernt? Wenn es das Gerät nicht mehr gibt, kann es gelöscht werden.",
         "offline": "{d} ist nicht erreichbar ({r}: {v})",
         "offline_help": "Strom, WLAN oder Funk des Geräts prüfen. Kommt es zurück, verschwindet der Hinweis von selbst.",
+        "missing": "Regel {d} nutzt {m}, das gibt es nicht",
+        "missing_help": "Das Gerät wurde wohl umbenannt oder gelöscht. Die Regel öffnen und das richtige Gerät wählen.",
         "rule": "Regel {d} hat einen Fehler",
         "rule_help": "Die Regel läuft nicht so wie gedacht. Im Automations-Editor zeigt die Code-Ansicht die Stelle.",
         "state": "{d} meldet einen Fehler",
@@ -122,6 +124,8 @@ TEXTS = {
         "dead_help": "Battery empty, out of range, unpaired or removed? If the device is gone, it can be deleted.",
         "offline": "{d} is not reachable ({r}: {v})",
         "offline_help": "Check power, Wi-Fi or radio of the device. When it comes back, this goes away on its own.",
+        "missing": "Rule {d} uses {m}, which doesn't exist",
+        "missing_help": "The device was probably renamed or deleted. Open the rule and choose the right device.",
         "rule": "Rule {d} has an error",
         "rule_help": "The rule doesn't work as intended. The code view of the Automations editor shows where.",
         "state": "{d} reports an error",
@@ -186,6 +190,32 @@ LOG_EXPLAINED = (
 LOG_LINE_RE = re.compile(
     r"^(\d{4}[.-]\d{2}[.-]\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?) ([0-2]): (.*)$"
 )
+
+
+# FHEM logs these with level 0 or 1 although nothing is wrong
+LOG_HARMLESS_RE = re.compile(
+    r"^(?:Including |Featurelevel|Server started|Server shutdown|"
+    r"Messages collected while initializing|MKDIR |configfile|statefile|"
+    r"Start of logfile|Restarting|SecurityCheck:|define .* already defined)"
+    r"|reappeared"
+)
+# level 1 messages which are rather warnings: Perl warnings, connections
+# which drop and come back
+LOG_WARNING_RE = re.compile(
+    r"^PERL WARNING|disconnected, waiting to reappear|Can't connect to|"
+    r"ERROR during connection setup|Connection refused|timed out",
+    re.IGNORECASE,
+)
+
+
+def log_level(level, message):
+    """level of a log line for the doctor: None (harmless), 1 error,
+    2 warning. Level 0 is start and stop of FHEM."""
+    if level == 0 or LOG_HARMLESS_RE.search(message):
+        return None
+    if level == 1 and LOG_WARNING_RE.search(message):
+        return 2
+    return level
 
 
 def text(lang, key, **values):
@@ -259,24 +289,59 @@ def _finding(kind, level, name, title, detail, help_, fixes):
     }
 
 
-def rule_findings(name, info, lang, editor):
-    error = str((info.get("readings") or {}).get("error", "")).strip()
-    if not error:
-        return []
+_REF_RE = re.compile(r"\[\??([A-Za-z][A-Za-z0-9_.\-]*)(?=[:\]])")
+_SET_RE = re.compile(r"\bset\s+([A-Za-z][A-Za-z0-9_.\-]*)(?=\s)")
+
+
+def missing_devices(info, names):
+    """devices a rule reads ([dev], [dev:reading]) or switches (set dev ...)
+    which don't exist (renamed or deleted)"""
+    definition = str(info.get("DEF") or "")
+    if info.get("TYPE") == "notify":
+        # the first word is a regexp of the trigger
+        definition = definition.split(None, 1)[1] if " " in definition else ""
+    found = []
+    for match in list(_REF_RE.finditer(definition)) + list(
+        _SET_RE.finditer(definition)
+    ):
+        device = match.group(1)
+        if device not in names and device not in found:
+            found.append(device)
+    return found
+
+
+def rule_findings(name, info, lang, editor, names=None):
     fixes = [{"open": name}]
     if editor and info.get("TYPE") == "DOIF":
         fixes.insert(0, {"editor": editor, "rule": name})
-    return [
-        _finding(
-            "rule",
-            "error",
-            name,
-            text(lang, "rule", d=label(info)),
-            error[:300],
-            text(lang, "rule_help"),
-            fixes,
+    found = []
+    missing = missing_devices(info, names) if names is not None else []
+    if missing:
+        found.append(
+            _finding(
+                "missing",
+                "error",
+                name,
+                text(lang, "missing", d=label(info), m=", ".join(missing[:5])),
+                str(info.get("DEF") or "")[:300],
+                text(lang, "missing_help"),
+                fixes,
+            )
         )
-    ]
+    error = str((info.get("readings") or {}).get("error", "")).strip()
+    if error:
+        found.append(
+            _finding(
+                "rule",
+                "error",
+                name,
+                text(lang, "rule", d=label(info)),
+                error[:300],
+                text(lang, "rule_help"),
+                fixes,
+            )
+        )
+    return found
 
 
 def single_device_findings(name, info, lang, now, dead_days):
@@ -349,7 +414,7 @@ def device_findings(infos, lang="EN", now=None, dead_days=DEAD_DAYS, editor=""):
         if str(info.get("disable", "0")) == "1":
             continue
         if info.get("TYPE") in RULE_TYPES:
-            findings += rule_findings(name, info, lang, editor)
+            findings += rule_findings(name, info, lang, editor, set(infos))
         elif is_device(info):
             findings += single_device_findings(name, info, lang, now, dead_days)
     return findings
@@ -413,7 +478,9 @@ def parse_log(lines):
     for line in lines:
         match = LOG_LINE_RE.match(str(line).rstrip("\n"))
         if match:
-            result.append((match.group(1), int(match.group(2)), match.group(3)))
+            level = log_level(int(match.group(2)), match.group(3))
+            if level is not None:
+                result.append((match.group(1), level, match.group(3)))
     return result
 
 

@@ -205,3 +205,41 @@ async def test_module(mocker, tmp_path, monkeypatch):
 
     await module.Undefine(hash)
     assert "delete $logInform{'doc'}" in fake.commands[-1]
+
+
+def test_harmless_log_lines():
+    lines = [
+        "2026.01.01 10:00:00 0: Server started with 6 defined entities",
+        "2026.01.01 10:00:00 1: Including fhem.cfg",
+        "2026.01.01 10:00:01 1: ws:127.0.0.1:15733 reappeared (io)",
+        "2026.01.01 10:00:02 1: ws:127.0.0.1:15733 disconnected, waiting to reappear (io)",
+        "2026.01.01 10:00:03 1: PERL WARNING: Use of uninitialized value",
+        "2026.01.01 10:00:04 1: lamp: unknown command",
+    ]
+    entries = checks.parse_log(lines)
+    assert [(e[1], e[2][:10]) for e in entries] == [
+        (2, "ws:127.0.0"),
+        (2, "PERL WARNI"),
+        (1, "lamp: unkn"),
+    ]
+
+
+def test_rule_uses_missing_device():
+    infos = {
+        "Lamp": {"NAME": "Lamp", "TYPE": "MQTT2_DEVICE", "readings": {}},
+        "r1": {
+            "NAME": "r1",
+            "TYPE": "DOIF",
+            "DEF": '([Gone:state] eq "on" and [08:00]) (set Lamp on) (set Old_Lamp off)',
+            "readings": {},
+        },
+        "n1": {
+            "NAME": "n1",
+            "TYPE": "notify",
+            "DEF": "Door:open set Lamp on",
+            "readings": {},
+        },
+    }
+    found = [f for f in checks.device_findings(infos, "EN") if f["kind"] == "missing"]
+    assert [f["device"] for f in found] == ["r1"]
+    assert "Gone, Old_Lamp" in found[0]["title"]
