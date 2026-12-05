@@ -194,7 +194,8 @@ class Store:
                 self.logger.exception(f"Failed to read SoundTouch account {account}")
 
     def _write(self, account, data):
-        path = os.path.join(self.directory, f"{account}.json")
+        # the account comes from the request path: only digits reach the file name
+        path = os.path.join(self.directory, f"{int(account)}.json")
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=1)
@@ -433,10 +434,11 @@ class LocalCloud:
                     raise
                 except (ET.ParseError, ValueError, KeyError) as exc:
                     self.logger.warning(
-                        f"SoundTouch cloud: bad request {request.method} {path}: {exc!r}"
+                        f"SoundTouch cloud: bad request for {handler.__name__}: "
+                        f"{type(exc).__name__}"
                     )
                     return self.status_error("Bad request", 4000)
-        self.logger.debug(f"SoundTouch cloud: unknown request {request.method} {path}")
+        self.logger.debug("SoundTouch cloud: request without handler")
         raise web.HTTPNotFound()
 
     # -- helpers -------------------------------------------------------------
@@ -933,7 +935,7 @@ class LocalCloud:
             name = xml_text(station, "name")
             logo = xml_text(station, "logo")
         except (aiohttp.ClientError, asyncio.TimeoutError, ET.ParseError) as exc:
-            self.logger.debug(f"TuneIn describe {station_id} failed: {exc!r}")
+            self.logger.debug(f"TuneIn describe failed: {type(exc).__name__}")
             name, logo = station_id, ""
         try:
             urls = [
@@ -942,7 +944,7 @@ class LocalCloud:
                 if line.strip().startswith("http")
             ]
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            self.logger.warning(f"TuneIn station {station_id} not available: {exc!r}")
+            self.logger.warning(f"TuneIn station not available: {type(exc).__name__}")
             raise web.HTTPBadGateway() from exc
         if not urls:
             raise web.HTTPNotFound(text="station has no stream")
