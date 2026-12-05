@@ -37,6 +37,9 @@
     }
   };
   var lang = langMatch && langMatch[1] === "DE" ? "DE" : "EN";
+  var KIND_ICONS = { light: "💡", dimmer: "💡", blind: "🪟", thermostat: "🌡️", temperature: "🌡️", humidity: "💧",
+    outlet: "🔌", "switch": "🔌", contact: "🚪", window: "🪟", motion: "🏃", lock: "🔒", speaker: "🎵", media: "🎵",
+    fan: "🌀", smoke: "🔥", water: "💧", presence: "👤", vacuum: "🧹", button: "🔘", sensor: "📟" };
   var ICONS = { action: "⚡", device: "▣", room: "⌂", page: "☰", reading: "≈", command: "›_", complete: "↳", help: "?" };
 
   var state = { open: false, items: [], sel: 0, seq: 0, timer: null, lastQuery: null };
@@ -73,7 +76,7 @@
       ".fsq-t{flex:1;min-width:0}.fsq-t b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fsq-t i{display:block;font-style:normal;color:#69717D;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
       ".fsq-s{color:#3D4450;font-size:12px;background:#EEF0F3;border-radius:10px;padding:2px 8px;max-width:30%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
       ".fsq-out{margin:0;padding:10px 16px;border-top:1px solid #E3E6EB;background:#F6F7F9;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;max-height:30vh;overflow:auto;display:none}" +
-      ".fsq-out.ok{color:#1E6B34}.fsq-f{padding:8px 16px;border-top:1px solid #E3E6EB;color:#69717D;font-size:12px}.fsq-e{padding:18px 16px;color:#69717D}" +
+      ".fsq-out.ok{color:#1E6B34}.fsq-f{padding:8px 16px;border-top:1px solid #E3E6EB;color:#69717D;font-size:12px}.fsq-e{padding:18px 16px;color:#69717D}@media (pointer:coarse){.fsq-f{display:none}}" +
       "@media (prefers-color-scheme:dark){.fsq{background:#1F2329;color:#E6E8EB}.fsq-in input{color:#E6E8EB}.fsq-in,.fsq-out,.fsq-f{border-color:#343A42}.fsq-r.sel{background:#2A3340}" +
       ".fsq-ic,.fsq-s{background:#2C3138;color:#C9CED6}.fsq-out{background:#181B20}.fsq-out.ok{color:#7FD39A}}" +
       "@media (max-width:600px){.fsq-bg{padding-top:0;align-items:stretch}.fsq{width:100vw;max-height:100vh;border-radius:0}#fhempySearchBtn kbd{display:none}}" +
@@ -156,7 +159,7 @@
 
   function row(item, i) {
     return '<div class="fsq-r ' + esc(item.kind) + '" role="option" data-i="' + i + '"><div class="fsq-ic">' +
-      esc(ICONS[item.kind] || "•") + '</div><div class="fsq-t"><b>' + esc(item.title) + "</b>" +
+      esc((item.kind === "device" && KIND_ICONS[item.icon]) || ICONS[item.kind] || "•") + '</div><div class="fsq-t"><b>' + esc(item.title) + "</b>" +
       (item.sub ? "<i>" + esc(item.sub) + "</i>" : "") + "</div>" +
       (item.state ? '<span class="fsq-s">' + esc(item.state) + "</span>" : "") + "</div>";
   }

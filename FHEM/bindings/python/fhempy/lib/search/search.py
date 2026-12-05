@@ -129,6 +129,7 @@ class search(generic.FhemModule):
         super().__init__(logger)
         self._catalog = None
         self._catalog_time = 0
+        self._hidden = HIDDEN_ROOMS
         self._build_task = None
         self._rebuild_task = None
         self._stopping = False
@@ -276,9 +277,23 @@ class search(generic.FhemModule):
             return
         self._catalog = build_catalog(devices)
         self._catalog_time = time.time()
+        self._hidden = HIDDEN_ROOMS | await self.technical_rooms()
         await fhem.readingsSingleUpdate(
             self.hash, "devices", len(self._catalog["devices"]), 1
         )
+
+    async def technical_rooms(self):
+        """technical groups told apart by the module home_organizer: results
+        show only the rooms of the home"""
+        result = await fhem.sendCommandHash(
+            self.hash,
+            "join(',', map { ReadingsVal($_, 'technical_rooms', '') }"
+            " grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'home_organizer' }"
+            " sort keys %defs)",
+        )
+        if not isinstance(result, str) or result.startswith("Exception"):
+            return set()
+        return {r.strip().lower() for r in result.split(",") if r.strip()}
 
     async def catalog(self):
         if self._catalog is None:
@@ -311,7 +326,7 @@ class search(generic.FhemModule):
         catalog = await self.catalog()
         if catalog is None:
             return dumps({"pending": True, "lang": lang, "results": []})
-        results = engine.search(catalog, text, lang, HIDDEN_ROOMS)
+        results = engine.search(catalog, text, lang, self._hidden)
         names = []
         for result in results:
             if result.get("device") and result["device"] not in names:
