@@ -458,7 +458,8 @@ def global_findings(state, lang="EN"):
 def normalize(message):
     """log message without numbers, addresses and times: messages which only
     differ in them are one group"""
-    text_ = re.sub(r"\bat \S+ line \d+\.?", "at <code>", message)
+    text_ = re.sub(r",? <\$?\w+> (?:line|chunk) \d+\.?", "", message)
+    text_ = re.sub(r"\bat \S+ line \d+\.?", "at <code>", text_)
     text_ = re.sub(r"0x[0-9a-fA-F]+", "#", text_)
     text_ = re.sub(r"\d+(?:\.\d+)*", "#", text_)
     return re.sub(r"\s+", " ", text_).strip()[:200]
