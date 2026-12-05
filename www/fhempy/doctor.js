@@ -9,7 +9,7 @@ function fhempyDoctor(device) {
       error: "Fehler", warning: "Warnungen", info: "Hinweise", checked: "geprüft um {t}", again: "Jetzt prüfen",
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
       loading: "Prüfe …"
     },
     EN: {
@@ -17,7 +17,7 @@ function fhempyDoctor(device) {
       error: "Errors", warning: "Warnings", info: "Notes", checked: "checked at {t}", again: "Check now",
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
       loading: "Checking …"
     }
   };
