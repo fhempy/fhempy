@@ -135,6 +135,15 @@
   "logo": "matter.png"
  },
  {
+  "id": "search",
+  "title": "Search",
+  "description": "One search box for everything in FHEM: devices, rooms, readings and commands, Ctrl+K on every page",
+  "category": "tools",
+  "name": "search",
+  "single": true,
+  "icon": "🔍"
+ },
+ {
   "id": "tibber",
   "title": "Tibber",
   "description": "Prices and consumption data from Tibber",
@@ -164,6 +173,15 @@
     "optional": true
    }
   ]
+ },
+ {
+  "id": "home_organizer",
+  "title": "Rooms",
+  "description": "Set up the rooms of the home in one page: technical groups like Zigbee or Logs kept apart, devices by drag and drop",
+  "category": "tools",
+  "name": "rooms",
+  "single": true,
+  "icon": "🏠"
  },
  {
   "id": "doctor",

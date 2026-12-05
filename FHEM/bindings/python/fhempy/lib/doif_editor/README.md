@@ -31,6 +31,16 @@ The editor uses the whole page, like the automation editor of Home Assistant:
   *Edit* opens one as a new automation to change it before saving, saved it counts as accepted in habits.
 - **for power users:** undo/redo, Ctrl+S, Del, Ctrl+D (duplicate), `/` (search), nested logic with brackets
   (case menu), all DOIF attributes, Perl mode, the code view.
+- **code editor for power users:** *Code* in the top bar (Ctrl+E) shows the whole DOIF as code instead of the blocks,
+  *Visual* goes back (the code is parsed into blocks again). Every code field of the editor (definition, attributes,
+  Perl mode, Perl expressions, FHEM and Perl commands) is a real editor: line numbers, colours, completion of devices
+  after `[`, readings after `[device:`, set commands after `set device ` and DOIF attributes (as you type and with
+  Ctrl+Space), Tab/Shift+Tab indents, Enter keeps the indentation, brackets and quotes close themselves, Ctrl+/
+  comments lines out. While you type it checks brackets and quotes, unknown devices, readings and set commands, and
+  FHEM itself parses the DOIF with a temporary device: errors are marked in the line they are about, a click on a
+  problem jumps there. Once chosen, the code view stays the start view for the next rules.
+
+  ![Code editor](screenshot-code.png)
 
 Other parts:
 

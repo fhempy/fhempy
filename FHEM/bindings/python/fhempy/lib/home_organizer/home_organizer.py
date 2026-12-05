@@ -1,0 +1,548 @@
+"""Rooms: set up the rooms of the home in one page.
+
+FHEM has one attribute room for two things: the rooms of the home (living
+room, kitchen) and technical groups (Zigbee, MQTT2_DEVICE, Logs ...). This
+module tells them apart (classify.py), the user confirms or changes it with
+one click. Devices are moved into rooms by drag and drop, their technical
+rooms stay. Other modules use the result: readings rooms and technical_rooms,
+the dashboard shows only the rooms of the home, the FHEMWEB menu shows the
+technical groups folded under "Technik".
+"""
+
+import asyncio
+import base64
+import binascii
+import functools
+import json
+import os
+import re
+
+from .. import fhem, generic, utils
+from ..dashboard import model as dashboard_model
+from . import classify
+
+FWEXT_KEY = "/fhempy_home_organizer"
+GLOBAL_DELAY = 2
+ROOM_ATTRS = ("room", "alias")
+# devices which never need a room of the home
+NO_ROOM_TYPES = {"dummy", "LightScene", "structure", "Twilight", "Astro", "Calendar"}
+
+
+def decode(token):
+    """data of the page: base64url JSON without padding"""
+    text = str(token or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
+        raise ValueError("invalid data")
+    try:
+        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        return json.loads(raw.decode("utf-8"))
+    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"invalid data: {exc}") from exc
+
+
+def dumps(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def stem(name):
+    """HM_1A2B3C_Sw_01 -> HM_1A2B3C_Sw, devices of one hardware share it"""
+    return re.sub(r"[_.\-](?:\d+|[A-Za-z]{1,3}\d*)$", "", str(name))
+
+
+def suggestion(info, infos, classes, real_rooms):
+    """(room, why) for a device without room of the home: a sibling (same
+    hardware) is in a room, otherwise the name or alias names a room. Always
+    only a suggestion the user confirms."""
+    base = stem(info["NAME"])
+    if base != info["NAME"]:
+        for other in infos.values():
+            if other["NAME"] != info["NAME"] and stem(other["NAME"]) == base:
+                rooms = classify.real_rooms_of(other, classes)
+                if rooms:
+                    return rooms[0], "sibling"
+    room = dashboard_model.suggest_room(info, real_rooms)
+    if room:
+        return room, "name"
+    return "", ""
+
+
+def overview(infos, classes, gateways=()):
+    """data of the page"""
+    real = sorted(
+        (r for r, c in classes.items() if c["kind"] == classify.REAL), key=str.lower
+    )
+    technical = sorted(
+        (r for r, c in classes.items() if c["kind"] != classify.REAL), key=str.lower
+    )
+
+    def item(name):
+        info = infos[name]
+        return {
+            "id": name,
+            "name": dashboard_model.display_name(info),
+            "kind": dashboard_model.kind_of(info) or "",
+            "type": info.get("TYPE", ""),
+        }
+
+    rooms = []
+    for room in real:
+        devices = [
+            item(n)
+            for n in classes[room]["devices"]
+            if classify.is_home_device(infos[n], gateways)
+        ]
+        rooms.append(
+            {
+                "name": room,
+                "reason": classes[room]["reason"],
+                "sure": classes[room]["sure"],
+                "devices": sorted(devices, key=lambda d: d["name"].lower()),
+            }
+        )
+    groups = [
+        {
+            "name": room,
+            "reason": classes[room]["reason"],
+            "sure": classes[room]["sure"],
+            "count": len(classes[room]["devices"]),
+            "examples": [
+                dashboard_model.display_name(infos[n])
+                for n in classes[room]["devices"][:4]
+            ],
+        }
+        for room in technical
+    ]
+    unassigned = []
+    for name in sorted(infos, key=str.lower):
+        info = infos[name]
+        if (
+            not classify.is_home_device(info, gateways)
+            or (info.get("TYPE") in NO_ROOM_TYPES and not info.get("HOME"))
+            or classify.real_rooms_of(info, classes)
+            or dashboard_model.kind_of(info) is None
+        ):
+            continue
+        entry = item(name)
+        entry["groups"] = classify.rooms_of(info)
+        entry["suggestion"], entry["why"] = suggestion(info, infos, classes, real)
+        unassigned.append(entry)
+    return {
+        "rooms": rooms,
+        "technical": groups,
+        "unassigned": sorted(unassigned, key=lambda d: d["name"].lower()),
+    }
+
+
+class home_organizer(generic.FhemModule):
+    def __init__(self, logger):
+        super().__init__(logger)
+        self.decisions = {}
+        self.infos = {}
+        self.gateways = set()
+        self.classes = {}
+        self._global_task = None
+        self._stopping = False
+        self._lock = asyncio.Lock()
+        self._replies = {}
+
+    # FHEM FUNCTION
+    async def Define(self, hash, args, argsh):
+        self.hash = hash
+        await super().Define(hash, args, argsh)
+        await self.set_set_config(
+            {
+                "room_kind": {
+                    "args": ["room", "kind"],
+                    "params": {"kind": {"options": "real,technical,auto"}},
+                    "help": "Says whether a room is a room of the home (real) or "
+                    "a technical group (technical), auto: fhempy decides. "
+                    "Room names with spaces: use the page.",
+                },
+                "move": {
+                    "args": ["device", "room"],
+                    "params": {"room": {"optional": True, "default": ""}},
+                    "text": True,
+                    "help": "Puts a device into a room of the home, its "
+                    "technical rooms stay. Without room: out of all rooms of "
+                    "the home.",
+                },
+                "accept_suggestions": {
+                    "help": "Puts every device without room into the suggested " "room."
+                },
+                "apply": {
+                    "args": ["data"],
+                    "help": "Changes of the page (used by the page).",
+                },
+                "refresh": {"help": "Reads all rooms again."},
+            }
+        )
+        await self.set_get_config(
+            {
+                "overview": {
+                    "args": [],
+                    "help": "Rooms, technical groups and devices without room "
+                    "as JSON.",
+                },
+                "page": {"args": [], "help": "The page (used by FHEMWEB)."},
+                "reply": {
+                    "args": ["rid"],
+                    "help": "Result of a change of the page (used by the page).",
+                },
+            }
+        )
+        await self.set_attr_config(
+            {
+                "fold_menu": {
+                    "default": "1",
+                    "options": "0,1",
+                    "help": "1: the FHEMWEB menu shows the technical groups "
+                    "folded under 'Technik' below the rooms of the home.",
+                },
+                "language": {
+                    "default": "",
+                    "options": ",DE,EN",
+                    "help": "Language of the page, default from attr global "
+                    "language.",
+                },
+            }
+        )
+        await self.set_icon("it_house")
+        await utils.run_blocking(functools.partial(self.load))
+        fhem.register_event_listener("global", self.handle_global)
+        await fhem.setEventDevices(self.hash, ["global"])
+        await fhem.readingsSingleUpdate(self.hash, "state", "starting", 1)
+        self.create_async_task(self.update())
+
+    # FHEM FUNCTION
+    async def Undefine(self, hash):
+        self._stopping = True
+        fhem.unregister_event_listener("global", self.handle_global)
+        await self.setup_menu(False)
+        await super().Undefine(hash)
+
+    async def FW_detailFn(self, hash, args, argsh):
+        detail = await super().FW_detailFn(hash, args, argsh)
+        return self.page() + str(detail)
+
+    def page(self):
+        name = json.dumps(self.hash["NAME"]).replace("<", generic._JS_ESCAPED_LT)
+        return (
+            '<div id="fhempyRooms"></div><script>'
+            'jQuery.getScript(FW_root+"/fhempy/home_organizer.js",'
+            f"function(){{fhempyRooms({name})}})</script>"
+        )
+
+    def get_page(self, hash, params):
+        return self.page()
+
+    async def set_attr_fold_menu(self, hash):
+        if not self._stopping and self.classes:
+            await self.setup_menu(str(self._attr_fold_menu) == "1")
+
+    # --- storage ------------------------------------------------------------
+
+    def data_path(self):
+        return os.path.join(
+            os.getcwd(), ".fhempy", "home_organizer", f"{self.hash['NAME']}.json"
+        )
+
+    def load(self):
+        try:
+            with open(self.data_path(), encoding="utf-8") as file:
+                data = json.load(file)
+            decisions = data.get("decisions", {})
+            if isinstance(decisions, dict):
+                self.decisions = {
+                    str(k): v
+                    for k, v in decisions.items()
+                    if v in (classify.REAL, classify.TECHNICAL)
+                }
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            self.logger.exception("Failed to read the decisions")
+
+    def _write(self, text):
+        path = self.data_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as file:
+            file.write(text)
+        os.replace(tmp, path)
+
+    async def save(self):
+        text = json.dumps({"decisions": self.decisions}, ensure_ascii=False, indent=1)
+        await utils.run_blocking(functools.partial(self._write, text))
+
+    # --- FHEM ---------------------------------------------------------------
+
+    async def language(self):
+        lang = str(getattr(self, "_attr_language", "") or "")
+        if not lang:
+            cmd = "AttrVal('global', 'language', 'EN')"
+            lang = str(await fhem.sendCommandHash(self.hash, cmd))
+        return "DE" if lang.upper() == "DE" else "EN"
+
+    async def fetch(self):
+        wanted = ",".join(fhem.perlString(r) for r in dashboard_model.READINGS)
+        cmd = (
+            "my %w = map { $_ => 1 } (" + wanted + "); my (%r, %io);"
+            " foreach my $d (keys %defs) { my $h = $defs{$d};"
+            " next if (!$h || $h->{TEMPORARY} || defined($h->{SNIPPET}));"
+            " $io{$h->{IODev}{NAME}} = 1 if (ref($h->{IODev}) eq 'HASH'"
+            " && defined($h->{IODev}{NAME}));"
+            " my %rd; foreach my $k (keys %{$h->{READINGS} // {}}) {"
+            " $rd{$k} = $h->{READINGS}{$k}{VAL} if ($w{$k}) }"
+            " $r{$d} = {NAME => $d, TYPE => $h->{TYPE},"
+            " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''),"
+            " alias => AttrVal($d, 'alias', ''), room => AttrVal($d, 'room', ''),"
+            " sets => (getAllSets($d) // ''), readings => \\%rd,"
+            " attrs => { genericDeviceType => AttrVal($d, 'genericDeviceType', ''),"
+            " matterType => AttrVal($d, 'matterType', '') } } }"
+            " to_json({devices => \\%r, gateways => [keys %io]})"
+        )
+        answer = await fhem.sendCommandHash(self.hash, cmd)
+        try:
+            data = json.loads(answer)
+        except (TypeError, ValueError):
+            self.logger.error(f"Unexpected answer of FHEM: {str(answer)[:300]}")
+            return False
+        self.infos = data.get("devices", {})
+        for info in self.infos.values():
+            # a dummy which the dashboard shows as device (lamp, sensor, ...)
+            if info.get("TYPE") == "dummy":
+                info["HOME"] = dashboard_model.kind_of(info) is not None
+        self.gateways = set(data.get("gateways", []))
+        return True
+
+    async def update(self, notify=True):
+        """read FHEM, classify, write readings, menu and tell the dashboards"""
+        async with self._lock:
+            if not await self.fetch():
+                return
+            before = self.technical_names()
+            self.classes = classify.classify(self.infos, self.decisions, self.gateways)
+            # new rooms without devices yet
+            for room, kind in self.decisions.items():
+                if kind == classify.REAL and room not in self.classes:
+                    self.classes[room] = {
+                        "kind": classify.REAL,
+                        "reason": "user",
+                        "sure": True,
+                        "devices": [],
+                        "home": 0,
+                    }
+            data = overview(self.infos, self.classes, self.gateways)
+            real = [r["name"] for r in data["rooms"]]
+            technical = [g["name"] for g in data["technical"]]
+            await fhem.readingsBeginUpdate(self.hash)
+            await fhem.readingsBulkUpdateIfChanged(self.hash, "rooms", ",".join(real))
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, "technical_rooms", ",".join(technical)
+            )
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, "unassigned", len(data["unassigned"])
+            )
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash,
+                "state",
+                f"{len(real)} rooms, {len(technical)} groups, "
+                f"{len(data['unassigned'])} without room",
+            )
+            await fhem.readingsEndUpdate(self.hash, 1)
+            await self.setup_menu(str(self._attr_fold_menu) == "1")
+            if notify and before != self.technical_names():
+                await self.refresh_dashboards()
+            return data
+
+    def technical_names(self):
+        return sorted(r for r, c in self.classes.items() if c["kind"] != classify.REAL)
+
+    async def refresh_dashboards(self):
+        """the dashboards show only the rooms of the home"""
+        await fhem.sendCommandHash(
+            self.hash,
+            # after this command: the dashboard asks FHEM itself while
+            # it refreshes
+            "foreach my $d (grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'dashboard'}"
+            " keys %defs) { InternalTimer(gettimeofday() + 0.1,"
+            " sub { fhem(\"set $d refresh\", 1) if ($defs{$d}) }, undef) } ''",
+        )
+
+    async def setup_menu(self, enable):
+        """FHEMWEB folds the technical groups in the menu"""
+        key = fhem.perlString(FWEXT_KEY)
+        if enable and not self._stopping:
+            lang = await self.language()
+            tech = ",".join(self.technical_names())
+            url = (
+                "/fhempy/home_organizer_menu.js?organizer="
+                + _quote(self.hash["NAME"])
+                + "&lang="
+                + lang
+                + "&tech="
+                + _quote(tech)
+            )
+            cmd = f"$data{{FWEXT}}{{{key}}}{{SCRIPT}} = {fhem.perlString(url)}; 'ok'"
+        else:
+            cmd = f"delete $data{{FWEXT}}{{{key}}}; 'ok'"
+        await fhem.sendCommandHash(self.hash, cmd)
+
+    async def handle_global(self, device, reading, value):
+        words = str(value).split(" ")
+        if words[0] in ("DEFINED", "DELETED", "RENAMED") or (
+            words[0] in ("ATTR", "DELETEATTR")
+            and len(words) > 2
+            and words[2] in ROOM_ATTRS
+        ):
+            self.schedule_update()
+
+    def schedule_update(self):
+        if self._global_task is not None and not self._global_task.done():
+            return
+
+        async def later():
+            await asyncio.sleep(GLOBAL_DELAY)
+            await self.update()
+
+        self._global_task = self.create_async_task(later())
+
+    # --- changes ------------------------------------------------------------
+
+    async def set_room(self, name, value):
+        if value:
+            cmd = f"CommandAttr(undef, {fhem.perlString(f'{name} room {value}')})"
+        else:
+            cmd = f"CommandDeleteAttr(undef, {fhem.perlString(f'{name} room')})"
+        result = await fhem.sendCommandHash(self.hash, cmd)
+        if result:
+            raise ValueError(str(result))
+        self.infos[name]["room"] = value
+
+    async def move(self, name, room):
+        if name not in self.infos:
+            raise ValueError(f"unknown device {name}")
+        target = classify.clean_room(room) if room else ""
+        if target is None:
+            raise ValueError(f"invalid room {room}")
+        if target and self.classes.get(target, {}).get("kind") == classify.TECHNICAL:
+            raise ValueError(f"{target} is a technical group, not a room")
+        value = classify.moved(self.infos[name], self.classes, target)
+        await self.set_room(name, value)
+        if target and target not in self.classes:
+            # a new room: it is a room of the home
+            self.decisions[target] = classify.REAL
+            self.classes[target] = {"kind": classify.REAL, "devices": []}
+
+    async def rename(self, source, target):
+        target = classify.clean_room(target)
+        if target is None or source not in self.classes:
+            raise ValueError("invalid room")
+        for name in self.classes[source]["devices"]:
+            await self.set_room(
+                name, classify.renamed(self.infos[name], source, target)
+            )
+        if source in self.decisions:
+            self.decisions[target] = self.decisions.pop(source)
+
+    def set_kind(self, room, kind):
+        if kind == "auto":
+            self.decisions.pop(room, None)
+        elif kind in (classify.REAL, classify.TECHNICAL):
+            self.decisions[room] = kind
+        else:
+            raise ValueError("kind must be real, technical or auto")
+
+    async def run_ops(self, ops):
+        errors = []
+        changed_kind = False
+        for op in ops:
+            try:
+                kind = op.get("op")
+                if kind == "move":
+                    await self.move(str(op.get("device", "")), str(op.get("room", "")))
+                elif kind == "kind":
+                    self.set_kind(str(op.get("room", "")), str(op.get("kind", "")))
+                    changed_kind = True
+                elif kind == "rename":
+                    await self.rename(str(op.get("from", "")), str(op.get("to", "")))
+                    changed_kind = True
+                else:
+                    errors.append(f"unknown change {kind}")
+            except ValueError as exc:
+                errors.append(str(exc))
+        if changed_kind or any(o.get("op") == "move" for o in ops):
+            await self.save()
+        return errors
+
+    async def answer(self, errors=None):
+        data = await self.update()
+        if data is None:
+            return dumps({"error": "FHEM did not answer"})
+        data["lang"] = await self.language()
+        data["errors"] = errors or []
+        return dumps(data)
+
+    async def set_apply(self, hash, params):
+        try:
+            data = decode(params.get("data", ""))
+        except ValueError as exc:
+            return dumps({"error": str(exc)})
+        ops = data.get("ops", []) if isinstance(data, dict) else []
+        errors = await self.run_ops([o for o in ops if isinstance(o, dict)][:500])
+        result = await self.answer(errors)
+        # FHEM gets an empty answer when a set takes longer than 50 ms, the
+        # page fetches the result with get reply <rid> then
+        rid = str(data.get("rid") or "") if isinstance(data, dict) else ""
+        if rid:
+            self._replies[rid] = result
+            while len(self._replies) > 20:
+                self._replies.pop(next(iter(self._replies)))
+        return result
+
+    async def get_reply(self, hash, params):
+        rid = params.get("rid", "")
+        if rid not in self._replies:
+            return dumps({"pending": True})
+        return self._replies.pop(rid)
+
+    async def set_room_kind(self, hash, params):
+        await self.update(notify=False)
+        if params["room"] not in self.classes:
+            return f"unknown room {params['room']}"
+        errors = await self.run_ops(
+            [{"op": "kind", "room": params["room"], "kind": params["kind"]}]
+        )
+        await self.update()
+        return "\n".join(errors)
+
+    async def set_move(self, hash, params):
+        await self.update(notify=False)
+        errors = await self.run_ops(
+            [{"op": "move", "device": params["device"], "room": params.get("room", "")}]
+        )
+        return "\n".join(errors)
+
+    async def set_accept_suggestions(self, hash, params):
+        data = await self.update(notify=False)
+        ops = [
+            {"op": "move", "device": d["id"], "room": d["suggestion"]}
+            for d in (data or {}).get("unassigned", [])
+            if d["suggestion"]
+        ]
+        errors = await self.run_ops(ops)
+        await self.update()
+        return "\n".join(errors) or f"{len(ops)} devices moved"
+
+    async def set_refresh(self, hash, params):
+        await self.update()
+        return ""
+
+    async def get_overview(self, hash, params):
+        return await self.answer()
+
+
+def _quote(text):
+    from urllib.parse import quote
+
+    return quote(str(text), safe="")
