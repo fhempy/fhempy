@@ -513,6 +513,22 @@ async def test_client_rejects_pending_commands_on_close():
 
 
 @pytest.mark.asyncio
+async def test_client_closes_connection_once(mocker):
+    """Undefine and the end of listen() both close the client."""
+    from fhempy.lib.matter.client import MatterClient
+
+    client = MatterClient("ws://127.0.0.1:1/ws", logger, None)
+    ws = mocker.AsyncMock()
+    session = mocker.AsyncMock()
+    client._ws = ws
+    client._session = session
+    await asyncio.gather(client.close(), client.close())
+    ws.close.assert_awaited_once()
+    session.close.assert_awaited_once()
+    assert not client.connected
+
+
+@pytest.mark.asyncio
 async def test_controller_shows_fhem_in_other_apps(mocker):
     # matter-server 1.4.0 pins --default-fabric-label but still pairs with
     # "HomeAssistant", set_default_fabric_label works and renames old pairings
