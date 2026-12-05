@@ -83,6 +83,40 @@ def exists_cmd(module, value):
     )
 
 
+def legacy_cmd(legacy):
+    """Perl code which returns the device of an old FHEM module (TYPE) whose
+    internal has the value (case insensitive), '' if none."""
+    return (
+        f"my $t = {fhem.perlString(legacy['type'])};; "
+        f"my $i = {fhem.perlString(legacy['internal'])};; "
+        f"my $v = ({fhem.perlString(legacy['value'])} =~ tr/A-Z/a-z/r);; "
+        "foreach my $d (sort keys %main::defs) { "
+        "next if (($main::defs{$d}{TYPE} // '') ne $t);; "
+        "return $d if ((($main::defs{$d}{$i} // '') =~ tr/A-Z/a-z/r) eq $v);; "
+        "} return '';;"
+    )
+
+
+def replace_cmd(old, legacy_type, definition):
+    """Perl code which deletes the device old of the old module and defines
+    it again with the same name: definition is everything after the name.
+    The attributes are taken over (userattr first). Returns an error or ''."""
+    return (
+        f"my $o = {fhem.perlString(old)};; "
+        f"my $t = {fhem.perlString(legacy_type)};; "
+        f"my $def = {fhem.perlString(definition)};; "
+        "return \"$o is no $t device (anymore)\" "
+        "if (($main::defs{$o}{TYPE} // '') ne $t);; "
+        "my %a = %{$main::attr{$o} // {}};; "
+        "my $r = CommandDelete(undef, $o);; return $r if ($r);; "
+        "$r = CommandDefine(undef, \"$o $def\");; return $r if ($r);; "
+        "foreach my $k ((exists($a{userattr}) ? ('userattr') : ()), "
+        "sort grep { $_ ne 'userattr' && $_ ne 'IODev' } keys %a) { "
+        "CommandAttr(undef, \"$o $k $a{$k}\");; "
+        "} return '';;"
+    )
+
+
 def bridge_ports_cmd():
     """Perl code which returns the Matter ports of all matter_bridge devices,
     comma separated"""
@@ -621,8 +655,22 @@ class Engine:
             candidate["status"] = STATUS_EXISTS
             candidate["device"] = exists
             return
+        await self.find_legacy(candidate)
         self._set_open(candidate)
         await self._notify_frontends()
+
+    async def find_legacy(self, candidate):
+        """A device of the old FHEM module which the module replaces: offered
+        as switch over, the device keeps its name and attributes."""
+        candidate.pop("replaces", None)
+        if not candidate.get("legacy"):
+            return
+        old = str(
+            await fhem.sendCommandHash(self.hash, legacy_cmd(candidate["legacy"])) or ""
+        ).strip()
+        if old:
+            candidate["replaces"] = old
+            candidate["name"] = old
 
     def _set_open(self, candidate):
         """Status new or ignored, the popup for new devices not shown yet"""
@@ -695,6 +743,7 @@ class Engine:
             self.logger.info(f"{candidate['title']} was deleted, offered again")
             candidate.pop("device", None)
             candidate["deleted"] = True
+            await self.find_legacy(candidate)
             # no popup, the device was deleted on purpose
             self.shown.add(candidate["id"])
             self._set_open(candidate)
@@ -790,6 +839,8 @@ class Engine:
             ret = await candidate["create"]()
         elif candidate["action"] == "set":
             ret = await self._create_with_set(hash, candidate, args)
+        elif candidate.get("replaces"):
+            ret = await self._replace(hash, candidate, args)
         else:
             name = await self.free_name(hash, name or candidate["name"])
             definition = f"{name} fhempy {candidate['module']}"
@@ -802,6 +853,41 @@ class Engine:
         candidate.pop("deleted", None)
         candidate["status"] = STATUS_CREATED
         await self._notify_frontends()
+        return ""
+
+    async def _replace(self, hash, candidate, args):
+        """Switch over from the old FHEM module: the old device is deleted and
+        defined again with the same name and attributes."""
+        old = candidate["replaces"]
+        definition = f"fhempy {candidate['module']}"
+        if args:
+            definition += " " + " ".join(define_arg(arg) for arg in args)
+        ret = await fhem.sendCommandHash(
+            hash, replace_cmd(old, candidate["legacy"]["type"], definition)
+        )
+        if ret:
+            return ret
+        candidate["device"] = old
+        candidate.pop("replaces", None)
+        self.logger.info(
+            f"{old}: switched over from {candidate['legacy']['type']} "
+            f"to {candidate['module']}"
+        )
+        # the module cleans up what is left of the old module
+        try:
+            discovery = await utils.run_blocking(
+                functools.partial(
+                    importlib.import_module,
+                    f"fhempy.lib.{candidate['module']}.discovery",
+                )
+            )
+        except ImportError:
+            return ""
+        cleanup = getattr(discovery, "replaced_cmd", None)
+        if cleanup is not None:
+            ret = await fhem.sendCommandHash(hash, cleanup(old, candidate["legacy"]["value"]))
+            if ret:
+                self.logger.warning(f"Cleanup after switching over {old}: {ret}")
         return ""
 
     async def recreate(self, candidate_id):

@@ -109,7 +109,12 @@
     "define": [
      "{device_id}"
     ],
-    "hint": "fhempy replaces the Bose cloud. The speaker is switched over automatically and restarts once."
+    "hint": "{hint}",
+    "replaces": {
+     "type": "BOSEST",
+     "internal": "DEVICEID",
+     "value": "{device_id}"
+    }
    }
   ]
  },

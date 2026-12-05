@@ -575,3 +575,39 @@ def test_bosest_compatible_helpers():
     assert bs.seconds_until("13:00", now=now) == 3600
     assert bs.seconds_until("11:00", now=now) is None
     assert bs.seconds_until("11:00", overnight=True, now=now) == 23 * 3600
+
+
+@pytest.mark.asyncio
+async def test_other_cloud_is_not_replaced_silently(speaker):
+    from fhempy.lib.bose_soundtouch import discovery, other_cloud
+
+    async def landing(request):
+        return web.Response(text="<html><title>AfterTouch</title></html>", content_type="text/html")
+
+    app = web.Application()
+    app.router.add_get("/", landing)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    at_port = runner.addresses[0][1]
+    speaker.marge = f"http://127.0.0.1:{at_port}/marge"
+    module, hash = await define(free_tcp_port())
+    try:
+        await wait_for(lambda: (reading("cloud_setup") or "").startswith("waiting"))
+        assert "AfterTouch" in reading("other_cloud")
+        assert not speaker.rebooted.is_set()
+        box = other_cloud.detail_html(module.other_cloud, NAME, german=True)
+        assert "docker stop soundtouch-service" in box
+        assert f"set {NAME} local_cloud_setup" in box
+        async with aiohttp.ClientSession() as session:
+            info = {"marge_url": speaker.marge, "ip": "127.0.0.1"}
+            assert "AfterTouch" in await discovery.hint_for(session, info)
+            info["marge_url"] = "https://streaming.bose.com"
+            assert await discovery.hint_for(session, info) == discovery.HINT
+        # after removing it the user starts the switch over
+        assert await module.Set(hash, ["x", "local_cloud_setup"], {}) == ""
+        await wait_for(lambda: speaker.rebooted.is_set())
+    finally:
+        await module.Undefine(hash)
+        await runner.cleanup()

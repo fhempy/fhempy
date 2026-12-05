@@ -21,7 +21,7 @@ import aiohttp
 
 from .. import fhem, generic, utils
 from ..googlecast import tts as gtts
-from . import api, cloud, discovery
+from . import api, cloud, discovery, other_cloud
 
 USAGE = (
     "Usage: define <name> fhempy bose_soundtouch <deviceID|IP>\n"
@@ -251,6 +251,7 @@ class bose_soundtouch(generic.FhemModule):
         self._dlna_added = set()
         self._track_account = ""
         self._auto_zone_location = ""
+        self.other_cloud = None
 
     @staticmethod
     def validate_define(args, argsh):
@@ -1603,9 +1604,21 @@ class bose_soundtouch(generic.FhemModule):
             return
 
         if marge == urls["margeServerUrl"] and not force:
+            await self._set_other_cloud(None)
             await self._remember(client, info)
             await self._setup_state("done")
             return
+        if self.cloud_kind(info) == "other" and not force:
+            # e.g. AfterTouch: the user removes it first, both would fight
+            found = await other_cloud.identify(self.session, marge, self.host)
+            if other_cloud.blocks(found):
+                await self._set_other_cloud(found)
+                await self._setup_state(
+                    f"waiting: {other_cloud.summary(found)} is still active, "
+                    "remove it first (see device page), then set local_cloud_setup"
+                )
+                return
+        await self._set_other_cloud(None)
         if self._setup_attempted and not force:
             # switched once in this run and it didn't stick: no restart loop
             await self._setup_state(
@@ -1627,6 +1640,21 @@ class bose_soundtouch(generic.FhemModule):
         except api.SoundTouchError as exc:
             self.logger.warning(f"Switching {self.hash['NAME']} to the local cloud failed: {exc}")
             await self._setup_state(f"failed: {exc}")
+
+    async def _set_other_cloud(self, found):
+        self.other_cloud = found
+        await fhem.readingsSingleUpdateIfChanged(
+            self.hash, "other_cloud", other_cloud.summary(found) if found else "none", 1
+        )
+
+    # FHEM FUNCTION
+    async def FW_detailFn(self, hash, args, argsh):
+        page = await super().FW_detailFn(hash, args, argsh)
+        if not self.other_cloud:
+            return page
+        german = str(await fhem.AttrVal("global", "language", "EN")).upper() == "DE"
+        box = other_cloud.detail_html(self.other_cloud, hash["NAME"], german)
+        return box + (page or "")
 
     async def _remember(self, client, info, account=None):
         account = account or info["account"]

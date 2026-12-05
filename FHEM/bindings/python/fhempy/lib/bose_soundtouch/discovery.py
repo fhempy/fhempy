@@ -7,6 +7,7 @@ import socket
 
 import aiohttp
 
+from .. import fhem
 from . import api
 
 SERVICE_TYPE = "_soundtouch._tcp.local."
@@ -71,11 +72,57 @@ async def find_speakers(wait=3.0, session=None):
     return speakers
 
 
+HINT = (
+    "fhempy replaces the Bose cloud. The speaker is switched over automatically "
+    "and restarts once."
+)
+
+
+async def hint_for(session, info):
+    """another cloud replacement like AfterTouch has to be removed first"""
+    from . import other_cloud
+
+    marge = info.get("marge_url", "")
+    host, port, _ = other_cloud.server_of(marge)
+    if not host or host == "streaming.bose.com":
+        return HINT
+    found = await other_cloud.identify(session, marge, info.get("ip", ""))
+    if not other_cloud.blocks(found):
+        return HINT
+    return (
+        f"{other_cloud.summary(found)} controls this speaker now. Create the device, "
+        "its page explains how to remove it, then fhempy switches the speaker over."
+    )
+
+
 async def search(ctx):
-    for device_id, info in (await find_speakers()).items():
-        ctx.found(
-            ip=info["ip"],
-            device_id=device_id,
-            title=info["name"] or "SoundTouch",
-            model=info["type"] or "Bose SoundTouch",
-        )
+    async with aiohttp.ClientSession() as session:
+        speakers = await find_speakers(session=session)
+        for device_id, info in speakers.items():
+            ctx.found(
+                ip=info["ip"],
+                device_id=device_id,
+                title=info["name"] or "SoundTouch",
+                model=info["type"] or "Bose SoundTouch",
+                hint=await hint_for(session, info),
+            )
+
+
+def replaced_cmd(old_name, device_id):
+    """Perl code run after a BOSEST speaker was switched over: the BOSEST
+    main device must not define the speaker again (attribute
+    ignoreDeviceIDs), without BOSEST speakers left it is deleted."""
+    return (
+        f"my $id = {fhem.perlString(device_id)};; "
+        "foreach my $d (sort keys %main::defs) { "
+        "next if (($main::defs{$d}{TYPE} // '') ne 'BOSEST');; "
+        "next if (($main::defs{$d}{DEVICEID} // '0') ne '0');; "
+        "if (grep { ($main::defs{$_}{TYPE} // '') eq 'BOSEST' && "
+        "($main::defs{$_}{DEVICEID} // '0') ne '0' } keys %main::defs) { "
+        "my $ig = AttrVal($d, 'ignoreDeviceIDs', '');; "
+        "next if (index($ig, $id) >= 0);; "
+        "CommandAttr(undef, \"$d ignoreDeviceIDs \" . join(',', grep { $_ ne '' } "
+        "(split(',', $ig), $id)));; "
+        "} else { CommandDelete(undef, $d);; } "
+        "} return '';;"
+    )

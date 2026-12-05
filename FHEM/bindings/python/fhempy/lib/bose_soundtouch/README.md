@@ -18,6 +18,23 @@ No USB stick, no app and no technical knowledge needed:
 Like the community projects [AfterTouch](https://github.com/gesellix/Bose-SoundTouch) and
 [soundcork](https://github.com/deborahgu/soundcork), on which this module is based.
 
+## Switching over from BOSEST
+
+If speakers are defined with the FHEM module BOSEST, autodiscovery offers to switch them
+over (button *Switch over*). The BOSEST device is deleted and defined again with the same
+name for this module, its attributes (room, alias, channel_07..20, tts...) are kept, so
+notifies, DOIFs and dashboards keep working. The BOSEST main device gets the speaker in its
+attribute `ignoreDeviceIDs` and is deleted after the last speaker was switched over.
+
+## AfterTouch, soundcork and others
+
+If a speaker uses another replacement of the Bose cloud (e.g. AfterTouch or soundcork),
+fhempy doesn't switch it over on its own: both would change the speaker. The reading
+`cloud_setup` shows `waiting: ...`, `other_cloud` names the software, and the device page
+explains how to remove it (for AfterTouch: undo the migration in its web interface, then
+stop and remove it, e.g. `docker stop soundtouch-service && docker rm soundtouch-service`).
+Afterwards `set <name> local_cloud_setup` switches the speaker over, presets are kept.
+
 ## Define
 
 ```
@@ -83,7 +100,7 @@ offline), `presence`, `IP`, `deviceName`, `model`, `deviceID`, `softwareVersion`
 `channel_01` .. `channel_06` (preset names), `recent_01` .. `recent_15`, `zoneMaster`,
 `zoneMember_1` .., `connectedDLNAServers`, `supportClockDisplay`, `clockDisplay`.
 
-Additional: `account`, `cloud` (fhempy, bose, other), `cloud_setup`.
+Additional: `account`, `cloud` (fhempy, bose, other), `cloud_setup`, `other_cloud`.
 
 ## Attributes
 
