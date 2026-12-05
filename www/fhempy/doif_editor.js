@@ -813,6 +813,8 @@
       s_msg: "Nachricht", s_set: "setze", s_code: "Code", s_nothing: "nichts", s_wait: "{t} warten", s_any: "irgendein Ereignis",
       noWaitLabel: "sofort", thenDirect: "danach direkt", minShort: "Min.", secShort: "Sek.", hShort: "Std.",
       perlBlocks: "Perl-Modus: jeder Block ist ein eigener Ablauf.", codeOnly: "{t} wird als Code bearbeitet.",
+      proOn: "Code", proOff: "Visuell", proHelp: "Profi-Modus: die Regel als Code bearbeiten, mit Vorschlägen und Prüfung",
+      proIntro: "Profi-Modus: Strg+Leertaste schlägt Geräte, Readings und Befehle vor, FHEM prüft beim Tippen. Mit „Visuell“ geht es zurück zur Ansicht.",
       editCode: "Bearbeiten", liveCode: "So steht es in FHEM", phoneAdd: "Hinzufügen", whatNow: "Jetzt",
       saveFirst: "Erst speichern, dann ausführen.", deleted: "Gelöscht",
       wholeRoom: "Ganzer Raum", wholeRoomD: "zählt auch neue Geräte im Raum", roomWhat: "{r}: worauf soll die Regel achten?",
@@ -883,6 +885,8 @@
       s_msg: "Message", s_set: "set", s_code: "Code", s_nothing: "nothing", s_wait: "wait {t}", s_any: "any event",
       noWaitLabel: "immediately", thenDirect: "then right away", minShort: "min", secShort: "s", hShort: "h",
       perlBlocks: "Perl mode: every block is a flow of its own.", codeOnly: "{t} is edited as code.",
+      proOn: "Code", proOff: "Visual", proHelp: "Pro mode: edit the rule as code, with suggestions and checks",
+      proIntro: "Pro mode: Ctrl+Space suggests devices, readings and commands, FHEM checks while you type. “Visual” goes back to the visual view.",
       editCode: "Edit", liveCode: "As it is in FHEM", phoneAdd: "Add", whatNow: "Now",
       saveFirst: "Save first, then run.", deleted: "Deleted",
       wholeRoom: "Whole room", wholeRoomD: "new devices in the room count too", roomWhat: "{r}: what should the rule watch?",
@@ -1463,7 +1467,7 @@
 
   function studioState() {
     S.sel = null; S.undo = []; S.redo = []; S.last = S.model ? strip(S.model) : ""; S.insp = S.insp || "test";
-    S.palQ = ""; S.sheet = null; S.pick = null; S.pickAll = false; S.codeEdit = false; S.liveCode = null;
+    S.palQ = ""; S.sheet = null; S.pick = null; S.pickAll = false; S.codeEdit = false; S.liveCode = null; S.pro = false;
   }
   function changed(keepSel) {
     if (S.model) {
@@ -1540,6 +1544,7 @@
       ".st-title .sub input{font-size:12px;font-weight:500;color:var(--mu);width:auto;padding:0 6px;height:20px;margin:0}" +
       ".st-pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:11px;font-size:12px;font-weight:600;background:var(--line2);color:var(--mu);white-space:nowrap}" +
       ".st-pill.g{background:var(--green2);color:var(--green)}.st-pill.a{background:var(--amber2);color:#9A5B00}.st-pill.r{background:var(--red2);color:var(--red)}" +
+      ".st-btn.on{background:#1B2028;border-color:#1B2028;color:#fff}.st-canvas .pe-body textarea{min-height:360px}" +
       ".st-btn{height:36px;padding:0 16px;border-radius:18px;display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:600;border:1px solid var(--line);background:#fff;color:var(--tx);cursor:pointer;white-space:nowrap}" +
       ".st-btn.p{background:var(--blue);border-color:var(--blue);color:#fff}.st-btn.p:hover{background:#2766AB}.st-btn.sm{height:30px;padding:0 12px;font-size:13px}" +
       ".st-btn.q{border-color:transparent;background:transparent;color:var(--blue)}.st-btn.r{color:var(--red)}" +
@@ -1660,6 +1665,60 @@
       "</style>");
   }
 
+  /* code editor for power users (doif_editor_pro.js) */
+  var proLoading = false;
+  function proWatch(root) {
+    if (!window.fhempyProEditor) {
+      if (!proLoading) {
+        proLoading = true;
+        jQuery.getScript(FW_root + "/fhempy/doif_editor_pro.js", function () { proWatch(root); });
+      }
+      return;
+    }
+    fhempyProEditor.setup({
+      lang: function () { return S.lang; },
+      devices: function () { return S.catalog || []; },
+      attrs: DOIF_ATTRS,
+      self: function () { return S.rule ? S.rule.name : ""; },
+      check: function (text, mode, full, cb) {
+        getJSON("check " + b64({ text: text, mode: mode, type: S.rule ? S.rule.type : "DOIF", name: S.rule ? S.rule.name : "", fhem: full }), cb);
+      },
+      modeOf: function (ta) {
+        var $ta = $(ta), code = $ta.attr("data-code");
+        if (code === "def") return { mode: S.rule && S.rule.type === "DOIF" ? "doif" : "fhem", full: true };
+        if (code === "attrs") return { mode: "attrs" };
+        if ($ta.is("[data-perl]")) return { mode: "perl" };
+        if ($ta.attr("data-f") === "code") return { mode: "doif" };
+        if ($ta.attr("data-pm")) return { mode: $ta.attr("data-pm") };
+        return null;
+      }
+    });
+    fhempyProEditor.watch(root);
+  }
+  function togglePro() {
+    if (!S.model || S.model.mode !== "fhem" || S.model.error) return;
+    if (!S.pro) {
+      getJSON("code " + b64({ model: S.model }), function (data) {
+        if (data.error) { toast(data.error); return; }
+        S.code = { def: data.def || "", attrs: data.attrs || {} };
+        S.pro = true; S.codeEdit = true; S.sel = null;
+        try { localStorage.setItem("fhempyDoifPro", "1"); } catch (e) { /* ignore */ }
+        renderStudio();
+      });
+      return;
+    }
+    var code = readStudioCode();
+    // switching the view alone changes nothing: a saved rule stays saved
+    var wasDirty = S.dirty;
+    getJSON("parse " + b64({ def: code.def, attrs: code.attrs, name: S.rule.name }), function (data) {
+      if (!data.model || data.model.error) { toast((data.model && data.model.error) || data.error || t("error")); return; }
+      S.model = data.model; S.code = code; S.pro = false; S.codeEdit = false; S.sel = null;
+      try { localStorage.setItem("fhempyDoifPro", "0"); } catch (e) { /* ignore */ }
+      changed();
+      if (!wasDirty) { S.dirty = false; renderStudio(); }
+    });
+  }
+
   function renderStudio() {
     var $st = $("#fhempyStudio");
     if (!S.rule) { $st.remove(); $("html").css("overflow", ""); return; }
@@ -1667,6 +1726,7 @@
       $st = $('<div class="st" id="fhempyStudio"></div>');
       $("body").append($st);
       bindStudio($st);
+      proWatch($st[0]);
     }
     $("html").css("overflow", "hidden");
     var r = S.rule, miss = missingList();
@@ -1677,6 +1737,7 @@
       '<input data-meta="room" list="stRooms" size="' + Math.max(6, roomOf(r.attrs.room).length + 2) + '" value="' + attr(roomOf(r.attrs.room)) + '" placeholder="' + attr(t("room_")) + '"><datalist id="stRooms">' +
       (S.overview.rooms || []).map(function (x) { return '<option value="' + attr(x) + '">'; }).join("") + "</datalist>" +
       (S.dirty ? '<span class="st-pill a">' + esc(t("unsaved")) + "</span>" : r.isNew ? "" : '<span class="st-pill g">' + esc(t("saved")) + "</span>") + "</div></div>" +
+      (S.model && S.model.mode === "fhem" && !S.model.error ? '<button class="st-btn sm hide-s' + (S.pro ? " on" : "") + '" data-s="pro" title="' + attr(t("proHelp")) + ' (Ctrl+E)">' + icon("code", "s") + esc(S.pro ? t("proOff") : t("proOn")) + "</button>" : "") +
       '<button class="st-ib hide-s" data-s="undo" title="' + attr(t("undo")) + ' (Ctrl+Z)"' + (S.undo.length ? "" : " disabled") + ">" + icon("undo") + "</button>" +
       '<button class="st-ib hide-s" data-s="redo" title="' + attr(t("redo")) + ' (Ctrl+Y)"' + (S.redo.length ? "" : " disabled") + ">" + icon("redo") + "</button>" +
       (r.isNew ? "" : '<button class="st-tg' + (isDisabled() ? "" : " on") + '" data-s="enable" title="' + attr(isDisabled() ? t("disabled") : t("enabled")) + '"></button>') +
@@ -1850,6 +1911,10 @@
   function renderCanvas() {
     var $c = $("#fhempyStudio .st-canvas"), m = S.model, h = '<div class="st-cw">';
     if (!$c.length) return;
+    if (S.pro && m && m.mode === "fhem" && !m.error) {
+      $c.html(h + '<div class="st-hint info">' + icon("code") + "<span>" + esc(t("proIntro")) + "</span></div>" + codeEditorHtml(true) + "</div>");
+      return;
+    }
     if (!m || m.mode !== "fhem" || m.error) {
       if (m && m.error) h += '<div class="st-hint err">' + esc(m.error) + "</div>";
       if (m && m.mode === "perl") h += perlHtml();
@@ -1939,7 +2004,7 @@
     else if (o && !isGroup(o)) h = leafInspector(o);
     else {
       S.sel = null;
-      var tabs = S.model && S.model.mode === "fhem" && !S.model.error ? ["test", "settings", "code", "versions"] : ["versions"];
+      var tabs = S.model && S.model.mode === "fhem" && !S.model.error ? (S.pro ? ["test", "settings", "versions"] : ["test", "settings", "code", "versions"]) : ["versions"];
       if (tabs.indexOf(S.insp) < 0) S.insp = tabs[0];
       h = '<div class="st-tabs">' + tabs.map(function (k) { return '<a class="' + (S.insp === k ? "on" : "") + '" data-insp="' + k + '">' + esc(t(k === "test" ? "test" : k === "settings" ? "settings" : k === "code" ? "code_" : "versions_")) + "</a>"; }).join("") + "</div>";
       h += '<div class="st-ibody">' + (S.insp === "test" ? testPanel() : S.insp === "settings" ? settingsPanel() : S.insp === "code" ? codePanel() : versionsPanel()) + "</div>";
@@ -2079,7 +2144,7 @@
     } else if (c.t === "setreading") {
       h += '<div class="st-f"><label>' + esc(t("device")) + '</label><input class="st-in" data-f="srdev" value="' + attr(c.dev) + '"></div><div class="st-f"><label>' + esc(t("reading")) + '</label><input class="st-in" data-f="srreading" value="' + attr(c.reading) + '"></div>' +
         '<div class="st-f"><label>' + esc(t("valueQ")) + '</label><input class="st-in" data-f="srvalue" value="' + attr(c.value) + '"></div>';
-    } else h += '<div class="st-f"><label>' + esc(c.t === "perl" ? t("k_perl") : t("k_fhem")) + '</label><textarea data-f="text" rows="6">' + esc(c.text || "") + "</textarea></div>";
+    } else h += '<div class="st-f"><label>' + esc(c.t === "perl" ? t("k_perl") : t("k_fhem")) + '</label><textarea data-f="text" data-pm="' + (c.t === "perl" ? "perl" : "fhem") + '" rows="6">' + esc(c.text || "") + "</textarea></div>";
     return h + "</div>";
   }
   function waitInspector(b) {
@@ -2333,7 +2398,7 @@
 
   function saveStudio() {
     var r = S.rule;
-    if (S.model && S.model.mode === "fhem" && !S.model.error) {
+    if (!S.pro && S.model && S.model.mode === "fhem" && !S.model.error) {
       var miss = missingList();
       if (miss.length) { toast(t("missing", { n: miss.length })); nextMissing(); return; }
       cleanBlocks(S.model);
@@ -2376,6 +2441,9 @@
         try { history.replaceState(null, "", "#rule=" + encodeURIComponent(name)); } catch (e) { /* ignore */ }
         renderStudio();
         if (S.model && S.model.mode === "fhem") { checkNow(); prefetchRecent(); }
+        var pro = false;
+        try { pro = localStorage.getItem("fhempyDoifPro") === "1"; } catch (e) { /* ignore */ }
+        if (pro && S.model && S.model.mode === "fhem" && !S.model.error) togglePro();
       });
     });
   }
@@ -2499,6 +2567,7 @@
             if (parts.length) a["do"] = parts.join(" "); else delete a["do"];
           } else if (a[an]) delete a[an]; else a[an] = on;
           changed(true); break;
+        case "pro": togglePro(); break;
         case "codeedit":
           S.code = { def: S.liveCode ? S.liveCode.def : S.code.def, attrs: S.liveCode ? S.liveCode.attrs : S.code.attrs }; S.codeEdit = true; renderInspector(); break;
         case "applycode":
@@ -2699,6 +2768,7 @@
       if (!S.rule || !$("#fhempyStudio").length) return;
       var inField = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName), mod = e.ctrlKey || e.metaKey;
       if (mod && e.key === "s") { e.preventDefault(); saveStudio(); return; }
+      if (mod && (e.key === "e" || e.key === "E")) { e.preventDefault(); togglePro(); return; }
       if (inField) return;
       if (mod && (e.key === "z" || e.key === "Z")) { e.preventDefault(); undo(!e.shiftKey); return; }
       if (mod && e.key === "y") { e.preventDefault(); undo(false); return; }
