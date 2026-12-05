@@ -23,7 +23,14 @@
   }
 
   $(function () {
-    var block = $("#menu table.room.roomBlock1");
+    // the block with the room links (roomBlock1 holds "Save config" in some
+    // styles, the rooms are in roomBlock2 then)
+    var block = $();
+    var most = 0;
+    $("#menu table.room").each(function () {
+      var count = $(this).find("a").filter(function () { return roomOf($(this).attr("href")) !== null; }).length;
+      if (count > most) { most = count; block = $(this); }
+    });
     if (!block.length || !tech.length) return;
     var rows = block.find("tr").filter(function () {
       var room = roomOf($(this).find("a").attr("href"));
@@ -39,12 +46,12 @@
       (de ? "Räume einrichten" : "Set up rooms") + "</a></div></td></tr>");
     rows.addClass("fhempyTechRow").detach();
     block.append(head).append(rows).append(setup);
-    rows.add(setup).toggle(open);
+    rows.toggle(open);
     head.find("a").on("click", function (e) {
       e.preventDefault();
       open = !open;
       localStorage.setItem(KEY, open ? "1" : "0");
-      rows.add(setup).toggle(open);
+      rows.toggle(open);
       $(this).text((open ? "▾ " : "▸ ") + (de ? "Technik" : "Technical") + " (" + rows.length + ")");
     });
   });
