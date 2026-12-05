@@ -1,6 +1,6 @@
 {
   "requirements": [
-    "lxml==6.1.3"
+    "lxml==6.2.0"
   ],
   "installer": {
     "title": "Wiener Netze Smart Meter",
