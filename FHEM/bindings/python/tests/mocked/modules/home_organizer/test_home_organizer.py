@@ -298,3 +298,6 @@ def test_dummy_lamp_shown_in_room():
     rooms = {r["name"]: r for r in overview(infos, classes)["rooms"]}
     ids = [d["id"] for d in rooms["Küche"]["devices"]]
     assert "Dummy_Lamp" in ids and "Flag" not in ids
+    infos["Dummy_Lamp"]["room"] = ""
+    unassigned = [d["id"] for d in overview(infos, classes)["unassigned"]]
+    assert "Dummy_Lamp" in unassigned and "Flag" not in unassigned

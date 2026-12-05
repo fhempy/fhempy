@@ -117,7 +117,7 @@ def overview(infos, classes, gateways=()):
         info = infos[name]
         if (
             not classify.is_home_device(info, gateways)
-            or info.get("TYPE") in NO_ROOM_TYPES
+            or (info.get("TYPE") in NO_ROOM_TYPES and not info.get("HOME"))
             or classify.real_rooms_of(info, classes)
             or dashboard_model.kind_of(info) is None
         ):
