@@ -1,0 +1,335 @@
+"""Search: one search box for everything in FHEM (Ctrl+K on every page).
+
+FHEMWEB loads www/fhempy/search.js on every page as extension (FWEXT). The
+script asks this device with `get <name> query <data>` for the results of
+what was typed. The list of all devices (names, rooms, set commands,
+readings, attributes) is kept here and built again in the background after
+FHEM reports a change (global DEFINED, DELETED, RENAMED, ATTR, ...), so a
+query never waits for getAllSets of all devices.
+"""
+
+import asyncio
+import base64
+import binascii
+import json
+import re
+import time
+
+from .. import fhem, generic
+from . import engine
+
+FWEXT_KEY = "/fhempy_search"
+# the list is built again this long after the last change reported by FHEM
+REBUILD_DELAY = 2
+# readings come and go without global event, at most this old
+MAX_AGE = 600
+# a query waits at most this long for the first list
+FIRST_WAIT = 2
+# current state is shown for this many results
+STATE_RESULTS = 12
+GLOBAL_CHANGES = ("DEFINED", "DELETED", "RENAMED", "MODIFIED", "ATTR", "DELETEATTR")
+# FHEMWEB rooms which aren't rooms of the home
+HIDDEN_ROOMS = {"hidden", "unsorted", "everything", ""}
+SKIP_TYPES = ("FHEMWEB", "telnet", "eventTypes")
+
+
+def decode(token):
+    """query of the page: base64url JSON without padding, FHEM would take a
+    "=" as named argument"""
+    text = str(token or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
+        raise ValueError("invalid data")
+    try:
+        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        return json.loads(raw.decode("utf-8"))
+    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"invalid data: {exc}") from exc
+
+
+def dumps(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def parse_sets(text):
+    """getAllSets text -> [{cmd, options}]"""
+    result = []
+    for word in str(text or "").split():
+        cmd, _, options = word.partition(":")
+        if cmd and cmd != "?":
+            result.append({"cmd": cmd, "options": options})
+    return result
+
+
+def names_of(text):
+    """getAllGets/getAllAttr text -> names"""
+    result = []
+    for word in str(text or "").split():
+        name = word.partition(":")[0]
+        if name and name != "?" and name not in result:
+            result.append(name)
+    return result
+
+
+def device_kind(info):
+    try:
+        from ..matter_bridge import devices as bridge_devices
+
+        return bridge_devices.detect_type(
+            {
+                "TYPE": info.get("TYPE", ""),
+                "NAME": info.get("NAME", ""),
+                "alias": info.get("alias", ""),
+                "sets": info.get("sets", ""),
+                "readings": {r: "" for r in info.get("readings", [])},
+                "attrs": {"genericDeviceType": info.get("genericDeviceType", "")},
+            }
+        )
+    except Exception:
+        return None
+
+
+def build_catalog(devices):
+    """FHEM answer -> catalog for engine.search"""
+    result = []
+    rooms = {}
+    types = set()
+    for name, info in sorted(devices.items(), key=lambda item: item[0].lower()):
+        if info.get("TYPE") in SKIP_TYPES:
+            continue
+        types.add(info.get("TYPE", ""))
+        for room in str(info.get("room") or "").split(","):
+            room = room.strip()
+            if room and room.lower() != "hidden":
+                rooms[room] = rooms.get(room, 0) + 1
+        result.append(
+            {
+                "name": name,
+                "alias": info.get("alias", ""),
+                "room": info.get("room", ""),
+                "group": info.get("group", ""),
+                "type": info.get("TYPE", ""),
+                "kind": device_kind(info),
+                "sets": parse_sets(info.get("sets", "")),
+                "gets": names_of(info.get("gets", "")),
+                "attrs": names_of(info.get("attrs", "")),
+                "readings": sorted(info.get("readings", [])),
+            }
+        )
+    types.discard("")
+    return {
+        "devices": result,
+        "rooms": dict(sorted(rooms.items(), key=lambda r: r[0].lower())),
+        "types": sorted(types),
+    }
+
+
+class search(generic.FhemModule):
+    def __init__(self, logger):
+        super().__init__(logger)
+        self._catalog = None
+        self._catalog_time = 0
+        self._build_task = None
+        self._rebuild_task = None
+        self._stopping = False
+
+    # FHEM FUNCTION
+    async def Define(self, hash, args, argsh):
+        self.hash = hash
+        await super().Define(hash, args, argsh)
+        await self.set_set_config(
+            {
+                "refresh": {
+                    "help": "Reads the list of all devices again (happens on "
+                    "its own after every change in FHEM)."
+                },
+            }
+        )
+        await self.set_get_config(
+            {
+                "query": {
+                    "args": ["data"],
+                    "help": "Results for a query of the search box as JSON "
+                    "(used by the search box).",
+                },
+                "find": {
+                    "args": ["text"],
+                    "text": True,
+                    "help": "Results for a text as JSON, e.g. get search find "
+                    "kitchen light on",
+                },
+            }
+        )
+        await self.set_attr_config(
+            {
+                "hotkey": {
+                    "default": "1",
+                    "options": "0,1",
+                    "help": "Opens the search box with Ctrl+K (Cmd+K on the Mac) "
+                    "and / on every FHEMWEB page and shows the search button.",
+                },
+                "language": {
+                    "default": "",
+                    "options": ",DE,EN",
+                    "help": "Language, default from attr global language.",
+                },
+            }
+        )
+        await self.set_icon("system_search")
+        fhem.register_event_listener("global", self.handle_global)
+        await fhem.setEventDevices(self.hash, ["global"])
+        await fhem.readingsSingleUpdate(self.hash, "state", "starting", 1)
+        self.create_async_task(self.start())
+
+    # FHEM FUNCTION
+    async def Undefine(self, hash):
+        self._stopping = True
+        fhem.unregister_event_listener("global", self.handle_global)
+        await self.setup_hotkey(False)
+        await super().Undefine(hash)
+
+    async def start(self):
+        await self.setup_hotkey(str(self._attr_hotkey) == "1")
+        await self.refresh()
+        await fhem.readingsSingleUpdate(self.hash, "state", "ready", 1)
+
+    async def set_attr_hotkey(self, hash):
+        if not self._stopping and hasattr(self, "hash"):
+            await self.setup_hotkey(str(self._attr_hotkey) == "1")
+
+    async def set_attr_language(self, hash):
+        if not self._stopping and hasattr(self, "hash"):
+            await self.setup_hotkey(str(self._attr_hotkey) == "1")
+
+    async def setup_hotkey(self, enable):
+        """FHEMWEB loads the script on every page as extension"""
+        key = fhem.perlString(FWEXT_KEY)
+        if enable:
+            script = fhem.perlString(
+                "/fhempy/search.js?search="
+                + self.hash["NAME"]
+                + "&lang="
+                + await self.language()
+            )
+            cmd = f"$data{{FWEXT}}{{{key}}}{{SCRIPT}} = {script}; 'ok'"
+        else:
+            cmd = f"delete $data{{FWEXT}}{{{key}}}; 'ok'"
+        await fhem.sendCommandHash(self.hash, cmd)
+
+    async def language(self):
+        lang = str(getattr(self, "_attr_language", "") or "")
+        if not lang:
+            cmd = "AttrVal('global', 'language', 'EN')"
+            lang = str(await fhem.sendCommandHash(self.hash, cmd))
+        return "DE" if lang.upper() == "DE" else "EN"
+
+    # --- list of all devices ----------------------------------------------
+
+    async def handle_global(self, device, reading, value):
+        words = str(value).split(" ")
+        if words[0] in GLOBAL_CHANGES:
+            self.schedule_rebuild()
+
+    def schedule_rebuild(self):
+        """one rebuild after a burst of changes (e.g. include of a config)"""
+        if self._rebuild_task is not None and not self._rebuild_task.done():
+            return
+
+        async def later():
+            await asyncio.sleep(REBUILD_DELAY)
+            await self.refresh()
+
+        self._rebuild_task = self.create_async_task(later())
+
+    def refresh(self):
+        if self._build_task is None or self._build_task.done():
+            self._build_task = self.create_async_task(self.build())
+        return self._build_task
+
+    async def set_refresh(self, hash, params):
+        await self.refresh()
+        return ""
+
+    async def fetch_devices(self):
+        cmd = (
+            "my %r; foreach my $d (keys %defs) { my $h = $defs{$d};"
+            " next if (!$h || $h->{TEMPORARY} || defined($h->{SNIPPET}));"
+            " $r{$d} = { NAME => $d, TYPE => $h->{TYPE},"
+            " alias => AttrVal($d, 'alias', ''), room => AttrVal($d, 'room', ''),"
+            " group => AttrVal($d, 'group', ''),"
+            " genericDeviceType => AttrVal($d, 'genericDeviceType', ''),"
+            " readings => [grep { !/^\\./ } keys %{$h->{READINGS} // {}}],"
+            " sets => (getAllSets($d) // ''), gets => (getAllGets($d) // ''),"
+            " attrs => (getAllAttr($d) // '') } } to_json(\\%r)"
+        )
+        answer = await fhem.sendCommandHash(self.hash, cmd)
+        try:
+            return json.loads(answer)
+        except (TypeError, ValueError):
+            self.logger.error(f"Unexpected answer of FHEM: {str(answer)[:300]}")
+            return None
+
+    async def build(self):
+        devices = await self.fetch_devices()
+        if not devices:
+            return
+        self._catalog = build_catalog(devices)
+        self._catalog_time = time.time()
+        await fhem.readingsSingleUpdate(
+            self.hash, "devices", len(self._catalog["devices"]), 1
+        )
+
+    async def catalog(self):
+        if self._catalog is None:
+            try:
+                await asyncio.wait_for(asyncio.shield(self.refresh()), FIRST_WAIT)
+            except Exception:
+                self.logger.debug("Device list not ready yet", exc_info=True)
+        elif time.time() - self._catalog_time > MAX_AGE:
+            self.refresh()
+        return self._catalog
+
+    # --- queries ----------------------------------------------------------
+
+    async def current_states(self, names):
+        if not names:
+            return {}
+        items = ",".join(fhem.perlString(n) for n in names)
+        cmd = (
+            "my %r; foreach my $d (" + items + ") { next if (!$defs{$d});"
+            " $r{$d} = substr(ReadingsVal($d, 'state', $defs{$d}{STATE} // ''),"
+            " 0, 60) } to_json(\\%r)"
+        )
+        try:
+            return json.loads(await fhem.sendCommandHash(self.hash, cmd))
+        except (TypeError, ValueError):
+            return {}
+
+    async def answer(self, text):
+        lang = await self.language()
+        catalog = await self.catalog()
+        if catalog is None:
+            return dumps({"pending": True, "lang": lang, "results": []})
+        results = engine.search(catalog, text, lang, HIDDEN_ROOMS)
+        names = []
+        for result in results:
+            if result.get("device") and result["device"] not in names:
+                names.append(result["device"])
+        states = await self.current_states(names[:STATE_RESULTS])
+        for result in results:
+            if result.get("device") in states and result["kind"] in (
+                "device",
+                "action",
+            ):
+                result["state"] = states[result["device"]]
+        return dumps({"lang": lang, "results": results})
+
+    async def get_query(self, hash, params):
+        try:
+            data = decode(params.get("data", ""))
+        except ValueError as exc:
+            return dumps({"error": str(exc)})
+        text = data.get("q", "") if isinstance(data, dict) else ""
+        return await self.answer(str(text)[:200])
+
+    async def get_find(self, hash, params):
+        return await self.answer(str(params.get("text", "")))

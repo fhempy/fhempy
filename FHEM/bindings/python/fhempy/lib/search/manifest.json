@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Search",
+    "description": "One search box for everything in FHEM: devices, rooms, readings and commands, Ctrl+K on every page",
+    "category": "tools",
+    "order": 10,
+    "name": "search",
+    "single": true,
+    "icon": "🔍"
+  }
+}

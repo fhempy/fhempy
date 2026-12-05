@@ -1,0 +1,655 @@
+"""Finds devices, rooms, commands, readings and FHEM commands for a query.
+
+Pure functions without FHEM access, search.py keeps the catalog of all
+devices up to date and calls search() for every query of the search box.
+
+A result is a dict:
+    kind    page, room, action, device, reading, attr, command, complete, help
+    title   main text
+    sub     smaller text below (room, type, value ...)
+    device  device name (if any)
+    go      what happens on Enter: {"url": ...}, {"cmd": ...} (FHEM command,
+            the answer is shown) or {"fill": ...} (replaces the query)
+    score   higher is better
+"""
+
+import re
+from urllib.parse import quote
+
+MAX_RESULTS = 30
+
+# words of a spoken command -> set commands which do it, in this order
+VERBS = {
+    "on": ("on",),
+    "an": ("on",),
+    "ein": ("on",),
+    "einschalten": ("on",),
+    "anschalten": ("on",),
+    "anmachen": ("on",),
+    "off": ("off",),
+    "aus": ("off",),
+    "ausschalten": ("off",),
+    "ausmachen": ("off",),
+    "toggle": ("toggle",),
+    "umschalten": ("toggle",),
+    "open": ("open", "up", "on"),
+    "auf": ("open", "up", "on"),
+    "oeffnen": ("open", "up", "on"),
+    "oeffne": ("open", "up", "on"),
+    "hoch": ("up", "open"),
+    "up": ("up", "open"),
+    "close": ("close", "down", "off"),
+    "zu": ("close", "down", "off"),
+    "schliessen": ("close", "down", "off"),
+    "schliesse": ("close", "down", "off"),
+    "runter": ("down", "close"),
+    "down": ("down", "close"),
+    "stop": ("stop",),
+    "stopp": ("stop",),
+    "lock": ("lock",),
+    "absperren": ("lock",),
+    "zusperren": ("lock",),
+    "unlock": ("unlock",),
+    "aufsperren": ("unlock",),
+    "play": ("play",),
+    "pause": ("pause",),
+}
+# commands which take a percentage, "Küche 50%"
+PERCENT_SETS = ("pct", "dim", "brightness", "position", "volume", "level")
+# words which only fill the sentence
+FILLERS = {
+    "das",
+    "die",
+    "der",
+    "den",
+    "dem",
+    "im",
+    "in",
+    "bitte",
+    "mach",
+    "mache",
+    "schalte",
+    "schalt",
+    "the",
+    "turn",
+    "switch",
+    "please",
+    "set",
+    "to",
+    "auf",
+}
+# words for kinds of devices, "Licht Küche an" switches the lights of the room
+KIND_WORDS = {
+    "licht": ("light", "dimmer"),
+    "lichter": ("light", "dimmer"),
+    "lampe": ("light", "dimmer"),
+    "lampen": ("light", "dimmer"),
+    "light": ("light", "dimmer"),
+    "lights": ("light", "dimmer"),
+    "lamp": ("light", "dimmer"),
+    "rollo": ("blind",),
+    "rollos": ("blind",),
+    "rolladen": ("blind",),
+    "rollladen": ("blind",),
+    "jalousie": ("blind",),
+    "blind": ("blind",),
+    "blinds": ("blind",),
+    "steckdose": ("outlet", "switch"),
+    "plug": ("outlet", "switch"),
+    "heizung": ("thermostat",),
+    "thermostat": ("thermostat",),
+}
+
+# FHEM commands, a query starting with one of them can be run as it is
+FHEM_COMMANDS = (
+    "attr",
+    "cancel",
+    "copy",
+    "define",
+    "defmod",
+    "delete",
+    "deleteattr",
+    "deletereading",
+    "displayattr",
+    "get",
+    "include",
+    "inform",
+    "list",
+    "modify",
+    "notice",
+    "reload",
+    "rename",
+    "save",
+    "set",
+    "setdefaultattr",
+    "setreading",
+    "setstate",
+    "shutdown",
+    "sleep",
+    "trigger",
+    "update",
+    "version",
+    "{",
+)
+# pages of FHEMWEB which are not devices
+PAGES = (
+    ("Everything", "Alles", "?room=all", "everything all devices alle geräte"),
+    ("Event monitor", "Event-Monitor", "?cmd=style%20eventMonitor", "events log"),
+    ("Logfile", "Logdatei", "/FileLog_logWrapper?dev=Logfile&type=text", "log"),
+    ("Edit files", "Dateien bearbeiten", "?cmd=style%20list", "config fhem.cfg"),
+    ("Select style", "Stil wählen", "?cmd=style%20select", "style theme"),
+    ("Unsorted", "Unsortiert", "?room=Unsorted", "unsorted"),
+    ("Save config", "Konfiguration speichern", "", "save speichern"),
+)
+
+_UMLAUTS = (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"))
+
+
+def plain(text):
+    """lower case, umlauts written out, only letters and digits"""
+    text = str(text or "").lower()
+    for a, b in _UMLAUTS:
+        text = text.replace(a, b)
+    return re.sub(r"[^a-z0-9]+", "", text)
+
+
+def words(text):
+    """words of a name: wz_LampeDecke -> [wz, lampe, decke]"""
+    text = re.sub(r"([a-zäöü])([A-ZÄÖÜ])", r"\1 \2", str(text or ""))
+    return [plain(w) for w in re.split(r"[\s_.\-:,/]+", text) if plain(w)]
+
+
+def match(query, text):
+    """how well query matches text, 0 = not at all, 100 = exactly"""
+    q = plain(query)
+    t = plain(text)
+    if not q or not t:
+        return 0
+    if q == t:
+        return 100
+    if t.startswith(q):
+        return 85
+    if any(w.startswith(q) for w in words(text)):
+        return 75
+    if q in t:
+        return 60
+    if len(q) >= 3 and _subsequence(q, t):
+        return 25
+    return 0
+
+
+def _subsequence(q, t):
+    pos = 0
+    for char in q:
+        pos = t.find(char, pos)
+        if pos < 0:
+            return False
+        pos += 1
+    return True
+
+
+def label(device):
+    """alias, otherwise the name"""
+    return device.get("alias") or device["name"]
+
+
+def real_rooms(device, hidden):
+    return [
+        r
+        for r in str(device.get("room") or "").split(",")
+        if r and r.lower() not in hidden
+    ]
+
+
+def _sub(device, lang, hidden):
+    parts = []
+    rooms = real_rooms(device, hidden)
+    if rooms:
+        parts.append(", ".join(rooms))
+    parts.append(device.get("type", ""))
+    if device.get("alias") and device["alias"] != device["name"]:
+        parts.append(device["name"])
+    return " · ".join(p for p in parts if p)
+
+
+def device_score(device, query, hidden=()):
+    """match of a query with several words against a device: every word must
+    match the name, alias, room, type or group"""
+    fields = [
+        (device["name"], 1.0),
+        (device.get("alias", ""), 1.0),
+        (device.get("type", ""), 0.6),
+        (device.get("group", ""), 0.5),
+    ] + [(room, 0.7) for room in real_rooms(device, hidden)]
+    total = 0
+    for word in query.split():
+        best = max((match(word, text) * weight for text, weight in fields), default=0)
+        if best <= 0:
+            return 0
+        total += best
+    return total / max(1, len(query.split()))
+
+
+def _url(path):
+    return {"url": path}
+
+
+def search(catalog, query, lang="EN", hidden=(), limit=MAX_RESULTS):
+    """results for a query, best first"""
+    raw = str(query or "").lstrip()
+    query = raw.strip()
+    de = lang == "DE"
+    devices = catalog.get("devices", [])
+    if not query:
+        return []
+    results = []
+    first = query.split()[0].lower() if query.split() else ""
+    if first in FHEM_COMMANDS or query.startswith("{"):
+        commands = command_results(catalog, raw, de)
+        if any(r["kind"] == "complete" for r in commands) or len(query.split()) > 1:
+            return sorted(commands, key=lambda r: -r["score"])[:limit]
+        results += commands
+    if ":" in query and " " not in query.strip():
+        results += reading_results(catalog, query, de)
+    results += action_results(catalog, query, de, hidden)
+    results += room_results(catalog, query, de)
+    results += page_results(query, de)
+    for device in devices:
+        score = device_score(device, query, hidden)
+        if score <= 0:
+            continue
+        results.append(
+            {
+                "kind": "device",
+                "title": label(device),
+                "sub": _sub(device, lang, hidden),
+                "device": device["name"],
+                "icon": device.get("kind") or "",
+                "go": _url("?detail=" + quote(device["name"])),
+                "score": score,
+            }
+        )
+    if len(query) >= 3:
+        results += reading_name_results(catalog, query, de)
+        results += help_results(catalog, query, de)
+    seen = set()
+    unique = []
+    for result in sorted(results, key=lambda r: -r["score"]):
+        key = (result["kind"], result["title"], result.get("device"))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(result)
+    return unique[:limit]
+
+
+def page_results(query, de):
+    results = []
+    for en, ger, path, extra in PAGES:
+        score = max(match(query, en), match(query, ger), match(query, extra) * 0.8)
+        if score <= 0:
+            continue
+        if not path:
+            results.append(
+                {
+                    "kind": "command",
+                    "title": ger if de else en,
+                    "sub": "save",
+                    "go": {"cmd": "save"},
+                    "score": score,
+                }
+            )
+            continue
+        results.append(
+            {
+                "kind": "page",
+                "title": ger if de else en,
+                "sub": "FHEMWEB",
+                "go": _url(path),
+                "score": score - 5,
+            }
+        )
+    return results
+
+
+def room_results(catalog, query, de):
+    results = []
+    for room, count in catalog.get("rooms", {}).items():
+        score = match(query, room)
+        if score <= 0:
+            continue
+        results.append(
+            {
+                "kind": "room",
+                "title": room,
+                "sub": f"{count} " + ("Geräte" if de else "devices"),
+                "go": _url("?room=" + quote(room)),
+                "score": score + 3,
+            }
+        )
+    return results
+
+
+def _sets_of(device):
+    return {s["cmd"]: s.get("options", "") for s in device.get("sets", [])}
+
+
+def parse_sentence(query):
+    """'Licht Küche an' -> (verbs, kinds, percent, rest words)"""
+    verbs = ()
+    kinds = ()
+    percent = None
+    rest = []
+    for word in query.split():
+        key = plain(word)
+        number = re.fullmatch(r"(\d{1,3})\s*%?", word.strip())
+        if number and (word.endswith("%") or rest):
+            percent = min(100, int(number.group(1)))
+            continue
+        if key in VERBS and not verbs:
+            verbs = VERBS[key]
+            continue
+        if key in KIND_WORDS and not kinds:
+            kinds = KIND_WORDS[key]
+            continue
+        if key in FILLERS:
+            continue
+        rest.append(word)
+    return verbs, kinds, percent, rest
+
+
+def _room_of(rest, rooms):
+    """room named in the words of a spoken command"""
+    if not rest:
+        return None
+    scored = [(match(" ".join(rest), r), r) for r in rooms]
+    scored += [(match(w, r), r) for w in rest for r in rooms]
+    best = max(scored, default=(0, None))
+    return best[1] if best[0] >= 75 else None
+
+
+def _sentence_score(device, rest, room, kinds, hidden):
+    """how well a device fits the words of a spoken command, None: not"""
+    in_room = room is not None and room in str(device.get("room", "")).split(",")
+    if not rest:
+        return None if kinds else 0
+    words_left = [w for w in rest if room is None or match(w, room) < 75]
+    if not words_left and not in_room:
+        words_left = rest
+    score = device_score(device, " ".join(words_left), hidden) if words_left else 0
+    if (words_left and score <= 0) or (room is not None and not in_room and not score):
+        return None
+    return score + (20 if in_room else 0)
+
+
+def _command_for(sets, verbs, percent):
+    if percent is not None:
+        return next((f"{s} {percent}" for s in PERCENT_SETS if s in sets), None)
+    return next((v for v in verbs if v in sets), None)
+
+
+def action_results(catalog, query, de, hidden=()):
+    """'Küche Licht an', 'Rollo Bad 50%': the set command for matching devices"""
+    verbs, kinds, percent, rest = parse_sentence(query)
+    if not verbs and percent is None:
+        return []
+    results = []
+    room = _room_of(rest, catalog.get("rooms", {}))
+    candidates = []
+    for device in catalog.get("devices", []):
+        sets = _sets_of(device)
+        if not sets or (kinds and device.get("kind") not in kinds):
+            continue
+        score = _sentence_score(device, rest, room, kinds, hidden)
+        cmd = _command_for(sets, verbs, percent) if score is not None else None
+        if cmd is not None:
+            candidates.append((score, device, cmd))
+    candidates.sort(key=lambda c: -c[0])
+    if kinds and room is not None and len(candidates) > 1:
+        names = [c[1]["name"] for c in candidates if c[0] > 0]
+        same = {c[2] for c in candidates}
+        if names and len(same) == 1:
+            cmd = candidates[0][2]
+            results.append(
+                {
+                    "kind": "action",
+                    "title": (
+                        f"{room}: {len(names)} Geräte → {cmd}"
+                        if de
+                        else f"{room}: {len(names)} devices → {cmd}"
+                    ),
+                    "sub": ", ".join(names[:6]),
+                    "go": {"cmd": f"set {','.join(names)} {cmd}"},
+                    "score": 130,
+                }
+            )
+    for score, device, cmd in candidates[:6]:
+        results.append(
+            {
+                "kind": "action",
+                "title": f"{label(device)} → {cmd}",
+                "sub": f"set {device['name']} {cmd}",
+                "device": device["name"],
+                "icon": device.get("kind") or "",
+                "go": {"cmd": f"set {device['name']} {cmd}"},
+                "score": 110 + min(score, 100) / 10,
+            }
+        )
+    return results
+
+
+def reading_results(catalog, query, de):
+    """'device:reading' -> the reading"""
+    name, _, reading = query.partition(":")
+    results = []
+    for device in catalog.get("devices", []):
+        if match(name, device["name"]) < 75 and match(name, device.get("alias")) < 75:
+            continue
+        for rd in device.get("readings", []):
+            score = match(reading, rd) if reading else 50
+            if score <= 0:
+                continue
+            results.append(
+                {
+                    "kind": "reading",
+                    "title": f"{device['name']}:{rd}",
+                    "sub": label(device),
+                    "device": device["name"],
+                    "reading": rd,
+                    "go": _url("?detail=" + quote(device["name"])),
+                    "score": 90 + score / 10,
+                }
+            )
+    return results
+
+
+def reading_name_results(catalog, query, de):
+    """devices which have a reading of this name (only exact matches, there
+    are many readings)"""
+    q = plain(query)
+    results = []
+    for device in catalog.get("devices", []):
+        for rd in device.get("readings", []):
+            if plain(rd) == q:
+                results.append(
+                    {
+                        "kind": "reading",
+                        "title": f"{label(device)}: {rd}",
+                        "sub": f"{device['name']}:{rd}",
+                        "device": device["name"],
+                        "reading": rd,
+                        "go": _url("?detail=" + quote(device["name"])),
+                        "score": 40,
+                    }
+                )
+    return results[:8]
+
+
+def help_results(catalog, query, de):
+    """commandref of a module type or FHEM command"""
+    results = []
+    doc = "/docs/commandref_DE.html#" if de else "/docs/commandref.html#"
+    for type_ in sorted(catalog.get("types", [])):
+        if match(query, type_) >= 85:
+            results.append(
+                {
+                    "kind": "help",
+                    "title": f"{type_}: " + ("Hilfe" if de else "help"),
+                    "sub": "commandref",
+                    "go": _url(doc + type_),
+                    "score": 30,
+                }
+            )
+    for command in FHEM_COMMANDS:
+        if command != "{" and match(query, command) >= 85:
+            results.append(
+                {
+                    "kind": "help",
+                    "title": f"{command}: " + ("Hilfe" if de else "help"),
+                    "sub": "commandref",
+                    "go": _url(doc + command),
+                    "score": 28,
+                }
+            )
+    return results
+
+
+def _find_device(catalog, name):
+    for device in catalog.get("devices", []):
+        if device["name"] == name:
+            return device
+    return None
+
+
+def _complete(text, title, sub, score):
+    return {
+        "kind": "complete",
+        "title": title,
+        "sub": sub,
+        "go": {"fill": text},
+        "score": score,
+    }
+
+
+DEVICE_COMMANDS = (
+    "set",
+    "get",
+    "attr",
+    "deleteattr",
+    "list",
+    "delete",
+    "rename",
+    "defmod",
+    "modify",
+    "setreading",
+    "deletereading",
+    "trigger",
+    "displayattr",
+)
+
+
+def _completions(prefix, names, partial):
+    """names which fit the partial word, as completion of prefix"""
+    result = []
+    for name, sub in names.items():
+        score = match(partial, name) if partial else 50
+        if partial and score <= 0:
+            continue
+        result.append(_complete(f"{prefix}{name} ", name, sub, 150 + score / 10))
+    return result
+
+
+def _device_completions(catalog, parts):
+    partial = parts[1]
+    result = []
+    for device in catalog.get("devices", []):
+        score = max(match(partial, device["name"]), match(partial, device.get("alias")))
+        if partial and score <= 0:
+            continue
+        result.append(
+            _complete(
+                f"{parts[0]} {device['name']} ",
+                device["name"],
+                _sub(device, "", ()),
+                150 + score / 10,
+            )
+        )
+    return result
+
+
+def _names_of(device, command):
+    if command == "set":
+        return {n: _options_text(o) for n, o in _sets_of(device).items()}
+    if command == "get":
+        return {g: "" for g in device.get("gets", [])}
+    return {a: "" for a in device.get("attrs", [])}
+
+
+def command_results(catalog, query, de):
+    """FHEM command: the command itself and completions of the next word
+    (device, set command, attribute, value)"""
+    parts = query.split(" ")
+    command = parts[0].lower()
+    ends_open = query.endswith(" ")
+    complete = []
+    device = _find_device(catalog, parts[1]) if len(parts) > 2 else None
+    if command in DEVICE_COMMANDS and len(parts) == 2:
+        complete = _device_completions(catalog, parts)
+    elif device is not None and len(parts) == 3 and command in DEVICE_COMMANDS[:4]:
+        complete = _completions(
+            f"{parts[0]} {parts[1]} ", _names_of(device, command), parts[2]
+        )
+    elif device is not None and len(parts) == 4 and command == "set":
+        values = _option_values(_sets_of(device).get(parts[2], ""))
+        complete = [
+            dict(c, go={"fill": c["go"]["fill"].rstrip()})
+            for c in _completions(
+                " ".join(parts[:3]) + " ", {v: "" for v in values}, parts[3]
+            )
+        ]
+    complete.sort(key=lambda r: -r["score"])
+    partial_word = ends_open or not _complete_word(query, catalog)
+    results = complete[:20] if partial_word else []
+    results.append(
+        {
+            "kind": "command",
+            "title": query.strip(),
+            "sub": "Befehl ausführen" if de else "Run command",
+            "go": {"cmd": query.strip()},
+            "score": 10 if ends_open else 140,
+        }
+    )
+    return results
+
+
+def _complete_word(query, catalog):
+    """the last word is already complete (a device, set command ...)"""
+    parts = query.split(" ")
+    if len(parts) == 2:
+        return _find_device(catalog, parts[1]) is not None
+    if len(parts) == 3:
+        device = _find_device(catalog, parts[1])
+        return device is not None and parts[2] in _sets_of(device)
+    return True
+
+
+def _option_values(options):
+    if not options or options in (
+        "noArg",
+        "textField",
+        "textField-long",
+        "colorpicker",
+    ):
+        return []
+    if options.startswith("slider,"):
+        return []
+    return [v for v in options.split(",") if v and v != "noArg"][:40]
+
+
+def _options_text(options):
+    values = _option_values(options)
+    if values:
+        return ", ".join(values[:8]) + (" …" if len(values) > 8 else "")
+    if options.startswith("slider,"):
+        return "slider " + "–".join(options.split(",")[1:4:2])
+    return options if options and options != "noArg" else ""
