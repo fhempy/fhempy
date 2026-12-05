@@ -3,7 +3,7 @@
     "bleak==3.0.2",
     "bleak-smlight==1.1.1",
     "pysmlight==0.6.2",
-    "habluetooth==7.2.0",
+    "habluetooth==7.2.1",
     "bluetooth-adapters==2.4.0"
   ],
   "installer": {

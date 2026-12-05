@@ -93,7 +93,7 @@ esphome = { version = "==2026.10.2", python = "<3.15" }
 esphome-device-builder = "==1.28.1"
 goodwe = "==0.4.10"
 greeclimate = "==4.3.2"
-habluetooth = "==7.2.0"
+habluetooth = "==7.2.1"
 httpx = "==0.28.1"
 huawei-solar = "==3.2.4"
 # hyundai_kia_connect_api 4.41 needs pycryptodome>=4, greeclimate 4.1 still pins <4,
