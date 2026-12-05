@@ -959,7 +959,7 @@ class habits(generic.FhemModule):
         m = self.miner
         for _, kind, record in records:
             if kind == 0:
-                timestamp, device, args, source, detail = record
+                timestamp, device, args, source, detail = record[:5]
                 if m.device_info.get(device, {}).get("own"):
                     continue
                 m.handle_set(timestamp, device, args, self.is_user(source, detail))
