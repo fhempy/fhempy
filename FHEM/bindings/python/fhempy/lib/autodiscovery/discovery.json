@@ -360,6 +360,26 @@
   ]
  },
  {
+  "module": "infrared",
+  "title": "Infrared remote",
+  "name": "ir_remote",
+  "logo": "infrared.svg",
+  "rules": [
+   {
+    "search": true,
+    "title": "{title}",
+    "name": "ir_remote",
+    "model": "ESPHome IR/RF proxy",
+    "unique": "{mac}",
+    "exists": "{host}",
+    "define": [
+     "{host}",
+     "{key}"
+    ]
+   }
+  ]
+ },
+ {
   "module": "matter",
   "title": "Matter",
   "name": "matter",

@@ -506,6 +506,26 @@
   ]
  },
  {
+  "id": "infrared",
+  "title": "Infrared remote",
+  "description": "Control TVs, air conditioners and fans with infrared (and 433 MHz) via ESPHome IR/RF proxies, learn the buttons of the original remote",
+  "category": "media",
+  "name": "ir_remote",
+  "logo": "infrared.svg",
+  "params": [
+   {
+    "label": "Host",
+    "placeholder": "ir-proxy.local",
+    "help": "Hostname or IP of the ESPHome device with infrared: platform ir_rf_proxy"
+   },
+   {
+    "label": "Encryption key",
+    "help": "API encryption key of the ESPHome device (api: encryption: key:), empty if none",
+    "optional": true
+   }
+  ]
+ },
+ {
   "id": "prusalink",
   "title": "Prusa 3D printer",
   "description": "Prusa 3D printer via PrusaLink",
