@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>81 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>82 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -115,6 +115,15 @@ define search fhempy search
 Press **Ctrl+K** (⌘K on the Mac) or **/** and type: `kitchen` shows the room and its devices, `kitchen light off` switches the lights right away, `blind bath 50%` sets the blind, `set ` suggests devices, commands and values (Tab completes), `lamp:bri` finds readings and `list lamp` runs the command and shows the answer. Umlauts and upper case don't matter. The [search README](FHEM/bindings/python/fhempy/lib/search/README.md) explains every step.
 
 <img src="FHEM/bindings/python/fhempy/lib/search/screenshot.png" width="720" alt="Search box">
+
+## 🏠 Rooms
+Rooms of the home and technical groups kept apart:
+```
+define rooms fhempy home_organizer
+```
+FHEM uses the attribute `room` for rooms (kitchen, bath) and for technical groups (Zigbee, MQTT2_DEVICE, Logs). fhempy tells them apart, shows every device without a room with a suggestion and lets you drag devices into rooms, their technical groups stay. The dashboard then shows only the rooms of the home and the FHEMWEB menu folds the technical groups under *Technik*. The [rooms README](FHEM/bindings/python/fhempy/lib/home_organizer/README.md) explains every step.
+
+<img src="FHEM/bindings/python/fhempy/lib/home_organizer/screenshot.png" width="720" alt="Rooms page">
 
 ## 📱 Tablet dashboard
 A modern dashboard for the tablets at home, in its own look and without configuration in FHEM:
@@ -289,6 +298,7 @@ For Bluetooth and Matter (both ways):
 |[github_backup](FHEM/bindings/python/fhempy/lib/github_backup/)|Backup FHEM config to GitHub|
 |[github_restore](FHEM/bindings/python/fhempy/lib/github_restore/)|Restore FHEM config from GitHub|
 |[habits](FHEM/bindings/python/fhempy/lib/habits/README.md)|Learns what you switch by hand (e.g. light on with the motion sensor) and suggests it as automation after 3 times in a row|
+|[home_organizer](FHEM/bindings/python/fhempy/lib/home_organizer/README.md)|Rooms: sets up the rooms of the home in one page, tells technical groups (Zigbee, MQTT2_DEVICE, Logs) apart, devices by drag and drop, the dashboard shows only real rooms|
 |[ikos](FHEM/bindings/python/fhempy/lib/ikos/README.md)|Check prices for Ikos resorts|
 |[mcp_server](FHEM/bindings/python/fhempy/lib/mcp_server/README.md)|Control FHEM with AI apps (Claude, LM Studio...), the AI can also create automations for you|
 |[object_detection](FHEM/bindings/python/fhempy/lib/object_detection/README.md)|TensorFlow Lite object detection|

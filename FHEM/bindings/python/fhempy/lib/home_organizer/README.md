@@ -1,0 +1,53 @@
+# Rooms (home_organizer)
+
+FHEM has one attribute `room` for two different things: the **rooms of your home** (living room, kitchen, bath) and **technical groups** (Zigbee, MQTT2_DEVICE, Homematic, Logs, Batteries ...). After a few years most installations have more technical groups than rooms, and every tool that shows rooms (FHEMWEB menu, dashboard, voice assistants) shows both. This module keeps them apart.
+
+```
+define rooms fhempy home_organizer
+```
+
+<img src="screenshot.png" width="720" alt="Rooms page">
+
+## The page
+
+Open the device in FHEMWEB:
+
+- **Devices without room**: every lamp, plug, sensor or thermostat which is in no room of the home, only in technical groups or in none. A suggestion button puts it into the room fhempy thinks fits (*to Flur ✓*), *Accept all suggestions* does it for all, or choose any room.
+- **Rooms of the home**: one card per room with its devices. Drag a device onto another room, or tap it and then tap the room (works on the phone). ✎ renames a room for all its devices, *Group* says it is a technical group, *+ New room* creates a room.
+- **Technical groups**: with the reason why fhempy thinks so, *Is a room* if it is wrong.
+
+Moving a device only changes its room of the home: `Zigbee`, `MQTT2_DEVICE` and other groups stay in its `room` attribute, so nothing you built on them breaks. A device can't be moved into a technical group by mistake.
+
+## How rooms are told apart
+
+1. your decision (*Is a room* / *Group*), always wins and is kept
+2. rooms of FHEM and fhempy: `hidden`, `Unsorted`, `Logs`, `fhempy` ...
+3. the name: words of rooms (Küche, Bad, Kinderzimmer Anna, EG, 1.OG, living room, kitchen ...) or technical words and names of module types (Zigbee, MQTT2_DEVICE, Homematic, Batterien, Logs, Alexa ...)
+4. the devices: only DOIFs, notifies, logs, dummies and gateways → technical; most devices are also in a room of the home → a group across the home (e.g. *Favorites*); otherwise a room of the home
+
+Rooms decided by 4 are marked *please check*. Suggestions for devices come from devices of the same hardware (`HM_1A2B3C_Sw_01` is in *Flur*, so `HM_1A2B3C_Sw_02` probably too) and then from the name or alias; they are only suggestions.
+
+## What other modules get
+
+- **Dashboard**: the tablets show only the rooms of the home, technical groups never appear (no need to hide them on every tablet). The dashboards refresh when the groups change.
+- **FHEMWEB menu**: the technical groups are folded under *Technik ▸* below the rooms of the home, with a link to this page (attr `fold_menu 0` turns it off). Nothing in your configuration changes for this.
+- **Readings** for your own code: `rooms` (rooms of the home), `technical_rooms`, `unassigned` (number of devices without room).
+
+Everything happens on FHEM events (define, delete, rename, attr room/alias), not by polling.
+
+## Commands
+
+| Command | |
+|---|---|
+| `set rooms move <device> [<room>]` | puts the device into a room of the home, its technical groups stay; without room: out of all rooms of the home |
+| `set rooms room_kind <room> real\|technical\|auto` | room of the home or technical group, `auto`: fhempy decides again |
+| `set rooms accept_suggestions` | puts every device without room into the suggested room |
+| `set rooms refresh` | reads all rooms again |
+| `get rooms overview` | rooms, groups and devices without room as JSON |
+
+## Attributes
+
+| Attribute | |
+|---|---|
+| `fold_menu` | `1` (default): technical groups folded in the FHEMWEB menu, `0`: menu as before |
+| `language` | `DE` or `EN`, default from `attr global language` |

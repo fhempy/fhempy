@@ -1087,7 +1087,20 @@ class dashboard(generic.FhemModule):
     def alarm_system_name(self):
         return (getattr(self, "_attr_alarm_system", "") or "").strip()
 
+    async def fetch_technical_rooms(self):
+        """technical groups told apart by the module home_organizer"""
+        result = await fhem.sendCommandHash(
+            self.hash,
+            "join(',', map { ReadingsVal($_, 'technical_rooms', '') }"
+            " grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'home_organizer' }"
+            " sort keys %defs)",
+        )
+        if not isinstance(result, str) or result.startswith("Exception"):
+            return []
+        return [r for r in result.split(",") if r]
+
     async def reload(self):
+        model.set_technical_rooms(await self.fetch_technical_rooms())
         names = await self.resolve_devices()
         # devices of notices may have no room
         names += [n["device"] for n in self.notices() if n["device"] not in names]
