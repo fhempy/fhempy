@@ -49,7 +49,7 @@ def devices():
         dev("WEB", "", type_="FHEMWEB"),
         dev("tablets", "fhempy", type_="fhempy", fhempytype="dashboard"),
         dev("Lonely", ""),
-        dev("Var1", "", type_="dummy"),
+        dev("Var1", "", type_="dummy", sets="", gdt="", readings={"state": "5"}),
     ]
     return {i["NAME"]: i for i in items}
 
