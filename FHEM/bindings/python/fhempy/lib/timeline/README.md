@@ -64,6 +64,29 @@ If something is wrong:
 - A device which reports *on* again while it is still on doesn't start a new entry; *still on for …* shows how long it has been on so far
 - `set timeline auto <device>:<reading>` lets fhempy decide again
 
+## Who did it? Why did it happen?
+
+Every entry of the story says who switched it, right below the text:
+
+- *by hand (FHEMWEB, 192.0.2.10)*: a click in FHEMWEB, telnet or another client, with the address
+- *by DOIF di_hall, started by Hallway: motion*: an automation (DOIF, notify, at, watchdog...), with the event or
+  *time* which started it. The rule and the device which started it are links
+- *by tablet*: an fhempy module, e.g. the dashboard, matter_bridge or mcp_server
+- nothing: the device reported it by itself, e.g. a wall switch, a button or another app
+
+FHEM records each `set` command with its origin (the same hook as the habits module uses) and fhempy matches it to the
+change of the device a few seconds later.
+
+`get timeline why <device>` lists the last changes of a device with the whole chain back, e.g.
+
+```
+2026-12-05 21:14:03 Light sofa on
+  <- Light sofa: set on by DOIF di_hall, started by Hallway: motion
+  <- Hallway: reported by the device itself (no set command in FHEM)
+```
+
+`get timeline why <device> json` returns the same as JSON.
+
 ## Storage
 
 Everything is stored in `.fhempy/timeline/<device name>.db` (SQLite) in the FHEM directory, no database server or
