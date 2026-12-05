@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>80 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>81 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -106,6 +106,15 @@ define automations fhempy doif_editor
 A full page editor like in Home Assistant: drag triggers, conditions, actions and devices from the sidebar into *WHEN*, *AND ONLY IF* and *THEN*, or start from a recipe (light on motion, appliance done, window open → heating ...) and fhempy only asks for the devices. The automation is shown as a sentence, live values show what is true right now, and the result is a normal DOIF which you can still edit by hand. Undo, keyboard shortcuts and the live DOIF code are there for power users. The [Automations README](FHEM/bindings/python/fhempy/lib/doif_editor/README.md) explains every step.
 
 <img src="FHEM/bindings/python/fhempy/lib/doif_editor/screenshot-editor.png" width="720" alt="Automations editor">
+
+## 🏠 Rooms
+Rooms of the home and technical groups kept apart:
+```
+define rooms fhempy home_organizer
+```
+FHEM uses the attribute `room` for rooms (kitchen, bath) and for technical groups (Zigbee, MQTT2_DEVICE, Logs). fhempy tells them apart, shows every device without a room with a suggestion and lets you drag devices into rooms, their technical groups stay. The dashboard then shows only the rooms of the home and the FHEMWEB menu folds the technical groups under *Technik*. The [rooms README](FHEM/bindings/python/fhempy/lib/home_organizer/README.md) explains every step.
+
+<img src="FHEM/bindings/python/fhempy/lib/home_organizer/screenshot.png" width="720" alt="Rooms page">
 
 ## 📱 Tablet dashboard
 A modern dashboard for the tablets at home, in its own look and without configuration in FHEM:
@@ -280,6 +289,7 @@ For Bluetooth and Matter (both ways):
 |[github_backup](FHEM/bindings/python/fhempy/lib/github_backup/)|Backup FHEM config to GitHub|
 |[github_restore](FHEM/bindings/python/fhempy/lib/github_restore/)|Restore FHEM config from GitHub|
 |[habits](FHEM/bindings/python/fhempy/lib/habits/README.md)|Learns what you switch by hand (e.g. light on with the motion sensor) and suggests it as automation after 3 times in a row|
+|[home_organizer](FHEM/bindings/python/fhempy/lib/home_organizer/README.md)|Rooms: sets up the rooms of the home in one page, tells technical groups (Zigbee, MQTT2_DEVICE, Logs) apart, devices by drag and drop, the dashboard shows only real rooms|
 |[ikos](FHEM/bindings/python/fhempy/lib/ikos/README.md)|Check prices for Ikos resorts|
 |[mcp_server](FHEM/bindings/python/fhempy/lib/mcp_server/README.md)|Control FHEM with AI apps (Claude, LM Studio...), the AI can also create automations for you|
 |[object_detection](FHEM/bindings/python/fhempy/lib/object_detection/README.md)|TensorFlow Lite object detection|

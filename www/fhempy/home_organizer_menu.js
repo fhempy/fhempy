@@ -1,0 +1,51 @@
+/* Rooms (fhempy home_organizer): the FHEMWEB menu shows the rooms of the
+   home and folds the technical groups (Zigbee, Logs ...) under "Technik".
+   FHEMWEB loads this script on every page as extension, the technical
+   groups are given in the script url. */
+/* global FW_root, $ */
+(function () {
+  "use strict";
+  var script = document.currentScript ? document.currentScript.src : "";
+  function param(name) {
+    var m = script.match(new RegExp("[?&]" + name + "=([^&]*)"));
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  var organizer = param("organizer");
+  if (!organizer) return;
+  var tech = param("tech").split(",").filter(function (r) { return r; });
+  var de = param("lang") === "DE";
+  var KEY = "fhempyRoomsTechOpen";
+
+  function roomOf(href) {
+    var m = (href || "").match(/[?&]room=([^&]*)/);
+    if (!m) return null;
+    try { return decodeURIComponent(m[1].replace(/\+/g, " ")); } catch (e) { return m[1]; }
+  }
+
+  $(function () {
+    var block = $("#menu table.room.roomBlock1");
+    if (!block.length || !tech.length) return;
+    var rows = block.find("tr").filter(function () {
+      var room = roomOf($(this).find("a").attr("href"));
+      return room !== null && tech.indexOf(room) >= 0;
+    });
+    if (!rows.length) return;
+    var current = roomOf(location.search);
+    var open = localStorage.getItem(KEY) === "1" || (current !== null && tech.indexOf(current) >= 0);
+    $("head").append("<style>.fhempyTechHead a{opacity:.75}.fhempyTechRow a{padding-left:10px;opacity:.85}</style>");
+    var head = $('<tr class="fhempyTechHead"><td><div><a href="#">' + (open ? "▾ " : "▸ ") +
+      (de ? "Technik" : "Technical") + " (" + rows.length + ")</a></div></td></tr>");
+    var setup = $('<tr class="fhempyTechRow"><td><div><a href="' + FW_root + "?detail=" + encodeURIComponent(organizer) + '">⚙ ' +
+      (de ? "Räume einrichten" : "Set up rooms") + "</a></div></td></tr>");
+    rows.addClass("fhempyTechRow").detach();
+    block.append(head).append(rows).append(setup);
+    rows.add(setup).toggle(open);
+    head.find("a").on("click", function (e) {
+      e.preventDefault();
+      open = !open;
+      localStorage.setItem(KEY, open ? "1" : "0");
+      rows.add(setup).toggle(open);
+      $(this).text((open ? "▾ " : "▸ ") + (de ? "Technik" : "Technical") + " (" + rows.length + ")");
+    });
+  });
+})();

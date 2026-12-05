@@ -6,6 +6,7 @@ minute on the tablet itself.
 
 - rooms and tiles are built automatically from the FHEM rooms and devices: lights, dimmers, switches, plugs, blinds,
   thermostats, locks, windows and doors, motion and climate sensors, LightScene scenes
+- technical rooms like *Zigbee*, *MQTT2_DEVICE* or *Logs* are left out on their own when a [home_organizer](../home_organizer/README.md) device tells them apart from the rooms of the home, no need to hide them on every tablet
 - the header shows weather, who is at home (tap it: who arrived when, who is away since when), open windows (by name
   when only a few are open) and empty batteries
 - *Home* starts with status chips for light (how many are on), climate (rooms heating or the range of temperatures), blinds and security (open windows and doors, unlocked locks); a tap opens an overview of the rooms this tablet shows, e.g. every lamp that is on by room with *Off* and *All lights off*, every room's temperature with target and humidity (rooms that heat right now come first, highlighted, with thermostat and target), all blinds with *Up*/*Down* and *All up*/*All down*

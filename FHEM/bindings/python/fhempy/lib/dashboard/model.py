@@ -30,6 +30,20 @@ HIDDEN_ROOMS = {
     "",
 }
 
+# technical groups (Zigbee, MQTT2_DEVICE ...) which the module home_organizer
+# told apart from the rooms of the home, the dashboard doesn't show them
+TECHNICAL_ROOMS = set()
+
+
+def set_technical_rooms(rooms):
+    TECHNICAL_ROOMS.clear()
+    TECHNICAL_ROOMS.update(r for r in rooms if r)
+
+
+def is_hidden_room(room):
+    return room.lower() in HIDDEN_ROOMS or room in TECHNICAL_ROOMS
+
+
 # order of the tiles in a room, things you switch first
 KIND_ORDER = (
     "light",
@@ -283,7 +297,7 @@ def rooms_of(info):
     result = []
     for room in str(info.get("room") or "").split(","):
         room = room.strip()
-        if room.lower() not in HIDDEN_ROOMS and room not in result:
+        if not is_hidden_room(room) and room not in result:
             result.append(room)
     return result
 
@@ -2288,7 +2302,7 @@ def clean_room(value, allow_empty=False):
         return "" if allow_empty else None
     if len(room) > 40 or _INVALID_ROOM_RE.search(room):
         return None
-    if room.lower() in HIDDEN_ROOMS:
+    if is_hidden_room(room):
         return None
     return room
 

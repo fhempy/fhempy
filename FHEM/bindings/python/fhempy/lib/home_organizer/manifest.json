@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Rooms",
+    "description": "Set up the rooms of the home in one page: technical groups like Zigbee or Logs kept apart, devices by drag and drop",
+    "category": "tools",
+    "order": 11,
+    "name": "rooms",
+    "single": true,
+    "icon": "🏠"
+  }
+}
