@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>82 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>83 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -124,6 +124,15 @@ define rooms fhempy home_organizer
 FHEM uses the attribute `room` for rooms (kitchen, bath) and for technical groups (Zigbee, MQTT2_DEVICE, Logs). fhempy tells them apart, shows every device without a room with a suggestion and lets you drag devices into rooms, their technical groups stay. The dashboard then shows only the rooms of the home and the FHEMWEB menu folds the technical groups under *Technik*. The [rooms README](FHEM/bindings/python/fhempy/lib/home_organizer/README.md) explains every step.
 
 <img src="FHEM/bindings/python/fhempy/lib/home_organizer/screenshot.png" width="720" alt="Rooms page">
+
+## 🩺 Health check
+What is wrong in FHEM, in plain language:
+```
+define doctor fhempy doctor
+```
+Empty batteries, devices which went quiet or are unreachable, rules with errors, unsaved changes and the errors of the FHEM log, grouped and explained (*the FHEM module MAX can't be loaded, mostly a Perl package is missing*), each with a button to fix or open it. The log is not polled, FHEM hands every error line to fhempy. The [health check README](FHEM/bindings/python/fhempy/lib/doctor/README.md) explains every step.
+
+<img src="FHEM/bindings/python/fhempy/lib/doctor/screenshot.png" width="720" alt="Health check">
 
 ## 📱 Tablet dashboard
 A modern dashboard for the tablets at home, in its own look and without configuration in FHEM:
@@ -292,6 +301,7 @@ For Bluetooth and Matter (both ways):
 |-------|------------|
 |[dashboard](FHEM/bindings/python/fhempy/lib/dashboard/README.md)|Modern dashboard for wall, couch and door tablets: set up on the tablet in a minute, doorbell with live video, talking and door opener|
 |[doif_editor](FHEM/bindings/python/fhempy/lib/doif_editor/README.md)|Automations: visual full page editor for DOIF with drag and drop, recipes and the overview of all automations|
+|[doctor](FHEM/bindings/python/fhempy/lib/doctor/README.md)|Health check: empty batteries, quiet or unreachable devices, rule errors and FHEM log errors, grouped and explained in plain language with a fix button|
 |[ddnssde](FHEM/bindings/python/fhempy/lib/ddnssde/)|Dynamic DNS updater for the free ddnss.de service|
 |[fhem_forum](FHEM/bindings/python/fhempy/lib/fhem_forum/README.md)|Notifies about unread replies and posts in the FHEM forum, with filter for terms|
 |[geizhals](FHEM/bindings/python/fhempy/lib/geizhals/README.md)|Retrieve prices from geizhals|

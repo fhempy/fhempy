@@ -1,0 +1,535 @@
+"""What is wrong in a FHEM installation, in plain language. Pure functions,
+doctor.py reads FHEM and the log and shows the findings.
+
+A finding is a dict:
+    id      stable key (ignore list, fix commands)
+    level   error, warning or info
+    kind    battery, dead, offline, rule, state, log, unsaved, motd
+    device  device name (if any)
+    title   one line, e.g. "Battery of Window Bath low (8 %)"
+    detail  what was found (value, log line ...)
+    help    what it means and what to do
+    fixes   buttons: [{"fix": "save"}, {"open": "device"}, {"log": true} ...]
+"""
+
+import datetime
+import hashlib
+import re
+
+DEAD_DAYS = 7
+BATTERY_LOW = 15
+# readings which tell the battery
+BATTERY_READINGS = (
+    "battery",
+    "batteryPercent",
+    "batteryLevel",
+    "battery_level",
+    "batteryState",
+    "battery_low",
+    "batteryLow",
+    "lowBattery",
+    "Battery",
+)
+LOW_WORDS = (
+    "low",
+    "critical",
+    "empty",
+    "replace",
+    "warn",
+    "leer",
+    "niedrig",
+    "schwach",
+)
+OK_WORDS = ("ok", "high", "normal", "full", "voll", "good")
+# readings which tell whether a device is reachable
+REACH_READINGS = {
+    "state": ("disconnected", "unreachable", "offline", "dead", "unavailable", "lost"),
+    "availability": ("offline", "unavailable"),
+    "available": ("false", "0", "no", "offline"),
+    "reachable": ("false", "0", "no"),
+    "online": ("false", "0", "no"),
+    "connection": ("disconnected", "offline", "lost", "error"),
+    "Activity": ("dead",),
+    "presence": (),
+}
+ERROR_STATE_RE = re.compile(r"\b(error|failed|exception|fehler)\b", re.IGNORECASE)
+# module types which are no devices in the home, they don't die
+NOT_DEVICES = {
+    "DOIF",
+    "notify",
+    "at",
+    "FileLog",
+    "DbLog",
+    "SVG",
+    "watchdog",
+    "FHEMWEB",
+    "telnet",
+    "Global",
+    "eventTypes",
+    "readingsGroup",
+    "readingsProxy",
+    "weblink",
+    "autocreate",
+    "allowed",
+    "logProxy",
+    "FLOORPLAN",
+    "dummy",
+    "structure",
+    "LightScene",
+    "SecurityCheck",
+    "msgConfig",
+    "RESIDENTS",
+    "ROOMMATE",
+    "GUEST",
+    "Twilight",
+    "Astro",
+    "Calendar",
+    "HMinfo",
+    "statistics",
+    "HourCounter",
+    "fhempyServer",
+    "BindingsIo",
+    "PythonBinding",
+    "CustomReadings",
+    "SUNRISE_EL",
+    "cmdalias",
+    "configDB",
+}
+RULE_TYPES = ("DOIF", "notify", "at", "watchdog")
+
+TEXTS = {
+    "DE": {
+        "battery": "Batterie von {d} schwach ({v})",
+        "battery_help": "Batterie bald tauschen, sonst meldet das Gerät nichts mehr.",
+        "dead": "{d} meldet sich seit {n} Tagen nicht",
+        "dead_help": "Batterie leer, außer Reichweite, abgelernt oder entfernt? Wenn es das Gerät nicht mehr gibt, kann es gelöscht werden.",
+        "offline": "{d} ist nicht erreichbar ({r}: {v})",
+        "offline_help": "Strom, WLAN oder Funk des Geräts prüfen. Kommt es zurück, verschwindet der Hinweis von selbst.",
+        "missing": "Regel {d} nutzt {m}, das gibt es nicht",
+        "missing_help": "Das Gerät wurde wohl umbenannt oder gelöscht. Die Regel öffnen und das richtige Gerät wählen.",
+        "rule": "Regel {d} hat einen Fehler",
+        "rule_help": "Die Regel läuft nicht so wie gedacht. Im Automations-Editor zeigt die Code-Ansicht die Stelle.",
+        "state": "{d} meldet einen Fehler",
+        "state_help": "Das Gerät oder Modul meldet selbst einen Fehler, Details auf der Geräteseite.",
+        "unsaved": "{n} Änderungen sind nicht gespeichert",
+        "unsaved_help": "Ohne Speichern sind sie nach einem Neustart von FHEM weg.",
+        "motd": "FHEM meldet einen Sicherheitshinweis",
+        "motd_help": "FHEM prüft beim Start, ob der Zugang geschützt ist. Den Hinweis lesen und z. B. ein Passwort setzen (allowed).",
+        "log": "{n}× im Log: {m}",
+    },
+    "EN": {
+        "battery": "Battery of {d} low ({v})",
+        "battery_help": "Replace the battery soon, otherwise the device stops reporting.",
+        "dead": "{d} hasn't reported for {n} days",
+        "dead_help": "Battery empty, out of range, unpaired or removed? If the device is gone, it can be deleted.",
+        "offline": "{d} is not reachable ({r}: {v})",
+        "offline_help": "Check power, Wi-Fi or radio of the device. When it comes back, this goes away on its own.",
+        "missing": "Rule {d} uses {m}, which doesn't exist",
+        "missing_help": "The device was probably renamed or deleted. Open the rule and choose the right device.",
+        "rule": "Rule {d} has an error",
+        "rule_help": "The rule doesn't work as intended. The code view of the Automations editor shows where.",
+        "state": "{d} reports an error",
+        "state_help": "The device or module reports an error itself, details on the device page.",
+        "unsaved": "{n} changes are not saved",
+        "unsaved_help": "Without saving they are lost when FHEM restarts.",
+        "motd": "FHEM shows a security notice",
+        "motd_help": "FHEM checks at startup whether access is protected. Read the notice and e.g. set a password (allowed).",
+        "log": "{n}× in the log: {m}",
+    },
+}
+
+# known log messages: (regexp, DE, EN)
+LOG_EXPLAINED = (
+    (
+        r"Cannot load module (\S+)",
+        "Das FHEM-Modul {0} kann nicht geladen werden, meist fehlt ein Perl-Paket (steht in der Zeile davor im Log).",
+        "The FHEM module {0} can't be loaded, mostly a Perl package is missing (see the line before in the log).",
+    ),
+    (
+        r"Please define (\S+) first",
+        "Etwas verweist auf {0}, das es nicht gibt (z. B. gelöschtes Gerät in einem notify, DOIF oder einer Konfiguration).",
+        "Something refers to {0}, which doesn't exist (e.g. a deleted device in a notify, DOIF or configuration).",
+    ),
+    (
+        r"Undefined subroutine &main::(\w+)",
+        "Die Perl-Funktion {0} fehlt, z. B. in 99_myUtils.pm gelöscht oder umbenannt.",
+        "The Perl function {0} is missing, e.g. deleted or renamed in 99_myUtils.pm.",
+    ),
+    (
+        r"Unknown command (\S+)",
+        "FHEM kennt den Befehl {0} nicht: Tippfehler in einer Regel oder ein fehlendes Modul.",
+        "FHEM doesn't know the command {0}: a typo in a rule or a missing module.",
+    ),
+    (
+        r"Unknown argument (\S+)",
+        "Ein set-Befehl, den das Gerät nicht kennt: meist Tippfehler in einer Regel.",
+        "A set command the device doesn't know: mostly a typo in a rule.",
+    ),
+    (
+        r"(?:Connection refused|No route to host|timed out|Timeout|Network is unreachable|connect to .* failed)",
+        "Ein Gerät oder Dienst im Netz antwortet nicht: ausgeschaltet, andere IP-Adresse oder Netzwerkproblem.",
+        "A device or service in the network doesn't answer: switched off, other IP address or network problem.",
+    ),
+    (
+        r"PERL WARNING",
+        "Eine Perl-Warnung, meist aus eigenem Code (99_myUtils, DOIF, notify, userReadings). Die Zeile nennt die Stelle.",
+        "A Perl warning, mostly from own code (99_myUtils, DOIF, notify, userReadings). The line tells where.",
+    ),
+    (
+        r"syntax error",
+        "Ein Syntaxfehler in Perl-Code, z. B. in einem DOIF, notify oder userReadings.",
+        "A syntax error in Perl code, e.g. in a DOIF, notify or userReadings.",
+    ),
+    (
+        r"(?:Permission denied|No such file or directory)",
+        "Eine Datei fehlt oder FHEM darf sie nicht lesen oder schreiben (Rechte des Benutzers fhem).",
+        "A file is missing or FHEM may not read or write it (permissions of the user fhem).",
+    ),
+)
+
+LOG_LINE_RE = re.compile(
+    r"^(\d{4}[.-]\d{2}[.-]\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?) ([0-2]): (.*)$"
+)
+
+
+# FHEM logs these with level 0 or 1 although nothing is wrong
+LOG_HARMLESS_RE = re.compile(
+    r"^(?:Including |Featurelevel|Server started|Server shutdown|"
+    r"Messages collected while initializing|MKDIR |configfile|statefile|"
+    r"Start of logfile|Restarting|SecurityCheck:|define .* already defined)"
+    r"|reappeared"
+)
+# level 1 messages which are rather warnings: Perl warnings, connections
+# which drop and come back
+LOG_WARNING_RE = re.compile(
+    r"^PERL WARNING|disconnected, waiting to reappear|Can't connect to|"
+    r"ERROR during connection setup|Connection refused|timed out",
+    re.IGNORECASE,
+)
+
+
+def log_level(level, message):
+    """level of a log line for the doctor: None (harmless), 1 error,
+    2 warning. Level 0 is start and stop of FHEM."""
+    if level == 0 or LOG_HARMLESS_RE.search(message):
+        return None
+    if level == 1 and LOG_WARNING_RE.search(message):
+        return 2
+    return level
+
+
+def text(lang, key, **values):
+    return TEXTS.get(lang, TEXTS["EN"])[key].format(**values)
+
+
+def label(info):
+    return info.get("alias") or info.get("NAME", "")
+
+
+def is_device(info):
+    return info.get("TYPE") not in NOT_DEVICES and not info.get("TOOL")
+
+
+def parse_time(value):
+    try:
+        return datetime.datetime.strptime(str(value)[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+def battery_low(readings):
+    """(reading, value) when a battery reading says low"""
+    for name in BATTERY_READINGS:
+        if name not in readings:
+            continue
+        value = str(readings[name]).strip()
+        low = value.lower()
+        number = re.match(r"^(\d+(?:\.\d+)?)\s*%?$", value)
+        if number:
+            percent = float(number.group(1))
+            if name in ("battery_low", "batteryLow", "lowBattery"):
+                if percent >= 1:
+                    return name, value
+                continue
+            # 0-100 %; voltages (2.9, 3.0) are no percentages
+            if "." in value and percent < 5:
+                continue
+            if percent < BATTERY_LOW:
+                return name, f"{value} %" if "%" not in value else value
+            continue
+        if low in ("true", "yes", "on") and name in (
+            "battery_low",
+            "batteryLow",
+            "lowBattery",
+        ):
+            return name, value
+        if any(w in low for w in LOW_WORDS) and not any(low == w for w in OK_WORDS):
+            return name, value
+    return None
+
+
+def unreachable(readings):
+    for name, values in REACH_READINGS.items():
+        value = str(readings.get(name, "")).strip().lower()
+        if value and value in values:
+            return name, readings[name]
+    return None
+
+
+def _finding(kind, level, name, title, detail, help_, fixes):
+    return {
+        "id": f"{kind}:{name}",
+        "level": level,
+        "kind": kind,
+        "device": name,
+        "title": title,
+        "detail": detail,
+        "help": help_,
+        "fixes": fixes,
+    }
+
+
+_REF_RE = re.compile(r"\[\??([A-Za-z][A-Za-z0-9_.\-]*)(?=[:\]])")
+_SET_RE = re.compile(r"\bset\s+([A-Za-z][A-Za-z0-9_.\-]*)(?=\s)")
+
+
+def missing_devices(info, names):
+    """devices a rule reads ([dev], [dev:reading]) or switches (set dev ...)
+    which don't exist (renamed or deleted)"""
+    definition = str(info.get("DEF") or "")
+    if info.get("TYPE") == "notify":
+        # the first word is a regexp of the trigger
+        definition = definition.split(None, 1)[1] if " " in definition else ""
+    found = []
+    for match in list(_REF_RE.finditer(definition)) + list(
+        _SET_RE.finditer(definition)
+    ):
+        device = match.group(1)
+        if device not in names and device not in found:
+            found.append(device)
+    return found
+
+
+def rule_findings(name, info, lang, editor, names=None):
+    fixes = [{"open": name}]
+    if editor and info.get("TYPE") == "DOIF":
+        fixes.insert(0, {"editor": editor, "rule": name})
+    found = []
+    missing = missing_devices(info, names) if names is not None else []
+    if missing:
+        found.append(
+            _finding(
+                "missing",
+                "error",
+                name,
+                text(lang, "missing", d=label(info), m=", ".join(missing[:5])),
+                str(info.get("DEF") or "")[:300],
+                text(lang, "missing_help"),
+                fixes,
+            )
+        )
+    error = str((info.get("readings") or {}).get("error", "")).strip()
+    if error:
+        found.append(
+            _finding(
+                "rule",
+                "error",
+                name,
+                text(lang, "rule", d=label(info)),
+                error[:300],
+                text(lang, "rule_help"),
+                fixes,
+            )
+        )
+    return found
+
+
+def single_device_findings(name, info, lang, now, dead_days):
+    readings = info.get("readings") or {}
+    found = []
+    opener = [{"open": name}]
+    low = battery_low(readings)
+    if low:
+        found.append(
+            _finding(
+                "battery",
+                "warning",
+                name,
+                text(lang, "battery", d=label(info), v=low[1]),
+                f"{low[0]}: {readings[low[0]]}",
+                text(lang, "battery_help"),
+                opener,
+            )
+        )
+    gone = unreachable(readings)
+    if gone:
+        found.append(
+            _finding(
+                "offline",
+                "warning",
+                name,
+                text(lang, "offline", d=label(info), r=gone[0], v=gone[1]),
+                "",
+                text(lang, "offline_help"),
+                opener,
+            )
+        )
+        return found
+    last = parse_time(info.get("last", ""))
+    if last is not None and readings and (now - last).days >= dead_days:
+        found.append(
+            _finding(
+                "dead",
+                "warning",
+                name,
+                text(lang, "dead", d=label(info), n=(now - last).days),
+                str(info.get("last", ""))[:19],
+                text(lang, "dead_help"),
+                opener,
+            )
+        )
+    state = str(info.get("STATE", ""))
+    if ERROR_STATE_RE.search(state):
+        found.append(
+            _finding(
+                "state",
+                "warning",
+                name,
+                text(lang, "state", d=label(info)),
+                state[:300],
+                text(lang, "state_help"),
+                opener,
+            )
+        )
+    return found
+
+
+def device_findings(infos, lang="EN", now=None, dead_days=DEAD_DAYS, editor=""):
+    """batteries, devices which went quiet, unreachable devices, rules and
+    devices with errors"""
+    now = now or datetime.datetime.now()
+    findings = []
+    for name in sorted(infos, key=str.lower):
+        info = infos[name]
+        if str(info.get("disable", "0")) == "1":
+            continue
+        if info.get("TYPE") in RULE_TYPES:
+            findings += rule_findings(name, info, lang, editor, set(infos))
+        elif is_device(info):
+            findings += single_device_findings(name, info, lang, now, dead_days)
+    return findings
+
+
+def global_findings(state, lang="EN"):
+    """state: {unsaved: count, motd: text}"""
+    findings = []
+    unsaved = int(state.get("unsaved") or 0)
+    if unsaved:
+        findings.append(
+            {
+                "id": "unsaved",
+                "level": "info",
+                "kind": "unsaved",
+                "title": text(lang, "unsaved", n=unsaved),
+                "detail": "",
+                "help": text(lang, "unsaved_help"),
+                "fixes": [{"fix": "save"}],
+            }
+        )
+    motd = str(state.get("motd") or "").strip()
+    if motd and motd != "none" and "SecurityCheck" in motd:
+        findings.append(
+            {
+                "id": "motd",
+                "level": "warning",
+                "kind": "motd",
+                "title": text(lang, "motd"),
+                "detail": motd[:600],
+                "help": text(lang, "motd_help"),
+                "fixes": [{"fix": "motd"}],
+            }
+        )
+    return findings
+
+
+# --- log ---------------------------------------------------------------------
+
+
+def normalize(message):
+    """log message without numbers, addresses and times: messages which only
+    differ in them are one group"""
+    text_ = re.sub(r",? <\$?\w+> (?:line|chunk) \d+\.?", "", message)
+    text_ = re.sub(r"\bat \S+ line \d+\.?", "at <code>", text_)
+    text_ = re.sub(r"0x[0-9a-fA-F]+", "#", text_)
+    text_ = re.sub(r"\d+(?:\.\d+)*", "#", text_)
+    return re.sub(r"\s+", " ", text_).strip()[:200]
+
+
+def explain(message, lang="EN"):
+    for pattern, de, en in LOG_EXPLAINED:
+        match = re.search(pattern, message)
+        if match:
+            return (de if lang == "DE" else en).format(*match.groups())
+    return ""
+
+
+def parse_log(lines):
+    """[(time, level, message)] of log lines with level 0-2"""
+    result = []
+    for line in lines:
+        match = LOG_LINE_RE.match(str(line).rstrip("\n"))
+        if match:
+            level = log_level(int(match.group(2)), match.group(3))
+            if level is not None:
+                result.append((match.group(1), level, match.group(3)))
+    return result
+
+
+def group_log(entries, groups=None, max_groups=200):
+    """adds log entries to groups {key: {count, first, last, level, message}}"""
+    groups = {} if groups is None else groups
+    for time_, level, message in entries:
+        key = normalize(message)
+        group = groups.get(key)
+        if group is None:
+            if len(groups) >= max_groups:
+                continue
+            group = groups[key] = {
+                "count": 0,
+                "first": time_,
+                "last": time_,
+                "level": level,
+                "message": message[:400],
+            }
+        group["count"] += 1
+        group["last"] = time_
+        group["message"] = message[:400]
+        group["level"] = min(group["level"], level)
+    return groups
+
+
+def log_id(key):
+    """id of a log group without spaces or "=" (FHEM arguments)"""
+    return "log:" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def log_findings(groups, lang="EN"):
+    findings = []
+    for key, group in sorted(groups.items(), key=lambda g: g[1]["last"], reverse=True):
+        short = group["message"]
+        if len(short) > 90:
+            short = short[:87] + "…"
+        findings.append(
+            {
+                "id": log_id(key),
+                "level": "error" if group["level"] <= 1 else "warning",
+                "kind": "log",
+                "title": text(lang, "log", n=group["count"], m=short),
+                "detail": f"{group['first']} … {group['last']}\n{group['message']}",
+                "help": explain(group["message"], lang),
+                "fixes": [{"log": True}, {"fix": "forget_log"}],
+                "count": group["count"],
+                "last": group["last"],
+            }
+        )
+    return findings
