@@ -22,11 +22,13 @@ there is a [push](../push/README.md) device, on your phone.
 |---|---|
 | `set habits accept <n>` | creates the automation (a `notify`, for times of day an `at`) in the room *Habits*. It runs in FHEM itself, also when fhempy is stopped, and you can change or delete it like any other notify |
 | `set habits reject <n>` | never suggests it again |
+| *edit* (button) | with the [automations editor](../doif_editor/README.md): opens the suggestion there as a new DOIF, e.g. to change the time, add a condition or another device. Saving it there counts as accepted (`set habits adopted <n> <name>`). Not for suggestions with a model over many values, only habits can decide them |
+| `get habits draft <n>` | the suggestion as DOIF definition and attributes (JSON), used by the editor |
 | `set habits reset` | forgets everything learned |
 | `set habits import_history [days]` | forgets what was learned and learns again from what FHEM logged (default 14 days) |
 | `get habits suggestions` | all open suggestions |
 | `get habits rule <n>` | statistics of a suggestion and how strongly each context value is linked with it |
-| `get habits candidates` | what habits is still learning, with the most strongly linked values (from 10 observations on, only links chance can't explain among all values) |
+| `get habits candidates` | what habits is still learning, with the most strongly linked values (from 10 observations on, only links chance can't explain among all values). It answers right away; the linked values of the 5 best candidates take a while with thousands of readings and are shown from the next `get` on |
 | `set habits decide <name>` | used by automations with a model over many values, decides whether to switch now |
 | `get habits twins` | devices which are in FHEM twice |
 | `set habits separate <device:reading>` | they are no twins, learn them separately again |
@@ -69,6 +71,10 @@ Only your own actions are learned, never what is already automated:
   triggers nor conditions, neither are dates and times (departure times, server time) and seconds since 1970. A reading which comes up to 2 seconds before or after the actions of 3 or more devices, for
   at least 30 % of its changes, reports these actions (e.g. a gateway or hub) instead of causing them: it is no trigger
   from then on, and its suggestions are withdrawn.
+- **Devices which follow others by themselves**: when a device changes without a set command within 1.5 seconds after
+  another device (a group, a binding, a bridge or an automation outside FHEM, e.g. lamps which follow each other), no
+  person did that. Rules whose hits are mostly like that aren't suggested, neither are times of day for such an
+  action, and suggestions are withdrawn when it shows later.
 - **Leaving a room**: when you switch off right after a motion or presence sensor reported, and that sensor stays quiet
   for 5 minutes afterwards, you left the room: the last motion was you walking out, it is no trigger for switching
   off. These switch offs teach a rule *When the sensor reports no motion for N minutes, then off* instead. N is
@@ -76,6 +82,13 @@ Only your own actions are learned, never what is already automated:
   shortest whole minute which wouldn't have switched off too early in more than 20 % of the cases, plus a margin
   (2 to 60 minutes). It is suggested after 5 such switch offs and 20 quiet times. Accepted, it becomes a notify which
   starts an `at +N minutes` with every report of the sensor, so the device goes off N minutes after the last motion.
+- **Off when someone is there**: *When motion (occupancy, presence) is reported, then off* is not suggested when the
+  sensor is in the area of the device, even if it reported right before you switched off many times. Someone is there
+  when it reports, switching off because of that makes no sense; leaving the room is learned as rule *no motion for N
+  minutes, then off* (above). Same area means a common FHEM room (`attr room`, without `hidden` and rooms named like a
+  TYPE, e.g. from autocreate), or without rooms a sensor which switches the device on or with which someone left.
+  Motion in another room is allowed: *motion in the living room (and none in the bathroom any more), then bathroom
+  light off*.
 - **Already automated**: when a DOIF switches the light on with the motion sensor, you never do it by hand, so it is
   never suggested. In addition habits checks before each suggestion whether a notify, DOIF, at or another
   automation already uses the trigger and the device, and doesn't suggest it then.
@@ -139,6 +152,8 @@ A rule is suggested when
 - chance can't explain it: a binomial test against how often you do the action anyway gives p ≤ 0.01
   (`max_p_value`). This also gives the **lift**: how many times more often the action follows the trigger than by
   chance.
+- with a condition or a model it needs more hits: the condition was picked out of thousands of values, 3 of 3 under it
+  can be chance. The lower bound of the 95 % Wilson interval of its hit rate must be at least 50 % (4 of 4).
 
 When several triggers come before the same action (door open, then motion), the best one is suggested: highest hit
 rate, lowest p-value, shortest delay.

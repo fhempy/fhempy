@@ -26,7 +26,7 @@ from . import (
     version,
 )
 from .autodiscovery import first_start
-from .core import memory, worker_groups, workers
+from .core import loop_watchdog, memory, worker_groups, workers
 from .core.loop_watchdog import LoopWatchdog
 from .core.peer_installer import peer_installer
 from .core.zeroconf import zeroconf
@@ -990,6 +990,7 @@ class fhempy:
         exit_code = 1
         logger.info("Restart initiated...")
         self._stopping = True
+        loop_watchdog.shutting_down()
         await self.undefine_everywhere()
         self._stop()
 
@@ -1000,6 +1001,7 @@ class fhempy:
             self.shutdown_started = 1
             logger.info("Shutdown initiated...")
             self._stopping = True
+            loop_watchdog.shutting_down()
             await self.undefine_everywhere()
             self._stop()
         else:

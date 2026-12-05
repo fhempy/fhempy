@@ -1,7 +1,7 @@
 UPD 2026-11-29_21:55:26 54146 FHEM/10_BindingsIo.pm
 UPD 2022-08-12_18:31:17 4663 FHEM/10_PythonBinding.pm
 UPD 2022-08-12_18:30:57 3253 FHEM/10_PythonModule.pm
-UPD 2026-11-30_22:13:23 21156 FHEM/10_fhempy.pm
+UPD 2026-12-02_20:53:42 21207 FHEM/10_fhempy.pm
 UPD 2026-11-04_18:37:09 10248 FHEM/10_fhempyServer.pm
 UPD 2026-11-28_19:01:07 8406 FHEM/bindings/python/bin/fhempy
 UPD 2026-10-22_23:02:38 6741 FHEM/bindings/python/bin/start_fhempy.py
@@ -12,7 +12,7 @@ UPD 2026-10-22_23:42:33 7897 www/fhempy/bmw.png
 UPD 2026-10-22_23:42:33 4236 www/fhempy/discover_upnp.png
 UPD 2026-11-23_21:27:40 40460 www/fhempy/discovery.js
 UPD 2026-10-22_23:42:33 962 www/fhempy/dlna_dmr.svg
-UPD 2026-11-30_23:16:08 226321 www/fhempy/doif_editor.js
+UPD 2026-12-02_06:42:32 251312 www/fhempy/doif_editor.js
 UPD 2026-11-30_23:16:08 6008 www/fhempy/doif_editor_inject.js
 UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png

@@ -8,7 +8,7 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.timeline import classify, story
+from fhempy.lib.timeline import classify, story, why
 from fhempy.lib.timeline.store import Store, day_of, day_start
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
@@ -193,9 +193,7 @@ def test_story_off_again_is_no_change():
         ],
         now=at(100_000),
     )
-    assert [(e["value"], e["count"], e["end"]) for e in entries] == [
-        ("Off", 1, None)
-    ]
+    assert [(e["value"], e["count"], e["end"]) for e in entries] == [("Off", 1, None)]
     # a button pressed twice still is pressed twice
     entries = build(
         [
@@ -784,3 +782,174 @@ async def test_hourly_values_for_other_modules(tmp_path):
     assert found[("plug", "power")]["carry"] is None
     assert found[("gone", "power")] == {"carry": None, "rows": []}
     module.store.close()
+
+
+def test_why_find_and_text():
+    doif = (100.0, "light1", "on", "auto", "DOIF", "di_hall", "hall: motion")
+    web = (200.0, "light1", "off", "user", "FHEMWEB", "WEB_1", "192.0.2.5")
+    dash = (300.0, "light2", "on", "fhempy", "dashboard", "tablet", "")
+    timer = (400.0, "light3", "off", "auto", "at", "at_night", "timer")
+    indexed = why.index([web, doif, dash, timer])
+    # the device confirms the set command a moment later
+    assert why.find(indexed, "light1", 101) == doif
+    assert why.find(indexed, "light1", 99) == doif  # clocks differ a little
+    assert why.find(indexed, "light1", 150) is None  # too late: by the device
+    assert why.find(indexed, "light1", 205) == web
+    assert why.find(indexed, "door", 205) is None
+    assert why.text(doif, INFOS) == "by DOIF di_hall, started by Hallway: motion"
+    assert why.text(web, INFOS) == "by hand (FHEMWEB, 192.0.2.5)"
+    assert why.text(dash, INFOS) == "by tablet"
+    assert why.text(timer, INFOS) == "by at at_night, started by time"
+    old = (1.0, "light1", "on", "auto", "", "", "")
+    assert why.text(old, {}).startswith("by a command without client")
+    item = why.cause(doif, INFOS)
+    assert item["by"] == "di_hall" and item["trigger_device"] == "hall"
+    assert item["trigger_label"] == "Hallway: motion"
+    assert why.cause(None) is None
+
+
+def test_why_attach_and_chain():
+    doif = (100.0, "light1", "on", "auto", "DOIF", "di_hall", "hall: motion")
+    entries = [
+        {"ts": 101.0, "device": "light1"},
+        {"ts": 500.0, "device": "light2"},
+        {
+            "ts": 101.0,
+            "children": [
+                {"ts": 101.0, "device": "light1"},
+                {"ts": 101.5, "device": "light3"},
+            ],
+        },
+    ]
+    doif3 = (100.5, "light3", "on", "auto", "DOIF", "di_hall", "hall: motion")
+    why.attach(entries, [doif, doif3], INFOS)
+    assert entries[0]["cause"]["by"] == "di_hall"
+    assert "cause" not in entries[1]
+    # a scene: all children started by the same rule
+    assert entries[2]["cause"]["by"] == "di_hall"
+    assert entries[2]["children"][1]["cause"]["args"] == "on"
+
+    # the hall motion itself was switched by another rule, from the door
+    actions = {
+        "light1": doif,
+        "hall": (90.0, "hall", "motion", "auto", "notify", "n_door", "door: open"),
+    }
+    changes = {"hall": (91.0, "state", "motion"), "door": (80.0, "state", "open")}
+    steps = why.chain(
+        "light1",
+        101.0,
+        lambda d, ts: actions.get(d),
+        lambda d, before: changes.get(d) if changes.get(d)[0] < before else None,
+        INFOS,
+    )
+    assert [s["device"] for s in steps] == ["light1", "hall", "door"]
+    assert steps[0]["text"].startswith("Light sofa: set on by DOIF di_hall")
+    assert steps[2]["cause"] is None
+    assert "reported by the device itself" in steps[2]["text"]
+
+
+def test_store_actions(tmp_path):
+    store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time()
+    old = now - 800 * 86400
+    store.add(
+        [
+            (now - 5, "light1", "state", "on", "story", "light"),
+            (now - 4, "light1", "brightness", "50", "tech", "devices"),
+            (old, "light1", "state", "off", "story", "light"),
+        ],
+        {},
+        {},
+        [
+            (now - 6, "light1", "on", "user", "FHEMWEB", "WEB", "1.2.3.4"),
+            (now - 3, "light2", "off", "auto", "DOIF", "di", "timer"),
+            (old, "light1", "off", "auto", "at", "a", "timer"),
+        ],
+    )
+    assert [a[1] for a in store.actions(now - 10, now)] == ["light1", "light2"]
+    assert store.actions(now - 10, now, ["light2"])[0][5] == "di"
+    assert [a[2] for a in store.last_actions("light1", now)] == ["on", "off"]
+    assert store.last_events("light1", now, 5) == [
+        (now - 5, "state", "on"),
+        (old, "state", "off"),
+    ]
+    assert store.last_events("light1", now, 1, story_only=False) == [
+        (now - 4, "brightness", "50")
+    ]
+    store.cleanup(14, 730)
+    assert [a[2] for a in store.last_actions("light1", now)] == ["on"]
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_why_module(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("tlw", None)
+    mock_fhem.attributes["tlw"] = {}
+    fake = FakeFhem()
+    sent = []
+
+    async def send(hash, cmd):
+        sent.append(cmd)
+        return await fake.send(hash, cmd)
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    module = timeline(logger)
+    hash = {"NAME": "tlw", "FHEMPYTYPE": "timeline"}
+    assert await module.Define(hash, ["tlw", "fhempy", "timeline"], {}) is None
+    for _ in range(100):
+        if mock_fhem.readings["tlw"].get("state") == "recording":
+            break
+        await asyncio.sleep(0.05)
+    assert any("fhempy_setSetRecorder('tlw', 1)" in c for c in sent)
+
+    now = time.time()
+    await fhem.dispatch_recorded_events(
+        "tlw",
+        [
+            [
+                [f"{now - 61:.3f}", "hall", "motion: motion"],
+                [f"{now - 59:.3f}", "light1", "state: on"],
+                [f"{now - 30:.3f}", "light2", "state: on"],
+            ],
+            {},
+            [
+                [
+                    f"{now - 60:.3f}",
+                    "light1",
+                    "on",
+                    "auto",
+                    "DOIF",
+                    "di",
+                    "hall: motion",
+                ],
+                # old FHEM modules send only 5 fields
+                [f"{now - 31:.3f}", "light2", "on", "user", "FHEMWEB"],
+            ],
+        ],
+    )
+    data = json.loads(await module.Get(hash, ["tlw", "entries"], {}))
+    causes = {e["device"]: e.get("cause") for e in data["days"][0]["entries"]}
+    assert causes["light1"]["by"] == "di"
+    assert causes["light1"]["trigger_label"] == "Hallway: motion"
+    assert causes["light2"]["text"] == "by hand (FHEMWEB)"
+    history = json.loads(await module.Get(hash, ["tlw", "device", "light1"], {}))
+    assert history["entries"][0]["cause"]["module"] == "DOIF"
+
+    text = await module.Get(hash, ["tlw", "why", "light1"], {})
+    lines = text.splitlines()
+    assert lines[0].endswith("Light sofa on")
+    assert lines[1] == "  <- Light sofa: set on by DOIF di, started by Hallway: motion"
+    assert "Hallway: reported by the device itself" in lines[2]
+    result = json.loads(await module.Get(hash, ["tlw", "why", "light1", "json"], {}))
+    assert [s["device"] for s in result["changes"][0]["steps"]] == ["light1", "hall"]
+    assert await module.Get(hash, ["tlw", "why", "nodevice"], {}) == (
+        "Unknown device nodevice"
+    )
+    assert await module.Get(hash, ["tlw", "why", "smoke"], {}) == (
+        "No changes of smoke recorded yet."
+    )
+    await module.Undefine(hash)
+    assert any("fhempy_setSetRecorder('tlw', 0)" in c for c in sent)

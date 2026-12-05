@@ -18,6 +18,12 @@ exec(
 fake_block = _namespace["block"]
 
 
+@pytest.fixture(autouse=True)
+def not_shutting_down(monkeypatch):
+    # another test might have restarted fhempy
+    monkeypatch.setattr(loop_watchdog, "_shutting_down", False)
+
+
 @pytest.mark.asyncio
 @pytest.mark.allow_blocking
 async def test_blocked_loop_is_logged_with_module(caplog, monkeypatch):
@@ -212,3 +218,20 @@ async def test_planned_collection_is_no_warning(caplog, monkeypatch):
     finally:
         watchdog.stop()
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+def test_nothing_is_logged_while_fhempy_stops(caplog):
+    caplog.set_level(logging.WARNING, logger="fhempy.lib.core.loop_watchdog")
+    blocked = []
+    watchdog = LoopWatchdog(None, threshold=0.5)
+    watchdog.on_blocked = lambda module, duration: blocked.append(module)
+    watchdog._loop_thread_id = __import__("threading").get_ident()
+    loop_watchdog.shutting_down()
+    watchdog._running_since = 100.0
+    watchdog.check(100.3)
+    watchdog.check(101.0)
+    watchdog._running_since = None
+    watchdog.finished(100.0, 1.0)
+    assert caplog.records == []
+    # a module isn't moved to a worker because of a slow shutdown
+    assert blocked == []

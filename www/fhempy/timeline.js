@@ -74,6 +74,8 @@
       "#fhempyTimeline .ftlDot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-top:5px}" +
       "#fhempyTimeline .ftlText{min-width:0}" +
       "#fhempyTimeline .ftlMeta{font-size:12px;opacity:0.65}" +
+      "#fhempyTimeline .ftlWhy{font-size:12px;opacity:0.75}" +
+      "#fhempyTimeline .ftlWhy a{color:inherit}" +
       "#fhempyTimeline .ftlBarLine{height:4px;border-radius:2px;margin-top:4px;opacity:0.55;max-width:100%}" +
       "#fhempyTimeline .ftlAlert{background:rgba(208,102,42,0.13);border-radius:6px;padding:5px 6px;margin:0 -6px}" +
       "#fhempyTimeline .ftlAlert .ftlText{color:#d0662a;font-weight:600}" +
@@ -142,6 +144,8 @@
       "#fhempyTimelineDevice .ftlTime{font-size:13px;opacity:0.7;font-variant-numeric:tabular-nums;padding-top:1px}" +
       "#fhempyTimelineDevice .ftlDot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-top:5px}" +
       "#fhempyTimelineDevice .ftlMeta{font-size:12px;opacity:0.65}" +
+      "#fhempyTimelineDevice .ftlWhy{font-size:12px;opacity:0.75}" +
+      "#fhempyTimelineDevice .ftlWhy a{color:inherit}" +
       "#fhempyTimelineDevice .ftlBarLine{height:4px;border-radius:2px;margin-top:4px;opacity:0.55;max-width:100%}" +
       "#fhempyTimelineDevice .ftlAlert{background:rgba(208,102,42,0.13);border-radius:6px;padding:5px 6px;margin:0 -6px}" +
       "#fhempyTimelineDevice .ftlAction{font-size:11px;cursor:pointer;border:1px solid rgba(128,128,128,0.4);border-radius:4px;padding:0 5px;white-space:nowrap}" +
@@ -358,12 +362,32 @@
     return '<div class="ftlBarLine" style="width:' + pct.toFixed(1) + "%;background:" + info.color + '"></div>';
   }
 
+  // who switched it: a DOIF with what started it, by hand, the dashboard...
+  function causeHtml(c) {
+    function open(name, label) {
+      return '<a href="' + esc(FW_root + "?detail=" + encodeURIComponent(name)) + '">' + esc(label || name) + "</a>";
+    }
+    var h;
+    if (c.source === "auto" && c.by) {
+      h = "by " + esc(c.module ? c.module + " " : "") + open(c.by, c.by_label);
+      if (c.trigger === "timer") h += ", started by time";
+      else if (c.trigger_device) h += ", started by " + deviceLink(c.trigger_device, c.trigger_label || c.trigger);
+      else if (c.trigger) h += ", started by " + esc(c.trigger);
+    } else if (c.source === "fhempy" && c.by) {
+      h = "by " + open(c.by, c.by_label);
+    } else {
+      h = esc(c.text);
+    }
+    return '<div class="ftlWhy" title="' + esc("set " + c.args) + '">↳ ' + h + "</div>";
+  }
+
   function entryHtml(entry) {
     var html = '<div class="ftlEntry' + (entry.alert ? " ftlAlert" : "") + '">' +
       '<span class="ftlTime">' + clock(entry.ts) + "</span>" + dot(entry.category) +
       '<div class="ftlText">' + deviceLink(entry.device, entry.text);
     var meta = entryMeta(entry);
     if (meta) html += '<div class="ftlMeta">' + meta + "</div>";
+    if (entry.cause) html += causeHtml(entry.cause);
     html += durationBar(entry);
     if (entry.children) {
       html += '<div class="ftlChildren" style="display:none">';
@@ -789,7 +813,7 @@
     var meta = entryMeta($.extend({}, entry, { room: "" }));
     return '<div class="ftlEntry' + (entry.alert ? " ftlAlert" : "") + '"><span class="ftlTime">' + clock(entry.ts) + "</span>" +
       dot(entry.category) + '<div class="ftlText">' + esc(entry.short || entry.text) + (meta ? '<div class="ftlMeta">' + meta + "</div>" : "") +
-      durationBar(entry) + "</div><span>" + onChangeOnce(entry, shown) + "</span></div>";
+      (entry.cause ? causeHtml(entry.cause) : "") + durationBar(entry) + "</div><span>" + onChangeOnce(entry, shown) + "</span></div>";
   }
 
   function lastValue(points) {
