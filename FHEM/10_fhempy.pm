@@ -398,25 +398,67 @@ fhempy_DoSet(@)
   return $fhempy_origDoSet->(@a);
 }
 
-# ("user", client TYPE), ("fhempy", fhempy device) or ("auto", module TYPE)
+# (source, detail, by, trigger) of a set command:
+# ("user", client TYPE, FHEMWEB name, client address), ("fhempy", fhempy
+# device, fhempy device, "") or ("auto", module TYPE, device of the module
+# e.g. the DOIF, trigger "device: event" or "timer")
 sub
 fhempy_setSource($)
 {
   my ($hash) = @_;
   my $cl = $hash->{CL};
-  return ("user", $cl->{TYPE} // "") if (ref($cl) eq "HASH");
+  if (ref($cl) eq "HASH") {
+    return ("user", $cl->{TYPE} // "", $cl->{SNAME} // $cl->{NAME} // "",
+            $cl->{PEER} // "");
+  }
+  my ($source, $detail, $by);
+  my $trigger = "";
   for (my $i = 1; $i < 60; $i++) {
-    my @frame = caller($i);
+    my @frame;
+    my @args;
+    {
+      # caller from package DB fills @DB::args with the arguments of the frame
+      package DB;
+      @frame = caller($i);
+      @args = @DB::args if (@frame);
+    }
     last if (!@frame);
     my $sub = $frame[3] // "";
+    if (defined($source)) {
+      # what started the module: an event (DoTrigger) or a timer
+      if ($sub eq "main::DoTrigger" && defined($args[0]) && !ref($args[0])) {
+        my $dev = $args[0];
+        my $changed = $defs{$dev} ? $defs{$dev}{CHANGED} : undef;
+        my $event = ref($changed) eq "ARRAY" && @{$changed} ? $changed->[0] : "";
+        $trigger = substr("$dev: " . ($event // ""), 0, 120);
+        last;
+      }
+      if ($sub eq "main::HandleTimeout") {
+        $trigger = "timer";
+        last;
+      }
+      next;
+    }
     next if ($sub !~ /^main::([A-Za-z0-9]+)_/);
     my $type = $1;
     next if (!$modules{$type});
     next if ($sub =~ /^main::fhempy_(DoSet|recordSet|setSource)$/);
-    return ("fhempy", $BindingsIo_commandFrom // "") if ($type eq "BindingsIo");
-    return ("auto", $type);
+    if ($type eq "BindingsIo") {
+      my $from = $BindingsIo_commandFrom // "";
+      return ("fhempy", $from, $from, "");
+    }
+    $source = "auto";
+    $detail = $type;
+    foreach my $arg (@args) {
+      if (ref($arg) eq "HASH" && ($arg->{TYPE} // "") eq $type
+          && defined($arg->{NAME})) {
+        $by = $arg->{NAME};
+        last;
+      }
+    }
   }
-  return ("auto", "");
+  return ("auto", $detail // "", $by // "", $trigger) if (defined($source));
+  return ("auto", "", "", "");
 }
 
 sub
@@ -425,7 +467,7 @@ fhempy_recordSet($)
   my ($a) = @_;
   my $dev = $a->[0];
   return if (!defined($defs{$dev}));
-  my ($source, $detail) = fhempy_setSource($defs{$dev});
+  my ($source, $detail, $by, $trigger) = fhempy_setSource($defs{$dev});
   my $now = sprintf("%.3f", time());
   my $args = join(" ", map { $_ // "" } @{$a}[1..$#{$a}]);
   foreach my $name (keys %fhempy_setRecorders) {
@@ -437,7 +479,7 @@ fhempy_recordSet($)
     next if ($name eq $dev);
     my $queue = $hash->{".recordedSets"} //= [];
     next if (@{$queue} >= 2000);
-    push(@{$queue}, [$now, $dev, $args, $source, $detail]);
+    push(@{$queue}, [$now, $dev, $args, $source, $detail, $by, $trigger]);
     if (!$hash->{".recordTimer"}) {
       $hash->{".recordTimer"} = 1;
       InternalTimer(gettimeofday() + 1, "fhempy_sendRecordedEvents", $hash, 0);
@@ -448,8 +490,9 @@ fhempy_recordSet($)
 
 # Called by Python modules (habits) to receive all set commands together
 # with the events of fhempy_setEventRecorder: [time, device, args, source,
-# detail], source is user (detail: client TYPE), fhempy (detail: fhempy
-# device) or auto (detail: TYPE of the module, e.g. DOIF, notify, at)
+# detail, by, trigger], source is user (detail: client TYPE), fhempy (detail:
+# fhempy device) or auto (detail: TYPE of the module, e.g. DOIF, notify, at),
+# see fhempy_setSource
 sub
 fhempy_setSetRecorder($$)
 {

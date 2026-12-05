@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.26.9 (2026-12-05)
+
+### Features
+
+- **matter**: Power_on_state setting for power-on behaviour (#1134)
+  ([#1135](https://github.com/fhempy/fhempy/pull/1135),
+  [`d300dfc`](https://github.com/fhempy/fhempy/commit/d300dfc4da5aedb9d81aa3ac4dfad9d9265859c8))
+
+
 ## v2.26.8 (2026-12-03)
 
 ### Bug Fixes

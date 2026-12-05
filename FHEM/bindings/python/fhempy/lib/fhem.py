@@ -657,7 +657,8 @@ def register_recorder_listener(device, callback, with_sets=False):
     recorder device: events is a list of (time, device, reading, value),
     skipped maps device names to the number of skipped events.
     with_sets: callback(events, skipped, sets), sets is a list of
-    (time, device, args, source, detail) of set_command_recorder."""
+    (time, device, args, source, detail, by, trigger) of set_command_recorder
+    (by/trigger are empty with older FHEM modules)."""
     recorder_listeners[device] = callback
     if with_sets:
         recorder_with_sets.add(device)
@@ -677,8 +678,19 @@ def _recorded_sets(args):
         return sets
     for entry in args[2]:
         try:
-            timestamp, name, cmd, source, detail = entry
-            sets.append((float(timestamp), name, str(cmd), str(source), str(detail)))
+            timestamp, name, cmd, source, detail = entry[:5]
+            by, trigger = (list(entry[5:7]) + ["", ""])[:2]
+            sets.append(
+                (
+                    float(timestamp),
+                    name,
+                    str(cmd),
+                    str(source),
+                    str(detail),
+                    str(by or ""),
+                    str(trigger or ""),
+                )
+            )
         except (TypeError, ValueError):
             logger.debug(f"Invalid recorded set: {entry}")
     return sets

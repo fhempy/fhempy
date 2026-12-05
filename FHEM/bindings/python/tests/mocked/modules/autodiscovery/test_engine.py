@@ -678,3 +678,102 @@ async def test_ble_monitor_steps_back_for_modules_with_own_rule(engine, fhem_moc
     await asyncio.sleep(0.05)
     modules = {c["module"] for c in engine.candidates.values()}
     assert modules == {"chefbbq"}
+
+
+# FHEM with an old BOSEST main device and two BOSEST speakers
+_PERL_REPLACE_HARNESS = r"""
+use strict; use warnings; use JSON;
+our (%defs, %attr, @log);
+%main::defs = (
+  bosest => { TYPE => 'BOSEST', DEVICEID => '0' },
+  kitchen => { TYPE => 'BOSEST', DEVICEID => 'A0B1C2D3E4F5' },
+  bath => { TYPE => 'BOSEST', DEVICEID => '112233445566' },
+);
+%main::attr = (
+  kitchen => { room => 'Kitchen', userattr => 'myattr', myattr => 'x',
+               channel_07 => 'Radio|stationurl|/v1/x|TUNEIN|', IODev => 'old' },
+);
+sub main::AttrVal { my ($d, $a, $def) = @_; return $main::attr{$d}{$a} // $def }
+sub main::CommandDelete { my (undef, $d) = @_; push @log, "delete $d";
+  delete $main::defs{$d}; delete $main::attr{$d}; return undef }
+sub main::CommandDefine { my (undef, $d) = @_; push @log, "define $d";
+  my ($n, $t) = split / /, $d; $main::defs{$n} = { TYPE => $t }; return undef }
+sub main::CommandAttr { my (undef, $a) = @_; push @log, "attr $a";
+  my ($d, $k, $v) = split / /, $a, 3; $main::attr{$d}{$k} = $v; return undef }
+local $/; my $msg = JSON->new->allow_nonref->decode(<STDIN>);
+for my $cmd (@{$msg->{commands}}) {
+  my $ret = eval $cmd; die $@ if $@; push @log, "ret $ret";
+}
+print join("\n", @log);
+"""
+
+
+def _perl_run(commands):
+    import shutil
+    import subprocess
+
+    if shutil.which("perl") is None:
+        pytest.skip("perl not installed")
+    msg = json.dumps({"commands": commands}).encode("utf-8")
+    return subprocess.run(
+        ["perl", "-e", _PERL_REPLACE_HARNESS],
+        input=msg,
+        capture_output=True,
+        check=True,
+    ).stdout.decode("utf-8").splitlines()
+
+
+def test_switch_over_keeps_name_and_attributes():
+    from fhempy.lib.bose_soundtouch import discovery
+
+    legacy = {"type": "BOSEST", "internal": "DEVICEID", "value": "a0b1c2d3e4f5"}
+    log = _perl_run(
+        [
+            engine_module.legacy_cmd(legacy),
+            engine_module.replace_cmd(
+                "kitchen", "BOSEST", "fhempy bose_soundtouch A0B1C2D3E4F5"
+            ),
+            discovery.replaced_cmd("kitchen", "A0B1C2D3E4F5"),
+            # the second speaker: afterwards the BOSEST main device is gone
+            engine_module.replace_cmd("bath", "BOSEST", "fhempy bose_soundtouch 112233445566"),
+            discovery.replaced_cmd("bath", "112233445566"),
+        ]
+    )
+    assert log[0] == "ret kitchen"
+    assert log[1:6] == [
+        "delete kitchen",
+        "define kitchen fhempy bose_soundtouch A0B1C2D3E4F5",
+        "attr kitchen userattr myattr",
+        "attr kitchen channel_07 Radio|stationurl|/v1/x|TUNEIN|",
+        "attr kitchen myattr x",
+    ]
+    assert "attr kitchen IODev old" not in log
+    assert "attr bosest ignoreDeviceIDs A0B1C2D3E4F5" in log
+    assert log[-2:] == ["delete bosest", "ret "]
+    assert _perl_run(
+        [engine_module.replace_cmd("nothing", "BOSEST", "fhempy bose_soundtouch X")]
+    ) == ["ret nothing is no BOSEST device (anymore)"]
+
+
+@pytest.mark.asyncio
+async def test_old_module_device_is_offered_as_switch_over(engine, mocker):
+    commands = []
+
+    async def send(hash, cmd):
+        commands.append(cmd)
+        if "{TYPE} // '') ne $t" in cmd and "CommandDelete" not in cmd:
+            return "kitchen"
+        return ""
+
+    mocker.patch.object(engine_module.fhem, "sendCommandHash", side_effect=send)
+    entry = next(e for e in engine.catalog if e["module"] == "bose_soundtouch")
+    rule = entry["rules"][0]
+    values = {"ip": "1.2.3.4", "device_id": "A0B1C2D3E4F5", "title": "Kitchen", "model": "ST 10"}
+    candidate = catalog.candidate(entry, rule, values, "search")
+    await engine.found(candidate, rule)
+    found = engine.candidates["bose_soundtouch:A0B1C2D3E4F5"]
+    assert found["replaces"] == "kitchen" and found["name"] == "kitchen"
+    assert await engine.create({"NAME": "ad"}, found["id"], "", {}) == ""
+    assert any("CommandDelete(undef, $o)" in c and "fhempy bose_soundtouch A0B1C2D3E4F5" in c for c in commands)
+    assert any("ignoreDeviceIDs" in c for c in commands)
+    assert found["device"] == "kitchen" and found["status"] == "created"

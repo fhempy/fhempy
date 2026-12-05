@@ -391,6 +391,9 @@ class autodiscovery(generic.FhemModule):
         for candidate in self.engine.open_candidates():
             if candidate["params"] or candidate["action"] != "define":
                 continue
+            # a switch over from an old module only on its own button
+            if candidate.get("replaces"):
+                continue
             ret = await self.engine.create(self.hash, candidate["id"], "", {})
             if ret:
                 errors.append(f"{candidate['title']}: {ret}")
@@ -577,6 +580,7 @@ def public(candidates):
         "device",
         "deleted",
         "can_recreate",
+        "replaces",
     )
     result = []
     for c in candidates:
