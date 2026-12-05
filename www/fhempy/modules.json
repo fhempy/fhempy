@@ -135,6 +135,15 @@
   "logo": "matter.png"
  },
  {
+  "id": "search",
+  "title": "Search",
+  "description": "One search box for everything in FHEM: devices, rooms, readings and commands, Ctrl+K on every page",
+  "category": "tools",
+  "name": "search",
+  "single": true,
+  "icon": "🔍"
+ },
+ {
   "id": "tibber",
   "title": "Tibber",
   "description": "Prices and consumption data from Tibber",

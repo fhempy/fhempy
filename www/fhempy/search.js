@@ -1,0 +1,288 @@
+/* Search (fhempy search): one search box for everything in FHEM.
+   FHEMWEB loads this script on every page as extension, the search device is
+   given in the script url. Ctrl+K (Cmd+K) or / opens the box, the results
+   come from "get <device> query <data>". */
+/* global FW_cmd, FW_root, $ */
+(function () {
+  "use strict";
+  var script = document.currentScript ? document.currentScript.src : "";
+  var match = script.match(/[?&]search=([^&]+)/);
+  if (!match || window.fhempySearchLoaded) return;
+  window.fhempySearchLoaded = true;
+  var device = decodeURIComponent(match[1]);
+  var langMatch = script.match(/[?&]lang=([A-Z]+)/);
+  var RECENT_KEY = "fhempySearchRecent";
+  var MAX_RECENT = 8;
+
+  var T = {
+    DE: {
+      placeholder: "Suchen oder Befehl eingeben …", button: "Suchen", none: "Nichts gefunden.",
+      recent: "Zuletzt", tips: "Tipps", run: "Ausführen", done: "Erledigt", busy: "Lädt …",
+      kinds: { action: "Schalten", device: "Geräte", room: "Räume", page: "Seiten", reading: "Readings",
+        command: "Befehl", complete: "Vorschläge", help: "Hilfe", attr: "Attribute" },
+      hints: [["Küche Licht an", "schaltet direkt"], ["Rollo Bad 50%", "Prozent setzen"],
+        ["set ", "Befehle mit Vorschlägen (Tab)"], ["gerät:reading", "Readings finden"],
+        ["Wohnzimmer", "Räume und Geräte"]],
+      keys: "↑↓ wählen · Enter öffnen · Tab ergänzen · Esc schließen"
+    },
+    EN: {
+      placeholder: "Search or type a command …", button: "Search", none: "Nothing found.",
+      recent: "Recent", tips: "Tips", run: "Run", done: "Done", busy: "Loading …",
+      kinds: { action: "Switch", device: "Devices", room: "Rooms", page: "Pages", reading: "Readings",
+        command: "Command", complete: "Suggestions", help: "Help", attr: "Attributes" },
+      hints: [["kitchen light on", "switches right away"], ["blind bath 50%", "set a percentage"],
+        ["set ", "commands with suggestions (Tab)"], ["device:reading", "find readings"],
+        ["living room", "rooms and devices"]],
+      keys: "↑↓ select · Enter open · Tab complete · Esc close"
+    }
+  };
+  var lang = langMatch && langMatch[1] === "DE" ? "DE" : "EN";
+  var KIND_ICONS = { light: "💡", dimmer: "💡", blind: "🪟", thermostat: "🌡️", temperature: "🌡️", humidity: "💧",
+    outlet: "🔌", "switch": "🔌", contact: "🚪", window: "🪟", motion: "🏃", lock: "🔒", speaker: "🎵", media: "🎵",
+    fan: "🌀", smoke: "🔥", water: "💧", presence: "👤", vacuum: "🧹", button: "🔘", sensor: "📟" };
+  var ICONS = { action: "⚡", device: "▣", room: "⌂", page: "☰", reading: "≈", command: "›_", complete: "↳", help: "?" };
+
+  var state = { open: false, items: [], sel: 0, seq: 0, timer: null, lastQuery: null };
+
+  function tr() { return T[lang] || T.EN; }
+  function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
+  function b64(obj) {
+    var bytes = unescape(encodeURIComponent(JSON.stringify(obj)));
+    return btoa(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function recent() {
+    try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch (e) { return []; }
+  }
+  function remember(item) {
+    if (item.kind === "complete") return;
+    var list = recent().filter(function (r) { return !(r.title === item.title && r.kind === item.kind); });
+    list.unshift({ kind: item.kind, title: item.title, sub: item.sub, go: item.go, device: item.device });
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, MAX_RECENT))); } catch (e) { /* full */ }
+  }
+
+  function css() {
+    if ($("#fhempySearchCss").length) return;
+    $("head").append('<style id="fhempySearchCss">' +
+      "#fhempySearchBtn{display:inline-flex;align-items:center;gap:6px;height:26px;margin-left:8px;padding:0 10px;border-radius:13px;border:1px solid rgba(128,128,128,.45);background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;vertical-align:middle}" +
+      "#fhempySearchBtn kbd{font:11px/1 inherit;opacity:.7;border:1px solid rgba(128,128,128,.5);border-radius:4px;padding:2px 4px}" +
+      ".fsq-bg{position:fixed;inset:0;background:rgba(15,20,30,.42);z-index:100000;display:flex;align-items:flex-start;justify-content:center;padding-top:10vh}" +
+      ".fsq{width:min(680px,94vw);max-height:76vh;display:flex;flex-direction:column;background:#fff;color:#1C2128;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden;font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;text-align:left}" +
+      ".fsq-in{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #E3E6EB}" +
+      ".fsq-in span{font-size:18px;color:#69717D}.fsq-in input{flex:1;border:0;outline:0;font-size:17px;background:transparent;color:#1C2128;padding:4px 0}" +
+      ".fsq-list{overflow:auto;padding:6px 0}.fsq-h{font-size:11px;color:#69717D;text-transform:uppercase;letter-spacing:.07em;font-weight:700;padding:10px 16px 4px}" +
+      ".fsq-r{display:flex;align-items:center;gap:12px;padding:8px 16px;cursor:pointer;min-height:36px}.fsq-r.sel{background:#EEF3FB}" +
+      ".fsq-ic{width:28px;height:28px;border-radius:8px;background:#EEF0F3;display:flex;align-items:center;justify-content:center;font-size:13px;color:#3D4450;flex:none}" +
+      ".fsq-r.action .fsq-ic{background:#FFF1D6;color:#8A5A00}.fsq-r.command .fsq-ic,.fsq-r.complete .fsq-ic{background:#EEEBFD;color:#4C3FB0;font-family:monospace}" +
+      ".fsq-t{flex:1;min-width:0}.fsq-t b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fsq-t i{display:block;font-style:normal;color:#69717D;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+      ".fsq-s{color:#3D4450;font-size:12px;background:#EEF0F3;border-radius:10px;padding:2px 8px;max-width:30%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+      ".fsq-out{margin:0;padding:10px 16px;border-top:1px solid #E3E6EB;background:#F6F7F9;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;max-height:30vh;overflow:auto;display:none}" +
+      ".fsq-out.ok{color:#1E6B34}.fsq-f{padding:8px 16px;border-top:1px solid #E3E6EB;color:#69717D;font-size:12px}.fsq-e{padding:18px 16px;color:#69717D}@media (pointer:coarse){.fsq-f{display:none}}" +
+      "@media (prefers-color-scheme:dark){.fsq{background:#1F2329;color:#E6E8EB}.fsq-in input{color:#E6E8EB}.fsq-in,.fsq-out,.fsq-f{border-color:#343A42}.fsq-r.sel{background:#2A3340}" +
+      ".fsq-ic,.fsq-s{background:#2C3138;color:#C9CED6}.fsq-out{background:#181B20}.fsq-out.ok{color:#7FD39A}}" +
+      "@media (max-width:600px){.fsq-bg{padding-top:0;align-items:stretch}.fsq{width:100vw;max-height:100vh;border-radius:0}#fhempySearchBtn kbd{display:none}}" +
+      "</style>");
+  }
+
+  function button() {
+    if ($("#fhempySearchBtn").length) return;
+    var mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+    // phones and tablets have no keyboard shortcut
+    var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    var btn = $('<button type="button" id="fhempySearchBtn" title="' + esc(tr().button) + '">🔍 ' +
+      esc(tr().button) + (touch ? "" : " <kbd>" + (mac ? "⌘K" : "Ctrl K") + "</kbd>") + "</button>");
+    btn.on("click", function (e) { e.preventDefault(); show(); });
+    var input = $("#hdr input.maininput");
+    if (input.length) input.after(btn);
+  }
+
+  function show(text) {
+    css();
+    if (state.open) { $(".fsq-in input").focus().select(); return; }
+    state.open = true;
+    var bg = $('<div class="fsq-bg" role="dialog" aria-modal="true"><div class="fsq">' +
+      '<div class="fsq-in"><span>🔍</span><input type="text" autocomplete="off" spellcheck="false" aria-label="' +
+      esc(tr().button) + '" placeholder="' + esc(tr().placeholder) + '"></div>' +
+      '<div class="fsq-list" role="listbox"></div><pre class="fsq-out"></pre><div class="fsq-f">' + esc(tr().keys) + "</div></div></div>");
+    $("body").append(bg);
+    bg.on("mousedown", function (e) { if (e.target === bg[0]) hide(); });
+    var input = bg.find("input");
+    input.on("input", function () { schedule(); });
+    input.on("keydown", keys);
+    input.val(text || "").focus();
+    if (text) schedule(); else empty();
+  }
+
+  function hide() {
+    state.open = false;
+    state.lastQuery = null;
+    $(".fsq-bg").remove();
+  }
+
+  function empty() {
+    var h = "";
+    var list = recent();
+    state.items = list;
+    state.sel = 0;
+    if (list.length) {
+      h += '<div class="fsq-h">' + esc(tr().recent) + "</div>" + list.map(row).join("");
+    }
+    h += '<div class="fsq-h">' + esc(tr().tips) + "</div>";
+    tr().hints.forEach(function (hint) {
+      h += '<div class="fsq-r tip" data-fill="' + esc(hint[0]) + '"><div class="fsq-ic">?</div><div class="fsq-t"><b>' +
+        esc(hint[0]) + "</b><i>" + esc(hint[1]) + "</i></div></div>";
+    });
+    $(".fsq-list").html(h);
+    bindRows();
+    mark();
+  }
+
+  function schedule() {
+    clearTimeout(state.timer);
+    state.timer = setTimeout(query, 90);
+  }
+
+  function query() {
+    var text = $(".fsq-in input").val() || "";
+    if (!text.trim()) { state.lastQuery = null; empty(); return; }
+    if (text === state.lastQuery) return;
+    state.lastQuery = text;
+    var seq = ++state.seq;
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + device + " query " + b64({ q: text })) + "&XHR=1", function (answer) {
+      if (seq !== state.seq || !state.open) return;
+      var data;
+      try { data = JSON.parse(answer); } catch (e) { data = { results: [], error: answer }; }
+      if (data.lang && T[data.lang]) lang = data.lang;
+      if (data.pending) { $(".fsq-list").html('<div class="fsq-e">' + esc(tr().busy) + "</div>"); state.lastQuery = null; schedule(); return; }
+      render(data.results || []);
+    });
+  }
+
+  function row(item, i) {
+    return '<div class="fsq-r ' + esc(item.kind) + '" role="option" data-i="' + i + '"><div class="fsq-ic">' +
+      esc((item.kind === "device" && KIND_ICONS[item.icon]) || ICONS[item.kind] || "•") + '</div><div class="fsq-t"><b>' + esc(item.title) + "</b>" +
+      (item.sub ? "<i>" + esc(item.sub) + "</i>" : "") + "</div>" +
+      (item.state ? '<span class="fsq-s">' + esc(item.state) + "</span>" : "") + "</div>";
+  }
+
+  function render(items) {
+    state.items = items;
+    state.sel = 0;
+    if (!items.length) { $(".fsq-list").html('<div class="fsq-e">' + esc(tr().none) + "</div>"); return; }
+    var h = "";
+    var last = null;
+    items.forEach(function (item, i) {
+      if (item.kind !== last) {
+        h += '<div class="fsq-h">' + esc(tr().kinds[item.kind] || item.kind) + "</div>";
+        last = item.kind;
+      }
+      h += row(item, i);
+    });
+    $(".fsq-list").html(h);
+    bindRows();
+    mark();
+  }
+
+  function bindRows() {
+    $(".fsq-r").on("mousemove", function () {
+      var i = $(this).data("i");
+      if (i !== undefined && i !== state.sel) { state.sel = i; mark(); }
+    }).on("click", function () {
+      var fill = $(this).data("fill");
+      if (fill !== undefined) { $(".fsq-in input").val(fill).focus(); schedule(); return; }
+      state.sel = $(this).data("i");
+      choose(state.items[state.sel]);
+    });
+  }
+
+  function mark() {
+    $(".fsq-r").removeClass("sel").attr("aria-selected", "false");
+    var el = $('.fsq-r[data-i="' + state.sel + '"]').addClass("sel").attr("aria-selected", "true");
+    if (el.length && el[0].scrollIntoView) el[0].scrollIntoView({ block: "nearest" });
+  }
+
+  function keys(e) {
+    var n = state.items.length;
+    if (e.key === "Escape") { e.preventDefault(); hide(); return; }
+    if (e.key === "ArrowDown" && n) { e.preventDefault(); state.sel = (state.sel + 1) % n; mark(); return; }
+    if (e.key === "ArrowUp" && n) { e.preventDefault(); state.sel = (state.sel - 1 + n) % n; mark(); return; }
+    if (e.key === "Tab") {
+      var item = state.items[state.sel];
+      var fill = item && item.go && item.go.fill;
+      if (!fill && item && item.go && item.go.cmd) fill = item.go.cmd + " ";
+      if (fill) { e.preventDefault(); $(".fsq-in input").val(fill); schedule(); }
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      clearTimeout(state.timer);
+      var text = $(".fsq-in input").val() || "";
+      if (text !== state.lastQuery && text.trim()) {
+        // Enter right after typing: take the results of the current text
+        state.lastQuery = null;
+        query();
+        state.enterPending = true;
+        return;
+      }
+      if (n) choose(state.items[state.sel]);
+    }
+  }
+
+  function output(text, ok) {
+    var out = $(".fsq-out");
+    out.toggleClass("ok", !!ok).text(text).show();
+  }
+
+  function choose(item) {
+    if (!item || !item.go) return;
+    remember(item);
+    if (item.go.fill !== undefined) {
+      $(".fsq-in input").val(item.go.fill).focus();
+      schedule();
+      return;
+    }
+    if (item.go.url !== undefined) {
+      var url = item.go.url.charAt(0) === "?" || item.go.url.charAt(0) === "/" ? FW_root + item.go.url : item.go.url;
+      hide();
+      location.href = url;
+      return;
+    }
+    if (item.go.cmd !== undefined) {
+      output("› " + item.go.cmd, false);
+      FW_cmd(FW_root + "?cmd=" + encodeURIComponent(item.go.cmd) + "&XHR=1", function (answer) {
+        answer = (answer || "").replace(/\s+$/, "");
+        output(answer ? answer : "✓ " + tr().done, !answer);
+        state.lastQuery = null;
+        schedule();
+      });
+    }
+  }
+
+  // results arrived after Enter was pressed: open the first one
+  var render0 = render;
+  render = function (items) {
+    render0(items);
+    if (state.enterPending) {
+      state.enterPending = false;
+      if (items.length) choose(items[0]);
+    }
+  };
+
+  $(document).on("keydown", function (e) {
+    var tag = (e.target && e.target.tagName || "").toLowerCase();
+    var typing = tag === "input" || tag === "textarea" || tag === "select" || (e.target && e.target.isContentEditable);
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
+      e.preventDefault();
+      show(typing && e.target.classList.contains("maininput") ? e.target.value : "");
+      return;
+    }
+    if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      show();
+    }
+  });
+
+  $(function () {
+    css();
+    button();
+  });
+})();
