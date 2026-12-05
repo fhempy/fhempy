@@ -8,7 +8,7 @@ addresses the speaker uses (no USB stick or root shell needed).
 import asyncio
 import re
 import xml.etree.ElementTree as ET
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 from xml.sax.saxutils import escape, quoteattr
 
 import aiohttp
@@ -77,9 +77,13 @@ def content_item_xml(item):
     attrs = [f"source={quoteattr(item.get('source', ''))}"]
     if item.get("type"):
         attrs.append(f"type={quoteattr(item['type'])}")
-    attrs.append(f"location={quoteattr(item.get('location', ''))}")
-    attrs.append(f"sourceAccount={quoteattr(item.get('account', ''))}")
-    attrs.append('isPresetable="true"')
+    attrs.extend(
+        [
+            f"location={quoteattr(item.get('location', ''))}",
+            f"sourceAccount={quoteattr(item.get('account', ''))}",
+            'isPresetable="true"',
+        ]
+    )
     inner = f"<itemName>{escape(item.get('name', ''))}</itemName>"
     if item.get("art"):
         inner += f"<containerArt>{escape(item['art'])}</containerArt>"
@@ -258,23 +262,24 @@ class SoundTouchClient:
 
     @property
     def base(self):
-        return f"http://{self.host}:{HTTP_PORT}"
+        # the local API of the speakers has no TLS
+        return urlunsplit(("http", f"{self.host}:{HTTP_PORT}", "", "", ""))
 
-    async def request(self, method, path, body=None, timeout=10):
+    async def request(self, method, path, body=None, seconds=10):
         try:
             async with self.session.request(
                 method,
                 self.base + path,
                 data=body.encode("utf-8") if body is not None else None,
                 headers={"Content-Type": "application/xml"} if body else None,
-                timeout=aiohttp.ClientTimeout(total=timeout),
+                timeout=aiohttp.ClientTimeout(total=seconds),
             ) as resp:
                 data = await resp.read()
                 if resp.status >= 400:
                     raise SoundTouchError(
                         f"{path} answered HTTP {resp.status}: {data[:200]!r}"
                     )
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+        except (aiohttp.ClientError, OSError) as exc:
             raise SoundTouchError(f"{self.host} not reachable: {exc!r}") from exc
         if not data.strip():
             return None
@@ -447,7 +452,7 @@ class SoundTouchClient:
     async def events(self):
         """Yields the XML root of every websocket message until it closes."""
         async with self.session.ws_connect(
-            f"ws://{self.host}:{WS_PORT}/",
+            urlunsplit(("ws", f"{self.host}:{WS_PORT}", "/", "", "")),
             protocols=("gabbo",),
             heartbeat=30,
             timeout=aiohttp.ClientWSTimeout(ws_close=10),
@@ -491,7 +496,7 @@ def parse_getpdo(response):
             line = line[2:].strip()
         if line.endswith("{"):
             head = line[:-1].strip()
-            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", head):
+            if re.fullmatch(r"[A-Za-z_]\w*", head):
                 key = head
             continue
         if line == "}":
@@ -538,7 +543,7 @@ class Console:
             self.reader, self.writer = await asyncio.wait_for(
                 asyncio.open_connection(self.host, self.port), 5
             )
-        except (OSError, asyncio.TimeoutError) as exc:
+        except OSError as exc:
             raise SoundTouchError(
                 f"console port {self.port} of {self.host} not reachable"
             ) from exc

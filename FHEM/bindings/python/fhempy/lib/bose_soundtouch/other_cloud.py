@@ -4,9 +4,8 @@ the user gets instructions how to remove the other server first, otherwise
 both would fight over the speaker.
 """
 
-import asyncio
 import html
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
 
@@ -31,46 +30,51 @@ def server_of(marge_url):
     return parts.hostname, port, f"{parts.scheme}://{parts.netloc}"
 
 
+async def _get(session, url):
+    """text of the page, None if it can't be loaded"""
+    try:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+            if resp.status >= 400:
+                return None
+            return (await resp.content.read(65536)).decode("utf-8", "replace")
+    except (aiohttp.ClientError, OSError, ValueError):
+        return None
+
+
+def _software(text):
+    lower = text.lower()
+    if "aftertouch" in lower or "soundtouch-service" in lower:
+        return "AfterTouch"
+    if "soundcork" in lower:
+        return "soundcork"
+    return ""
+
+
 async def identify(session, marge_url, speaker_ip=""):
     """Which software answers instead of the Bose cloud:
-    dict name (AfterTouch, soundcork or ''), url, reachable, on_speaker"""
+    dict name (fhempy, AfterTouch, soundcork or ''), url, reachable, on_speaker"""
     host, port, base = server_of(marge_url)
-    result = {
-        "name": "",
-        "url": base,
-        "reachable": False,
-        "on_speaker": host in LOCAL_HOSTS or (bool(speaker_ip) and host == speaker_ip),
-    }
+    on_speaker = host in LOCAL_HOSTS or (bool(speaker_ip) and host == speaker_ip)
+    result = {"name": "", "url": base, "reachable": False, "on_speaker": on_speaker}
     if not host:
         return result
     probe = base
-    if result["on_speaker"] and speaker_ip:
-        probe = f"http://{speaker_ip}:{port}"
-    try:
-        # the local cloud of fhempy (e.g. another port or computer)
-        async with session.get(
-            probe + "/fhempy-soundtouch", timeout=aiohttp.ClientTimeout(total=5)
-        ) as resp:
-            if resp.status == 200:
-                result.update(name="fhempy", reachable=True)
-                return result
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
-        pass
-    for url in (probe + "/", f"http://{speaker_ip or host}:8000/"):
-        try:
-            async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
-                text = (await resp.content.read(65536)).decode("utf-8", "replace")
-                result["reachable"] = True
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+    if on_speaker and speaker_ip:
+        probe = urlunsplit(("http", f"{speaker_ip}:{port}", "", "", ""))
+    # the local cloud of fhempy (e.g. another port or computer)
+    if await _get(session, probe + "/fhempy-soundtouch") is not None:
+        result.update(name="fhempy", reachable=True)
+        return result
+    pages = (probe + "/", urlunsplit(("http", f"{speaker_ip or host}:8000", "/", "", "")))
+    for url in pages:
+        text = await _get(session, url)
+        if text is None:
             continue
-        lower = text.lower()
-        if "aftertouch" in lower or "soundtouch-service" in lower:
-            result["name"] = "AfterTouch"
-        elif "soundcork" in lower:
-            result["name"] = "soundcork"
+        result["reachable"] = True
+        result["name"] = _software(text)
         if result["name"]:
-            break
-    if not result["name"] and port == 8000:
+            return result
+    if port == 8000:
         result["name"] = "AfterTouch"  # its default port
     return result
 

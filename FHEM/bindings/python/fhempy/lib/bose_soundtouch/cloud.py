@@ -14,7 +14,7 @@ of another speaker of the same account.
 
 import asyncio
 import base64
-import binascii
+import inspect
 import collections
 import json
 import os
@@ -24,6 +24,7 @@ import time
 from functools import partial
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from urllib.parse import urlunsplit
 
 import aiohttp
 from aiohttp import web
@@ -400,7 +401,8 @@ class LocalCloud:
             self.session = None
 
     def base_url(self, ip):
-        return f"http://{ip}:{self.port}"
+        # the speakers only talk plain HTTP to their cloud servers
+        return urlunsplit(("http", f"{ip}:{self.port}", "", "", ""))
 
     def urls(self, ip):
         base = self.base_url(ip)
@@ -419,7 +421,7 @@ class LocalCloud:
             self.clips.popitem(last=False)
         return f"/tts/{clip_id}.mp3"
 
-    async def tts_clip(self, request, clip_id):
+    def tts_clip(self, request, clip_id):
         data = self.clips.get(clip_id)
         if data is None:
             raise web.HTTPNotFound()
@@ -433,7 +435,7 @@ class LocalCloud:
             self.listeners.remove(callback)
 
     def _notify(self, device_id, what):
-        for callback in list(self.listeners):
+        for callback in self.listeners:
             try:
                 callback(device_id, what)
             except Exception:
@@ -447,7 +449,10 @@ class LocalCloud:
             match = pattern.match(path)
             if match:
                 try:
-                    return await handler(request, *match.groups())
+                    response = handler(request, *match.groups())
+                    if inspect.isawaitable(response):
+                        response = await response
+                    return response
                 except web.HTTPException:
                     raise
                 except (ET.ParseError, ValueError, KeyError) as exc:
@@ -576,13 +581,13 @@ class LocalCloud:
 
     # -- marge -------------------------------------------------------------
 
-    async def hello(self, request):
+    def hello(self, request):
         return web.json_response({"fhempy": "bose_soundtouch"})
 
-    async def empty(self, request, *args):
+    def empty(self, request, *args):
         return web.Response(status=200)
 
-    async def api_versions(self, request):
+    def api_versions(self, request):
         element = ET.Element("marge", version="221", project="origin/master")
         apis = sub(element, "apis")
         for kind in ("streaming", "customer", "support"):
@@ -592,7 +597,7 @@ class LocalCloud:
         sub(element, "dependencies")
         return web.Response(text=to_xml(element), content_type="application/xml")
 
-    async def source_providers(self, request):
+    def source_providers(self, request):
         element = ET.Element("sourceProviders")
         for number, name in enumerate(PROVIDERS, start=1):
             provider = sub(element, "sourceprovider", id=str(number))
@@ -633,7 +638,7 @@ class LocalCloud:
             element, account, headers={"Credentials": secrets.token_hex(12)}
         )
 
-    async def full(self, request, account):
+    def full(self, request, account):
         data = self.need_account(account)
         element = ET.Element("account", id=account)
         sub(element, "accountStatus", "OK")
@@ -646,7 +651,7 @@ class LocalCloud:
             sources.append(self.source_xml(entry))
         return self.xml(element, account, headers={"method_name": "getFullAccount"})
 
-    async def devices(self, request, account):
+    def devices(self, request, account):
         data = self.need_account(account)
         return self.xml(self.devices_xml(data), account, headers={"method_name": "getDevices"})
 
@@ -674,7 +679,7 @@ class LocalCloud:
         return self.xml(element, account, status=201, headers={"method_name": "addDevice"})
 
     async def rename_device(self, request, account, device_id):
-        data, device = self.need_device(account, device_id)
+        _, device = self.need_device(account, device_id)
         name = xml_text(ET.fromstring(await request.read()), "name")
         if name:
             device["name"] = name
@@ -687,12 +692,12 @@ class LocalCloud:
         sub(element, "updatedOn", device.get("updated") or DEFAULT_DATE)
         return self.xml(element, account, headers={"method_name": "putDevice"})
 
-    async def remove_device(self, request, account, device_id):
+    def remove_device(self, request, account, device_id):
         # keep presets and recents: the speaker might come back (factory reset)
         self.need_device(account, device_id)
         return web.Response(status=200, headers={"method_name": "removeDevice"})
 
-    async def presets(self, request, account, device_id=None):
+    def presets(self, request, account, device_id=None):
         data = self.need_account(account)
         if device_id is None:
             device = next(iter(data["devices"].values()), {"presets": {}})
@@ -730,7 +735,7 @@ class LocalCloud:
         self._notify(device_id, "presets")
         return web.Response(status=200)
 
-    async def recents(self, request, account, device_id):
+    def recents(self, request, account, device_id):
         data, device = self.need_device(account, device_id)
         return self.xml(self.recents_xml(data, device), account)
 
@@ -778,7 +783,7 @@ class LocalCloud:
         await self.store.save(account)
         return self.xml(self.recent_xml(data, 0, item), account)
 
-    async def sources(self, request, account):
+    def sources(self, request, account):
         data = self.need_account(account)
         element = ET.Element("sources")
         for entry in data["sources"]:
@@ -806,20 +811,20 @@ class LocalCloud:
         await self.store.save(account)
         return web.Response(status=200, headers={"method_name": "removeSource"})
 
-    async def provider_settings(self, request, account):
+    def provider_settings(self, request, account):
         return self.xml(self.provider_settings_xml(account), account)
 
-    async def not_eligible(self, request):
+    def not_eligible(self, request):
         element = ET.Element("providerSettings")
         sub(element, "isEligible", "false")
         return self.xml(element)
 
-    async def software_update(self, request, account):
+    def software_update(self, request, account):
         element = ET.Element("software_update")
         sub(element, "softwareUpdateLocation")
         return self.xml(element, headers={"ETag": "1663726921993"})
 
-    async def streaming_token(self, request, device_id):
+    def streaming_token(self, request, device_id):
         return web.Response(
             status=200,
             headers={
@@ -832,13 +837,13 @@ class LocalCloud:
         text = await utils.run_blocking(partial(_read_resource, "swupdate.xml"))
         return web.Response(text=text, content_type="application/xml")
 
-    async def media(self, request):
+    def media(self, request):
         return web.Response(text=ICON, content_type="image/svg+xml")
 
     # -- bmx (internet radio) -------------------------------------------------
 
     def registry(self, request):
-        base = f"http://{request.host}"
+        base = urlunsplit(("http", request.host, "", "", ""))
         media = base + "/media"
 
         def service(name, value, title, description, url, links, stream_types):
@@ -903,7 +908,7 @@ class LocalCloud:
             ],
         }
 
-    async def bmx_services(self, request):
+    def bmx_services(self, request):
         return web.json_response(self.registry(request))
 
     @staticmethod
@@ -979,13 +984,13 @@ class LocalCloud:
         result["isFavorite"] = False
         return web.json_response(result)
 
-    async def orion_station(self, request):
+    def orion_station(self, request):
         data = request.query.get("data", "")
         try:
             padded = data + "=" * (-len(data) % 4)
             station = json.loads(base64.urlsafe_b64decode(padded))
             stream = station["streamUrl"]
-        except (binascii.Error, ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError) as exc:
             raise web.HTTPBadRequest(text="invalid station") from exc
         if not str(stream).startswith(("http://", "https://")):
             raise web.HTTPBadRequest(text="invalid stream URL")
