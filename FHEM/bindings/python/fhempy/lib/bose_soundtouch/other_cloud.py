@@ -5,6 +5,7 @@ both would fight over the speaker.
 """
 
 import html
+import json
 from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
@@ -92,86 +93,106 @@ def summary(found):
     return f"{name} ({where})"
 
 
+TEXT = {
+    "title": (
+        "{name} still controls this speaker",
+        "{name} steuert diesen Lautsprecher noch",
+    ),
+    "intro": (
+        "fhempy doesn't take over a speaker from other software on its own. "
+        "Until you do, the speaker works as before.",
+        "fhempy übernimmt einen Lautsprecher nicht von selbst von einer anderen "
+        "Software. Bis dahin funktioniert er wie bisher.",
+    ),
+    "button": ("Switch to fhempy now", "Jetzt auf fhempy umstellen"),
+    "running": (
+        "Switching over, the speaker restarts once...",
+        "Wird umgestellt, der Lautsprecher startet einmal neu...",
+    ),
+    "takeover": (
+        "The button (or <code>set {device} local_cloud_setup</code>) switches the "
+        "speaker from {name} to fhempy. Presets and stations are kept, the speaker "
+        "restarts once. The reading <code>cloud_setup</code> shows the progress.",
+        "Der Knopf (oder <code>set {device} local_cloud_setup</code>) stellt den "
+        "Lautsprecher von {name} auf fhempy um. Presets und Sender bleiben erhalten, "
+        "der Lautsprecher startet einmal neu. Das Reading <code>cloud_setup</code> "
+        "zeigt den Fortschritt.",
+    ),
+    "on_speaker": (
+        "{name} is installed on the speaker itself and would undo the switch over. "
+        "Remove it from the speaker first (SSH on the speaker): {command}, then press "
+        "the button.",
+        "{name} ist auf dem Lautsprecher selbst installiert und würde die Umstellung "
+        "rückgängig machen. Zuerst vom Lautsprecher entfernen (per SSH auf dem "
+        "Lautsprecher): {command}, danach den Knopf drücken.",
+    ),
+    "cleanup": (
+        "Afterwards {name} isn't needed any more. When no other speaker uses it, "
+        "stop and remove it on the computer it runs on ({url}):",
+        "Danach wird {name} nicht mehr gebraucht. Wenn kein anderer Lautsprecher es "
+        "noch nutzt, auf dem Rechner, auf dem es läuft ({url}), beenden und entfernen:",
+    ),
+    "docker": ("Docker", "Docker"),
+    "pi": ("Raspberry Pi installer", "Raspberry Pi Installer"),
+    "generic_cleanup": (
+        "stop and remove its service or Docker container.",
+        "dessen Dienst bzw. Docker-Container stoppen und entfernen.",
+    ),
+    "other": ("another SoundTouch server", "ein anderer SoundTouch-Server"),
+}
+
+
+def _t(key, german, **values):
+    return TEXT[key][1 if german else 0].format(**values)
+
+
 def steps(found, device, german=False):
-    """How to remove the other server, list of HTML lines"""
+    """What the user does, list of HTML lines"""
     url = html.escape(found.get("url", ""))
     device = html.escape(device)
-    name = found.get("name")
-    if name == "AfterTouch":
-        if german:
-            lines = [
-                f"Im AfterTouch-Webinterface (<a href='{url}' target='_blank'>{url}</a>) "
-                "bei jedem Lautsprecher die Umstellung rückgängig machen: "
-                "<i>Restore Bose URLs via Telnet</i> bzw. <i>Revert to Defaults</i>.",
-                "AfterTouch beenden und entfernen, je nachdem wie es installiert wurde:"
-                "<br>Docker: <code>docker stop soundtouch-service &amp;&amp; "
-                "docker rm soundtouch-service</code>"
-                "<br>Raspberry Pi Installer: <code>curl -fsSL -o uninstall.sh "
-                f"{AFTERTOUCH_PI_UNINSTALL} &amp;&amp; sudo bash uninstall.sh</code>"
-                "<br>Auf dem Lautsprecher installiert (per SSH auf dem Lautsprecher): "
-                f"<code>curl -sSL {AFTERTOUCH_DEVICE_UNINSTALL} | sh</code>",
-            ]
+    name = html.escape(found.get("name") or _t("other", german))
+    lines = []
+    if found.get("on_speaker"):
+        if found.get("name") == "AfterTouch":
+            command = f"<code>curl -sSL {AFTERTOUCH_DEVICE_UNINSTALL} | sh</code>"
         else:
-            lines = [
-                f"In the AfterTouch web interface (<a href='{url}' target='_blank'>{url}</a>) "
-                "undo the migration of every speaker: <i>Restore Bose URLs via Telnet</i> "
-                "or <i>Revert to Defaults</i>.",
-                "Stop and remove AfterTouch, depending on how it was installed:"
-                "<br>Docker: <code>docker stop soundtouch-service &amp;&amp; "
-                "docker rm soundtouch-service</code>"
-                "<br>Raspberry Pi installer: <code>curl -fsSL -o uninstall.sh "
-                f"{AFTERTOUCH_PI_UNINSTALL} &amp;&amp; sudo bash uninstall.sh</code>"
-                "<br>Installed on the speaker (SSH on the speaker): "
-                f"<code>curl -sSL {AFTERTOUCH_DEVICE_UNINSTALL} | sh</code>",
-            ]
-    else:
-        label = html.escape(name or ("einen anderen SoundTouch-Server" if german else "another SoundTouch server"))
-        if german:
-            lines = [
-                f"Der Lautsprecher nutzt {label} unter {url}. In dessen Oberfläche oder "
-                "Anleitung die Umstellung des Lautsprechers rückgängig machen "
-                "(zurück auf die Bose-Adressen).",
-                f"{label} beenden und deinstallieren (Dienst bzw. Docker-Container stoppen "
-                "und entfernen).",
-            ]
-        else:
-            lines = [
-                f"The speaker uses {label} at {url}. Undo the migration of the speaker in "
-                "its web interface or guide (back to the Bose addresses).",
-                f"Stop and uninstall {label} (stop and remove its service or Docker "
-                "container).",
-            ]
-    if german:
-        lines.append(
-            f"Danach <code>set {device} local_cloud_setup</code>: fhempy stellt den "
-            "Lautsprecher um, Presets und Sender bleiben erhalten. Startet der Lautsprecher "
-            "nach dem Rückgängigmachen neu, passiert das auch automatisch."
+            command = _t("generic_cleanup", german)
+        lines.append(_t("on_speaker", german, name=name, command=command))
+    lines.append(_t("takeover", german, name=name, device=device))
+    if found.get("on_speaker"):
+        return lines
+    cleanup = _t("cleanup", german, name=name, url=f"<a href='{url}' target='_blank'>{url}</a>")
+    if found.get("name") == "AfterTouch":
+        cleanup += (
+            f"<br>{_t('docker', german)}: <code>docker stop soundtouch-service &amp;&amp; "
+            "docker rm soundtouch-service</code>"
+            f"<br>{_t('pi', german)}: <code>curl -fsSL -o uninstall.sh "
+            f"{AFTERTOUCH_PI_UNINSTALL} &amp;&amp; sudo bash uninstall.sh</code>"
         )
     else:
-        lines.append(
-            f"Then <code>set {device} local_cloud_setup</code>: fhempy switches the speaker "
-            "over, presets and stations are kept. If the speaker restarts after the undo, "
-            "this happens automatically as well."
-        )
+        cleanup += " " + _t("generic_cleanup", german)
+    lines.append(cleanup)
     return lines
 
 
+def button_html(device, german=False):
+    """One click switch over, runs set <device> local_cloud_setup"""
+    command = html.escape(json.dumps(f"set {device} local_cloud_setup"), quote=True)
+    running = html.escape(json.dumps(_t("running", german)), quote=True)
+    return (
+        "<button type='button' class='fhempy-bose-takeover' "
+        f"onclick='FW_cmd(FW_root+\"?cmd=\"+encodeURIComponent({command})+\"&amp;XHR=1\");"
+        f"this.disabled=true;this.textContent={running};'>"
+        f"{_t('button', german)}</button>"
+    )
+
+
 def detail_html(found, device, german=False):
-    title = (
-        f"{html.escape(summary(found))} steuert diesen Lautsprecher noch"
-        if german
-        else f"{html.escape(summary(found))} still controls this speaker"
-    )
-    intro = (
-        "fhempy stellt den Lautsprecher erst um, wenn die andere Software entfernt ist, "
-        "sonst würden beide den Lautsprecher umstellen. Bis dahin funktioniert er wie bisher."
-        if german
-        else "fhempy switches the speaker over only after the other software is removed, "
-        "otherwise both would change the speaker. Until then it works as before."
-    )
+    title = _t("title", german, name=html.escape(summary(found)))
     items = "".join(f"<li>{line}</li>" for line in steps(found, device, german))
     return (
         "<div style='border:1px solid #c80;border-radius:8px;padding:8px 12px;"
         "margin:8px 0'>"
-        f"<b>{title}</b><br>{intro}<ol>{items}</ol></div>"
+        f"<b>{title}</b><br>{_t('intro', german)}<br><br>"
+        f"{button_html(device, german)}<ol>{items}</ol></div>"
     )
