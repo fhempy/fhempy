@@ -31,6 +31,14 @@ INFO_RELOAD_DELAY = 5
 FREQUENT_PER_HOUR = 60
 DEFAULT_DAYS = 7
 MAX_DAYS = 31
+# FHEM is frozen while it waits for the answer of a get: an answer not ready
+# after this long is prepared in the background (s), see answer
+ANSWER_WAIT = 0.3
+# prepared answers of ranges up to now are this old at most (s), older ranges
+# only change with the rules or the cleanup
+ANSWER_MAX_AGE = 60
+ANSWER_MAX_AGE_PAST = 3600
+ANSWERS_KEPT = 24
 # absences of at least this long are offered as periods, e.g. holidays
 PERIOD_MIN_SECONDS = 20 * 3600
 ROOM = "Timeline"
@@ -95,6 +103,20 @@ def matches(rules, device, reading, value=""):
     )
 
 
+def changed_since(events, hourly, hidden, actions):
+    """the oldest time a flush wrote something for, None if nothing"""
+    times = [row[0] for row in events]
+    times += [row[0] for row in actions]
+    times += [hour for hour, _, _ in hourly]
+    times += [day_start(day) for day in hidden]
+    return min(times) if times else None
+
+
+def dumps(data):
+    # several hundred kB a week, every byte goes through FHEM
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
 def visible_rows(rules, rows):
     """story rows (ts, device, reading, value, ...) not hidden by rules, each
     device, reading and value checked only once"""
@@ -136,6 +158,15 @@ class timeline(generic.FhemModule):
         self._hidden_today = 0
         self._last_story = ""
         self._open_error = None
+        # get key -> (time prepared, end of the range, JSON answer)
+        self._answers = collections.OrderedDict()
+        # get key -> future of the answer prepared right now
+        self._preparing = {}
+        # keys answered with "loading": reading prepared tells timeline.js
+        self._announce = set()
+        # oldest story event or set command not written yet: the prepared
+        # answers of ranges after it don't show it
+        self._story_pending_since = None
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -292,7 +323,15 @@ class timeline(generic.FhemModule):
     async def run(self):
         store = Store(self.db_path())
         try:
-            await utils.run_blocking(functools.partial(store.open))
+            await utils.run_blocking(functools.partial(store.open, False))
+            if await utils.run_blocking(functools.partial(store.needs_story_indexes)):
+                self.logger.info(
+                    "Preparing the timeline database for faster loading, "
+                    "this is done once and can take a few minutes"
+                )
+                await utils.run_blocking(
+                    functools.partial(store.create_story_indexes)
+                )
             self._frequent = await utils.run_blocking(functools.partial(store.frequent))
         except Exception as exc:
             self.logger.exception("Failed to open the timeline database")
@@ -350,9 +389,11 @@ class timeline(generic.FhemModule):
 
     async def set_attr_hidden(self, hash):
         self._hidden_rules = parse_rules(self._attr_hidden)
+        self.invalidate()
 
     async def set_attr_always_show(self, hash):
         self._show_rules = parse_rules(self._attr_always_show)
+        self.invalidate()
 
     async def reload_infos(self):
         attrs = ",".join(fhem.perlString(attr) for attr in INFO_ATTRS)
@@ -365,7 +406,10 @@ class timeline(generic.FhemModule):
         )
         result = await fhem.sendCommandHash(self.hash, cmd)
         try:
-            self.infos = json.loads(result)
+            infos = json.loads(result)
+            if infos != self.infos:
+                self.infos = infos
+                self.invalidate()
         except (TypeError, ValueError):
             self.logger.error(f"Failed to read the FHEM devices: {result}")
 
@@ -429,6 +473,7 @@ class timeline(generic.FhemModule):
             return
         for record in sets:
             ts, device, args, source, module, *rest = list(record) + ["", ""]
+            self.story_pending(float(ts))
             self._pending_actions.append(
                 (
                     float(ts),
@@ -470,6 +515,7 @@ class timeline(generic.FhemModule):
             # also a curve, together with the measured temperature
             self.aggregate(ts, device, reading, value, classify.CLIMATE)
         if layer == classify.STORY:
+            self.story_pending(ts)
             self._story_today += 1
             self._last_story = story.entry_text(self.infos, device, reading, value)
             if info.get("TYPE") == classify.RESIDENTS_TYPE and reading == "state":
@@ -479,6 +525,10 @@ class timeline(generic.FhemModule):
         self._hidden_today += 1
         if layer == classify.TREND:
             self.aggregate(ts, device, reading, value, category)
+
+    def story_pending(self, ts):
+        if self._story_pending_since is None or ts < self._story_pending_since:
+            self._story_pending_since = ts
 
     def aggregate(self, ts, device, reading, value, category):
         number = classify.number(value)
@@ -511,6 +561,7 @@ class timeline(generic.FhemModule):
         await utils.run_blocking(
             functools.partial(self.store.absence_changed, ts, absent)
         )
+        self.invalidate()
 
     async def flush(self):
         async with self._flush_lock:
@@ -525,6 +576,7 @@ class timeline(generic.FhemModule):
             actions, self._pending_actions = self._pending_actions, []
             hourly, self._hourly = self._hourly, {}
             hidden, self._hidden = self._hidden, collections.Counter()
+            self._story_pending_since = None
             try:
                 await utils.run_blocking(
                     functools.partial(
@@ -533,6 +585,7 @@ class timeline(generic.FhemModule):
                 )
             except Exception:
                 self.logger.exception("Failed to write the timeline database")
+            self.invalidate(changed_since(events, hourly, hidden, actions))
 
     async def flush_loop(self):
         last_readings = 0
@@ -587,6 +640,7 @@ class timeline(generic.FhemModule):
             await asyncio.sleep(CLEANUP_PAUSE)
         if deleted:
             self.logger.info(f"Deleted {deleted} old timeline entries")
+            self.invalidate()
         return deleted
 
     def not_ready(self):
@@ -618,6 +672,7 @@ class timeline(generic.FhemModule):
             setattr(self, "_attr_" + attr, text)
         self._hidden_rules = parse_rules(self._attr_hidden)
         self._show_rules = parse_rules(self._attr_always_show)
+        self.invalidate()
         if (device, reading) in self._frequent:
             self._frequent.discard((device, reading))
             await utils.run_blocking(
@@ -671,6 +726,7 @@ class timeline(generic.FhemModule):
         events, hours = await utils.run_blocking(
             functools.partial(self.store.prune, skip)
         )
+        self.invalidate()
         message = f"Deleted {events} events and {hours} hourly values"
         await fhem.readingsSingleUpdate(self.hash, "last_prune", message, 1)
         return message
@@ -688,7 +744,78 @@ class timeline(generic.FhemModule):
         value = f"{current},{reading}" if current else reading
         await fhem.CommandAttr(self.hash, f"{device} {attr} {value}")
         info[attr] = value
+        self.invalidate()
         return None
+
+    # --- answers of the gets ---
+
+    async def answer(self, key, end, build):
+        """JSON answer of a get of the detail page.
+
+        FHEM is frozen while it waits for the answer of a get: a week of a
+        database of several GB took seconds on a Raspberry Pi, the first one
+        after a while up to half a minute. The answer is prepared in the
+        background and kept until new events of its range arrive. If it isn't
+        ready within ANSWER_WAIT, the get answers {"loading": key}; the
+        reading prepared changes to key once it is, timeline.js asks again
+        then. end: the answer only depends on events before end.
+        build: coroutine function returning the JSON text"""
+        cached = self._answers.get(key)
+        pending = self._story_pending_since
+        if (
+            cached is not None
+            and self.answer_valid(cached)
+            and (pending is None or pending >= end)
+        ):
+            self._answers.move_to_end(key)
+            return cached[2]
+        done = self._preparing.get(key)
+        if done is None:
+            done = asyncio.get_running_loop().create_future()
+            self._preparing[key] = done
+            self.create_async_task(self.prepare(key, end, build, done))
+        try:
+            return await asyncio.wait_for(asyncio.shield(done), ANSWER_WAIT)
+        except asyncio.TimeoutError:
+            self._announce.add(key)
+            return json.dumps({"loading": key})
+
+    @staticmethod
+    def answer_valid(cached):
+        prepared, end, _ = cached
+        max_age = ANSWER_MAX_AGE_PAST if end <= prepared else ANSWER_MAX_AGE
+        return time.time() - prepared < max_age
+
+    async def prepare(self, key, end, build, done):
+        prepared = time.time()
+        try:
+            text = await build()
+        except asyncio.CancelledError:
+            # Undefine
+            self._preparing.pop(key, None)
+            done.cancel()
+            raise
+        except Exception as exc:
+            self.logger.exception(f"Failed to load the timeline ({key})")
+            text = json.dumps({"error": utils.describe_exception(exc)})
+        self._preparing.pop(key, None)
+        self._answers[key] = (prepared, end, text)
+        self._answers.move_to_end(key)
+        while len(self._answers) > ANSWERS_KEPT:
+            self._answers.popitem(last=False)
+        done.set_result(text)
+        if key in self._announce:
+            self._announce.discard(key)
+            await fhem.readingsSingleUpdate(self.hash, "prepared", key, 1)
+
+    def invalidate(self, since=None):
+        """forget the prepared answers of ranges ending after since, all
+        without since (rules, devices or old events deleted)"""
+        if since is None:
+            self._answers.clear()
+            return
+        for key in [k for k, v in self._answers.items() if v[1] > since]:
+            del self._answers[key]
 
     # --- gets ---
 
@@ -710,16 +837,26 @@ class timeline(generic.FhemModule):
         except ValueError:
             return "Use YYYY-MM-DD for from and to"
         first = max(first, last - datetime.timedelta(days=MAX_DAYS - 1))
-        await self.flush()
         start = day_start(first.isoformat())
         end = day_start(last.isoformat()) + 86400
-        now = time.time()
+        return await self.answer(
+            f"entries {first} {last}",
+            end,
+            functools.partial(self.entries_answer, start, end, first, last),
+        )
+
+    async def entries_answer(self, start, end, first, last):
+        await self.flush()
         # thousands of events a week: reading and building the story would
         # block fhempy and FHEM for seconds on a Raspberry Pi
-        data, days = await utils.run_blocking(
-            functools.partial(self.query_days, start, end, first, last, now)
+        return await utils.run_blocking(
+            functools.partial(self.entries_json, start, end, first, last, time.time())
         )
-        return json.dumps(
+
+    def entries_json(self, start, end, first, last, now):
+        today = datetime.date.fromtimestamp(now)
+        data, days = self.query_days(start, end, first, last, now)
+        return dumps(
             {
                 "from": first.isoformat(),
                 "to": last.isoformat(),
@@ -731,10 +868,7 @@ class timeline(generic.FhemModule):
                     for s, e in data["periods"]
                 ],
                 "categories": list(classify.CATEGORIES),
-            },
-            ensure_ascii=False,
-            # several hundred kB a week, every byte goes through FHEM
-            separators=(",", ":"),
+            }
         )
 
     def query_days(self, start, end, first, last, now):
@@ -775,17 +909,19 @@ class timeline(generic.FhemModule):
             day = None
         if day is None:
             return json.dumps({"error": "Use YYYY-MM-DD"})
-        await self.flush()
         start = day_start(day.isoformat())
         end = day_start((day + datetime.timedelta(days=1)).isoformat())
-        trends = await utils.run_blocking(
-            functools.partial(self.query_trends, start, end, time.time())
-        )
-        return json.dumps(
-            {"day": day.isoformat(), "trends": trends.get(day.isoformat(), [])},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
+
+        async def build():
+            await self.flush()
+            trends = await utils.run_blocking(
+                functools.partial(self.query_trends, start, end, time.time())
+            )
+            return dumps(
+                {"day": day.isoformat(), "trends": trends.get(day.isoformat(), [])}
+            )
+
+        return await self.answer(f"trends {day}", end, build)
 
     def query_trends(self, start, end, now):
         rows = self.store.hourly(start, end)
@@ -804,18 +940,26 @@ class timeline(generic.FhemModule):
         except ValueError:
             return json.dumps({"error": "days must be a number"})
         days = min(max(days, 1), MAX_DAYS)
-        await self.flush()
-        now = time.time()
         end = day_start(datetime.date.today().isoformat()) + 86400
-        start = end - days * 86400
-        data = await utils.run_blocking(
-            functools.partial(self.query_device, device, start, end)
+        return await self.answer(
+            f"device {device} {days}",
+            end,
+            functools.partial(self.device_answer, device, end - days * 86400, end),
         )
+
+    async def device_answer(self, device, start, end):
+        await self.flush()
+        return await utils.run_blocking(
+            functools.partial(self.device_json, device, start, end, time.time())
+        )
+
+    def device_json(self, device, start, end, now):
+        data = self.query_device(device, start, end)
         entries = story.build_entries(data["story"], self.infos, data["absences"], now)
         why.attach(entries, data["actions"], self.infos)
         activity = story.build_activity(data["story"], self.infos, now)
         entries.reverse()
-        info = self.infos[device]
+        info = self.infos.get(device, {})
         return json.dumps(
             {
                 "device": device,
@@ -875,12 +1019,22 @@ class timeline(generic.FhemModule):
             days = min(max(int(params.get("days") or 1), 1), MAX_DAYS)
         except ValueError:
             return json.dumps({"error": "Use YYYY-MM-DD and a number of days"})
-        await self.flush()
         start = day_start((last - datetime.timedelta(days=days - 1)).isoformat())
         end = day_start((last + datetime.timedelta(days=1)).isoformat())
-        data = await utils.run_blocking(
-            functools.partial(self.query_curve, device, start, end)
-        )
+
+        async def build():
+            await self.flush()
+            return await utils.run_blocking(
+                functools.partial(
+                    self.curve_json, device, reading, (start, end, last, today)
+                )
+            )
+
+        return await self.answer(f"curve {device}:{reading} {last} {days}", end, build)
+
+    def curve_json(self, device, reading, span):
+        start, end, _, _ = span
+        data = self.query_curve(device, start, end)
         rows = collections.defaultdict(list)
         for row in data["hourly"]:
             rows[row[2]].append(row)
@@ -888,11 +1042,7 @@ class timeline(generic.FhemModule):
         readings = story.curve_readings(reading, set(rows) | set(carry))
         return json.dumps(
             story.build_curve(
-                device,
-                readings,
-                {"rows": rows, "carry": carry},
-                self.infos,
-                (start, end, last, today),
+                device, readings, {"rows": rows, "carry": carry}, self.infos, span
             ),
             ensure_ascii=False,
         )
@@ -973,15 +1123,20 @@ class timeline(generic.FhemModule):
             day = self.parse_day(params.get("day"), datetime.date.today())
         except ValueError:
             return "Use YYYY-MM-DD"
-        await self.flush()
         name = day.isoformat()
         start = day_start(name)
-        stored, rows = await utils.run_blocking(
-            functools.partial(self.store.noisy, start, start + 86400)
-        )
-        hidden = await utils.run_blocking(
-            functools.partial(self.store.hidden, name, name)
-        )
+
+        async def build():
+            await self.flush()
+            return await utils.run_blocking(
+                functools.partial(self.noisy_json, name, start)
+            )
+
+        return await self.answer(f"noisy {name}", start + 86400, build)
+
+    def noisy_json(self, name, start):
+        stored, rows = self.store.noisy(start, start + 86400)
+        hidden = self.store.hidden(name, name)
         total = max(hidden.get(name, 0), stored)
         return json.dumps(
             {
@@ -1012,12 +1167,21 @@ class timeline(generic.FhemModule):
         try:
             day = self.parse_day(params.get("day"), None)
         except ValueError:
+            day = None
+        if day is None:
             return "Use YYYY-MM-DD"
-        await self.flush()
         start = day_start(day.isoformat())
-        rows = await utils.run_blocking(
-            functools.partial(self.store.details, start, start + 86400)
-        )
+
+        async def build():
+            await self.flush()
+            return await utils.run_blocking(
+                functools.partial(self.details_json, start)
+            )
+
+        return await self.answer(f"details {day}", start + 86400, build)
+
+    def details_json(self, start):
+        rows = self.store.details(start, start + 86400)
         return json.dumps(
             [
                 {

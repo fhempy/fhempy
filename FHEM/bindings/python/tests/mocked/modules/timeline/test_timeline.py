@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import json
 import logging
 import re
@@ -953,3 +954,124 @@ async def test_why_module(mocker, tmp_path, monkeypatch):
     )
     await module.Undefine(hash)
     assert any("fhempy_setSetRecorder('tlw', 0)" in c for c in sent)
+
+
+def test_story_reads_only_its_index(tmp_path):
+    path = str(tmp_path / "old.db")
+    # a database of a version before the story indexes
+    old = Store(path)
+    old.open(story_indexes=False)
+    assert old.needs_story_indexes()
+    old.create_story_indexes()
+    assert not old.needs_story_indexes()
+    for sql, args in (
+        (
+            "SELECT ts, device, reading, value, category"
+            " FROM events INDEXED BY events_story"
+            " WHERE layer = 'story' AND ts >= ? AND ts < ? ORDER BY ts",
+            (0, 1),
+        ),
+        (
+            "SELECT ts, device, reading, value, category FROM events"
+            " WHERE layer = 'story' AND device = ? AND ts >= ? AND ts < ?"
+            " ORDER BY ts",
+            ("door", 0, 1),
+        ),
+    ):
+        plan = " ".join(
+            str(row[-1]) for row in old._db.execute("EXPLAIN QUERY PLAN " + sql, args)
+        )
+        # the rows of the story only, not every page of the file
+        assert "COVERING INDEX events_story" in plan, plan
+    old.close()
+
+
+def test_why_find_many_actions():
+    actions = [
+        (float(i), "light1", "on", "auto", "DOIF", "di", "timer")
+        for i in range(0, 200000, 20)
+    ]
+    indexed = why.index(reversed(actions))
+    start = time.perf_counter()
+    for ts in range(0, 200000, 7):
+        why.find(indexed, "light1", ts)
+    # was a list of all times of the device per lookup: minutes
+    assert time.perf_counter() - start < 5
+    assert why.find(indexed, "light1", 101)[0] == 100.0
+    assert why.find(indexed, "light1", 199999 + 100) is None
+
+
+@pytest.mark.asyncio
+async def test_slow_gets_are_prepared_in_background(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("tls", None)
+    mock_fhem.attributes["tls"] = {}
+    mocker.patch.object(fhem, "sendCommandHash", FakeFhem().send)
+    module = timeline(logger)
+    hash = {"NAME": "tls", "FHEMPYTYPE": "timeline"}
+    assert await module.Define(hash, ["tls", "fhempy", "timeline"], {}) is None
+    for _ in range(100):
+        if mock_fhem.readings["tls"].get("state") == "recording":
+            break
+        await asyncio.sleep(0.05)
+
+    now = time.time()
+    await fhem.dispatch_recorded_events(
+        "tls", [[[f"{now - 60:.3f}", "door", "state: open"]], {}]
+    )
+    original = module.entries_json
+    release = asyncio.Event()
+    calls = []
+
+    def slow(*args):
+        calls.append(args)
+        # a big database on a Raspberry Pi
+        asyncio.run_coroutine_threadsafe(release.wait(), loop).result()
+        return original(*args)
+
+    loop = asyncio.get_running_loop()
+    mocker.patch.object(module, "entries_json", slow)
+    started = time.perf_counter()
+    first = json.loads(await module.Get(hash, ["tls", "entries"], {}))
+    # FHEM doesn't wait for it
+    assert time.perf_counter() - started < 1
+    key = first["loading"]
+    assert key.startswith("entries ")
+    # a second get while it is prepared doesn't start another one
+    assert json.loads(await module.Get(hash, ["tls", "entries"], {})) == first
+    assert mock_fhem.readings["tls"].get("prepared") != key
+    release.set()
+    for _ in range(100):
+        if mock_fhem.readings["tls"].get("prepared") == key:
+            break
+        await asyncio.sleep(0.02)
+    # the event timeline.js waits for
+    assert mock_fhem.readings["tls"]["prepared"] == key
+    data = json.loads(await module.Get(hash, ["tls", "entries"], {}))
+    assert [e["text"] for e in data["days"][0]["entries"]] == ["Terrace door open"]
+    assert len(calls) == 1
+    # kept until something of its range changes
+    await module.Get(hash, ["tls", "entries"], {})
+    assert len(calls) == 1
+    await fhem.dispatch_recorded_events(
+        "tls", [[[f"{time.time():.3f}", "door", "state: closed"]], {}]
+    )
+    data = json.loads(await module.Get(hash, ["tls", "entries"], {}))
+    assert len(calls) == 2
+    assert data["days"][0]["entries"][0]["end_value"] == "closed"
+    # a past range isn't prepared again for new events
+    old = (datetime.date.today() - datetime.timedelta(days=10)).isoformat()
+    await module.Get(hash, ["tls", "entries", old, old], {})
+    assert len(calls) == 3
+    await fhem.dispatch_recorded_events(
+        "tls", [[[f"{time.time():.3f}", "door", "state: open"]], {}]
+    )
+    await module.flush()
+    await module.Get(hash, ["tls", "entries", old, old], {})
+    assert len(calls) == 3
+    # rules change all answers
+    assert await module.Set(hash, ["tls", "hide", "door:state"], {}) is None
+    await module.Get(hash, ["tls", "entries", old, old], {})
+    assert len(calls) == 4
+    await module.Undefine(hash)

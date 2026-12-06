@@ -19,12 +19,14 @@ MAX_STEPS = 4
 
 
 def index(actions):
-    """device -> sorted [(ts, action)]"""
-    result = collections.defaultdict(list)
+    """device -> (sorted times, actions in the same order)"""
+    rows = collections.defaultdict(list)
     for action in actions:
-        result[action[1]].append((action[0], action))
-    for rows in result.values():
-        rows.sort(key=lambda row: row[0])
+        rows[action[1]].append(action)
+    result = {}
+    for device, found in rows.items():
+        found.sort(key=lambda action: action[0])
+        result[device] = ([action[0] for action in found], found)
     return result
 
 
@@ -33,11 +35,14 @@ def find(indexed, device, ts):
     rows = indexed.get(device)
     if not rows:
         return None
-    pos = bisect.bisect_right([row[0] for row in rows], ts + MATCH_AFTER)
+    # the times are sorted once in index: a list per lookup made the story of
+    # a device with thousands of set commands quadratic
+    times, found = rows
+    pos = bisect.bisect_right(times, ts + MATCH_AFTER)
     if pos == 0:
         return None
-    action_ts, action = rows[pos - 1]
-    if action_ts < ts - MATCH_BEFORE:
+    action = found[pos - 1]
+    if action[0] < ts - MATCH_BEFORE:
         return None
     return action
 
