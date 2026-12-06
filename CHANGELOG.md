@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v2.27.2 (2026-12-06)
+
+### Bug Fixes
+
+- **search**: Suggest set commands and values after "set <device>", also by alias
+  ([#1151](https://github.com/fhempy/fhempy/pull/1151),
+  [`4fede33`](https://github.com/fhempy/fhempy/commit/4fede33f3129335d92fd5b68aac8da406625ff68))
+
+- **search**: Suggest set commands and values, also by alias
+  ([#1151](https://github.com/fhempy/fhempy/pull/1151),
+  [`4fede33`](https://github.com/fhempy/fhempy/commit/4fede33f3129335d92fd5b68aac8da406625ff68))
+
+### Features
+
+- **installer**: New & updated view of the most recently added and updated modules
+  ([#1150](https://github.com/fhempy/fhempy/pull/1150),
+  [`c550070`](https://github.com/fhempy/fhempy/commit/c5500708929b9fbd16876f090ad0a662c9b9f2cf))
+
+### Refactoring
+
+- **search**: Split command completion into smaller functions
+  ([#1151](https://github.com/fhempy/fhempy/pull/1151),
+  [`4fede33`](https://github.com/fhempy/fhempy/commit/4fede33f3129335d92fd5b68aac8da406625ff68))
+
+
 ## v2.27.1 (2026-12-06)
 
 ### Bug Fixes
