@@ -63,8 +63,8 @@
   function css() {
     if ($("#fhempySearchCss").length) return;
     $("head").append('<style id="fhempySearchCss">' +
-      "#fhempySearchBtn{display:inline-flex;align-items:center;gap:6px;height:26px;margin-left:8px;padding:0 10px;border-radius:13px;border:1px solid rgba(128,128,128,.45);background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer;vertical-align:middle}" +
-      "#fhempySearchBtn kbd{font:11px/1 inherit;opacity:.7;border:1px solid rgba(128,128,128,.5);border-radius:4px;padding:2px 4px}" +
+      "#fhempySearchBtn{position:absolute;z-index:3;display:inline-flex;align-items:center;gap:6px;margin:0;padding:0 12px;border-radius:999px;border:0;background:#2F6FB3;color:#fff;font-family:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.2)}" +
+      "#fhempySearchBtn:hover{filter:brightness(1.1)}#fhempySearchBtn kbd{font:11px/1 inherit;font-weight:500;background:rgba(255,255,255,.22);border-radius:4px;padding:3px 5px}" +
       ".fsq-bg{position:fixed;inset:0;background:rgba(15,20,30,.42);z-index:100000;display:flex;align-items:flex-start;justify-content:center;padding-top:10vh}" +
       ".fsq{width:min(680px,94vw);max-height:76vh;display:flex;flex-direction:column;background:#fff;color:#1C2128;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden;font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;text-align:left}" +
       ".fsq-in{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #E3E6EB}" +
@@ -79,20 +79,43 @@
       ".fsq-out.ok{color:#1E6B34}.fsq-f{padding:8px 16px;border-top:1px solid #E3E6EB;color:#69717D;font-size:12px}.fsq-e{padding:18px 16px;color:#69717D}@media (pointer:coarse){.fsq-f{display:none}}" +
       "@media (prefers-color-scheme:dark){.fsq{background:#1F2329;color:#E6E8EB}.fsq-in input{color:#E6E8EB}.fsq-in,.fsq-out,.fsq-f{border-color:#343A42}.fsq-r.sel{background:#2A3340}" +
       ".fsq-ic,.fsq-s{background:#2C3138;color:#C9CED6}.fsq-out{background:#181B20}.fsq-out.ok{color:#7FD39A}}" +
-      "@media (max-width:600px){.fsq-bg{padding-top:0;align-items:stretch}.fsq{width:100vw;max-height:100vh;border-radius:0}#fhempySearchBtn kbd{display:none}}" +
+      "@media (max-width:600px){.fsq-bg{padding-top:0;align-items:stretch}.fsq{width:100vw;max-height:100vh;border-radius:0}}" +
       "</style>");
   }
 
+  // the button sits inside the right end of the command field of FHEMWEB,
+  // in every style and on phones, and takes the colour of the menu links
   function button() {
-    if ($("#fhempySearchBtn").length) return;
+    var input = $("#hdr input.maininput");
+    if (!input.length || $("#fhempySearchBtn").length) return;
+    css();
     var mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
     // phones and tablets have no keyboard shortcut
     var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-    var btn = $('<button type="button" id="fhempySearchBtn" title="' + esc(tr().button) + '">🔍 ' +
-      esc(tr().button) + (touch ? "" : " <kbd>" + (mac ? "⌘K" : "Ctrl K") + "</kbd>") + "</button>");
-    btn.on("click", function (e) { e.preventDefault(); show(); });
-    var input = $("#hdr input.maininput");
-    if (input.length) input.after(btn);
+    var btn = $('<button type="button" id="fhempySearchBtn" title="' + esc(tr().button) + '"><span>🔍</span><span class="fsq-bl">' +
+      esc(tr().button) + "</span>" + (touch ? "" : "<kbd>" + (mac ? "⌘K" : "Ctrl K") + "</kbd>") + "</button>");
+    btn.on("click", function (e) { e.preventDefault(); show(input.val() || ""); });
+    var link = $("#menu a").first();
+    var colour = link.length ? link.css("color") : "";
+    if (colour && !/rgba?\(\s*(?:0\s*,\s*){3}0\s*\)|transparent/.test(colour)) btn.css("background", colour);
+    input.after(btn);
+    input.css("box-sizing", "border-box");
+    function place() {
+      var height = Math.max(22, input.outerHeight() - 6);
+      btn.css({ height: height + "px" });
+      // only the icon when the field is narrow
+      btn.find(".fsq-bl").toggle(input.outerWidth() >= 200);
+      btn.find("kbd").toggle(input.outerWidth() >= 360);
+      input.css("padding-right", btn.outerWidth() + 10 + "px");
+      var pos = input.position();
+      btn.css({
+        left: pos.left + parseFloat(input.css("margin-left") || 0) + input.outerWidth() - btn.outerWidth() - 3 + "px",
+        top: pos.top + parseFloat(input.css("margin-top") || 0) + (input.outerHeight() - height) / 2 + "px"
+      });
+    }
+    place();
+    setTimeout(place, 300);
+    $(window).on("resize", place);
   }
 
   function show(text) {
