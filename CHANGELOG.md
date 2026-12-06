@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.27.3 (2026-12-06)
+
+### Bug Fixes
+
+- **bose_soundtouch**: Undo AfterTouch/soundcork speaker changes on take over
+  ([#1152](https://github.com/fhempy/fhempy/pull/1152),
+  [`da7993e`](https://github.com/fhempy/fhempy/commit/da7993e7d1348dbcc52e2898b02e0d70af1bf359))
+
+
 ## v2.27.2 (2026-12-06)
 
 ### Bug Fixes
