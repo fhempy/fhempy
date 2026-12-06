@@ -1,10 +1,10 @@
 [
  {
   "id": "bose_soundtouch",
-  "version": "2.27.3",
+  "version": "2.27.4",
   "date": "2026-12-06",
   "changes": [
-   "Undo AfterTouch/soundcork speaker changes on take over"
+   "Take over from AfterTouch even if it can't check the speaker"
   ],
   "added": {
    "version": "2.27.0",

@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.27.4 (2026-12-06)
+
+### Bug Fixes
+
+- **bose_soundtouch**: Take over from AfterTouch even if it can't check the speaker
+  ([#1153](https://github.com/fhempy/fhempy/pull/1153),
+  [`d889e01`](https://github.com/fhempy/fhempy/commit/d889e01a3755dc200fdc8e9278bf7150e9740340))
+
+
 ## v2.27.3 (2026-12-06)
 
 ### Bug Fixes
