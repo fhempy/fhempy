@@ -29,11 +29,12 @@ attribute `ignoreDeviceIDs` and is deleted after the last speaker was switched o
 ## AfterTouch, soundcork and others
 
 If a speaker uses another replacement of the Bose cloud (e.g. AfterTouch or soundcork),
-fhempy doesn't switch it over on its own: both would change the speaker. The reading
-`cloud_setup` shows `waiting: ...`, `other_cloud` names the software, and the device page
-explains how to remove it (for AfterTouch: undo the migration in its web interface, then
-stop and remove it, e.g. `docker stop soundtouch-service && docker rm soundtouch-service`).
-Afterwards `set <name> local_cloud_setup` switches the speaker over, presets are kept.
+fhempy doesn't take it over on its own. The reading `cloud_setup` shows `waiting: ...`,
+`other_cloud` names the software, and the device page has a button "Switch to fhempy now"
+(same as `set <name> local_cloud_setup`): the speaker is switched over, presets and stations
+are kept. Afterwards the other software isn't needed any more; the device page explains how to
+remove it (for AfterTouch e.g. `docker stop soundtouch-service && docker rm soundtouch-service`).
+If it is installed on the speaker itself, remove it there first, it would undo the switch over.
 
 ## Define
 

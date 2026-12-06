@@ -254,6 +254,9 @@ class bose_soundtouch(generic.FhemModule):
         self._track_account = ""
         self._auto_zone_location = ""
         self.other_cloud = None
+        # read before: while FHEM waits for FW_detailFn it answers no
+        # command of another device (e.g. global), the page would time out
+        self.german = False
 
     @staticmethod
     def validate_define(args, argsh):
@@ -1658,7 +1661,7 @@ class bose_soundtouch(generic.FhemModule):
                 await self._set_other_cloud(found)
                 await self._setup_state(
                     f"waiting: {other_cloud.summary(found)} is still active, "
-                    "remove it first (see device page), then set local_cloud_setup"
+                    "take over with set local_cloud_setup (see device page)"
                 )
                 return
         await self._set_other_cloud(None)
@@ -1685,6 +1688,9 @@ class bose_soundtouch(generic.FhemModule):
             await self._setup_state(f"failed: {exc}")
 
     async def _set_other_cloud(self, found):
+        if found:
+            language = await fhem.AttrVal("global", "language", "EN")
+            self.german = str(language).upper() == "DE"
         self.other_cloud = found
         await fhem.readingsSingleUpdateIfChanged(
             self.hash, "other_cloud", other_cloud.summary(found) if found else "none", 1
@@ -1695,8 +1701,7 @@ class bose_soundtouch(generic.FhemModule):
         page = await super().FW_detailFn(hash, args, argsh)
         if not self.other_cloud:
             return page
-        german = str(await fhem.AttrVal("global", "language", "EN")).upper() == "DE"
-        box = other_cloud.detail_html(self.other_cloud, hash["NAME"], german)
+        box = other_cloud.detail_html(self.other_cloud, hash["NAME"], self.german)
         return box + (page or "")
 
     async def _remember(self, client, info, account=None):

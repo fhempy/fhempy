@@ -598,14 +598,21 @@ async def test_other_cloud_is_not_replaced_silently(speaker):
         assert "AfterTouch" in reading("other_cloud")
         assert not speaker.rebooted.is_set()
         box = other_cloud.detail_html(module.other_cloud, NAME, german=True)
-        assert "docker stop soundtouch-service" in box
+        # here AfterTouch answers on the speaker's address: remove it there first
+        assert "on-device-install/uninstall.sh" in box
+        remote = dict(module.other_cloud, on_speaker=False)
+        assert "docker stop soundtouch-service" in other_cloud.detail_html(remote, NAME)
         assert f"set {NAME} local_cloud_setup" in box
+        assert "fhempy-bose-takeover" in box
+        # the device page shows the box without asking FHEM (it doesn't answer then)
+        page = await module.FW_detailFn(hash, ["WEB", NAME, "", None], {})
+        assert "fhempy-bose-takeover" in page
         async with aiohttp.ClientSession() as session:
             info = {"marge_url": speaker.marge, "ip": "127.0.0.1"}
             assert "AfterTouch" in await discovery.hint_for(session, info)
             info["marge_url"] = "https://streaming.bose.com"
             assert await discovery.hint_for(session, info) == discovery.HINT
-        # after removing it the user starts the switch over
+        # the user takes the speaker over with the button
         assert await module.Set(hash, ["x", "local_cloud_setup"], {}) == ""
         await wait_for(lambda: speaker.rebooted.is_set())
     finally:
