@@ -8,6 +8,7 @@ FHEM writes them, updates its controls file for FHEM update and reloads the
 loaded modules, so neither FHEM update nor a FHEM restart is needed.
 """
 import base64
+import hashlib
 import logging
 
 from packaging.version import InvalidVersion, Version
@@ -38,6 +39,38 @@ MISSING_FILES_CMD = (
     "push @missing, $p[3] if (!@st || !($st[2] & 0400));; } "
     "close($fh);; } join(' ', @missing)"
 )
+
+
+def hashes_command(paths):
+    """Perl code which returns "path sha256 path sha256 ..." of the readable
+    files in FHEM, so only changed files are sent."""
+    entries = ",".join("'" + path + "'" for path in paths if valid_path(path))
+    return (
+        "require Digest::SHA;; my $mp = $main::attr{global}{modpath};; my @out;; "
+        "foreach my $p (" + entries + ") { "
+        # unreadable files (mode 000) are sent again, FHEM then fixes the mode
+        "my @st = CORE::stat($mp.'/'.$p);; next if (!@st || !($st[2] & 0400));; "
+        "open(my $fh, '<:raw', $mp.'/'.$p) or next;; "
+        "my $data = do { local $/;; <$fh> };; close($fh);; "
+        "push @out, $p, Digest::SHA::sha256_hex(defined($data) ? $data : '');; } "
+        "join(' ', @out)"
+    )
+
+
+def parse_hashes(result):
+    parts = str(result or "").split()
+    if len(parts) % 2:
+        return {}
+    return dict(zip(parts[::2], parts[1::2]))
+
+
+def changed_files(files, hashes):
+    """Only files which differ from the ones in FHEM."""
+    return {
+        path: content
+        for path, content in files.items()
+        if hashlib.sha256(content).hexdigest() != hashes.get(path)
+    }
 
 
 def valid_path(path):
@@ -180,6 +213,12 @@ async def install():
                 "Couldn't download FHEM modules of fhempy %s: %s", __version__, error
             )
             return
+        # FHEM evaluates the command synchronously: sending every file (~1 MB)
+        # froze FHEM and the event loop for many seconds on a Raspberry Pi
+        hashes = parse_hashes(
+            await fhem.sendCommandName(COMMAND_NAME, hashes_command(list(files)))
+        )
+        files = changed_files(files, hashes)
         ret = await fhem.sendCommandName(
             COMMAND_NAME, install_command(__version__, files)
         )
