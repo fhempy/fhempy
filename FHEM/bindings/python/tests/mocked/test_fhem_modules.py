@@ -44,7 +44,7 @@ def test_only_newer_modules_are_installed(installed, running, expected):
 @pytest.fixture
 def commands(monkeypatch):
     monkeypatch.setattr(fhem_modules, "__version__", "2.6.0")
-    send = AsyncMock(side_effect=["2.5.1", "FHEM/10_BindingsIo.pm"])
+    send = AsyncMock(side_effect=["2.5.1", "", "FHEM/10_BindingsIo.pm"])
     monkeypatch.setattr(fhem, "sendCommandName", send)
     return send
 
@@ -55,10 +55,67 @@ async def test_install_sends_files_of_running_version(commands, monkeypatch):
     monkeypatch.setattr(fhem_modules, "download", download)
     await fhem_modules.install()
     download.assert_awaited_once_with("2.6.0")
-    assert commands.await_count == 2
+    assert commands.await_count == 3
+    assert "FHEM/10_BindingsIo.pm" in commands.await_args_list[1].args[1]
     name, cmd = commands.await_args.args
     assert name == fhem_modules.COMMAND_NAME
     assert "'2.6.0'" in cmd and "FHEM/10_BindingsIo.pm" in cmd
+
+
+@pytest.mark.asyncio
+async def test_install_sends_only_changed_files(commands, monkeypatch):
+    import hashlib
+
+    same = hashlib.sha256(b"same").hexdigest()
+    commands.side_effect = [
+        "2.5.1",
+        f"www/fhempy/doif_editor.js {same} FHEM/10_BindingsIo.pm {same}",
+        "FHEM/10_BindingsIo.pm",
+    ]
+    files = {
+        "www/fhempy/doif_editor.js": b"same",
+        "FHEM/10_BindingsIo.pm": b"new",
+        "www/fhempy/modules_news.json": b"added",
+    }
+    monkeypatch.setattr(fhem_modules, "download", AsyncMock(return_value=files))
+    await fhem_modules.install()
+    cmd = commands.await_args.args[1]
+    assert "FHEM/10_BindingsIo.pm" in cmd and "modules_news.json" in cmd
+    assert "doif_editor.js" not in cmd
+
+
+@pytest.mark.parametrize("result", ["", "garbage", None, "a b c"])
+def test_unknown_hashes_send_everything(result):
+    files = {"FHEM/10_fhempy.pm": b"x"}
+    assert fhem_modules.changed_files(files, fhem_modules.parse_hashes(result)) == (
+        files
+    )
+
+
+@pytest.mark.skipif(shutil.which("perl") is None, reason="perl not installed")
+def test_perl_returns_hashes_of_readable_files(tmp_path):
+    import hashlib
+
+    (tmp_path / "FHEM").mkdir()
+    (tmp_path / "FHEM" / "10_fhempy.pm").write_bytes(b"pm \x00\xff")
+    (tmp_path / "FHEM" / "empty.pm").write_bytes(b"")
+    (tmp_path / "FHEM" / "locked.pm").write_bytes(b"x")
+    (tmp_path / "FHEM" / "locked.pm").chmod(0)
+    code = (
+        "our %attr;; $attr{global}{modpath} = shift @ARGV;; "
+        "print eval($ARGV[0]);; die $@ if $@;;"
+    )
+    paths = ["FHEM/10_fhempy.pm", "FHEM/empty.pm", "FHEM/locked.pm", "FHEM/gone.pm"]
+    result = subprocess.run(
+        ["perl", "-e", code, str(tmp_path), fhem_modules.hashes_command(paths)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert fhem_modules.parse_hashes(result.stdout) == {
+        "FHEM/10_fhempy.pm": hashlib.sha256(b"pm \x00\xff").hexdigest(),
+        "FHEM/empty.pm": hashlib.sha256(b"").hexdigest(),
+    }
 
 
 @pytest.mark.asyncio
