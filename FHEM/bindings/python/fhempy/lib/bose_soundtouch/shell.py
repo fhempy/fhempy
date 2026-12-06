@@ -9,6 +9,7 @@ fhempy sets via the console. fhempy only moves that file aside.
 import asyncio
 
 SHELL_PORT = 23
+ANSWER_SECONDS = 5
 OVERRIDE = "/mnt/nv/OverrideSdkPrivateCfg.xml"
 BACKUP = OVERRIDE + ".fhempy-backup"
 MARK = "__FHEMPY_DONE__"
@@ -54,16 +55,14 @@ class _Telnet:
                 i += 1
         self.text += out.decode("utf-8", "replace")
 
-    async def read_until(self, *needles, seconds=5):
-        async def wait():
-            while not any(n in self.text for n in needles):
-                data = await self.reader.read(4096)
-                if not data:
-                    raise ShellError("connection closed")
-                self._feed(data)
-
+    async def read_until(self, *needles):
         try:
-            await asyncio.wait_for(wait(), seconds)
+            async with asyncio.timeout(ANSWER_SECONDS):
+                while not any(n in self.text for n in needles):
+                    data = await self.reader.read(4096)
+                    if not data:
+                        raise ShellError("connection closed")
+                    self._feed(data)
         except TimeoutError as exc:
             raise ShellError("no answer") from exc
         text, self.text = self.text, ""
@@ -78,9 +77,8 @@ class _Telnet:
 
 async def _open(host):
     try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(host, SHELL_PORT), 5
-        )
+        async with asyncio.timeout(ANSWER_SECONDS):
+            reader, writer = await asyncio.open_connection(host, SHELL_PORT)
     except (OSError, TimeoutError) as exc:
         raise ShellError(f"no shell on {host}") from exc
     shell = _Telnet(reader, writer)
