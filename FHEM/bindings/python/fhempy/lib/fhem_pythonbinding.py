@@ -1080,7 +1080,11 @@ class fhempy:
                 importlib.invalidate_caches()
                 # check again if something
                 # changed for dependencies
-                deps_ok = pkg_installer.check_dependencies(hash["FHEMPYTYPE"])
+                deps_ok = await utils.run_blocking(
+                    functools.partial(
+                        pkg_installer.check_dependencies, hash["FHEMPYTYPE"]
+                    )
+                )
                 if deps_ok is False:
                     # start installation in
                     # a separate asyncio thread

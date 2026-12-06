@@ -549,3 +549,28 @@ async def test_failing_setup_increases_the_restart_delay(monkeypatch):
     monkeypatch.setattr(workers.logger, "exception", lambda *a, **k: None)
     await asyncio.wait_for(worker._run(), 10)
     assert delays == ["0s", "0.001s", "0.002s", "0.003s"]
+
+
+@pytest.mark.asyncio
+async def test_core_requirements_are_read_outside_the_event_loop(monkeypatch):
+    import threading
+
+    threads = []
+
+    class Dist:
+        requires = ["websockets==17"]
+
+    def distribution(name):
+        threads.append(threading.get_ident())
+        return Dist()
+
+    monkeypatch.setattr(worker_groups, "distribution", distribution)
+    worker_groups.core_requirements.cache_clear()
+    try:
+        await worker_groups.load_core_requirements()
+        await worker_groups.load_core_requirements()
+        assert worker_groups.core_requirements() == ("websockets==17",)
+    finally:
+        worker_groups.core_requirements.cache_clear()
+    assert len(threads) == 1
+    assert threads[0] != threading.get_ident()

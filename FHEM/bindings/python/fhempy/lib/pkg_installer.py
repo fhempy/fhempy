@@ -485,7 +485,11 @@ async def check_and_install_dependencies(module):
                     req = platform_requirement(req)
                     if req in _FAILED_REQUIREMENTS:
                         continue
-                    if is_installed(req) is False:
+                    # importlib.metadata reads site-packages, not in the loop
+                    installed = await utils.run_blocking(
+                        functools.partial(is_installed, req)
+                    )
+                    if installed is False:
                         # a failed build doesn't succeed on a retry
                         max_tries = 1 if system_packages_hint(req) else 3
                         inst_tries = 0
