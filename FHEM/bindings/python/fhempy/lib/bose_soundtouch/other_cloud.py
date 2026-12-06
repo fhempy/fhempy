@@ -128,7 +128,7 @@ async def undo(session, found, device_id):
     if status == 200 and result.get("ok"):
         return None
     return (
-        f"Revert to Defaults in AfterTouch failed "
+        "Revert to Defaults in AfterTouch failed "
         f"({result.get('message') or status}), {manual}"
     )
 
