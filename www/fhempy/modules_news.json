@@ -1,5 +1,31 @@
 [
  {
+  "id": "bose_soundtouch",
+  "version": "2.27.1",
+  "date": "2026-12-06",
+  "changes": [
+   "AfterTouch hint on the device page, one click take over"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "search",
+  "version": "2.27.1",
+  "date": "2026-12-06",
+  "changes": [
+   "Search button clearly visible inside the command field"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
   "id": "doctor",
   "version": "2.27.0",
   "date": "2026-12-05",
@@ -24,35 +50,6 @@
    "Clearer 'Not a room' button, '1 device'",
    "Dummies which stand for a device without room are listed",
    "Fold the technical groups in every FHEMWEB style"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": true
- },
- {
-  "id": "search",
-  "version": "2.27.0",
-  "date": "2026-12-05",
-  "changes": [
-   "One search box for everything in FHEM (Ctrl+K)",
-   "'alle Lichter aus', temperatures, module pages, German reading words",
-   "No '???' state badge",
-   "Results show only rooms of the home, icons per device kind"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": true
- },
- {
-  "id": "bose_soundtouch",
-  "version": "2.27.0",
-  "date": "2026-12-05",
-  "changes": [
-   "Bose SoundTouch without the Bose cloud, BOSEST compatible"
   ],
   "added": {
    "version": "2.27.0",
