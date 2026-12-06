@@ -1117,7 +1117,6 @@ class bose_soundtouch(generic.FhemModule):
                 self.logger.warning(f"{self.hash['NAME']}: speak failed: {exc}")
 
     async def _speak(self, text, volume, lang, off_after):
-        self._client()
         lang = lang or self._attr_ttsLanguage or "en"
         current = await self._current_volume()
         wanted = volume if volume not in (None, "") else self._attr_ttsVolume
