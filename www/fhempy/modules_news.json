@@ -1,5 +1,14 @@
 [
  {
+  "id": "bt_presence",
+  "version": "2.27.6",
+  "date": "2026-12-06",
+  "changes": [
+   "Read RSSI without pybluez hci_send_req"
+  ],
+  "new": false
+ },
+ {
   "id": "bose_soundtouch",
   "version": "2.27.5",
   "date": "2026-12-06",
@@ -489,19 +498,6 @@
   "added": {
    "version": "2.4.0",
    "date": "2026-10-20"
-  },
-  "new": false
- },
- {
-  "id": "homekit",
-  "version": "2.13.0",
-  "date": "2026-10-29",
-  "changes": [
-   "HomeKit devices via Bluetooth LE"
-  ],
-  "added": {
-   "version": "0.1.653",
-   "date": "2023-06-11"
   },
   "new": false
  }

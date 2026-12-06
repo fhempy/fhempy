@@ -2,6 +2,39 @@
 
 <!-- version list -->
 
+## v2.27.6 (2026-12-06)
+
+### Bug Fixes
+
+- **bt_presence**: Read RSSI without pybluez hci_send_req
+  ([#1159](https://github.com/fhempy/fhempy/pull/1159),
+  [`8ae8746`](https://github.com/fhempy/fhempy/commit/8ae8746814c8a7794fe996e9653604c65450873c))
+
+- **core**: Dependencies replaced by uv overrides count as satisfied
+  ([#1160](https://github.com/fhempy/fhempy/pull/1160),
+  [`f2d2cd2`](https://github.com/fhempy/fhempy/commit/f2d2cd2be7632467ab345af41998e8eba4b5af04))
+
+- **core**: Don't log installed package metadata
+  ([#1160](https://github.com/fhempy/fhempy/pull/1160),
+  [`f2d2cd2`](https://github.com/fhempy/fhempy/commit/f2d2cd2be7632467ab345af41998e8eba4b5af04))
+
+- **core**: Error logging with a library imported by another thread
+  ([#1158](https://github.com/fhempy/fhempy/pull/1158),
+  [`d3e599d`](https://github.com/fhempy/fhempy/commit/d3e599d483ebd2ff0cccfbe62b9d93435ee634aa))
+
+- **core**: Read installed package metadata outside the event loop
+  ([#1157](https://github.com/fhempy/fhempy/pull/1157),
+  [`5042f60`](https://github.com/fhempy/fhempy/commit/5042f600c33c0ccdc16b85e00a178b98c91e23b8))
+
+- **core**: Repair installed dependencies with a wrong version
+  ([#1160](https://github.com/fhempy/fhempy/pull/1160),
+  [`f2d2cd2`](https://github.com/fhempy/fhempy/commit/f2d2cd2be7632467ab345af41998e8eba4b5af04))
+
+- **core**: Send only changed FHEM files on module install
+  ([#1156](https://github.com/fhempy/fhempy/pull/1156),
+  [`a41b83d`](https://github.com/fhempy/fhempy/commit/a41b83d3ada2be6b1aa3c43e15812ffc3c00629e))
+
+
 ## v2.27.5 (2026-12-06)
 
 ### Bug Fixes
