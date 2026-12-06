@@ -192,13 +192,12 @@ def is_connection_error(exc):
         # also covers requests.RequestException, ConnectionError, TimeoutError
         return True
     # only check libraries which are already loaded, otherwise the exception
-    # can't come from them
-    aiohttp = sys.modules.get("aiohttp")
-    if aiohttp is not None and isinstance(exc, aiohttp.ClientError):
-        return True
-    httpx = sys.modules.get("httpx")
-    if httpx is not None and isinstance(exc, httpx.TransportError):
-        return True
+    # can't come from them. Another thread might be importing them right now
+    # (partially initialized module without the class yet).
+    for module, name in (("aiohttp", "ClientError"), ("httpx", "TransportError")):
+        cls = getattr(sys.modules.get(module), name, None)
+        if isinstance(cls, type) and isinstance(exc, cls):
+            return True
     return False
 
 
