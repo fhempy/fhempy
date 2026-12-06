@@ -25,6 +25,10 @@ REBUILD_DELAY = 2
 MAX_AGE = 600
 # a query waits at most this long for the first list
 FIRST_WAIT = 2
+# a device a command names but the list misses is read at most this long
+LOOKUP_WAIT = 2
+# and at most once in this many seconds
+LOOKUP_AGAIN = 30
 # current state is shown for this many results
 STATE_RESULTS = 12
 GLOBAL_CHANGES = ("DEFINED", "DELETED", "RENAMED", "MODIFIED", "ATTR", "DELETEATTR")
@@ -58,6 +62,16 @@ def parse_sets(text):
         if cmd and cmd != "?":
             result.append({"cmd": cmd, "options": options})
     return result
+
+
+def with_widgets(sets, overrides):
+    """attr widgetOverride: FHEMWEB shows these widgets instead"""
+    widgets = {}
+    for word in str(overrides or "").split():
+        cmd, _, widget = word.partition(":")
+        if cmd and widget:
+            widgets[cmd] = widget
+    return [dict(s, options=widgets.get(s["cmd"], s["options"])) for s in sets]
 
 
 def names_of(text):
@@ -110,7 +124,9 @@ def build_catalog(devices):
                 "type": info.get("TYPE", ""),
                 "fhempy": info.get("FHEMPYTYPE", ""),
                 "kind": device_kind(info),
-                "sets": parse_sets(info.get("sets", "")),
+                "sets": with_widgets(
+                    parse_sets(info.get("sets", "")), info.get("widgetOverride")
+                ),
                 "gets": names_of(info.get("gets", "")),
                 "attrs": names_of(info.get("attrs", "")),
                 "readings": sorted(info.get("readings", [])),
@@ -124,6 +140,20 @@ def build_catalog(devices):
     }
 
 
+# fields of a device $d with hash $h, read from FHEM
+DEVICE_FIELDS = (
+    "{ NAME => $d, TYPE => $h->{TYPE},"
+    " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''),"
+    " alias => AttrVal($d, 'alias', ''), room => AttrVal($d, 'room', ''),"
+    " group => AttrVal($d, 'group', ''),"
+    " genericDeviceType => AttrVal($d, 'genericDeviceType', ''),"
+    " widgetOverride => AttrVal($d, 'widgetOverride', ''),"
+    " readings => [grep { !/^\\./ } keys %{$h->{READINGS} // {}}],"
+    " sets => (getAllSets($d) // ''), gets => (getAllGets($d) // ''),"
+    " attrs => (getAllAttr($d) // '') }"
+)
+
+
 class search(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
@@ -133,6 +163,7 @@ class search(generic.FhemModule):
         self._build_task = None
         self._rebuild_task = None
         self._stopping = False
+        self._lookups = {}
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -261,14 +292,7 @@ class search(generic.FhemModule):
         cmd = (
             "my %r; foreach my $d (keys %defs) { my $h = $defs{$d};"
             " next if (!$h || $h->{TEMPORARY} || defined($h->{SNIPPET}));"
-            " $r{$d} = { NAME => $d, TYPE => $h->{TYPE},"
-            " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''),"
-            " alias => AttrVal($d, 'alias', ''), room => AttrVal($d, 'room', ''),"
-            " group => AttrVal($d, 'group', ''),"
-            " genericDeviceType => AttrVal($d, 'genericDeviceType', ''),"
-            " readings => [grep { !/^\\./ } keys %{$h->{READINGS} // {}}],"
-            " sets => (getAllSets($d) // ''), gets => (getAllGets($d) // ''),"
-            " attrs => (getAllAttr($d) // '') } } to_json(\\%r)"
+            " $r{$d} = " + DEVICE_FIELDS + " } to_json(\\%r)"
         )
         answer = await fhem.sendCommandHash(self.hash, cmd)
         try:
@@ -276,6 +300,59 @@ class search(generic.FhemModule):
         except (TypeError, ValueError):
             self.logger.error(f"Unexpected answer of FHEM: {str(answer)[:300]}")
             return None
+
+    async def fetch_device(self, words):
+        """the first of words which is the name or alias of a device, read
+        right now"""
+        items = ",".join(fhem.perlString(w) for w in words)
+        cmd = (
+            "my ($d, %r); foreach my $w (" + items + ") {"
+            " if ($defs{$w}) { $d = $w; last }"
+            " my @m = grep { lc(AttrVal($_, 'alias', '')) eq lc($w) } keys %defs;"
+            " if (@m == 1) { $d = $m[0]; last } }"
+            " if (defined($d)) { my $h = $defs{$d}; $r{$d} = " + DEVICE_FIELDS + " }"
+            " to_json(\\%r)"
+        )
+        try:
+            answer = await asyncio.wait_for(
+                fhem.sendCommandHash(self.hash, cmd), LOOKUP_WAIT
+            )
+            devices = build_catalog(json.loads(answer))["devices"]
+        except Exception:
+            self.logger.debug("Device lookup failed", exc_info=True)
+            return None
+        return devices[0] if devices else None
+
+    async def with_command_device(self, catalog, text):
+        """a command names a device which the list misses or knows without
+        its set commands (it was not ready when the list was read): read
+        this one device now"""
+        parts = text.split(" ")
+        command = parts[0].lower()
+        if len(parts) < 2 or command not in engine.NAME_COMMANDS or not parts[1]:
+            return catalog
+        candidates = [" ".join(parts[1:end]) for end in range(len(parts), 1, -1)]
+        for word in candidates:
+            known = engine.resolve_device(catalog, word)
+            if known is not None:
+                if known["sets"] or command != "set":
+                    return catalog
+                candidates = [known["name"]]
+                break
+        key = tuple(candidates)
+        if time.time() - self._lookups.get(key, 0) < LOOKUP_AGAIN:
+            return catalog
+        self._lookups[key] = time.time()
+        device = await self.fetch_device(candidates)
+        if device is None or (command == "set" and not device["sets"]):
+            return catalog
+        devices = [d for d in catalog["devices"] if d["name"] != device["name"]]
+        if len(devices) == len(catalog["devices"]):
+            # FHEM has a device the list does not know yet
+            self.refresh()
+        catalog = dict(catalog, devices=devices + [device])
+        self._catalog = catalog
+        return catalog
 
     async def build(self):
         devices = await self.fetch_devices()
@@ -332,6 +409,7 @@ class search(generic.FhemModule):
         catalog = await self.catalog()
         if catalog is None:
             return dumps({"pending": True, "lang": lang, "results": []})
+        catalog = await self.with_command_device(catalog, text)
         results = engine.search(catalog, text, lang, self._hidden)
         names = []
         for result in results:

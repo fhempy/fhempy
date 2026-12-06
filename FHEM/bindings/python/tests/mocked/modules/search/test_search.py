@@ -138,11 +138,82 @@ def test_fhem_commands_complete():
         "title": "set wz_Lampe toggle",
         "sub": "Befehl ausführen",
         "go": {"cmd": "set wz_Lampe toggle"},
-        "score": 140,
+        "score": 200,
     }
     assert find("attr wz_Lampe dev")[0]["go"] == {"fill": "attr wz_Lampe devStateIcon "}
     assert find("get Rollo_Bad ")[0]["go"] == {"fill": "get Rollo_Bad config "}
     assert find("list")[0]["kind"] == "command"
+
+
+def completions(query):
+    return [r["go"]["fill"] for r in find(query) if r["kind"] == "complete"]
+
+
+def test_set_commands_by_alias():
+    # the alias is what people know, FHEM needs the name
+    assert completions("set Stehlampe ")[:3] == [
+        "set wz_Lampe on ",
+        "set wz_Lampe off ",
+        "set wz_Lampe toggle ",
+    ]
+    assert completions("set stehlampe t")[0] == "set wz_Lampe toggle "
+    run = [r for r in find("set Stehlampe toggle") if r["kind"] == "command"][0]
+    assert run["go"] == {"cmd": "set wz_Lampe toggle"}
+    assert find("set Stehlampe toggle")[0]["kind"] == "command"
+
+
+def test_set_commands_without_space():
+    # a complete device name shows its commands without typing a space
+    assert find("set ku_Licht")[0]["kind"] == "complete"
+    fills = completions("set ku_Licht")
+    assert "set ku_Licht on " in fills and "set ku_Licht pct " in fills
+    # an alias with several words
+    assert "set ku_Licht pct " in completions("set Küche Decke ")
+    assert completions("set Küche Decke p") == ["set ku_Licht pct "]
+
+
+def test_set_values():
+    assert completions("set Rollo_Bad pct")[:5] == [
+        "set Rollo_Bad pct 0",
+        "set Rollo_Bad pct 25",
+        "set Rollo_Bad pct 50",
+        "set Rollo_Bad pct 75",
+        "set Rollo_Bad pct 100",
+    ]
+    assert completions("set Rollo_Bad pct 5")[0] == "set Rollo_Bad pct 50"
+    # a complete value: Enter runs it
+    assert find("set Rollo_Bad pct 50")[0]["kind"] == "command"
+    assert find("set Rollo_Bad pct")[0]["kind"] == "complete"
+
+
+def test_option_values_of_widgets():
+    values = engine._option_values
+    assert values("select,eco,comfort") == ["eco", "comfort"]
+    assert values("eco,comfort") == ["eco", "comfort"]
+    assert values("uzsuToggle,off,on") == ["off", "on"]
+    assert values("multiple-strict,a,b") == ["a", "b"]
+    assert values("selectnumbers,0,1,3,0,lin") == ["0", "1", "2", "3"]
+    assert values("slider,10,0.5,12") == ["10", "10.5", "11", "11.5", "12"]
+    assert values("knob,min:0,max:100,step:25") == ["0", "25", "50", "75", "100"]
+    assert values("slider,0,1,1000") == ["0", "250", "500", "750", "1000"]
+    for none in ("noArg", "textField", "textField-long", "colorpicker,RGB", "time", ""):
+        assert values(none) == []
+
+
+def test_widget_override():
+    devices = {
+        "plug": {
+            "TYPE": "fhempy",
+            "sets": "on off countdown",
+            "widgetOverride": "countdown:select,0,60,3600 missing:select,a",
+        }
+    }
+    sets = build_catalog(devices)["devices"][0]["sets"]
+    assert sets == [
+        {"cmd": "on", "options": ""},
+        {"cmd": "off", "options": ""},
+        {"cmd": "countdown", "options": "select,0,60,3600"},
+    ]
 
 
 def test_empty():
@@ -153,9 +224,12 @@ def test_empty():
 class FakeFhem:
     def __init__(self):
         self.commands = []
+        self.lookup = {}
 
     async def send(self, hash, cmd):
         self.commands.append(cmd)
+        if "foreach my $w" in cmd:
+            return json.dumps(self.lookup)
         if "getAllSets" in cmd:
             return json.dumps(DEVICES)
         if "ReadingsVal($d, 'state'" in cmd:
@@ -208,6 +282,47 @@ async def test_module(mocker):
 
     await module.Undefine(hash)
     assert any("delete $data{FWEXT}" in c for c in fake.commands)
+
+
+@pytest.mark.asyncio
+async def test_device_is_read_when_the_list_misses_it(mocker):
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    module = search(logger)
+    module.hash = {"NAME": "search"}
+    module.refresh = mocker.Mock()
+    devices = dict(DEVICES)
+    # set commands were not ready when the list was read
+    devices["plug"] = {"TYPE": "fhempy", "alias": "Garage", "sets": ""}
+    cat = build_catalog(devices)
+    fake.lookup = {
+        "plug": dict(
+            devices["plug"],
+            sets="on off countdown",
+            widgetOverride="countdown:select,0,60",
+        )
+    }
+    cat = await module.with_command_device(cat, "set Garage ")
+    assert [r["go"].get("fill") for r in engine.search(cat, "set Garage ", "DE")][
+        :3
+    ] == [
+        "set plug on ",
+        "set plug off ",
+        "set plug countdown ",
+    ]
+    assert [
+        r["go"].get("fill") for r in engine.search(cat, "set Garage countdown", "DE")
+    ][:2] == ["set plug countdown 0", "set plug countdown 60"]
+    assert not module.refresh.called
+    # a device which is not in the list at all, asked once in a while
+    fake.lookup = {"new": {"TYPE": "dummy", "sets": "on off"}}
+    cat = await module.with_command_device(cat, "set new ")
+    assert module.refresh.called
+    assert engine.resolve_device(cat, "new")["sets"][0]["cmd"] == "on"
+    lookups = sum("foreach my $w" in c for c in fake.commands)
+    await module.with_command_device(cat, "set nothing ")
+    await module.with_command_device(cat, "set nothing ")
+    assert sum("foreach my $w" in c for c in fake.commands) == lookups + 1
 
 
 def test_all_lights_temperature_pages_and_readings():
