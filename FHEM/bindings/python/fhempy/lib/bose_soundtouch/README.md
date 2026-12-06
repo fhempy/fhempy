@@ -32,12 +32,13 @@ If a speaker uses another replacement of the Bose cloud (e.g. AfterTouch or soun
 fhempy doesn't take it over on its own. The reading `cloud_setup` shows `waiting: ...`,
 `other_cloud` names the software, and the device page explains the steps:
 
-1. AfterTouch: in its web interface press *Revert to Defaults* for the speaker. This removes
-   what AfterTouch changed on the speaker (configuration, DNS or hosts redirect, certificate).
-   With the DNS method the speaker could not resolve names any more once AfterTouch is
-   stopped. If only *Restore Bose URLs via Telnet* is offered, nothing has to be removed.
-2. Button "Switch to fhempy now" (same as `set <name> local_cloud_setup`): the speaker is
-   switched over, presets and stations are kept.
+1. Button "Switch to fhempy now" (same as `set <name> local_cloud_setup`). For AfterTouch
+   fhempy first lets AfterTouch undo its changes on the speaker (*Revert to Defaults*:
+   configuration, DNS or hosts redirect, certificate), otherwise a speaker redirected via DNS
+   could not resolve names any more once AfterTouch is stopped. Then the speaker is switched
+   over, presets and stations are kept.
+2. If AfterTouch can't do that (login, no SSH access to the speaker), `cloud_setup` says so:
+   press *Revert to Defaults* in AfterTouch yourself, then the button again.
 3. When no speaker uses AfterTouch any more, stop and remove it (e.g.
    `docker stop soundtouch-service && docker rm soundtouch-service`). fhempy uses its own port
    (18090, attribute `cloud_port`), AfterTouch 8000, so both can run side by side until then.
