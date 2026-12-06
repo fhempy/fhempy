@@ -52,6 +52,15 @@ The "Install modules" dialog shows every module with an `installer` section in i
 `python3 manifest2modules.py` builds `www/fhempy/modules.json` from it, the GitHub action
 of a pull request does this as well.
 
+It also builds `www/fhempy/modules_news.json` for the "New & updated" view of the
+installer: the modules of the catalog which were added or changed most recently, with
+the CHANGELOG entries of their latest release. Entries count for a module when their
+commit scope is the module name, e.g. `feat(doctor): ...`, so always scope commits and
+PR titles with the module. A module is shown as new in the release of its first
+`feat(<module>)` entry. The release workflow runs the script after semantic-release
+wrote the new CHANGELOG section (`build_command`, the file is in `assets`), so every
+release tag contains its own release notes.
+
 ## Autodiscovery
 
 The autodiscovery module finds devices for every module with a `discovery` section in
