@@ -110,6 +110,14 @@ def core_requirements():
     return tuple(reqs)
 
 
+async def load_core_requirements():
+    """importlib.metadata lists every directory of site-packages, this took
+    more than a second in the event loop on a Raspberry Pi at startup."""
+    info = getattr(core_requirements, "cache_info", None)
+    if info is None or info().currsize == 0:
+        await utils.run_blocking(functools.partial(core_requirements))
+
+
 def _read_manifest(module):
     path = os.path.join(utils.get_fhempy_root(), module, "manifest.json")
     try:
@@ -220,6 +228,7 @@ class GroupAssigner:
         """Read the manifests of all modules without blocking the loop."""
         if self._manifests is None:
             await utils.run_blocking(functools.partial(self.manifests))
+        await load_core_requirements()
 
     def families(self):
         if self._families is None:
@@ -282,6 +291,7 @@ class GroupAssigner:
         families = self.families()
         if families.core_only(key):
             return CORE
+        await load_core_requirements()
         reqs = self.family_requirements(key)
         req_hash = requirements_hash(reqs)
         entry = self.state["families"].get(key)
