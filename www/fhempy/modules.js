@@ -8,6 +8,9 @@
  * right away, modules needing more parameters ask for them first.
  * fhempyModules("", {id: "miio", prefill: {"1": "192.168.1.5"}}) opens the
  * module directly with prefilled parameters (used by autodiscovery).
+ * "New & updated" lists the modules added or changed most recently with their
+ * release notes (modules_news.json, built from CHANGELOG.md by manifest2modules.py).
+ * German or English like attr global language.
  */
 (function () {
   "use strict";
@@ -15,15 +18,65 @@
   var base = (typeof FW_root !== "undefined" ? FW_root : "/fhem") + "/fhempy/";
   var docs = "https://github.com/fhempy/fhempy/tree/master/FHEM/bindings/python/fhempy/lib/";
 
+  var T = {
+    EN: {
+      title: "Install fhempy modules", loading: "Loading modules...",
+      loadError: "The module list could not be loaded: ", all: "All", news: "New & updated",
+      popular: "Popular", home: "Smart home", energy: "Energy & solar", cars: "Cars", bt: "Bluetooth",
+      media: "Media", presence: "Presence & discovery", tools: "Information & tools",
+      search: "Search {n} modules, e.g. tuya, weather, car...", devices: "{n} devices",
+      notFound: "No module found for “{s}”.", allOnGithub: "All modules on GitHub",
+      isNew: "New", updated: "Updated", newSince: "Part of fhempy since version {v}", inUse: "in use",
+      newsHint: "Most recently added and updated modules, newest first. The notes are the release notes of the module.",
+      newsEmpty: "No release notes available for this fhempy version.",
+      release: "Version {v}", lastChange: "Last change in version {v}",
+      back: "← All modules", docs: "Documentation", module: "module",
+      setupAlready: "Set up already: ", howConnect: "How do you want to connect?",
+      devName: "Device name in FHEM", optional: "optional", setup: "Set up", backBtn: "Back",
+      close: "Close", badName: "The device name may only contain letters, digits, . and _",
+      exists: "A device named {n} exists already, please choose another name.",
+      fillIn: "Please fill in: ", settingUp: "Setting up...", isSetUp: "{t} is set up",
+      created: "The device <b>{n}</b> was created", firstStart: ". The first start installs everything it needs, this can take a few minutes.",
+      whatCan: "What can {t} do?", open: "Open {n}", another: "Set up another module"
+    },
+    DE: {
+      title: "fhempy-Module installieren", loading: "Module werden geladen...",
+      loadError: "Die Modulliste konnte nicht geladen werden: ", all: "Alle", news: "Neu & aktualisiert",
+      popular: "Beliebt", home: "Smart Home", energy: "Energie & Solar", cars: "Autos", bt: "Bluetooth",
+      media: "Medien", presence: "Anwesenheit & Suche", tools: "Informationen & Werkzeuge",
+      search: "{n} Module durchsuchen, z.B. tuya, Wetter, Auto...", devices: "{n} Geräte",
+      notFound: "Kein Modul für „{s}“ gefunden.", allOnGithub: "Alle Module auf GitHub",
+      isNew: "Neu", updated: "Aktualisiert", newSince: "Dabei seit Version {v}", inUse: "in Verwendung",
+      newsHint: "Die zuletzt neu hinzugefügten und aktualisierten Module, das Neueste zuerst. Die Hinweise stammen aus den Release Notes des Moduls (englisch).",
+      newsEmpty: "Für diese fhempy-Version gibt es keine Release Notes.",
+      release: "Version {v}", lastChange: "Zuletzt geändert in Version {v}",
+      back: "← Alle Module", docs: "Dokumentation", module: "Modul",
+      setupAlready: "Schon eingerichtet: ", howConnect: "Wie soll die Verbindung hergestellt werden?",
+      devName: "Gerätename in FHEM", optional: "optional", setup: "Einrichten", backBtn: "Zurück",
+      close: "Schließen", badName: "Der Gerätename darf nur Buchstaben, Ziffern, . und _ enthalten",
+      exists: "Ein Gerät namens {n} gibt es schon, bitte einen anderen Namen wählen.",
+      fillIn: "Bitte ausfüllen: ", settingUp: "Wird eingerichtet...", isSetUp: "{t} ist eingerichtet",
+      created: "Das Gerät <b>{n}</b> wurde angelegt", firstStart: ". Der erste Start installiert alles Nötige, das kann ein paar Minuten dauern.",
+      whatCan: "Was kann {t}?", open: "{n} öffnen", another: "Weiteres Modul einrichten"
+    }
+  };
+  var lang = /^de/i.test(navigator.language || "") ? "DE" : "EN";
+
+  /* text in the language of FHEM, {x} is replaced by vars.x */
+  function t(key, vars) {
+    var text = (T[lang] && T[lang][key]) || T.EN[key];
+    return text.replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] !== undefined ? vars[k] : m; });
+  }
+
   var categories = [
-    { id: "popular", title: "Popular", icon: "⭐" },
-    { id: "home", title: "Smart home", icon: "🏠" },
-    { id: "energy", title: "Energy & solar", icon: "☀️" },
-    { id: "cars", title: "Cars", icon: "🚗" },
-    { id: "bt", title: "Bluetooth", icon: "📶" },
-    { id: "media", title: "Media", icon: "🎵" },
-    { id: "presence", title: "Presence & discovery", icon: "🔍" },
-    { id: "tools", title: "Information & tools", icon: "🧰" }
+    { id: "popular", icon: "⭐" },
+    { id: "home", icon: "🏠" },
+    { id: "energy", icon: "☀️" },
+    { id: "cars", icon: "🚗" },
+    { id: "bt", icon: "📶" },
+    { id: "media", icon: "🎵" },
+    { id: "presence", icon: "🔍" },
+    { id: "tools", icon: "🧰" }
   ];
   var byCat = {};
   categories.forEach(function (c) { byCat[c.id] = c; });
@@ -38,6 +91,11 @@
    */
   var modules = [];
   var byId = {};
+  /* modules_news.json: [{id, version, date, new, added: {version, date}, changes: [...]}] */
+  var news = [];
+  var newsById = {};
+  /* modules new within this many days get a "New" label on their tile */
+  var NEW_DAYS = 60;
 
   /* device name -> fhempy module of the defined fhempy devices */
   var defined = {};
@@ -82,6 +140,19 @@
       "#fhempyModules .fmError{color:#d64545;margin-top:8px;white-space:pre-wrap}" +
       "#fhempyModules .fmOk{color:#3fa34d;font-weight:600;font-size:16px;margin:10px 0}" +
       "#fhempyModules .fmEmpty{opacity:0.7;margin:20px 0;text-align:center}" +
+      "#fhempyModules .fmPill{display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;font-size:11px;font-weight:600;line-height:17px;vertical-align:1px;white-space:nowrap}" +
+      "#fhempyModules .fmPill.fmNew{background:#3fa34d;color:#fff}" +
+      "#fhempyModules .fmPill.fmUpd{background:rgba(75,139,190,0.18);color:#4B8BBE;box-shadow:inset 0 0 0 1px rgba(75,139,190,0.45)}" +
+      "#fhempyModules .fmHint{font-size:12px;opacity:0.7;margin:0 0 6px}" +
+      "#fhempyModules .fmRel{display:flex;align-items:baseline;gap:8px;font-weight:600;margin:16px 0 8px;font-size:14px}" +
+      "#fhempyModules .fmRel:first-child{margin-top:2px}" +
+      "#fhempyModules .fmRel span{font-weight:normal;font-size:12px;opacity:0.65}" +
+      "#fhempyModules .fmNews{display:flex;flex-direction:column;gap:8px}" +
+      "#fhempyModules .fmNews .fmTile{align-items:flex-start}" +
+      "#fhempyModules .fmChanges{margin:4px 0 0;padding-left:17px;font-size:12px;opacity:0.85}" +
+      "#fhempyModules .fmChanges li{margin:1px 0}" +
+      "@media (max-width:600px){#fhempyModules .fmChips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}#fhempyModules .fmHint{display:none}}" +
+      "#fhempyModules .fmMeta{font-size:12px;opacity:0.65;margin-top:2px}" +
       "@keyframes fmSpin{to{transform:rotate(360deg)}}" +
       "#fhempyModules .fmSpin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #fff;border-top-color:transparent;animation:fmSpin 1s linear infinite;vertical-align:-2px;margin-right:6px}" +
       "</style>");
@@ -105,23 +176,89 @@
     return (m.id + " " + m.title + " " + m.description).toLowerCase().indexOf(s) >= 0;
   }
 
+  function parseDate(d) {
+    var p = String(d || "").split("-");
+    return p.length == 3 ? new Date(+p[0], +p[1] - 1, +p[2]) : null;
+  }
+
+  function fmtDate(d) {
+    var date = parseDate(d);
+    if (!date) return esc(d);
+    try {
+      return date.toLocaleDateString(lang == "DE" ? "de-DE" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
+    } catch (e) {
+      return esc(d);
+    }
+  }
+
+  /* the module was added within the last NEW_DAYS days */
+  function isRecentNew(id) {
+    var n = newsById[id];
+    var date = n && n.added && parseDate(n.added.date);
+    return !!date && (new Date() - date) / 86400000 <= NEW_DAYS;
+  }
+
+  function doneLine(devs) {
+    return devs.length ? '<div class="fmDone">✓ ' +
+      (devs.length == 1 ? esc(devs[0]) : esc(t("devices", { n: devs.length }))) + "</div>" : "";
+  }
+
   function tile(m) {
-    var devs = devicesOf(m.id);
-    var done = devs.length ? '<div class="fmDone">✓ ' +
-      (devs.length == 1 ? esc(devs[0]) : devs.length + " devices") + "</div>" : "";
+    var pill = isRecentNew(m.id) ? '<span class="fmPill fmNew">' + esc(t("isNew")) + "</span>" : "";
     return '<div class="fmTile" data-id="' + m.id + '">' + logo(m) +
-      '<div style="min-width:0"><div class="fmTitle">' + esc(m.title) + "</div>" +
-      '<div class="fmDesc">' + esc(m.description) + "</div>" + done + "</div></div>";
+      '<div style="min-width:0"><div class="fmTitle">' + esc(m.title) + pill + "</div>" +
+      '<div class="fmDesc">' + esc(m.description) + "</div>" + doneLine(devicesOf(m.id)) + "</div></div>";
+  }
+
+  /* row of the "New & updated" view: new modules with their description,
+     updated ones with the release notes of their latest version */
+  function newsTile(n) {
+    var m = byId[n.id];
+    var pill = n["new"] ? '<span class="fmPill fmNew">' + esc(t("isNew")) + "</span>"
+      : '<span class="fmPill fmUpd">' + esc(t("updated")) + "</span>";
+    var changes = (n.changes || []).map(function (c) { return "<li>" + esc(c) + "</li>"; }).join("");
+    var desc = n["new"] ? '<div class="fmDesc">' + esc(m.description) + "</div>" : "";
+    var meta = !n["new"] && n.added ? '<div class="fmMeta">' + esc(t("newSince", { v: n.added.version })) + "</div>" : "";
+    return '<div class="fmTile" data-id="' + m.id + '">' + logo(m) +
+      '<div style="min-width:0;flex:1"><div class="fmTitle">' + esc(m.title) + pill + "</div>" + desc +
+      (changes ? '<ul class="fmChanges">' + changes + "</ul>" : "") + meta + doneLine(devicesOf(m.id)) + "</div></div>";
+  }
+
+  /* newest release first, one heading per release */
+  function renderNews() {
+    var list = news.filter(function (n) { return byId[n.id] && matches(byId[n.id]); });
+    var html = "";
+    var version = null;
+    list.forEach(function (n) {
+      if (n.version !== version) {
+        if (version !== null) html += "</div>";
+        version = n.version;
+        html += '<div class="fmRel">' + esc(t("release", { v: n.version })) +
+          " <span>" + fmtDate(n.date) + '</span></div><div class="fmNews">';
+      }
+      html += newsTile(n);
+    });
+    if (version !== null) html += "</div>";
+    if (!list.length) {
+      html = '<div class="fmEmpty">' + (view.search ? esc(t("notFound", { s: view.search })) : esc(t("newsEmpty"))) + "</div>";
+    } else if (!view.search) {
+      html = '<div class="fmHint">' + esc(t("newsHint")) + "</div>" + html;
+    }
+    $("#fhempyModules .fmList").html(html).scrollTop(0);
   }
 
   function renderList() {
+    if (view.cat == "news") {
+      renderNews();
+      return;
+    }
     var html = "";
     var shown = 0;
     function section(cat, list) {
       list = list.filter(matches);
       if (!list.length) return;
       shown += list.length;
-      html += '<div class="fmCat">' + cat.icon + " " + esc(cat.title) + '</div><div class="fmGrid">' +
+      html += '<div class="fmCat">' + cat.icon + " " + esc(t(cat.id)) + '</div><div class="fmGrid">' +
         list.map(tile).join("") + "</div>";
     }
     categories.forEach(function (c) {
@@ -133,18 +270,20 @@
       }
       section(c, modules.filter(function (m) { return (byCat[m.category] ? m.category : "tools") == c.id; }));
     });
-    if (!shown) html = '<div class="fmEmpty">No module found for “' + esc(view.search) +
-      '”. <a href="https://github.com/fhempy/fhempy#-modules" target="_blank">All modules on GitHub</a></div>';
+    if (!shown) html = '<div class="fmEmpty">' + esc(t("notFound", { s: view.search })) +
+      ' <a href="https://github.com/fhempy/fhempy#-modules" target="_blank">' + esc(t("allOnGithub")) + "</a></div>";
     $("#fhempyModules .fmList").html(html).scrollTop(0);
   }
 
   function renderMain() {
-    var chips = '<span class="fmChip" data-cat="all">All</span>' + categories.map(function (c) {
-      return '<span class="fmChip" data-cat="' + c.id + '">' + c.icon + " " + esc(c.title) + "</span>";
-    }).join("");
+    var chips = '<span class="fmChip" data-cat="all">' + esc(t("all")) + "</span>" +
+      (news.length ? '<span class="fmChip" data-cat="news">🆕 ' + esc(t("news")) + "</span>" : "") +
+      categories.map(function (c) {
+        return '<span class="fmChip" data-cat="' + c.id + '">' + c.icon + " " + esc(t(c.id)) + "</span>";
+      }).join("");
     $("#fhempyModules").html(
-      '<div class="fmTop"><input class="fmSearch" type="search" placeholder="🔍 Search ' +
-      modules.length + ' modules, e.g. tuya, weather, car..." value="' + esc(view.search) + '"></div>' +
+      '<div class="fmTop"><input class="fmSearch" type="search" placeholder="🔍 ' +
+      esc(t("search", { n: modules.length })) + '" value="' + esc(view.search) + '"></div>' +
       '<div class="fmChips">' + chips + '</div><div class="fmList"></div>');
     $("#fhempyModules .fmChip[data-cat='" + view.cat + "']").addClass("fmActive");
     renderList();
@@ -161,7 +300,7 @@
     $("#fhempyModules .fmList").on("click", ".fmTile", function () {
       renderDetail(byId[$(this).data("id")]);
     });
-    buttons([{ text: "Close", click: close }]);
+    buttons([{ text: t("close"), click: close }]);
   }
 
   function freeName(name) {
@@ -172,7 +311,7 @@
 
   function field(prm, i) {
     var id = "fmParam" + i;
-    var label = esc(prm.label) + (prm.optional ? ' <span style="font-weight:normal;opacity:0.6">(optional)</span>' : "");
+    var label = esc(prm.label) + (prm.optional ? ' <span style="font-weight:normal;opacity:0.6">(' + esc(t("optional")) + ")</span>" : "");
     var input;
     if (prm.options) {
       input = '<select id="' + id + '">' + (prm.optional ? '<option value=""></option>' : "") +
@@ -204,32 +343,35 @@
 
   function renderDetail(m) {
     var devs = devicesOf(m.id);
-    var existing = devs.length ? '<div class="fmDone" style="margin-top:6px">✓ Set up already: ' +
+    var existing = devs.length ? '<div class="fmDone" style="margin-top:6px">✓ ' + esc(t("setupAlready")) +
       devs.map(function (n) {
         return '<a href="' + FW_root + "?detail=" + encodeURIComponent(n) + '">' + esc(n) + "</a>";
       }).join(", ") + "</div>" : "";
-    var modes = m.modes ? '<div class="fmField"><label>How do you want to connect?</label>' +
+    var n = newsById[m.id];
+    var last = n ? '<div class="fmMeta">' + (n["new"] ? '<span class="fmPill fmNew" style="margin:0 6px 0 0">' + esc(t("isNew")) + "</span>" : "") +
+      esc(t("lastChange", { v: n.version })) + " (" + fmtDate(n.date) + ")</div>" : "";
+    var modes = m.modes ? '<div class="fmField"><label>' + esc(t("howConnect")) + "</label>" +
       m.modes.map(function (mo, i) {
         return '<label class="fmMode" style="font-weight:normal"><input type="radio" name="fmMode" value="' + i + '"' +
           (i ? "" : " checked") + "> " + esc(mo.label) + "</label>";
       }).join("") + "</div>" : "";
     $("#fhempyModules").html(
-      '<div><a href="#" class="fmBack">← All modules</a></div>' +
+      '<div><a href="#" class="fmBack">' + esc(t("back")) + "</a></div>" +
       '<div style="display:flex;gap:14px;align-items:center;margin:12px 0">' + logo(m, true) +
       '<div><div class="fmTitle" style="font-size:18px">' + esc(m.title) + "</div>" +
       '<div style="font-size:13px;opacity:0.8">' + esc(m.description) + "</div>" +
-      '<div style="font-size:12px;margin-top:3px"><a href="' + docs + m.id + '" target="_blank">Documentation</a> · module ' +
-      esc(m.id) + "</div>" + existing + "</div></div>" +
+      '<div style="font-size:12px;margin-top:3px"><a href="' + docs + m.id + '" target="_blank">' + esc(t("docs")) + "</a> · " +
+      esc(t("module")) + " " + esc(m.id) + "</div>" + last + existing + "</div></div>" +
       '<div class="fmForm">' + modes +
-      '<div class="fmField"><label for="fmName">Device name in FHEM</label><input id="fmName" type="text" value="' +
+      '<div class="fmField"><label for="fmName">' + esc(t("devName")) + '</label><input id="fmName" type="text" value="' +
       esc(freeName(m.name)) + '"></div><div class="fmParams"></div><div class="fmError"></div></div>');
     renderParams(m);
     $("#fhempyModules input[name=fmMode]").change(function () { renderParams(m); });
     $("#fhempyModules .fmBack").click(function (e) { e.preventDefault(); renderMain(); });
     $("#fhempyModules input").keydown(function (e) { if (e.which == 13) setup(m); });
     buttons([
-      { text: "Set up", "class": "fmSetupBtn", click: function () { setup(m); } },
-      { text: "Back", click: renderMain }
+      { text: t("setup"), "class": "fmSetupBtn", click: function () { setup(m); } },
+      { text: t("backBtn"), click: renderMain }
     ]);
     var first = $("#fhempyModules .fmParams input, #fhempyModules .fmParams select").first();
     (first.length ? first : $("#fmName")).focus();
@@ -241,11 +383,11 @@
     var err = $("#fhempyModules .fmError");
     var name = $("#fmName").val().trim();
     if (!/^[A-Za-z0-9._]+$/.test(name)) {
-      err.text("The device name may only contain letters, digits, . and _");
+      err.text(t("badName"));
       return;
     }
     if (allNames[name]) {
-      err.text("A device named " + name + " exists already, please choose another name.");
+      err.text(t("exists", { n: name }));
       return;
     }
     var mode = modeOf(m);
@@ -268,17 +410,17 @@
       else args.push(arg(v));
     });
     if (missing.length) {
-      err.text("Please fill in: " + missing.join(", "));
+      err.text(t("fillIn") + missing.join(", "));
       return;
     }
     err.text("");
-    btn.prop("disabled", true).html('<span class="fmSpin"></span>Setting up...');
+    btn.prop("disabled", true).html('<span class="fmSpin"></span>' + esc(t("settingUp")));
     /* new fhempy devices use the local fhempy on their own */
     var cmd = "define " + name + " fhempy " + m.id + (args.length ? " " + args.join(" ") : "");
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
       r = (r || "").replace(/[\r\n]+$/, "");
       if (r !== "") {
-        btn.prop("disabled", false).text("Set up");
+        btn.prop("disabled", false).text(t("setup"));
         err.text(r.replace(/<br>/g, "\n").replace(/<[^>]+>/g, ""));
         return;
       }
@@ -291,14 +433,14 @@
   function done(m, name) {
     $("#fhempyModules").html(
       '<div style="text-align:center;padding:10px 0">' + logo(m, true) +
-      '<div class="fmOk">✓ ' + esc(m.title) + " is set up</div>" +
-      "<div>The device <b>" + esc(name) + "</b> was created" + (m.category == "bt" || m.id == "matter" || m.id == "zigbee2mqtt" ?
-        ". The first start installs everything it needs, this can take a few minutes." : ".") + "</div>" +
-      '<div style="margin-top:6px;font-size:13px"><a href="' + docs + m.id + '" target="_blank">What can ' + esc(m.title) + " do?</a></div></div>");
+      '<div class="fmOk">✓ ' + esc(t("isSetUp", { t: m.title })) + "</div>" +
+      "<div>" + t("created", { n: esc(name) }) + (m.category == "bt" || m.id == "matter" || m.id == "zigbee2mqtt" ?
+        esc(t("firstStart")) : ".") + "</div>" +
+      '<div style="margin-top:6px;font-size:13px"><a href="' + docs + m.id + '" target="_blank">' + esc(t("whatCan", { t: m.title })) + "</a></div></div>");
     buttons([
-      { text: "Open " + name, click: function () { location.href = FW_root + "?detail=" + encodeURIComponent(name); } },
-      { text: "Set up another module", click: renderMain },
-      { text: "Close", click: close }
+      { text: t("open", { n: name }), click: function () { location.href = FW_root + "?detail=" + encodeURIComponent(name); } },
+      { text: t("another"), click: renderMain },
+      { text: t("close"), click: close }
     ]);
   }
 
@@ -329,13 +471,24 @@
         modules = list;
         byId = {};
         modules.forEach(function (m) { byId[m.id] = m; });
-        cb();
+        loadNews(cb);
       })
       .fail(function (xhr, status, error) { cb(error || status); });
   }
 
+  /* older fhempy versions have no modules_news.json, the view is hidden then */
+  function loadNews(cb) {
+    $.ajax({ url: base + "modules_news.json", dataType: "json", cache: false })
+      .done(function (list) {
+        news = $.isArray(list) ? list.filter(function (n) { return byId[n.id]; }) : [];
+        newsById = {};
+        news.forEach(function (n) { newsById[n.id] = n; });
+      })
+      .always(function () { cb(); });
+  }
+
   function loadDefined(cb) {
-    var cmd = '{join(",", map {$_.":".InternalVal($_,"FHEMPYTYPE","")} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))}';
+    var cmd = '{join(",", map {$_.":".InternalVal($_,"FHEMPYTYPE","")} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")}';
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
       var parts = (r || "").replace(/[\r\n]+$/, "").split("|");
       defined = {};
@@ -345,6 +498,7 @@
         if (x[0] && x[1]) defined[x[0]] = x[1];
       });
       (parts[1] || "").split(",").forEach(function (n) { if (n) allNames[n] = 1; });
+      if (parts.length > 2) lang = parts[2].toUpperCase() == "DE" ? "DE" : "EN";
       cb();
     });
   }
@@ -355,20 +509,22 @@
     view = { cat: "all", search: search || "" };
     var div = $('<div id="fhempyModules"></div>');
     $("body").append(div);
-    div.html('<div class="fmEmpty">Loading modules...</div>');
+    div.html('<div class="fmEmpty">' + esc(t("loading")) + "</div>");
     div.dialog({
       modal: true,
-      title: "Install fhempy modules",
+      title: t("title"),
       width: Math.min(820, $(window).width() - 20),
       close: function () { $(this).remove(); }
     });
-    loadCatalog(function (err) {
-      if (err) {
-        div.html('<div class="fmError">The module list could not be loaded: ' + esc(err) + "</div>");
-        buttons([{ text: "Close", click: close }]);
-        return;
-      }
-      loadDefined(function () {
+    /* attr global language decides, the browser language until it is known */
+    loadDefined(function () {
+      div.dialog("option", "title", t("title"));
+      loadCatalog(function (err) {
+        if (err) {
+          div.html('<div class="fmError">' + esc(t("loadError") + err) + "</div>");
+          buttons([{ text: t("close"), click: close }]);
+          return;
+        }
         if (!open || !byId[open.id]) {
           renderMain();
           return;

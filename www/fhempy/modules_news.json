@@ -1,0 +1,507 @@
+[
+ {
+  "id": "bose_soundtouch",
+  "version": "2.27.1",
+  "date": "2026-12-06",
+  "changes": [
+   "AfterTouch hint on the device page, one click take over"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "search",
+  "version": "2.27.1",
+  "date": "2026-12-06",
+  "changes": [
+   "Search button clearly visible inside the command field"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "doctor",
+  "version": "2.27.0",
+  "date": "2026-12-05",
+  "changes": [
+   "Health check for FHEM in plain language",
+   "Harmless FHEM log lines are no errors, rules with missing devices",
+   "Icon for rules with missing devices",
+   "Page waits for the result of slow checks and fixes"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": true
+ },
+ {
+  "id": "home_organizer",
+  "version": "2.27.0",
+  "date": "2026-12-05",
+  "changes": [
+   "Rooms of the home kept apart from technical groups",
+   "Clearer 'Not a room' button, '1 device'",
+   "Dummies which stand for a device without room are listed",
+   "Fold the technical groups in every FHEMWEB style"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": true
+ },
+ {
+  "id": "infrared",
+  "version": "2.27.0",
+  "date": "2026-12-05",
+  "changes": [
+   "Infrared and 433 MHz remotes via ESPHome IR/RF proxies",
+   "New module for infrared and 433 MHz remotes via ESPHome IR/RF proxies"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": true
+ },
+ {
+  "id": "doif_editor",
+  "version": "2.27.0",
+  "date": "2026-12-05",
+  "changes": [
+   "Code editor for power users",
+   "Room triggers for whole rooms",
+   "'1 hint' instead of '1 hints' in the code editor",
+   "Switching back from code view keeps a saved rule saved"
+  ],
+  "added": {
+   "version": "2.26.0",
+   "date": "2026-11-30"
+  },
+  "new": false
+ },
+ {
+  "id": "esphome_ble_proxy",
+  "version": "2.27.0",
+  "date": "2026-12-05",
+  "changes": [
+   "Bump habluetooth from 7.2.0 to 7.2.1"
+  ],
+  "new": false
+ },
+ {
+  "id": "timeline",
+  "version": "2.27.0",
+  "date": "2026-12-05",
+  "changes": [
+   "Who switched it - action history with cause"
+  ],
+  "added": {
+   "version": "2.11.0",
+   "date": "2026-10-27"
+  },
+  "new": false
+ },
+ {
+  "id": "matter",
+  "version": "2.26.9",
+  "date": "2026-12-05",
+  "changes": [
+   "Power_on_state setting for power-on behaviour (#1134)"
+  ],
+  "added": {
+   "version": "2.0.0",
+   "date": "2026-10-16"
+  },
+  "new": false
+ },
+ {
+  "id": "fusionsolar",
+  "version": "2.26.8",
+  "date": "2026-12-03",
+  "changes": [
+   "Energy totals, battery mode and status readings",
+   "Read load and grid power from energy balance"
+  ],
+  "added": {
+   "version": "0.1.272",
+   "date": "2022-04-10"
+  },
+  "new": false
+ },
+ {
+  "id": "habits",
+  "version": "2.26.7",
+  "date": "2026-12-02",
+  "changes": [
+   "No switch off suggestions when motion is reported in the same room"
+  ],
+  "added": {
+   "version": "2.25.0",
+   "date": "2026-11-29"
+  },
+  "new": false
+ },
+ {
+  "id": "googlecast",
+  "version": "2.25.3",
+  "date": "2026-11-30",
+  "changes": [
+   "Bump yt-dlp from 2026.10.26 to 2026.11.23"
+  ],
+  "added": {
+   "version": "0.1.137",
+   "date": "2021-10-12"
+  },
+  "new": false
+ },
+ {
+  "id": "gree_climate",
+  "version": "2.25.3",
+  "date": "2026-11-30",
+  "changes": [
+   "Bump greeclimate from 4.3.0 to 4.3.2"
+  ],
+  "added": {
+   "version": "0.1.301",
+   "date": "2022-05-01"
+  },
+  "new": false
+ },
+ {
+  "id": "object_detection",
+  "version": "2.25.3",
+  "date": "2026-11-30",
+  "changes": [
+   "Bump ai-edge-litert from 2.4.0 to 2.4.1"
+  ],
+  "new": false
+ },
+ {
+  "id": "tuya",
+  "version": "2.25.3",
+  "date": "2026-11-30",
+  "changes": [
+   "Bump tinytuya from 1.20.0 to 1.21.1"
+  ],
+  "added": {
+   "version": "0.1.38",
+   "date": "2021-01-28"
+  },
+  "new": false
+ },
+ {
+  "id": "dashboard",
+  "version": "2.25.3",
+  "date": "2026-11-30",
+  "changes": [
+   "Tiles can show the state like FHEMWEB"
+  ],
+  "added": {
+   "version": "2.14.0",
+   "date": "2026-11-03"
+  },
+  "new": false
+ },
+ {
+  "id": "tuya_smartlife",
+  "version": "2.25.3",
+  "date": "2026-11-30",
+  "changes": [
+   "Connect automatically after scanning the QR code"
+  ],
+  "new": false
+ },
+ {
+  "id": "huawei_modbus",
+  "version": "2.24.9",
+  "date": "2026-11-27",
+  "changes": [
+   "Update huawei-solar to 3.2.3",
+   "Update huawei-solar to 3.2.4"
+  ],
+  "added": {
+   "version": "0.1.672",
+   "date": "2023-11-10"
+  },
+  "new": false
+ },
+ {
+  "id": "volvo",
+  "version": "2.24.9",
+  "date": "2026-11-27",
+  "changes": [
+   "Update volvocarsapi to 0.6.0"
+  ],
+  "added": {
+   "version": "0.1.607",
+   "date": "2023-02-25"
+  },
+  "new": false
+ },
+ {
+  "id": "esphome",
+  "version": "2.24.8",
+  "date": "2026-11-25",
+  "changes": [
+   "Update ESPHome Device Builder to 1.28.1"
+  ],
+  "new": false
+ },
+ {
+  "id": "heating_control",
+  "version": "2.24.8",
+  "date": "2026-11-25",
+  "changes": [
+   "Own temperature per time in the schedule, weekprofile format",
+   "SonarCloud findings (regex, complexity, JS/CSS)"
+  ],
+  "added": {
+   "version": "2.24.0",
+   "date": "2026-11-23"
+  },
+  "new": false
+ },
+ {
+  "id": "tibber",
+  "version": "2.24.8",
+  "date": "2026-11-25",
+  "changes": [
+   "Test the setup without the live Tibber demo API"
+  ],
+  "added": {
+   "version": "0.1.691",
+   "date": "2023-12-25"
+  },
+  "new": false
+ },
+ {
+  "id": "autodiscovery",
+  "version": "2.24.0",
+  "date": "2026-11-23",
+  "changes": [
+   "Open button for the created device",
+   "Never offer fhempy's own Matter bridge"
+  ],
+  "added": {
+   "version": "2.10.1",
+   "date": "2026-10-25"
+  },
+  "new": false
+ },
+ {
+  "id": "ble_monitor",
+  "version": "2.24.0",
+  "date": "2026-11-23",
+  "changes": [
+   "Offer all supported devices with meaningful names, alias and correct state"
+  ],
+  "added": {
+   "version": "0.1.272",
+   "date": "2022-04-10"
+  },
+  "new": false
+ },
+ {
+  "id": "remote_access",
+  "version": "2.23.3",
+  "date": "2026-11-22",
+  "changes": [
+   "Restart Funnel after a change of the hostname"
+  ],
+  "added": {
+   "version": "2.7.0",
+   "date": "2026-10-23"
+  },
+  "new": false
+ },
+ {
+  "id": "wireguard",
+  "version": "2.23.3",
+  "date": "2026-11-22",
+  "changes": [
+   "DynDNS name instead of the IP while ddnssde is updating"
+  ],
+  "added": {
+   "version": "2.22.0",
+   "date": "2026-11-19"
+  },
+  "new": false
+ },
+ {
+  "id": "chefbbq",
+  "version": "2.23.0",
+  "date": "2026-11-20",
+  "changes": [
+   "CHEFBBQ BBQ thermometer, fixed Bluetooth adapter without own scan"
+  ],
+  "added": {
+   "version": "2.23.0",
+   "date": "2026-11-20"
+  },
+  "new": true
+ },
+ {
+  "id": "zigbee2mqtt",
+  "version": "2.22.4",
+  "date": "2026-11-20",
+  "changes": [
+   "Always reinstall node_modules on update"
+  ],
+  "added": {
+   "version": "0.1.272",
+   "date": "2022-04-10"
+  },
+  "new": false
+ },
+ {
+  "id": "ble_fitness",
+  "version": "2.21.1",
+  "date": "2026-11-18",
+  "changes": [
+   "Cadence and speed no longer alternate between Cycling Power and Fitness Machine data"
+  ],
+  "added": {
+   "version": "2.21.0",
+   "date": "2026-11-18"
+  },
+  "new": false
+ },
+ {
+  "id": "ring",
+  "version": "2.20.1",
+  "date": "2026-11-18",
+  "changes": [
+   "Port to ring_doorbell 0.9 with push events, stop re-login loop"
+  ],
+  "new": false
+ },
+ {
+  "id": "smlight_ble_proxy",
+  "version": "2.20.0",
+  "date": "2026-11-17",
+  "changes": [
+   "Import pysmlight in a thread before reading the device info"
+  ],
+  "new": false
+ },
+ {
+  "id": "matter_bridge",
+  "version": "2.16.0",
+  "date": "2026-11-06",
+  "changes": [
+   "One device with a value out of range no longer hides all devices"
+  ],
+  "added": {
+   "version": "2.1.0",
+   "date": "2026-10-16"
+  },
+  "new": false
+ },
+ {
+  "id": "skoda_api",
+  "version": "2.15.0",
+  "date": "2026-11-06",
+  "changes": [
+   "New module for the official MyŠkoda Public API"
+  ],
+  "added": {
+   "version": "2.15.0",
+   "date": "2026-11-06"
+  },
+  "new": true
+ },
+ {
+  "id": "dlna_dmr",
+  "version": "2.14.6",
+  "date": "2026-11-05",
+  "changes": [
+   "Port in use and closed session are one error line"
+  ],
+  "new": false
+ },
+ {
+  "id": "eq3bt",
+  "version": "2.14.6",
+  "date": "2026-11-05",
+  "changes": [
+   "Import the BlueZ backend of bleak in a thread"
+  ],
+  "new": false
+ },
+ {
+  "id": "mantra_ble",
+  "version": "2.14.6",
+  "date": "2026-11-05",
+  "changes": [
+   "More reliable commands for lamps further away, longer BLE beacon durations"
+  ],
+  "added": {
+   "version": "2.5.0",
+   "date": "2026-10-20"
+  },
+  "new": false
+ },
+ {
+  "id": "prusalink",
+  "version": "2.14.6",
+  "date": "2026-11-05",
+  "changes": [
+   "Creating the HTTP client doesn't block fhempy anymore"
+  ],
+  "added": {
+   "version": "0.1.686",
+   "date": "2023-12-16"
+  },
+  "new": false
+ },
+ {
+  "id": "push",
+  "version": "2.14.6",
+  "date": "2026-11-05",
+  "changes": [
+   "Also load the OpenSSL backend of cryptography in the thread",
+   "First start doesn't block fhempy while cryptography is imported"
+  ],
+  "added": {
+   "version": "2.8.0",
+   "date": "2026-10-23"
+  },
+  "new": false
+ },
+ {
+  "id": "scooter",
+  "version": "2.14.6",
+  "date": "2026-11-05",
+  "changes": [
+   "Import the BlueZ backend of bleak in a thread",
+   "Miauth/cryptography is imported in a thread, no block at startup",
+   "No BleakDBusError InProgress next to the shared Bluetooth scan"
+  ],
+  "added": {
+   "version": "2.4.0",
+   "date": "2026-10-20"
+  },
+  "new": false
+ },
+ {
+  "id": "homekit",
+  "version": "2.13.0",
+  "date": "2026-10-29",
+  "changes": [
+   "HomeKit devices via Bluetooth LE"
+  ],
+  "added": {
+   "version": "0.1.653",
+   "date": "2023-06-11"
+  },
+  "new": false
+ }
+]

@@ -74,3 +74,100 @@ def test_missing_logo_fails(tmp_path):
     )
     with pytest.raises(ValueError, match="missing.png"):
         builder.build(str(tmp_path / "lib"), str(tmp_path))
+
+
+def test_modules_news_json_is_up_to_date(monkeypatch):
+    monkeypatch.chdir(REPO)
+    builder = load_builder()
+    current = (REPO / builder.NEWS_OUTPUT).read_text(encoding="utf-8")
+    assert builder.build_news_file(builder.build()) == current, (
+        "run: python3 manifest2modules.py"
+    )
+
+
+CHANGELOG = """# CHANGELOG
+
+<!-- version list -->
+
+## v2.3.0 (2026-12-05)
+
+### Bug Fixes
+
+- **old_mod**: Reconnect after a timeout
+  ([#12](https://github.com/fhempy/fhempy/pull/12),
+  [`abc1234`](https://github.com/fhempy/fhempy/commit/abc1234))
+
+- **deps**: Bump something ([#13](https://github.com/fhempy/fhempy/pull/13),
+  [`abc1235`](https://github.com/fhempy/fhempy/commit/abc1235))
+
+### Chores
+
+- **old_mod**: Internal cleanup
+
+### Features
+
+- **new_mod**: Brand new module ([#11](https://github.com/fhempy/fhempy/pull/11),
+  [`abc1236`](https://github.com/fhempy/fhempy/commit/abc1236))
+
+- **old_mod**: Shiny feature
+  ([#10](https://github.com/fhempy/fhempy/pull/10),
+  [`abc1237`](https://github.com/fhempy/fhempy/commit/abc1237))
+
+
+## v2.2.0 (2026-11-01)
+
+### Bug Fixes
+
+- **mid_mod**: Fix A
+
+- **unscoped_mod**: Fix B
+
+### Features
+
+- Add unscoped_mod module for lamps
+
+
+## v2.1.0 (2026-10-01)
+
+### Bug Fixes
+
+- **old_mod**: First fix, the module is older than the changelog
+
+### Features
+
+- **mid_mod**: Module mid
+"""
+
+
+def test_news_order_new_and_changes():
+    builder = load_builder()
+    ids = ["old_mod", "new_mod", "mid_mod", "unscoped_mod", "unused_mod"]
+    news = json.loads(builder.build_news(ids, CHANGELOG))
+
+    assert [n["id"] for n in news] == ["new_mod", "old_mod", "unscoped_mod", "mid_mod"]
+    new_mod, old_mod, unscoped_mod, mid_mod = news
+    assert new_mod == {
+        "id": "new_mod",
+        "version": "2.3.0",
+        "date": "2026-12-05",
+        "changes": ["Brand new module"],
+        "added": {"version": "2.3.0", "date": "2026-12-05"},
+        "new": True,
+    }
+    # features first, links removed, chores left out, first entry a fix: no "added"
+    assert old_mod["changes"] == ["Shiny feature", "Reconnect after a timeout"]
+    assert old_mod["new"] is False and "added" not in old_mod
+    assert mid_mod["new"] is False
+    assert mid_mod["added"] == {"version": "2.1.0", "date": "2026-10-01"}
+    # unscoped feature naming the module counts as added, it wins over a fix
+    # of the same release
+    assert unscoped_mod["added"] == {"version": "2.2.0", "date": "2026-11-01"}
+    assert unscoped_mod["new"] is True and unscoped_mod["changes"] == ["Fix B"]
+
+
+def test_news_limit():
+    builder = load_builder()
+    news = json.loads(
+        builder.build_news(["old_mod", "new_mod", "mid_mod"], CHANGELOG, 2)
+    )
+    assert [n["id"] for n in news] == ["new_mod", "old_mod"]

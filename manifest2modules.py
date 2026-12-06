@@ -11,6 +11,12 @@ The "discovery" section (one rule or a list of rules) says how autodiscovery
 recognizes the devices of a module: mdns, ssdp, ble or search (the module's own
 search() in discovery.py), see lib/autodiscovery/README.md.
 
+www/fhempy/modules_news.json lists the modules of the catalog which were added
+or changed most recently, newest first, with the release notes of their latest
+release. It is read from CHANGELOG.md (entries "- **<module>**: ..."), the
+release workflow runs this script after writing the new CHANGELOG section, so
+the file of every release tag contains the release itself.
+
 Run it after changing an installer or discovery section:
 python3 manifest2modules.py
 Use --check to only verify that both files are up to date.
@@ -18,12 +24,21 @@ Use --check to only verify that both files are up to date.
 
 import json
 import os
+import re
 import sys
 
 LIB_DIR = "FHEM/bindings/python/fhempy/lib"
 WWW_DIR = "www/fhempy"
 OUTPUT = WWW_DIR + "/modules.json"
 DISCOVERY_OUTPUT = LIB_DIR + "/autodiscovery/discovery.json"
+NEWS_OUTPUT = WWW_DIR + "/modules_news.json"
+CHANGELOG = "CHANGELOG.md"
+# modules in the "New & updated" view of the installer
+NEWS_LIMIT = 40
+# release notes per module shown in the view
+NEWS_CHANGES = 4
+# sections of CHANGELOG.md users notice, chores, tests etc. are left out
+NEWS_SECTIONS = ("Features", "Bug Fixes", "Performance Improvements")
 
 MAC_HELP = (
     "Bluetooth address, e.g. A4:C1:38:12:34:56. "
@@ -159,6 +174,123 @@ def build_discovery(lib_dir=LIB_DIR):
     return json.dumps(entries, indent=1, ensure_ascii=False) + "\n"
 
 
+VERSION_RE = re.compile(r"^## v(\d+\.\d+\.\d+) \((\d{4}-\d{2}-\d{2})\)")
+SECTION_RE = re.compile(r"^### (.+?)\s*$")
+ENTRY_RE = re.compile(r"^- (?:\*\*([\w.-]+)\*\*: )?(.*)$")
+LINK_RE = re.compile(r"\s*\(\[#\d+\].*$|\s*\(\[`[0-9a-f]+`\].*$")
+
+
+def changelog_entries(text):
+    """(version, date, section, scope, text) of every entry of CHANGELOG.md,
+    newest release first. Entries span several lines, the links to the PR and
+    the commit at their end are removed."""
+    entries = []
+    version = date = section = None
+    current = None
+
+    def finish():
+        if current is not None:
+            entry = " ".join(current[4])
+            entry = LINK_RE.sub("", entry).strip()
+            entries.append((*current[:4], entry))
+
+    for line in text.splitlines():
+        match = VERSION_RE.match(line)
+        if match or line.startswith("#"):
+            finish()
+            current = None
+            if match:
+                version, date = match.groups()
+                section = None
+            else:
+                match = SECTION_RE.match(line)
+                section = match.group(1) if match else None
+            continue
+        if version is None or section is None:
+            continue
+        match = ENTRY_RE.match(line)
+        if match:
+            finish()
+            current = (version, date, section, match.group(1), [match.group(2)])
+        elif line.strip() and current is not None:
+            current[4].append(line.strip())
+        elif not line.strip():
+            finish()
+            current = None
+    finish()
+    return entries
+
+
+def named_modules(ids, text):
+    """Modules named in text as a whole word, e.g. "Add mantra_ble module"."""
+    return [
+        module
+        for module in ids
+        if re.search(r"(?<![\w.-])" + re.escape(module) + r"(?![\w-])", text)
+    ]
+
+
+def build_news(module_ids, changelog_text, limit=NEWS_LIMIT):
+    """Modules of the catalog in the order they were added or changed last.
+
+    A module counts as new in the release of its first entry in CHANGELOG.md
+    when this is a feature (fixes first mean the module is older than the
+    CHANGELOG, e.g. without scope back then). Features without scope count
+    too when they name the module, e.g. "Add mantra_ble module".
+    """
+    ids = set(module_ids)
+    latest = {}
+    first = {}
+
+    def older(module, version, date, section):
+        # the oldest release counts, a feature wins within the same release
+        known = first.get(module)
+        if known is None or known[0] != version or section == "Features":
+            first[module] = (version, date, section)
+
+    for version, date, section, scope, text in changelog_entries(changelog_text):
+        if section not in NEWS_SECTIONS:
+            continue
+        if scope is None:
+            if section == "Features":
+                for module in named_modules(ids, text):
+                    older(module, version, date, section)
+            continue
+        if scope not in ids:
+            continue
+        older(scope, version, date, section)
+        item = latest.setdefault(
+            scope, {"id": scope, "version": version, "date": date, "changes": []}
+        )
+        if item["version"] == version and (section, text) not in item["changes"]:
+            item["changes"].append((section, text))
+    news = []
+    for module, item in latest.items():
+        # features first, then fixes, in the order of CHANGELOG.md
+        changes = sorted(item["changes"], key=lambda c: NEWS_SECTIONS.index(c[0]))
+        item["changes"] = [text for _, text in changes[:NEWS_CHANGES]]
+        version, date, section = first[module]
+        if section == "Features":
+            item["added"] = {"version": version, "date": date}
+            item["new"] = version == item["version"]
+        else:
+            item["new"] = False
+        news.append(item)
+
+    def key(item):
+        version = tuple(int(x) for x in item["version"].split("."))
+        return (item["date"], version, item["new"])
+
+    news.sort(key=key, reverse=True)
+    return json.dumps(news[:limit], indent=1, ensure_ascii=False) + "\n"
+
+
+def build_news_file(catalog, changelog=CHANGELOG):
+    with open(changelog, encoding="utf-8") as changelog_file:
+        text = changelog_file.read()
+    return build_news([m["id"] for m in json.loads(catalog)], text)
+
+
 def update(output, content, check):
     current = None
     if os.path.isfile(output):
@@ -177,7 +309,9 @@ def update(output, content, check):
 
 def main():
     check = "--check" in sys.argv
-    ret = update(OUTPUT, build(), check)
+    catalog = build()
+    ret = update(OUTPUT, catalog, check)
+    ret |= update(NEWS_OUTPUT, build_news_file(catalog), check)
     ret |= update(DISCOVERY_OUTPUT, build_discovery(), check)
     return ret
 

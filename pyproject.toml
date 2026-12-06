@@ -14,7 +14,8 @@ include = "fhempy"
 from = "FHEM/bindings/python"
 
 [tool.semantic_release]
-build_command = "pip install poetry && poetry build"
+build_command = "python3 manifest2modules.py && pip install poetry && poetry build"
+assets = [ "www/fhempy/modules_news.json",]
 version_variables = [ "FHEM/bindings/python/fhempy/lib/version.py:__version__",]
 version_toml = [ "pyproject.toml:tool.poetry.version",]
 
