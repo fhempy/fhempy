@@ -704,3 +704,30 @@ async def test_override_file_of_other_cloud_is_moved(mocker):
         await shell.move_override("127.0.0.1")
     box = other_cloud.detail_html(found, NAME, german=True)
     assert "OverrideSdkPrivateCfg.xml" in box
+
+
+@pytest.mark.asyncio
+async def test_unreachable_speaker_is_not_searched_again_and_again(mocker):
+    from fhempy.lib.bose_soundtouch import bose_soundtouch as bs
+    from fhempy.lib.bose_soundtouch import api, discovery
+
+    module = bs.bose_soundtouch(mocker.MagicMock())
+    module.hash = {"NAME": NAME}
+    module.session = None
+    module.host = "192.0.2.10"
+    module.device_id = "AABBCCDDEEFF"
+    mocker.patch.object(
+        api.SoundTouchClient, "info", side_effect=api.SoundTouchError("timeout")
+    )
+    search = mocker.patch.object(discovery, "find_speakers", return_value={})
+    with pytest.raises(api.SoundTouchError):
+        await module.resolve_host()
+    with pytest.raises(api.SoundTouchError):
+        await module.resolve_host()
+    assert search.call_count == 1
+    # while the speaker restarts after the switch over: no search at all
+    module._last_search = None
+    module._restart_until = asyncio.get_running_loop().time() + 60
+    with pytest.raises(api.SoundTouchError):
+        await module.resolve_host()
+    assert search.call_count == 1

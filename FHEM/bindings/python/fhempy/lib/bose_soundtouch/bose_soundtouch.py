@@ -214,6 +214,10 @@ def local_ip_for(host):
         sock.close()
 
 
+# seconds between mDNS searches for a speaker whose address doesn't answer
+SEARCH_EVERY = 600
+
+
 class bose_soundtouch(generic.FhemModule):
     # all speakers of this fhempy (FHEM name -> instance), for multiroom
     speakers = {}
@@ -240,6 +244,8 @@ class bose_soundtouch(generic.FhemModule):
         self._setup_attempted = False
         self._errors = None
         self._restart_until = 0.0
+        # mDNS search only now and then: it costs every device in the network
+        self._last_search = None
         self._timer_task = None
         self._speech_task = None
         self._speech_done = None
@@ -1276,6 +1282,13 @@ class bose_soundtouch(generic.FhemModule):
                     return cached
             except api.SoundTouchError:
                 pass
+        now = asyncio.get_running_loop().time()
+        restarting = now < self._restart_until
+        recently = self._last_search is not None and now - self._last_search < SEARCH_EVERY
+        if cached and cached != "unknown" and (restarting or recently):
+            # restarting after the switch over or searched a moment ago
+            raise api.SoundTouchError(f"{cached} not reachable")
+        self._last_search = now
         found = await discovery.find_speakers(wait=4, session=self.session)
         if self.device_id in found:
             return found[self.device_id]["ip"]
