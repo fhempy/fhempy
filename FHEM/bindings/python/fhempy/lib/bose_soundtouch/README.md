@@ -39,6 +39,11 @@ fhempy doesn't take it over on its own. The reading `cloud_setup` shows `waiting
    over, presets and stations are kept.
 2. If AfterTouch can't do that (login, no SSH access to the speaker), `cloud_setup` says so:
    press *Revert to Defaults* in AfterTouch yourself, then the button again.
+   soundcork and others may have written `/mnt/nv/OverrideSdkPrivateCfg.xml` on the speaker
+   (via the USB stick with `remote_services`), which wins over the addresses of fhempy. While
+   the USB stick is plugged in, the button moves that file aside
+   (`OverrideSdkPrivateCfg.xml.fhempy-backup`). Without it the speaker uses the other server
+   again after the restart and `cloud_setup` asks to plug in the USB stick and try again.
 3. When no speaker uses AfterTouch any more, stop and remove it (e.g.
    `docker stop soundtouch-service && docker rm soundtouch-service`). fhempy uses its own port
    (18090, attribute `cloud_port`), AfterTouch 8000, so both can run side by side until then.

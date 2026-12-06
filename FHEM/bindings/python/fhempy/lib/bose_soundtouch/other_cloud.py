@@ -1,7 +1,8 @@
 """Another replacement of the Bose cloud (AfterTouch, soundcork...) which a
 speaker uses already. fhempy doesn't switch such a speaker over on its own,
 only on request (button on the device page, set local_cloud_setup). Before
-that AfterTouch is asked to undo its changes on the speaker.
+that AfterTouch is asked to undo its changes on the speaker and an override
+file of another cloud (soundcork) is moved aside if the speaker has a shell.
 """
 
 import html
@@ -9,6 +10,8 @@ import json
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import aiohttp
+
+from . import shell
 
 AFTERTOUCH_DOCS = "https://github.com/gesellix/Bose-SoundTouch"
 AFTERTOUCH_PI_UNINSTALL = (
@@ -99,13 +102,24 @@ async def _request(session, method, url, seconds):
         return 0, {"message": str(exc) or type(exc).__name__}
 
 
-async def undo(session, found, device_id):
+async def undo(session, found, device_id, speaker_ip, own_url=""):
     """Removes the changes of the other software from the speaker, so it keeps
-    working after that software is stopped (e.g. a DNS redirect to AfterTouch).
+    working after that software is stopped (e.g. a DNS redirect to AfterTouch)
+    and the speaker keeps the addresses of fhempy (override file of soundcork).
     None if nothing is left on the speaker, otherwise the reason why not."""
-    if found.get("name") != "AfterTouch" or found.get("on_speaker"):
-        # nothing to undo from outside, fhempy overwrites the addresses
-        return None
+    if found.get("name") == "AfterTouch" and not found.get("on_speaker"):
+        problem = await _undo_aftertouch(session, found, device_id)
+        if problem:
+            return problem
+    try:
+        await shell.move_override(speaker_ip, own_url)
+    except shell.ShellError:
+        pass  # no root shell (USB stick): the switch over shows if it sticks
+    return None
+
+
+async def _undo_aftertouch(session, found, device_id):
+    """AfterTouch's Revert to Defaults, None if done or not needed"""
     base = found.get("url", "")
     device = quote(device_id or "", safe="")
     status, summary = await _request(
@@ -187,6 +201,19 @@ TEXT = {
         "der Lautsprecher startet einmal neu. Das Reading <code>cloud_setup</code> "
         "zeigt den Fortschritt.",
     ),
+    "override": (
+        "If {name} wrote the file <code>OverrideSdkPrivateCfg.xml</code> on the "
+        "speaker (e.g. soundcork with the USB stick <code>remote_services</code>), "
+        "the button removes it as long as the USB stick is plugged in. Otherwise "
+        "the speaker would use {name} again after the restart: then plug in the USB "
+        "stick, restart the speaker and press the button again.",
+        "Hat {name} die Datei <code>OverrideSdkPrivateCfg.xml</code> auf dem "
+        "Lautsprecher angelegt (z. B. soundcork mit dem USB-Stick "
+        "<code>remote_services</code>), entfernt der Knopf sie, solange der USB-Stick "
+        "steckt. Sonst würde der Lautsprecher nach dem Neustart wieder {name} nutzen: "
+        "dann den USB-Stick einstecken, den Lautsprecher neu starten und nochmal den "
+        "Knopf drücken.",
+    ),
     "on_speaker": (
         "{name} is installed on the speaker itself and would undo the switch over. "
         "Remove it from the speaker first (SSH on the speaker): {command}, then press "
@@ -232,6 +259,8 @@ def steps(found, device, german=False):
     lines.append(_t("takeover", german, name=name, device=device))
     if found.get("name") == "AfterTouch" and not found.get("on_speaker"):
         lines.append(_t("revert", german, name=name, url=url))
+    elif not found.get("on_speaker"):
+        lines.append(_t("override", german, name=name))
     if found.get("on_speaker"):
         return lines
     cleanup = _t("cleanup", german, name=name)

@@ -643,3 +643,57 @@ async def test_other_cloud_is_not_replaced_silently(speaker):
     finally:
         await module.Undefine(hash)
         await runner.cleanup()
+
+
+async def fake_root_shell(files):
+    """telnet root shell of a speaker with the USB stick remote_services"""
+
+    async def handle(reader, writer):
+        writer.write(bytes([255, 253, 1]) + b"login: ")  # IAC DO ECHO
+        await reader.readline()
+        writer.write(b"\r\n# ")
+        while line := (await reader.readline()).decode().strip():
+            writer.write(line.encode() + b"\r\n")  # echo
+            command = line.split(";")[0].split()
+            out = ""
+            if command[0] == "cat" and command[1] in files:
+                out = files[command[1]] + "\r\n"
+            elif command[0] == "mv":
+                files[command[3]] = files.pop(command[2])
+            elif command[0] == "ls" and command[1] in files:
+                out = command[1] + "\r\n"
+            writer.write(f"{out}__FHEMPY_DONE__\r\n# ".encode())
+            await writer.drain()
+        writer.close()
+
+    return await asyncio.start_server(handle, "127.0.0.1", 0)
+
+
+@pytest.mark.asyncio
+async def test_override_file_of_other_cloud_is_moved(mocker):
+    from fhempy.lib.bose_soundtouch import other_cloud, shell
+
+    override = "/mnt/nv/OverrideSdkPrivateCfg.xml"
+    files = {
+        override: "<SoundTouchSdkPrivateCfg><margeServerUrl>"
+        "http://soundcork:8000/marge</margeServerUrl></SoundTouchSdkPrivateCfg>"
+    }
+    server = await fake_root_shell(files)
+    mocker.patch.object(shell, "SHELL_PORT", server.sockets[0].getsockname()[1])
+    try:
+        # the own cloud's file stays
+        assert not await shell.move_override("127.0.0.1", "soundcork:8000")
+        found = {"name": "soundcork", "url": "http://soundcork:8000", "reachable": True}
+        async with aiohttp.ClientSession() as session:
+            assert await other_cloud.undo(session, found, "AABBCCDDEEFF", "127.0.0.1") is None
+        assert override not in files
+        assert "soundcork" in files[override + ".fhempy-backup"]
+        # nothing left to move
+        assert not await shell.move_override("127.0.0.1")
+    finally:
+        server.close()
+    # without the USB stick there is no shell
+    with pytest.raises(shell.ShellError):
+        await shell.move_override("127.0.0.1")
+    box = other_cloud.detail_html(found, NAME, german=True)
+    assert "OverrideSdkPrivateCfg.xml" in box

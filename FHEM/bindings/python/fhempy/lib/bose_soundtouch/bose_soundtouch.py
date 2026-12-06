@@ -1657,7 +1657,9 @@ class bose_soundtouch(generic.FhemModule):
         if self.cloud_kind(info) == "other":
             # e.g. AfterTouch: only on request, both would fight
             found = await other_cloud.identify(self.session, marge, self.host)
-            if other_cloud.blocks(found) and not await self._take_over(found, force):
+            if other_cloud.blocks(found) and not await self._take_over(
+                found, force, urls["margeServerUrl"]
+            ):
                 return
         await self._set_other_cloud(None)
         if self._setup_attempted and not force:
@@ -1682,17 +1684,28 @@ class bose_soundtouch(generic.FhemModule):
             self.logger.warning(f"Switching {self.hash['NAME']} to the local cloud failed: {exc}")
             await self._setup_state(f"failed: {exc}")
 
-    async def _take_over(self, found, force):
+    async def _take_over(self, found, force, own_url):
         """True if the speaker may be switched over from the other cloud"""
         if force:
             await self._setup_state(f"undoing the changes of {other_cloud.summary(found)}")
-            problem = await other_cloud.undo(self.session, found, self.device_id)
+            problem = await other_cloud.undo(
+                self.session, found, self.device_id, self.host, own_url
+            )
             if problem is None:
                 return True
             await self._set_other_cloud(found)
             await self._setup_state(f"failed: {problem}")
             return False
         await self._set_other_cloud(found)
+        if self._setup_attempted:
+            # switched over, but after the restart it uses the other cloud again
+            await self._setup_state(
+                f"failed: the speaker uses {other_cloud.summary(found)} again, "
+                "probably its file OverrideSdkPrivateCfg.xml on the speaker: plug in "
+                "the USB stick with remote_services, restart the speaker, then "
+                "set local_cloud_setup (fhempy removes the file)"
+            )
+            return False
         await self._setup_state(
             f"waiting: {other_cloud.summary(found)} is still active, "
             "take over on the device page or with set local_cloud_setup"
