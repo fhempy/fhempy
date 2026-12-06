@@ -37,8 +37,9 @@ fhempy doesn't take it over on its own. The reading `cloud_setup` shows `waiting
    configuration, DNS or hosts redirect, certificate), otherwise a speaker redirected via DNS
    could not resolve names any more once AfterTouch is stopped. Then the speaker is switched
    over, presets and stations are kept.
-2. If AfterTouch can't do that (login, no SSH access to the speaker), `cloud_setup` says so:
-   press *Revert to Defaults* in AfterTouch yourself, then the button again.
+2. If AfterTouch can't do that (login, older version, no SSH access to the speaker), the
+   speaker is switched over anyway and `cloud_setup` shows `done, but: ...`: press *Revert to
+   Defaults* in AfterTouch yourself before removing it.
    soundcork and others may have written `/mnt/nv/OverrideSdkPrivateCfg.xml` on the speaker
    (via the USB stick with `remote_services`), which wins over the addresses of fhempy. While
    the USB stick is plugged in, the button moves that file aside
