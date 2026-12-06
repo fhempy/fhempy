@@ -3,10 +3,10 @@ import functools
 import logging
 
 import bluetooth
-from bt_proximity import BluetoothRSSI
 from fhempy.lib.generic import FhemModule
 
 from .. import fhem, utils
+from . import hci_rssi
 
 
 class bt_presence(FhemModule):
@@ -36,20 +36,15 @@ class bt_presence(FhemModule):
                         break
 
                 if device_name:
-                    self._btrssi = BluetoothRSSI(self._address)
-                    try:
-                        rssi = await utils.run_blocking(
-                            functools.partial(self._btrssi.request_rssi)
-                        )
-                    finally:
-                        self._btrssi.close()
-                    rssi = rssi[0]
+                    rssi = await utils.run_blocking(
+                        functools.partial(hci_rssi.request_rssi, self._address)
+                    )
                     if curr_name != device_name:
                         curr_name = device_name
                         await fhem.readingsSingleUpdateIfChanged(
                             self.hash, "name", device_name, 1
                         )
-                    if curr_rssi != rssi:
+                    if rssi is not None and curr_rssi != rssi:
                         curr_rssi = rssi
                         await fhem.readingsSingleUpdateIfChanged(
                             self.hash, "rssi", rssi, 1
