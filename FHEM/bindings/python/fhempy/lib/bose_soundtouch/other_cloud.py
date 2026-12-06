@@ -1,14 +1,17 @@
 """Another replacement of the Bose cloud (AfterTouch, soundcork...) which a
-speaker uses already. fhempy doesn't switch such a speaker over on its own:
-the user gets instructions how to remove the other server first, otherwise
-both would fight over the speaker.
+speaker uses already. fhempy doesn't switch such a speaker over on its own,
+only on request (button on the device page, set local_cloud_setup). Before
+that AfterTouch is asked to undo its changes on the speaker and an override
+file of another cloud (soundcork) is moved aside if the speaker has a shell.
 """
 
 import html
 import json
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import aiohttp
+
+from . import shell
 
 AFTERTOUCH_DOCS = "https://github.com/gesellix/Bose-SoundTouch"
 AFTERTOUCH_PI_UNINSTALL = (
@@ -80,6 +83,70 @@ async def identify(session, marge_url, speaker_ip=""):
     return result
 
 
+# AfterTouch changes on the speaker that stay after a switch over (via SSH)
+SPEAKER_CHANGES = ("xml_migrated", "hosts_migrated", "resolv_migrated")
+
+
+async def _request(session, method, url, seconds):
+    """(HTTP status, JSON object), status 0 if the server didn't answer"""
+    try:
+        async with session.request(
+            method, url, timeout=aiohttp.ClientTimeout(total=seconds)
+        ) as resp:
+            try:
+                data = await resp.json(content_type=None)
+            except ValueError:
+                data = {}
+            return resp.status, data if isinstance(data, dict) else {}
+    except (aiohttp.ClientError, OSError, TimeoutError) as exc:
+        return 0, {"message": str(exc) or type(exc).__name__}
+
+
+async def undo(session, found, device_id, speaker_ip, own_url=""):
+    """Removes the changes of the other software from the speaker, so it keeps
+    working after that software is stopped (e.g. a DNS redirect to AfterTouch)
+    and the speaker keeps the addresses of fhempy (override file of soundcork).
+    None if nothing is left on the speaker, otherwise the reason why not."""
+    if found.get("name") == "AfterTouch" and not found.get("on_speaker"):
+        problem = await _undo_aftertouch(session, found, device_id)
+        if problem:
+            return problem
+    try:
+        await shell.move_override(speaker_ip, own_url)
+    except shell.ShellError:
+        pass  # no root shell (USB stick): the switch over shows if it sticks
+    return None
+
+
+async def _undo_aftertouch(session, found, device_id):
+    """AfterTouch's Revert to Defaults, None if done or not needed"""
+    base = found.get("url", "")
+    device = quote(device_id or "", safe="")
+    status, summary = await _request(
+        session, "GET", f"{base}/api/setup/summary/{device}", 90
+    )
+    if status == 404:
+        return None  # AfterTouch doesn't know the speaker
+    manual = "press Revert to Defaults in AfterTouch, then set local_cloud_setup again"
+    if status in (401, 403):
+        return f"AfterTouch asks for a login, {manual}"
+    if status != 200:
+        return f"AfterTouch didn't answer ({summary.get('message') or status}), {manual}"
+    if not any(summary.get(key) for key in SPEAKER_CHANGES):
+        return None  # only the addresses were changed, fhempy overwrites them
+    if not summary.get("ssh_success"):
+        return f"AfterTouch can't reach the speaker via SSH, {manual}"
+    status, result = await _request(
+        session, "POST", f"{base}/api/setup/revert/{device}", 180
+    )
+    if status == 200 and result.get("ok"):
+        return None
+    return (
+        "Revert to Defaults in AfterTouch failed "
+        f"({result.get('message') or status}), {manual}"
+    )
+
+
 def blocks(found):
     """True if another, still running software controls the speaker"""
     return bool(found) and found.get("name") != "fhempy" and (
@@ -100,7 +167,7 @@ TEXT = {
     ),
     "intro": (
         "fhempy doesn't take over a speaker from other software on its own. "
-        "Until you do, the speaker works as before.",
+        "Until then the speaker works as before.",
         "fhempy übernimmt einen Lautsprecher nicht von selbst von einer anderen "
         "Software. Bis dahin funktioniert er wie bisher.",
     ),
@@ -109,14 +176,43 @@ TEXT = {
         "Switching over, the speaker restarts once...",
         "Wird umgestellt, der Lautsprecher startet einmal neu...",
     ),
+    "revert": (
+        "Before the switch over the button lets {name} undo its changes on the speaker "
+        "(<i>Revert to Defaults</i>: configuration, DNS or hosts redirect, "
+        "certificate), otherwise a speaker redirected via DNS couldn't resolve names "
+        "any more once {name} is stopped. If that doesn't work (e.g. {name} with "
+        "login), <code>cloud_setup</code> says why: then press <i>Revert to "
+        "Defaults</i> in {name} (<a href='{url}' target='_blank'>{url}</a>) yourself "
+        "and the button again.",
+        "Vor der Umstellung lässt der Knopf {name} seine Änderungen am Lautsprecher "
+        "rückgängig machen (<i>Revert to Defaults</i>: Konfiguration, DNS- bzw. "
+        "hosts-Umleitung, Zertifikat), sonst könnte ein per DNS umgeleiteter "
+        "Lautsprecher keine Namen mehr auflösen, sobald {name} beendet ist. Klappt "
+        "das nicht (z. B. {name} mit Login), steht der Grund in <code>cloud_setup</code>: "
+        "dann in {name} (<a href='{url}' target='_blank'>{url}</a>) selbst "
+        "<i>Revert to Defaults</i> drücken und danach nochmal den Knopf.",
+    ),
     "takeover": (
-        "The button (or <code>set {device} local_cloud_setup</code>) switches the "
+        "The button below (or <code>set {device} local_cloud_setup</code>) switches the "
         "speaker from {name} to fhempy. Presets and stations are kept, the speaker "
         "restarts once. The reading <code>cloud_setup</code> shows the progress.",
-        "Der Knopf (oder <code>set {device} local_cloud_setup</code>) stellt den "
+        "Der Knopf unten (oder <code>set {device} local_cloud_setup</code>) stellt den "
         "Lautsprecher von {name} auf fhempy um. Presets und Sender bleiben erhalten, "
         "der Lautsprecher startet einmal neu. Das Reading <code>cloud_setup</code> "
         "zeigt den Fortschritt.",
+    ),
+    "override": (
+        "If {name} wrote the file <code>OverrideSdkPrivateCfg.xml</code> on the "
+        "speaker (e.g. soundcork with the USB stick <code>remote_services</code>), "
+        "the button removes it as long as the USB stick is plugged in. Otherwise "
+        "the speaker would use {name} again after the restart: then plug in the USB "
+        "stick, restart the speaker and press the button again.",
+        "Hat {name} die Datei <code>OverrideSdkPrivateCfg.xml</code> auf dem "
+        "Lautsprecher angelegt (z. B. soundcork mit dem USB-Stick "
+        "<code>remote_services</code>), entfernt der Knopf sie, solange der USB-Stick "
+        "steckt. Sonst würde der Lautsprecher nach dem Neustart wieder {name} nutzen: "
+        "dann den USB-Stick einstecken, den Lautsprecher neu starten und nochmal den "
+        "Knopf drücken.",
     ),
     "on_speaker": (
         "{name} is installed on the speaker itself and would undo the switch over. "
@@ -127,10 +223,12 @@ TEXT = {
         "Lautsprecher): {command}, danach den Knopf drücken.",
     ),
     "cleanup": (
-        "Afterwards {name} isn't needed any more. When no other speaker uses it, "
-        "stop and remove it on the computer it runs on ({url}):",
-        "Danach wird {name} nicht mehr gebraucht. Wenn kein anderer Lautsprecher es "
-        "noch nutzt, auf dem Rechner, auf dem es läuft ({url}), beenden und entfernen:",
+        "When no other speaker uses {name} any more, stop and remove it on the "
+        "computer it runs on (fhempy uses its own port 18090, both can run side by "
+        "side until then):",
+        "Wenn kein anderer Lautsprecher {name} mehr nutzt, auf dem Rechner, auf dem es "
+        "läuft, beenden und entfernen (fhempy nutzt einen eigenen Port 18090, beide "
+        "können bis dahin parallel laufen):",
     ),
     "docker": ("Docker", "Docker"),
     "pi": ("Raspberry Pi installer", "Raspberry Pi Installer"),
@@ -159,9 +257,13 @@ def steps(found, device, german=False):
             command = _t("generic_cleanup", german)
         lines.append(_t("on_speaker", german, name=name, command=command))
     lines.append(_t("takeover", german, name=name, device=device))
+    if found.get("name") == "AfterTouch" and not found.get("on_speaker"):
+        lines.append(_t("revert", german, name=name, url=url))
+    elif not found.get("on_speaker"):
+        lines.append(_t("override", german, name=name))
     if found.get("on_speaker"):
         return lines
-    cleanup = _t("cleanup", german, name=name, url=f"<a href='{url}' target='_blank'>{url}</a>")
+    cleanup = _t("cleanup", german, name=name)
     if found.get("name") == "AfterTouch":
         cleanup += (
             f"<br>{_t('docker', german)}: <code>docker stop soundtouch-service &amp;&amp; "
@@ -193,6 +295,6 @@ def detail_html(found, device, german=False):
     return (
         "<div style='border:1px solid #c80;border-radius:8px;padding:8px 12px;"
         "margin:8px 0'>"
-        f"<b>{title}</b><br>{_t('intro', german)}<br><br>"
-        f"{button_html(device, german)}<ol>{items}</ol></div>"
+        f"<b>{title}</b><br>{_t('intro', german)}<ol>{items}</ol>"
+        f"{button_html(device, german)}</div>"
     )

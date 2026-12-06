@@ -30,11 +30,26 @@ attribute `ignoreDeviceIDs` and is deleted after the last speaker was switched o
 
 If a speaker uses another replacement of the Bose cloud (e.g. AfterTouch or soundcork),
 fhempy doesn't take it over on its own. The reading `cloud_setup` shows `waiting: ...`,
-`other_cloud` names the software, and the device page has a button "Switch to fhempy now"
-(same as `set <name> local_cloud_setup`): the speaker is switched over, presets and stations
-are kept. Afterwards the other software isn't needed any more; the device page explains how to
-remove it (for AfterTouch e.g. `docker stop soundtouch-service && docker rm soundtouch-service`).
-If it is installed on the speaker itself, remove it there first, it would undo the switch over.
+`other_cloud` names the software, and the device page explains the steps:
+
+1. Button "Switch to fhempy now" (same as `set <name> local_cloud_setup`). For AfterTouch
+   fhempy first lets AfterTouch undo its changes on the speaker (*Revert to Defaults*:
+   configuration, DNS or hosts redirect, certificate), otherwise a speaker redirected via DNS
+   could not resolve names any more once AfterTouch is stopped. Then the speaker is switched
+   over, presets and stations are kept.
+2. If AfterTouch can't do that (login, no SSH access to the speaker), `cloud_setup` says so:
+   press *Revert to Defaults* in AfterTouch yourself, then the button again.
+   soundcork and others may have written `/mnt/nv/OverrideSdkPrivateCfg.xml` on the speaker
+   (via the USB stick with `remote_services`), which wins over the addresses of fhempy. While
+   the USB stick is plugged in, the button moves that file aside
+   (`OverrideSdkPrivateCfg.xml.fhempy-backup`). Without it the speaker uses the other server
+   again after the restart and `cloud_setup` asks to plug in the USB stick and try again.
+3. When no speaker uses AfterTouch any more, stop and remove it (e.g.
+   `docker stop soundtouch-service && docker rm soundtouch-service`). fhempy uses its own port
+   (18090, attribute `cloud_port`), AfterTouch 8000, so both can run side by side until then.
+
+If AfterTouch is installed on the speaker itself, remove it there first, it would undo the
+switch over.
 
 ## Define
 

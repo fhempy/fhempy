@@ -584,24 +584,41 @@ async def test_other_cloud_is_not_replaced_silently(speaker):
     async def landing(request):
         return web.Response(text="<html><title>AfterTouch</title></html>", content_type="text/html")
 
+    reverted = []
+    login = []
+
+    async def summary(request):
+        if login:
+            return web.json_response({"message": "login"}, status=401)
+        return web.json_response(
+            {"resolv_migrated": not reverted, "ssh_success": True, "is_migrated": True}
+        )
+
+    async def revert(request):
+        reverted.append(request.match_info["device"])
+        return web.json_response({"ok": True, "message": "Revert started"})
+
     app = web.Application()
     app.router.add_get("/", landing)
+    app.router.add_get("/api/setup/summary/{device}", summary)
+    app.router.add_post("/api/setup/revert/{device}", revert)
     runner = web.AppRunner(app)
     await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
+    # another computer than the speaker (127.0.0.1)
+    site = web.TCPSite(runner, "127.0.0.2", 0)
     await site.start()
     at_port = runner.addresses[0][1]
-    speaker.marge = f"http://127.0.0.1:{at_port}/marge"
+    speaker.marge = f"http://127.0.0.2:{at_port}/marge"
     module, hash = await define(free_tcp_port())
     try:
         await wait_for(lambda: (reading("cloud_setup") or "").startswith("waiting"))
         assert "AfterTouch" in reading("other_cloud")
         assert not speaker.rebooted.is_set()
         box = other_cloud.detail_html(module.other_cloud, NAME, german=True)
-        # here AfterTouch answers on the speaker's address: remove it there first
-        assert "on-device-install/uninstall.sh" in box
-        remote = dict(module.other_cloud, on_speaker=False)
-        assert "docker stop soundtouch-service" in other_cloud.detail_html(remote, NAME)
+        assert "docker stop soundtouch-service" in box
+        # installed on the speaker itself: remove it there first
+        local = dict(module.other_cloud, on_speaker=True)
+        assert "on-device-install/uninstall.sh" in other_cloud.detail_html(local, NAME)
         assert f"set {NAME} local_cloud_setup" in box
         assert "fhempy-bose-takeover" in box
         # the device page shows the box without asking FHEM (it doesn't answer then)
@@ -612,9 +629,71 @@ async def test_other_cloud_is_not_replaced_silently(speaker):
             assert "AfterTouch" in await discovery.hint_for(session, info)
             info["marge_url"] = "https://streaming.bose.com"
             assert await discovery.hint_for(session, info) == discovery.HINT
-        # the user takes the speaker over with the button
+        # AfterTouch with login: fhempy can't undo its changes, nothing switched
+        login.append(True)
+        assert await module.Set(hash, ["x", "local_cloud_setup"], {}) == ""
+        await wait_for(lambda: "login" in (reading("cloud_setup") or ""))
+        assert not reverted and not speaker.rebooted.is_set()
+        # the user takes the speaker over with the button: AfterTouch undoes
+        # its changes on the speaker (e.g. DNS redirect) first
+        login.clear()
         assert await module.Set(hash, ["x", "local_cloud_setup"], {}) == ""
         await wait_for(lambda: speaker.rebooted.is_set())
+        assert reverted == [module.device_id]
     finally:
         await module.Undefine(hash)
         await runner.cleanup()
+
+
+async def fake_root_shell(files):
+    """telnet root shell of a speaker with the USB stick remote_services"""
+
+    async def handle(reader, writer):
+        writer.write(bytes([255, 253, 1]) + b"login: ")  # IAC DO ECHO
+        await reader.readline()
+        writer.write(b"\r\n# ")
+        while line := (await reader.readline()).decode().strip():
+            writer.write(line.encode() + b"\r\n")  # echo
+            command = line.split(";")[0].split()
+            out = ""
+            if command[0] == "cat" and command[1] in files:
+                out = files[command[1]] + "\r\n"
+            elif command[0] == "mv":
+                files[command[3]] = files.pop(command[2])
+            elif command[0] == "ls" and command[1] in files:
+                out = command[1] + "\r\n"
+            writer.write(f"{out}__FHEMPY_DONE__\r\n# ".encode())
+            await writer.drain()
+        writer.close()
+
+    return await asyncio.start_server(handle, "127.0.0.1", 0)
+
+
+@pytest.mark.asyncio
+async def test_override_file_of_other_cloud_is_moved(mocker):
+    from fhempy.lib.bose_soundtouch import other_cloud, shell
+
+    override = "/mnt/nv/OverrideSdkPrivateCfg.xml"
+    files = {
+        override: "<SoundTouchSdkPrivateCfg><margeServerUrl>"
+        "http://soundcork:8000/marge</margeServerUrl></SoundTouchSdkPrivateCfg>"
+    }
+    server = await fake_root_shell(files)
+    mocker.patch.object(shell, "SHELL_PORT", server.sockets[0].getsockname()[1])
+    try:
+        # the own cloud's file stays
+        assert not await shell.move_override("127.0.0.1", "soundcork:8000")
+        found = {"name": "soundcork", "url": "http://soundcork:8000", "reachable": True}
+        async with aiohttp.ClientSession() as session:
+            assert await other_cloud.undo(session, found, "AABBCCDDEEFF", "127.0.0.1") is None
+        assert override not in files
+        assert "soundcork" in files[override + ".fhempy-backup"]
+        # nothing left to move
+        assert not await shell.move_override("127.0.0.1")
+    finally:
+        server.close()
+    # without the USB stick there is no shell
+    with pytest.raises(shell.ShellError):
+        await shell.move_override("127.0.0.1")
+    box = other_cloud.detail_html(found, NAME, german=True)
+    assert "OverrideSdkPrivateCfg.xml" in box
