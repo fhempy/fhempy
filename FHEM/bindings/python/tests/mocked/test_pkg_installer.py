@@ -446,3 +446,54 @@ def test_unsupported_python(monkeypatch):
 def test_object_detection_not_on_python_315():
     assert pkg_installer.unsupported_python("object_detection", "3.14.0") is None
     assert pkg_installer.unsupported_python("object_detection", "3.15.0")
+
+
+def _fake_metadata(monkeypatch, requires, versions):
+    from importlib.metadata import PackageNotFoundError
+
+    class Dist:
+        def __init__(self, name):
+            self.requires = requires.get(name)
+
+    def distribution(name):
+        if name not in versions:
+            raise PackageNotFoundError(name)
+        return Dist(name)
+
+    def version(name):
+        if name not in versions:
+            raise PackageNotFoundError(name)
+        return versions[name]
+
+    monkeypatch.setattr(pkg_installer, "distribution", distribution)
+    monkeypatch.setattr(pkg_installer, "version", version)
+    monkeypatch.setattr(pkg_installer, "_VERIFIED_PACKAGES", set())
+
+
+def test_wrong_version_of_installed_dependency_needs_install(monkeypatch):
+    _fake_metadata(
+        monkeypatch,
+        {"aiomqtt": ["paho-mqtt<3.0.0,>=2.1.0", "pytest; extra == 'test'"]},
+        {"aiomqtt": "2.5.1", "paho-mqtt": "1.6.1"},
+    )
+    assert pkg_installer.is_installed("aiomqtt==2.5.1") is False
+
+
+def test_satisfied_or_missing_dependencies_count_as_installed(monkeypatch):
+    _fake_metadata(
+        monkeypatch,
+        {"aiomqtt": ["paho-mqtt<3.0.0,>=2.1.0", "typing-extensions>=4"]},
+        {"aiomqtt": "2.5.1", "paho-mqtt": "2.2.0"},
+    )
+    assert pkg_installer.is_installed("aiomqtt==2.5.1") is True
+    assert pkg_installer.is_installed("aiomqtt") is True
+
+
+def test_overridden_dependencies_are_ignored(monkeypatch):
+    # uv installs pycryptodome < 4 for every package (UV_OVERRIDES)
+    _fake_metadata(
+        monkeypatch,
+        {"hyundai-kia-connect-api": ["pycryptodome>=4.0.0", "requests"]},
+        {"hyundai-kia-connect-api": "4.41.2", "pycryptodome": "3.23.0"},
+    )
+    assert pkg_installer.is_installed("hyundai-kia-connect-api==4.41.2") is True

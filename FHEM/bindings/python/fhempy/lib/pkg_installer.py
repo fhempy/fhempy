@@ -519,7 +519,9 @@ def is_installed(package: str) -> bool:
         return True
 
     try:
-        distribution(package)
+        dist = distribution(package)
+        if not dependencies_satisfied(package, dist):
+            return False
         _VERIFIED_PACKAGES.add(package)
         return True
     except (IndexError, PackageNotFoundError):
@@ -540,12 +542,60 @@ def is_installed(package: str) -> bool:
                 "Installed version for %s resolved to None", req.name
             )
             return False
-        if req.specifier.contains(installed_version, prereleases=True):
+        if req.specifier.contains(
+            installed_version, prereleases=True
+        ) and dependencies_satisfied(req.name):
             _VERIFIED_PACKAGES.add(package)
             return True
         return False
     except PackageNotFoundError:
         return False
+
+
+_UNSET = object()
+
+
+def _canonical(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+@functools.cache
+def _overridden():
+    """Packages whose version comes from UV_OVERRIDES, not from requirements."""
+    return {_canonical(Requirement(req).name) for req in UV_OVERRIDES}
+
+
+def dependencies_satisfied(name, dist=_UNSET):
+    """False if an installed dependency of the installed package name has a
+    version it doesn't accept, e.g. aiomqtt 2 next to paho-mqtt 1.6.1 (left
+    over by another module): "No module named 'paho.mqtt.enums'". The package
+    counts as not installed then, the installation repairs the dependency.
+    Missing dependencies are ignored, some are optional in practice."""
+    if dist is _UNSET:
+        try:
+            dist = distribution(name)
+        except PackageNotFoundError:
+            return True
+    for dep in getattr(dist, "requires", None) or []:
+        try:
+            parsed = Requirement(dep)
+        except InvalidRequirement:
+            continue
+        if parsed.marker is not None and not parsed.marker.evaluate({"extra": ""}):
+            continue
+        if not parsed.specifier or _canonical(parsed.name) in _overridden():
+            # uv installs the override instead (e.g. pycryptodome < 4)
+            continue
+        try:
+            installed = version(parsed.name)
+        except PackageNotFoundError:
+            continue
+        if installed is not None and not parsed.specifier.contains(
+            installed, prereleases=True
+        ):
+            # the installation which follows is logged
+            return False
+    return True
 
 
 def install_package(
