@@ -38,6 +38,19 @@ SCHEMA = (
 )
 
 
+# The story is a small part of all events, its rows are spread over the
+# whole file between the hidden ones. Read along events_layer_ts each row was
+# another page of a database of several GB: on an SD card a week took up to
+# half a minute after the page cache was dropped. These indexes contain
+# the whole rows of the story, the queries read only them.
+STORY_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS events_story ON events"
+    " (ts, device, reading, value, category) WHERE layer = 'story'",
+    "CREATE INDEX IF NOT EXISTS events_story_device ON events"
+    " (device, ts, reading, value, category) WHERE layer = 'story'",
+)
+
+
 # hourly rows: the last value of hours written before it was stored is the
 # average of the hour
 HOURLY_COLUMNS = (
@@ -64,7 +77,8 @@ class Store:
         self._db = None
         self._lock = threading.Lock()
 
-    def open(self):
+    def open(self, story_indexes=True):
+        """story_indexes False: create_story_indexes is called later"""
         if self.path != ":memory:":
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with self._lock:
@@ -78,6 +92,26 @@ class Store:
             if "last" not in columns:
                 # databases of versions before 2.14
                 self._db.execute("ALTER TABLE hourly ADD COLUMN last REAL")
+            self._db.commit()
+        if story_indexes:
+            self.create_story_indexes()
+
+    def needs_story_indexes(self):
+        """True for databases of versions before 2.27.5"""
+        with self._lock:
+            names = {
+                row[0]
+                for row in self._db.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'index'"
+                )
+            }
+        return not {"events_story", "events_story_device"} <= names
+
+    def create_story_indexes(self):
+        """reads all events once, minutes on a database of several GB"""
+        with self._lock:
+            for statement in STORY_INDEXES:
+                self._db.execute(statement)
             self._db.commit()
 
     def close(self):
@@ -158,7 +192,8 @@ class Store:
     def story(self, start, end):
         with self._lock:
             return self._db.execute(
-                "SELECT ts, device, reading, value, category FROM events"
+                "SELECT ts, device, reading, value, category"
+                " FROM events INDEXED BY events_story"
                 " WHERE layer = 'story' AND ts >= ? AND ts < ? ORDER BY ts",
                 (start, end),
             ).fetchall()

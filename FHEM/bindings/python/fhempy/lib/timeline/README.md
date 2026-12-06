@@ -110,7 +110,13 @@ a device history or stopping fhempy writes them right away.
 - `story_events_today`, `hidden_events_today`
 - `last_story`: text of the last story event, e.g. for a notify
 - `database_size`
+- `prepared`: the last answer of a get which was prepared in the background (see below)
 
 `get timeline entries [YYYY-MM-DD] [YYYY-MM-DD]` returns the timeline as JSON, `get timeline trends YYYY-MM-DD`
 the curves of a day, `get timeline details YYYY-MM-DD` the hidden events of a day, `get timeline noisy [YYYY-MM-DD]` the readings with the
 most hidden events of a day (default today), e.g. to stop recording them with `set timeline ignore device:reading`.
+
+FHEM waits for the answer of a get and is frozen meanwhile, so the gets never take long: an answer which isn't ready
+after 0.3 seconds is prepared in the background, the get answers `{"loading": "<key>"}` and the reading `prepared`
+changes to the key once it is ready. Ask again then, the prepared answer is kept until new events of its days arrive.
+The detail page does this by itself.

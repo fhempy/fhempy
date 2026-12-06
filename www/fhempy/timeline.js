@@ -230,8 +230,58 @@
     return Math.round(h / 24) + " days";
   }
 
+  // FHEM is frozen while fhempy answers a get: an answer which isn't ready
+  // right away is prepared in the background, the get answers
+  // {"loading": key} and the reading prepared changes to key once it's ready
   function cmd(command, callback) {
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(command) + "&XHR=1", callback);
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(command) + "&XHR=1", function (r) {
+      var key = loadingKey(r);
+      if (key === null) {
+        callback(r);
+        return;
+      }
+      whenPrepared(key, function () {
+        cmd(command, callback);
+      });
+    });
+  }
+
+  function loadingKey(r) {
+    if (typeof r !== "string" || r.indexOf('{"loading"') !== 0) return null;
+    try {
+      var data = JSON.parse(r);
+      return typeof data.loading === "string" ? data.loading : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  var preparedWaiters = {};
+
+  function whenPrepared(key, callback) {
+    var name = device;
+    var waiters = preparedWaiters[key] || (preparedWaiters[key] = []);
+    var done = false;
+    function run() {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      var i = waiters.indexOf(run);
+      if (i >= 0) waiters.splice(i, 1);
+      if (device === name) callback();
+    }
+    waiters.push(run);
+    // without longpoll, or if the event came before the answer of the get
+    var timer = setTimeout(run, window.FW_widgets && $("body").attr("longpoll") !== "0" ? 5000 : 2000);
+    if (!window.FW_widgets) return;
+    FW_widgets.fhempyTimelinePrepared = {
+      updateLine: function (d) {
+        if (!d || d[0] !== device + "-prepared") return;
+        (preparedWaiters[d[1]] || []).slice().forEach(function (f) {
+          f();
+        });
+      },
+    };
   }
 
   function load(from, to, append) {
