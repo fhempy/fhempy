@@ -704,42 +704,58 @@ def _value_completions(prefix, options, partial):
     ]
 
 
-def command_results(catalog, query, de):
-    """FHEM command: the command itself and completions of the next words
-    (device, set command, attribute, value). A device may be named by its
-    alias, the command then uses its name."""
-    parts = query.split(" ")
+def _resolve_command_device(catalog, parts):
+    """(device, parts with its name) of a command; an alias may have several
+    words, as in: set Küche Decke on"""
+    if parts[0].lower() not in DEVICE_COMMANDS or len(parts) < 2:
+        return None, parts
+    for end in range(len(parts), 1, -1):
+        device = resolve_device(catalog, " ".join(parts[1:end]))
+        if device is not None:
+            return device, [parts[0], device["name"]] + parts[end:]
+    return None, parts
+
+
+def _next_words(catalog, device, parts):
+    """completions of the word being typed and of the next one"""
     command = parts[0].lower()
-    ends_open = query.endswith(" ")
-    complete = []
-    device = None
-    if command in DEVICE_COMMANDS and len(parts) >= 2:
-        # an alias may have several words: "set Küche Decke on"
-        for end in range(len(parts), 1, -1):
-            device = resolve_device(catalog, " ".join(parts[1:end]))
-            if device is not None:
-                parts = [parts[0], device["name"]] + parts[end:]
-                break
-    run = " ".join(parts).strip()
-    if command in DEVICE_COMMANDS and len(parts) == 2:
+    if len(parts) == 2:
         complete = _device_completions(catalog, parts)
         if device is not None and command in NAME_COMMANDS:
             # the device is complete: offer its commands right away
             complete += _completions(
                 f"{parts[0]} {parts[1]} ", _names_of(device, command), ""
             )
-    elif device is not None and len(parts) == 3 and command in NAME_COMMANDS:
+        return complete
+    if device is None or command not in NAME_COMMANDS:
+        return []
+    prefix = f"{parts[0]} {parts[1]} "
+    if len(parts) == 3:
         names = _names_of(device, command)
-        complete = _completions(f"{parts[0]} {parts[1]} ", names, parts[2])
+        complete = _completions(prefix, names, parts[2])
         if command == "set" and parts[2] in names:
             complete = [c for c in complete if c["title"] != parts[2]]
-            complete += _value_completions(run + " ", _sets_of(device)[parts[2]], "")
-    elif device is not None and len(parts) == 4 and command == "set":
-        complete = _value_completions(
-            " ".join(parts[:3]) + " ",
-            _sets_of(device).get(parts[2], ""),
-            parts[3],
+            complete += _value_completions(
+                prefix + parts[2] + " ", _sets_of(device)[parts[2]], ""
+            )
+        return complete
+    if len(parts) == 4 and command == "set":
+        return _value_completions(
+            prefix + parts[2] + " ", _sets_of(device).get(parts[2], ""), parts[3]
         )
+    return []
+
+
+def command_results(catalog, query, de):
+    """FHEM command: the command itself and completions of the next words
+    (device, set command, attribute, value). A device may be named by its
+    alias, the command then uses its name."""
+    device, parts = _resolve_command_device(catalog, query.split(" "))
+    ends_open = query.endswith(" ")
+    run = " ".join(parts).strip()
+    complete = []
+    if parts[0].lower() in DEVICE_COMMANDS and len(parts) >= 2:
+        complete = _next_words(catalog, device, parts)
     # a completion which only repeats the query adds nothing
     complete = [c for c in complete if c["go"]["fill"].strip() != run]
     complete.sort(key=lambda r: -r["score"])
