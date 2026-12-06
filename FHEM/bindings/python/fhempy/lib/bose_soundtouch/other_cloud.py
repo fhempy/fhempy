@@ -100,7 +100,7 @@ TEXT = {
     ),
     "intro": (
         "fhempy doesn't take over a speaker from other software on its own. "
-        "Until you do, the speaker works as before.",
+        "Until then the speaker works as before.",
         "fhempy übernimmt einen Lautsprecher nicht von selbst von einer anderen "
         "Software. Bis dahin funktioniert er wie bisher.",
     ),
@@ -109,11 +109,26 @@ TEXT = {
         "Switching over, the speaker restarts once...",
         "Wird umgestellt, der Lautsprecher startet einmal neu...",
     ),
+    "revert": (
+        "In the {name} web interface (<a href='{url}' target='_blank'>{url}</a>) "
+        "press <i>Revert to Defaults</i> for this speaker. This removes what {name} "
+        "changed on the speaker (configuration, DNS or hosts redirect, certificate). "
+        "Important if {name} redirected the speaker via DNS: without this the speaker "
+        "can't resolve any names once {name} is stopped. If there is only "
+        "<i>Restore Bose URLs via Telnet</i>, nothing has to be removed, skip this step.",
+        "In der Oberfläche von {name} (<a href='{url}' target='_blank'>{url}</a>) bei "
+        "diesem Lautsprecher <i>Revert to Defaults</i> drücken. Das entfernt, was {name} "
+        "auf dem Lautsprecher geändert hat (Konfiguration, DNS- bzw. hosts-Umleitung, "
+        "Zertifikat). Wichtig, falls {name} den Lautsprecher per DNS umgeleitet hat: "
+        "sonst kann er keine Namen mehr auflösen, sobald {name} beendet ist. Gibt es "
+        "nur <i>Restore Bose URLs via Telnet</i>, muss nichts entfernt werden, dann "
+        "diesen Schritt überspringen.",
+    ),
     "takeover": (
-        "The button (or <code>set {device} local_cloud_setup</code>) switches the "
+        "The button below (or <code>set {device} local_cloud_setup</code>) switches the "
         "speaker from {name} to fhempy. Presets and stations are kept, the speaker "
         "restarts once. The reading <code>cloud_setup</code> shows the progress.",
-        "Der Knopf (oder <code>set {device} local_cloud_setup</code>) stellt den "
+        "Der Knopf unten (oder <code>set {device} local_cloud_setup</code>) stellt den "
         "Lautsprecher von {name} auf fhempy um. Presets und Sender bleiben erhalten, "
         "der Lautsprecher startet einmal neu. Das Reading <code>cloud_setup</code> "
         "zeigt den Fortschritt.",
@@ -127,10 +142,12 @@ TEXT = {
         "Lautsprecher): {command}, danach den Knopf drücken.",
     ),
     "cleanup": (
-        "Afterwards {name} isn't needed any more. When no other speaker uses it, "
-        "stop and remove it on the computer it runs on ({url}):",
-        "Danach wird {name} nicht mehr gebraucht. Wenn kein anderer Lautsprecher es "
-        "noch nutzt, auf dem Rechner, auf dem es läuft ({url}), beenden und entfernen:",
+        "When no other speaker uses {name} any more, stop and remove it on the "
+        "computer it runs on (fhempy uses its own port 18090, both can run side by "
+        "side until then):",
+        "Wenn kein anderer Lautsprecher {name} mehr nutzt, auf dem Rechner, auf dem es "
+        "läuft, beenden und entfernen (fhempy nutzt einen eigenen Port 18090, beide "
+        "können bis dahin parallel laufen):",
     ),
     "docker": ("Docker", "Docker"),
     "pi": ("Raspberry Pi installer", "Raspberry Pi Installer"),
@@ -158,10 +175,12 @@ def steps(found, device, german=False):
         else:
             command = _t("generic_cleanup", german)
         lines.append(_t("on_speaker", german, name=name, command=command))
+    elif found.get("name") == "AfterTouch":
+        lines.append(_t("revert", german, name=name, url=url))
     lines.append(_t("takeover", german, name=name, device=device))
     if found.get("on_speaker"):
         return lines
-    cleanup = _t("cleanup", german, name=name, url=f"<a href='{url}' target='_blank'>{url}</a>")
+    cleanup = _t("cleanup", german, name=name)
     if found.get("name") == "AfterTouch":
         cleanup += (
             f"<br>{_t('docker', german)}: <code>docker stop soundtouch-service &amp;&amp; "
@@ -193,6 +212,6 @@ def detail_html(found, device, german=False):
     return (
         "<div style='border:1px solid #c80;border-radius:8px;padding:8px 12px;"
         "margin:8px 0'>"
-        f"<b>{title}</b><br>{_t('intro', german)}<br><br>"
-        f"{button_html(device, german)}<ol>{items}</ol></div>"
+        f"<b>{title}</b><br>{_t('intro', german)}<ol>{items}</ol>"
+        f"{button_html(device, german)}</div>"
     )

@@ -1661,7 +1661,7 @@ class bose_soundtouch(generic.FhemModule):
                 await self._set_other_cloud(found)
                 await self._setup_state(
                     f"waiting: {other_cloud.summary(found)} is still active, "
-                    "take over with set local_cloud_setup (see device page)"
+                    "see device page: undo it there, then set local_cloud_setup"
                 )
                 return
         await self._set_other_cloud(None)
