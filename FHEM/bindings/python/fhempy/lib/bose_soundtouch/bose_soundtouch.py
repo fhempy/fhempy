@@ -257,6 +257,8 @@ class bose_soundtouch(generic.FhemModule):
         # read before: while FHEM waits for FW_detailFn it answers no
         # command of another device (e.g. global), the page would time out
         self.german = False
+        # what the user still has to do after taking over from another cloud
+        self._cloud_note = None
 
     @staticmethod
     def validate_define(args, argsh):
@@ -1650,9 +1652,7 @@ class bose_soundtouch(generic.FhemModule):
             return
 
         if marge == urls["margeServerUrl"] and not force:
-            await self._set_other_cloud(None)
-            await self._remember(client, info)
-            await self._setup_state("done")
+            await self._setup_done(client, info)
             return
         if self.cloud_kind(info) == "other":
             # e.g. AfterTouch: only on request, both would fight
@@ -1684,18 +1684,22 @@ class bose_soundtouch(generic.FhemModule):
             self.logger.warning(f"Switching {self.hash['NAME']} to the local cloud failed: {exc}")
             await self._setup_state(f"failed: {exc}")
 
+    async def _setup_done(self, client, info):
+        await self._set_other_cloud(None)
+        await self._remember(client, info)
+        note = self._cloud_note
+        await self._setup_state(f"done, but: {note}" if note else "done")
+
     async def _take_over(self, found, force, own_url):
         """True if the speaker may be switched over from the other cloud"""
         if force:
             await self._setup_state(f"undoing the changes of {other_cloud.summary(found)}")
-            problem = await other_cloud.undo(
+            self._cloud_note = await other_cloud.undo(
                 self.session, found, self.device_id, self.host, own_url
             )
-            if problem is None:
-                return True
-            await self._set_other_cloud(found)
-            await self._setup_state(f"failed: {problem}")
-            return False
+            if self._cloud_note:
+                self.logger.warning(f"{self.hash['NAME']}: {self._cloud_note}")
+            return True
         await self._set_other_cloud(found)
         if self._setup_attempted:
             # switched over, but after the restart it uses the other cloud again

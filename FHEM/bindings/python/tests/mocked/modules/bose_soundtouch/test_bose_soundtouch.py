@@ -629,16 +629,23 @@ async def test_other_cloud_is_not_replaced_silently(speaker):
             assert "AfterTouch" in await discovery.hint_for(session, info)
             info["marge_url"] = "https://streaming.bose.com"
             assert await discovery.hint_for(session, info) == discovery.HINT
-        # AfterTouch with login: fhempy can't undo its changes, nothing switched
+        # AfterTouch with login (or an older version): switched over anyway,
+        # cloud_setup says what is left to do before removing AfterTouch
         login.append(True)
         assert await module.Set(hash, ["x", "local_cloud_setup"], {}) == ""
-        await wait_for(lambda: "login" in (reading("cloud_setup") or ""))
-        assert not reverted and not speaker.rebooted.is_set()
-        # the user takes the speaker over with the button: AfterTouch undoes
-        # its changes on the speaker (e.g. DNS redirect) first
+        await wait_for(lambda: speaker.rebooted.is_set())
+        assert not reverted
+        assert "login" in module._cloud_note
+        await wait_for(lambda: (reading("cloud_setup") or "").startswith("done, but"))
+        assert module.client is not None
+        speaker.rebooted.clear()
+        # without login AfterTouch undoes its changes on the speaker
+        # (e.g. DNS redirect) before the switch over
         login.clear()
+        speaker.marge = f"http://127.0.0.2:{at_port}/marge"
         assert await module.Set(hash, ["x", "local_cloud_setup"], {}) == ""
         await wait_for(lambda: speaker.rebooted.is_set())
+        assert module._cloud_note is None
         assert reverted == [module.device_id]
     finally:
         await module.Undefine(hash)
