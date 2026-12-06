@@ -1652,10 +1652,7 @@ class bose_soundtouch(generic.FhemModule):
             return
 
         if marge == urls["margeServerUrl"] and not force:
-            await self._set_other_cloud(None)
-            await self._remember(client, info)
-            note = self._cloud_note
-            await self._setup_state(f"done, but: {note}" if note else "done")
+            await self._setup_done(client, info)
             return
         if self.cloud_kind(info) == "other":
             # e.g. AfterTouch: only on request, both would fight
@@ -1686,6 +1683,12 @@ class bose_soundtouch(generic.FhemModule):
         except api.SoundTouchError as exc:
             self.logger.warning(f"Switching {self.hash['NAME']} to the local cloud failed: {exc}")
             await self._setup_state(f"failed: {exc}")
+
+    async def _setup_done(self, client, info):
+        await self._set_other_cloud(None)
+        await self._remember(client, info)
+        note = self._cloud_note
+        await self._setup_state(f"done, but: {note}" if note else "done")
 
     async def _take_over(self, found, force, own_url):
         """True if the speaker may be switched over from the other cloud"""
