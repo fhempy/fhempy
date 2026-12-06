@@ -551,6 +551,16 @@ def is_installed(package: str) -> bool:
 _UNSET = object()
 
 
+def _canonical(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+@functools.cache
+def _overridden():
+    """Packages whose version comes from UV_OVERRIDES, not from requirements."""
+    return {_canonical(Requirement(req).name) for req in UV_OVERRIDES}
+
+
 def dependencies_satisfied(name, dist=_UNSET):
     """False if an installed dependency of the installed package name has a
     version it doesn't accept, e.g. aiomqtt 2 next to paho-mqtt 1.6.1 (left
@@ -569,7 +579,8 @@ def dependencies_satisfied(name, dist=_UNSET):
             continue
         if parsed.marker is not None and not parsed.marker.evaluate({"extra": ""}):
             continue
-        if not parsed.specifier:
+        if not parsed.specifier or _canonical(parsed.name) in _overridden():
+            # uv installs the override instead (e.g. pycryptodome < 4)
             continue
         try:
             installed = version(parsed.name)

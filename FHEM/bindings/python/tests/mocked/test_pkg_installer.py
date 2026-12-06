@@ -487,3 +487,13 @@ def test_satisfied_or_missing_dependencies_count_as_installed(monkeypatch):
     )
     assert pkg_installer.is_installed("aiomqtt==2.5.1") is True
     assert pkg_installer.is_installed("aiomqtt") is True
+
+
+def test_overridden_dependencies_are_ignored(monkeypatch):
+    # uv installs pycryptodome < 4 for every package (UV_OVERRIDES)
+    _fake_metadata(
+        monkeypatch,
+        {"hyundai-kia-connect-api": ["pycryptodome>=4.0.0", "requests"]},
+        {"hyundai-kia-connect-api": "4.41.2", "pycryptodome": "3.23.0"},
+    )
+    assert pkg_installer.is_installed("hyundai-kia-connect-api==4.41.2") is True
