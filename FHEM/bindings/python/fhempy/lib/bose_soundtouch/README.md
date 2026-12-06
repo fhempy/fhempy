@@ -94,16 +94,16 @@ Additional commands of fhempy:
 | `play_radio <station>` | internet radio: a station name, searched on [radio-browser.info](https://www.radio-browser.info) (`set soundtouch_kitchen play_radio Radio Wien`), a stream URL or a TuneIn id like `s24896` |
 | `save_preset 1..6` | stores what is playing now on a preset button of the speaker, e.g. after `play_radio` |
 | `remove_preset 1..6` | |
-| `notify <url> [volume]` | plays a short mp3 over the music, e.g. a door bell (SoundTouch 10/20/30 series III) |
+| `notify <url> [volume]` | plays a short mp3, e.g. a door bell, then what played before continues |
 | `local_cloud_setup` | switch the speaker over to fhempy again, normally not needed |
 
 Pressing the same preset button twice within one second starts `playEverywhere` (or ends the
 group on the master), like with BOSEST.
 
 `speak` downloads the speech from Google and fhempy serves it to the speaker, no
-`ttsDirectory` or DLNA server is needed. SoundTouch 10/20/30 series III play it over the
-music, older models play it as a stream and then return to the previous station, volume and
-bass.
+`ttsDirectory` or DLNA server is needed. The speaker plays it as a stream of the local cloud
+and then returns to the previous station, volume and bass. The notification API of newer
+speakers (`/speaker`) isn't used: it checks its key with a Bose server that is gone.
 
 ## Readings
 
