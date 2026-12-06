@@ -28,29 +28,30 @@ class _Telnet:
         self.writer = writer
         self.text = ""
 
+    def _command(self, data, i):
+        """answers the telnet command at data[i] (IAC), index after it"""
+        command = data[i + 1] if i + 1 < len(data) else None
+        if command in (DO, DONT, WILL, WONT):
+            if i + 2 < len(data):
+                answer = {DO: WONT, WILL: DONT}.get(command)
+                if answer:
+                    self.writer.write(bytes([IAC, answer, data[i + 2]]))
+            return i + 3
+        if command == SB:
+            end = data.find(bytes([IAC, SE]), i)
+            return len(data) if end < 0 else end + 2
+        return i + 2
+
     def _feed(self, data):
         """adds the text of data, refuses all telnet options"""
         out = bytearray()
         i = 0
         while i < len(data):
-            byte = data[i]
-            if byte != IAC:
-                out.append(byte)
-                i += 1
-                continue
-            command = data[i + 1] if i + 1 < len(data) else None
-            if command in (DO, DONT, WILL, WONT) and i + 2 < len(data):
-                option = data[i + 2]
-                if command == DO:
-                    self.writer.write(bytes([IAC, WONT, option]))
-                elif command == WILL:
-                    self.writer.write(bytes([IAC, DONT, option]))
-                i += 3
-            elif command == SB:
-                end = data.find(bytes([IAC, SE]), i)
-                i = len(data) if end < 0 else end + 2
+            if data[i] == IAC:
+                i = self._command(data, i)
             else:
-                i += 2
+                out.append(data[i])
+                i += 1
         self.text += out.decode("utf-8", "replace")
 
     async def read_until(self, *needles, seconds=5):
