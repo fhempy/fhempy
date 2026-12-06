@@ -1,12 +1,12 @@
 """Another replacement of the Bose cloud (AfterTouch, soundcork...) which a
-speaker uses already. fhempy doesn't switch such a speaker over on its own:
-the user gets instructions how to remove the other server first, otherwise
-both would fight over the speaker.
+speaker uses already. fhempy doesn't switch such a speaker over on its own,
+only on request (button on the device page, set local_cloud_setup). Before
+that AfterTouch is asked to undo its changes on the speaker.
 """
 
 import html
 import json
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import aiohttp
 
@@ -80,6 +80,59 @@ async def identify(session, marge_url, speaker_ip=""):
     return result
 
 
+# AfterTouch changes on the speaker that stay after a switch over (via SSH)
+SPEAKER_CHANGES = ("xml_migrated", "hosts_migrated", "resolv_migrated")
+
+
+async def _request(session, method, url, seconds):
+    """(HTTP status, JSON object), status 0 if the server didn't answer"""
+    try:
+        async with session.request(
+            method, url, timeout=aiohttp.ClientTimeout(total=seconds)
+        ) as resp:
+            try:
+                data = await resp.json(content_type=None)
+            except ValueError:
+                data = {}
+            return resp.status, data if isinstance(data, dict) else {}
+    except (aiohttp.ClientError, OSError, TimeoutError) as exc:
+        return 0, {"message": str(exc) or type(exc).__name__}
+
+
+async def undo(session, found, device_id):
+    """Removes the changes of the other software from the speaker, so it keeps
+    working after that software is stopped (e.g. a DNS redirect to AfterTouch).
+    None if nothing is left on the speaker, otherwise the reason why not."""
+    if found.get("name") != "AfterTouch" or found.get("on_speaker"):
+        # nothing to undo from outside, fhempy overwrites the addresses
+        return None
+    base = found.get("url", "")
+    device = quote(device_id or "", safe="")
+    status, summary = await _request(
+        session, "GET", f"{base}/api/setup/summary/{device}", 90
+    )
+    if status == 404:
+        return None  # AfterTouch doesn't know the speaker
+    manual = "press Revert to Defaults in AfterTouch, then set local_cloud_setup again"
+    if status in (401, 403):
+        return f"AfterTouch asks for a login, {manual}"
+    if status != 200:
+        return f"AfterTouch didn't answer ({summary.get('message') or status}), {manual}"
+    if not any(summary.get(key) for key in SPEAKER_CHANGES):
+        return None  # only the addresses were changed, fhempy overwrites them
+    if not summary.get("ssh_success"):
+        return f"AfterTouch can't reach the speaker via SSH, {manual}"
+    status, result = await _request(
+        session, "POST", f"{base}/api/setup/revert/{device}", 180
+    )
+    if status == 200 and result.get("ok"):
+        return None
+    return (
+        f"Revert to Defaults in AfterTouch failed "
+        f"({result.get('message') or status}), {manual}"
+    )
+
+
 def blocks(found):
     """True if another, still running software controls the speaker"""
     return bool(found) and found.get("name") != "fhempy" and (
@@ -110,19 +163,20 @@ TEXT = {
         "Wird umgestellt, der Lautsprecher startet einmal neu...",
     ),
     "revert": (
-        "In the {name} web interface (<a href='{url}' target='_blank'>{url}</a>) "
-        "press <i>Revert to Defaults</i> for this speaker. This removes what {name} "
-        "changed on the speaker (configuration, DNS or hosts redirect, certificate). "
-        "Important if {name} redirected the speaker via DNS: without this the speaker "
-        "can't resolve any names once {name} is stopped. If there is only "
-        "<i>Restore Bose URLs via Telnet</i>, nothing has to be removed, skip this step.",
-        "In der Oberfläche von {name} (<a href='{url}' target='_blank'>{url}</a>) bei "
-        "diesem Lautsprecher <i>Revert to Defaults</i> drücken. Das entfernt, was {name} "
-        "auf dem Lautsprecher geändert hat (Konfiguration, DNS- bzw. hosts-Umleitung, "
-        "Zertifikat). Wichtig, falls {name} den Lautsprecher per DNS umgeleitet hat: "
-        "sonst kann er keine Namen mehr auflösen, sobald {name} beendet ist. Gibt es "
-        "nur <i>Restore Bose URLs via Telnet</i>, muss nichts entfernt werden, dann "
-        "diesen Schritt überspringen.",
+        "Before the switch over the button lets {name} undo its changes on the speaker "
+        "(<i>Revert to Defaults</i>: configuration, DNS or hosts redirect, "
+        "certificate), otherwise a speaker redirected via DNS couldn't resolve names "
+        "any more once {name} is stopped. If that doesn't work (e.g. {name} with "
+        "login), <code>cloud_setup</code> says why: then press <i>Revert to "
+        "Defaults</i> in {name} (<a href='{url}' target='_blank'>{url}</a>) yourself "
+        "and the button again.",
+        "Vor der Umstellung lässt der Knopf {name} seine Änderungen am Lautsprecher "
+        "rückgängig machen (<i>Revert to Defaults</i>: Konfiguration, DNS- bzw. "
+        "hosts-Umleitung, Zertifikat), sonst könnte ein per DNS umgeleiteter "
+        "Lautsprecher keine Namen mehr auflösen, sobald {name} beendet ist. Klappt "
+        "das nicht (z. B. {name} mit Login), steht der Grund in <code>cloud_setup</code>: "
+        "dann in {name} (<a href='{url}' target='_blank'>{url}</a>) selbst "
+        "<i>Revert to Defaults</i> drücken und danach nochmal den Knopf.",
     ),
     "takeover": (
         "The button below (or <code>set {device} local_cloud_setup</code>) switches the "
@@ -175,9 +229,9 @@ def steps(found, device, german=False):
         else:
             command = _t("generic_cleanup", german)
         lines.append(_t("on_speaker", german, name=name, command=command))
-    elif found.get("name") == "AfterTouch":
-        lines.append(_t("revert", german, name=name, url=url))
     lines.append(_t("takeover", german, name=name, device=device))
+    if found.get("name") == "AfterTouch" and not found.get("on_speaker"):
+        lines.append(_t("revert", german, name=name, url=url))
     if found.get("on_speaker"):
         return lines
     cleanup = _t("cleanup", german, name=name)

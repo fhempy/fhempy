@@ -1654,15 +1654,10 @@ class bose_soundtouch(generic.FhemModule):
             await self._remember(client, info)
             await self._setup_state("done")
             return
-        if self.cloud_kind(info) == "other" and not force:
-            # e.g. AfterTouch: the user removes it first, both would fight
+        if self.cloud_kind(info) == "other":
+            # e.g. AfterTouch: only on request, both would fight
             found = await other_cloud.identify(self.session, marge, self.host)
-            if other_cloud.blocks(found):
-                await self._set_other_cloud(found)
-                await self._setup_state(
-                    f"waiting: {other_cloud.summary(found)} is still active, "
-                    "see device page: undo it there, then set local_cloud_setup"
-                )
+            if other_cloud.blocks(found) and not await self._take_over(found, force):
                 return
         await self._set_other_cloud(None)
         if self._setup_attempted and not force:
@@ -1686,6 +1681,23 @@ class bose_soundtouch(generic.FhemModule):
         except api.SoundTouchError as exc:
             self.logger.warning(f"Switching {self.hash['NAME']} to the local cloud failed: {exc}")
             await self._setup_state(f"failed: {exc}")
+
+    async def _take_over(self, found, force):
+        """True if the speaker may be switched over from the other cloud"""
+        if force:
+            await self._setup_state(f"undoing the changes of {other_cloud.summary(found)}")
+            problem = await other_cloud.undo(self.session, found, self.device_id)
+            if problem is None:
+                return True
+            await self._set_other_cloud(found)
+            await self._setup_state(f"failed: {problem}")
+            return False
+        await self._set_other_cloud(found)
+        await self._setup_state(
+            f"waiting: {other_cloud.summary(found)} is still active, "
+            "take over on the device page or with set local_cloud_setup"
+        )
+        return False
 
     async def _set_other_cloud(self, found):
         if found:

@@ -584,24 +584,41 @@ async def test_other_cloud_is_not_replaced_silently(speaker):
     async def landing(request):
         return web.Response(text="<html><title>AfterTouch</title></html>", content_type="text/html")
 
+    reverted = []
+    login = []
+
+    async def summary(request):
+        if login:
+            return web.json_response({"message": "login"}, status=401)
+        return web.json_response(
+            {"resolv_migrated": not reverted, "ssh_success": True, "is_migrated": True}
+        )
+
+    async def revert(request):
+        reverted.append(request.match_info["device"])
+        return web.json_response({"ok": True, "message": "Revert started"})
+
     app = web.Application()
     app.router.add_get("/", landing)
+    app.router.add_get("/api/setup/summary/{device}", summary)
+    app.router.add_post("/api/setup/revert/{device}", revert)
     runner = web.AppRunner(app)
     await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
+    # another computer than the speaker (127.0.0.1)
+    site = web.TCPSite(runner, "127.0.0.2", 0)
     await site.start()
     at_port = runner.addresses[0][1]
-    speaker.marge = f"http://127.0.0.1:{at_port}/marge"
+    speaker.marge = f"http://127.0.0.2:{at_port}/marge"
     module, hash = await define(free_tcp_port())
     try:
         await wait_for(lambda: (reading("cloud_setup") or "").startswith("waiting"))
         assert "AfterTouch" in reading("other_cloud")
         assert not speaker.rebooted.is_set()
         box = other_cloud.detail_html(module.other_cloud, NAME, german=True)
-        # here AfterTouch answers on the speaker's address: remove it there first
-        assert "on-device-install/uninstall.sh" in box
-        remote = dict(module.other_cloud, on_speaker=False)
-        assert "docker stop soundtouch-service" in other_cloud.detail_html(remote, NAME)
+        assert "docker stop soundtouch-service" in box
+        # installed on the speaker itself: remove it there first
+        local = dict(module.other_cloud, on_speaker=True)
+        assert "on-device-install/uninstall.sh" in other_cloud.detail_html(local, NAME)
         assert f"set {NAME} local_cloud_setup" in box
         assert "fhempy-bose-takeover" in box
         # the device page shows the box without asking FHEM (it doesn't answer then)
@@ -612,9 +629,17 @@ async def test_other_cloud_is_not_replaced_silently(speaker):
             assert "AfterTouch" in await discovery.hint_for(session, info)
             info["marge_url"] = "https://streaming.bose.com"
             assert await discovery.hint_for(session, info) == discovery.HINT
-        # the user takes the speaker over with the button
+        # AfterTouch with login: fhempy can't undo its changes, nothing switched
+        login.append(True)
+        assert await module.Set(hash, ["x", "local_cloud_setup"], {}) == ""
+        await wait_for(lambda: "login" in (reading("cloud_setup") or ""))
+        assert not reverted and not speaker.rebooted.is_set()
+        # the user takes the speaker over with the button: AfterTouch undoes
+        # its changes on the speaker (e.g. DNS redirect) first
+        login.clear()
         assert await module.Set(hash, ["x", "local_cloud_setup"], {}) == ""
         await wait_for(lambda: speaker.rebooted.is_set())
+        assert reverted == [module.device_id]
     finally:
         await module.Undefine(hash)
         await runner.cleanup()
