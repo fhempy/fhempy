@@ -578,10 +578,7 @@ def dependencies_satisfied(name, dist=_UNSET):
         if installed is not None and not parsed.specifier.contains(
             installed, prereleases=True
         ):
-            logger.info(
-                f"{name} needs {parsed.name}{parsed.specifier}, "
-                f"installed is {installed}: install again"
-            )
+            # the installation which follows is logged
             return False
     return True
 
