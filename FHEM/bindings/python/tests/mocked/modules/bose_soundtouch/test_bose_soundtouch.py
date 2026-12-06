@@ -442,7 +442,7 @@ def test_empty_presets_never_replace_stored(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_speak_with_notification_api(speaker, mocker):
+async def test_speak_streams_even_with_notification_api(speaker, mocker):
     from fhempy.lib.googlecast import tts
 
     speaker.supported = ["/info", "/speaker"]
@@ -459,16 +459,13 @@ async def test_speak_with_notification_api(speaker, mocker):
             '<clockDisplay><clockConfig userEnable="true"/></clockDisplay>',
         ) in speaker.posts
         assert await module.Set(hash, ["x", "speak", "Hallo Welt", "+10", "de"], {}) == ""
-        await wait_for(lambda: any(p == "/speaker" for p, _ in speaker.posts))
-        body = next(b for p, b in speaker.posts if p == "/speaker")
-        assert "<volume>30</volume>" in body
+        # the notification API needs a Bose server that is gone: stream instead
+        await wait_for(lambda: any(p == "/select" for p, _ in speaker.posts))
+        assert not any(p == "/speaker" for p, _ in speaker.posts)
+        assert ("/volume", "<volume>30</volume>") in speaker.posts
         tts.fetch_tts.assert_awaited_with(module.session, "Hallo Welt", "de")
-        url = ET.fromstring(body).find("url").text
-        assert url.startswith(f"http://127.0.0.1:{port}/tts/")
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as resp:
-                assert resp.status == 200
-                assert await resp.read() == b"\xff" * 400
+        item = ET.fromstring(next(b for p, b in speaker.posts if p == "/select"))
+        assert item.attrib["source"] == "LOCAL_INTERNET_RADIO"
     finally:
         await module.Undefine(hash)
 
@@ -704,3 +701,30 @@ async def test_override_file_of_other_cloud_is_moved(mocker):
         await shell.move_override("127.0.0.1")
     box = other_cloud.detail_html(found, NAME, german=True)
     assert "OverrideSdkPrivateCfg.xml" in box
+
+
+@pytest.mark.asyncio
+async def test_unreachable_speaker_is_not_searched_again_and_again(mocker):
+    from fhempy.lib.bose_soundtouch import bose_soundtouch as bs
+    from fhempy.lib.bose_soundtouch import api, discovery
+
+    module = bs.bose_soundtouch(mocker.MagicMock())
+    module.hash = {"NAME": NAME}
+    module.session = None
+    module.host = "192.0.2.10"
+    module.device_id = "AABBCCDDEEFF"
+    mocker.patch.object(
+        api.SoundTouchClient, "info", side_effect=api.SoundTouchError("timeout")
+    )
+    search = mocker.patch.object(discovery, "find_speakers", return_value={})
+    with pytest.raises(api.SoundTouchError):
+        await module.resolve_host()
+    with pytest.raises(api.SoundTouchError):
+        await module.resolve_host()
+    assert search.call_count == 1
+    # while the speaker restarts after the switch over: no search at all
+    module._last_search = None
+    module._restart_until = asyncio.get_running_loop().time() + 60
+    with pytest.raises(api.SoundTouchError):
+        await module.resolve_host()
+    assert search.call_count == 1

@@ -447,7 +447,8 @@ class SoundTouchClient:
         if volume is not None:
             body += f"<volume>{int(volume)}</volume>"
         body += "</play_info>"
-        await self.post("/speaker", body)
+        # the speaker may answer only after it fetched the audio
+        await self.request("POST", "/speaker", body, seconds=30)
 
     async def events(self):
         """Yields the XML root of every websocket message until it closes."""
