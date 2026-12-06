@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.27.5 (2026-12-06)
+
+### Bug Fixes
+
+- **bose_soundtouch**: Speak/notify as stream, no mDNS search on every reconnect
+  ([#1154](https://github.com/fhempy/fhempy/pull/1154),
+  [`7c7e0d7`](https://github.com/fhempy/fhempy/commit/7c7e0d77872d27ec3688e49f99d90ac5ad615219))
+
+- **timeline**: Gets answer right away, story read from its own index
+  ([#1155](https://github.com/fhempy/fhempy/pull/1155),
+  [`41c2b73`](https://github.com/fhempy/fhempy/commit/41c2b7337dfba84dfbd810eb18e6942418f2a0ce))
+
+
 ## v2.27.4 (2026-12-06)
 
 ### Bug Fixes
