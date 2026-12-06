@@ -617,6 +617,17 @@ def _find_device(catalog, name):
     return None
 
 
+def resolve_device(catalog, word):
+    """device named by its name or, as people know it, by its alias (FHEM
+    itself only takes the name)"""
+    device = _find_device(catalog, word)
+    if device is not None or not word:
+        return device
+    wanted = plain(word)
+    found = [d for d in catalog.get("devices", []) if plain(d.get("alias")) == wanted]
+    return found[0] if len(found) == 1 else None
+
+
 def _complete(text, title, sub, score):
     return {
         "kind": "complete",
@@ -681,71 +692,157 @@ def _names_of(device, command):
     return {a: "" for a in device.get("attrs", [])}
 
 
+NAME_COMMANDS = ("set", "get", "attr", "deleteattr")
+
+
+def _value_completions(prefix, options, partial):
+    """values of a set command (select list, slider stages ...); filling one
+    runs nothing yet, Enter on the command row does"""
+    return [
+        dict(c, go={"fill": c["go"]["fill"].rstrip()}, score=c["score"] + 5)
+        for c in _completions(prefix, {v: "" for v in _option_values(options)}, partial)
+    ]
+
+
 def command_results(catalog, query, de):
-    """FHEM command: the command itself and completions of the next word
-    (device, set command, attribute, value)"""
+    """FHEM command: the command itself and completions of the next words
+    (device, set command, attribute, value). A device may be named by its
+    alias, the command then uses its name."""
     parts = query.split(" ")
     command = parts[0].lower()
     ends_open = query.endswith(" ")
     complete = []
-    device = _find_device(catalog, parts[1]) if len(parts) > 2 else None
+    device = None
+    if command in DEVICE_COMMANDS and len(parts) >= 2:
+        # an alias may have several words: "set Küche Decke on"
+        for end in range(len(parts), 1, -1):
+            device = resolve_device(catalog, " ".join(parts[1:end]))
+            if device is not None:
+                parts = [parts[0], device["name"]] + parts[end:]
+                break
+    run = " ".join(parts).strip()
     if command in DEVICE_COMMANDS and len(parts) == 2:
         complete = _device_completions(catalog, parts)
-    elif device is not None and len(parts) == 3 and command in DEVICE_COMMANDS[:4]:
-        complete = _completions(
-            f"{parts[0]} {parts[1]} ", _names_of(device, command), parts[2]
-        )
-    elif device is not None and len(parts) == 4 and command == "set":
-        values = _option_values(_sets_of(device).get(parts[2], ""))
-        complete = [
-            dict(c, go={"fill": c["go"]["fill"].rstrip()})
-            for c in _completions(
-                " ".join(parts[:3]) + " ", {v: "" for v in values}, parts[3]
+        if device is not None and command in NAME_COMMANDS:
+            # the device is complete: offer its commands right away
+            complete += _completions(
+                f"{parts[0]} {parts[1]} ", _names_of(device, command), ""
             )
-        ]
+    elif device is not None and len(parts) == 3 and command in NAME_COMMANDS:
+        names = _names_of(device, command)
+        complete = _completions(f"{parts[0]} {parts[1]} ", names, parts[2])
+        if command == "set" and parts[2] in names:
+            complete = [c for c in complete if c["title"] != parts[2]]
+            complete += _value_completions(run + " ", _sets_of(device)[parts[2]], "")
+    elif device is not None and len(parts) == 4 and command == "set":
+        complete = _value_completions(
+            " ".join(parts[:3]) + " ",
+            _sets_of(device).get(parts[2], ""),
+            parts[3],
+        )
+    # a completion which only repeats the query adds nothing
+    complete = [c for c in complete if c["go"]["fill"].strip() != run]
     complete.sort(key=lambda r: -r["score"])
-    partial_word = ends_open or not _complete_word(query, catalog)
-    results = complete[:20] if partial_word else []
+    done = not ends_open and _complete_word(parts, catalog)
+    results = complete[:20]
     results.append(
         {
             "kind": "command",
-            "title": query.strip(),
+            "title": run,
             "sub": "Befehl ausführen" if de else "Run command",
-            "go": {"cmd": query.strip()},
-            "score": 10 if ends_open else 140,
+            "go": {"cmd": run},
+            # a complete command is what Enter should run
+            "score": 10 if ends_open else (200 if done else 140),
         }
     )
     return results
 
 
-def _complete_word(query, catalog):
-    """the last word is already complete (a device, set command ...)"""
-    parts = query.split(" ")
+def _complete_word(parts, catalog):
+    """the last word is complete (a device, set command, value ...)"""
+    if len(parts) < 2:
+        return True
     if len(parts) == 2:
-        return _find_device(catalog, parts[1]) is not None
+        # set/get/attr need a command after the device
+        return (
+            _find_device(catalog, parts[1]) is not None
+            and parts[0].lower() not in NAME_COMMANDS
+        )
+    device = _find_device(catalog, parts[1])
+    if device is None:
+        return len(parts) > 3
     if len(parts) == 3:
-        device = _find_device(catalog, parts[1])
-        return device is not None and parts[2] in _sets_of(device)
+        names = _names_of(device, parts[0].lower())
+        return parts[2] in names and not (
+            parts[0].lower() == "set" and _option_values(_sets_of(device)[parts[2]])
+        )
+    if len(parts) == 4 and parts[0].lower() == "set":
+        values = _option_values(_sets_of(device).get(parts[2], ""))
+        return not values or parts[3] in values
     return True
 
 
-def _option_values(options):
-    if not options or options in (
-        "noArg",
-        "textField",
-        "textField-long",
-        "colorpicker",
-    ):
+NO_VALUES = ("noArg", "textField", "textField-long", "colorpicker", "time")
+LIST_WIDGETS = (
+    "select",
+    "multiple",
+    "multiple-strict",
+    "uzsuToggle",
+    "uzsuSelect",
+    "uzsuSelectRadio",
+    "uzsuDropDown",
+    "sortable",
+    "sortable-strict",
+)
+
+
+def _number(text):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stages(low, step, high):
+    """a few values of a slider or number list: low, high and steps between"""
+    low, step, high = _number(low), _number(step), _number(high)
+    if low is None or high is None or high <= low:
         return []
-    if options.startswith("slider,"):
+    step = step if step and step > 0 else 1
+    count = int(round((high - low) / step)) + 1
+    if count <= 11:
+        values = [low + i * step for i in range(count)]
+    else:
+        values = [low + (high - low) * i / 4 for i in range(5)]
+        values = [round(v / step) * step for v in values]
+    return [("%g" % v) for v in values]
+
+
+def _option_values(options):
+    """the values a set command offers, as FHEMWEB's widget shows them"""
+    options = str(options or "")
+    if not options or options.split(",")[0] in NO_VALUES:
+        return []
+    kind, _, rest = options.partition(",")
+    if kind in ("slider", "knob"):
+        if kind == "knob":
+            # knob,min:0,max:100,step:1 ...
+            args = dict(a.split(":", 1) for a in rest.split(",") if ":" in a)
+            return _stages(args.get("min"), args.get("step"), args.get("max"))
+        return _stages(*(rest.split(",") + ["", "", ""])[:3])
+    if kind == "selectnumbers":
+        return _stages(*(rest.split(",") + ["", "", ""])[:3])
+    if kind in LIST_WIDGETS:
+        options = rest
+    elif ":" in kind or kind.startswith("textField") or kind in ("time",):
         return []
     return [v for v in options.split(",") if v and v != "noArg"][:40]
 
 
 def _options_text(options):
+    if options.startswith(("slider,", "selectnumbers,")):
+        return "slider " + "–".join(options.split(",")[1:4:2])
     values = _option_values(options)
     if values:
         return ", ".join(values[:8]) + (" …" if len(values) > 8 else "")
-    if options.startswith("slider,"):
-        return "slider " + "–".join(options.split(",")[1:4:2])
     return options if options and options != "noArg" else ""
