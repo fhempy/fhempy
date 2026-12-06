@@ -230,6 +230,12 @@ class search(generic.FhemModule):
         words = str(value).split(" ")
         if words[0] in GLOBAL_CHANGES:
             self.schedule_rebuild()
+        # attr global language: the script url carries the language
+        if words[:3] in (
+            ["ATTR", "global", "language"],
+            ["DELETEATTR", "global", "language"],
+        ):
+            await self.setup_hotkey(str(self._attr_hotkey) == "1")
 
     def schedule_rebuild(self):
         """one rebuild after a burst of changes (e.g. include of a config)"""

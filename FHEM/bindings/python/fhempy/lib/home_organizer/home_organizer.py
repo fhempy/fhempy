@@ -393,7 +393,7 @@ class home_organizer(generic.FhemModule):
         if words[0] in ("DEFINED", "DELETED", "RENAMED") or (
             words[0] in ("ATTR", "DELETEATTR")
             and len(words) > 2
-            and words[2] in ROOM_ATTRS
+            and (words[2] in ROOM_ATTRS or words[1:3] == ["global", "language"])
         ):
             self.schedule_update()
 
