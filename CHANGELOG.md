@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.27.1 (2026-12-06)
+
+### Bug Fixes
+
+- **bose_soundtouch**: AfterTouch hint on the device page, one click take over
+  ([#1148](https://github.com/fhempy/fhempy/pull/1148),
+  [`ea6208d`](https://github.com/fhempy/fhempy/commit/ea6208d3d3b447004847ec29604f67cb1a1442c7))
+
+- **search**: Search button clearly visible inside the command field
+  ([#1149](https://github.com/fhempy/fhempy/pull/1149),
+  [`287e1f0`](https://github.com/fhempy/fhempy/commit/287e1f052cdcadd255fdab0bcc5ad99d2e76f627))
+
+
 ## v2.27.0 (2026-12-05)
 
 ### Bug Fixes
