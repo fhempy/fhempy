@@ -1390,18 +1390,6 @@ cffi = [
 ]
 
 [[package]]
-name = "bt-proximity"
-version = "0.2.1"
-description = "Allows for querying of the RSSI values for nearby devices using pybluez. Ported to Python 3, based on https://github.com/ewenchou/bluetooth-proximity"
-optional = false
-python-versions = "*"
-groups = ["all"]
-files = [
-    {file = "bt_proximity-0.2.1-py3-none-any.whl", hash = "sha256:ba0e95fbe20161ceb7f25114011ee63b23e7b5e9838960677904d51a274b7173"},
-    {file = "bt_proximity-0.2.1.tar.gz", hash = "sha256:f85d98763cff5719d812e5df8209cd50315a2d72d287518a017fd1b543729176"},
-]
-
-[[package]]
 name = "btlewrap"
 version = "0.1.1"
 description = "wrapper around different bluetooth low energy backends"
@@ -8253,4 +8241,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "6373a78846017b34c780c06f64db1f73d11b49befc689fb7dcbde093b7cd78f0"
+content-hash = "957d8a94769938c8cb023b65a144463afe423c4d9b1c5bd5284a67dd18d1bba9"
