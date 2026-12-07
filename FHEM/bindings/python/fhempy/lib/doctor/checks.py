@@ -455,9 +455,14 @@ def global_findings(state, lang="EN"):
 # --- log ---------------------------------------------------------------------
 
 
+MAX_MESSAGE = 1000
+
+
 def normalize(message):
     """log message without numbers, addresses and times: messages which only
     differ in them are one group"""
+    # only the start is shown, long messages (e.g. dumps) cost much time
+    message = message[:MAX_MESSAGE]
     text_ = re.sub(r",? <\$?\w+> (?:line|chunk) \d+\.?", "", message)
     text_ = re.sub(r"\bat \S+ line \d+\.?", "at <code>", text_)
     text_ = re.sub(r"0x[0-9a-fA-F]+", "#", text_)
@@ -483,6 +488,11 @@ def parse_log(lines):
             if level is not None:
                 result.append((match.group(1), level, match.group(3)))
     return result
+
+
+def add_log_lines(lines, groups):
+    """group_log of the raw log lines, blocking"""
+    return group_log(parse_log(lines), groups)
 
 
 def group_log(entries, groups=None, max_groups=200):

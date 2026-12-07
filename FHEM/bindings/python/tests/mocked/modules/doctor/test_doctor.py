@@ -243,3 +243,30 @@ def test_rule_uses_missing_device():
     found = [f for f in checks.device_findings(infos, "EN") if f["kind"] == "missing"]
     assert [f["device"] for f in found] == ["r1"]
     assert "Gone, Old_Lamp" in found[0]["title"]
+
+
+def test_long_log_message_is_cut_before_grouping():
+    huge = "Dump " + "x 1 " * 200000
+    assert len(checks.normalize(huge)) <= 200
+    assert checks.normalize("Error 12 in a") == checks.normalize("Error 13 in a")
+
+
+@pytest.mark.asyncio
+async def test_add_log_groups_in_thread_and_keeps_removed_entries_removed(mocker):
+    module = doctor(logger)
+    line = "2026.12.05 10:00:01 1: Cannot load module MAX\n"
+    await module.add_log([line])
+    assert list(module.log_groups) == ["Cannot load module MAX"]
+
+    # an entry fixed while the next lines are grouped stays removed
+    original = checks.add_log_lines
+
+    def slow(lines, groups):
+        module.log_groups.pop("Cannot load module MAX", None)
+        return original(lines, groups)
+
+    mocker.patch.object(checks, "add_log_lines", slow)
+    await module.add_log(["2026.12.05 10:00:02 1: Other problem\n"])
+    assert list(module.log_groups) == ["Other problem"]
+    await module.add_log([])
+    assert list(module.log_groups) == ["Other problem"]

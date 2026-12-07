@@ -76,6 +76,7 @@ class doctor(generic.FhemModule):
         self._global_task = None
         self._stopping = False
         self._lock = asyncio.Lock()
+        self._log_lock = asyncio.Lock()
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -192,7 +193,7 @@ class doctor(generic.FhemModule):
     async def start(self):
         if str(self._attr_read_log) == "1":
             await self.log_hook(True)
-            self.add_log(await self.log_tail())
+            await self.add_log(await self.log_tail())
         await self.check()
         self.create_async_task(self.check_loop())
 
@@ -263,15 +264,33 @@ class doctor(generic.FhemModule):
         )
         return self._json(await fhem.sendCommandHash(self.hash, cmd), [])
 
-    def add_log(self, lines):
-        checks.group_log(checks.parse_log(lines), self.log_groups)
+    async def add_log(self, lines):
+        """Groups the log lines in a thread: the regular expressions took
+        almost a second for the log tail on a Raspberry Pi."""
+        if not lines:
+            return
+        async with self._log_lock:
+            groups = self.log_groups
+            before = set(groups)
+            copy = {key: dict(group) for key, group in groups.items()}
+            result = await utils.run_blocking(
+                functools.partial(checks.add_log_lines, lines, copy)
+            )
+            if self.log_groups is groups:
+                # not reset meanwhile (attribute read_log 0); entries removed
+                # meanwhile (fix log:...) stay removed
+                self.log_groups = {
+                    key: group
+                    for key, group in result.items()
+                    if key in groups or key not in before
+                }
 
     # --- events -------------------------------------------------------------
 
     async def handle_event(self, device, reading, value):
         if device == self.hash["NAME"]:
             if reading == "log_new":
-                self.add_log(await self.log_new())
+                await self.add_log(await self.log_new())
                 await self.publish()
             return
         words = str(value).split(" ")
