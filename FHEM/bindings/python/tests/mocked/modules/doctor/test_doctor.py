@@ -193,6 +193,20 @@ async def test_module(mocker, tmp_path, monkeypatch):
     stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
     assert stored["ignored"] == ["battery:Fenster"]
     await module.set_unignore_all(hash, {})
+
+    # history of errors and warnings
+    hist = json.loads(await module.get_history(hash, {"unit": "day"}))
+    assert hist["unit"] == "day" and len(hist["buckets"]) == 30
+    assert hist["buckets"][-1]["open"] is not None
+    detail = json.loads(
+        await module.get_history_detail(hash, {"unit": "hour", "key": "2026-12-05T10"})
+    )
+    assert detail["e"] == 1 and len(detail["messages"]) == 3
+    await module.save_history()
+    stored = json.loads(
+        (tmp_path / ".fhempy" / "doctor" / "doc_history.json").read_text()
+    )
+    assert "2026-12-05T10" in stored["hours"] or stored["hours"] == {}
     assert "unknown fix" in await module.set_fix(hash, {"id": "nope"})
 
     # global changes check again
@@ -243,3 +257,42 @@ def test_rule_uses_missing_device():
     found = [f for f in checks.device_findings(infos, "EN") if f["kind"] == "missing"]
     assert [f["device"] for f in found] == ["r1"]
     assert "Gone, Old_Lamp" in found[0]["title"]
+
+
+def test_history():
+    from fhempy.lib.doctor import history
+
+    data = history.new()
+    assert history.add_log(data, checks.parse_log(LOG)) == 5
+    # the same lines read again after a restart are not counted twice
+    assert history.add_log(data, checks.parse_log(LOG)) == 0
+    hour = data["hours"]["2026-12-05T10"]
+    assert (hour["e"], hour["w"]) == (1, 4)
+    assert len(hour["m"]) == 3
+
+    findings = checks.device_findings(infos(), "EN", NOW)
+    history.add_open(data, findings, NOW)
+    assert data["hours"]["2026-12-05T12"]["open"] == [1, 6]
+    assert "battery:Fenster" in data["days"]["2026-12-05"]
+
+    hours = history.series(data, "hour", NOW)
+    assert len(hours) == history.HOURS_SHOWN and hours[-1]["key"] == "2026-12-05T12"
+    ten = next(b for b in hours if b["key"] == "2026-12-05T10")
+    assert (ten["e"], ten["w"], ten["open"]) == (1, 4, None)
+    days = history.series(data, "day", NOW)
+    assert days[-1] == {"key": "2026-12-05", "e": 1, "w": 4, "open": [1, 6]}
+    assert history.trend(data, NOW) == {"week": 5, "before": 0}
+
+    detail = history.detail(data, "hour", "2026-12-05T10", "DE")
+    assert [(m["level"], m["count"]) for m in detail["messages"]] == [
+        ("error", 1),
+        ("warning", 2),
+        ("warning", 2),
+    ]
+    assert "MAX" in detail["messages"][0]["help"]
+    assert any(f["id"] == "battery:Fenster" for f in detail["open"])
+    assert history.detail(data, "day", "2026-12-05")["e"] == 1
+
+    history.prune(data, NOW + datetime.timedelta(days=31))
+    assert data == {"last": data["last"], "hours": {}, "days": {}, "msgs": {}}
+    assert history.clean("broken") == history.new()

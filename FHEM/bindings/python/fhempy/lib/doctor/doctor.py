@@ -20,7 +20,7 @@ import re
 import time
 
 from .. import fhem, generic, utils
-from . import checks
+from . import checks, history
 
 CHECK_INTERVAL = 3600
 GLOBAL_DELAY = 5
@@ -47,6 +47,7 @@ TOOL_FHEMPY = {
     "xiaomi_tokens",
 }
 LEVELS = ("error", "warning", "info")
+HISTORY_SAVE_DELAY = 60
 
 
 def decode(token):
@@ -69,6 +70,8 @@ class doctor(generic.FhemModule):
         super().__init__(logger)
         self.ignored = set()
         self.log_groups = {}
+        self.history = history.new()
+        self._history_task = None
         self.findings = []
         self.checked = None
         self.logfile = ""
@@ -103,6 +106,17 @@ class doctor(generic.FhemModule):
             {
                 "findings": {"args": [], "help": "All findings as JSON."},
                 "page": {"args": [], "help": "The page (used by FHEMWEB)."},
+                "history": {
+                    "args": ["unit"],
+                    "options": "hour,day",
+                    "help": "Errors and warnings per hour (last 48 hours) or "
+                    "per day (last 30 days) as JSON.",
+                },
+                "history_detail": {
+                    "args": ["unit", "key"],
+                    "help": "What came in an hour (2026-12-05T10) or on a day "
+                    "(2026-12-05) as JSON.",
+                },
             }
         )
         await self.set_attr_config(
@@ -141,6 +155,7 @@ class doctor(generic.FhemModule):
         for name in ("global", self.hash["NAME"]):
             fhem.unregister_event_listener(name, self.handle_event)
         await self.log_hook(False)
+        await self.save_history()
         await super().Undefine(hash)
 
     async def FW_detailFn(self, hash, args, argsh):
@@ -174,9 +189,19 @@ class doctor(generic.FhemModule):
             pass
         except (OSError, ValueError):
             self.logger.exception("Failed to read the hidden findings")
+        try:
+            with open(self.history_path(), encoding="utf-8") as file:
+                self.history = history.clean(json.load(file))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            self.logger.exception("Failed to read the history")
 
-    def _write(self, text):
-        path = self.data_path()
+    def history_path(self):
+        return self.data_path()[: -len(".json")] + "_history.json"
+
+    def _write(self, text, path=None):
+        path = path or self.data_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as file:
@@ -186,6 +211,24 @@ class doctor(generic.FhemModule):
     async def save(self):
         text = json.dumps({"ignored": sorted(self.ignored)}, ensure_ascii=False)
         await utils.run_blocking(functools.partial(self._write, text))
+
+    async def save_history(self):
+        history.prune(self.history, datetime.datetime.now())
+        text = json.dumps(self.history, ensure_ascii=False, separators=(",", ":"))
+        await utils.run_blocking(
+            functools.partial(self._write, text, self.history_path())
+        )
+
+    def history_changed(self):
+        """stores the history at most once a minute"""
+        if self._history_task is not None and not self._history_task.done():
+            return
+
+        async def later():
+            await asyncio.sleep(HISTORY_SAVE_DELAY)
+            await self.save_history()
+
+        self._history_task = self.create_async_task(later())
 
     # --- start --------------------------------------------------------------
 
@@ -264,7 +307,10 @@ class doctor(generic.FhemModule):
         return self._json(await fhem.sendCommandHash(self.hash, cmd), [])
 
     def add_log(self, lines):
-        checks.group_log(checks.parse_log(lines), self.log_groups)
+        entries = checks.parse_log(lines)
+        checks.group_log(entries, self.log_groups)
+        if history.add_log(self.history, entries):
+            self.history_changed()
 
     # --- events -------------------------------------------------------------
 
@@ -349,6 +395,8 @@ class doctor(generic.FhemModule):
             )
             findings += checks.global_findings(data, lang)
             self.findings = findings
+            history.add_open(self.history, findings, datetime.datetime.now())
+            self.history_changed()
             self.logfile = data.get("logfile", "")
             self.checked = time.time()
             await self.publish()
@@ -401,6 +449,24 @@ class doctor(generic.FhemModule):
                 "logfile": self.logfile,
             }
         )
+
+    async def get_history(self, hash, params):
+        now = datetime.datetime.now()
+        unit = "day" if str(params.get("unit", "")) == "day" else "hour"
+        return dumps(
+            {
+                "unit": unit,
+                "buckets": history.series(self.history, unit, now),
+                "trend": history.trend(self.history, now),
+                "since": min(self.history["hours"], default=""),
+            }
+        )
+
+    async def get_history_detail(self, hash, params):
+        lang = await self.language()
+        unit = "day" if str(params.get("unit", "")) == "day" else "hour"
+        key = str(params.get("key", ""))
+        return dumps(history.detail(self.history, unit, key, lang))
 
     async def set_check(self, hash, params):
         await self.check()

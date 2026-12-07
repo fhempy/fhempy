@@ -10,7 +10,12 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
-      loading: "Prüfe …"
+      loading: "Prüfe …",
+      history: "Verlauf", hours: "48 Stunden", days: "30 Tage", inLog: "im Log", openNow: "offen",
+      trend: "Letzte 7 Tage: {n} Fehler und Warnungen im Log", trendPrev: "Woche davor: {n}", less: "{p} % weniger", more2: "{p} % mehr",
+      pick: "Auf einen Balken tippen, um zu sehen, was da kam.", nothing: "Nichts im Log.", openThen: "An diesem Tag offen",
+      hourOf: "{d}, {h}:00–{e}:00 Uhr", sumOf: "{e} Fehler, {w} Warnungen im Log", noData: "Noch keine Daten, der Verlauf füllt sich ab jetzt.",
+      dayNames: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
     },
     EN: {
       title: "Health check", ok: "Everything is fine", okSub: "No errors, no empty batteries, nothing in the log.",
@@ -18,10 +23,16 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
-      loading: "Checking …"
+      loading: "Checking …",
+      history: "History", hours: "48 hours", days: "30 days", inLog: "in the log", openNow: "open",
+      trend: "Last 7 days: {n} errors and warnings in the log", trendPrev: "week before: {n}", less: "{p} % less", more2: "{p} % more",
+      pick: "Tap a bar to see what came.", nothing: "Nothing in the log.", openThen: "Open on this day",
+      hourOf: "{d}, {h}:00–{e}:00", sumOf: "{e} errors, {w} warnings in the log", noData: "No data yet, the history fills up from now on.",
+      dayNames: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     }
   };
   var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {};
+  var hist = null, unit = "hour", sel = null, det = null;
 
   function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
@@ -31,7 +42,86 @@ function fhempyDoctor(device) {
       try { data = JSON.parse(r); } catch (e) { root.html('<div class="dc-e">' + esc(r) + "</div>"); return; }
       lang = data.lang === "DE" ? "DE" : "EN";
       show();
+      loadHistory();
     });
+  }
+  function loadHistory() {
+    cmd("get " + device + " history " + unit, function (r) {
+      try { hist = JSON.parse(r); } catch (e) { hist = null; }
+      if (sel && !(hist && hist.buckets.some(function (b) { return b.key === sel; }))) { sel = null; det = null; }
+      showHistory();
+      if (sel) loadDetail(sel);
+    });
+  }
+  function loadDetail(key) {
+    cmd("get " + device + " history_detail " + unit + " " + key, function (r) {
+      try { det = JSON.parse(r); } catch (e) { det = null; }
+      showHistory();
+    });
+  }
+  function dayLabel(key) {
+    var d = new Date(key.substr(0, 10) + "T12:00:00");
+    return T[lang].dayNames[d.getDay()] + " " + key.substr(8, 2) + "." + key.substr(5, 2) + ".";
+  }
+  function bucketLabel(key) {
+    if (unit === "day") return dayLabel(key);
+    var h = parseInt(key.substr(11, 2), 10);
+    return tr("hourOf", { d: dayLabel(key), h: h, e: h + 1 });
+  }
+  function showHistory() {
+    var box = root.find(".dc-hist");
+    if (!box.length || !hist) return;
+    var b = hist.buckets || [], max = 1, any = false;
+    b.forEach(function (x) {
+      var o = x.open ? x.open[0] + x.open[1] : 0;
+      max = Math.max(max, x.e + x.w, o);
+      if (x.e || x.w || x.open) any = true;
+    });
+    var t = hist.trend || { week: 0, before: 0 }, trend = tr("trend", { n: t.week });
+    if (t.before) {
+      var p = Math.round((t.week - t.before) * 100 / t.before);
+      trend += " · " + tr("trendPrev", { n: t.before }) + (p ? " (" + tr(p < 0 ? "less" : "more2", { p: Math.abs(p) }) + ")" : "");
+    }
+    var h = '<div class="dc-hh"><div class="dc-h" style="margin:0">' + esc(tr("history")) + '</div><span class="sp"></span>' +
+      '<span class="dc-seg"><button type="button" data-unit="hour"' + (unit === "hour" ? ' class="on"' : "") + ">" + esc(tr("hours")) + "</button>" +
+      '<button type="button" data-unit="day"' + (unit === "day" ? ' class="on"' : "") + ">" + esc(tr("days")) + "</button></span></div>" +
+      '<div class="dc-tr">' + esc(trend) + "</div>";
+    if (!any) {
+      h += '<div class="dc-x">' + esc(tr("noData")) + "</div>";
+    } else {
+      h += '<div class="dc-ch">';
+      b.forEach(function (x, i) {
+        var o = x.open ? x.open[0] + x.open[1] : null, title = bucketLabel(x.key) + ": " + tr("sumOf", { e: x.e, w: x.w }) +
+          (o !== null ? ", " + o + " " + tr("openNow") : "");
+        h += '<div class="dc-c' + (x.key === sel ? " on" : "") + '" data-key="' + esc(x.key) + '" title="' + esc(title) + '">' +
+          '<div class="dc-st"><i class="w" style="height:' + (x.w * 100 / max) + '%"></i><i class="e" style="height:' + (x.e * 100 / max) + '%"></i></div>' +
+          (o !== null ? '<b class="dc-o" style="bottom:' + (o * 100 / max) + '%"></b>' : "") + "</div>";
+      });
+      h += "</div><div class=\"dc-ax\">";
+      b.forEach(function (x, i) {
+        var show = unit === "hour" ? x.key.substr(11, 2) % 6 === 0 : (b.length - 1 - i) % 5 === 0;
+        h += "<span>" + (show ? esc(unit === "hour" ? parseInt(x.key.substr(11, 2), 10) + ":00" : x.key.substr(8, 2) + "." + x.key.substr(5, 2) + ".") : "") + "</span>";
+      });
+      h += '</div><div class="dc-lg"><span><i class="e"></i>' + esc(tr("error")) + " " + esc(tr("inLog")) + '</span><span><i class="w"></i>' +
+        esc(tr("warning")) + " " + esc(tr("inLog")) + '</span><span><b class="dc-o"></b>' + esc(tr("error")) + " + " + esc(tr("warning")) + " " + esc(tr("openNow")) + "</span></div>";
+      if (!sel) h += '<div class="dc-x">' + esc(tr("pick")) + "</div>";
+    }
+    if (sel && det && det.key === sel) {
+      h += '<div class="dc-det"><b>' + esc(bucketLabel(sel)) + "</b> · " + esc(tr("sumOf", { e: det.e, w: det.w }));
+      if (!det.messages.length) h += '<div class="dc-x">' + esc(tr("nothing")) + "</div>";
+      det.messages.forEach(function (m) {
+        h += '<div class="dc-m ' + m.level + '"><span class="n">' + m.count + '×</span><div class="dc-t"><b>' + esc(m.message) + "</b>" +
+          (m.help ? "<p>" + esc(m.help) + "</p>" : "") + "</div></div>";
+      });
+      if (det.open.length) {
+        h += '<div class="dc-h">' + esc(tr("openThen")) + " (" + det.open.length + ")</div>";
+        det.open.forEach(function (f) {
+          h += '<div class="dc-m ' + f.level + '"><span class="n">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t"><b>' + esc(f.title) + "</b></div></div>";
+        });
+      }
+      h += "</div>";
+    }
+    box.html(h);
   }
   function css() {
     if ($("#fhempyDoctorCss").length) return;
@@ -50,6 +140,16 @@ function fhempyDoctor(device) {
       ".dc-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.dc-b button,.dc-top button{height:28px;padding:0 12px;border-radius:14px;border:1px solid #E3E6EB;background:#fff;font-weight:600;font-size:12.5px;cursor:pointer;color:#1C2128}" +
       ".dc-b button.p,.dc-top button.p{background:#3D7FC4;border-color:#3D7FC4;color:#fff}.dc-b button.q{border:0;color:#69717D;background:transparent}" +
       ".dc-e{background:#FDECEC;color:#8A1F1F;border-radius:10px;padding:8px 10px}.dc-x{color:#69717D;font-size:12.5px;margin-top:10px}.dc-x a{cursor:pointer;text-decoration:underline}" +
+      ".dc-hist{background:#fff;border:1px solid #E3E6EB;border-radius:14px;padding:12px 14px;margin:0 0 14px}.dc-hh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dc-hh .sp{flex:1}" +
+      ".dc-seg{display:inline-flex;border:1px solid #E3E6EB;border-radius:14px;overflow:hidden}.dc-seg button{height:26px;padding:0 12px;border:0;background:#fff;font-weight:600;font-size:12.5px;cursor:pointer;color:#69717D}.dc-seg button.on{background:#3D7FC4;color:#fff}" +
+      ".dc-tr{color:#4A525E;font-size:13px;margin:6px 0 10px}.dc-ch{display:flex;align-items:stretch;gap:2px;height:120px;border-bottom:1px solid #E3E6EB}" +
+      ".dc-c{flex:1;position:relative;cursor:pointer;border-radius:4px 4px 0 0;min-width:0}.dc-c:hover,.dc-c.on{background:#EEF3FA}.dc-st{position:absolute;left:12%;right:12%;bottom:0;top:0;display:flex;flex-direction:column;justify-content:flex-end}" +
+      ".dc-st i{display:block;width:100%}.dc-st i.e,.dc-lg i.e{background:#C62828}.dc-st i.w,.dc-lg i.w{background:#E3A008}.dc-st i:first-child{border-radius:3px 3px 0 0}" +
+      ".dc-o{position:absolute;left:50%;width:7px;height:7px;margin:0 0 -3px -3.5px;border-radius:50%;background:#3D7FC4;border:1px solid #fff}" +
+      ".dc-ax{display:flex;gap:2px;font-size:11px;color:#69717D;margin-top:3px}.dc-ax span{flex:1;min-width:0;white-space:nowrap;overflow:visible}" +
+      ".dc-lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#69717D;margin-top:8px}.dc-lg span{display:inline-flex;align-items:center;gap:5px}.dc-lg i{display:inline-block;width:10px;height:10px;border-radius:2px}.dc-lg .dc-o{position:static;margin:0}" +
+      ".dc-det{margin-top:12px;border-top:1px solid #E3E6EB;padding-top:10px}.dc-m{display:flex;gap:10px;align-items:flex-start;padding:7px 0 7px 10px;border-left:3px solid #C9CED6;margin-top:6px}" +
+      ".dc-m.error{border-left-color:#C62828}.dc-m.warning{border-left-color:#E3A008}.dc-m .n{font-weight:700;min-width:34px;color:#4A525E}" +
       "@media (max-width:700px){#fhempyDoctor{border-radius:0;padding:12px}.dc-n{min-width:0;flex:1}}" +
       "</style>");
   }
@@ -71,12 +171,13 @@ function fhempyDoctor(device) {
     items.forEach(function (f) { counts[f.level]++; });
     var h = '<div class="dc-top"><h2>' + esc(tr("title")) + '</h2><span class="s">' + (data.checked ? esc(tr("checked", { t: data.checked })) : "") +
       '</span><span class="sp"></span><button type="button" data-act="check">' + esc(tr("again")) + "</button></div>";
+    var histBox = '<div class="dc-hist"></div>';
     if (!items.length) {
-      h += '<div class="dc-ok"><span style="font-size:30px">✅</span><div><b>' + esc(tr("ok")) + "</b>" + esc(tr("okSub")) + "</div></div>";
+      h += '<div class="dc-ok" style="margin-bottom:14px"><span style="font-size:30px">✅</span><div><b>' + esc(tr("ok")) + "</b>" + esc(tr("okSub")) + "</div></div>" + histBox;
     } else {
       h += '<div class="dc-sum">' + ["error", "warning", "info"].map(function (l) {
         return '<div class="dc-n ' + l.charAt(0) + '"><b>' + counts[l] + "</b>" + esc(tr(l)) + "</div>";
-      }).join("") + "</div>";
+      }).join("") + "</div>" + histBox;
       ["error", "warning", "info"].forEach(function (l) {
         var list = items.filter(function (f) { return f.level === l; });
         if (!list.length) return;
@@ -90,6 +191,7 @@ function fhempyDoctor(device) {
     }
     if (data.ignored) h += '<div class="dc-x">' + esc(tr("ignored", { n: data.ignored })) + ' · <a data-act="unignore">' + esc(tr("unignore")) + "</a></div>";
     root.html(h);
+    showHistory();
   }
   // FHEM answers a set empty when fhempy needs longer than 50 ms: the page
   // waits until the findings have a new version
@@ -119,6 +221,16 @@ function fhempyDoctor(device) {
   root.on("click", "[data-more]", function () { var id = $(this).attr("data-more"); open[id] = !open[id]; show(); });
   root.on("click", "[data-act=check]", function () { setThen("check"); });
   root.on("click", "[data-act=unignore]", function () { setThen("unignore_all"); });
+  root.on("click", "[data-unit]", function () {
+    var u = $(this).attr("data-unit");
+    if (u === unit) return;
+    unit = u; sel = null; det = null; loadHistory();
+  });
+  root.on("click", ".dc-c", function () {
+    var key = $(this).attr("data-key");
+    if (sel === key) { sel = null; det = null; showHistory(); return; }
+    sel = key; det = null; showHistory(); loadDetail(key);
+  });
 
   css();
   root.html('<div class="dc-x">' + esc(T.EN.loading) + "</div>");
