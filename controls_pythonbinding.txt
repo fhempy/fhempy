@@ -12,7 +12,7 @@ UPD 2026-10-22_23:42:33 7897 www/fhempy/bmw.png
 UPD 2026-10-22_23:42:33 4236 www/fhempy/discover_upnp.png
 UPD 2026-12-05_17:37:48 41126 www/fhempy/discovery.js
 UPD 2026-10-22_23:42:33 962 www/fhempy/dlna_dmr.svg
-UPD 2026-12-07_20:12:18 9869 www/fhempy/doctor.js
+UPD 2026-12-07_20:25:38 18012 www/fhempy/doctor.js
 UPD 2026-12-05_22:42:49 263573 www/fhempy/doif_editor.js
 UPD 2026-11-30_23:16:08 6008 www/fhempy/doif_editor_inject.js
 UPD 2026-12-05_22:42:49 19952 www/fhempy/doif_editor_pro.js
