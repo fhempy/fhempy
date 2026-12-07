@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 import socket
@@ -84,7 +85,8 @@ class esphome(FhemModule):
             return
 
         hostname = socket.gethostname()
-        local_ip = socket.gethostbyname(hostname)
+        # name resolution can take seconds (DNS timeout), not in the loop
+        local_ip = await asyncio.to_thread(socket.gethostbyname, hostname)
         await fhem.CommandDefine(
             self.hash,
             "esphome_dashboard weblink iframe http://"

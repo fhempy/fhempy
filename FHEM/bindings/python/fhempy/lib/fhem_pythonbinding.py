@@ -105,7 +105,9 @@ def getFhemPyDeviceByName(name):
 async def activate_internal_modules():
     for im in conf["internal_modules"]:
         await pkg_installer.check_and_install_dependencies("core/" + im)
-        module_object = importlib.import_module("fhempy.lib.core." + im + "." + im)
+        module_object = await utils.import_module(
+            "fhempy.lib.core." + im + "." + im
+        )
         # create instance of class with logger
         module_class = getattr(module_object, im)
         instance = module_class()

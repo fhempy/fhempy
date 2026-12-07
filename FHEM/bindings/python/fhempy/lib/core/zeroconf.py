@@ -6,7 +6,6 @@ from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
 
 
 class zeroconf:
-
     instance: "zeroconf" = None
 
     @staticmethod
@@ -22,8 +21,9 @@ class zeroconf:
         self.zeroconf = self.async_zeroconf.zeroconf
 
     async def register_service(self, type, name, port, properties):
+        # name resolution can take seconds (DNS timeout), not in the loop
         hostname = socket.gethostname()
-        local_ip = socket.gethostbyname(hostname)
+        local_ip = await asyncio.to_thread(socket.gethostbyname, hostname)
         info = AsyncServiceInfo(
             type + "._tcp.local.",
             name + "." + type + "._tcp.local.",

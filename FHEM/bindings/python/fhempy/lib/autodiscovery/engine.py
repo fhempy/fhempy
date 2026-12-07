@@ -408,7 +408,9 @@ class Engine:
             return
         if self._ble is None:
             try:
-                scanner_module = importlib.import_module("fhempy.lib.core.ble_scanner")
+                scanner_module = await utils.import_module(
+                    "fhempy.lib.core.ble_scanner"
+                )
             except ImportError:
                 self.ble_state = "not available (bleak missing)"
                 return
