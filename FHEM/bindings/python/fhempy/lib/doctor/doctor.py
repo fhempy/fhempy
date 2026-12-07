@@ -190,23 +190,22 @@ class doctor(generic.FhemModule):
             os.getcwd(), ".fhempy", "doctor", f"{self.hash['NAME']}.json"
         )
 
-    def load(self):
+    def _read_json(self, path):
         try:
-            with open(self.data_path(), encoding="utf-8") as file:
+            with open(path, encoding="utf-8") as file:
                 data = json.load(file)
-            self.ignored = {str(i) for i in data.get("ignored", [])}
-            self.read = {str(i) for i in data.get("read", [])}
+            return data if isinstance(data, dict) else {}
         except FileNotFoundError:
-            pass
+            return {}
         except (OSError, ValueError):
-            self.logger.exception("Failed to read the hidden findings")
-        try:
-            with open(self.history_path(), encoding="utf-8") as file:
-                self.history = history.clean(json.load(file))
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError):
-            self.logger.exception("Failed to read the history")
+            self.logger.exception(f"Failed to read {path}")
+            return {}
+
+    def load(self):
+        data = self._read_json(self.data_path())
+        self.ignored = {str(i) for i in data.get("ignored", [])}
+        self.read = {str(i) for i in data.get("read", [])}
+        self.history = history.clean(self._read_json(self.history_path()))
 
     def history_path(self):
         return self.data_path()[: -len(".json")] + "_history.json"
@@ -235,14 +234,20 @@ class doctor(generic.FhemModule):
 
     def history_changed(self):
         """stores the history at most once a minute"""
-        if self._history_task is not None and not self._history_task.done():
-            return
+        self._history_task = self.later(
+            self._history_task, HISTORY_SAVE_DELAY, self.save_history
+        )
 
-        async def later():
-            await asyncio.sleep(HISTORY_SAVE_DELAY)
-            await self.save_history()
+    def later(self, task, delay, func):
+        """runs func after delay unless task (the last one) still waits"""
+        if task is not None and not task.done():
+            return task
 
-        self._history_task = self.create_async_task(later())
+        async def run():
+            await asyncio.sleep(delay)
+            await func()
+
+        return self.create_async_task(run())
 
     # --- start --------------------------------------------------------------
 
@@ -360,14 +365,7 @@ class doctor(generic.FhemModule):
             self.schedule_check()
 
     def schedule_check(self):
-        if self._global_task is not None and not self._global_task.done():
-            return
-
-        async def later():
-            await asyncio.sleep(GLOBAL_DELAY)
-            await self.check()
-
-        self._global_task = self.create_async_task(later())
+        self._global_task = self.later(self._global_task, GLOBAL_DELAY, self.check)
 
     # --- checks -------------------------------------------------------------
 

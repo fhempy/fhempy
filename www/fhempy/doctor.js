@@ -11,12 +11,7 @@ function fhempyDoctor(device) {
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
       kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
-      loading: "Prüfe …",
-      history: "Verlauf", hours: "48 Stunden", days: "30 Tage", inLog: "im Log", openNow: "offen",
-      trend: "Letzte 7 Tage: {n} Fehler und Warnungen im Log", trendPrev: "Woche davor: {n}", less: "{p} % weniger", more2: "{p} % mehr",
-      pick: "Auf einen Balken tippen, um zu sehen, was da kam.", nothing: "Nichts im Log.", openThen: "An diesem Tag offen",
-      hourOf: "{d}, {h}:00–{e}:00 Uhr", sumOf: "{e} Fehler, {w} Warnungen im Log", noData: "Noch keine Daten, der Verlauf füllt sich ab jetzt.",
-      dayNames: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
+      loading: "Prüfe …"
     },
     EN: {
       title: "Health check", ok: "Everything is fine", okSub: "No errors, no empty batteries, nothing in the log.",
@@ -25,14 +20,21 @@ function fhempyDoctor(device) {
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
       kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
-      loading: "Checking …",
-      history: "History", hours: "48 hours", days: "30 days", inLog: "in the log", openNow: "open",
-      trend: "Last 7 days: {n} errors and warnings in the log", trendPrev: "week before: {n}", less: "{p} % less", more2: "{p} % more",
-      pick: "Tap a bar to see what came.", nothing: "Nothing in the log.", openThen: "Open on this day",
-      hourOf: "{d}, {h}:00–{e}:00", sumOf: "{e} errors, {w} warnings in the log", noData: "No data yet, the history fills up from now on.",
-      dayNames: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+      loading: "Checking …"
     }
   };
+  // texts of the history: key, German, English
+  [
+    ["history", "Verlauf", "History"], ["hours", "48 Stunden", "48 hours"], ["days", "30 Tage", "30 days"],
+    ["inLog", "im Log", "in the log"], ["openNow", "offen", "open"],
+    ["trend", "Letzte 7 Tage: {n} Fehler und Warnungen im Log", "Last 7 days: {n} errors and warnings in the log"],
+    ["trendPrev", "Woche davor: {n}", "week before: {n}"], ["less", "{p} % weniger", "{p} % less"], ["more2", "{p} % mehr", "{p} % more"],
+    ["pick", "Auf einen Balken tippen, um zu sehen, was da kam.", "Tap a bar to see what came."],
+    ["nothing", "Nichts im Log.", "Nothing in the log."], ["openThen", "An diesem Tag offen", "Open on this day"],
+    ["hourOf", "{d}, {h}:00–{e}:00 Uhr", "{d}, {h}:00–{e}:00"], ["sumOf", "{e} Fehler, {w} Warnungen im Log", "{e} errors, {w} warnings in the log"],
+    ["noData", "Noch keine Daten, der Verlauf füllt sich ab jetzt.", "No data yet, the history fills up from now on."],
+    ["dayNames", ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]]
+  ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
   var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {};
   var hist = null, unit = "hour", sel = null, det = null;
 
