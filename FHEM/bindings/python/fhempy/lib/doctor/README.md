@@ -21,7 +21,7 @@ define doctor fhempy doctor
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
 
-Every finding can be hidden for good (*Don't show again*), log entries can be marked as read (they come back when the message appears again).
+Every finding can be hidden for good (*Don't show again*), log entries can be marked as read (they come back when the message appears again). *Mark all as read* (`set doctor mark_all_read`) marks every error, warning and note as read at once: a log entry comes back when the message appears again, any other finding when its problem was gone and comes again.
 
 ## How it works
 
@@ -36,6 +36,8 @@ Readings: `state` (`ok`, `2 errors, 5 warnings`), `errors`, `warnings`, `infos`.
 | `set doctor check` | checks everything again now |
 | `set doctor ignore <id>` | hides a finding for good |
 | `set doctor unignore_all` | shows all hidden findings again |
+| `set doctor mark_all_read` | marks all errors, warnings and notes as read |
+| `set doctor unread_all` | shows the findings marked as read again |
 | `set doctor fix save` / `fix motd` / `fix log:<id>` | saves, hides the security notice, marks a log entry as read |
 | `get doctor findings` | all findings as JSON |
 
