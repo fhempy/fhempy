@@ -2,6 +2,37 @@
 
 <!-- version list -->
 
+## v2.27.7 (2026-12-07)
+
+### Bug Fixes
+
+- **bindingsio**: Give a busy fhempy more time before closing the connection
+  ([#1166](https://github.com/fhempy/fhempy/pull/1166),
+  [`bfcdfbb`](https://github.com/fhempy/fhempy/commit/bfcdfbbca547cb4dcac940e004e884fa749da808))
+
+- **core**: Load libc without ldconfig and spread the first gc freeze of workers
+  ([#1167](https://github.com/fhempy/fhempy/pull/1167),
+  [`7db2ac5`](https://github.com/fhempy/fhempy/commit/7db2ac518e52a90628ad327b3499353e03a157b5))
+
+- **doctor**: Group log lines outside the event loop
+  ([#1169](https://github.com/fhempy/fhempy/pull/1169),
+  [`469ce77`](https://github.com/fhempy/fhempy/commit/469ce7721a450e29a5f1075e6254ad7f29a277fc))
+
+- **tuya**: Empty or invalid tuya_spec attributes don't break Define
+  ([#1168](https://github.com/fhempy/fhempy/pull/1168),
+  [`ed82a71`](https://github.com/fhempy/fhempy/commit/ed82a716913f18119e246b8bd34d4a0452fbc2e0))
+
+### Features
+
+- **doctor**: History of errors and warnings per hour and day
+  ([#1171](https://github.com/fhempy/fhempy/pull/1171),
+  [`0acc3f1`](https://github.com/fhempy/fhempy/commit/0acc3f1a533004f377214d6a8451f5942ea49f04))
+
+- **doctor**: Mark all errors and warnings as read
+  ([#1170](https://github.com/fhempy/fhempy/pull/1170),
+  [`d210622`](https://github.com/fhempy/fhempy/commit/d2106220362ccd08e1fee1de3f81dd2bfb0adf44))
+
+
 ## v2.27.6 (2026-12-06)
 
 ### Bug Fixes
