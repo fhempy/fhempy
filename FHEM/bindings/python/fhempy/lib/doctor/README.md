@@ -23,6 +23,12 @@ define doctor fhempy doctor
 
 Every finding can be hidden for good (*Don't show again*), log entries can be marked as read (they come back when the message appears again). *Mark all as read* (`set doctor mark_all_read`) marks every error, warning and note as read at once: a log entry comes back when the message appears again, any other finding when its problem was gone and comes again.
 
+## History
+
+Above the findings a chart shows how many errors and warnings came into the FHEM log per hour (last 48 hours) or per day (last 30 days), stacked red/amber, and as a blue dot how many errors and warnings (batteries, unreachable devices, rules ...) were open at that time. Above the chart: the last 7 days compared with the week before, so you see whether it gets better step by step. A click on a bar lists what came in that hour or on that day (most frequent first, explained) and which findings were open on that day.
+
+The history is kept for 30 days in `.fhempy/doctor/<name>_history.json`. Log lines read again after a restart are not counted twice.
+
 ## How it works
 
 Nothing is polled. FHEM hands every log line to the device (`%logInform`, like the event monitor of FHEMWEB), lines of level 0–2 are collected and fhempy is told with one event at most every 2 seconds (reading `log_new`). At start the end of the current log file is read once. Devices are checked again after changes in FHEM (define, delete, attr, save) and once an hour, because whether a device went quiet is a question of time.
@@ -40,6 +46,8 @@ Readings: `state` (`ok`, `2 errors, 5 warnings`), `errors`, `warnings`, `infos`.
 | `set doctor unread_all` | shows the findings marked as read again |
 | `set doctor fix save` / `fix motd` / `fix log:<id>` | saves, hides the security notice, marks a log entry as read |
 | `get doctor findings` | all findings as JSON |
+| `get doctor history hour` / `history day` | errors and warnings per hour / day as JSON |
+| `get doctor history_detail day 2026-12-05` | what came on a day (or `hour 2026-12-05T10`) as JSON |
 
 ## Attributes
 

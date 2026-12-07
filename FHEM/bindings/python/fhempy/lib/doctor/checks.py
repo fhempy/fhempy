@@ -495,11 +495,19 @@ def add_log_lines(lines, groups):
     return group_log(parse_log(lines), groups)
 
 
+def group_log_lines(lines, groups):
+    """like add_log_lines, also returns the entries with their group key
+    [(time, level, message, key)] (for the history), blocking"""
+    entries = [(*entry, normalize(entry[2])) for entry in parse_log(lines)]
+    return group_log(entries, groups), entries
+
+
 def group_log(entries, groups=None, max_groups=200):
     """adds log entries to groups {key: {count, first, last, level, message}}"""
     groups = {} if groups is None else groups
-    for time_, level, message in entries:
-        key = normalize(message)
+    for entry in entries:
+        time_, level, message = entry[:3]
+        key = entry[3] if len(entry) > 3 else normalize(message)
         group = groups.get(key)
         if group is None:
             if len(groups) >= max_groups:
