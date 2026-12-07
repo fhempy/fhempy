@@ -224,7 +224,7 @@ async def worker_binding(websocket):
     )
     fhem.updateConnection(pb)
     capabilities_task = asyncio.create_task(fhem.detect_capabilities())
-    trim_task = asyncio.create_task(memory.trim_periodically())
+    trim_task = asyncio.create_task(memory.trim_periodically(worker_group))
     try:
         await read_messages(pb, websocket)
     except asyncio.CancelledError:

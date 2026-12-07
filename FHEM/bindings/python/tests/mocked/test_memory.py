@@ -121,3 +121,25 @@ async def test_freeze_without_malloc_trim(monkeypatch):
     await asyncio.sleep(0.1)
     task.cancel()
     assert len(calls) >= 2
+
+
+def test_workers_start_their_first_check_later_and_spread():
+    assert memory.first_delay() == memory.FIRST_TRIM_DELAY
+    delays = {memory.first_delay(g) for g in ("homekit", "mcp_server", "fusionsolar")}
+    assert all(d > memory.FIRST_TRIM_DELAY for d in delays)
+    assert memory.first_delay("homekit") == memory.first_delay("homekit")
+    assert len({memory.first_delay(f"group{i}") for i in range(20)}) > 1
+
+
+def test_libc_without_find_library(monkeypatch):
+    import ctypes.util
+
+    def find_library(name):
+        raise AssertionError("runs ldconfig/gcc as subprocess")
+
+    monkeypatch.setattr(ctypes.util, "find_library", find_library)
+    try:
+        libc = memory._load_libc()
+    except OSError:
+        pytest.skip("no glibc")
+    assert libc.malloc_trim
