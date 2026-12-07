@@ -450,10 +450,30 @@ class tuya(generic.FhemModule):
         self.tuya_spec_status = await fhem.AttrVal(
             self.hash["NAME"], "tuya_spec_status", "[]"
         )
-        self.tuya_spec_functions = ast.literal_eval(self.tuya_spec_functions)
-        self.tuya_spec_status = ast.literal_eval(self.tuya_spec_status)
+        self.tuya_spec_functions = self._parse_spec(
+            "tuya_spec_functions", self.tuya_spec_functions
+        )
+        self.tuya_spec_status = self._parse_spec(
+            "tuya_spec_status", self.tuya_spec_status
+        )
 
         self._convert_values_to_json()
+
+    def _parse_spec(self, attr, value):
+        """List of the attribute value, [] if it is empty (e.g. FHEM answered
+        nothing because the connection was closing) or invalid: the
+        specification is then taken from the cloud again."""
+        if not str(value).strip():
+            return []
+        try:
+            spec = ast.literal_eval(str(value))
+        except (ValueError, SyntaxError, MemoryError, RecursionError):
+            self.logger.warning(f"Attribute {attr} is invalid, ignored")
+            return []
+        if not isinstance(spec, list):
+            self.logger.warning(f"Attribute {attr} is no list, ignored")
+            return []
+        return spec
 
     def _convert_values_to_json(self):
         for spec in self.tuya_spec_functions + self.tuya_spec_status:
