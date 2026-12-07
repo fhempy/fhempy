@@ -9,6 +9,7 @@ function fhempyDoctor(device) {
       error: "Fehler", warning: "Warnungen", info: "Hinweise", checked: "geprüft um {t}", again: "Jetzt prüfen",
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
+      allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
       kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
       loading: "Prüfe …",
       history: "Verlauf", hours: "48 Stunden", days: "30 Tage", inLog: "im Log", openNow: "offen",
@@ -22,6 +23,7 @@ function fhempyDoctor(device) {
       error: "Errors", warning: "Warnings", info: "Notes", checked: "checked at {t}", again: "Check now",
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
+      allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
       kinds: { battery: "🔋", dead: "💤", offline: "📡", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
       loading: "Checking …",
       history: "History", hours: "48 hours", days: "30 days", inLog: "in the log", openNow: "open",
@@ -170,7 +172,9 @@ function fhempyDoctor(device) {
     var items = data.findings || [], counts = { error: 0, warning: 0, info: 0 };
     items.forEach(function (f) { counts[f.level]++; });
     var h = '<div class="dc-top"><h2>' + esc(tr("title")) + '</h2><span class="s">' + (data.checked ? esc(tr("checked", { t: data.checked })) : "") +
-      '</span><span class="sp"></span><button type="button" data-act="check">' + esc(tr("again")) + "</button></div>";
+      '</span><span class="sp"></span>' +
+      (items.length ? '<button type="button" data-act="read">' + esc(tr("allRead")) + "</button>" : "") +
+      '<button type="button" data-act="check">' + esc(tr("again")) + "</button></div>";
     var histBox = '<div class="dc-hist"></div>';
     if (!items.length) {
       h += '<div class="dc-ok" style="margin-bottom:14px"><span style="font-size:30px">✅</span><div><b>' + esc(tr("ok")) + "</b>" + esc(tr("okSub")) + "</div></div>" + histBox;
@@ -189,6 +193,7 @@ function fhempyDoctor(device) {
         });
       });
     }
+    if (data.read) h += '<div class="dc-x">' + esc(tr("read", { n: data.read })) + ' · <a data-act="unread">' + esc(tr("unread")) + "</a></div>";
     if (data.ignored) h += '<div class="dc-x">' + esc(tr("ignored", { n: data.ignored })) + ' · <a data-act="unignore">' + esc(tr("unignore")) + "</a></div>";
     root.html(h);
     showHistory();
@@ -231,6 +236,8 @@ function fhempyDoctor(device) {
     if (sel === key) { sel = null; det = null; showHistory(); return; }
     sel = key; det = null; showHistory(); loadDetail(key);
   });
+  root.on("click", "[data-act=read]", function () { setThen("mark_all_read"); });
+  root.on("click", "[data-act=unread]", function () { setThen("unread_all"); });
 
   css();
   root.html('<div class="dc-x">' + esc(T.EN.loading) + "</div>");

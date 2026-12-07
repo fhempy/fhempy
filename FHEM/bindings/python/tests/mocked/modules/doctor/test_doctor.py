@@ -207,6 +207,26 @@ async def test_module(mocker, tmp_path, monkeypatch):
         (tmp_path / ".fhempy" / "doctor" / "doc_history.json").read_text()
     )
     assert "2026-12-05T10" in stored["hours"] or stored["hours"] == {}
+
+    # mark all as read: hidden while the problem lasts
+    await module.set_mark_all_read(hash, {})
+    data = json.loads(await module.get_findings(hash, {}))
+    assert data["findings"] == [] and data["read"] > 0
+    assert mock_fhem.readings["doc"]["state"] == "ok"
+    stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
+    assert "battery:Fenster" in stored["read"]
+    # a log message which comes again is shown again
+    fake.buffer = [LOG[4]]
+    await module.handle_event("doc", "log_new", "1")
+    ids = [f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]]
+    assert len(ids) == 1 and ids[0].startswith("log:")
+    # a problem which is gone and comes back is shown again
+    module.read.add("battery:Gone")
+    await module.check()
+    assert "battery:Gone" not in module.read and "battery:Fenster" in module.read
+    await module.set_unread_all(hash, {})
+    ids = [f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]]
+    assert "battery:Fenster" in ids
     assert "unknown fix" in await module.set_fix(hash, {"id": "nope"})
 
     # global changes check again
@@ -257,6 +277,35 @@ def test_rule_uses_missing_device():
     found = [f for f in checks.device_findings(infos, "EN") if f["kind"] == "missing"]
     assert [f["device"] for f in found] == ["r1"]
     assert "Gone, Old_Lamp" in found[0]["title"]
+
+
+def test_long_log_message_is_cut_before_grouping():
+    huge = "Dump " + "x 1 " * 200000
+    assert len(checks.normalize(huge)) <= 200
+    assert checks.normalize("Error 12 in a") == checks.normalize("Error 13 in a")
+
+
+@pytest.mark.asyncio
+async def test_add_log_groups_in_thread_and_keeps_removed_entries_removed(mocker):
+    module = doctor(logger)
+    line = "2026.12.05 10:00:01 1: Cannot load module MAX\n"
+    await module.add_log([line])
+    assert list(module.log_groups) == ["Cannot load module MAX"]
+
+    # an entry fixed while the next lines are grouped stays removed
+    original = checks.group_log_lines
+
+    def slow(lines, groups):
+        module.log_groups.pop("Cannot load module MAX", None)
+        return original(lines, groups)
+
+    mocker.patch.object(checks, "group_log_lines", slow)
+    await module.add_log(["2026.12.05 10:00:02 1: Other problem\n"])
+    assert list(module.log_groups) == ["Other problem"]
+    await module.add_log([])
+    assert list(module.log_groups) == ["Other problem"]
+    # the history counts the lines too
+    assert module.history["hours"]["2026-12-05T10"]["e"] == 2
 
 
 def test_history():

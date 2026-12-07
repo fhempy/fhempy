@@ -30,12 +30,19 @@ import ctypes.util
 import gc
 import logging
 import time
+import zlib
 
 logger = logging.getLogger(__name__)
 
 # after the connection to FHEM, FHEM defines all devices meanwhile (s)
 FIRST_TRIM_DELAY = 120
 TRIM_INTERVAL = 3600
+# workers start together with the core, their first full check follows later
+# one after the other: at the same time they compete for CPU and memory, on a
+# Raspberry Pi with little RAM each one took up to a minute (s)
+WORKER_FIRST_DELAY = 180
+WORKER_STAGGER = 30
+WORKER_SLOTS = 8
 # full check after the last removed device, removals meanwhile postpone it (s)
 REMOVAL_SETTLE = 60
 # a full check is logged as INFO from this duration on (s)
@@ -52,12 +59,30 @@ last_collection_start = None
 _removed = None
 
 
+def _load_libc():
+    """glibc without ctypes.util.find_library, which runs ldconfig (and gcc)
+    as subprocesses and took more than a second on a Raspberry Pi."""
+    try:
+        return ctypes.CDLL("libc.so.6")
+    except OSError:
+        return ctypes.CDLL(ctypes.util.find_library("c"))
+
+
+def first_delay(worker=None):
+    """Seconds after the start until the first full check, workers spread
+    over WORKER_SLOTS slots by their name."""
+    if worker is None:
+        return FIRST_TRIM_DELAY
+    slot = zlib.crc32(worker.encode("utf-8")) % WORKER_SLOTS
+    return WORKER_FIRST_DELAY + slot * WORKER_STAGGER
+
+
 def _get_malloc_trim():
     global _malloc_trim, _loaded
     if not _loaded:
         _loaded = True
         try:
-            libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
+            libc = _load_libc()
             _malloc_trim = libc.malloc_trim
             _malloc_trim.argtypes = [ctypes.c_size_t]
             _malloc_trim.restype = ctypes.c_int
@@ -147,11 +172,13 @@ async def _trim(malloc_trim):
         logger.debug("malloc_trim failed", exc_info=True)
 
 
-async def trim_periodically():
+async def trim_periodically(worker=None):
+    """worker: name of the worker process, None in the core"""
     global _removed
     _removed = asyncio.Event()
-    await asyncio.sleep(FIRST_TRIM_DELAY)
-    malloc_trim = _get_malloc_trim()
+    await asyncio.sleep(first_delay(worker))
+    # loading the C library reads files, not in the event loop
+    malloc_trim = await asyncio.to_thread(_get_malloc_trim)
     if malloc_trim is None:
         logger.debug("malloc_trim not available, memory isn't trimmed")
     # removals during the startup are covered by the first collection

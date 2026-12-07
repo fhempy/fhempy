@@ -55,18 +55,19 @@ def _hour(data, key):
 
 
 def add_log(data, entries):
-    """counts log entries [(time, level, message)] of parse_log, only those
+    """counts log entries [(time, level, message[, key])] of parse_log, only those
     newer than the last one counted. Returns how many were counted."""
     added = 0
     last = data.get("last", "")
-    for time_, level, message in entries:
+    for entry in entries:
+        time_, level, message = entry[:3]
         time_ = log_time(time_)
         if time_ <= last:
             continue
         last = time_
         hour = _hour(data, hour_key(time_))
         hour["e" if level <= 1 else "w"] += 1
-        key = checks.normalize(message)
+        key = entry[3] if len(entry) > 3 else checks.normalize(message)
         item = hour["m"].get(key)
         if item is None:
             if len(hour["m"]) >= MAX_MESSAGES:

@@ -455,9 +455,14 @@ def global_findings(state, lang="EN"):
 # --- log ---------------------------------------------------------------------
 
 
+MAX_MESSAGE = 1000
+
+
 def normalize(message):
     """log message without numbers, addresses and times: messages which only
     differ in them are one group"""
+    # only the start is shown, long messages (e.g. dumps) cost much time
+    message = message[:MAX_MESSAGE]
     text_ = re.sub(r",? <\$?\w+> (?:line|chunk) \d+\.?", "", message)
     text_ = re.sub(r"\bat \S+ line \d+\.?", "at <code>", text_)
     text_ = re.sub(r"0x[0-9a-fA-F]+", "#", text_)
@@ -485,11 +490,24 @@ def parse_log(lines):
     return result
 
 
+def add_log_lines(lines, groups):
+    """group_log of the raw log lines, blocking"""
+    return group_log(parse_log(lines), groups)
+
+
+def group_log_lines(lines, groups):
+    """like add_log_lines, also returns the entries with their group key
+    [(time, level, message, key)] (for the history), blocking"""
+    entries = [(*entry, normalize(entry[2])) for entry in parse_log(lines)]
+    return group_log(entries, groups), entries
+
+
 def group_log(entries, groups=None, max_groups=200):
     """adds log entries to groups {key: {count, first, last, level, message}}"""
     groups = {} if groups is None else groups
-    for time_, level, message in entries:
-        key = normalize(message)
+    for entry in entries:
+        time_, level, message = entry[:3]
+        key = entry[3] if len(entry) > 3 else normalize(message)
         group = groups.get(key)
         if group is None:
             if len(groups) >= max_groups:

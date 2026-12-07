@@ -109,9 +109,14 @@ my $write_deep_recursion = 0;
 my $keepalive_interval = 30;
 my $keepalive_timeout = 90;
 # After a function timeout the peer gets this long to answer a ping,
-# otherwise the connection is closed and further commands return at once
-# instead of freezing FHEM for the full timeout each.
-my $alive_check_timeout = 5;
+# otherwise the connection is closed. Meanwhile further commands only wait
+# $suspect_timeout, so FHEM doesn't freeze. A busy fhempy (e.g. a Raspberry Pi
+# under load right after the start) doesn't answer for many seconds, closing
+# the connection then restarts fhempy and makes the load even worse.
+my $alive_check_timeout = 30;
+# within the startup phase after connecting, fhempy defines all devices
+my $alive_check_startup_timeout = 90;
+my $alive_check_startup_phase = 300;
 # function timeout while an alive check is running
 my $suspect_timeout = 500;
 
@@ -491,7 +496,15 @@ BindingsIo_checkAlive($) {
   RemoveInternalTimer($hash, 'BindingsIo_aliveCheckTimeout');
   # fhempy (websockets) answers with a pong, which updates .lastReceived
   syswrite($hash->{TCPDev}, BindingsIo_wsFrame(0x9, "alive"));
-  InternalTimer(gettimeofday()+$alive_check_timeout, 'BindingsIo_aliveCheckTimeout', $hash, 0);
+  InternalTimer(gettimeofday()+BindingsIo_aliveCheckSeconds($hash), 'BindingsIo_aliveCheckTimeout', $hash, 0);
+}
+
+sub
+BindingsIo_aliveCheckSeconds($) {
+  my ($hash) = @_;
+
+  my $connected = time - ($hash->{connecttime} // 0);
+  return $connected < $alive_check_startup_phase ? $alive_check_startup_timeout : $alive_check_timeout;
 }
 
 sub
@@ -501,7 +514,7 @@ BindingsIo_aliveCheckTimeout($) {
   my $sent = delete $hash->{".aliveCheckSent"};
   return if (!defined($sent) || $hash->{STATE} eq "disconnected" || !DevIo_IsOpen($hash));
   if (($hash->{".lastReceived"} // 0) < $sent) {
-    Log3 $hash, 1, "BindingsIo ($hash->{NAME}): ".$hash->{BindingType}." didn't answer within ".$alive_check_timeout."s, closing connection";
+    Log3 $hash, 1, "BindingsIo ($hash->{NAME}): ".$hash->{BindingType}." didn't answer within ".int(time - $sent)."s, closing connection";
     DevIo_Disconnected($hash);
   }
 }
