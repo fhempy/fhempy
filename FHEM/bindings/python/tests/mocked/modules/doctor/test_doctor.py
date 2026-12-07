@@ -193,6 +193,26 @@ async def test_module(mocker, tmp_path, monkeypatch):
     stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
     assert stored["ignored"] == ["battery:Fenster"]
     await module.set_unignore_all(hash, {})
+
+    # mark all as read: hidden while the problem lasts
+    await module.set_mark_all_read(hash, {})
+    data = json.loads(await module.get_findings(hash, {}))
+    assert data["findings"] == [] and data["read"] > 0
+    assert mock_fhem.readings["doc"]["state"] == "ok"
+    stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
+    assert "battery:Fenster" in stored["read"]
+    # a log message which comes again is shown again
+    fake.buffer = [LOG[4]]
+    await module.handle_event("doc", "log_new", "1")
+    ids = [f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]]
+    assert len(ids) == 1 and ids[0].startswith("log:")
+    # a problem which is gone and comes back is shown again
+    module.read.add("battery:Gone")
+    await module.check()
+    assert "battery:Gone" not in module.read and "battery:Fenster" in module.read
+    await module.set_unread_all(hash, {})
+    ids = [f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]]
+    assert "battery:Fenster" in ids
     assert "unknown fix" in await module.set_fix(hash, {"id": "nope"})
 
     # global changes check again

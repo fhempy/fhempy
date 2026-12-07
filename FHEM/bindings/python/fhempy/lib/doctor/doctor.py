@@ -68,6 +68,9 @@ class doctor(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.ignored = set()
+        # marked as read: hidden while the problem lasts, shown again when it
+        # is gone and comes back (log entries: when the message comes again)
+        self.read = set()
         self.log_groups = {}
         self.findings = []
         self.checked = None
@@ -91,6 +94,12 @@ class doctor(generic.FhemModule):
                     "help": "Hides a finding for good (id from get findings).",
                 },
                 "unignore_all": {"help": "Shows all hidden findings again."},
+                "mark_all_read": {
+                    "help": "Marks all errors, warnings and notes as read. They "
+                    "come back when the problem is gone and comes again (log "
+                    "entries when the message appears again)."
+                },
+                "unread_all": {"help": "Shows the findings marked as read again."},
                 "fix": {
                     "args": ["id"],
                     "text": True,
@@ -171,6 +180,7 @@ class doctor(generic.FhemModule):
             with open(self.data_path(), encoding="utf-8") as file:
                 data = json.load(file)
             self.ignored = {str(i) for i in data.get("ignored", [])}
+            self.read = {str(i) for i in data.get("read", [])}
         except FileNotFoundError:
             pass
         except (OSError, ValueError):
@@ -185,7 +195,10 @@ class doctor(generic.FhemModule):
         os.replace(tmp, path)
 
     async def save(self):
-        text = json.dumps({"ignored": sorted(self.ignored)}, ensure_ascii=False)
+        text = json.dumps(
+            {"ignored": sorted(self.ignored), "read": sorted(self.read)},
+            ensure_ascii=False,
+        )
         await utils.run_blocking(functools.partial(self._write, text))
 
     # --- start --------------------------------------------------------------
@@ -368,13 +381,19 @@ class doctor(generic.FhemModule):
             )
             findings += checks.global_findings(data, lang)
             self.findings = findings
+            # a problem which is gone is shown again when it comes back
+            current = {f["id"] for f in findings}
+            if self.read - current:
+                self.read &= current
+                await self.save()
             self.logfile = data.get("logfile", "")
             self.checked = time.time()
             await self.publish()
 
     def visible(self, lang):
         log = checks.log_findings(self.log_groups, lang) if self.log_groups else []
-        items = [f for f in self.findings + log if f["id"] not in self.ignored]
+        hidden = self.ignored | self.read
+        items = [f for f in self.findings + log if f["id"] not in hidden]
         return sorted(items, key=lambda f: LEVELS.index(f["level"]))
 
     async def publish(self):
@@ -414,6 +433,7 @@ class doctor(generic.FhemModule):
                 "lang": lang,
                 "findings": items,
                 "ignored": len(self.ignored),
+                "read": len(self.read - self.ignored),
                 "checked": checked,
                 "version": self.version,
                 "log": str(self._attr_read_log) == "1",
@@ -433,6 +453,20 @@ class doctor(generic.FhemModule):
 
     async def set_unignore_all(self, hash, params):
         self.ignored = set()
+        await self.save()
+        await self.publish()
+        return ""
+
+    async def set_mark_all_read(self, hash, params):
+        self.read |= {f["id"] for f in self.findings}
+        # log entries are forgotten until the message comes again
+        self.log_groups = {}
+        await self.save()
+        await self.publish()
+        return ""
+
+    async def set_unread_all(self, hash, params):
+        self.read = set()
         await self.save()
         await self.publish()
         return ""
