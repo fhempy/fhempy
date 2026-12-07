@@ -7,7 +7,7 @@ use Time::HiRes qw(time);
 our %defs;
 
 InternalTimer(time()+0.5, sub {
-	plan(4);
+	plan(5);
 
 	my $deviceName = q[fhempy_alive];
 	CommandDefine(undef, qq[$deviceName BindingsIo 10.33.11.27:15733 fhempy]);
@@ -49,6 +49,17 @@ InternalTimer(time()+0.5, sub {
 		BindingsIo_Write($hash, $devhash, q[Set], [qw(alive_dev on)], {});
 		my $duration = time - $start;
 		ok ($duration < 1.5, qq[returned after the short timeout ($duration)]);
+	};
+
+	subtest 'busy peer gets time to answer, longer right after connecting' => sub {
+		plan(3);
+
+		$hash->{connecttime} = time;
+		is (BindingsIo_aliveCheckSeconds($hash), 90, q[startup phase: 90s]);
+		$hash->{connecttime} = time - 600;
+		is (BindingsIo_aliveCheckSeconds($hash), 30, q[later: 30s]);
+		$hash->{connecttime} = time;
+		ok (BindingsIo_aliveCheckSeconds($hash) > 5, q[not the former 5s]);
 	};
 
 	subtest 'peer answered the ping: connection stays open' => sub {
