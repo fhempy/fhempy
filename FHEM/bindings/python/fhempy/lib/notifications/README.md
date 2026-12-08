@@ -53,6 +53,8 @@ await notify.withdraw(self.hash, "update")  # e.g. after the update
 
 `notify.link(label, "?detail=<device>")` is a button which opens a page instead of running a command (FHEMWEB address starting with `?` or `/`, or `https://...`).
 
+For cloud logins: `await notify.login_failed(self.hash, "Tuya", f"set {name} login")` shows *Tuya login expired* with *Log in again* (without command the button opens the detail page), `await notify.login_ok(self.hash)` after each successful request removes it (cheap, only sends something after a warning or once after start).
+
 Texts are plain strings or dicts by language. Publishing the same key again updates the notification without a new event or push. `progress=True` shows a spinner and disables the buttons (e.g. while the update runs). Without notification device nothing happens, notifications of the same fhempy process are handed over when the device is defined later.
 
 From FHEM (e.g. a DOIF) a notification can be created with JSON:

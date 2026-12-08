@@ -101,6 +101,41 @@ async def withdraw_all(hash):
     return await _send(hash, "withdraw " + encode({"prefix": prefix}))
 
 
+async def login_failed(hash, service, relogin=None, message=None):
+    """the cloud login of a device expired or was refused: warning with a
+    button to log in again (FHEM command relogin, otherwise the detail page
+    of the device, where the login is done)"""
+    name = hash["NAME"]
+    button = {"DE": "Neu anmelden", "EN": "Log in again"}
+    actions = [action(button, relogin) if relogin else link(button, f"?detail={name}")]
+    return await publish(
+        hash,
+        "login",
+        {
+            "DE": f"Anmeldung bei {service} abgelaufen ({name})",
+            "EN": f"{service} login expired ({name})",
+        },
+        message
+        or {
+            "DE": "Die Daten werden nicht mehr aktualisiert, bis du dich neu "
+            "anmeldest.",
+            "EN": "Data is not updated until you log in again.",
+        },
+        level="warning",
+        actions=actions,
+    )
+
+
+async def login_ok(hash):
+    """login works (again): removes the login warning"""
+    key = full_key(hash, "login")
+    # called after every successful request: withdraw once after start (a
+    # warning stored before a restart) and after each warning, not each time
+    if key in _pending and _pending[key] is None:
+        return ""
+    return await withdraw(hash, "login")
+
+
 def pending():
     """state of all keys published in this process (None: withdrawn)"""
     return dict(_pending)

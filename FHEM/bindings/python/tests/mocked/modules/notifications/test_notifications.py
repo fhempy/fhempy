@@ -203,6 +203,27 @@ async def setup_keep_pending(mocker, tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_login_helpers(mocker, tmp_path, monkeypatch):
+    module, hash, fake = await setup(mocker, tmp_path, monkeypatch)
+    try:
+        cloud = {"NAME": "cloud"}
+        await notify.login_failed(cloud, "Tuya", "set cloud login")
+        item = module.items["cloud:login"]
+        assert item["level"] == "warning"
+        assert item["title"]["DE"] == "Anmeldung bei Tuya abgelaufen (cloud)"
+        assert item["actions"][0]["cmd"] == "set cloud login"
+        await notify.login_ok(cloud)
+        assert "cloud:login" not in module.items
+        withdraw = mocker.spy(module, "withdraw")
+        await notify.login_ok(cloud)
+        withdraw.assert_not_called()
+        await notify.login_failed({"NAME": "car"}, "Volvo")
+        assert module.items["car:login"]["actions"][0]["url"] == "?detail=car"
+    finally:
+        await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
 async def test_link_button(mocker, tmp_path, monkeypatch):
     module, hash, fake = await setup(mocker, tmp_path, monkeypatch)
     try:
