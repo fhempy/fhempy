@@ -139,7 +139,7 @@ Updates and problems of all modules in one place, with a button:
 ```
 define notifications fhempy notifications
 ```
-A bell with the number of open notifications next to the FHEMWEB command field, on every page. Modules hand over what needs you, e.g. *Zigbee2MQTT 2.7.0 available* with the release notes and an *Update now* button. Every notification can be snoozed or dismissed until something new comes. Phones get them only if you want (`attr notifications push <push device>`). The [notifications README](FHEM/bindings/python/fhempy/lib/notifications/README.md) explains every step.
+A bell with the number of open notifications at the top right of every FHEMWEB page. Modules hand over what needs you, e.g. *Zigbee2MQTT 2.7.0 available* with the release notes and an *Update now* button. Every notification can be snoozed or dismissed until something new comes. Phones get them only if you want (`attr notifications push <push device>`). The [notifications README](FHEM/bindings/python/fhempy/lib/notifications/README.md) explains every step.
 
 <img src="FHEM/bindings/python/fhempy/lib/notifications/screenshot.png" width="720" alt="Notifications">
 

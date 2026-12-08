@@ -79,9 +79,8 @@
   function css() {
     if ($("#fhempyNotificationsCss").length) return;
     $("head").append('<style id="fhempyNotificationsCss">' +
-      "#fhnBell{position:absolute;z-index:3;display:inline-flex;align-items:center;justify-content:center;width:34px;height:30px;margin:0;padding:0;border:0;border-radius:999px;background:transparent;cursor:pointer;font-size:17px;line-height:1;color:inherit}" +
-      "#fhnBell:hover{background:rgba(127,127,127,.18)}#fhnBell .fhn-n{position:absolute;top:-2px;right:-3px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#2F6FB3;color:#fff;font:700 11px/17px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;text-align:center}" +
-      "#fhnBell .fhn-n.warning{background:#C77700}#fhnBell .fhn-n.error{background:#C62828}#fhnBell.fhn-empty{opacity:.55}" +
+      "#fhnBell{order:2;width:34px}#fhnBell .fhn-n{position:absolute;top:-5px;right:-6px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#2F6FB3;color:#fff;font:700 11px/18px Inter,-apple-system,'Segoe UI',Roboto,sans-serif;text-align:center}" +
+      "#fhnBell .fhn-n.warning{background:#C77700}#fhnBell .fhn-n.error{background:#C62828}" +
       ".fhn-pop{position:fixed;z-index:100001;width:min(430px,96vw);max-height:min(76vh,720px);display:flex;flex-direction:column;background:#fff;color:#1C2128;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden}" +
       ".fhn,.fhn-pop{font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;text-align:left;line-height:1.4}" +
       ".fhn-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #E3E6EB;font-weight:700;font-size:15px}" +
@@ -211,37 +210,74 @@
   function badge(count, level) {
     var bell = $("#fhnBell");
     if (!bell.length) return;
-    bell.toggleClass("fhn-empty", !count);
     bell.find(".fhn-n").remove();
     if (count) bell.append('<span class="fhn-n ' + esc(level || "") + '">' + (count > 99 ? "99+" : count) + "</span>");
     bell.attr("title", tr().bell + (count ? " (" + count + ")" : ""));
   }
 
-  function bell() {
+  // Shared by search.js and notifications.js (same code in both, whichever
+  // loads first builds it): a small toolbar at the top right of FHEMWEB.
+  // The command field ends left of it, so no button sits inside the field.
+  function toolbar() {
     var input = $("#hdr input.maininput");
-    if (!input.length || $("#fhnBell").length) return;
-    css();
-    var btn = $('<button type="button" id="fhnBell" aria-label="' + esc(tr().bell) + '">🔔</button>');
-    btn.on("click", function (e) { e.preventDefault(); e.stopPropagation(); if (api.open) close(); else show(); });
-    input.after(btn);
+    if (!input.length) return null;
+    var bar = $("#fhempyTools");
+    if (bar.length) return bar;
+    if (!$("#fhempyToolsCss").length) $("head").append('<style id="fhempyToolsCss">' +
+      "#fhempyTools{position:absolute;right:12px;top:10px;z-index:10;display:flex;align-items:center;gap:8px}" +
+      "#fhempyTools>button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;height:34px;min-width:34px;margin:0;padding:0;" +
+      "border:1px solid rgba(127,127,127,.35);border-radius:999px;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;" +
+      "font:600 13px/1 Inter,-apple-system,'Segoe UI',Roboto,sans-serif}" +
+      "#fhempyTools>button:hover{background:rgba(127,127,127,.15)}#fhempyTools>button:focus-visible{outline:2px solid currentColor;outline-offset:2px}" +
+      "#fhempyTools svg{width:18px;height:18px;flex:none;display:block}" +
+      "</style>");
+    bar = $('<div id="fhempyTools"></div>');
+    $("body").append(bar);
     input.css("box-sizing", "border-box");
-    // inside the right end of the command field, left of the search button
-    function place() {
-      var search = $("#fhempySearchBtn:visible");
-      var right = search.length ? search.outerWidth() + 6 : 0;
-      var height = Math.max(22, input.outerHeight() - 4);
-      btn.css({ height: height + "px", width: height + 6 + "px" });
-      input.css("padding-right", right + btn.outerWidth() + 10 + "px");
-      var pos = input.position();
-      btn.css({
-        left: pos.left + parseFloat(input.css("margin-left") || 0) + input.outerWidth() - right - btn.outerWidth() - 3 + "px",
-        top: pos.top + parseFloat(input.css("margin-top") || 0) + (input.outerHeight() - height) / 2 + "px"
-      });
+    var mine = null;
+    function layout() {
+      var r = input[0].getBoundingClientRect();
+      bar.toggle(r.height > 0);
+      if (!r.height) return;
+      var fixed = $("#hdr").css("position") === "fixed";
+      bar.css({ position: fixed ? "fixed" : "absolute",
+        top: r.top + (fixed ? 0 : window.scrollY) + (r.height - bar.outerHeight()) / 2 + "px" });
+      var room = Math.floor(bar[0].getBoundingClientRect().left - 12 - r.left);
+      if (r.width > room + 1 && room > 60) {
+        mine = room + "px";
+        input.css("width", mine);
+      }
     }
-    place();
-    setTimeout(place, 400);
-    setTimeout(place, 1200);
-    $(window).on("resize", function () { setTimeout(place, 0); });
+    // FHEMWEB styles (f18) set the width of the field on resize: shrink it again
+    new MutationObserver(layout).observe(input[0], { attributes: true, attributeFilter: ["style"] });
+    new MutationObserver(layout).observe(bar[0], { childList: true, subtree: true });
+    $(window).on("resize", function () {
+      // a wider window may give the field its own width back
+      if (mine && input[0].style.width === mine) { input[0].style.width = ""; mine = null; }
+      layout();
+    });
+    setTimeout(layout, 0);
+    return bar;
+  }
+
+  // the colour of the menu links of the current FHEMWEB style
+  function linkColour() {
+    var c = $("#menu a").first().css("color") || "";
+    return /rgba?\(\s*(?:0\s*,\s*){3}0\s*\)|transparent/.test(c) ? "" : c;
+  }
+
+  var BELL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 21h4"/></svg>';
+
+  function bell() {
+    if ($("#fhnBell").length) return;
+    var bar = toolbar();
+    if (!bar) return;
+    css();
+    var btn = $('<button type="button" id="fhnBell" aria-label="' + esc(tr().bell) + '">' + BELL_SVG + "</button>");
+    btn.on("click", function (e) { e.preventDefault(); e.stopPropagation(); if (api.open) close(); else show(); });
+    if (linkColour()) btn.css("color", linkColour());
+    bar.append(btn);
     load(function () { /* badge only */ });
   }
 

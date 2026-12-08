@@ -8,7 +8,7 @@ define notifications fhempy notifications
 
 <img src="screenshot.png" width="720" alt="Notifications">
 
-FHEMWEB shows a bell with the number of open notifications next to the command field on every page. A click opens the list, the detail page of the device shows all notifications including the dismissed and snoozed ones. The tablet dashboard doesn't show them, they are technical.
+FHEMWEB shows a bell with the number of open notifications at the top right of every page. A click opens the list, the detail page of the device shows all notifications including the dismissed and snoozed ones. The tablet dashboard doesn't show them, they are technical.
 
 Every notification has
 - **its buttons**, e.g. *Update now* runs `set z2m update`
