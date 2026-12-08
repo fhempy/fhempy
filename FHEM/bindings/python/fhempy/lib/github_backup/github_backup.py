@@ -270,7 +270,19 @@ class github_backup(generic.FhemModule):
             self.hash, f"{self.hash['NAME']} .*[./].*_backup"
         )
         while True:
-            await self.do_backup()
+            try:
+                await self.do_backup()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                # don't stop the daily backups, try again tomorrow
+                self.logger.exception("Backup failed")
+                await fhem.readingsBeginUpdate(self.hash)
+                await fhem.readingsBulkUpdate(self.hash, "state", "failed")
+                await fhem.readingsBulkUpdate(
+                    self.hash, "error", utils.describe_exception(exc)
+                )
+                await fhem.readingsEndUpdate(self.hash, 1)
             now = datetime.today()
             seconds_till_time = (self._attr_backup_time - now).seconds
             await fhem.readingsSingleUpdate(
@@ -281,18 +293,49 @@ class github_backup(generic.FhemModule):
             )
             await asyncio.sleep(seconds_till_time)
 
-    def files_to_backup(self):
+    def files_to_backup(self, errors=None):
+        """Files matching backup_files, relative to the FHEM directory.
+        A pattern which can't be used is added to errors (pattern: reason)
+        instead of stopping the whole backup."""
         files = []
+        base = pathlib.Path(".").resolve()
         for pattern in self._attr_backup_files.split(","):
             pattern = pattern.strip()
             if pattern == "":
                 continue
-            for filepath in sorted(pathlib.Path(".").glob(pattern)):
-                if filepath.name.endswith(TEMP_SUFFIXES):
-                    continue
-                if filepath.is_file() and filepath not in files:
+            try:
+                found = self._files_of_pattern(base, pattern)
+            except (NotImplementedError, ValueError, OSError) as exc:
+                if errors is not None:
+                    errors.append(f"{pattern}: {exc}")
+                self.logger.warning(f"backup_files {pattern} can't be used: {exc}")
+                continue
+            for filepath in found:
+                if filepath not in files:
                     files.append(filepath)
         return files
+
+    def _files_of_pattern(self, base, pattern):
+        if pathlib.PurePath(pattern).is_absolute():
+            # e.g. /opt/fhem/fhem.cfg: pathlib only globs relative patterns
+            try:
+                relative = pathlib.PurePath(pattern).relative_to(base)
+            except ValueError:
+                relative = None
+            if relative is None or ".." in relative.parts:
+                raise ValueError(f"only files inside {base} can be backed up")
+            pattern = relative.as_posix()
+        found = []
+        for filepath in sorted(pathlib.Path(".").glob(pattern)):
+            if filepath.name.endswith(TEMP_SUFFIXES):
+                continue
+            try:
+                if filepath.is_file():
+                    found.append(filepath)
+            except OSError:
+                # e.g. no permission for a directory inside the pattern
+                continue
+        return found
 
     async def do_backup(self):
         if self._attr_github_token == "":
@@ -317,9 +360,19 @@ class github_backup(generic.FhemModule):
 
     async def run_backup(self):
         result = {"uploaded": [], "unchanged": [], "failed": [], "error": None}
-        files = await utils.run_blocking(functools.partial(self.files_to_backup))
+        pattern_errors = []
+        files = await utils.run_blocking(
+            functools.partial(self.files_to_backup, pattern_errors)
+        )
+        if pattern_errors:
+            # the other files are still backed up, the error stays visible
+            result["error"] = "check attribute backup_files, " + "; ".join(
+                pattern_errors
+            )
         if not files:
-            result["error"] = "No file found, check attribute backup_files"
+            result["error"] = (
+                result["error"] or "No file found, check attribute backup_files"
+            )
             return result
 
         for filepath in files:

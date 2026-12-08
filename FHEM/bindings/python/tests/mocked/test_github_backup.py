@@ -346,3 +346,59 @@ async def test_github_requests_bypass_cache_and_report_message():
     assert seen["cache"] == "no-cache"
     assert err.value.status == 409
     assert "sha does not match (HTTP 409)" in str(err.value)
+
+
+@pytest.mark.asyncio
+async def test_absolute_and_broken_patterns_dont_stop_the_backup(
+    mocker, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    module = await define_backup(mocker)
+    write(tmp_path / "fhem.cfg")
+    write(tmp_path / "log" / "own.cfg")
+    module._attr_backup_files = (
+        f"{tmp_path}/fhem.cfg, {tmp_path}/log/*.cfg, /etc/passwd"
+    )
+    errors = []
+
+    files = {str(f) for f in module.files_to_backup(errors)}
+
+    # absolute paths inside the FHEM directory work like relative ones
+    assert files == {"fhem.cfg", "log/own.cfg"}
+    assert len(errors) == 1
+    assert errors[0].startswith("/etc/passwd: only files inside")
+
+    mocker.patch.object(module, "github_get", mocker.AsyncMock(return_value=None))
+    mocker.patch.object(module, "github_put", mocker.AsyncMock(return_value=True))
+    await module.do_backup()
+
+    readings = mock_fhem.readings["testbackup"]
+    # the usable files are backed up, the broken patterns stay visible
+    assert readings["files_uploaded"] == 2
+    assert readings["state"] == "failed"
+    assert "/etc/passwd" in readings["error"]
+
+
+@pytest.mark.asyncio
+async def test_backup_loop_continues_after_an_unexpected_error(mocker):
+    module = await define_backup(mocker)
+    module.gh_token_ready.set()
+    mocker.patch.object(
+        module, "do_backup", mocker.AsyncMock(side_effect=[KeyError("x"), None])
+    )
+    sleeps = []
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            raise asyncio.CancelledError
+
+    mocker.patch.object(gb.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await module.backup_loop()
+
+    # the error was shown and the next day's backup ran
+    assert module.do_backup.await_count == 2
+    readings = mock_fhem.readings["testbackup"]
+    assert readings["state"] == "failed"
+    assert "KeyError" in readings["error"]
