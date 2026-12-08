@@ -121,10 +121,81 @@ def test_falls_back_to_pip_if_uv_fails(tmp_path, monkeypatch):
             return b"", b"uv failed"
 
     monkeypatch.setattr(pkg_installer, "Popen", FakePopen)
+    monkeypatch.setattr(pkg_installer, "pip_available", lambda: True)
 
     assert pkg_installer.install_package("helloworld-pkg") is True
     assert calls[0][0] == str(failing_uv)
     assert calls[1][:4] == [sys.executable, "-m", "pip", "install"]
+
+
+def test_no_pip_fallback_without_pip(tmp_path, monkeypatch, caplog):
+    """venvs created by uv have no pip: the fallback only logged 'No module
+    named pip' instead of the reason why uv failed"""
+    no_pip_config(monkeypatch)
+    failing_uv = tmp_path / "uv"
+    failing_uv.write_text("#!/bin/sh\nexit 1\n")
+    failing_uv.chmod(0o755)
+    monkeypatch.setenv("FHEMPY_UV", str(failing_uv))
+    monkeypatch.setattr(pkg_installer, "is_virtual_env", lambda: True)
+    monkeypatch.setattr(pkg_installer, "pip_available", lambda: False)
+    calls = []
+
+    class FakePopen:
+        def __init__(self, args, **kwargs):
+            calls.append(args)
+            self.returncode = 1
+
+        def communicate(self):
+            return b"", b"no matching distribution"
+
+    monkeypatch.setattr(pkg_installer, "Popen", FakePopen)
+
+    assert pkg_installer.install_package("helloworld-pkg") is False
+    assert len(calls) == 1
+    assert "no matching distribution" in caplog.text
+    assert "trying pip" not in caplog.text
+
+
+def test_failed_build_is_not_retried_and_names_apt_packages(
+    tmp_path, monkeypatch, caplog
+):
+    """a build from source that failed fails again: three builds of
+    dbus-python cost minutes of CPU on a Raspberry Pi at every start"""
+    pkg_installer.invalidate_dependency_cache()
+    monkeypatch.setattr(pkg_installer, "_FAILED_REQUIREMENTS", set())
+    monkeypatch.setattr(pkg_installer, "_BUILD_FAILED", set())
+    mod_dir = tmp_path / "test_mod"
+    mod_dir.mkdir()
+    (mod_dir / "manifest.json").write_text(
+        '{"requirements": ["dbus-python==1.5.1", "other-pkg==1.0"]}'
+    )
+    monkeypatch.setattr(pkg_installer.utils, "get_fhempy_root", lambda: str(tmp_path))
+    monkeypatch.setattr(pkg_installer, "is_installed", lambda req: False)
+    monkeypatch.setattr(pkg_installer, "is_virtual_env", lambda: False)
+    calls = []
+
+    class FakeFailingPopen:
+        def __init__(self, args, *a, **kwargs):
+            calls.append(args)
+            self.returncode = 1
+
+        def communicate(self):
+            return b"", b"x Failed to build `other-pkg==1.0`"
+
+    monkeypatch.setattr(pkg_installer, "Popen", FakeFailingPopen)
+
+    asyncio.run(pkg_installer.check_and_install_dependencies("test_mod"))
+
+    # one try each: dbus-python (known apt packages), other-pkg (build failed)
+    assert len(calls) == 2
+    assert "libdbus-1-dev" in caplog.text
+    assert (
+        pkg_installer.system_packages_hint(
+            "git+https://github.com/pybluez/pybluez.git#pybluez==0.30"
+        )
+        == "libbluetooth-dev"
+    )
+    pkg_installer.invalidate_dependency_cache()
 
 
 PIWHEELS = "https://www.piwheels.org/simple"
