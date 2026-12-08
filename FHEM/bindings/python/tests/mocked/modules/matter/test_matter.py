@@ -9,6 +9,7 @@ import pytest
 from aiohttp import web
 from tests.utils import mock_fhem
 
+from fhempy.lib.core import notify
 from fhempy.lib.matter import clusters, server, system_check
 from fhempy.lib.matter.matter import matter
 from fhempy.lib.matter.client import MatterServerError
@@ -830,6 +831,7 @@ async def test_pair_new_device_detects_bluetooth_adapter(mocker, tmp_path):
 @pytest.mark.asyncio
 async def test_firmware_update(mocker):
     mock_fhem.mock_module(mocker)
+    notify._pending.clear()
     from fhempy.lib.matter.device import matter_device
 
     node = light_node(node_id=6)
@@ -858,11 +860,16 @@ async def test_firmware_update(mocker):
         "check_node_update", node_id=6, timeout=120
     )
     assert mock_fhem.readings["testota"]["firmware_update"] == "1.0.26 available"
+    item = notify.pending()["testota:firmware"]
+    assert item["title"]["EN"] == "Firmware 1.0.26 for testota"
+    assert item["actions"][0]["cmd"] == "set testota update_firmware"
+    assert item["revision"] == "1.0.26"
 
     await device.update_firmware()
     controller.run_command.assert_called_with(
         "update_node", node_id=6, software_version=26, timeout=300
     )
+    assert notify.pending()["testota:firmware"]["progress"] is True
     node["attributes"]["0/42/2"] = 4
     node["attributes"]["0/42/3"] = 40
     await device.attribute_updated("0/42/3", 40)
@@ -875,6 +882,7 @@ async def test_firmware_update(mocker):
     await asyncio.gather(*tasks)
     assert mock_fhem.readings["testota"]["firmware_update"] == "up to date"
     assert device.available_firmware is None
+    assert notify.pending()["testota:firmware"] is None
 
     # bridged devices are updated by their bridge
     device.endpoint = 1

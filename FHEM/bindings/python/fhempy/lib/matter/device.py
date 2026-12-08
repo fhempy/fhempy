@@ -4,6 +4,7 @@ import asyncio
 import json
 
 from .. import fhem
+from ..core import notify
 from .. import fhem_pythonbinding as fhempy
 from . import clusters
 
@@ -73,6 +74,8 @@ class matter_device:
         self.values = {}
         self.available_firmware = None
         self._updating = False
+        # firmware version of the last notification ("" withdrawn)
+        self._firmware_notified = None
         self._firmware_task = None
 
     async def Define(self, hash, args, argsh):
@@ -322,6 +325,8 @@ class matter_device:
         if self._updating:
             # back to idle: the update finished (or failed), check again
             self._updating = False
+            # replaces the progress notification
+            self._firmware_notified = None
             self.fhemdev.create_async_task(self.check_firmware())
 
     def _newer(self, update):
@@ -353,7 +358,63 @@ class matter_device:
             await fhem.readingsSingleUpdateIfChanged(
                 self.hash, "firmware_update", self.available_text(), 1
             )
+            await self.notify_firmware()
         return None
+
+    async def notify_firmware(self, failed=None):
+        """new firmware in the notification center with an update button"""
+        update = self.available_firmware
+        version = ""
+        if update is not None:
+            version = update.get("software_version_string") or str(
+                update.get("software_version")
+            )
+        if failed is None and version == self._firmware_notified:
+            return
+        self._firmware_notified = version
+        if not version:
+            await notify.withdraw(self.hash, "firmware")
+            return
+        name = self.hash["NAME"]
+        await notify.publish(
+            self.hash,
+            "firmware",
+            {
+                "DE": f"Firmware {version} für {name}",
+                "EN": f"Firmware {version} for {name}",
+            },
+            failed
+            or {
+                "DE": "Der Hersteller hat eine neuere Firmware veröffentlicht "
+                "(Matter). Das Gerät lädt sie selbst herunter und startet "
+                "danach neu.",
+                "EN": "The manufacturer published a newer firmware (Matter). "
+                "The device downloads it itself and restarts afterwards.",
+            },
+            level="error" if failed else "info",
+            revision=f"{version} {failed or ''}".strip(),
+            actions=[
+                notify.action(
+                    {"DE": "Aktualisieren", "EN": "Update"},
+                    f"set {name} update_firmware",
+                )
+            ],
+        )
+
+    async def notify_updating(self, text):
+        name = self.hash["NAME"]
+        await notify.publish(
+            self.hash,
+            "firmware",
+            {
+                "DE": f"Firmware-Update von {name} läuft",
+                "EN": f"Firmware update of {name} is running",
+            },
+            text,
+            level="info",
+            revision=self._firmware_notified or "",
+            progress=True,
+        )
 
     async def check_firmware_regularly(self):
         await asyncio.sleep(FIRMWARE_CHECK_DELAY)
@@ -399,9 +460,11 @@ class matter_device:
             await fhem.readingsSingleUpdate(
                 self.hash, "firmware_update", f"update failed: {exc}", 1
             )
+            await self.notify_firmware(failed=f"Update failed: {exc}")
             return
         # the device reports progress via the OTA requestor cluster
         self._updating = True
+        await self.notify_updating("update requested")
 
     # --- set commands ---
 
