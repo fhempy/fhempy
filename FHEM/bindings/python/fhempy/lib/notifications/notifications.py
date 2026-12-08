@@ -84,6 +84,17 @@ def check_url(url):
     return url
 
 
+def clean_action(entry):
+    """button: label with FHEM command (cmd) or page (url)"""
+    if not isinstance(entry, dict) or not (entry.get("cmd") or entry.get("url")):
+        raise ValueError("an action needs label and cmd or url")
+    if entry.get("cmd"):
+        label = text_value(entry.get("label") or entry["cmd"], 40)
+        return {"label": label, "cmd": str(entry["cmd"])[:500]}
+    label = text_value(entry.get("label") or "Open", 40)
+    return {"label": label, "url": check_url(entry["url"])}
+
+
 def clean_item(data, now):
     """checked notification from publish"""
     key = str(data.get("key") or "").strip()
@@ -96,16 +107,7 @@ def clean_item(data, now):
     if level not in LEVELS:
         raise ValueError(f"level must be one of {', '.join(LEVELS)}")
     url = check_url(data.get("url"))
-    actions = []
-    for entry in list(data.get("actions") or [])[:MAX_ACTIONS]:
-        if not isinstance(entry, dict) or not (entry.get("cmd") or entry.get("url")):
-            raise ValueError("an action needs label and cmd or url")
-        if entry.get("cmd"):
-            label = text_value(entry.get("label") or entry["cmd"], 40)
-            actions.append({"label": label, "cmd": str(entry["cmd"])[:500]})
-        else:
-            label = text_value(entry.get("label") or "Open", 40)
-            actions.append({"label": label, "url": check_url(entry["url"])})
+    actions = [clean_action(e) for e in list(data.get("actions") or [])[:MAX_ACTIONS]]
     return {
         "key": key,
         "source": str(data.get("source") or key.split(":", 1)[0])[:100],
@@ -297,15 +299,11 @@ class notifications(generic.FhemModule):
             await self.setup_bell(str(self._attr_bell) == "1")
 
     async def handle_global(self, device, reading, value):
-        words = str(value).split(" ")
+        event, _, rest = str(value).partition(" ")
         # notifications of a deleted device are gone with it
-        if len(words) == 2 and words[0] == "DELETED":
-            await self.withdraw({"prefix": words[1] + ":"})
-            return
-        if words[:3] in (
-            ["ATTR", "global", "language"],
-            ["DELETEATTR", "global", "language"],
-        ):
+        if event == "DELETED" and rest and " " not in rest:
+            await self.withdraw({"prefix": rest + ":"})
+        elif event in ("ATTR", "DELETEATTR") and rest.startswith("global language"):
             await self.set_attr_language(self.hash)
 
     async def setup_bell(self, enable):
@@ -368,7 +366,7 @@ class notifications(generic.FhemModule):
             items, key=lambda i: (rank.get(i.get("level"), 3), -i.get("updated", 0))
         )
 
-    async def get_list(self, hash, params):
+    def get_list(self, hash, params):
         lang = self._lang
         views = [self.view(i, lang) for i in self.ordered(self.items.values())]
         return dumps(
@@ -439,27 +437,36 @@ class notifications(generic.FhemModule):
         key = item["key"]
         old = self.items.get(key)
         is_new = old is None or old.get("revision") != item["revision"]
-        if old is not None:
-            item["created"] = old.get("created", now)
-            if not is_new:
-                item["snoozed_until"] = old.get("snoozed_until", 0)
-                item["last_action"] = old.get("last_action")
-                if old.get("progress") == item["progress"] and self.same(old, item):
-                    # nothing changed, no events
-                    return
+        if old is not None and not self.merge(old, item, is_new):
+            # nothing changed, no events
+            return
         if is_new and self.dismissed.get(key) not in (None, item["revision"]):
             del self.dismissed[key]
         self.items[key] = item
-        if len(self.items) > MAX_ITEMS:
-            oldest = sorted(self.items.values(), key=lambda i: i.get("updated", 0))
-            for entry in oldest[: len(self.items) - MAX_ITEMS]:
-                self.items.pop(entry["key"], None)
+        self.limit()
         await self.save()
         if is_new and self.is_open(item):
             await fhem.readingsSingleUpdate(self.hash, "new", key, 1)
             if not item["progress"]:
                 await self.send_push(item)
         await self.changed()
+
+    def merge(self, old, item, is_new):
+        """keeps what the user did with the notification; False if nothing
+        changed"""
+        item["created"] = old.get("created", item["created"])
+        if is_new:
+            return True
+        item["snoozed_until"] = old.get("snoozed_until", 0)
+        item["last_action"] = old.get("last_action")
+        return old.get("progress") != item["progress"] or not self.same(old, item)
+
+    def limit(self):
+        if len(self.items) <= MAX_ITEMS:
+            return
+        oldest = sorted(self.items.values(), key=lambda i: i.get("updated", 0))
+        for entry in oldest[: len(self.items) - MAX_ITEMS]:
+            self.items.pop(entry["key"], None)
 
     @staticmethod
     def same(old, new):

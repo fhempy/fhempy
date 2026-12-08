@@ -75,7 +75,7 @@ async def test_publish_dismiss_snooze(mocker, tmp_path, monkeypatch):
         assert readings["new"] == "z2m:update"
         assert "fhempyNotifications.changed" in fake.js[-1]
 
-        data = json.loads(await module.get_list(hash, {}))
+        data = json.loads(module.get_list(hash, {}))
         item = data["open"][0]
         assert item["title"] == "Zigbee2MQTT 2.7.0 verfügbar"
         assert item["actions"] == [{"label": "Aktualisieren", "url": ""}]
@@ -98,7 +98,7 @@ async def test_publish_dismiss_snooze(mocker, tmp_path, monkeypatch):
         await module.set_snooze(hash, {"key": "z2m:update", "time": "1h"})
         assert mock_fhem.readings["notes"]["count"] == 0
         assert module._wake_task is not None
-        data = json.loads(await module.get_list(hash, {}))
+        data = json.loads(module.get_list(hash, {}))
         assert data["later"][0]["state"] == "snoozed"
         module.items["z2m:update"]["snoozed_until"] = int(time.time()) - 1
         await module.changed()
@@ -234,7 +234,7 @@ async def test_link_button(mocker, tmp_path, monkeypatch):
             "2 new devices",
             actions=[notify.link("Set up", "?detail=disc#found")],
         )
-        data = json.loads(await module.get_list(hash, {}))
+        data = json.loads(module.get_list(hash, {}))
         assert data["open"][0]["actions"][0]["url"] == "?detail=disc#found"
         assert await module.set_run(hash, {"key": "disc:new", "button": "1"})
         push = [c for c in fake.commands if "phone message" in c][0]
