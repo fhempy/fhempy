@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Notifications",
+    "description": "Notification center in FHEMWEB: updates, problems and hints of all modules with a button, e.g. a new Zigbee2MQTT version with Update button",
+    "category": "tools",
+    "order": 13,
+    "name": "notifications",
+    "single": true,
+    "icon": "🔔"
+  }
+}

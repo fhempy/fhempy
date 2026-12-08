@@ -1,0 +1,170 @@
+"""Small interface for modules which hand a notification to the
+notification center (fhempy module notifications).
+
+    from ..core import notify
+
+    await notify.publish(
+        self.hash,
+        "update",
+        {"DE": "Zigbee2MQTT 2.7.0 verfügbar", "EN": "Zigbee2MQTT 2.7.0 available"},
+        message={"DE": "Installiert ist 2.6.0.", "EN": "Installed: 2.6.0."},
+        details=release_notes,
+        url=release_url,
+        revision="2.7.0",
+        actions=[notify.action({"DE": "Jetzt aktualisieren", "EN": "Update now"},
+                               f"set {name} update")],
+    )
+    await notify.withdraw(self.hash, "update")
+
+Texts are plain strings or dicts by language (DE, EN). The key is unique per
+device (the device name is put in front). Publishing the same key again
+updates the notification. A notification the user dismissed comes back only
+with another revision (e.g. the next version). Without notification device
+nothing happens, the last state of each key is kept in this process and
+handed over when the notification device starts.
+"""
+
+import base64
+import json
+
+from .. import fhem
+
+LEVELS = ("info", "warning", "error")
+# kept for a notification device which is defined later
+_pending = {}
+_listeners = []
+
+
+def action(label, command):
+    """button of a notification: label (str or dict by language) runs the
+    FHEM command"""
+    return {"label": label, "cmd": str(command)}
+
+
+def link(label, url):
+    """button of a notification which opens a page: url like
+    ?detail=<device> (FHEMWEB) or https://..."""
+    return {"label": label, "url": str(url)}
+
+
+def full_key(hash, key):
+    return f"{hash['NAME']}:{key}"
+
+
+def encode(data):
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def build(hash, key, title, message="", **fields):
+    level = fields.get("level") or "info"
+    if level not in LEVELS:
+        raise ValueError(f"level must be one of {', '.join(LEVELS)}")
+    item = {
+        "key": full_key(hash, key),
+        "source": hash["NAME"],
+        "title": title,
+        "message": message or "",
+        "level": level,
+        "details": fields.get("details") or "",
+        "url": fields.get("url") or "",
+        "revision": str(fields.get("revision") or ""),
+        "actions": list(fields.get("actions") or []),
+    }
+    if fields.get("progress"):
+        item["progress"] = True
+    return item
+
+
+async def publish(hash, key, title, message="", **fields):
+    """creates or updates a notification; fields: level (info, warning,
+    error), details (longer text, e.g. release notes), url, revision,
+    actions (list of action()), progress (True: something is running)"""
+    item = build(hash, key, title, message, **fields)
+    _pending[item["key"]] = item
+    return await _send(hash, "publish " + encode(item))
+
+
+async def withdraw(hash, key):
+    """removes the notification, e.g. the update was installed"""
+    name = full_key(hash, key)
+    _pending[name] = None
+    return await _send(hash, "withdraw " + encode({"key": name}))
+
+
+async def withdraw_all(hash):
+    """removes all notifications of the device, e.g. it was deleted"""
+    prefix = hash["NAME"] + ":"
+    for key in _pending:
+        if key.startswith(prefix):
+            _pending[key] = None
+    return await _send(hash, "withdraw " + encode({"prefix": prefix}))
+
+
+async def login_failed(hash, service, relogin=None, message=None):
+    """the cloud login of a device expired or was refused: warning with a
+    button to log in again (FHEM command relogin, otherwise the detail page
+    of the device, where the login is done)"""
+    name = hash["NAME"]
+    button = {"DE": "Neu anmelden", "EN": "Log in again"}
+    actions = [action(button, relogin) if relogin else link(button, f"?detail={name}")]
+    return await publish(
+        hash,
+        "login",
+        {
+            "DE": f"Anmeldung bei {service} abgelaufen ({name})",
+            "EN": f"{service} login expired ({name})",
+        },
+        message
+        or {
+            "DE": "Die Daten werden nicht mehr aktualisiert, bis du dich neu "
+            "anmeldest.",
+            "EN": "Data is not updated until you log in again.",
+        },
+        level="warning",
+        actions=actions,
+    )
+
+
+async def login_ok(hash):
+    """login works (again): removes the login warning"""
+    key = full_key(hash, "login")
+    # called after every successful request: withdraw once after start (a
+    # warning stored before a restart) and after each warning, not each time
+    if key in _pending and _pending[key] is None:
+        return ""
+    return await withdraw(hash, "login")
+
+
+def pending():
+    """state of all keys published in this process (None: withdrawn)"""
+    return dict(_pending)
+
+
+async def _send(hash, command):
+    # in this process: straight to the device, no round trip through FHEM
+    if _listeners:
+        await _listeners[0](command)
+        return ""
+    # notification device in another fhempy process (or none at all)
+    cmd = (
+        "my ($d) = grep { ($defs{$_}{TYPE} // '') eq 'fhempy' && "
+        "($defs{$_}{FHEMPYTYPE} // '') eq 'notifications' } sort keys %defs;"
+        f" $d ? (CommandSet(undef, \"$d \" . {fhem.perlString(command)}) // '')"
+        " : ''"
+    )
+    try:
+        return await fhem.sendCommandHash(hash, cmd)
+    except Exception:  # noqa: BLE001 - a notification must never break the caller
+        return ""
+
+
+def register(listener):
+    """the notification device takes commands of this process directly"""
+    if listener not in _listeners:
+        _listeners.append(listener)
+
+
+def unregister(listener):
+    if listener in _listeners:
+        _listeners.remove(listener)
