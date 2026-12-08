@@ -14,12 +14,14 @@ import base64
 import binascii
 import datetime
 import functools
+import hashlib
 import json
 import os
 import re
 import time
 
 from .. import fhem, generic, utils
+from ..core import notify
 from . import checks, history
 
 CHECK_INTERVAL = 3600
@@ -48,6 +50,8 @@ TOOL_FHEMPY = {
     "xiaomi_tokens",
 }
 LEVELS = ("error", "warning", "info")
+# errors listed in the notification
+NOTIFY_TITLES = 5
 HISTORY_SAVE_DELAY = 60
 
 
@@ -75,6 +79,8 @@ class doctor(generic.FhemModule):
         self.read = set()
         self.log_groups = {}
         self.findings = []
+        # error ids of the last notification (None: not sent since start)
+        self._notified = None
         self.history = history.new()
         self._history_task = None
         self.checked = None
@@ -459,10 +465,46 @@ class doctor(generic.FhemModule):
             )
         await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
         await fhem.readingsEndUpdate(self.hash, 1)
+        await self.notify_errors([f for f in items if f["level"] == "error"], lang)
         # the page waits for a new version after a set: FHEM answers a set
         # empty when fhempy needs longer than 50 ms
         self.version += 1
         return items
+
+    async def notify_errors(self, errors, lang):
+        """open errors as one notification in the notification center; a new
+        error brings it back after it was dismissed"""
+        ids = sorted(f["id"] for f in errors)
+        if ids == self._notified:
+            return
+        self._notified = ids
+        if not ids:
+            await notify.withdraw(self.hash, "errors")
+            return
+        n = len(ids)
+        de = lang == "DE"
+        if de:
+            title = "1 Fehler in FHEM" if n == 1 else f"{n} Fehler in FHEM"
+        else:
+            title = "1 error in FHEM" if n == 1 else f"{n} errors in FHEM"
+        lines = [f"- {f['title']}" for f in errors[:NOTIFY_TITLES]]
+        if n > NOTIFY_TITLES:
+            more = n - NOTIFY_TITLES
+            lines.append(f"- … {more} weitere" if de else f"- … {more} more")
+        revision = hashlib.sha256("\n".join(ids).encode()).hexdigest()[:12]
+        await notify.publish(
+            self.hash,
+            "errors",
+            title,
+            "\n".join(lines),
+            level="error",
+            revision=revision,
+            actions=[
+                notify.link(
+                    {"DE": "Ansehen", "EN": "Show"}, f"?detail={self.hash['NAME']}"
+                )
+            ],
+        )
 
     # --- commands -----------------------------------------------------------
 
