@@ -152,3 +152,35 @@ async def test_restarted_task_works_again_after_a_while(monkeypatch, caplog):
         await instance.create_async_task(update_loop, restart=True)
 
     assert any("Works again" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_get_list_sent_to_fhem(monkeypatch):
+    """FHEM answers getAllGets from the sent list instead of asking fhempy"""
+    from unittest.mock import AsyncMock
+
+    from fhempy.lib import fhem
+
+    sent = AsyncMock()
+    monkeypatch.setattr(fhem, "send_get_default_response", sent)
+
+    instance = generic.FhemModule(logger)
+    instance.hash = {"NAME": "dev"}
+    await instance._send_get_list()
+    sent.assert_awaited_once_with(instance.hash, "")
+
+    sent.reset_mock()
+    await instance.set_get_config({"status": {}})
+    sent.assert_awaited_once_with(
+        instance.hash, "Unknown argument ?, choose one of status:noArg"
+    )
+
+    class OwnGet(generic.FhemModule):
+        async def Get(self, hash, args, argsh):
+            return "dynamic"
+
+    sent.reset_mock()
+    own = OwnGet(logger)
+    own.hash = {"NAME": "own"}
+    await own.set_get_config({"status": {}})
+    sent.assert_not_awaited()

@@ -695,6 +695,16 @@ BindingsIo_Write($$$$$) {
     if (@$a[1] eq "?" && defined($devhash) && defined($devhash->{".set_default_response"}) && DevIo_IsOpen($hash)) {
       return $devhash->{".set_default_response"};
     }
+  } elsif ($function eq "Get") {
+    # getAllGets of all devices (FHEMWEB, catalogs of search, doif_editor)
+    # was a roundtrip per fhempy device while FHEM waits
+    if (defined(@$a[1]) && @$a[1] eq "?" && defined($devhash) && defined($devhash->{".get_default_response"}) && DevIo_IsOpen($hash)) {
+      return $devhash->{".get_default_response"};
+    }
+  }
+  if ($function eq "Define" && defined($devhash)) {
+    # the module might be another one now, fhempy sends its get list again
+    delete $devhash->{".get_default_response"};
   }
 
   if($function ne "event" && $function ne "events" && $function ne "eventlist" && ($hash->{STATE} eq "disconnected" || !DevIo_IsOpen($hash))) {
@@ -1152,6 +1162,9 @@ sub BindingsIo_processCommand($$) {
     my $devname = $json->{NAME};
     my $devhash = $defs{$devname};
     $devhash->{".set_default_response"} = $json->{set_default_response};
+  } elsif ($json->{msgtype} eq "get_update") {
+    my $devhash = $defs{$json->{NAME} // ""};
+    $devhash->{".get_default_response"} = $json->{get_default_response} if (defined($devhash));
   } elsif ($json->{msgtype} eq "command") {
     my $ret = 0;
     my %res;

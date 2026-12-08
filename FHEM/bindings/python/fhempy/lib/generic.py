@@ -43,6 +43,16 @@ class FhemModule:
         An existing module-specific Get method continues to take precedence.
         """
         self._conf_get = get_config
+        if getattr(self, "hash", None) is not None:
+            await self._send_get_list()
+
+    async def _send_get_list(self):
+        if type(self).Get is not FhemModule.Get:
+            # own Get: FHEM asks it every time
+            return
+        await fhem.send_get_default_response(
+            self.hash, await self.Get(self.hash, [self.hash["NAME"], "?"], {})
+        )
 
     async def set_icon(self, icon_name):
         """Default icon, set once: the user may change or delete it later."""
@@ -249,6 +259,8 @@ class FhemModule:
         # send set to fhem if set_set_config wasn't used before
         if self._conf_set == {}:
             await self.set_set_config(self._conf_set)
+        if self._conf_get == {}:
+            await self._send_get_list()
 
         info = await utils.handle_define_attr(
             self._conf_attr, self, self.hash, {"room": "", "group": ""}

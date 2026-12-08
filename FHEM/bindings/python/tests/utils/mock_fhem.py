@@ -46,6 +46,7 @@ def mock_module(mocker):
     mocker.patch("fhempy.lib.fhem.setFunctionInactive", do_nothing)
     mocker.patch("fhempy.lib.fhem.init_done", init_done)
     mocker.patch("fhempy.lib.fhem.send_default_response", send_default_response)
+    mocker.patch("fhempy.lib.fhem.send_get_default_response", send_default_response)
 
 
 def do_nothing(param):
