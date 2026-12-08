@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import datetime
 import fcntl
 import io
 import json
@@ -15,6 +16,7 @@ import pytest_asyncio
 from aiohttp import web
 from tests.utils import mock_fhem
 
+from fhempy.lib.core import notify
 from fhempy.lib.remote_access import remote_access as ra
 from fhempy.lib.remote_access import sites, tailscale
 
@@ -57,7 +59,10 @@ if args[:1] == ["status"]:
     print(json.dumps({
         "BackendState": state["backend"],
         "AuthURL": state.get("auth_url", ""),
-        "Self": {"DNSName": "%s." % state["dns"] if state["backend"] == "Running" else ""},
+        "Self": {
+            "DNSName": "%s." % state["dns"] if state["backend"] == "Running" else "",
+            "KeyExpiry": state.get("key_expiry", ""),
+        },
     }))
 elif args[:1] == ["up"]:
     with change() as state:
@@ -436,6 +441,35 @@ async def test_password_and_logout(module):
     assert module.fake_ts.load()["target"] is None
 
 
+@pytest.mark.asyncio
+async def test_notification_center(module):
+    notify._pending.clear()
+    soon = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
+        days=5, hours=1
+    )
+    expiry = soon.strftime("%Y-%m-%dT%H:%M:%SZ")
+    module.fake_ts.update(backend="Running", funnel_enabled=True, key_expiry=expiry)
+    await define(module)
+    await wait_for(lambda: state() == f"online: https://{DNS}")
+    # no notification while it is set up, the user is on the page
+    assert notify.pending()[f"{NAME}:status"] is None
+    item = notify.pending()[f"{NAME}:key_expiry"]
+    assert item["title"]["EN"] == "Remote access: Tailscale login expires in 5 days"
+    assert item["revision"] == expiry and item["actions"][0]["url"] == ra.ADMIN_URL
+
+    module.fake_ts.update(key_expiry="0001-01-01T00:00:00Z")
+    await wait_for(lambda: notify.pending()[f"{NAME}:key_expiry"] is None)
+
+    await module.logout()
+    await wait_for(lambda: state() == "login required")
+    item = notify.pending()[f"{NAME}:status"]
+    assert item["level"] == "warning" and item["revision"] == "login required"
+    assert item["actions"][0]["url"] == f"?detail={NAME}"
+    module.fake_ts.update(backend="Running")
+    await wait_for(lambda: state() == f"online: https://{DNS}")
+    assert notify.pending()[f"{NAME}:status"] is None
+
+
 class Stopping:
     _stopping = True
 
@@ -653,6 +687,13 @@ def test_helpers():
     )
     assert ra.valid_hostname("My FHEM!") == "my-fhem"
     assert ra.valid_hostname("") == "fhem"
+    now = datetime.datetime(2026, 12, 8, 12, tzinfo=datetime.timezone.utc)
+    assert ra.days_left("2026-12-20T13:00:00Z", now) == 12
+    assert ra.days_left("2026-12-01T13:00:00Z", now) == 0
+    assert ra.days_left("0001-01-01T00:00:00Z", now) is None
+    assert ra.days_left("", now) is None and ra.days_left("nonsense", now) is None
+    assert ra.expiry_title(1)["DE"] == "Fernzugriff: Tailscale-Anmeldung läuft morgen ab"
+    assert ra.expiry_title(0)["EN"] == "Remote access: Tailscale login expires today"
     assert ra.fhem_address() is None
     assert sites.home_origin("http://192.168.1.5:6052/x") == "http://192.168.1.5:6052"
     assert sites.home_origin("http://raspberrypi:8080") == "http://raspberrypi:8080"

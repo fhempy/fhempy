@@ -83,6 +83,13 @@ home network (with password) and Tailscale forwards to it.
 **Not included**: the Apple Home, Google Home or Alexa apps. For them use the
 [Matter bridge](../matter_bridge/README.md) with a home hub (HomePod, Apple TV, Nest...).
 
+## Notification center
+
+With a [notifications](../notifications/README.md) device you are told when the remote access needs you:
+
+- it worked before and now needs a new Tailscale login, an approval or Funnel, or fails (removed when it is online again)
+- the Tailscale login of the device expires within 14 days (Tailscale's default is 180 days). Choose "Disable key expiry" for the device in the Tailscale admin console and the warning is gone.
+
 ## Remove
 
 `delete remote` stops the remote access. The FHEMWEB instance `WEBremote` and the allowed

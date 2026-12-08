@@ -8,6 +8,7 @@ the router. The other FHEMWEB instances stay in the home network.
 
 import asyncio
 import base64
+import datetime
 import functools
 import hashlib
 import html
@@ -16,6 +17,7 @@ import re
 import secrets
 
 from .. import fhem, generic, utils
+from ..core import notify
 from . import sites, tailscale
 
 DEFAULT_HOSTNAME = "fhem"
@@ -43,10 +45,69 @@ LOOK_ATTRIBUTES = (
     "plotWeekStartDay roomIcons smallscreenCommands sortRooms "
     "stylesheetPrefix styleData title viewport"
 )
+# the Tailscale key of the device expires (default after 180 days): warn
+# this many days before
+EXPIRY_WARN_DAYS = 14
+ADMIN_URL = "https://login.tailscale.com/admin/machines"
+# statuses which need the user (notification center), title and button
+PROBLEMS = {
+    "login required": (
+        {
+            "DE": "Fernzugriff: Anmeldung bei Tailscale nötig",
+            "EN": "Remote access: Tailscale login required",
+        },
+        {"DE": "Anmelden", "EN": "Log in"},
+    ),
+    "waiting for approval": (
+        {
+            "DE": "Fernzugriff: Gerät in Tailscale freigeben",
+            "EN": "Remote access: approve the device in Tailscale",
+        },
+        {"DE": "Öffnen", "EN": "Open"},
+    ),
+    "enable funnel": (
+        {
+            "DE": "Fernzugriff: Funnel in Tailscale erlauben",
+            "EN": "Remote access: allow Funnel in Tailscale",
+        },
+        {"DE": "Öffnen", "EN": "Open"},
+    ),
+    "error": (
+        {"DE": "Fernzugriff gestört", "EN": "Remote access failed"},
+        {"DE": "Öffnen", "EN": "Open"},
+    ),
+}
 LOGIN_HELP = (
     "Log in with Google, Microsoft, Apple or GitHub, a free Tailscale account "
     "is created automatically."
 )
+
+
+def days_left(expiry, now=None):
+    """whole days until the Tailscale key expires, None without expiry"""
+    if not expiry or str(expiry).startswith("0001-"):
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(str(expiry).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return max(0, (when - now).days)
+
+
+def expiry_title(days):
+    if days == 0:
+        when = {"DE": "heute", "EN": "today"}
+    elif days == 1:
+        when = {"DE": "morgen", "EN": "tomorrow"}
+    else:
+        when = {"DE": f"in {days} Tagen", "EN": f"in {days} days"}
+    return {
+        "DE": f"Fernzugriff: Tailscale-Anmeldung läuft {when['DE']} ab",
+        "EN": f"Remote access: Tailscale login expires {when['EN']}",
+    }
 
 
 class TemporaryError(RuntimeError):
@@ -109,6 +170,10 @@ class remote_access(generic.FhemModule):
         # quiet log while FHEM or FHEMWEB aren't reachable, retry backoff
         self._errors = utils.ErrorLogger(logger)
         self.sites = sites.Sites(self)
+        # remote access worked before: problems go to the notification
+        # center (not while it is set up for the first time)
+        self._was_online = None
+        self._expiry_notified = None
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -483,6 +548,7 @@ class remote_access(generic.FhemModule):
         if backend != "Running":
             await self.update_status("connecting")
             return False
+        await self.notify_key_expiry((status.get("Self") or {}).get("KeyExpiry"))
         dns = ((status.get("Self") or {}).get("DNSName") or "").rstrip(".")
         if not dns:
             await self.update_status("connecting")
@@ -532,6 +598,72 @@ class remote_access(generic.FhemModule):
         await fhem.readingsSingleUpdateIfChanged(self.hash, "state", state, 1)
         if changed:
             await self.page_changed()
+            await self.notify_status()
+
+    async def notify_status(self):
+        """a problem which needs the user in the notification center, once
+        the remote access worked"""
+        if self.status == "online":
+            self._was_online = True
+            await notify.withdraw(self.hash, "status")
+            return
+        if self.status not in PROBLEMS:
+            return
+        if self._was_online is None:
+            # after a restart: set up before if it has an address
+            url = await fhem.ReadingsVal(self.hash["NAME"], "url", "")
+            self._was_online = bool(url)
+        if not self._was_online:
+            return
+        title, button = PROBLEMS[self.status]
+        name = self.hash["NAME"]
+        await notify.publish(
+            self.hash,
+            "status",
+            title,
+            self.problem
+            or {
+                "DE": "FHEM ist von unterwegs nicht erreichbar.",
+                "EN": "FHEM can't be reached from outside.",
+            },
+            level="error" if self.status == "error" else "warning",
+            revision=self.status,
+            actions=[notify.link(button, f"?detail={name}")],
+        )
+
+    async def notify_key_expiry(self, expiry):
+        """the Tailscale key of this device expires soon: after that FHEM
+        can't be reached until the next login"""
+        days = days_left(expiry)
+        if days is not None and days > EXPIRY_WARN_DAYS:
+            days = None
+        if (expiry, days) == self._expiry_notified:
+            return
+        self._expiry_notified = (expiry, days)
+        if days is None:
+            await notify.withdraw(self.hash, "key_expiry")
+            return
+        await notify.publish(
+            self.hash,
+            "key_expiry",
+            expiry_title(days),
+            {
+                "DE": "Danach ist FHEM von unterwegs nicht mehr erreichbar, bis "
+                "du dich neu anmeldest. Besser: in der Tailscale-Verwaltung "
+                "beim Gerät „Disable key expiry“ wählen.",
+                "EN": "After that FHEM can't be reached from outside until you "
+                'log in again. Better: choose "Disable key expiry" for the '
+                "device in the Tailscale admin console.",
+            },
+            level="warning",
+            revision=expiry,
+            actions=[
+                notify.link(
+                    {"DE": "Tailscale-Verwaltung", "EN": "Tailscale admin"},
+                    ADMIN_URL,
+                )
+            ],
+        )
 
     async def page_changed(self):
         """reload the open detail page, it shows the next step"""
