@@ -63,8 +63,9 @@
   function css() {
     if ($("#fhempySearchCss").length) return;
     $("head").append('<style id="fhempySearchCss">' +
-      "#fhempySearchBtn{position:absolute;z-index:3;display:inline-flex;align-items:center;gap:6px;margin:0;padding:0 12px;border-radius:999px;border:0;background:#2F6FB3;color:#fff;font-family:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.2)}" +
-      "#fhempySearchBtn:hover{filter:brightness(1.1)}#fhempySearchBtn kbd{font:11px/1 inherit;font-weight:500;background:rgba(255,255,255,.22);border-radius:4px;padding:3px 5px}" +
+      "#fhempySearchBtn{order:1;padding:0 6px 0 11px}#fhempySearchBtn .fsq-bl{padding-right:5px}" +
+      "#fhempySearchBtn kbd{font:500 11px/1 inherit;font-family:inherit;color:inherit;background:rgba(127,127,127,.16);border-radius:999px;padding:5px 7px}" +
+      "@media (max-width:720px){#fhempySearchBtn{padding:0;width:34px}#fhempySearchBtn .fsq-bl,#fhempySearchBtn kbd{display:none}}" +
       ".fsq-bg{position:fixed;inset:0;background:rgba(15,20,30,.42);z-index:100000;display:flex;align-items:flex-start;justify-content:center;padding-top:10vh}" +
       ".fsq{width:min(680px,94vw);max-height:76vh;display:flex;flex-direction:column;background:#fff;color:#1C2128;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden;font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;text-align:left}" +
       ".fsq-in{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #E3E6EB}" +
@@ -83,39 +84,76 @@
       "</style>");
   }
 
-  // the button sits inside the right end of the command field of FHEMWEB,
-  // in every style and on phones, and takes the colour of the menu links
-  function button() {
+  // Shared by search.js and notifications.js (same code in both, whichever
+  // loads first builds it): a small toolbar at the top right of FHEMWEB.
+  // The command field ends left of it, so no button sits inside the field.
+  function toolbar() {
     var input = $("#hdr input.maininput");
-    if (!input.length || $("#fhempySearchBtn").length) return;
+    if (!input.length) return null;
+    var bar = $("#fhempyTools");
+    if (bar.length) return bar;
+    if (!$("#fhempyToolsCss").length) $("head").append('<style id="fhempyToolsCss">' +
+      "#fhempyTools{position:absolute;right:12px;top:10px;z-index:10;display:flex;align-items:center;gap:8px}" +
+      "#fhempyTools>button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;height:34px;min-width:34px;margin:0;padding:0;" +
+      "border:1px solid rgba(127,127,127,.35);border-radius:999px;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;" +
+      "font:600 13px/1 Inter,-apple-system,'Segoe UI',Roboto,sans-serif}" +
+      "#fhempyTools>button:hover{background:rgba(127,127,127,.15)}#fhempyTools>button:focus-visible{outline:2px solid currentColor;outline-offset:2px}" +
+      "#fhempyTools svg{width:18px;height:18px;flex:none;display:block}" +
+      "</style>");
+    bar = $('<div id="fhempyTools"></div>');
+    $("body").append(bar);
+    input.css("box-sizing", "border-box");
+    var mine = null;
+    function layout() {
+      var r = input[0].getBoundingClientRect();
+      bar.toggle(r.height > 0);
+      if (!r.height) return;
+      var fixed = $("#hdr").css("position") === "fixed";
+      bar.css({ position: fixed ? "fixed" : "absolute",
+        top: r.top + (fixed ? 0 : window.scrollY) + (r.height - bar.outerHeight()) / 2 + "px" });
+      var room = Math.floor(bar[0].getBoundingClientRect().left - 12 - r.left);
+      if (r.width > room + 1 && room > 60) {
+        mine = room + "px";
+        input.css("width", mine);
+      }
+    }
+    // FHEMWEB styles (f18) set the width of the field on resize: shrink it again
+    new MutationObserver(layout).observe(input[0], { attributes: true, attributeFilter: ["style"] });
+    new MutationObserver(layout).observe(bar[0], { childList: true, subtree: true });
+    $(window).on("resize", function () {
+      // a wider window may give the field its own width back
+      if (mine && input[0].style.width === mine) { input[0].style.width = ""; mine = null; }
+      layout();
+    });
+    setTimeout(layout, 0);
+    return bar;
+  }
+
+  // the colour of the menu links of the current FHEMWEB style
+  function linkColour() {
+    var c = $("#menu a").first().css("color") || "";
+    return /rgba?\(\s*(?:0\s*,\s*){3}0\s*\)|transparent/.test(c) ? "" : c;
+  }
+
+  var SEARCH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">' +
+    '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg>';
+
+  // the button sits in the toolbar at the top right of FHEMWEB, in every
+  // style and on phones, and takes the colour of the menu links
+  function button() {
+    if ($("#fhempySearchBtn").length) return;
+    var bar = toolbar();
+    if (!bar) return;
     css();
+    var input = $("#hdr input.maininput");
     var mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
     // phones and tablets have no keyboard shortcut
     var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-    var btn = $('<button type="button" id="fhempySearchBtn" title="' + esc(tr().button) + '"><span>🔍</span><span class="fsq-bl">' +
-      esc(tr().button) + "</span>" + (touch ? "" : "<kbd>" + (mac ? "⌘K" : "Ctrl K") + "</kbd>") + "</button>");
+    var btn = $('<button type="button" id="fhempySearchBtn" title="' + esc(tr().button) + '" aria-label="' + esc(tr().button) + '">' +
+      SEARCH_SVG + '<span class="fsq-bl">' + esc(tr().button) + "</span>" + (touch ? "" : "<kbd>" + (mac ? "⌘K" : "Ctrl K") + "</kbd>") + "</button>");
     btn.on("click", function (e) { e.preventDefault(); show(input.val() || ""); });
-    var link = $("#menu a").first();
-    var colour = link.length ? link.css("color") : "";
-    if (colour && !/rgba?\(\s*(?:0\s*,\s*){3}0\s*\)|transparent/.test(colour)) btn.css("background", colour);
-    input.after(btn);
-    input.css("box-sizing", "border-box");
-    function place() {
-      var height = Math.max(22, input.outerHeight() - 6);
-      btn.css({ height: height + "px" });
-      // only the icon when the field is narrow
-      btn.find(".fsq-bl").toggle(input.outerWidth() >= 200);
-      btn.find("kbd").toggle(input.outerWidth() >= 360);
-      input.css("padding-right", btn.outerWidth() + 10 + "px");
-      var pos = input.position();
-      btn.css({
-        left: pos.left + parseFloat(input.css("margin-left") || 0) + input.outerWidth() - btn.outerWidth() - 3 + "px",
-        top: pos.top + parseFloat(input.css("margin-top") || 0) + (input.outerHeight() - height) / 2 + "px"
-      });
-    }
-    place();
-    setTimeout(place, 300);
-    $(window).on("resize", place);
+    if (linkColour()) btn.css("color", linkColour());
+    bar.append(btn);
   }
 
   function show(text) {
