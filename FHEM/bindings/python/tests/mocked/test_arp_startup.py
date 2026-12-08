@@ -91,7 +91,7 @@ def device_setup(monkeypatch):
     monkeypatch.setattr(binding, "stop_event", asyncio.Event())
     # These tests drive scans explicitly instead of starting periodic workers.
     monkeypatch.setattr(
-        arp.arp_presence, "create_async_task", lambda self, coro: coro.close()
+        arp.arp_presence, "create_async_task", lambda self, coro, restart=False: None if restart else coro.close()
     )
     return device_hash, readings
 

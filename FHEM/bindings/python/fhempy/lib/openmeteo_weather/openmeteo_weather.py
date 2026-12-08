@@ -106,7 +106,7 @@ class openmeteo_weather(generic.FhemModule):
         self.city = args[3]
         self._location = None
 
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     async def update_loop(self):
         while True:

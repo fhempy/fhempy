@@ -456,7 +456,7 @@ class doif_editor(generic.FhemModule):
         await self.find_history()
         await self.resolve_rooms()
         await self.compute_values()
-        self.create_async_task(self.value_loop())
+        self.create_async_task(self.value_loop, restart=True)
         self.refresh_catalog()
         await fhem.readingsSingleUpdate(self.hash, "state", "ready", 1)
 

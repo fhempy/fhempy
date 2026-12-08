@@ -67,8 +67,8 @@ class ddnssde(generic.FhemModule):
 
         self.current_ip = await fhem.ReadingsVal(self.hash["NAME"], "current_ip", "")
 
-        self.create_async_task(self.update_ddnss_data_loop())
-        self.create_async_task(self.update_ip_loop())
+        self.create_async_task(self.update_ddnss_data_loop, restart=True)
+        self.create_async_task(self.update_ip_loop, restart=True)
 
     async def update_readings(self, readings):
         await fhem.readingsBeginUpdate(self.hash)

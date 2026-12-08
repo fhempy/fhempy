@@ -268,7 +268,7 @@ class arp_presence(generic.FhemModule):
         self._target = self._parse_target(args[3])
         self._definition_error = None
         self.logger.debug("ARP presence initialized for %s", self._target)
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     async def Undefine(self, hash):
         """Invalidate outstanding results and cancel active module tasks."""

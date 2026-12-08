@@ -277,13 +277,56 @@ class FhemModule:
             return ""
         return await utils.handle_get(self._conf_get, self, hash, args, argsh)
 
-    def create_async_task(self, coro):
+    # a restarted task which ran that long without error counts as working
+    RESTART_HEALTHY_AFTER = 600
+
+    def create_async_task(self, coro, restart=False):
+        """Run coro in the background, cancelled on Undefine.
+
+        restart=True: pass the coroutine function (e.g. self.update_loop,
+        not self.update_loop()). If it stops because of an unexpected error,
+        it's started again with backoff (5s doubling up to 10min) instead of
+        leaving the device without updates until fhempy restarts."""
+        if restart:
+            name = getattr(coro, "__qualname__", None)
+            coro = self._run_restarting(coro, name)
         task = asyncio.create_task(
             self._run_coro(coro), name=getattr(coro, "__qualname__", None)
         )
+        if restart:
+            task.set_name(name or "task")
         task.add_done_callback(self._handle_task_result)
         self._tasks.append(task)
         return task
+
+    async def _run_restarting(self, factory, name):
+        hash = getattr(self, "hash", None)
+        errors = utils.ErrorLogger(
+            self.logger, hash if isinstance(hash, dict) else None
+        )
+        loop = asyncio.get_running_loop()
+        while True:
+            # running for a while without error: works again, backoff reset
+            healthy = None
+            if errors.is_failing(name):
+                healthy = loop.call_later(
+                    self.RESTART_HEALTHY_AFTER, errors.success, name
+                )
+            try:
+                await factory()
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                errors.failed(
+                    f"Background task {name} stopped because of an error, "
+                    "it is started again",
+                    key=name,
+                )
+            finally:
+                if healthy is not None:
+                    healthy.cancel()
+            await asyncio.sleep(errors.next_delay(name, 5, 600))
 
     async def _run_coro(self, coro):
         # a cancelled task ends as cancelled, _handle_task_result ignores it

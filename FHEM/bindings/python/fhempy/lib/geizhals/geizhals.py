@@ -62,7 +62,7 @@ class geizhals(generic.FhemModule):
             1,
         )
 
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     async def update_product_page_infos(self):
         async with aiohttp.ClientSession() as session:

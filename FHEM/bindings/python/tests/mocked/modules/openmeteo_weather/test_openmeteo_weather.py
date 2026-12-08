@@ -51,7 +51,7 @@ async def define_device(mocker, city="Berlin"):
     mock_fhem.readings.pop("testweather", None)
     testhash = {"NAME": "testweather", "FHEMPYTYPE": "openmeteo_weather"}
     device = openmeteo_weather(logging.getLogger(__name__))
-    mocker.patch.object(device, "create_async_task", lambda coro: coro.close())
+    mocker.patch.object(device, "create_async_task", lambda coro, restart=False: None if restart else coro.close())
     await device.Define(
         testhash, ["testweather", "fhempy", "openmeteo_weather", city], {}
     )

@@ -265,7 +265,7 @@ async def test_module_readings(mocker, fake_server, session):
     mock_fhem.readings.pop("testsmartmeter", None)
     testhash = {"NAME": "testsmartmeter", "FHEMPYTYPE": "wienernetze_smartmeter"}
     device = wienernetze_smartmeter(logging.getLogger(__name__))
-    mocker.patch.object(device, "create_async_task", lambda coro: coro.close())
+    mocker.patch.object(device, "create_async_task", lambda coro, restart=False: None if restart else coro.close())
     await device.Define(
         testhash,
         ["testsmartmeter", "fhempy", "wienernetze_smartmeter", USERNAME, PASSWORD],

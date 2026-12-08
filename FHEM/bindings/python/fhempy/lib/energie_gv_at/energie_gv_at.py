@@ -30,7 +30,7 @@ class energie_gv_at(generic.FhemModule):
 
         await self.set_icon("measure_photovoltaic_inst")
 
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     async def retrieve_data(self, url):
         # aiohttp get

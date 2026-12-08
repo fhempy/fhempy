@@ -694,7 +694,7 @@ class habits(generic.FhemModule):
             return
         await self.update_readings()
         self.schedule()
-        self.create_async_task(self.save_loop())
+        self.create_async_task(self.save_loop, restart=True)
         if fresh:
             self.create_async_task(self.import_history(importer.DAYS))
 

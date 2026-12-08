@@ -35,7 +35,7 @@ class alphaesscloud(generic.FhemModule):
         self.appSecret = args[4]
         self.serial = args[5]
         
-        self.create_async_task(self.connect_loop())
+        self.create_async_task(self.connect_loop, restart=True)
 
     async def Undefine(self, hash):
         await super().Undefine(hash)

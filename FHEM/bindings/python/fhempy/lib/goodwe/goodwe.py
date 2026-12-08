@@ -40,7 +40,7 @@ class goodwe(generic.FhemModule):
 
         self.ip = args[3]
 
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     # FHEM FUNCTION
     async def Set(self, hash, args, argsh):

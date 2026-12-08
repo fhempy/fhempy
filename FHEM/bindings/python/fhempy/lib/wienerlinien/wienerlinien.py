@@ -31,7 +31,7 @@ class wienerlinien(FhemModule):
             return "Usage: define devname fhempy wienerlinien <STOPID>"
         self._stopid = args[3]
         self.api = WienerlinienAPI(self._stopid, self.logger)
-        self._updateloop = self.create_async_task(self.update_loop())
+        self._updateloop = self.create_async_task(self.update_loop, restart=True)
         # delete all readings on define
         self.create_async_task(fhem.CommandDeleteReading(hash, hash["NAME"] + " .*"))
 
