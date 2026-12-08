@@ -651,7 +651,9 @@ class dashboard(generic.FhemModule):
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
-        await self.stop_server()
+        self.undefined = True
+        async with self._server_lock:
+            await self.stop_server()
         await self.cameras.stop()
         for name in self._listening:
             fhem.unregister_event_listener(name, self.handle_event)
@@ -2586,6 +2588,11 @@ class dashboard(generic.FhemModule):
     async def start_server(self):
         async with self._server_lock:
             await self.stop_server()
+            if self.undefined:
+                # Undefine ran while Define was still starting (e.g. the
+                # dashboard moved to a worker): the port belongs to the new
+                # instance now, a server here would keep it forever
+                return
             await self._start_server()
 
     def make_app(self):
