@@ -516,7 +516,7 @@ class remote_access(generic.FhemModule):
             self.logger.info(f"Restart Tailscale with version {self.version}")
             await self.ts.stop_daemon()
         await self.update_status("starting Tailscale")
-        self.ts.start_daemon(self.version)
+        await utils.run_blocking(functools.partial(self.ts.start_daemon, self.version))
         for _ in range(SOCKET_TIMEOUT * 2):
             await asyncio.sleep(0.5)
             if not self.ts.daemon_running():

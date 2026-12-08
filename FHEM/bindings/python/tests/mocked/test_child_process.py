@@ -58,7 +58,6 @@ def test_child_is_stopped_when_fhempy_exits(tmp_path):
     assert not process_exists(child), process_status(child)
 
 
-
 @pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_PDEATHSIG")
 def test_child_is_stopped_even_if_fhempy_blocks_sigterm(tmp_path):
     pidfile = tmp_path / "child.pid"
@@ -80,6 +79,7 @@ def test_child_is_stopped_even_if_fhempy_blocks_sigterm(tmp_path):
             break
         time.sleep(0.1)
     assert not process_exists(child), process_status(child)
+
 
 def process_status(pid):
     """State and signal masks of a process for the failure message"""
@@ -152,3 +152,22 @@ def test_crash_of_process_writing_its_own_log_is_reported(tmp_path, mocker):
     message = logger.error.call_args[0][0]
     assert message.endswith("FATAL boom")
     assert "old10\n" not in message and "old11" in message
+
+
+@pytest.mark.asyncio
+async def test_start_async_forks_outside_the_event_loop(mocker):
+    """The fork of the big fhempy process took more than a second on a slow
+    Raspberry Pi and blocked the event loop."""
+    import threading
+
+    threads = []
+    original = child_process.subprocess.Popen
+
+    def popen(*args, **kwargs):
+        threads.append(threading.current_thread())
+        return original(*args, **kwargs)
+
+    mocker.patch.object(child_process.subprocess, "Popen", popen)
+    proc = await child_process.start_async(["true"])
+    assert proc.wait(timeout=10) == 0
+    assert threads and threads[0] is not threading.main_thread()

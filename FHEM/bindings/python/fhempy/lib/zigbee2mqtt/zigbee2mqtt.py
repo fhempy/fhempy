@@ -505,7 +505,7 @@ class zigbee2mqtt(FhemModule):
         await fhem.readingsSingleUpdate(self.hash, "z2m_version", version, 1)
 
         try:
-            self.proc = child_process.start(
+            self.proc = await child_process.start_async(
                 ["bash", "-c", "exec node ./index.js"],
                 cwd=z2m_directory,
                 env=await self._get_shell_env(),

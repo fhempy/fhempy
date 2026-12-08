@@ -136,7 +136,7 @@ class Go2rtc:
         await utils.run_blocking(functools.partial(_write_config, cameras))
         path = child_process.log_path("go2rtc")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.proc = child_process.start(
+        self.proc = await child_process.start_async(
             [binary(), "-config", config_path()],
             cwd=base_directory(),
             stdin=subprocess.DEVNULL,

@@ -8,6 +8,7 @@ fhempy update, restart or crash.
 
 import asyncio
 import ctypes
+import functools
 import os
 import signal
 import subprocess
@@ -15,6 +16,11 @@ import sys
 import threading
 
 PR_SET_PDEATHSIG = 1
+
+
+@functools.cache
+def _libc():
+    return ctypes.CDLL(None, use_errno=True)
 
 
 def _terminate_with_parent(parent_pid):
@@ -25,8 +31,7 @@ def _terminate_with_parent(parent_pid):
         # thread which started the child blocks or ignores it
         signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGTERM])
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        libc = ctypes.CDLL(None, use_errno=True)
-        libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+        _libc().prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
         # fhempy exited before prctl, the kernel doesn't send the signal then
         if os.getppid() != parent_pid:
             os.kill(os.getpid(), signal.SIGTERM)
@@ -135,6 +140,8 @@ def start(args, output_log=None, **kwargs):
     With output_log (OutputLog) a crash is reported in the fhempy log and with
     output_log.capture stdout and stderr go to its log file."""
     if sys.platform == "linux":
+        # loaded before the fork: the child must not load libraries
+        _libc()
         kwargs.setdefault("preexec_fn", _terminate_with_parent(os.getpid()))
     if os.name == "posix":
         kwargs.setdefault("start_new_session", True)
@@ -145,6 +152,14 @@ def start(args, output_log=None, **kwargs):
     if output_log is not None:
         output_log.attach(proc)
     return proc
+
+
+async def start_async(args, output_log=None, **kwargs):
+    """start() in a thread: the fork of the big fhempy process takes more than
+    a second on a slow Raspberry Pi and must not block the event loop."""
+    return await asyncio.get_running_loop().run_in_executor(
+        None, functools.partial(start, args, output_log=output_log, **kwargs)
+    )
 
 
 def _signal_process_group(proc, sig):
