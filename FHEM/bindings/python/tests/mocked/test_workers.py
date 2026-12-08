@@ -342,7 +342,7 @@ class StubRouter:
     def has_workers(self):
         return True
 
-    def forward_event(self, message):
+    def forward_event(self, message, hash=None):
         self.events.append(message)
 
 
@@ -393,6 +393,72 @@ class FakeDist:
     def __init__(self, ver, requires):
         self.version = ver
         self.requires = requires
+
+
+class SentWorker:
+    def __init__(self):
+        self.sent = []
+
+    def send_soon(self, message):
+        self.sent.append(message)
+
+
+def test_events_only_go_to_workers_which_listen():
+    router = workers.Router(None)
+    router.workers = {"a": SentWorker(), "b": SentWorker(), "c": SentWorker()}
+    router.devices = {
+        "bridge": {"group": "a", "type": "matter_bridge", "define": {}},
+        "rules": {"group": "b", "type": "doif_editor", "define": {}},
+        "tl": {"group": "c", "type": "timeline", "define": {}},
+    }
+    router._event_devices(
+        "bridge", {"op": "event_devices", "args": {"devspec": "lamp,door"}}
+    )
+    router._event_devices("rules", {"op": "event_devices", "args": {"devspec": ""}})
+
+    def sent(hash):
+        for worker in router.workers.values():
+            worker.sent.clear()
+        router.forward_event("msg", hash)
+        return sorted(g for g, w in router.workers.items() if w.sent)
+
+    assert sent({"msgtype": "event", "NAME": "lamp"}) == ["a"]
+    assert sent({"msgtype": "event", "NAME": "sensor"}) == []
+    assert sent(
+        {"msgtype": "eventlist", "NAME": "x", "args": [[["sensor", "a: 1"], ["door", "state: open"]]]}
+    ) == ["a"]
+    # recorded events only to the worker of the recorder
+    assert sent({"msgtype": "events", "NAME": "tl"}) == ["c"]
+    assert sent({"msgtype": "events", "NAME": "core_timeline"}) == []
+    # older BindingsIo: Perl code, the devices are unknown
+    router._event_devices(
+        "rules", {"command": "fhempy_setEventDevices('rules', 'x')"}
+    )
+    assert sent({"msgtype": "event", "NAME": "sensor"}) == ["b"]
+    # unknown message: all
+    assert sent({"msgtype": "eventlist", "NAME": "x", "args": []}) == ["a", "b", "c"]
+    # gone with the device
+    router.devices.pop("bridge")
+    assert sent({"msgtype": "event", "NAME": "lamp"}) == ["b"]
+
+
+@pytest.mark.asyncio
+async def test_collected_events_are_not_dispatched_twice():
+    from fhempy.lib import fhem
+
+    got = []
+    fhem.register_event_listener("meter", lambda d, r, v: got.append((r, v)))
+    try:
+        # another fhempy device listens without filter: right away
+        await fhem.dispatch_event("meter", "power: 100")
+        # the eventlist of the device with filter 0.3 s later: same value
+        await fhem.dispatch_event("meter", "power: 100", collected=True)
+        await fhem.dispatch_event("meter", "power: 120", collected=True)
+        await fhem.dispatch_event("meter", "voltage: 230", collected=True)
+        assert got == [("power", "100"), ("power", "120"), ("voltage", "230")]
+    finally:
+        fhem.event_listeners.pop("meter", None)
+        fhem._dispatched.clear()
 
 
 def fake_installed(monkeypatch, dists):

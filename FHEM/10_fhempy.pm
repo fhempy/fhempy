@@ -625,6 +625,11 @@ fhempy_Notify($$)
   my $iohash = $hash->{IODev};
   return undef if (!defined($iohash) || !DevIo_IsOpen($iohash));
 
+  # fhempy passes each event to all listeners of the device, no matter which
+  # fhempy device asked for it: send the events of one trigger only once per
+  # fhempy connection, not once per listening fhempy device
+  return undef if (fhempy_eventsSent($iohash, $dev));
+
   foreach my $event (@{$events}) {
     next if (!defined($event));
     # NAME of the message is the device which created the event
@@ -632,6 +637,23 @@ fhempy_Notify($$)
   }
 
   return undef;
+}
+
+# FHEM counts the triggers of each device (eventCount) and calls the
+# NotifyFn of all listeners for one trigger: 1 if the events of this trigger
+# were sent over $iohash already
+sub
+fhempy_eventsSent($$)
+{
+  my ($iohash, $dev) = @_;
+  return 0 if (!defined($dev->{eventCount}));
+  # the address of the hash: a device defined again starts counting at 1
+  my $trigger = "$dev:$dev->{eventCount}";
+  my $sent = $iohash->{".eventsSent"} //= {};
+  my $name = $dev->{NAME};
+  return 1 if (($sent->{$name} // "") eq $trigger);
+  $sent->{$name} = $trigger;
+  return 0;
 }
 
 sub

@@ -205,7 +205,7 @@ async def read_messages(pb, websocket):
                 and hash.get("msgtype") in workers.EVENT_MSGTYPES
             ):
                 # devices in workers might listen to the event
-                router.forward_event(message)
+                router.forward_event(message, hash)
             if not pb.dispatch_without_task(hash):
                 pb.create_background_task(pb.onMessage(message, hash))
         handled += 1
@@ -526,7 +526,7 @@ class fhempy:
                 # filtered events of several devices: [[device, event], ...]
                 id_received_timestamp.pop(hash.get("id"), None)
                 for device, event in hash["args"][0]:
-                    await fhem.dispatch_event(device, f"{event}")
+                    await fhem.dispatch_event(device, f"{event}", collected=True)
             elif hash["msgtype"] == "events":
                 id_received_timestamp.pop(hash.get("id"), None)
                 await fhem.dispatch_recorded_events(hash["NAME"], hash["args"])

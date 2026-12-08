@@ -412,9 +412,50 @@ class Router:
     def runs_type(self, fhempy_type):
         return any(d["type"] == fhempy_type for d in self.devices.values())
 
-    def forward_event(self, message):
-        for worker in self.workers.values():
-            worker.send_soon(message)
+    def forward_event(self, message, hash=None):
+        """Events only go to workers with devices listening to them (fhem.
+        setEventDevices), the recorded events to the worker of the recorder,
+        not every event to every worker."""
+        groups = self.event_groups(hash) if hash is not None else None
+        for group, worker in self.workers.items():
+            if groups is None or group in groups:
+                worker.send_soon(message)
+
+    def event_groups(self, hash):
+        """groups which get the event message hash, None: all"""
+        msgtype = hash.get("msgtype")
+        if msgtype == "events":
+            device = self.devices.get(hash.get("NAME"))
+            return {device["group"]} if device is not None else set()
+        if msgtype == "event":
+            sources = {hash.get("NAME")}
+        elif msgtype == "eventlist":
+            try:
+                sources = {entry[0] for entry in hash["args"][0]}
+            except (KeyError, IndexError, TypeError):
+                return None
+        else:
+            return None
+        groups = set()
+        for device in self.devices.values():
+            if "events" not in device:
+                continue
+            listened = device["events"]
+            if listened is None or not sources.isdisjoint(listened):
+                groups.add(device["group"])
+        return groups
+
+    def _event_devices(self, name, msg):
+        """a device of a worker asks FHEM for the events of other devices"""
+        device = self.devices.get(name)
+        if device is None:
+            return
+        if msg.get("op") == "event_devices":
+            devspec = str((msg.get("args") or {}).get("devspec") or "")
+            device["events"] = {d for d in devspec.split(",") if d}
+        elif "fhempy_setEventDevices(" in str(msg.get("command") or ""):
+            # Perl code of older BindingsIo: devspec unknown, send all events
+            device["events"] = None
 
     def core_types(self):
         from .. import fhem_pythonbinding
@@ -610,6 +651,7 @@ class Router:
         worker_id = msg.pop("awaitId")
         name = msg.pop("NAME", None)
         msg.pop("msgtype", None)
+        self._event_devices(name, msg)
         cmd = msg.pop("command", None)
         try:
             await fhem.waitForFunction(name)
