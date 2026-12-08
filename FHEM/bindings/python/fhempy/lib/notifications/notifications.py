@@ -138,6 +138,15 @@ class notifications(generic.FhemModule):
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
         self.hash = hash
+        notify.expect(self)
+        try:
+            await self._define(hash, args, argsh)
+        except BaseException:
+            # pending() goes through FHEM again, e.g. to a device in a worker
+            notify.unregister(self.handle_command, self)
+            raise
+
+    async def _define(self, hash, args, argsh):
         await super().Define(hash, args, argsh)
         await self.set_set_config(
             {
@@ -205,14 +214,14 @@ class notifications(generic.FhemModule):
         await utils.run_blocking(functools.partial(self.load))
         fhem.register_event_listener("global", self.handle_global)
         await fhem.setEventDevices(self.hash, ["global"])
-        notify.register(self.handle_command)
+        notify.register(self.handle_command, self)
         await self.adopt_pending()
         self.create_async_task(self.start())
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
         self._stopping = True
-        notify.unregister(self.handle_command)
+        notify.unregister(self.handle_command, self)
         fhem.unregister_event_listener("global", self.handle_global)
         await self.setup_bell(False)
         await super().Undefine(hash)

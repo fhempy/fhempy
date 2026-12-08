@@ -33,6 +33,10 @@ LEVELS = ("info", "warning", "error")
 # kept for a notification device which is defined later
 _pending = {}
 _listeners = []
+# notification devices of this process whose Define is running: they take
+# _pending over when they are ready, a set through FHEM would only block FHEM
+# and fail with "Command not available" while the device starts
+_expected = set()
 
 
 def action(label, command):
@@ -158,6 +162,8 @@ async def _send(hash, command):
     if _listeners:
         await _listeners[0](command)
         return ""
+    if _expected:
+        return ""
     # notification device in another fhempy process (or none at all)
     cmd = (
         "my ($d) = grep { ($defs{$_}{TYPE} // '') eq 'fhempy' && "
@@ -171,12 +177,20 @@ async def _send(hash, command):
         return ""
 
 
-def register(listener):
+def expect(token):
+    """a notification device of this process is being defined (token: the
+    device), commands stay in pending() until it registers"""
+    _expected.add(token)
+
+
+def register(listener, token=None):
     """the notification device takes commands of this process directly"""
     if listener not in _listeners:
         _listeners.append(listener)
+    _expected.discard(token)
 
 
-def unregister(listener):
+def unregister(listener, token=None):
     if listener in _listeners:
         _listeners.remove(listener)
+    _expected.discard(token)
