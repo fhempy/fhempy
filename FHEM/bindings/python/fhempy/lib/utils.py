@@ -490,6 +490,7 @@ class RepeatedLogFilter(logging.Filter):
         self._seen = {}
 
     def filter(self, record):
+        _repair_arguments(record)
         if record.levelno < logging.INFO:
             return True
         if logging.getLogger(record.name).isEnabledFor(logging.DEBUG):
@@ -524,6 +525,19 @@ class RepeatedLogFilter(logging.Filter):
                 del self._seen[key]
         if len(self._seen) >= self.MAX_KEYS:
             self._seen.clear()
+
+
+def _repair_arguments(record):
+    """A library which passes the wrong number of arguments (e.g. pyit600:
+    two %s, three arguments) made logging print '--- Logging error ---'
+    with a traceback instead of the message."""
+    if not record.args:
+        return
+    try:
+        record.getMessage()
+    except (TypeError, ValueError):
+        record.msg = f"{record.msg} {record.args!r}"
+        record.args = None
 
 
 _repeated_log_filter = RepeatedLogFilter()

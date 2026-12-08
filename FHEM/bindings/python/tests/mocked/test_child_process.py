@@ -171,3 +171,45 @@ async def test_start_async_forks_outside_the_event_loop(mocker):
     proc = await child_process.start_async(["true"])
     assert proc.wait(timeout=10) == 0
     assert threads and threads[0] is not threading.main_thread()
+
+
+def test_same_crash_again_is_one_line(tmp_path, mocker):
+    """a crash loop (e.g. zigbee2mqtt without USB stick) filled the log with
+    the same lines every few seconds"""
+    logger = mocker.Mock()
+    path = tmp_path / "z2m.log"
+    for run in range(3):
+        log = child_process.OutputLog(str(path), logger)
+        proc = child_process.start(
+            [
+                "sh",
+                "-c",
+                f"echo 12:00:0{run} start; echo at port.js:{run}; "
+                "echo error: no adapter; exit 1",
+            ],
+            output_log=log,
+        )
+        assert wait_for(lambda: proc.returncode is not None)
+        assert wait_for(
+            lambda: logger.error.call_count + logger.warning.call_count == run + 1
+        )
+    assert logger.error.call_count == 1
+    assert "error: no adapter" in logger.error.call_args[0][0]
+    assert logger.warning.call_count == 2
+    assert "same output as before" in logger.warning.call_args[0][0]
+
+
+def test_restart_backoff(mocker):
+    now = [1000.0]
+    mocker.patch.object(child_process.time, "monotonic", lambda: now[0])
+    backoff = child_process.RestartBackoff(first=10, maximum=60, stable=300)
+    delays = []
+    for _ in range(5):
+        backoff.started()
+        now[0] += 5  # crashes right after the start
+        delays.append(backoff.next_delay())
+    assert delays == [10, 20, 40, 60, 60]
+    # ran long enough: the next crash restarts quickly again
+    backoff.started()
+    now[0] += 400
+    assert backoff.next_delay() == 10

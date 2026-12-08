@@ -1265,6 +1265,8 @@ def run_worker(socket_path, group):
     logging.getLogger("asyncio").setLevel(logging.WARNING)
     logging.getLogger("websockets.server").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # like the main process: reconnect loops of libraries don't flood the log
+    utils.install_repeated_log_filter()
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     try:
