@@ -161,6 +161,12 @@ async def test_notify_api_in_process(mocker, tmp_path, monkeypatch):
         assert list(module.items) == ["z2m:ota:lamp"]
         await notify.withdraw_all(producer)
         assert module.items == {}
+        # deleting the device removes its notifications
+        await notify.publish(producer, "update", "Update", revision="2")
+        await module.handle_global("global", "global", "DELETED z2mother")
+        assert "z2m:update" in module.items
+        await module.handle_global("global", "global", "DELETED z2m")
+        assert module.items == {}
     finally:
         await module.Undefine(hash)
 

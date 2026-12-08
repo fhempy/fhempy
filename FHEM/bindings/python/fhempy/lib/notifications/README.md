@@ -34,17 +34,21 @@ from ..core import notify
 
 await notify.publish(
     self.hash,
-    "update",                                   # key, unique per device
+    "update",  # key, unique per device
     {"DE": "Version 2.7.0 verfügbar", "EN": "Version 2.7.0 available"},
     message={"DE": "Installiert ist 2.6.3.", "EN": "Installed: 2.6.3."},
-    level="info",                               # info, warning, error
-    details=release_notes,                      # markdown, shown with Show changes
+    level="info",  # info, warning, error
+    details=release_notes,  # markdown, shown with Show changes
     url="https://example.org/release",
-    revision="2.7.0",                           # dismissed until the revision changes
-    actions=[notify.action({"DE": "Jetzt aktualisieren", "EN": "Update now"},
-                           f"set {self.hash['NAME']} update")],
+    revision="2.7.0",  # dismissed until the revision changes
+    actions=[
+        notify.action(
+            {"DE": "Jetzt aktualisieren", "EN": "Update now"},
+            f"set {self.hash['NAME']} update",
+        )
+    ],
 )
-await notify.withdraw(self.hash, "update")      # e.g. after the update
+await notify.withdraw(self.hash, "update")  # e.g. after the update
 ```
 
 Texts are plain strings or dicts by language. Publishing the same key again updates the notification without a new event or push. `progress=True` shows a spinner and disables the buttons (e.g. while the update runs). Without notification device nothing happens, notifications of the same fhempy process are handed over when the device is defined later.
@@ -68,7 +72,7 @@ set notifications publish {"key":"heating:filter","title":"Change the filter","l
 | `set notifications clear` | removes all notifications |
 | `get notifications list` | all notifications as JSON |
 
-Readings: `state` (`2 notifications`), `count`, `level` (worst open level or `none`), `new` (key of the latest new notification, e.g. for a notify), `last_action`.
+Notifications of a deleted device are removed with it. Readings: `state` (`2 notifications`), `count`, `level` (worst open level or `none`), `new` (key of the latest new notification, e.g. for a notify), `last_action`.
 
 ## Attributes
 

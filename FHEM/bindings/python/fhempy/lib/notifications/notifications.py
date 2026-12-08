@@ -288,6 +288,10 @@ class notifications(generic.FhemModule):
 
     async def handle_global(self, device, reading, value):
         words = str(value).split(" ")
+        # notifications of a deleted device are gone with it
+        if len(words) == 2 and words[0] == "DELETED":
+            await self.withdraw({"prefix": words[1] + ":"})
+            return
         if words[:3] in (
             ["ATTR", "global", "language"],
             ["DELETEATTR", "global", "language"],
