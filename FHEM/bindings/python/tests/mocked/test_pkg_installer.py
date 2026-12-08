@@ -45,6 +45,8 @@ def test_uses_uv_in_venv(tmp_path, monkeypatch):
     # only the requested package gets upgraded, like pip --upgrade
     assert args[args.index("--upgrade-package") + 1] == "fhempy"
     assert "--upgrade" not in args
+    # like pip, uv writes the .pyc files during the installation
+    assert "--compile-bytecode" in args
 
 
 def test_uses_pip_without_uv(tmp_path, monkeypatch):
