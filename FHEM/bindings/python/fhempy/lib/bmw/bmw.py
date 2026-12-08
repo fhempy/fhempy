@@ -6,6 +6,7 @@ import ssl
 import time
 
 from .. import fhem, generic, utils
+from ..core import notify
 from . import cardata
 
 DEFAULT_INTERVAL = 2400
@@ -239,10 +240,23 @@ class bmw(generic.FhemModule):
                 wait = await self._step()
                 self._errors.success()
                 retry = ERROR_RETRY[0]
+                if self.api.refresh_token:
+                    await notify.login_ok(self.hash)
             except cardata.LoginRequired as exc:
                 # show the login link right away, the user only has to click it
                 self.logger.warning(f"BMW login expired, please log in again: {exc}")
                 await self._logout()
+                await notify.login_failed(
+                    self.hash,
+                    "BMW",
+                    message={
+                        "DE": "Die Fahrzeugdaten werden nicht mehr "
+                        "aktualisiert. Auf der Geräteseite mit dem Link neu "
+                        "anmelden.",
+                        "EN": "Vehicle data is not updated anymore. Log in "
+                        "again with the link on the device page.",
+                    },
+                )
                 wait = 0
             except Exception as exc:
                 self._errors.failed("BMW CarData request failed")
