@@ -1,5 +1,14 @@
 [
  {
+  "id": "getting_started",
+  "title": "Getting started",
+  "description": "Checklist for a new FHEM: language, rooms, find devices, dashboard, notifications, health check, history and backup, each with one button",
+  "category": "tools",
+  "name": "fhempy_start",
+  "single": true,
+  "icon": "🚀"
+ },
+ {
   "id": "autodiscovery",
   "title": "Autodiscovery",
   "description": "Finds devices in your network and via Bluetooth and offers to set them up, also residents and their phones",

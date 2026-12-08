@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>85 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>86 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -178,6 +178,8 @@ That's it. FHEM downloads the fhempy files and creates `fhempy_local`, which set
 
 When fhempy is ready, the window offers Matter, Matter Bridge, Zigbee2MQTT and the AI MCP server: one click creates the device.
 
+On a new installation fhempy also creates `fhempy_start`, the [getting started](FHEM/bindings/python/fhempy/lib/getting_started/README.md) checklist: language, rooms, find devices, dashboard, notifications, health check, timeline and backup, each step with one button.
+
 > [!NOTE]
 > fhempy runs with Python 3.12 to 3.15. You don't need to upgrade your system for that: if your Python is older than 3.13 (e.g. Debian 12 Bookworm or Raspberry Pi OS Bookworm) or newer than fhempy supports, fhempy installs Python 3.13 for itself with [uv](https://docs.astral.sh/uv/). uv also installs all Python packages, which is much faster than pip.
 >
@@ -321,6 +323,7 @@ For Bluetooth and Matter (both ways):
 |[ddnssde](FHEM/bindings/python/fhempy/lib/ddnssde/)|Dynamic DNS updater for the free ddnss.de service|
 |[fhem_forum](FHEM/bindings/python/fhempy/lib/fhem_forum/README.md)|Notifies about unread replies and posts in the FHEM forum, with filter for terms|
 |[geizhals](FHEM/bindings/python/fhempy/lib/geizhals/README.md)|Retrieve prices from geizhals|
+|[getting_started](FHEM/bindings/python/fhempy/lib/getting_started/README.md)|Getting started: checklist for a new FHEM (language, rooms, devices, dashboard, notifications, health check, timeline, backup), each step with one button|
 |[github_backup](FHEM/bindings/python/fhempy/lib/github_backup/)|Backup FHEM config to GitHub|
 |[github_restore](FHEM/bindings/python/fhempy/lib/github_restore/)|Restore FHEM config from GitHub|
 |[habits](FHEM/bindings/python/fhempy/lib/habits/README.md)|Learns what you switch by hand (e.g. light on with the motion sensor) and suggests it as automation after 3 times in a row|

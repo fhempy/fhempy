@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Getting started",
+    "description": "Checklist for a new FHEM: language, rooms, find devices, dashboard, notifications, health check, history and backup, each with one button",
+    "category": "tools",
+    "order": 1,
+    "name": "fhempy_start",
+    "single": true,
+    "icon": "🚀"
+  }
+}

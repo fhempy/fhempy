@@ -26,6 +26,7 @@ from . import (
     version,
 )
 from .autodiscovery import first_start
+from .getting_started import first_start as start_checklist
 from .core import loop_watchdog, memory, worker_groups, workers
 from .core.loop_watchdog import LoopWatchdog
 from .core.peer_installer import peer_installer
@@ -159,9 +160,11 @@ async def pybinding(websocket):
         pb.router.activate()
     await activate_internal_modules()
     discovery_task = None
+    checklist_task = None
     if ipaddress.ip_address(websocket.remote_address[0]).is_loopback:
         # only the local fhempy, peers use the IODev of their devices
         discovery_task = asyncio.create_task(first_start.define_once(logger))
+        checklist_task = asyncio.create_task(start_checklist.define_once(logger))
     await fhem.send_version()
     capabilities_task = asyncio.create_task(fhem.detect_capabilities())
     release_task = asyncio.create_task(fhem.send_latest_release())
@@ -188,6 +191,8 @@ async def pybinding(websocket):
         trim_task.cancel()
         if discovery_task is not None:
             discovery_task.cancel()
+        if checklist_task is not None:
+            checklist_task.cancel()
         pb.connection_closed()
         if pb.router is not None:
             pb.router.deactivate()
