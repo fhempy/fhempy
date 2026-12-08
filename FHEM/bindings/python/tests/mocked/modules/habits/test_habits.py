@@ -1406,3 +1406,17 @@ def test_big_filelog_starts_at_the_first_day(tmp_path):
     source.close()
     assert len(events) == 144
     assert events[0][0] == since
+
+
+def test_all_texts_exist_in_every_language():
+    """The history import failed with KeyError 'reading' when FHEM's
+    language was DE."""
+    texts = habits_module.TEXTS
+    for lang in texts:
+        assert set(texts[lang]) == set(texts["EN"]), lang
+    for lang in texts:
+        for phase in ("reading", "replaying", "evaluating"):
+            line = texts[lang]["importing"].format(
+                percent=5, day=1, days=30, phase=texts[lang][phase], left=""
+            )
+            assert texts[lang][phase] in line

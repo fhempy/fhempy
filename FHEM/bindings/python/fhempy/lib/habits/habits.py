@@ -184,7 +184,11 @@ TEXTS = {
         "computing": "habits rechnet noch, bitte in ein paar Sekunden nochmal fragen",
         "computing_linked": "(verknüpfte Werte der besten Kandidaten werden "
         "berechnet, bitte in einer Minute nochmal fragen)",
-        "importing": "lernt aus der Historie: {percent} % (Tag {day} von {days}{left})",
+        "importing": "lernt aus der Historie: {percent} % (Tag {day} von "
+        "{days}, {phase}{left})",
+        "reading": "liest die Logs",
+        "replaying": "spielt nach",
+        "evaluating": "wertet aus",
         "time_left": ", noch etwa {minutes} min",
         "imported": "aus {n} protokollierten Events von {days} Tagen gelernt",
         "no_twin": "{reading} ist kein Zwilling (siehe get twins)",
@@ -617,7 +621,9 @@ class habits(generic.FhemModule):
             await self.load_devices()
 
     def text(self, key, **fields):
-        return TEXTS[self._lang][key].format(**fields)
+        # a text missing in one language must not break the caller
+        texts = TEXTS.get(self._lang, TEXTS["EN"])
+        return texts.get(key, TEXTS["EN"][key]).format(**fields)
 
     # --- start ---
 
