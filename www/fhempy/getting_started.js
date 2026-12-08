@@ -65,7 +65,10 @@ function fhempyStart(device) {
       ["DE", "EN"].forEach(function (lang) {
         var chosen = data.language === lang;
         var other = !chosen && (data.language === "DE" || data.language === "EN");
-        h += '<button type="button" data-lang="' + lang + '"' + (chosen ? ' aria-pressed="true"' : other ? ' class="gs-light"' : "") + ">" +
+        var attr = "";
+        if (chosen) attr = ' aria-pressed="true"';
+        else if (other) attr = ' class="gs-light"';
+        h += '<button type="button" data-lang="' + lang + '"' + attr + ">" +
           (chosen ? "✓ " : "") + esc(tr(lang.toLowerCase())) + "</button>";
       });
     } else if (s.done) {
