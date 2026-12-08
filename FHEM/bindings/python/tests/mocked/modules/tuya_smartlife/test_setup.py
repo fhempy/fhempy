@@ -27,11 +27,23 @@ async def test_expired_login_asks_for_relogin(mocker, caplog):
         error_code=-9999999, error_message="sign invalid"
     )
 
-    await setup.connect_to_smartlife()
+    from fhempy.lib.core import notify
+
+    notify._pending.clear()
+    listener = mocker.AsyncMock()
+    notify.register(listener)
+    try:
+        await setup.connect_to_smartlife()
+    finally:
+        notify.unregister(listener)
 
     assert not setup.ready
     assert "relogin" in mock_fhem.readings["testsmartlife"]["state"]
     assert not [r for r in caplog.records if r.exc_info]
+    # the notification center shows it with a button to the device page
+    item = notify.pending()["testsmartlife:login"]
+    assert item["level"] == "warning"
+    assert item["actions"][0]["url"] == "?detail=testsmartlife"
 
 
 def _qr_setup(mocker, tss):
