@@ -22,7 +22,7 @@ import re
 import time
 
 from .. import fhem, generic, utils
-from ..core import fhemweb
+from ..core import catalog, fhemweb
 from . import evaluate, index, lint, parser, rooms, values
 from .history import History
 
@@ -165,6 +165,34 @@ def device_kind(info):
 
 
 UMLAUTS = {"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"}
+
+
+EDITOR_ATTRS = (
+    "alias",
+    "room",
+    "group",
+    "genericDeviceType",
+    "icon",
+    "webCmd",
+    "devStateIcon",
+    "cmdIcon",
+)
+
+
+def editor_fields(info, with_sets):
+    """catalog entry -> fields of fetch_devices"""
+    attrs = info.get("attrs") or {}
+    result = {
+        "NAME": info.get("NAME", ""),
+        "TYPE": info.get("TYPE", ""),
+        "FHEMPYTYPE": info.get("FHEMPYTYPE", ""),
+        "STATE": info.get("STATE", ""),
+        "readings": info.get("readings") or {},
+        "attrs": {a: attrs.get(a, "") for a in EDITOR_ATTRS},
+    }
+    if with_sets:
+        result["sets"] = info.get("sets", "")
+    return result
 
 
 class doif_editor(generic.FhemModule):
@@ -610,6 +638,14 @@ class doif_editor(generic.FhemModule):
         return self._json(await fhem.sendCommandHash(self.hash, cmd), {})
 
     async def fetch_devices(self, with_sets=False, names=None):
+        if names is None:
+            # all devices: the catalog shared with the other modules, only
+            # changed devices are read again (getAllSets of every fhempy
+            # device is a round trip while FHEM waits)
+            devices = await catalog.devices(self.hash, CATALOG_MAX_AGE)
+            return {
+                name: editor_fields(info, with_sets) for name, info in devices.items()
+            }
         selection = (
             "(" + ",".join(fhem.perlString(n) for n in names) + ")"
             if names is not None

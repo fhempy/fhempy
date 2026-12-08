@@ -5,6 +5,7 @@ import logging
 
 import pytest
 from tests.utils import mock_fhem
+from tests.utils import catalog_fake
 
 from fhempy.lib import fhem
 from fhempy.lib.dashboard import model as dashboard_model
@@ -156,6 +157,8 @@ class FakeFhem:
 
     async def send(self, hash, cmd):
         self.commands.append(cmd)
+        if catalog_fake.is_catalog(cmd):
+            return catalog_fake.answer(cmd, self.devices)
         if "gateways =>" in cmd:
             return json.dumps({"devices": self.devices, "gateways": []})
         if cmd.startswith("CommandAttr"):

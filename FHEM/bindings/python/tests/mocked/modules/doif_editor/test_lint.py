@@ -4,6 +4,7 @@ import logging
 
 import pytest
 from tests.utils import mock_fhem
+from tests.utils import catalog_fake
 
 from fhempy.lib import fhem
 from fhempy.lib.doif_editor import lint
@@ -57,24 +58,27 @@ def test_fhem_error_line():
     assert lint.fhem_error_line(text, "something else") == 1
 
 
+LINT_DEVICES = {
+    "light": {
+        "NAME": "light",
+        "TYPE": "dummy",
+        "readings": {"state": "off"},
+        "attrs": {},
+        "sets": "on off",
+    }
+}
+
+
 class FakeFhem:
     def __init__(self):
         self.commands = []
 
     async def send(self, hash, cmd):
         self.commands.append(cmd)
+        if catalog_fake.is_catalog(cmd):
+            return catalog_fake.answer(cmd, LINT_DEVICES)
         if "getAllSets" in cmd:
-            return json.dumps(
-                {
-                    "light": {
-                        "NAME": "light",
-                        "TYPE": "dummy",
-                        "readings": {"state": "off"},
-                        "attrs": {},
-                        "sets": "on off",
-                    }
-                }
-            )
+            return json.dumps(LINT_DEVICES)
         if "-temporary" in cmd:
             if "foo bar" in cmd:
                 return "check_doif_editor_check: syntax error in ([light] eq foo bar)"

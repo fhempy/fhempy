@@ -5,6 +5,7 @@ import logging
 
 import pytest
 from tests.utils import mock_fhem
+from tests.utils import catalog_fake
 
 from fhempy.lib import fhem
 from fhempy.lib.search import engine
@@ -228,6 +229,8 @@ class FakeFhem:
 
     async def send(self, hash, cmd):
         self.commands.append(cmd)
+        if catalog_fake.is_catalog(cmd):
+            return catalog_fake.answer(cmd, DEVICES)
         if "foreach my $w" in cmd:
             return json.dumps(self.lookup)
         if "getAllSets" in cmd:
@@ -275,10 +278,13 @@ async def test_module(mocker):
     # a change in FHEM builds the list again
     count = sum("getAllSets" in c for c in fake.commands)
     mocker.patch("fhempy.lib.search.search.REBUILD_DELAY", 0)
-    await module.handle_global("global", "", "DEFINED newdev")
-    await module.handle_global("global", "", "ATTR wz_Lampe room Bad")
+    await fhem.dispatch_event("global", "DEFINED newdev")
+    await fhem.dispatch_event("global", "ATTR wz_Lampe room Bad")
     await asyncio.sleep(0.1)
-    assert sum("getAllSets" in c for c in fake.commands) == count + 1
+    reads = [c for c in fake.commands if "getAllSets" in c][count:]
+    assert len(reads) == 1
+    # only the changed devices are read again, not all
+    assert "foreach my $d ('newdev','wz_Lampe')" in reads[0]
 
     await module.Undefine(hash)
     assert any("delete $data{FWEXT}" in c for c in fake.commands)

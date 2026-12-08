@@ -90,3 +90,13 @@ def fail_on_blocked_loop(request):
             f"(FHEM would be frozen meanwhile):\n{details}",
             pytrace=False,
         )
+
+
+@pytest.fixture(autouse=True)
+def _fresh_device_catalog():
+    """the device catalog is shared within the process, not between tests"""
+    from fhempy.lib.core import catalog
+
+    catalog.get().reset()
+    yield
+    catalog.get().reset()

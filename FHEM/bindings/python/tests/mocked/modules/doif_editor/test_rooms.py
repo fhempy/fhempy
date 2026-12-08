@@ -4,6 +4,8 @@ import logging
 
 import pytest
 from tests.utils import mock_fhem
+from tests.utils import catalog_fake
+from fhempy.lib.core import catalog
 
 from fhempy.lib import fhem
 from fhempy.lib.doif_editor import rooms
@@ -119,6 +121,8 @@ class RoomFhem:
 
     async def send(self, hash, cmd):
         self.commands.append(cmd)
+        if catalog_fake.is_catalog(cmd):
+            return catalog_fake.answer(cmd, self.devices)
         if "my %t = map" in cmd:
             return "{}"
         if "'webCmd'" in cmd:
@@ -195,6 +199,7 @@ async def test_room_values_in_module(mocker, tmp_path, monkeypatch):
         "GLOBAL_DELAY",
         0.01,
     )
+    catalog.get().handle_global("global", "", "ATTR n1 room Wohnzimmer")
     module.handle_global("ATTR n1 room Wohnzimmer")
     await asyncio.sleep(0.3)
     assert mock_fhem.readings["regeln"]["Wohnzimmer_open"] == "3"
