@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import functools
 import getopt
 import http
@@ -105,9 +106,7 @@ def getFhemPyDeviceByName(name):
 async def activate_internal_modules():
     for im in conf["internal_modules"]:
         await pkg_installer.check_and_install_dependencies("core/" + im)
-        module_object = await utils.import_module(
-            "fhempy.lib.core." + im + "." + im
-        )
+        module_object = await utils.import_module("fhempy.lib.core." + im + "." + im)
         # create instance of class with logger
         module_class = getattr(module_object, im)
         instance = module_class()
@@ -173,10 +172,11 @@ async def pybinding(websocket):
         await read_messages(pb, websocket)
     except asyncio.CancelledError:
         raise
-    except websockets.exceptions.ConnectionClosedError:
+    except websockets.exceptions.ConnectionClosedError as exc:
         if not stop_event.is_set():
-            logger.error("Connection closed error", exc_info=True)
-            logger.info("Restart fhempy")
+            # normal on a FHEM restart (FHEM closes without close frame),
+            # a traceback doesn't help anybody
+            logger.warning(f"Connection to FHEM lost ({exc}), restart fhempy")
             global exit_code
             exit_code = 1
             stop_event.set()
@@ -443,7 +443,10 @@ class fhempy:
             except Exception:
                 logger.exception("Failed to handle reply")
             return True
-        if hash.get("msgtype") == "event" and hash.get("NAME") not in fhem.event_listeners:
+        if (
+            hash.get("msgtype") == "event"
+            and hash.get("NAME") not in fhem.event_listeners
+        ):
             return True
         return False
 
@@ -826,7 +829,6 @@ class fhempy:
         self._background_tasks.add(update)
         update.add_done_callback(self._background_tasks.discard)
 
-
     @staticmethod
     def _validate_define(module_class, hash):
         validate = getattr(module_class, "validate_define", None)
@@ -968,7 +970,9 @@ class fhempy:
             return
         self._updating = True
         try:
-            await fhem.readingsSingleUpdate(hash, "update_status", f"installing {package}", 1)
+            await fhem.readingsSingleUpdate(
+                hash, "update_status", f"installing {package}", 1
+            )
             logger.info("Start update: %s", package)
             try:
                 installed = await pkg_installer.force_update_package(package)
@@ -977,10 +981,15 @@ class fhempy:
                 installed = False
             if not installed:
                 await fhem.readingsSingleUpdate(
-                    hash, "update_status", "failed: installation failed; see fhempy log", 1
+                    hash,
+                    "update_status",
+                    "failed: installation failed; see fhempy log",
+                    1,
                 )
                 return
-            await fhem.readingsSingleUpdate(hash, "update_status", f"installed {package}", 1)
+            await fhem.readingsSingleUpdate(
+                hash, "update_status", f"installed {package}", 1
+            )
             await self.restart(hash)
         finally:
             self._updating = False
@@ -1162,25 +1171,54 @@ async def async_main():
 
     logger.info("Waiting for FHEM connection")
     try:
-        async with websockets.asyncio.server.serve(
-            pybinding,
-            bindip,
-            port,
-            ping_timeout=None,
-            ping_interval=None,
-            process_request=health_check,
-            max_size=None,
-            write_limit=2**20,
-            # FHEM doesn't answer the close frame, don't delay the restart
-            close_timeout=2,
-        ):
-            await stop_event.wait()
-    except OSError:
-        logger.error(
-            "Another instance of fhempy is running, stop the other instance first."
-        )
+        await serve_fhem(bindip, port)
     finally:
         watchdog.stop()
+
+
+# the --bind address isn't there yet right after a reboot (DHCP, Wi-Fi)
+BIND_RETRY_DELAY = 5
+BIND_RETRY_TIME = 300
+
+
+async def serve_fhem(bindip, port):
+    waited = 0
+    while True:
+        try:
+            async with websockets.asyncio.server.serve(
+                pybinding,
+                bindip,
+                port,
+                ping_timeout=None,
+                ping_interval=None,
+                process_request=health_check,
+                max_size=None,
+                write_limit=2**20,
+                # FHEM doesn't answer the close frame, don't delay the restart
+                close_timeout=2,
+            ):
+                if waited:
+                    logger.info(f"Address {bindip} is available now")
+                await stop_event.wait()
+            return
+        except OSError as exc:
+            if exc.errno == errno.EADDRNOTAVAIL and waited < BIND_RETRY_TIME:
+                if not waited:
+                    logger.warning(
+                        f"Address {bindip} isn't available yet (network not "
+                        "ready?), waiting for it"
+                    )
+                await asyncio.sleep(BIND_RETRY_DELAY)
+                waited += BIND_RETRY_DELAY
+                continue
+            if exc.errno == errno.EADDRINUSE:
+                logger.error(
+                    f"Port {port} is already in use, probably by another fhempy "
+                    "instance, stop the other instance first."
+                )
+            else:
+                logger.error(f"Can't listen on {bindip}:{port}: {exc}")
+            return
 
 
 async def async_worker_main(socket_path):
@@ -1264,12 +1302,38 @@ def handle_cmdline_options(opts):
     return ip, bindip, port, local
 
 
+# a peer booted without network (Wi-Fi, DHCP) waits for an address
+ADVERTISE_RETRY_DELAY = 10
+_advertise_task = None
+
+
 async def advertise_fhempy(ip, port):
     # running on remote peer, start zeroconf for autodiscovery
-    if ip is None:
-        local_ip = utils.get_local_ip()
-    else:
-        local_ip = ip
+    if ip is not None:
+        await _register_advertisement(ip, port)
+        return
+    local_ip = await utils.run_blocking(functools.partial(utils.get_local_ip))
+    if not ipaddress.ip_address(local_ip).is_loopback:
+        await _register_advertisement(local_ip, port)
+        return
+    # FHEM ignores 127.x, advertise once the network is up
+    logger.warning(
+        "No network address yet, fhempy is advertised once the network is up"
+    )
+    global _advertise_task
+    _advertise_task = utils.create_background_task(_advertise_when_online(port))
+
+
+async def _advertise_when_online(port):
+    while connection_start == 0:
+        await asyncio.sleep(ADVERTISE_RETRY_DELAY)
+        local_ip = await utils.run_blocking(functools.partial(utils.get_local_ip))
+        if connection_start == 0 and not ipaddress.ip_address(local_ip).is_loopback:
+            await _register_advertisement(local_ip, port)
+            return
+
+
+async def _register_advertisement(local_ip, port):
     logger.info(f"Advertise fhempy on local network with {local_ip}:{port}")
     zc = zeroconf.get_instance(logger)
     global zc_info
