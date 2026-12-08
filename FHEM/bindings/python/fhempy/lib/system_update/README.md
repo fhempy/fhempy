@@ -48,6 +48,14 @@ reboot) and checks the package names. fhempy gets no general apt or root rights.
 
 Then `set system_update check` shows the available updates.
 
+## Notification center
+With a [notification center](../notifications/README.md) the FHEMWEB bell shows
+- waiting updates (*3 system updates available, 1 security*) with the package list and the buttons *Install now* (`set update`) and, if critical packages wait, *All incl. kernel* (`set update_all`)
+- *Reboot needed after the update* with *Reboot now*
+- problems (failed update, problem after the update or reboot) with *Repair* or *Check again*
+
+Each disappears by itself when it's done.
+
 ## Commands
 
 | Command | |

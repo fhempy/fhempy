@@ -227,9 +227,25 @@ async def module(mocker, tmp_path, monkeypatch):
     mod.fake_fhem = fake_fhem
     mod.push = push
     mod.backup_device = backup
+    from fhempy.lib.core import notify
+    from fhempy.lib.notifications.notifications import decode
+
+    mod.notes = {}
+
+    async def listener(command):
+        name, _, data = command.partition(" ")
+        item = decode(data)
+        if name == "publish":
+            mod.notes[item["key"]] = item
+        else:
+            mod.notes.pop(item["key"], None)
+
+    notify._pending.clear()
+    notify.register(listener)
     await mod.Define({"NAME": NAME, "FHEMPYTYPE": "system_update"}, [], {})
     await wait_for(lambda: readings().get("state") == "3 updates (1 security)")
     yield mod
+    notify.unregister(listener)
     await mod.Undefine(mod.hash)
 
 
@@ -242,6 +258,31 @@ async def test_lists_updates(module):
     assert "libssl3" in page and "held (update_all)" in page and "security" in page
     # nothing was installed
     assert not upgrades(module)
+
+
+@pytest.mark.asyncio
+async def test_notification_center(module):
+    item = module.notes[f"{NAME}:updates"]
+    assert item["title"]["DE"] == "3 System-Updates verfügbar, davon 1 Sicherheit"
+    assert item["level"] == "warning"
+    assert [a["cmd"] for a in item["actions"]] == [
+        f"set {NAME} update",
+        f"set {NAME} update_all",
+    ]
+    assert "**libssl3**" in item["details"] and "(update_all)" in item["details"]
+    # after updating everything: reboot needed, no more updates
+    module.system.after_upgrade = ""
+    await module.update("everything")
+    assert f"{NAME}:updates" not in module.notes
+    reboot = module.notes[f"{NAME}:reboot"]
+    assert reboot["actions"][0]["cmd"] == f"set {NAME} reboot"
+    # a problem with a repair button, gone with the next good check
+    await module.failed("update failed: x. Use set repair if it was interrupted.")
+    problem = module.notes[f"{NAME}:problem"]
+    assert problem["level"] == "error"
+    assert problem["actions"][0]["cmd"] == f"set {NAME} repair"
+    await module.list_updates()
+    assert f"{NAME}:problem" not in module.notes
 
 
 @pytest.mark.asyncio
