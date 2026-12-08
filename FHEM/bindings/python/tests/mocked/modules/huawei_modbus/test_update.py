@@ -48,4 +48,33 @@ async def test_update(mocker):
     registers = inverter.batch_update.await_args.args[0]
     assert "pv_02_current" in registers
     assert mock_fhem.readings["testinverter"]["active_power"] == 1
+    assert mock_fhem.readings["testinverter"]["state"] == "1 W"
+    await device.Undefine(testhash)
+
+
+@pytest.mark.asyncio
+async def test_state_offline_when_connect_fails(mocker):
+    """The state kept the text of the module installation when the inverter
+    wasn't reachable."""
+    mock_fhem.mock_module(mocker)
+    await check_and_install_dependencies("huawei_modbus")
+
+    import huawei_solar
+
+    from fhempy.lib.huawei_modbus.huawei_modbus import huawei_modbus
+
+    mocker.patch.object(huawei_solar, "create_tcp_client")
+    mocker.patch.object(
+        huawei_solar,
+        "create_device_instance",
+        AsyncMock(side_effect=ConnectionError("unreachable")),
+    )
+    testhash = {"NAME": "offlineinverter", "FHEMPYTYPE": "huawei_modbus"}
+    mock_fhem.readings.pop("offlineinverter", None)
+    device = huawei_modbus(logging.getLogger(__name__))
+    await device.Define(
+        testhash, ["offlineinverter", "fhempy", "huawei_modbus", "192.0.2.21"], {}
+    )
+    await asyncio.sleep(0.5)
+    assert mock_fhem.readings["offlineinverter"]["state"] == "offline"
     await device.Undefine(testhash)
