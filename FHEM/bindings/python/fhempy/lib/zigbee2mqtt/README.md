@@ -46,6 +46,20 @@ log shows the pnpm output if a step fails.
 If `node_modules` doesn't fit the installed version (e.g. after an
 interrupted update), the dependencies are installed again on the next start.
 
+### New versions in the notification center
+Once a day (and after each start) the module asks GitHub for the latest
+Zigbee2MQTT release. Readings `latest_version` and `update_available` show
+the result. With a [notification center](../notifications/README.md)
+(`define notifications fhempy notifications`) a new version appears there
+with its release notes and an *Update now* button, which runs `set z2m update`.
+While the update runs the notification shows a spinner, afterwards it is gone
+(or says that the update failed, with *Try again*).
+
+```
+set z2m check_update
+```
+checks right away. `attr z2m update_check 0` turns the daily check off.
+
 ## Logging
 
 Zigbee2MQTT writes its own log files to:

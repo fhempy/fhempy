@@ -36,6 +36,12 @@ async def create_device(mocker, tmp_path, stop_result=True):
         calls.append("start")
 
     device.proc = mocker.Mock()
+    # no GitHub request in tests
+    mocker.patch.object(
+        device,
+        "latest_release",
+        mocker.AsyncMock(return_value={"version": "", "notes": "", "url": ""}),
+    )
     mocker.patch.object(z2m_module.child_process, "stop", stop)
     mocker.patch.object(device, "start_process", start_process)
     mocker.patch.object(device, "_wait_for_port_release", wait)
