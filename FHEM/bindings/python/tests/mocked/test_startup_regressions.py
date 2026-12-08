@@ -237,15 +237,17 @@ async def test_doctor_log_tail_on_slow_cpu(monkeypatch):
     from fhempy.lib.doctor import checks
     from fhempy.lib.doctor.doctor import doctor
 
-    real = checks.add_log_lines
+    # parse_log is the first step of every way doctor groups log lines, the
+    # test keeps covering it when the grouping function changes
+    real = checks.parse_log
     calls = []
 
-    def slow_add_log_lines(lines, groups):
+    def slow_parse_log(lines):
         calls.append(lines)
         time.sleep(SLOW)
-        return real(lines, groups)
+        return real(lines)
 
-    monkeypatch.setattr(checks, "add_log_lines", slow_add_log_lines)
+    monkeypatch.setattr(checks, "parse_log", slow_parse_log)
     module = doctor(logger)
     await module.add_log(["2026.12.05 10:00:01 1: Cannot load module X\n"])
     assert len(calls) == 1
@@ -258,7 +260,7 @@ def test_doctor_huge_log_line_is_fast():
 
     line = "2026.12.05 10:00:01 1: Dump " + "{a => 1, b => [2, 3]} " * 50000
     start = time.monotonic()
-    groups = checks.add_log_lines([line + "\n"], {})
+    groups, _ = checks.group_log_lines([line + "\n"], {})
     assert time.monotonic() - start < 0.2
     assert len(groups) == 1
 
