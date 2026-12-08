@@ -276,10 +276,22 @@ def readings():
 
 @pytest.mark.asyncio
 async def test_otp_login_and_readings(fake_volvo):
+    from fhempy.lib.core import notify
+
+    sent = []
+
+    async def listener(command):
+        sent.append(command.split(" ")[0])
+
+    notify._pending.clear()
+    notify.register(listener)
     fake, volvo_module = fake_volvo
     device, testhash = await define(volvo_module)
     try:
         await wait_for(lambda: readings().get("state", "").startswith("one-time"))
+        # the notification center asks for the one-time password
+        await wait_for(lambda: sent == ["publish"])
+        assert "set otp" in str(notify.pending()[f"{NAME}:login"]["message"])
 
         await device.Set(testhash, [NAME, "otp", "000000"], {})
         await wait_for(lambda: "wrong" in readings().get("state", ""))
@@ -316,7 +328,10 @@ async def test_otp_login_and_readings(fake_volvo):
         await wait_for(lambda: fake.commands == ["climatization-start"])
         await wait_for(lambda: readings().get("lastcommand") == "COMPLETED")
         assert readings()["lastcommand_name"] == "climatization_start"
+        # connected: the notification is gone
+        assert sent[-1] == "withdraw"
     finally:
+        notify.unregister(listener)
         await device.Undefine(testhash)
 
 

@@ -31,7 +31,9 @@ set my_volvo otp 123456
 The login is stored (encrypted) and renewed automatically. Volvo asks for a new
 one-time password after about 180 days, see reading `login_valid_until`. The module
 then sends a new one-time password automatically, just enter it again with `set otp`.
-Use `set login` to request a new one-time password manually.
+Use `set login` to request a new one-time password manually. With a
+[notification center](../notifications/README.md) the FHEMWEB bell tells you when
+a one-time password is needed or the login was refused.
 
 If you have more than one car, set the attribute `car` to the VIN of the car.
 
