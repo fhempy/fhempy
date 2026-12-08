@@ -1,6 +1,6 @@
 # Search
 
-One search box for everything in FHEM, on every FHEMWEB page. Press **Ctrl+K** (**⌘K** on the Mac), **/** or the *Search* button next to the command field and type.
+One search box for everything in FHEM, on every FHEMWEB page. Press **Ctrl+K** (**⌘K** on the Mac), **/** or the *Search* button at the top right and type.
 
 ```
 define search fhempy search
