@@ -18,6 +18,9 @@ If the login stopped working (e.g. `HTTP error with status code 406`), run `set 
 
 There is an optional parameter IDENTIFIER (just after RINGDEVICENAME) which allows you to specify the Auth identifier for Ring. By default a random string is created once and stored in the reading `identifier`, so there is normally no need to specify it.
 
+## Expired login
+If Ring refuses the stored login, state shows `Login expired, please set password`. With a [notification center](../notifications/README.md) the FHEMWEB bell shows it too, with a button to the device page. It disappears after the next successful login.
+
 ## Events
 Dings and motion events arrive as push notifications (Firebase Cloud Messaging), like in the Ring app.
 The reading `events` shows `push`. If push notifications can't be started, the module polls Ring

@@ -15,6 +15,7 @@ from ring_doorbell.exceptions import AuthenticationError
 from fhempy.lib.generic import FhemModule
 
 from .. import fhem, utils
+from ..core import notify
 from .ring_login import (
     USER_AGENT,
     RingAccessDenied,
@@ -188,6 +189,21 @@ class ring(FhemModule):
                     self._password, self._reading_encryption_key
                 )
 
+    async def login_expired(self):
+        await fhem.readingsSingleUpdate(
+            self.hash, "state", "Login expired, please set password", 1
+        )
+        await notify.login_failed(
+            self.hash,
+            "Ring",
+            message={
+                "DE": "Klingel und Kamera melden nichts mehr. Auf der "
+                "Geräteseite mit set password neu anmelden.",
+                "EN": "Doorbell and camera events stop. Log in again with set "
+                "password on the device page.",
+            },
+        )
+
     async def ring_login(self):
         async with self._login_lock:
             await self._stop_ring()
@@ -210,9 +226,7 @@ class ring(FhemModule):
                 await self._start_ring(token)
             except AuthenticationError:
                 await self._stop_ring()
-                await fhem.readingsSingleUpdate(
-                    self.hash, "state", "Login expired, please set password", 1
-                )
+                await self.login_expired()
                 self._errors.failed("Login failed", key="login")
                 return
             except RingDeviceNotFound:
@@ -230,6 +244,7 @@ class ring(FhemModule):
                 return
             self._errors.success(key="login")
             await fhem.readingsSingleUpdate(self.hash, "state", "connected", 1)
+            await notify.login_ok(self.hash)
             self._loop_tasks.append(self.create_async_task(self.update_loop()))
             await self._start_events()
 
@@ -348,9 +363,7 @@ class ring(FhemModule):
                 self._errors.success(key="dings")
                 failures = 0
             except AuthenticationError:
-                await fhem.readingsSingleUpdate(
-                    self.hash, "state", "Login expired, please set password", 1
-                )
+                await self.login_expired()
                 return
             except Exception:
                 failures += 1
@@ -377,9 +390,7 @@ class ring(FhemModule):
                 self._errors.success(key="poll")
                 failures = 0
             except AuthenticationError:
-                await fhem.readingsSingleUpdate(
-                    self.hash, "state", "Login expired, please set password", 1
-                )
+                await self.login_expired()
                 return
             except Exception:
                 failures += 1
