@@ -9,6 +9,7 @@ place (wall, couch, door), room, layout and restrictions."""
 import asyncio
 import datetime
 import functools
+import gzip
 import hashlib
 import hmac
 import html
@@ -292,6 +293,57 @@ def read_static(path):
 
 
 BUILD_MARK = b"__DASHBOARD_BUILD__"
+# images are compressed already
+UNCOMPRESSED_TYPES = ("image/png",)
+
+
+def static_entry(body, content_type):
+    """(body, gzipped body or None, etag) of a static file. The files only
+    change with an fhempy update, they are compressed once and a tablet
+    which has the file already gets 304 instead of the whole app again."""
+    etag = hashlib.sha256(body).hexdigest()[:20]
+    packed = None
+    if content_type not in UNCOMPRESSED_TYPES and len(body) > 512:
+        packed = gzip.compress(body, compresslevel=6, mtime=0)
+        if len(packed) >= len(body):
+            packed = None
+    return body, packed, etag
+
+
+def read_static_entry(read, content_type):
+    body = read()
+    if isinstance(body, str):
+        body = body.encode()
+    return static_entry(body, content_type)
+
+
+def etag_matches(header, etag):
+    """If-None-Match contains the etag of the file (also weak, also of the
+    other encoding)"""
+    for part in str(header or "").split(","):
+        tag = part.strip()
+        if tag.startswith("W/"):
+            tag = tag[2:]
+        tag = tag.strip('"')
+        if tag == "*" or tag in (etag, etag + "-gz"):
+            return True
+    return False
+
+
+def accepts_gzip(header):
+    """Accept-Encoding allows gzip (q=0 forbids it)"""
+    for part in str(header or "").lower().split(","):
+        name, *params = [p.strip() for p in part.split(";")]
+        if name not in ("gzip", "*"):
+            continue
+        for param in params:
+            if param.startswith("q="):
+                try:
+                    return float(param[2:]) > 0
+                except ValueError:
+                    return False
+        return True
+    return False
 
 
 def www_build():
@@ -375,6 +427,8 @@ class dashboard(generic.FhemModule):
         self.undo = {}
         self.codes = {}
         self.build = www_build()
+        # (file, language) -> static_entry, see static_response
+        self._static = {}
 
         # tablet id -> end of the time the settings are open after the PIN
         self.unlocked = {}
@@ -2692,28 +2746,53 @@ class dashboard(generic.FhemModule):
                 request.cookies.get("dashLang", ""),
                 request.headers.get("Accept-Language", ""),
             )
-            body = await utils.run_blocking(functools.partial(lang_script, code))
-            return web.Response(
-                body=body,
-                headers={
-                    "Content-Type": STATIC_FILES[name],
-                    "Cache-Control": "no-cache",
-                    "Vary": "Cookie, Accept-Language",
-                },
+            return await self.static_response(
+                request,
+                (name, code),
+                functools.partial(lang_script, code),
+                {"Vary": "Cookie, Accept-Language, Accept-Encoding"},
             )
-        body = await utils.run_blocking(
-            functools.partial(read_static, os.path.join(WWW_DIR, name))
-        )
-        if name == "app.js":
-            body = body.replace(BUILD_MARK, self.build.encode())
-        return web.Response(
-            body=body,
-            headers={
-                "Content-Type": STATIC_FILES[name],
-                "Cache-Control": "no-cache",
+        return await self.static_response(
+            request,
+            (name, ""),
+            functools.partial(self.static_body, name),
+            {
+                "Vary": "Accept-Encoding",
                 "Permissions-Policy": "microphone=(self), camera=()",
             },
         )
+
+    def static_body(self, name):
+        body = read_static(os.path.join(WWW_DIR, name))
+        if name == "app.js":
+            body = body.replace(BUILD_MARK, self.build.encode())
+        return body
+
+    async def static_response(self, request, key, read, headers):
+        """static file gzipped (app.js 368 -> 100 KB) and with an ETag: the
+        browser asks again each time (no-cache), unchanged files are 304"""
+        from aiohttp import web
+
+        content_type = STATIC_FILES[key[0]]
+        entry = self._static.get(key)
+        if entry is None:
+
+            entry = await utils.run_blocking(
+                functools.partial(read_static_entry, read, content_type)
+            )
+            self._static[key] = entry
+        body, packed, etag = entry
+        headers = {"Content-Type": content_type, "Cache-Control": "no-cache", **headers}
+        if packed is not None and accepts_gzip(request.headers.get("Accept-Encoding")):
+            body = packed
+            etag = etag + "-gz"
+            headers["Content-Encoding"] = "gzip"
+        headers["ETag"] = f'"{etag}"'
+        if etag_matches(request.headers.get("If-None-Match"), entry[2]):
+            headers.pop("Content-Type")
+            headers.pop("Content-Encoding", None)
+            return web.Response(status=304, headers=headers)
+        return web.Response(body=body, headers=headers)
 
     async def handle_ca(self, request):
         from aiohttp import web

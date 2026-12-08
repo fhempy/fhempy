@@ -1,7 +1,9 @@
 import asyncio
 import datetime
+import gzip
 import json
 import logging
+import os
 import socket
 
 import aiohttp
@@ -1466,6 +1468,50 @@ def test_maintenance_and_co2():
     ):
         assert model.unreachable({"readings": readings})
     assert not model.unreachable({"readings": {"Activity": "alive", "state": "on"}})
+
+
+@pytest.mark.asyncio
+async def test_static_files_gzip_and_etag(module):
+    raw = open(os.path.join(dash_module.WWW_DIR, "app.js"), "rb").read()
+    async with aiohttp.ClientSession(auto_decompress=False) as session:
+        async with session.get(
+            base(module) + "app.js", headers={"Accept-Encoding": "gzip"}
+        ) as resp:
+            assert resp.status == 200
+            assert resp.headers["Content-Encoding"] == "gzip"
+            packed = await resp.read()
+            etag = resp.headers["ETag"]
+        assert len(packed) < len(raw) / 2
+        assert gzip.decompress(packed).startswith(raw[:100])
+        # unchanged: only 304, no body
+        async with session.get(
+            base(module) + "app.js",
+            headers={"Accept-Encoding": "gzip", "If-None-Match": etag},
+        ) as resp:
+            assert resp.status == 304
+            assert await resp.read() == b""
+        # clients without gzip get the plain file
+        async with session.get(
+            base(module) + "app.js", headers={"Accept-Encoding": "identity"}
+        ) as resp:
+            assert "Content-Encoding" not in resp.headers
+            assert len(await resp.read()) > len(packed)
+        # images aren't compressed again
+        async with session.get(
+            base(module) + "icon-192.png", headers={"Accept-Encoding": "gzip"}
+        ) as resp:
+            assert "Content-Encoding" not in resp.headers
+
+
+def test_accept_encoding_and_etag_parsing():
+    assert dash_module.accepts_gzip("gzip, deflate, br")
+    assert dash_module.accepts_gzip("br;q=1.0, gzip;q=0.8")
+    assert not dash_module.accepts_gzip("gzip;q=0")
+    assert not dash_module.accepts_gzip("identity")
+    assert not dash_module.accepts_gzip(None)
+    assert dash_module.etag_matches('W/"abc-gz"', "abc")
+    assert dash_module.etag_matches('"x", "abc"', "abc")
+    assert not dash_module.etag_matches('"abd"', "abc")
 
 
 @pytest.mark.asyncio
