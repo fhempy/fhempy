@@ -777,3 +777,24 @@ async def test_old_module_device_is_offered_as_switch_over(engine, mocker):
     assert any("CommandDelete(undef, $o)" in c and "fhempy bose_soundtouch A0B1C2D3E4F5" in c for c in commands)
     assert any("ignoreDeviceIDs" in c for c in commands)
     assert found["device"] == "kitchen" and found["status"] == "created"
+
+
+@pytest.mark.asyncio
+async def test_first_frontend_gets_state_right_away(mocker):
+    """A new autodiscovery device must not keep the state of the module
+    installation until the first device is found."""
+    eng = Engine(logging.getLogger(__name__))
+    start = mocker.patch.object(eng, "start", autospec=True)
+
+    async def started():
+        eng.running = True
+
+    start.side_effect = started
+    frontend = FakeFrontend()
+    await eng.add_frontend(frontend)
+    assert start.await_count == 1
+    assert frontend.changes == 1
+    second = FakeFrontend()
+    await eng.add_frontend(second)
+    assert start.await_count == 1
+    assert second.changes == 1
