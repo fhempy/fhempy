@@ -5,7 +5,7 @@ import types
 
 import pytest
 from fhempy.lib import fhem, fhem_pythonbinding, pkg_installer
-from fhempy.lib.core import loop_watchdog, worker_groups, workers
+from fhempy.lib.core import loop_watchdog, worker_groups, workers, zygote
 
 MANIFESTS = {
     "core_mod": {"requirements": ["pkg-a==1.0"]},
@@ -243,6 +243,10 @@ async def test_device_runs_in_worker_process(tmp_path, monkeypatch):
 
         worker = router.workers["hello"]
         await asyncio.wait_for(worker.connected.wait(), 60)
+        if zygote.supported():
+            # forked by the zygote, which imported fhempy already
+            assert isinstance(worker.proc, zygote.ForkedProcess)
+            assert _parent_pid(worker.proc.pid) == router.forks.proc.pid
         # the worker defines the device and sets its readings via the core
         await wait_for(
             lambda: any(
@@ -574,3 +578,8 @@ async def test_core_requirements_are_read_outside_the_event_loop(monkeypatch):
         worker_groups.core_requirements.cache_clear()
     assert len(threads) == 1
     assert threads[0] != threading.get_ident()
+
+
+def _parent_pid(pid):
+    with open(f"/proc/{pid}/stat") as f:
+        return int(f.read().rsplit(")", 1)[1].split()[1])

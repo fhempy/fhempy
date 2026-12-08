@@ -30,7 +30,7 @@ import websockets.asyncio.client
 
 from .. import fhem, pkg_installer, utils
 from ..json_utils import json_dumps, json_loads
-from . import child_process, worker_groups
+from . import child_process, worker_groups, zygote
 
 logger = logging.getLogger(__name__)
 
@@ -144,8 +144,13 @@ class Worker:
             self.group,
         ]
         logger.info(f"Start fhempy worker '{self.group}'")
-        # stdout/stderr like fhempy itself, the log lines go to the fhempy log
-        self.proc = child_process.start(args, env=env, cwd=os.getcwd())
+        self.proc = None
+        if not self.venv and self.router.forks is not None:
+            # same environment as the core: fork of the preloaded zygote
+            self.proc = await self.router.forks.spawn(args[3:], env)
+        if self.proc is None:
+            # stdout/stderr like fhempy itself, the log lines go to the fhempy log
+            self.proc = child_process.start(args, env=env, cwd=os.getcwd())
         self.ws = await self._connect(path)
         self.connected.set()
         logger.info(f"fhempy worker '{self.group}' connected")
@@ -272,6 +277,61 @@ class Worker:
         await self._cleanup()
 
 
+class Forks:
+    """The zygote (core/zygote.py) of a Router, started with the first worker
+    which uses the environment of the core"""
+
+    def __init__(self):
+        self.proc = None
+        self.path = socket_path("zygote")
+        self._lock = asyncio.Lock()
+        self._failures = 0
+
+    async def spawn(self, args, env):
+        """forked worker process, None if the zygote doesn't work (the
+        worker is started as new process then)"""
+        if self._failures >= 3:
+            return None
+        async with self._lock:
+            try:
+                await self._ensure_started(env)
+                proc = await utils.run_blocking(
+                    functools.partial(zygote.spawn, self.path, args, env, os.getcwd())
+                )
+                self._failures = 0
+                return proc
+            except Exception as err:
+                self._failures += 1
+                logger.warning(f"fhempy zygote failed, start worker as process: {err}")
+                await self.stop()
+                return None
+
+    async def _ensure_started(self, env):
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        await utils.run_blocking(functools.partial(_prepare_socket, self.path))
+        logger.info("Start fhempy zygote for worker processes")
+        self.proc = child_process.start(
+            [sys.executable, "-m", "fhempy.lib.core.zygote", "--socket", self.path],
+            env=env,
+            cwd=os.getcwd(),
+        )
+        deadline = time.monotonic() + CONNECT_TIMEOUT
+        while not await utils.run_blocking(
+            functools.partial(os.path.exists, self.path)
+        ):
+            if self.proc.poll() is not None:
+                raise ConnectionError(f"zygote exited with code {self.proc.returncode}")
+            if time.monotonic() > deadline:
+                raise TimeoutError("zygote did not start")
+            await asyncio.sleep(0.1)
+
+    async def stop(self):
+        proc, self.proc = self.proc, None
+        if proc is not None:
+            await child_process.stop(proc, timeout=5)
+
+
 def _prepare_socket(path):
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     try:
@@ -393,6 +453,12 @@ class Router:
         self._isolating = set()
         # FHEMPYTYPE -> group, decided once per connection
         self._type_group = {}
+        # workers in the environment of the core are forked by a zygote
+        self.forks = (
+            Forks()
+            if zygote.supported() and not os.environ.get("FHEMPY_NO_ZYGOTE")
+            else None
+        )
 
     def activate(self):
         global _router
@@ -698,6 +764,8 @@ class Router:
         if workers:
             await asyncio.gather(*(w.stop() for w in workers), return_exceptions=True)
             logger.info("All fhempy workers stopped")
+        if self.forks is not None:
+            await self.forks.stop()
 
 
 def _not_connected_reply(hash, group):
