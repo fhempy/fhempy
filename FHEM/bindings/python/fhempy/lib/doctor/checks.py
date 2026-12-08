@@ -48,9 +48,11 @@ REACH_READINGS = {
     "available": ("false", "0", "no", "offline"),
     "reachable": ("false", "0", "no"),
     "online": ("false", "0", "no"),
-    "connection": ("disconnected", "offline", "lost", "error"),
+    "connection": ("disconnected", "offline", "lost", "error", "auth_error"),
     "Activity": ("dead",),
     "presence": (),
+    # text of the last connection problem (core/connection.py), read only
+    "connection_error": (),
 }
 ERROR_STATE_RE = re.compile(r"\b(error|failed|exception|fehler)\b", re.IGNORECASE)
 # module types which are no devices in the home, they don't die
@@ -105,6 +107,8 @@ TEXTS = {
         "dead_help": "Batterie leer, außer Reichweite, abgelernt oder entfernt? Wenn es das Gerät nicht mehr gibt, kann es gelöscht werden.",
         "offline": "{d} ist nicht erreichbar ({r}: {v})",
         "offline_help": "Strom, WLAN oder Funk des Geräts prüfen. Kommt es zurück, verschwindet der Hinweis von selbst.",
+        "login": "Anmeldung von {d} abgelaufen",
+        "login_help": "Der Dienst hat die gespeicherte Anmeldung abgelehnt. Auf der Geräteseite neu anmelden, dann kommen die Daten wieder.",
         "missing": "Regel {d} nutzt {m}, das gibt es nicht",
         "missing_help": "Das Gerät wurde wohl umbenannt oder gelöscht. Die Regel öffnen und das richtige Gerät wählen.",
         "rule": "Regel {d} hat einen Fehler",
@@ -124,6 +128,8 @@ TEXTS = {
         "dead_help": "Battery empty, out of range, unpaired or removed? If the device is gone, it can be deleted.",
         "offline": "{d} is not reachable ({r}: {v})",
         "offline_help": "Check power, Wi-Fi or radio of the device. When it comes back, this goes away on its own.",
+        "login": "Login of {d} expired",
+        "login_help": "The service refused the stored login. Log in again on the device page, then the data comes back.",
         "missing": "Rule {d} uses {m}, which doesn't exist",
         "missing_help": "The device was probably renamed or deleted. Open the rule and choose the right device.",
         "rule": "Rule {d} has an error",
@@ -361,6 +367,19 @@ def single_device_findings(name, info, lang, now, dead_days):
                 opener,
             )
         )
+    if str(readings.get("connection", "")).strip().lower() == "auth_error":
+        found.append(
+            _finding(
+                "login",
+                "error",
+                name,
+                text(lang, "login", d=label(info)),
+                str(readings.get("connection_error", "")),
+                text(lang, "login_help"),
+                opener,
+            )
+        )
+        return found
     gone = unreachable(readings)
     if gone:
         found.append(

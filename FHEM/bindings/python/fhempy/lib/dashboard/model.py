@@ -173,8 +173,16 @@ READINGS = READINGS + ("fan", "fan_pct", "fan_mode")
 # CO2 of the air in ppm
 CO2_READINGS = ("co2", "CO2", "carbonDioxide", "carbon_dioxide")
 # reachability: HomeMatic Activity, zigbee2mqtt/MQTT availability
-REACH_READINGS = ("Activity", "availability")
-UNREACHABLE_WORDS = ("dead", "unreachable", "offline", "disconnected", "not connected")
+# connection: the same values for all fhempy modules (core/connection.py)
+REACH_READINGS = ("Activity", "availability", "connection")
+UNREACHABLE_WORDS = (
+    "dead",
+    "unreachable",
+    "offline",
+    "disconnected",
+    "not connected",
+    "auth_error",
+)
 READINGS = READINGS + CO2_READINGS + REACH_READINGS
 
 

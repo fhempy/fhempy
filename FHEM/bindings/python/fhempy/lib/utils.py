@@ -272,15 +272,25 @@ class ErrorLogger:
     # summaries after 1h, 6h, 24h, then every 24h
     REMINDERS = (3600, 6 * 3600, 24 * 3600)
 
-    def __init__(self, logger, hash=None, state=None):
+    def __init__(self, logger, hash=None, state=None, connection=False):
         self._logger = logger
         self._hash = hash
         self._state = state
+        # reading connection online/offline (core/connection.py)
+        self._connection = connection
+        self._connection_task = None
+        self._connection_reported = None
         self._failing = {}
         self._last_error = None
         self._state_before = None
         self._state_set = False
         self._readings_task = None
+
+    def track_connection(self, hash):
+        """failed() sets the reading connection to offline, success() of all
+        keys back to online; for loggers created before the hash is known"""
+        self._hash = hash
+        self._connection = True
 
     def is_failing(self, key=None):
         return (key or "default") in self._failing
@@ -345,10 +355,13 @@ class ErrorLogger:
             if now >= failure.next_reminder:
                 failure.next_reminder = self._next_reminder(failure, now)
         self._update_readings(detail)
+        self._update_connection(detail)
 
     def success(self, key=None):
         failure = self._failing.pop(key or "default", None)
         if failure is None:
+            if not self._failing:
+                self._update_connection(None)
             return
         failed_for = format_duration(time.time() - failure.since)
         self._logger.info(
@@ -357,6 +370,43 @@ class ErrorLogger:
         )
         if not self._failing:
             self._update_readings(None)
+            self._update_connection(None)
+
+    def _update_connection(self, error):
+        """online after success of all keys, offline with the error text"""
+        if not self._connection or self._hash is None:
+            return
+        from .core import connection
+
+        wanted = connection.OFFLINE if error is not None else connection.ONLINE
+        current = connection.status(self._hash)
+        # once per change, not for every attempt
+        if self._connection_reported == wanted and current in (wanted, None):
+            return
+        if current == wanted or (
+            error is not None and current == connection.AUTH_ERROR
+        ):
+            self._connection_reported = wanted
+            return
+        self._connection_reported = wanted
+        previous = self._connection_task
+
+        async def update():
+            if previous is not None and not previous.done():
+                await asyncio.wait([previous])
+            try:
+                if error is None:
+                    await connection.online(self._hash)
+                else:
+                    await connection.offline(self._hash, error)
+            except Exception:
+                self._logger.debug("Failed to update connection", exc_info=True)
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._connection_task = create_background_task(update())
 
     def _next_reminder(self, failure, now):
         for offset in ErrorLogger.REMINDERS:

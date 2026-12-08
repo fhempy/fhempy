@@ -101,11 +101,18 @@ async def withdraw_all(hash):
     return await _send(hash, "withdraw " + encode({"prefix": prefix}))
 
 
-async def login_failed(hash, service, relogin=None, message=None):
+async def login_failed(hash, service, relogin=None, message=None, _connection=True):
     """the cloud login of a device expired or was refused: warning with a
     button to log in again (FHEM command relogin, otherwise the detail page
-    of the device, where the login is done)"""
+    of the device, where the login is done). Sets the reading connection to
+    auth_error too (core/connection.py)."""
     name = hash["NAME"]
+    if _connection:
+        from . import connection
+
+        await connection.update(
+            hash, connection.AUTH_ERROR, f"{service} login refused or expired"
+        )
     button = {"DE": "Neu anmelden", "EN": "Log in again"}
     actions = [action(button, relogin) if relogin else link(button, f"?detail={name}")]
     return await publish(
@@ -126,8 +133,13 @@ async def login_failed(hash, service, relogin=None, message=None):
     )
 
 
-async def login_ok(hash):
-    """login works (again): removes the login warning"""
+async def login_ok(hash, _connection=True):
+    """login works (again): removes the login warning, connection online"""
+    if _connection:
+        from . import connection
+
+        if connection.status(hash) != connection.ONLINE:
+            await connection.update(hash, connection.ONLINE)
     key = full_key(hash, "login")
     # called after every successful request: withdraw once after start (a
     # warning stored before a restart) and after each warning, not each time

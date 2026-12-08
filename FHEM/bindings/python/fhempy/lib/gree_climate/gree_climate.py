@@ -30,6 +30,7 @@ class gree_climate(generic.FhemModule):
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
         await super().Define(hash, args, argsh)
+        self._errors.track_connection(hash)
 
         attr_config = {
             "interval": {

@@ -22,6 +22,7 @@ class tuya_cloud_setup:
         self.tuya_mq = None
 
     async def Define(self, hash, args, argsh):
+        self._errors.track_connection(hash)
         self._t_apikey = args[4]
         self._t_apisecret = args[5]
         self._t_username = args[6]

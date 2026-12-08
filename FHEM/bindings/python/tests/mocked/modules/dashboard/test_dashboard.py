@@ -1451,6 +1451,12 @@ def test_colour_lights():
     assert model.command(model.tile(plain), plain, "rgb", "ffffff") == []
 
 
+def test_connection_reading_means_unreachable():
+    assert model.unreachable({"readings": {"connection": "offline"}})
+    assert model.unreachable({"readings": {"connection": "auth_error"}})
+    assert not model.unreachable({"readings": {"connection": "online"}})
+
+
 def test_maintenance_and_co2():
     fake = FakeFhem()
     tiles = model.build(fake.infos(fake.devices))["tiles"]
