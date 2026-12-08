@@ -3,6 +3,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -14,7 +15,7 @@ from git import Repo
 from fhempy.lib.generic import FhemModule
 
 from .. import fhem, utils
-from ..core import child_process, pending_restore
+from ..core import child_process, notify, pending_restore
 from ..core.shell_env import interactive_shell_env
 
 DEFAULT_CONFIG = (
@@ -40,6 +41,11 @@ PNPM_BUILD = "pnpm run build"
 # the state of the checkout they were installed for
 INSTALL_MARKER = "node_modules/.fhempy_installed"
 OUTPUT_TAIL_LINES = 30
+RELEASE_URL = "https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest"
+# GitHub has no event for new releases, once a day is enough
+UPDATE_CHECK_INTERVAL = 24 * 3600
+UPDATE_CHECK_RETRY = 3600
+MAX_RELEASE_NOTES = 5000
 
 
 def install_signature(z2m_directory):
@@ -80,6 +86,29 @@ def remove_node_modules(z2m_directory):
     shutil.rmtree(os.path.join(z2m_directory, "node_modules"), ignore_errors=True)
 
 
+def version_tuple(version):
+    """'2.7.0' -> (2, 7, 0), unknown parts count as 0"""
+    parts = []
+    for part in str(version or "").lstrip("vV").split("."):
+        digits = re.match(r"\d+", part)
+        parts.append(int(digits.group()) if digits else 0)
+    return tuple(parts)
+
+
+def newer(latest, installed):
+    return bool(latest) and version_tuple(latest) > version_tuple(installed)
+
+
+def release_notes(body):
+    """release notes of GitHub without the long list of new devices and
+    contributors, which make up most of a Zigbee2MQTT release"""
+    text = str(body or "").replace("\r\n", "\n").strip()
+    if len(text) > MAX_RELEASE_NOTES:
+        cut = text.rfind("\n", 0, MAX_RELEASE_NOTES)
+        text = text[: cut if cut > 0 else MAX_RELEASE_NOTES] + "\n..."
+    return text
+
+
 def write_default_config(conf_file):
     """Write the default configuration, return False if one exists already."""
     if os.path.exists(conf_file):
@@ -96,6 +125,8 @@ class zigbee2mqtt(FhemModule):
         self.proc = None
         self.check_process_task = None
         self._shell_env = None
+        self._update_check_task = None
+        self._updating = False
 
     async def _get_shell_env(self):
         if self._shell_env is None:
@@ -197,9 +228,28 @@ class zigbee2mqtt(FhemModule):
     async def Define(self, hash, args, argsh):
         await super().Define(hash, args, argsh)
 
-        self._set_list = {"start": {}, "stop": {}, "restart": {}, "update": {}}
+        self._set_list = {
+            "start": {},
+            "stop": {},
+            "restart": {},
+            "update": {},
+            "check_update": {
+                "help": "Checks now whether a new Zigbee2MQTT version is "
+                "available (also done once a day)."
+            },
+        }
         await self.set_set_config(self._set_list)
-        attr_conf = {"disable": {"options": "0,1", "default": "0", "format": "int"}}
+        attr_conf = {
+            "disable": {"options": "0,1", "default": "0", "format": "int"},
+            "update_check": {
+                "options": "0,1",
+                "default": "1",
+                "format": "int",
+                "help": "1: checks once a day for a new Zigbee2MQTT version "
+                "and shows it in the notification center (notifications) "
+                "with an Update button.",
+            },
+        }
         await self.set_attr_config(attr_conf)
 
         if self._attr_disable == 1:
@@ -227,11 +277,23 @@ class zigbee2mqtt(FhemModule):
         await self.start_process()
 
     async def update_z2m(self):
+        if self._updating:
+            return
+        self._updating = True
+        try:
+            ok = await self._update_z2m()
+        finally:
+            self._updating = False
+        await self.update_finished(ok)
+
+    async def _update_z2m(self):
         stopped = False
+        ok = False
         try:
             await fhem.readingsSingleUpdate(
                 self.hash, "update", "started, may take a few minutes", 1
             )
+            await self.notify_update_running()
             current_directory = os.getcwd()
             z2m_directory = os.path.join(current_directory, r".fhempy/zigbee2mqtt")
 
@@ -241,7 +303,7 @@ class zigbee2mqtt(FhemModule):
                 await fhem.readingsSingleUpdate(
                     self.hash, "update", "failed, zigbee2mqtt did not stop", 1
                 )
-                return
+                return False
             stopped = True
             try:
                 await utils.run_blocking(
@@ -278,6 +340,7 @@ class zigbee2mqtt(FhemModule):
                     )
 
             await fhem.readingsSingleUpdate(self.hash, "update", "successful", 1)
+            ok = True
         except Exception:
             self.logger.exception("Failed to update")
             await fhem.readingsSingleUpdate(
@@ -287,6 +350,7 @@ class zigbee2mqtt(FhemModule):
             # start zigbee2mqtt again, also if the update failed
             await self._wait_for_port_release()
             await self.start_process()
+        return ok
 
     async def _install_needed(self, z2m_directory, clone_needed):
         # a fresh clone always needs to be installed
@@ -453,6 +517,10 @@ class zigbee2mqtt(FhemModule):
             await fhem.readingsSingleUpdate(self.hash, "state", "running", 1)
             if self.check_process_task is None:
                 self.check_process_task = self.create_async_task(self.check_process())
+            if self._update_check_task is None or self._update_check_task.done():
+                self._update_check_task = self.create_async_task(
+                    self.update_check_loop()
+                )
         except Exception:
             self.logger.exception("Failed to start zigbee2mqtt with npm start")
 
@@ -524,8 +592,149 @@ class zigbee2mqtt(FhemModule):
         )
         await fhem.CommandAttr(self.hash, "z2m_frontend room Zigbee2MQTT")
 
+    # --- new Zigbee2MQTT versions -------------------------------------------
+
+    async def installed_version(self):
+        path = os.path.join(os.getcwd(), ".fhempy/zigbee2mqtt/package.json")
+        try:
+            async with aiofiles.open(path, "r") as f:
+                return json.loads(await f.read()).get("version", "")
+        except (OSError, ValueError):
+            return ""
+
+    async def latest_release(self):
+        raw = await utils.http_get(
+            RELEASE_URL, headers={"Accept": "application/vnd.github+json"}
+        )
+        data = json.loads(raw)
+        return {
+            "version": str(data.get("tag_name") or "").lstrip("vV"),
+            "notes": release_notes(data.get("body")),
+            "url": str(data.get("html_url") or ""),
+        }
+
+    async def update_check_loop(self):
+        while True:
+            delay = UPDATE_CHECK_INTERVAL
+            if str(getattr(self, "_attr_update_check", 1)) == "1":
+                if not await self.check_update():
+                    delay = UPDATE_CHECK_RETRY
+            await asyncio.sleep(delay)
+
+    async def check_update(self):
+        """True if the check worked; publishes or withdraws the notification"""
+        if self._updating:
+            return True
+        installed = await self.installed_version()
+        try:
+            release = await self.latest_release()
+        except Exception as exc:
+            if not utils.is_connection_error(exc) and not isinstance(exc, ValueError):
+                self.logger.exception("zigbee2mqtt: update check failed")
+            else:
+                self.logger.info(f"zigbee2mqtt: update check failed: {exc}")
+            return False
+        latest = release["version"]
+        available = newer(latest, installed)
+        await fhem.readingsBeginUpdate(self.hash)
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "latest_version", latest)
+        await fhem.readingsBulkUpdateIfChanged(
+            self.hash, "update_available", "yes" if available else "no"
+        )
+        await fhem.readingsEndUpdate(self.hash, 1)
+        if available:
+            await self.notify_update_available(installed, release)
+        else:
+            await notify.withdraw(self.hash, "update")
+        return True
+
+    async def notify_update_available(self, installed, release):
+        name = self.hash["NAME"]
+        version = release["version"]
+        await notify.publish(
+            self.hash,
+            "update",
+            {
+                "DE": f"Zigbee2MQTT {version} verfügbar",
+                "EN": f"Zigbee2MQTT {version} available",
+            },
+            {
+                "DE": f"Installiert ist {installed}. Während des Updates "
+                "(ein paar Minuten) ist Zigbee aus.",
+                "EN": f"Installed: {installed}. Zigbee is off during the "
+                "update (a few minutes).",
+            },
+            details=release["notes"],
+            url=release["url"],
+            revision=version,
+            actions=[
+                notify.action(
+                    {"DE": "Jetzt aktualisieren", "EN": "Update now"},
+                    f"set {name} update",
+                )
+            ],
+        )
+
+    async def notify_update_running(self):
+        latest = await fhem.ReadingsVal(self.hash["NAME"], "latest_version", "")
+        await notify.publish(
+            self.hash,
+            "update",
+            {
+                "DE": "Zigbee2MQTT wird aktualisiert",
+                "EN": "Zigbee2MQTT is being updated",
+            },
+            {
+                "DE": "Das dauert ein paar Minuten, Zigbee ist so lange aus.",
+                "EN": "This takes a few minutes, Zigbee is off meanwhile.",
+            },
+            revision=latest,
+            progress=True,
+        )
+
+    async def update_finished(self, ok):
+        if ok:
+            # the new version withdraws the notification
+            await self.check_update()
+            return
+        name = self.hash["NAME"]
+        latest = await fhem.ReadingsVal(name, "latest_version", "")
+        log = os.path.relpath(child_process.log_path(name))
+        await notify.publish(
+            self.hash,
+            "update",
+            {
+                "DE": "Update von Zigbee2MQTT fehlgeschlagen",
+                "EN": "Zigbee2MQTT update failed",
+            },
+            {
+                "DE": "Die bisherige Version läuft weiter. Details im "
+                f"fhempy-Log und in {log}.",
+                "EN": "The previous version keeps running. Details in the "
+                f"fhempy log and in {log}.",
+            },
+            level="error",
+            revision=f"failed-{latest}",
+            actions=[
+                notify.action(
+                    {"DE": "Erneut versuchen", "EN": "Try again"},
+                    f"set {name} update",
+                )
+            ],
+        )
+
+    async def set_check_update(self, hash, params):
+        if not await self.check_update():
+            return "Update check failed, see fhempy log"
+        return ""
+
     # FHEM FUNCTION
     async def Undefine(self, hash):
+        # the notification stays (Undefine also runs on restart), the
+        # notification center removes it when the device is deleted
+        if self._update_check_task is not None:
+            self.cancel_async_task(self._update_check_task)
+            self._update_check_task = None
         await self.stop_process()
         return await super().Undefine(hash)
 

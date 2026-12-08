@@ -27,6 +27,12 @@ attr notifications push push
 attr notifications push_level warning
 ```
 
+## Which modules send notifications
+
+| Module | Notification |
+|---|---|
+| [zigbee2mqtt](../zigbee2mqtt/README.md) | new Zigbee2MQTT version with release notes and *Update now* |
+
 ## For module developers
 
 ```python
