@@ -579,3 +579,29 @@ async def test_own_hci_scan_only_on_request(blemonitor, mocker):
     attach.assert_not_called()
     assert monitor.dumpthread.is_alive()
     assert not monitor._shared
+
+
+@pytest.mark.asyncio
+async def test_register_without_bluetooth_adapter(blemonitor, mocker, caplog):
+    """Without Bluetooth adapter Define failed with KeyError 0 and the
+    traceback became the state of the device."""
+    from fhempy.lib.ble_monitor import blemonitor as module
+
+    monitor, started = blemonitor
+    mocker.patch.object(module, "BT_INTERFACES", {})
+
+    class Device:
+        def mac(self):
+            return "AA:BB:CC:DD:EE:01"
+
+        def hci(self):
+            return 0
+
+        def encryption_key(self):
+            return None
+
+    monitor.register_device(Device())
+    monitor.register_device(Device())
+    assert monitor.config[module.CONF_HCI_INTERFACE] == [0, 0]
+    assert monitor.config[module.CONF_BT_INTERFACE] == []
+    assert caplog.text.count("hci0 not found") == 1
