@@ -14,13 +14,13 @@ class _SharedSslHttpx:
 
     def __init__(self, ssl_context):
         self._ssl_context = ssl_context
+        # the name pymyenergi calls: httpx.AsyncClient
+        self.__dict__["AsyncClient"] = functools.partial(
+            httpx.AsyncClient, verify=ssl_context
+        )
 
     def __getattr__(self, name):
         return getattr(httpx, name)
-
-    def AsyncClient(self, *args, **kwargs):  # NOSONAR (name used by pymyenergi)
-        kwargs.setdefault("verify", self._ssl_context)
-        return httpx.AsyncClient(*args, **kwargs)
 
 
 async def share_ssl_context():
