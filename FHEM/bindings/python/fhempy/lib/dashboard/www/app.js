@@ -407,7 +407,7 @@
       if (m.tablet) { S.tablet = m.tablet; }
       S.rooms = m.rooms; S.tiles = m.tiles; S.scenes = m.scenes; S.header = m.header || {}; checkNotices();
       S.pending = {};
-      if (m.type === "welcome") { S.connected = true; S.retry = 0; if (!S.tab) { S.tab = startTab(); } wakeLock(); checkBuild(m.build); }
+      if (m.type === "welcome") { S.connected = true; S.retry = 0; if (!S.tab) { S.tab = startTab(); } wakeLock(); checkBuild(m.build); if (!(S.tablet && S.tablet.readonly)) { send({ type: "assistant_status" }); } }
       render(); loadSparks(true); tapHint(); return;
     }
     if (m.type === "rooms_setup") {
@@ -432,6 +432,8 @@
       if (S.tablet && S.tablet.room && m.rooms.indexOf(S.tablet.room) >= 0) { wake(); }
       return;
     }
+    if (m.type === "assistant_status") { vaStatus(m); return; }
+    if (m.type === "assistant_reply") { vaReply(m); return; }
     if (m.type === "failed") { failed(m); return; }
     if (m.type === "all_off") { allOffResult(m); return; }
     if (m.type === "appliance_done") { applianceDone(m); return; }
@@ -4358,6 +4360,165 @@
     if (clock && S.ring) { var s = Math.round((Date.now() - S.ring.started) / 1000); clock.textContent = "· " + Math.floor(s / 60) + ":" + two(s % 60); }
     applyTheme();
   }
+  // ---------- voice assistant ----------
+  // Microphone button when a voice_assistant device is set up. The question
+  // goes over the WebSocket to dashboard.py, which passes it to the module.
+  var VA = { on: false, open: false, speech: "", busy: false, rec: null, recog: null, wait: {}, msgs: [] };
+  var VT = GERMAN ? {
+    title: "Assistent", hint: "Frag etwas oder sag, was passieren soll", listen: "Ich höre zu …", think: "Denke nach …",
+    yes: "Ja", no: "Nein", activate: "Aktivieren", voice: "🎤 Sprachnachricht", type: "Tippen …", noMic: "Mikrofon nur über HTTPS, bitte tippen.",
+    ex: ["Ist irgendwo ein Fenster offen?", "Wie warm ist es im Wohnzimmer?", "Mach alle Lichter aus"]
+  } : {
+    title: "Assistant", hint: "Ask something or say what should happen", listen: "Listening …", think: "Thinking …",
+    yes: "Yes", no: "No", activate: "Activate", voice: "🎤 Voice message", type: "Type …", noMic: "Microphone only over HTTPS, please type.",
+    ex: ["Is a window open somewhere?", "How warm is it in the living room?", "Switch off all lights"]
+  };
+  function vaCss() {
+    if (document.getElementById("vaCss")) { return; }
+    var st = document.createElement("style"); st.id = "vaCss";
+    st.textContent = "#vaFab{position:fixed;right:22px;bottom:22px;z-index:60;width:62px;height:62px;border-radius:50%;border:0;background:linear-gradient(135deg,#3B82F6,#6D4AE8);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 30px rgba(0,0,0,.45)}" +
+      "#vaBox{position:fixed;right:22px;bottom:96px;z-index:61;width:400px;max-width:calc(100vw - 24px);height:560px;max-height:calc(100vh - 120px);display:flex;flex-direction:column;background:#161A21;color:#E9EDF2;border-radius:22px;box-shadow:0 30px 80px rgba(0,0,0,.6);overflow:hidden;border:1px solid rgba(255,255,255,.08)}" +
+      "#vaBox .vh{padding:16px 18px;font-weight:700;font-size:17px;border-bottom:1px solid rgba(255,255,255,.07)}#vaBox .vl{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}" +
+      "#vaBox .m{max-width:85%;padding:10px 14px;border-radius:18px;line-height:1.4;white-space:pre-wrap}#vaBox .u{align-self:flex-end;background:#3B6FE0}#vaBox .a{align-self:flex-start;background:#242A33}#vaBox .e{background:#4A2326}#vaBox .w{align-self:flex-start;color:#8B95A3}" +
+      "#vaBox .ex{border:1px solid rgba(255,255,255,.12);background:transparent;color:#C9D1DB;border-radius:14px;padding:9px 12px;text-align:left;font:inherit}" +
+      "#vaBox .acts{display:flex;gap:8px}#vaBox .acts button{border:0;border-radius:999px;padding:9px 16px;font:inherit;font-weight:700;background:#2B323C;color:#E9EDF2}#vaBox .acts button.p{background:#3B6FE0}" +
+      "#vaBox .vi{display:flex;gap:8px;padding:12px;border-top:1px solid rgba(255,255,255,.07)}#vaBox input{flex:1;min-width:0;background:#0F1217;border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:11px 15px;color:#E9EDF2;font:inherit;font-size:16px;outline:0}" +
+      "#vaBox .mic{width:48px;height:48px;border-radius:50%;border:0;background:#3B6FE0;color:#fff;display:flex;align-items:center;justify-content:center;flex:none}#vaBox .mic.rec{background:#E5484D}#vaBox .mic.off{background:#3A414B}" +
+      "@media (max-width:560px){#vaBox{right:0;left:0;bottom:0;width:100%;max-width:100%;height:85vh;border-radius:22px 22px 0 0}}";
+    document.head.appendChild(st);
+  }
+  var VA_MIC = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg>';
+  function vaStatus(m) {
+    VA.on = !!m.available; VA.speech = m.speech || "";
+    var fab = document.getElementById("vaFab");
+    if (!VA.on) { if (fab) { fab.parentNode.removeChild(fab); } return; }
+    vaCss();
+    if (!fab) {
+      fab = document.createElement("button"); fab.id = "vaFab"; fab.innerHTML = VA_MIC; fab.setAttribute("aria-label", VT.title);
+      fab.onclick = function () { vaToggle(); };
+      document.body.appendChild(fab);
+    }
+  }
+  function vaToggle() {
+    VA.open = !VA.open;
+    var box = document.getElementById("vaBox");
+    if (!VA.open) { if (box) { box.style.display = "none"; } vaStopRec(false); return; }
+    if (!box) {
+      box = document.createElement("div"); box.id = "vaBox";
+      box.innerHTML = '<div class="vh">' + esc(VT.title) + '</div><div class="vl"></div><div class="vi"><input type="text" enterkeyhint="send" placeholder="' + esc(VT.type) + '"><button class="mic">' + VA_MIC + "</button></div>";
+      document.body.appendChild(box);
+      var input = box.querySelector("input");
+      input.onkeydown = function (e) { if (e.key === "Enter" && input.value.trim()) { var v = input.value.trim(); input.value = ""; vaAsk({ text: v }); } };
+      box.querySelector(".mic").onclick = vaMic;
+      vaAdd("a", VT.hint);
+      var ex = document.createElement("div"); ex.className = "exs"; ex.style.cssText = "display:flex;flex-direction:column;gap:6px";
+      VT.ex.forEach(function (q) { var b = document.createElement("button"); b.className = "ex"; b.textContent = q; b.onclick = function () { vaAsk({ text: q }); }; ex.appendChild(b); });
+      box.querySelector(".vl").appendChild(ex);
+    }
+    box.style.display = "flex";
+    box.querySelector(".mic").className = "mic" + (vaMicMode() ? "" : " off");
+  }
+  function vaAdd(cls, text) {
+    var l = document.querySelector("#vaBox .vl"), d = document.createElement("div");
+    d.className = "m " + cls; d.textContent = text; l.appendChild(d); l.scrollTop = l.scrollHeight; return d;
+  }
+  function vaMicMode() {
+    if (VA.speech === "browser") { return (window.SpeechRecognition || window.webkitSpeechRecognition) ? "browser" : ""; }
+    return window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? "record" : "";
+  }
+  function vaId() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
+  function vaAsk(q, audio) {
+    if (VA.busy) { return; }
+    VA.busy = true;
+    var exs = document.querySelector("#vaBox .exs"); if (exs) { exs.parentNode.removeChild(exs); }
+    if (q.text || audio) { VA.lastUser = vaAdd("u", audio ? VT.voice : q.text); }
+    var id = vaId(), msg = { type: "assistant", id: id };
+    if (q.text && q.confirm === undefined && !q.activate) { msg.text = q.text; }
+    if (q.confirm !== undefined) { msg.confirm = q.confirm; }
+    if (q.activate) { msg.activate = q.activate; }
+    VA.wait[id] = { el: vaAdd("w", VT.think), voice: !!audio || !!q.voice };
+    if (audio) {
+      var up = vaId(), size = 30000;
+      for (var i = 0, n = 0; i < audio.length; i += size, n++) { send({ type: "assistant_audio", upload: up, part: n, data: audio.slice(i, i + size) }); }
+      msg.audio = up;
+    }
+    if (!send(msg)) { VA.busy = false; VA.wait[id].el.textContent = t("connLost"); delete VA.wait[id]; }
+  }
+  function vaReply(m) {
+    var w = VA.wait[m.id]; if (!w) { return; }
+    delete VA.wait[m.id]; VA.busy = false;
+    w.el.parentNode.removeChild(w.el);
+    if (m.heard && w.voice && VA.lastUser) { VA.lastUser.textContent = m.heard; }
+    vaAdd("a" + (m.error ? " e" : ""), m.text || "…");
+    if (w.voice && canSpeak() && m.text) {
+      try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance(m.text); u.lang = GERMAN ? "de-DE" : "en-US"; speechSynthesis.speak(u); } catch (e) { /* no voice */ }
+    }
+    var l = document.querySelector("#vaBox .vl");
+    function acts(buttons) {
+      var a = document.createElement("div"); a.className = "acts";
+      buttons.forEach(function (b) { var x = document.createElement("button"); x.textContent = b[0]; if (b[2]) { x.className = "p"; } x.onclick = function () { a.parentNode.removeChild(a); b[1](); }; a.appendChild(x); });
+      l.appendChild(a); l.scrollTop = l.scrollHeight;
+    }
+    if (m.question) { acts([[VT.yes, function () { vaAsk({ confirm: true, text: VT.yes }); }, true], [VT.no, function () { vaAsk({ confirm: false, text: VT.no }); }]]); }
+    (m.drafts || []).forEach(function (n) { acts([[VT.activate + ": " + n, function () { vaAsk({ activate: n, text: VT.activate }); }, true]]); });
+  }
+  function vaStopRec(sendIt) {
+    if (!VA.rec) { return; }
+    var r = VA.rec; VA.rec = null;
+    var mic = document.querySelector("#vaBox .mic"); if (mic) { mic.className = "mic"; }
+    try { r.proc.disconnect(); r.src.disconnect(); } catch (e) { /* ignore */ }
+    r.stream.getTracks().forEach(function (tr) { tr.stop(); });
+    if (r.ctx.close) { r.ctx.close(); }
+    if (sendIt && r.voiced) { vaAsk({ voice: true }, vaWav(r.chunks, r.ctx.sampleRate)); }
+  }
+  function vaMic() {
+    var mode = vaMicMode(), mic = document.querySelector("#vaBox .mic");
+    if (!mode) { vaAdd("w", VT.noMic); return; }
+    if (mode === "browser") {
+      if (VA.recog) { VA.recog.stop(); return; }
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition, rg = new SR(), text = "";
+      rg.lang = GERMAN ? "de-DE" : "en-US";
+      rg.onresult = function (e) { text = ""; for (var i = 0; i < e.results.length; i++) { text += e.results[i][0].transcript; } };
+      rg.onend = function () { VA.recog = null; mic.className = "mic"; if (text.trim()) { vaAsk({ text: text.trim(), voice: true }); } };
+      VA.recog = rg; mic.className = "mic rec"; rg.start();
+      return;
+    }
+    if (VA.rec) { vaStopRec(true); return; }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+      var AC = window.AudioContext || window.webkitAudioContext, ctx = new AC(), src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+      var r = { ctx: ctx, src: src, proc: proc, stream: stream, chunks: [], voiced: false, quiet: 0, start: Date.now() };
+      proc.onaudioprocess = function (e) {
+        var d = e.inputBuffer.getChannelData(0), s = 0;
+        r.chunks.push(new Float32Array(d));
+        for (var i = 0; i < d.length; i += 8) { s += d[i] * d[i]; }
+        var rms = Math.sqrt(s / (d.length / 8)), tt = Date.now() - r.start;
+        if (rms > 0.02) { r.voiced = true; r.quiet = 0; } else if (r.voiced) { r.quiet += d.length / ctx.sampleRate; }
+        if ((r.voiced && r.quiet > 1.4) || tt > 20000 || (!r.voiced && tt > 7000)) { vaStopRec(true); }
+      };
+      src.connect(proc); proc.connect(ctx.destination);
+      VA.rec = r; mic.className = "mic rec";
+    }, function () { vaAdd("w", VT.noMic); });
+  }
+  function vaWav(chunks, rate) {
+    var len = 0, i, j;
+    for (i = 0; i < chunks.length; i++) { len += chunks[i].length; }
+    var all = new Float32Array(len), pos = 0;
+    for (i = 0; i < chunks.length; i++) { all.set(chunks[i], pos); pos += chunks[i].length; }
+    var ratio = rate / 16000, out = Math.floor(len / ratio), buf = new ArrayBuffer(44 + out * 2), dv = new DataView(buf);
+    function str(o, s) { for (var k = 0; k < s.length; k++) { dv.setUint8(o + k, s.charCodeAt(k)); } }
+    str(0, "RIFF"); dv.setUint32(4, 36 + out * 2, true); str(8, "WAVE"); str(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    str(36, "data"); dv.setUint32(40, out * 2, true);
+    for (i = 0; i < out; i++) {
+      var a = Math.floor(i * ratio), b = Math.min(len, Math.floor((i + 1) * ratio)), s = 0;
+      for (j = a; j < b; j++) { s += all[j]; }
+      dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, b > a ? s / (b - a) : 0)) * 0x7fff, true);
+    }
+    var bin = "", u8 = new Uint8Array(buf);
+    for (i = 0; i < u8.length; i += 0x8000) { bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
   function start() {
     var hp = hashParams();
     S.token = hp.t || store("dashToken");

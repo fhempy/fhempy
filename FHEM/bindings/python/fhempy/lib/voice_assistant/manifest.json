@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Voice assistant",
+    "description": "Talk to FHEM: ask questions, switch devices and create automations by voice or text, with Gemini, Claude or Ollama",
+    "category": "tools",
+    "order": 9,
+    "name": "voice",
+    "single": true,
+    "icon": "🎙️"
+  }
+}

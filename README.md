@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>83 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>84 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -69,6 +69,13 @@ Control FHEM in plain language with AI apps like Claude Desktop, Claude Code, LM
 define AI fhempy mcp_server
 ```
 Copy the secret address shown in FHEMWEB into your AI app, then ask *"Which lights are on?"* or *"Switch off all lights when I leave the house."* Automations created by the AI wait for your approval, your passwords are never sent to the AI. The [MCP server README](FHEM/bindings/python/fhempy/lib/mcp_server/README.md) explains every step.
+
+## 🎙️ Voice assistant
+Talk to your FHEM, by voice or typed, right in FHEMWEB and on the tablet dashboard:
+```
+define assistant fhempy voice_assistant
+```
+Open the device, pick the AI (Gemini with a free quota, Claude or Ollama in your own network), paste the key and tap *Try it*. Then press the microphone button on any page and ask *"Is a window open somewhere?"*, say *"Blinds down except the bedroom"* or *"When the front door opens after 10 pm, hall light to 30 %"*. New automations are drafts until you say yes, locks, alarm systems and deleting always ask first, and no port is opened. The [voice assistant README](FHEM/bindings/python/fhempy/lib/voice_assistant/README.md) explains every step.
 
 ## 📱 Remote access
 Open FHEM on your phone while you're away, in the normal browser:
@@ -320,6 +327,7 @@ For Bluetooth and Matter (both ways):
 |[search](FHEM/bindings/python/fhempy/lib/search/README.md)|One search box for everything in FHEM (Ctrl+K on every page): devices, rooms, readings, commands with suggestions, "kitchen light off" switches right away|
 |[system_update](FHEM/bindings/python/fhempy/lib/system_update/README.md)|Keeps the Raspberry Pi up to date: security updates every night, backup before and health check after each update, critical packages only on your click|
 |[timeline](FHEM/bindings/python/fhempy/lib/timeline/README.md)|What happened at home, e.g. during the holidays: all events as readable story per day, without technical noise|
+|[voice_assistant](FHEM/bindings/python/fhempy/lib/voice_assistant/README.md)|Talk to FHEM by voice or text: questions, switching and automations with Gemini, Claude or Ollama, microphone button in FHEMWEB and the dashboard|
 |[websitetests](FHEM/bindings/python/fhempy/lib/websitetests/)|Do some basic website checks|
 |[wienerlinien](FHEM/bindings/python/fhempy/lib/wienerlinien/README.md)|Wiener Linien departure times|
 |[wireguard](FHEM/bindings/python/fhempy/lib/wireguard/README.md)|Your own VPN server into the home network: QR code for the WireGuard app, port forwarding via UPnP, also connects other sites|
