@@ -22,7 +22,7 @@
       hello: "Hallo! Frag mich etwas über dein Zuhause oder sag mir, was ich tun soll.",
       error: "Keine Antwort von FHEM.", voice: "🎤 Sprachnachricht", setup: "Einrichten", newChat: "Neues Gespräch",
       // setup assistant
-      s_title: "Sprachassistent einrichten", s_lead: "Sprich mit deinem FHEM. In drei Schritten fertig.",
+      s_title: "Sprachassistent einrichten", s_lead: "Sprich mit deinem FHEM. In drei Schritten fertig.", s_title_ok: "Sprachassistent", s_lead_ok: "Fertig eingerichtet. Tippe unten rechts aufs Mikrofon, auf jeder Seite.",
       s_step1: "Welche KI soll antworten?", s_step2: "Schlüssel holen", s_step3: "Probier's aus", s_step4: "Was darf der Assistent?",
       p_gemini: "Gemini", p_gemini_by: "Google", p_gemini_d: "Kostenlos starten, versteht Sprache direkt. Am einfachsten.",
       p_gemini_note: "Im kostenlosen Kontingent darf Google deine Fragen zur Verbesserung nutzen.",
@@ -61,7 +61,7 @@
       examples: ["Is a window open somewhere?", "How warm is it in the living room?", "Switch off all lights", "When the front door opens after 10 pm, hall light to 30 %"],
       hello: "Hi! Ask me something about your home or tell me what to do.",
       error: "No answer from FHEM.", voice: "🎤 Voice message", setup: "Set up", newChat: "New conversation",
-      s_title: "Set up the voice assistant", s_lead: "Talk to your FHEM. Done in three steps.",
+      s_title: "Set up the voice assistant", s_lead: "Talk to your FHEM. Done in three steps.", s_title_ok: "Voice assistant", s_lead_ok: "All set. Tap the microphone at the bottom right, on every page.",
       s_step1: "Which AI should answer?", s_step2: "Get a key", s_step3: "Try it", s_step4: "What may the assistant do?",
       p_gemini: "Gemini", p_gemini_by: "Google", p_gemini_d: "Free to start, understands speech directly. The easiest.",
       p_gemini_note: "In the free quota Google may use your questions to improve its products.",
@@ -485,7 +485,7 @@
     }
     function render() {
       var p = pick || st.provider, h = "", done1 = !!st.provider && !pick, done2 = st.configured && !keyEdit && !pick, done3 = st.test && st.test.ok;
-      h += '<div class="fvs-card"><div class="fvs-top"><div class="fvs-logo">' + ICON.mic + "</div><div><h2>" + esc(T.s_title) + "</h2><p>" + esc(T.s_lead) + "</p></div></div></div>";
+      h += '<div class="fvs-card"><div class="fvs-top"><div class="fvs-logo">' + ICON.mic + "</div><div><h2>" + esc(st.configured ? T.s_title_ok : T.s_title) + "</h2><p>" + esc(st.configured ? (st.button ? T.s_lead_ok : "") : T.s_lead) + "</p></div></div></div>";
       if (st.configured) h += usageHtml();
       // 1 provider
       h += '<div class="fvs-card">' + step(1, T.s_step1, done1, done1 ? '<button class="fva-b" data-x="change">' + esc(T.change) + "</button>" : "");

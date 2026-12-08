@@ -310,7 +310,7 @@ async def test_lock_needs_confirmation(module):
         ]
     )
     reply = await module.agent.ask(provider, "c1", "Sperr die Haustür auf", lang="DE")
-    assert reply["question"] == "Haustür wirklich unlock?"
+    assert reply["question"] == "Haustür wirklich aufsperren?"
     assert not any("CommandSet(" in c for c in module.fake.commands)
     result = json.loads(provider.calls[1]["messages"][-1]["results"][0]["content"])
     assert result["status"] == "needs_confirmation"

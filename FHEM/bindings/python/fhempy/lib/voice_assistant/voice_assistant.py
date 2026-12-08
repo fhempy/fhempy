@@ -230,6 +230,8 @@ class voice_assistant(generic.FhemModule):
         await self.set_icon("audio_mic")
         self._unique_id = await fhem.getUniqueId(hash)
         await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "starting", 1)
+        fhem.register_event_listener("global", self.handle_global)
+        await fhem.setEventDevices(self.hash, ["global"])
         self.create_async_task(self.start())
 
     async def start(self):
@@ -241,6 +243,7 @@ class voice_assistant(generic.FhemModule):
     # FHEM FUNCTION
     async def Undefine(self, hash):
         self._stopping = True
+        fhem.unregister_event_listener("global", self.handle_global)
         try:
             await self.setup_button(False)
         except Exception:
@@ -249,6 +252,20 @@ class voice_assistant(generic.FhemModule):
         if session is not None:
             await session.close()
         await super().Undefine(hash)
+
+    async def handle_global(self, device, reading, value):
+        if self._stopping:
+            return
+        words = str(value).split(" ")
+        # attr global language: the button script url carries the language
+        if words[:3] in (
+            ["ATTR", "global", "language"],
+            ["DELETEATTR", "global", "language"],
+        ):
+            await self.setup_button()
+        # timeline or automations editor defined or deleted later
+        elif words[0] in ("DEFINED", "DELETED"):
+            await self.find_helpers()
 
     # FHEM FUNCTION
     async def FW_detailFn(self, hash, args, argsh):
@@ -404,6 +421,12 @@ class voice_assistant(generic.FhemModule):
             else:
                 state = "ready"
         await fhem.readingsSingleUpdateIfChanged(self.hash, "state", state, 1)
+        if (
+            hasattr(self, "_button_ready")
+            and self._button_ready != self.configured()
+            and not self._stopping
+        ):
+            await self.setup_button()
 
     async def save_models(self):
         await fhem.readingsSingleUpdate(self.hash, ".models", dumps(self.models), 0)
@@ -411,9 +434,16 @@ class voice_assistant(generic.FhemModule):
     # --- FHEMWEB button ---------------------------------------------------
 
     async def setup_button(self, enable=None):
+        # One floating button for all voice assistants: a set up device takes
+        # it over, a device that is not set up only takes it when it is free.
         if enable is None:
             enable = str(getattr(self, "_attr_button", "1")) == "1"
         key = fhem.perlString(FWEXT_KEY)
+        name = fhem.perlString(self.hash["NAME"])
+        owner = (
+            f"my $s = $data{{FWEXT}}{{{key}}}{{SCRIPT}} // ''; "
+            "my ($o) = $s =~ /[?&]va=([^&]+)/; "
+        )
         if enable:
             script = fhem.perlString(
                 "/fhempy/voice_assistant.js?va="
@@ -421,9 +451,17 @@ class voice_assistant(generic.FhemModule):
                 + "&lang="
                 + await self.language()
             )
-            cmd = f"$data{{FWEXT}}{{{key}}}{{SCRIPT}} = {script}; 'ok'"
+            ready = "1" if self.configured() else "0"
+            cmd = (
+                owner + f"if (!$o || $o eq {name} || !$defs{{$o}} || {ready} || "
+                f"(ReadingsVal($o, 'state', '') ne 'ready')) "
+                f"{{ $data{{FWEXT}}{{{key}}}{{SCRIPT}} = {script} }} 'ok'"
+            )
         else:
-            cmd = f"delete $data{{FWEXT}}{{{key}}}; 'ok'"
+            cmd = (
+                owner + f"delete $data{{FWEXT}}{{{key}}} if (!$o || $o eq {name}); 'ok'"
+            )
+        self._button_ready = self.configured()
         await fhem.sendCommandHash(self.hash, cmd)
 
     async def set_attr_button(self, hash):

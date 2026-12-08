@@ -94,6 +94,26 @@ CRITICAL_COMMANDS = re.compile(
     re.IGNORECASE,
 )
 CRITICAL_GENERIC = ("lock", "security", "garage", "door", "alarm", "gate")
+VERBS = {
+    "DE": {
+        "unlock": "aufsperren",
+        "lock": "zusperren",
+        "open": "öffnen",
+        "opendoor": "öffnen",
+        "unlatch": "öffnen",
+        "close": "schließen",
+        "disarm": "unscharf schalten",
+        "arm": "scharf schalten",
+        "on": "einschalten",
+        "off": "ausschalten",
+    },
+    "EN": {
+        "opendoor": "open",
+        "unlatch": "open",
+        "on": "switch on",
+        "off": "switch off",
+    },
+}
 
 TEXTS = {
     "DE": {
@@ -454,6 +474,15 @@ class Agent:
         except ToolError:
             return None
 
+    @staticmethod
+    def verb(lang, command):
+        first = command.split(" ")[0]
+        verbs = VERBS.get(lang, VERBS["EN"])
+        word = verbs.get(first.lower())
+        if word is None and first.lower().startswith("arm"):
+            word = verbs.get("arm")
+        return (word + command[len(first) :]) if word else command
+
     def is_critical_set(self, info, command):
         if self.module.ask_before == "always":
             return True
@@ -504,7 +533,7 @@ class Agent:
                     conv,
                     "set",
                     call,
-                    self.tr(lang, key, device=label, command=command),
+                    self.tr(lang, key, device=label, command=self.verb(lang, command)),
                 )
             result = await t.set_device(device, command)
             turn["actions"].append({"device": device, "command": command})
