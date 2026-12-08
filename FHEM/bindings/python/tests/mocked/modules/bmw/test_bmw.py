@@ -383,13 +383,29 @@ async def test_expired_login_shows_link_again(env):
     await wait_for(lambda r: r.get("state") == "74% 286 km")
     await module.Undefine(hash)
 
-    env.server.refresh_ok = False
-    env.server.pending = 0
-    hash, module = await env.define()
-    await wait_for(lambda r: env.server.calls.count("device_code") == 2)
-    env.server.refresh_ok = True
-    await wait_for(lambda r: r.get("state") == "74% 286 km")
-    assert mock_fhem.readings[NAME][".refresh_token"].startswith("crypt-aes:")
+    from fhempy.lib.core import notify
+
+    sent = []
+
+    async def listener(command):
+        sent.append(command.split(" ")[0])
+
+    notify._pending.clear()
+    notify.register(listener)
+    try:
+        env.server.refresh_ok = False
+        env.server.pending = 0
+        hash, module = await env.define()
+        await wait_for(lambda r: env.server.calls.count("device_code") == 2)
+        # the notification center shows the expired login
+        assert sent[0] == "publish"
+        assert notify.pending()[f"{NAME}:login"]["level"] == "warning"
+        env.server.refresh_ok = True
+        await wait_for(lambda r: r.get("state") == "74% 286 km")
+        assert mock_fhem.readings[NAME][".refresh_token"].startswith("crypt-aes:")
+        await wait_for(lambda r: sent[-1] == "withdraw")
+    finally:
+        notify.unregister(listener)
 
 
 @pytest.mark.asyncio

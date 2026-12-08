@@ -100,6 +100,7 @@ on the car, e.g. a car with combustion engine sends no battery level.
 
 - BMW CarData only reads values, it can't lock the car or start the air conditioning.
 - If the login expires (e.g. after FHEM was switched off for a long time), FHEM shows a new
-  login link automatically.
+  login link automatically. With a [notification center](../notifications/README.md) the
+  FHEMWEB bell tells you, with a button to the device page.
 - BMW CarData is available for BMW and MINI customers in Europe. BMW motorcycles are listed
   but send no data.
