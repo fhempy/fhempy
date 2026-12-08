@@ -100,19 +100,21 @@ def legacy_cmd(legacy):
 def replace_cmd(old, legacy_type, definition):
     """Perl code which deletes the device old of the old module and defines
     it again with the same name: definition is everything after the name.
-    The attributes are taken over (userattr first). Returns an error or ''."""
+    The attributes are taken over directly: an attr command per attribute
+    would ask fhempy each time while FHEM waits, and the new module isn't
+    loaded yet (FHEM froze for seconds per attribute). The module reads its
+    attributes when it starts. Returns an error or ''."""
     return (
         f"my $o = {fhem.perlString(old)};; "
         f"my $t = {fhem.perlString(legacy_type)};; "
         f"my $def = {fhem.perlString(definition)};; "
-        "return \"$o is no $t device (anymore)\" "
+        'return "$o is no $t device (anymore)" '
         "if (($main::defs{$o}{TYPE} // '') ne $t);; "
         "my %a = %{$main::attr{$o} // {}};; "
         "my $r = CommandDelete(undef, $o);; return $r if ($r);; "
-        "$r = CommandDefine(undef, \"$o $def\");; return $r if ($r);; "
-        "foreach my $k ((exists($a{userattr}) ? ('userattr') : ()), "
-        "sort grep { $_ ne 'userattr' && $_ ne 'IODev' } keys %a) { "
-        "CommandAttr(undef, \"$o $k $a{$k}\");; "
+        '$r = CommandDefine(undef, "$o $def");; return $r if ($r);; '
+        "foreach my $k (grep { $_ ne 'IODev' } keys %a) { "
+        "$main::attr{$o}{$k} = $a{$k};; "
         "} return '';;"
     )
 
@@ -888,7 +890,9 @@ class Engine:
             return ""
         cleanup = getattr(discovery, "replaced_cmd", None)
         if cleanup is not None:
-            ret = await fhem.sendCommandHash(hash, cleanup(old, candidate["legacy"]["value"]))
+            ret = await fhem.sendCommandHash(
+                hash, cleanup(old, candidate["legacy"]["value"])
+            )
             if ret:
                 self.logger.warning(f"Cleanup after switching over {old}: {ret}")
         return ""
