@@ -365,7 +365,9 @@ class bose_soundtouch(generic.FhemModule):
             }
         await self.set_attr_config(attr_config)
         await self.set_icon("audio_volume_high")
-        self._errors = utils.ErrorLogger(self.logger, hash, state="offline")
+        self._errors = utils.ErrorLogger(
+            self.logger, hash, state="offline", connection=True
+        )
         await self.update_set_config()
         await fhem.readingsSingleUpdateIfChanged(hash, "state", "connecting", 1)
         self.session = aiohttp.ClientSession()

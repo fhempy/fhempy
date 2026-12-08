@@ -26,6 +26,7 @@ class meross_setup:
         self._errors = utils.ErrorLogger(logger)
 
     async def Define(self, hash, args, argsh):
+        self._errors.track_connection(hash)
         self._username = args[4]
         self._password = args[5]
 

@@ -70,6 +70,23 @@ def test_device_findings():
     assert found["rule:di_test"]["level"] == "error"
 
 
+def test_expired_login():
+    items = {
+        "car": dev(
+            "car",
+            "fhempy",
+            readings={"connection": "auth_error", "connection_error": "Volvo login refused or expired"},
+        ),
+        "inverter": dev("inverter", "fhempy", readings={"connection": "offline"}),
+        "plug": dev("plug", "fhempy", readings={"connection": "online"}),
+    }
+    found = {f["id"]: f for f in checks.device_findings(items, "EN", NOW, editor="")}
+    assert set(found) == {"login:car", "offline:inverter"}
+    assert found["login:car"]["title"] == "Login of car expired"
+    assert found["login:car"]["level"] == "error"
+    assert "Volvo" in found["login:car"]["detail"]
+
+
 def test_battery():
     assert checks.battery_low({"battery": "12 %"}) == ("battery", "12 %")
     assert checks.battery_low({"battery": "3"}) == ("battery", "3 %")
