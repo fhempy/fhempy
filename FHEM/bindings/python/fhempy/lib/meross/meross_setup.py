@@ -24,6 +24,8 @@ class meross_setup:
         self.ready = False
         self._devices = []
         self._errors = utils.ErrorLogger(logger)
+        self._manager = None
+        self._http_client = None
 
     async def Define(self, hash, args, argsh):
         self._username = args[4]
@@ -81,8 +83,9 @@ class meross_setup:
             await manager.async_init()
             # Retrieve all the devices that are registered on this account
             await manager.async_device_discovery()
-            return manager.find_devices()
-        except Exception:
+            devices = manager.find_devices()
+        except BaseException:
+            # also when deleted (task cancelled) during the login
             # don't keep the MQTT connection and the token of a failed attempt
             if manager is not None:
                 try:
@@ -94,6 +97,26 @@ class meross_setup:
             except Exception:
                 self.logger.debug("Failed to log out from Meross", exc_info=True)
             raise
+        # closed on Undefine, the MQTT connection would keep running otherwise
+        self._manager = manager
+        self._http_client = http_api_client
+        return devices
+
+    async def Undefine(self, hash):
+        # delete, defmod and attr disable: close the cloud MQTT connection
+        self.ready = False
+        manager, self._manager = self._manager, None
+        http_client, self._http_client = self._http_client, None
+        if manager is not None:
+            try:
+                manager.close()
+            except Exception:
+                self.logger.debug("Failed to close Meross manager", exc_info=True)
+        if http_client is not None:
+            try:
+                await http_client.async_logout()
+            except Exception:
+                self.logger.debug("Failed to log out from Meross", exc_info=True)
 
     async def _create_fhem_device(self, name, device_id):
         devalias = name

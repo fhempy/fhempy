@@ -96,3 +96,58 @@ async def test_wrong_password_is_not_retried(mocker):
     assert sleeps == []
     assert setup.ready is False
     assert "check username/password" in mock_fhem.readings[NAME]["state"]
+
+
+@pytest.mark.asyncio
+async def test_undefine_closes_cloud_connection(mocker):
+    setup, _, module = await create_setup(mocker)
+    client = mocker.MagicMock()
+    client.async_logout = mocker.AsyncMock()
+    mocker.patch.object(
+        module.MerossHttpClient,
+        "async_from_user_password",
+        mocker.AsyncMock(return_value=client),
+    )
+    manager = mocker.MagicMock()
+    manager.async_init = mocker.AsyncMock()
+    manager.async_device_discovery = mocker.AsyncMock()
+    manager.find_devices.return_value = [mocker.MagicMock()]
+    mocker.patch.object(module, "MerossManager", return_value=manager)
+
+    await setup.run_setup()
+    manager.close.assert_not_called()
+
+    await setup.Undefine(setup.hash)
+
+    manager.close.assert_called_once()
+    client.async_logout.assert_awaited_once()
+    assert setup.ready is False
+    # nothing left to close on a second Undefine
+    await setup.Undefine(setup.hash)
+    manager.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_during_login_closes_connection(mocker):
+    import asyncio
+
+    setup, _, module = await create_setup(mocker)
+    client = mocker.MagicMock()
+    client.async_logout = mocker.AsyncMock()
+    mocker.patch.object(
+        module.MerossHttpClient,
+        "async_from_user_password",
+        mocker.AsyncMock(return_value=client),
+    )
+    manager = mocker.MagicMock()
+    manager.async_init = mocker.AsyncMock()
+    manager.async_device_discovery = mocker.AsyncMock(
+        side_effect=asyncio.CancelledError()
+    )
+    mocker.patch.object(module, "MerossManager", return_value=manager)
+
+    with pytest.raises(asyncio.CancelledError):
+        await setup.run_setup()
+
+    manager.close.assert_called_once()
+    client.async_logout.assert_awaited_once()
