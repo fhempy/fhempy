@@ -250,7 +250,24 @@ class BLEmonitor:
         for fhem_mac in self.fhem_devices:
             for fhem_dev in self.fhem_devices[fhem_mac]:
                 self.config[CONF_HCI_INTERFACE].append(fhem_dev.hci())
-                self.config[CONF_BT_INTERFACE].append(BT_INTERFACES[fhem_dev.hci()])
+                # without this adapter (none at all, or unplugged) Define
+                # failed with KeyError and showed the traceback as state
+                mac = BT_INTERFACES.get(fhem_dev.hci())
+                if mac is None:
+                    self._warn_missing_adapter(fhem_dev.hci())
+                    continue
+                self.config[CONF_BT_INTERFACE].append(mac)
+
+    def _warn_missing_adapter(self, hci):
+        warned = self.__dict__.setdefault("_missing_adapters", set())
+        if hci in warned:
+            return
+        warned.add(hci)
+        self.logger.warning(
+            "Bluetooth adapter hci%s not found, ble_monitor devices receive "
+            "nothing until it is available",
+            hci,
+        )
 
     def unregister_device(self, fhemdevice):
         simple_mac = fhemdevice.mac().replace(":", "").lower()
