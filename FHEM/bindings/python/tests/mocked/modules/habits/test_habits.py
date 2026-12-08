@@ -1420,3 +1420,46 @@ def test_all_texts_exist_in_every_language():
                 percent=5, day=1, days=30, phase=texts[lang][phase], left=""
             )
             assert texts[lang][phase] in line
+
+
+@pytest.mark.asyncio
+async def test_stored_history_is_loaded_outside_the_event_loop(
+    mocker, tmp_path, monkeypatch
+):
+    """Loading a long stored history blocked the event loop (and FHEM) for
+    seconds at every start on a Raspberry Pi."""
+    import threading
+
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("hl", None)
+    mock_fhem.attributes["hl"] = {}
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    module = habits(logger)
+    loop_thread = threading.get_ident()
+    threads = []
+    release = threading.Event()
+
+    def load_history(rows):
+        threads.append(threading.get_ident())
+        release.wait(5)
+
+    mocker.patch.object(module.miner, "load_history", side_effect=load_history)
+    hash = {"NAME": "hl", "FHEMPYTYPE": "habits"}
+    assert await module.Define(hash, ["hl", "fhempy", "habits"], {}) is None
+    for _ in range(100):
+        if threads:
+            break
+        await asyncio.sleep(0.02)
+    assert threads and threads[0] != loop_thread
+    # while loading, gets and sets answer "busy" instead of reading half
+    # loaded data
+    assert await module.Get(hash, ["hl", "candidates"], {}) == module.text("busy")
+    release.set()
+    for _ in range(100):
+        if module._loaded:
+            break
+        await asyncio.sleep(0.02)
+    assert module._loaded
+    await module.Undefine(hash)

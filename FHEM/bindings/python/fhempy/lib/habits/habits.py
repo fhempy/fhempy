@@ -419,6 +419,7 @@ class habits(generic.FhemModule):
         self._lang = "EN"
         self._ignore_re = None
         self._loaded = False
+        self._loading = False
         # live records while the history is replayed
         self._importing = None
         # name of a get -> (task computing its answer, time it finished)
@@ -652,6 +653,22 @@ class habits(generic.FhemModule):
         """only the new values of the time series"""
         await self._write(False)
 
+    async def Get(self, hash, args, argsh):
+        # the miner is loaded in a thread, reading it meanwhile could see
+        # half loaded dicts
+        if self._loading and len(args) > 1 and args[1] != "?":
+            return self.text("busy")
+        return await super().Get(hash, args, argsh)
+
+    async def Set(self, hash, args, argsh):
+        if self._loading and len(args) > 1 and args[1] != "?":
+            return self.text("busy")
+        return await super().Set(hash, args, argsh)
+
+    def _load_miner(self, state, rows):
+        self.miner.load(state)
+        self.miner.load_history(rows)
+
     async def run(self):
         language = str(await fhem.AttrVal("global", "language", "EN")).upper()
         self._lang = "DE" if language == "DE" else "EN"
@@ -662,8 +679,16 @@ class habits(generic.FhemModule):
             self._store = store
             state, rows = await utils.run_blocking(functools.partial(store.load))
             state = state or None
-            self.miner.load(state)
-            self.miner.load_history(rows)
+            # building the model from the stored history blocked the event
+            # loop (and FHEM) for seconds on a Raspberry Pi; nothing uses the
+            # miner before _loaded is set
+            self._loading = True
+            try:
+                await utils.run_blocking(
+                    functools.partial(self._load_miner, state, rows)
+                )
+            finally:
+                self._loading = False
         except Exception:
             self.logger.exception("Failed to load what habits learned, starting new")
         self._loaded = True
