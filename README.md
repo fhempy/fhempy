@@ -141,6 +141,15 @@ Empty batteries, devices which went quiet or are unreachable, rules with errors,
 
 <img src="FHEM/bindings/python/fhempy/lib/doctor/screenshot.png" width="720" alt="Health check">
 
+## 🛎️ Notification center
+Updates and problems of all modules in one place, with a button:
+```
+define notifications fhempy notifications
+```
+A bell with the number of open notifications at the top right of every FHEMWEB page. Modules hand over what needs you, e.g. *Zigbee2MQTT 2.7.0 available* with the release notes and an *Update now* button. Every notification can be snoozed or dismissed until something new comes. Phones get them only if you want (`attr notifications push <push device>`). The [notifications README](FHEM/bindings/python/fhempy/lib/notifications/README.md) explains every step.
+
+<img src="FHEM/bindings/python/fhempy/lib/notifications/screenshot.png" width="720" alt="Notifications">
+
 ## 📱 Tablet dashboard
 A modern dashboard for the tablets at home, in its own look and without configuration in FHEM:
 ```
@@ -318,6 +327,7 @@ For Bluetooth and Matter (both ways):
 |[home_organizer](FHEM/bindings/python/fhempy/lib/home_organizer/README.md)|Rooms: sets up the rooms of the home in one page, tells technical groups (Zigbee, MQTT2_DEVICE, Logs) apart, devices by drag and drop, the dashboard shows only real rooms|
 |[ikos](FHEM/bindings/python/fhempy/lib/ikos/README.md)|Check prices for Ikos resorts|
 |[mcp_server](FHEM/bindings/python/fhempy/lib/mcp_server/README.md)|Control FHEM with AI apps (Claude, LM Studio...), the AI can also create automations for you|
+|[notifications](FHEM/bindings/python/fhempy/lib/notifications/README.md)|Notification center in FHEMWEB: updates and problems of all modules with a button, e.g. a new Zigbee2MQTT version with Update button, optional on the phone|
 |[object_detection](FHEM/bindings/python/fhempy/lib/object_detection/README.md)|TensorFlow Lite object detection|
 |[openmeteo_weather](FHEM/bindings/python/fhempy/lib/openmeteo_weather/README.md)|Weather and forecast from Open-Meteo (replaces google_weather)|
 |[piclock](FHEM/bindings/python/fhempy/lib/piclock/README.md)|Create a LED clock with MAX7219|

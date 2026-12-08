@@ -112,11 +112,19 @@ def collection_started_since(since):
     return start is not None and start >= since
 
 
-def freeze_objects(check_all=False):
+def freeze_objects(check_all=False, first=False):
     """Collects the garbage and freezes the surviving objects, they aren't
     checked by later collections. Runs in the event loop (the collector
     needs the GIL anyway), only the not yet frozen objects are checked,
-    with check_all the frozen ones too."""
+    with check_all the frozen ones too.
+
+    first: the freeze after the startup only collects the young generations.
+    A full collection then visits every object of the imported modules and
+    defined devices: on a Raspberry Pi with little free RAM those pages are
+    swapped out after the startup, the collection blocked the event loop for
+    more than a minute and FHEM's get/set timed out meanwhile. gc.freeze()
+    itself doesn't visit the objects. Cyclic garbage of the startup in the
+    old generation is kept (once), like other frozen garbage."""
     global collecting, last_collection_start
     collecting = True
     start = time.perf_counter()
@@ -124,13 +132,18 @@ def freeze_objects(check_all=False):
     try:
         if check_all:
             gc.unfreeze()
-        gc.collect()
+        if first:
+            gc.collect(1)
+        else:
+            gc.collect()
         gc.freeze()
     finally:
         collecting = False
     duration = time.perf_counter() - start
     level = logging.INFO if duration >= SLOW_COLLECTION else logging.DEBUG
     reason = " after devices were removed" if check_all else ""
+    if first:
+        reason = " after the start"
     logger.log(
         level,
         f"Garbage collector checked {'all' if check_all else 'new'} objects"
@@ -156,9 +169,9 @@ async def _settle():
             return
 
 
-def _freeze(check_all=False):
+def _freeze(check_all=False, first=False):
     try:
-        freeze_objects(check_all)
+        freeze_objects(check_all, first)
     except Exception:
         logger.debug("gc.freeze failed", exc_info=True)
 
@@ -183,7 +196,7 @@ async def trim_periodically(worker=None):
         logger.debug("malloc_trim not available, memory isn't trimmed")
     # removals during the startup are covered by the first collection
     _removed.clear()
-    _freeze()
+    _freeze(first=True)
     await _trim(malloc_trim)
     next_trim = time.monotonic() + TRIM_INTERVAL
     while True:

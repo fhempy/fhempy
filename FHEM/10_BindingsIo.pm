@@ -119,6 +119,10 @@ my $alive_check_startup_timeout = 90;
 my $alive_check_startup_phase = 300;
 # function timeout while an alive check is running
 my $suspect_timeout = 500;
+# FHEM and fhempy start at the same time (reboot, restart), the connection
+# is refused until fhempy listens. Failed attempts within this time aren't
+# errors and are logged on verbose 3, later ones on verbose 1.
+my $connect_grace = 300;
 
 my $BindingsIo_devStateIconVersion = "1.6.1";
 # default devStateIcon 1.3.0 of fhempy 2.x, set before the default was remembered
@@ -459,7 +463,21 @@ BindingsIo_connectDev($) {
   my ($hash) = @_;
   BindingsIo_setIODevAttr($hash);
   DevIo_CloseDev($hash) if(DevIo_IsOpen($hash));
-  DevIo_OpenDev($hash, 0, "BindingsIo_doInit", "BindingsIo_Callback");
+  $hash->{".connectStart"} //= time;
+  # reopen 1: DevIo logs failed attempts of a first open on verbose 1
+  # ("Can't connect"), BindingsIo_Callback logs them instead. Until the
+  # connection is established DevIo logs "reappeared" on verbose 3.
+  Log3 $hash->{NAME}, 3, "Opening $hash->{NAME} device $hash->{DeviceName}";
+  $hash->{devioLoglevel} = 3;
+  DevIo_OpenDev($hash, 1, "BindingsIo_doInit", "BindingsIo_Callback");
+}
+
+# verbose level of a failed connection attempt
+sub
+BindingsIo_connectErrorLevel($) {
+  my ($hash) = @_;
+  $hash->{".connectStart"} //= time;
+  return (time - $hash->{".connectStart"}) < $connect_grace ? 3 : 1;
 }
 
 sub
@@ -553,6 +571,10 @@ BindingsIo_doInit($) {
 
   $hash->{connecttime} = time;
   $hash->{".lastReceived"} = time;
+  # the next connection loss starts a new grace time, DevIo logs it
+  delete $hash->{".connectStart"};
+  delete $hash->{devioLoglevel};
+  $hash->{prev_error} = "";
   $hash->{messages} = ();
   @{$hash->{messages}{0}} = ();
   $hash->{messages_count} = {};
@@ -623,7 +645,11 @@ BindingsIo_Callback($$) {
     $hash->{prev_error} = "";
   }
 
-  if (defined($error) and $hash->{prev_error} ne $error) {
+  return if (!defined($error));
+  my $level = BindingsIo_connectErrorLevel($hash);
+  if ($level > 1) {
+    Log3 $name, $level, "BindingsIo ($hash->{NAME}): $hash->{BindingType} not reachable yet, retrying: $error";
+  } elsif ($hash->{prev_error} ne $error) {
     Log3 $name, 1, "BindingsIo ($hash->{NAME}): ERROR during connection setup: $error";
     $hash->{prev_error} = $error;
   }

@@ -202,6 +202,15 @@
   "icon": "🩺"
  },
  {
+  "id": "notifications",
+  "title": "Notifications",
+  "description": "Notification center in FHEMWEB: updates, problems and hints of all modules with a button, e.g. a new Zigbee2MQTT version with Update button",
+  "category": "tools",
+  "name": "notifications",
+  "single": true,
+  "icon": "🔔"
+ },
+ {
   "id": "eq3bt",
   "title": "eQ-3 thermostat",
   "description": "Control EQ3 Bluetooth radiator thermostats",
