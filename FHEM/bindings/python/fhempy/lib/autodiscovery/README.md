@@ -33,6 +33,9 @@ Found are:
 | Search | Tuya, Gree air conditioners, Xiaomi WiFi devices (miio), GoodWe inverters |
 | MQTT | Every ESPHome/Zigbee2MQTT/Tasmota/... device which sends Home Assistant MQTT discovery |
 
+## Notification center
+With a [notification center](../notifications/README.md) (`define notifications fhempy notifications`) the bell in FHEMWEB shows *2 new devices found* with their names and a *Set up* button, which opens the list of found devices. Dismissed, it comes back only when another new device is found, not when a Bluetooth device comes and goes.
+
 ## MQTT devices
 
 autodiscovery listens for Home Assistant MQTT discovery messages (`homeassistant/#`) on
