@@ -6,6 +6,7 @@ import json
 import hyundai_kia_connect_api as api
 
 from .. import fhem, generic, utils
+from ..core import notify
 from . import pleos
 
 PLEOS_INTERVAL = 15
@@ -389,9 +390,20 @@ class kia_hyundai(generic.FhemModule):
                     await self._pleos_update()
                     self._errors.success()
                     retry = PLEOS_RETRY[0]
+                    await notify.login_ok(self.hash)
                 except pleos.LoginFailed as exc:
                     self.logger.warning(f"Pleos login failed: {exc}")
                     await self._pleos_state(f"login failed: {exc}"[:200])
+                    await notify.login_failed(
+                        self.hash,
+                        "Pleos (Kia/Hyundai)",
+                        message={
+                            "DE": f"Pleos lehnt die Anmeldung ab: {exc}. Client-ID "
+                            "und Client-Secret auf der Geräteseite neu eingeben.",
+                            "EN": f"Pleos refuses the login: {exc}. Enter client "
+                            "ID and client secret again on the device page.",
+                        },
+                    )
                     wait = None
                 except pleos.RateLimited:
                     self.logger.warning("Pleos rate limit reached, waiting 1 hour")
