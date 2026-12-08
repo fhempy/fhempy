@@ -286,16 +286,19 @@ class matter_controller:
         self._log_offset = await utils.run_blocking(functools.partial(server.log_size))
         await self.check_bluetooth()
         try:
-            self.proc = server.start(
-                self.node,
-                self.node_env,
-                port,
-                bluetooth_adapter=self._pairing_adapter,
-                primary_interface=interface or None,
-                test_dcl=test_dcl == 1,
-                time_sync=time_sync != 0,
-                log_level=log_level,
-                logger=self.logger,
+            self.proc = await utils.run_blocking(
+                functools.partial(
+                    server.start,
+                    self.node,
+                    self.node_env,
+                    port,
+                    bluetooth_adapter=self._pairing_adapter,
+                    primary_interface=interface or None,
+                    test_dcl=test_dcl == 1,
+                    time_sync=time_sync != 0,
+                    log_level=log_level,
+                    logger=self.logger,
+                )
             )
             self._started_with = settings
         except Exception:

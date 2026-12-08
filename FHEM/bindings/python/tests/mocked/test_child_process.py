@@ -154,6 +154,25 @@ def test_crash_of_process_writing_its_own_log_is_reported(tmp_path, mocker):
     assert "old10\n" not in message and "old11" in message
 
 
+@pytest.mark.asyncio
+async def test_start_async_forks_outside_the_event_loop(mocker):
+    """The fork of the big fhempy process took more than a second on a slow
+    Raspberry Pi and blocked the event loop."""
+    import threading
+
+    threads = []
+    original = child_process.subprocess.Popen
+
+    def popen(*args, **kwargs):
+        threads.append(threading.current_thread())
+        return original(*args, **kwargs)
+
+    mocker.patch.object(child_process.subprocess, "Popen", popen)
+    proc = await child_process.start_async(["true"])
+    assert proc.wait(timeout=10) == 0
+    assert threads and threads[0] is not threading.main_thread()
+
+
 def test_same_crash_again_is_one_line(tmp_path, mocker):
     """a crash loop (e.g. zigbee2mqtt without USB stick) filled the log with
     the same lines every few seconds"""

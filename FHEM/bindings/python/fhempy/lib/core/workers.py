@@ -150,7 +150,7 @@ class Worker:
             self.proc = await self.router.forks.spawn(self.group, env)
         if self.proc is None:
             # stdout/stderr like fhempy itself, the log lines go to the fhempy log
-            self.proc = child_process.start(args, env=env, cwd=os.getcwd())
+            self.proc = await child_process.start_async(args, env=env, cwd=os.getcwd())
         self.ws = await self._connect(path)
         self.connected.set()
         logger.info(f"fhempy worker '{self.group}' connected")
@@ -312,7 +312,7 @@ class Forks:
             return
         await utils.run_blocking(functools.partial(_prepare_socket, self.path))
         logger.info("Start fhempy zygote for worker processes")
-        self.proc = child_process.start(
+        self.proc = await child_process.start_async(
             [sys.executable, "-m", "fhempy.lib.core.zygote"],
             env=env,
             cwd=os.getcwd(),
