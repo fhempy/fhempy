@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -185,6 +186,7 @@ async def test_pending_handed_over_and_fhem_fallback(mocker, tmp_path, monkeypat
     mocker.patch.object(fhem, "sendCommandHash", send)
     # no notification device in this process: through FHEM
     await notify.publish({"NAME": "z2m"}, "update", "Update", revision="1")
+    await notify.drained()
     assert "FHEMPYTYPE" in sent[0] and "publish " in sent[0]
     module, hash, fake = await setup_keep_pending(mocker, tmp_path, monkeypatch)
     try:
@@ -260,3 +262,72 @@ def test_decode_and_validation():
         {"key": "a", "title": "x", "actions": [{"cmd": "set a on"}] * 5}, 0
     )
     assert len(item["actions"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_no_fhem_round_trip_while_the_device_starts(
+    mocker, tmp_path, monkeypatch
+):
+    """A module of the same process publishing while the notification device
+    is still being defined must not send a set through FHEM: it blocked FHEM
+    and failed with "Command not available" at startup."""
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    notify._pending.clear()
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "FW_runJavascript", fake.js_run)
+
+    async def event_devices(hash, devices):
+        # the device is in the middle of its Define: another module of this
+        # process publishes now
+        await notify.publish({"NAME": "z2m"}, "update", "Update", revision="1")
+        await notify.withdraw({"NAME": "doc"}, "errors")
+        return True
+
+    mocker.patch.object(fhem, "setEventDevices", event_devices)
+    mock_fhem.attributes["notes"] = {}
+    module = notifications(logger)
+    hash = {"NAME": "notes", "FHEMPYTYPE": "notifications"}
+    await module.Define(hash, ["notes", "fhempy", "notifications"], {})
+    try:
+        await module.start()
+        assert not [c for c in fake.commands if "FHEMPYTYPE" in c]
+        assert "z2m:update" in module.items
+    finally:
+        await module.Undefine(hash)
+    # deleted device: through FHEM again (e.g. to a device in a worker)
+    fake.commands.clear()
+    await notify.publish({"NAME": "z2m"}, "update", "Update", revision="2")
+    await notify.drained()
+    assert any("FHEMPYTYPE" in c for c in fake.commands)
+
+
+@pytest.mark.asyncio
+async def test_fhem_round_trip_waits_after_the_start(mocker, monkeypatch):
+    """Right after the start a notification device of this process may still
+    come: commands wait, and are dropped if it registers meanwhile."""
+    notify._pending.clear()
+    sent = []
+
+    async def send(hash, cmd):
+        sent.append(cmd)
+        return ""
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    monkeypatch.setattr(notify, "STARTUP_WAIT", 0.2)
+    await notify.withdraw({"NAME": "core"}, "update")
+    await asyncio.sleep(0.05)
+    assert sent == []
+    listener = mocker.AsyncMock()
+    notify.register(listener)
+    try:
+        await notify.drained()
+        assert sent == []
+        assert notify.pending()["core:update"] is None
+    finally:
+        notify.unregister(listener)
+    # later commands go out right away
+    await notify.withdraw({"NAME": "core"}, "update")
+    await notify.drained()
+    assert len(sent) == 1
