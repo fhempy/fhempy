@@ -124,3 +124,65 @@ async def test_wrong_user_code_is_shown(mocker):
     assert "user code invalid" in state
     assert "User Code" in state
     setup.login_control.login_result.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_undefine_stops_cloud_mqtt(mocker):
+    mock_fhem.mock_module(mocker)
+    await check_and_install_dependencies("tuya_smartlife")
+    from fhempy.lib.tuya_smartlife import tuya_smartlife_setup as tss
+
+    mock_fhem.readings.pop("testsmartlife", None)
+    fhemdev = mocker.Mock()
+    fhemdev.hash = {"NAME": "testsmartlife"}
+    setup = tss.tuya_smartlife_setup(logging.getLogger(__name__), fhemdev)
+    setup.terminal_id = "t"
+    setup.endpoint = "https://example.invalid"
+    setup.token_info = {}
+    mocker.patch.object(setup, "_init_devices", mocker.AsyncMock())
+    manager = mocker.patch.object(tss, "Manager").return_value
+    manager.mq = None
+    mq = mocker.Mock()
+
+    def refresh_mq():
+        manager.mq = mq
+
+    manager.refresh_mq.side_effect = refresh_mq
+
+    await setup.connect_to_smartlife()
+    assert setup.ready
+    mq.stop.assert_not_called()
+
+    await setup.Undefine(fhemdev.hash)
+
+    mq.stop.assert_called_once()
+    assert not setup.ready
+    # a second Undefine (shutdown after delete) does nothing
+    await setup.Undefine(fhemdev.hash)
+    mq.stop.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_mqtt_started_after_delete_is_stopped(mocker):
+    mock_fhem.mock_module(mocker)
+    await check_and_install_dependencies("tuya_smartlife")
+    from fhempy.lib.tuya_smartlife import tuya_smartlife_setup as tss
+
+    fhemdev = mocker.Mock()
+    fhemdev.hash = {"NAME": "testsmartlife"}
+    setup = tss.tuya_smartlife_setup(logging.getLogger(__name__), fhemdev)
+    setup.device_manager = manager = mocker.Mock()
+    manager.mq = None
+    mq = mocker.Mock()
+
+    def refresh_mq():
+        # Undefine arrives while the thread starts the MQTT connection
+        setup._closed = True
+        manager.mq = mq
+
+    manager.refresh_mq.side_effect = refresh_mq
+
+    setup._start_mq()
+
+    mq.stop.assert_called_once()
+    assert manager.mq is None

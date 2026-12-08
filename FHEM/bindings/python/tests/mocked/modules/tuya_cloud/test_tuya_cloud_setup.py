@@ -70,3 +70,41 @@ async def test_failed_login_is_not_retried(mocker):
     assert sleeps == []
     assert setup.ready is False
     setup._init_devices.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_undefine_stops_cloud_clients(mocker):
+    setup, _ = await create_setup(mocker)
+    pulsar = mocker.MagicMock()
+    mq = mocker.MagicMock()
+    setup.tuya_pulsar = pulsar
+    setup.tuya_mq = mq
+    setup._ready = True
+
+    await setup.Undefine(setup.hash)
+
+    pulsar.stop.assert_called_once()
+    mq.stop.assert_called_once()
+    assert setup.tuya_pulsar is None
+    assert setup.tuya_mq is None
+    assert not setup.ready
+
+
+@pytest.mark.asyncio
+async def test_delete_during_login_stops_started_clients(mocker):
+    import asyncio
+
+    setup, _ = await create_setup(mocker)
+    mq = mocker.MagicMock()
+
+    async def init_sdk():
+        setup.tuya_mq = mq
+        raise asyncio.CancelledError()
+
+    mocker.patch.object(setup, "_init_tuya_sdk", init_sdk)
+
+    with pytest.raises(asyncio.CancelledError):
+        await setup.run_setup()
+
+    mq.stop.assert_called_once()
+    assert setup.tuya_mq is None

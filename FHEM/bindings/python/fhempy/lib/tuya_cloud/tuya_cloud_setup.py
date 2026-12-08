@@ -20,6 +20,7 @@ class tuya_cloud_setup:
         self._errors = utils.ErrorLogger(logger)
         self.tuya_pulsar = None
         self.tuya_mq = None
+        self._closed = False
 
     async def Define(self, hash, args, argsh):
         self._errors.track_connection(hash)
@@ -41,7 +42,12 @@ class tuya_cloud_setup:
         self.fhemdev.create_async_task(self.run_setup())
 
     async def Undefine(self, hash):
-        return
+        # delete, defmod and attr disable: close the cloud connections,
+        # otherwise their threads keep running and a new define gets every
+        # event twice
+        self._closed = True
+        self._ready = False
+        self._stop_clients()
 
     def _get_region_url(self, region) -> str:
         for url in TUYA_ENDPOINT:
@@ -64,6 +70,10 @@ class tuya_cloud_setup:
                 connected = await self._init_tuya_sdk()
                 self._errors.success(key="connect")
                 break
+            except asyncio.CancelledError:
+                # deleted while the clients were started in a thread
+                self._stop_clients()
+                raise
             except Exception as ex:
                 # e.g. no internet yet after a reboot, the cloud comes back
                 self._stop_clients()
@@ -206,19 +216,21 @@ class tuya_cloud_setup:
 
             async def add_fhem_device(self, device: tuya_iot.TuyaDevice):
                 await t_cloud_setup._create_fhem_device(device.name, device.id)
-                try:
-                    self.tuya_mq.stop()
-                except Exception:
-                    pass
-                self.tuya_mq = tuya_iot.TuyaOpenMQ(
-                    t_cloud_setup.device_manager.device_manager.api
-                )
-                self.tuya_mq.start()
-
-                t_cloud_setup.device_manager.mq = self.tuya_mq
-                self.tuya_mq.add_message_listener(
-                    t_cloud_setup.device_manager.on_message
-                )
+                if t_cloud_setup._closed:
+                    return
+                # new MQTT connection which includes the new device, the old
+                # one has to stop, otherwise every event arrives twice
+                old_mq = t_cloud_setup.tuya_mq
+                if old_mq is not None:
+                    try:
+                        old_mq.stop()
+                    except Exception:
+                        self.logger.debug("Failed to stop Tuya MQTT", exc_info=True)
+                new_mq = tuya_iot.TuyaOpenMQ(t_cloud_setup.device_manager.api)
+                new_mq.start()
+                t_cloud_setup.tuya_mq = new_mq
+                t_cloud_setup.device_manager.mq = new_mq
+                new_mq.add_message_listener(t_cloud_setup.device_manager.on_message)
 
             def remove_device(self, device_id: str):
                 self.logger.info(f"remove_device received for {device_id}")
