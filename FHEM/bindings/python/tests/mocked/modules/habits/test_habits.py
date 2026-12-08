@@ -1420,3 +1420,43 @@ def test_all_texts_exist_in_every_language():
                 percent=5, day=1, days=30, phase=texts[lang][phase], left=""
             )
             assert texts[lang][phase] in line
+
+
+@pytest.mark.asyncio
+async def test_suggestions_in_the_notification_center(mocker):
+    from fhempy.lib.core import notify
+
+    mock_fhem.mock_module(mocker)
+    module = habits(logger)
+    module.hash = {"NAME": "hb"}
+    m = make_miner()
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+    module.miner = m
+    rules = [r for r in m.suggestions() if r.status == "suggested"]
+    assert rules
+    sent = []
+
+    async def listener(command):
+        sent.append(command.split(" ")[0])
+
+    notify._pending.clear()
+    notify.register(listener)
+    try:
+        await module.notify_suggestions(rules[:1])
+        item = notify.pending()["hb:suggestions"]
+        number = rules[0].suggestion
+        assert item["title"]["EN"] == "New automation suggested"
+        assert item["message"].startswith("- ") and "set light on" in item["message"]
+        assert item["actions"][0]["cmd"] == f"set hb accept {number}"
+        assert item["actions"][1]["cmd"] == f"set hb reject {number}"
+        assert item["actions"][2]["url"] == "?detail=hb"
+        # unchanged: not sent again
+        await module.notify_suggestions(rules[:1])
+        assert sent == ["publish"]
+        await module.notify_suggestions([])
+        assert notify.pending()["hb:suggestions"] is None
+        assert sent == ["publish", "withdraw"]
+    finally:
+        notify.unregister(listener)

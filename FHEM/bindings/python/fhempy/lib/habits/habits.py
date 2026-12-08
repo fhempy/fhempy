@@ -19,6 +19,7 @@ import re
 import time
 
 from .. import fhem, generic, utils
+from ..core import notify
 from ..timeline import classify
 from . import importer
 from . import miner as miner_mod
@@ -30,6 +31,8 @@ from .store import Store
 FLUSH_INTERVAL = 10
 # the learned rules (a few hundred kB), not too often on SD cards
 SAVE_INTERVAL = 3600
+# suggestions listed in the notification
+NOTIFY_SUGGESTIONS = 3
 # readings candidates and suggestions are updated at least this often
 COUNTERS_INTERVAL = 60
 # fhempy modules people use to switch devices, their set commands are user
@@ -406,6 +409,8 @@ class habits(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.miner = Miner()
+        # open suggestions of the last notification (None: none sent yet)
+        self._notified = None
         self._stopping = False
         self._timer = None
         self._dirty = False
@@ -1182,6 +1187,54 @@ class habits(generic.FhemModule):
         )
         await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
         await fhem.readingsEndUpdate(self.hash, 1)
+        await self.notify_suggestions(open_rules)
+
+    async def notify_suggestions(self, open_rules):
+        """open suggestions in the notification center: one entry, back
+        after dismiss when a new suggestion comes"""
+        numbers = [r.suggestion for r in open_rules]
+        if numbers == self._notified:
+            return
+        self._notified = numbers
+        if not numbers:
+            await notify.withdraw(self.hash, "suggestions")
+            return
+        name = self.hash["NAME"]
+        n = len(numbers)
+        if n == 1:
+            title = {
+                "DE": "Neue Automation vorgeschlagen",
+                "EN": "New automation suggested",
+            }
+        else:
+            title = {
+                "DE": f"{n} Automationen vorgeschlagen",
+                "EN": f"{n} automations suggested",
+            }
+        lines = [f"- {self.describe(r)}" for r in open_rules[:NOTIFY_SUGGESTIONS]]
+        if n > NOTIFY_SUGGESTIONS:
+            lines.append(f"- … +{n - NOTIFY_SUGGESTIONS}")
+        actions = []
+        if n == 1:
+            number = numbers[0]
+            actions = [
+                notify.action(
+                    {"DE": "Übernehmen", "EN": "Accept"}, f"set {name} accept {number}"
+                ),
+                notify.action(
+                    {"DE": "Ablehnen", "EN": "Reject"}, f"set {name} reject {number}"
+                ),
+            ]
+        actions.append(notify.link({"DE": "Ansehen", "EN": "Show"}, f"?detail={name}"))
+        await notify.publish(
+            self.hash,
+            "suggestions",
+            title,
+            "\n".join(lines),
+            level="info",
+            revision=max(numbers),
+            actions=actions,
+        )
 
     # --- set / get ---
 
