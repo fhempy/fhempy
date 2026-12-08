@@ -51,6 +51,9 @@ def binding(monkeypatch):
     monkeypatch.setattr(fhem_pythonbinding.version, "__version__", "2.1.4")
     monkeypatch.setattr(fhem, "__version__", "2.1.4")
     monkeypatch.setattr(fhem, "release_check_lock", asyncio.Lock())
+    # a version request sets the BindingsIo name for the update notification
+    monkeypatch.setattr(fhem, "io_name", "")
+    monkeypatch.setattr(fhem, "latest_version", None)
     websocket = AsyncMock()
     pb = fhem_pythonbinding.fhempy(websocket)
     monkeypatch.setattr(fhem, "wsconnection", pb)
