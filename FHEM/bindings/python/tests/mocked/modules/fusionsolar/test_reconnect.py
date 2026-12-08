@@ -23,6 +23,7 @@ class FakeApi:
     """Plays a script of login/update results, True = works."""
 
     captcha_required = False
+    login_error = ""
 
     logins = []
     updates = []
@@ -39,6 +40,7 @@ class FakeApi:
     async def login(self):
         result = FakeApi.logins.pop(0)
         self.captcha_required = result == "captcha"
+        self.login_error = "Incorrect password." if result == "refused" else ""
         return result is True
 
     async def update(self):
@@ -183,6 +185,30 @@ async def test_login_detects_captcha(mocker):
     validate.return_value = {"errorCode": "406", "errorMsg": "Incorrect password."}
     assert await api.login() is False
     assert api.captcha_required is False
+    assert api.login_error == "Incorrect password."
+
+
+@pytest.mark.asyncio
+async def test_refused_login_in_notification_center(mocker):
+    from fhempy.lib.core import notify
+
+    sent = []
+
+    async def listener(command):
+        sent.append(command.split(" ")[0])
+        published.append(dict(notify.pending()))
+
+    published = []
+    notify._pending.clear()
+    notify.register(listener)
+    try:
+        # network error: no notification; refused: warning; works: removed
+        logins = [False, "refused", True]
+        await run_update_loop(mocker, logins, [True], sleeps=3)
+        assert sent == ["publish", "withdraw"]
+        assert "Incorrect password." in str(published[0]["testsolar:login"])
+    finally:
+        notify.unregister(listener)
 
 
 @pytest_asyncio.fixture

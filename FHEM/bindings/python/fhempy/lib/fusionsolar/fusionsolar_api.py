@@ -190,6 +190,7 @@ class FusionSolarRestApi:
         self._available_signals = None
         self._cookies = None
         self.captcha_required = False
+        self.login_error = ""
 
     async def get_pubkey(self, session):
         # pubkey to get pubkey
@@ -319,6 +320,9 @@ class FusionSolarRestApi:
                     # too many logins: FusionSolar asks for a verification
                     # code (captcha) and blocks logins for a while
                     self.captcha_required = "verification code" in error.lower()
+                    # refused by FusionSolar (e.g. wrong password), no
+                    # network problem
+                    self.login_error = str(error)
                     self.logger.warning(f"Login failed: {error}")
                     return False
                 if json_resp["errorCode"] == "470":

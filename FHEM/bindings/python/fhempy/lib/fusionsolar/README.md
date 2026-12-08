@@ -18,6 +18,10 @@ define my_solar fhempy fusionsolar USERNAME PASSWORD REGION
  - PASSWORD: Fusionsolar password
  - REGION: Default eu5, copy it from the first part of the URL
 
+# Refused login
+
+If FusionSolar refuses the login (e.g. the password was changed), the [notification center](../notifications/README.md) shows a warning with FusionSolar's message and a button to the device page. Network problems and server maintenance don't count, the module simply retries. The warning disappears after the next successful login.
+
 # Attributes
 
  - interval: Update interval in seconds (default 300, minimum 60). FusionSolar refreshes its data every 5 minutes, so shorter intervals mostly fetch the same values again.
