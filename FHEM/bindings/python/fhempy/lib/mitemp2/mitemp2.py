@@ -20,19 +20,26 @@ class mitemp2(generic.FhemModule):
             self._mac,
         )
         self._conn.register_notification_listener(self.received_notification)
-        self.create_async_task(self.async_connection_setup())
+        # after every (re)connect, the sensor forgets the settings
+        self._conn.register_connection_established_listener(self.configure_sensor)
+        self.create_async_task(self._conn.connect())
 
     async def Undefine(self, hash):
         await super().Undefine(hash)
         if self._conn:
             await self._conn.disconnect()
 
-    async def async_connection_setup(self):
-        await self._conn.connect()
-        # enable notifications
-        await self._conn.write_gatt_char(0x0038 - 1, b"\x01\x00")
-        # enable lower power mode
-        await self._conn.write_gatt_char(0x0046 - 1, b"\xf4\x01\x00")
+    async def configure_sensor(self):
+        """Called when the connection is established: before, the setup
+        waited 30s for the connection and stopped for good with an error if
+        the sensor wasn't in range at the start."""
+        try:
+            # enable notifications
+            await self._conn.write_gatt_char(0x0038 - 1, b"\x01\x00")
+            # enable lower power mode
+            await self._conn.write_gatt_char(0x0046 - 1, b"\xf4\x01\x00")
+        except Exception as exc:
+            self.logger.warning(f"Failed to configure the sensor: {exc!r}")
 
     def received_notification(self, uuid, data):
         self.create_async_task(self.update_data(data))
