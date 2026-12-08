@@ -20,6 +20,8 @@ The backup contains secrets (passwords, zigbee network key, Matter keys, ESPHome
  - error, failed_files: only shown when the last backup failed, removed after the next successful backup
  - next_backup: time of the next scheduled backup
 
+With a [notifications](../notifications/README.md) device, a failed backup shows up in the notification center with the error, the files which were not backed up and a "Try again" button. It is removed after the next successful backup.
+
 
 # Usage
 1. Login to github and create a personal account token here: https://github.com/settings/tokens
