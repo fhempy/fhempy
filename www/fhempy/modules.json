@@ -72,6 +72,15 @@
   "icon": "🧠"
  },
  {
+  "id": "voice_assistant",
+  "title": "Voice assistant",
+  "description": "Talk to FHEM: ask questions, switch devices and create automations by voice or text, with Gemini, Claude or Ollama",
+  "category": "tools",
+  "name": "voice",
+  "single": true,
+  "icon": "🎙️"
+ },
+ {
   "id": "mcp_server",
   "title": "AI (MCP server)",
   "description": "Control FHEM in plain language with AI apps (Claude, LM Studio...), the AI can also create automations",

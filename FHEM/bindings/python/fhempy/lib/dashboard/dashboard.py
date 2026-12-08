@@ -2981,6 +2981,14 @@ class dashboard(generic.FhemModule):
         elif kind == "may_open" and not tablet.get("readonly"):
             await self.set_may_open(tablet, message)
 
+        elif kind in ("assistant", "assistant_audio", "assistant_status"):
+            if ws is not None and not tablet.get("readonly"):
+                # parts of a recording in order, before the question
+                if kind == "assistant_audio":
+                    await self.assistant(tablet, message, ws)
+                else:
+                    self.create_async_task(self.assistant(tablet, message, ws))
+
         elif kind == "energy_price" and not tablet.get("readonly"):
             await self.set_energy_price(tablet, message)
         elif kind == "appliance" and not tablet.get("readonly"):
@@ -3003,6 +3011,47 @@ class dashboard(generic.FhemModule):
             tablet["layout"] = clean_layout(message.get("layout"))
             await self.save_tablets()
             await self.send_tablet(tablet)
+
+    # --- voice assistant ---
+
+    async def assistant(self, tablet, message, ws):
+        """microphone button of the tablet: the voice_assistant module
+        answers, the dashboard only passes the messages on (it may run in
+        another fhempy process, so through FHEM)"""
+        from ..voice_assistant import relay
+
+        device = await relay.find(self.hash)
+        kind = message.get("type")
+        if kind == "assistant_status":
+            info = await relay.status(self.hash, device) if device else None
+            await self.send(
+                ws,
+                {
+                    "type": "assistant_status",
+                    "available": bool(info and info.get("configured")),
+                    "speech": (info or {}).get("speech", ""),
+                },
+            )
+            return
+        if not device:
+            return
+        if kind == "assistant_audio":
+            await relay.audio_part(
+                self.hash,
+                device,
+                message.get("upload", ""),
+                message.get("part", 0),
+                message.get("data", ""),
+            )
+            return
+        request = {
+            k: message[k]
+            for k in ("id", "text", "audio", "confirm", "activate")
+            if k in message
+        }
+        request["client"] = "tablet-" + str(tablet["id"])
+        reply = await relay.ask(self.hash, device, request)
+        await self.send(ws, dict(reply, type="assistant_reply", id=message.get("id")))
 
     # --- PIN for the settings ---
 
