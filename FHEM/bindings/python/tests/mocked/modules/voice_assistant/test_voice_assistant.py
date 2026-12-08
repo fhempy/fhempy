@@ -183,7 +183,7 @@ def test_formats():
 async def test_claude_request(mocker):
     seen = {}
 
-    async def post(session, url, headers, body, timeout=60):
+    async def post(session, url, headers, body, seconds=60):
         seen.update(url=url, headers=headers, body=body)
         return 200, {
             "content": [
@@ -231,7 +231,7 @@ async def test_claude_request(mocker):
     )
     assert again[0]["content"][0]["type"] == "thinking"
 
-    async def fail(session, url, headers, body, timeout=60):
+    async def fail(session, url, headers, body, seconds=60):
         return 401, {
             "error": {"type": "authentication_error", "message": "invalid x-api-key"}
         }
@@ -244,7 +244,7 @@ async def test_claude_request(mocker):
 
 @pytest.mark.asyncio
 async def test_gemini_request(mocker):
-    async def post(session, url, headers, body, timeout=60):
+    async def post(session, url, headers, body, seconds=60):
         assert url.endswith("/models/gemini-3.5-flash:generateContent")
         assert headers["x-goog-api-key"] == "key"
         assert body["contents"][0]["parts"][0]["inlineData"]["data"] == "QUJD"

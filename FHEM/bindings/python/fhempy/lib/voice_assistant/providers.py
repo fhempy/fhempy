@@ -19,6 +19,7 @@ import asyncio
 import ipaddress
 import json
 import re
+from urllib.parse import urlunsplit
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
 CLAUDE_URL = "https://api.anthropic.com/v1"
@@ -78,45 +79,32 @@ def short(text, limit=300):
     return " ".join(str(text or "").split())[:limit]
 
 
-async def _post(session, url, headers, body, timeout=REQUEST_TIMEOUT):
+async def _request(session, method, url, headers, body, seconds):
     import aiohttp
 
     try:
-        async with session.post(
-            url,
-            headers=headers,
-            json=body,
-            timeout=aiohttp.ClientTimeout(total=timeout),
-        ) as resp:
-            text = await resp.text()
-            try:
-                data = json.loads(text)
-            except ValueError:
-                data = {"_text": text}
-            return resp.status, data
-    except asyncio.TimeoutError as err:
+        async with asyncio.timeout(seconds):
+            async with session.request(
+                method, url, headers=headers or {}, json=body
+            ) as resp:
+                text = await resp.text()
+                try:
+                    data = json.loads(text)
+                except ValueError:
+                    data = {"_text": text}
+                return resp.status, data
+    except TimeoutError as err:
         raise ProviderError("network", "timeout") from err
     except aiohttp.ClientError as err:
         raise ProviderError("network", str(err)) from err
 
 
-async def _get(session, url, headers=None, timeout=15):
-    import aiohttp
+async def _post(session, url, headers, body, seconds=REQUEST_TIMEOUT):
+    return await _request(session, "POST", url, headers, body, seconds)
 
-    try:
-        async with session.get(
-            url, headers=headers or {}, timeout=aiohttp.ClientTimeout(total=timeout)
-        ) as resp:
-            text = await resp.text()
-            try:
-                data = json.loads(text)
-            except ValueError:
-                data = {"_text": text}
-            return resp.status, data
-    except asyncio.TimeoutError as err:
-        raise ProviderError("network", "timeout") from err
-    except aiohttp.ClientError as err:
-        raise ProviderError("network", str(err)) from err
+
+async def _get(session, url, headers=None, seconds=15):
+    return await _request(session, "GET", url, headers, None, seconds)
 
 
 def _error_text(data):
@@ -139,12 +127,6 @@ class Provider:
         self.key = key
         self.model = model or DEFAULT_MODELS[self.name]
         self.url = url
-
-    async def complete(self, system, messages, tools):
-        raise NotImplementedError
-
-    async def models(self):
-        return []
 
 
 # --- Gemini ---------------------------------------------------------------
@@ -188,44 +170,46 @@ class GeminiProvider(Provider):
         return {"x-goog-api-key": self.key, "Content-Type": "application/json"}
 
     @staticmethod
-    def contents(messages):
-        result = []
-        for msg in messages:
-            if msg["role"] == "user":
-                parts = []
-                if msg.get("audio"):
-                    parts.append(
-                        {
-                            "inlineData": {
-                                "mimeType": msg["audio"]["mime"],
-                                "data": msg["audio"]["data"],
-                            }
-                        }
-                    )
-                if msg.get("text"):
-                    parts.append({"text": msg["text"]})
-                result.append({"role": "user", "parts": parts or [{"text": "..."}]})
-            elif msg["role"] == "assistant":
-                if msg.get("provider") == "gemini" and msg.get("raw"):
-                    result.append(msg["raw"])
-                    continue
-                parts = [{"text": msg["text"]}] if msg.get("text") else []
-                for call in msg.get("tool_calls", []):
-                    parts.append(
-                        {"functionCall": {"name": call["name"], "args": call["args"]}}
-                    )
-                result.append({"role": "model", "parts": parts or [{"text": "..."}]})
-            elif msg["role"] == "tool":
-                parts = []
-                for res in msg["results"]:
-                    response = {"name": res["name"], "response": {}}
-                    key = "error" if res.get("error") else "result"
-                    response["response"][key] = res["content"]
-                    if res.get("id") and not str(res["id"]).startswith("call_"):
-                        response["id"] = res["id"]
-                    parts.append({"functionResponse": response})
-                result.append({"role": "user", "parts": parts})
-        return result
+    def user_parts(msg):
+        parts = []
+        if msg.get("audio"):
+            audio = msg["audio"]
+            parts.append(
+                {"inlineData": {"mimeType": audio["mime"], "data": audio["data"]}}
+            )
+        if msg.get("text"):
+            parts.append({"text": msg["text"]})
+        return {"role": "user", "parts": parts or [{"text": "..."}]}
+
+    @staticmethod
+    def model_content(msg):
+        if msg.get("provider") == "gemini" and msg.get("raw"):
+            # unchanged, keeps the thought signatures
+            return msg["raw"]
+        parts = [{"text": msg["text"]}] if msg.get("text") else []
+        for call in msg.get("tool_calls", []):
+            parts.append({"functionCall": {"name": call["name"], "args": call["args"]}})
+        return {"role": "model", "parts": parts or [{"text": "..."}]}
+
+    @staticmethod
+    def tool_parts(msg):
+        parts = []
+        for res in msg["results"]:
+            key = "error" if res.get("error") else "result"
+            response = {"name": res["name"], "response": {key: res["content"]}}
+            if res.get("id") and not str(res["id"]).startswith("call_"):
+                response["id"] = res["id"]
+            parts.append({"functionResponse": response})
+        return {"role": "user", "parts": parts}
+
+    @classmethod
+    def contents(cls, messages):
+        convert = {
+            "user": cls.user_parts,
+            "assistant": cls.model_content,
+            "tool": cls.tool_parts,
+        }
+        return [convert[m["role"]](m) for m in messages if m["role"] in convert]
 
     async def complete(self, system, messages, tools):
         body = {
@@ -253,28 +237,27 @@ class GeminiProvider(Provider):
         )
         if status != 200:
             raise self.error(status, data)
+        return self.result(data)
+
+    @staticmethod
+    def result(data):
         candidates = data.get("candidates") or []
         if not candidates:
             reason = (data.get("promptFeedback") or {}).get("blockReason")
             raise ProviderError("refused", str(reason or "no answer"))
         content = candidates[0].get("content") or {"role": "model", "parts": []}
         content.setdefault("role", "model")
-        text = []
-        calls = []
-        for n, part in enumerate(content.get("parts") or []):
-            if part.get("thought"):
-                continue
-            if "text" in part:
-                text.append(part["text"])
-            if "functionCall" in part:
-                call = part["functionCall"]
-                calls.append(
-                    {
-                        "id": call.get("id") or f"call_{n}",
-                        "name": call.get("name", ""),
-                        "args": call.get("args") or {},
-                    }
-                )
+        parts = [p for p in content.get("parts") or [] if not p.get("thought")]
+        text = [p["text"] for p in parts if "text" in p]
+        calls = [
+            {
+                "id": p["functionCall"].get("id") or f"call_{n}",
+                "name": p["functionCall"].get("name", ""),
+                "args": p["functionCall"].get("args") or {},
+            }
+            for n, p in enumerate(parts)
+            if "functionCall" in p
+        ]
         meta = data.get("usageMetadata") or {}
         usage = (
             int(meta.get("promptTokenCount") or 0),
@@ -322,52 +305,53 @@ class ClaudeProvider(Provider):
         }
 
     @staticmethod
-    def messages(messages):
-        result = []
-        for msg in messages:
-            if msg["role"] == "user":
-                text = msg.get("text") or (
-                    "(voice message)" if msg.get("audio") else ""
-                )
-                result.append({"role": "user", "content": text or "..."})
-            elif msg["role"] == "assistant":
-                if msg.get("provider") == "claude" and msg.get("raw"):
-                    result.append({"role": "assistant", "content": msg["raw"]})
-                    continue
-                content = (
-                    [{"type": "text", "text": msg["text"]}] if msg.get("text") else []
-                )
-                for call in msg.get("tool_calls", []):
-                    content.append(
-                        {
-                            "type": "tool_use",
-                            "id": call["id"],
-                            "name": call["name"],
-                            "input": call["args"],
-                        }
-                    )
-                result.append(
-                    {
-                        "role": "assistant",
-                        "content": content or [{"type": "text", "text": "..."}],
-                    }
-                )
-            elif msg["role"] == "tool":
-                result.append(
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "tool_result",
-                                "tool_use_id": res["id"],
-                                "content": res["content"],
-                                **({"is_error": True} if res.get("error") else {}),
-                            }
-                            for res in msg["results"]
-                        ],
-                    }
-                )
-        return result
+    def user_message(msg):
+        text = msg.get("text") or ("(voice message)" if msg.get("audio") else "")
+        return {"role": "user", "content": text or "..."}
+
+    @staticmethod
+    def assistant_message(msg):
+        if msg.get("provider") == "claude" and msg.get("raw"):
+            # unchanged, keeps thinking blocks valid
+            return {"role": "assistant", "content": msg["raw"]}
+        content = [{"type": "text", "text": msg["text"]}] if msg.get("text") else []
+        content += [
+            {
+                "type": "tool_use",
+                "id": call["id"],
+                "name": call["name"],
+                "input": call["args"],
+            }
+            for call in msg.get("tool_calls", [])
+        ]
+        return {
+            "role": "assistant",
+            "content": content or [{"type": "text", "text": "..."}],
+        }
+
+    @staticmethod
+    def tool_message(msg):
+        return {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": res["id"],
+                    "content": res["content"],
+                    **({"is_error": True} if res.get("error") else {}),
+                }
+                for res in msg["results"]
+            ],
+        }
+
+    @classmethod
+    def messages(cls, messages):
+        convert = {
+            "user": cls.user_message,
+            "assistant": cls.assistant_message,
+            "tool": cls.tool_message,
+        }
+        return [convert[m["role"]](m) for m in messages if m["role"] in convert]
 
     def supports_effort(self):
         return bool(re.match(r"claude-(opus|sonnet|haiku|fable)-[5-9]", self.model))
@@ -462,12 +446,20 @@ def pick_ollama_model(models):
     return models[0]["name"] if models else ""
 
 
+# Ollama has no TLS: it only listens in the home network
+PLAIN = "http"
+
+
+def lan_url(host):
+    return urlunsplit((PLAIN, f"{host}:{OLLAMA_PORT}", "", "", ""))
+
+
 def ollama_base(url):
     url = str(url or "").strip().rstrip("/")
     if not url:
         return ""
     if not re.match(r"^https?://", url):
-        url = "http://" + url
+        url = urlunsplit((PLAIN, url, "", "", ""))
     if not re.search(r":\d+$", url.split("//", 1)[1]):
         url += f":{OLLAMA_PORT}"
     return url
@@ -478,28 +470,29 @@ class OllamaProvider(Provider):
     audio = False
 
     @staticmethod
-    def messages(system, messages):
+    def convert(msg):
+        if msg["role"] == "user":
+            return [{"role": "user", "content": msg.get("text") or "..."}]
+        if msg["role"] == "assistant":
+            item = {"role": "assistant", "content": msg.get("text", "")}
+            if msg.get("tool_calls"):
+                item["tool_calls"] = [
+                    {"function": {"name": c["name"], "arguments": c["args"]}}
+                    for c in msg["tool_calls"]
+                ]
+            return [item]
+        if msg["role"] == "tool":
+            return [
+                {"role": "tool", "tool_name": res["name"], "content": res["content"]}
+                for res in msg["results"]
+            ]
+        return []
+
+    @classmethod
+    def messages(cls, system, messages):
         result = [{"role": "system", "content": system}]
         for msg in messages:
-            if msg["role"] == "user":
-                result.append({"role": "user", "content": msg.get("text") or "..."})
-            elif msg["role"] == "assistant":
-                item = {"role": "assistant", "content": msg.get("text", "")}
-                if msg.get("tool_calls"):
-                    item["tool_calls"] = [
-                        {"function": {"name": c["name"], "arguments": c["args"]}}
-                        for c in msg["tool_calls"]
-                    ]
-                result.append(item)
-            elif msg["role"] == "tool":
-                for res in msg["results"]:
-                    result.append(
-                        {
-                            "role": "tool",
-                            "tool_name": res["name"],
-                            "content": res["content"],
-                        }
-                    )
+            result += cls.convert(msg)
         return result
 
     async def complete(self, system, messages, tools):
@@ -526,7 +519,7 @@ class OllamaProvider(Provider):
                 for t in tools
             ]
         status, data = await _post(
-            self.session, f"{self.url}/api/chat", {}, body, timeout=180
+            self.session, f"{self.url}/api/chat", {}, body, seconds=180
         )
         if status != 200:
             text = _error_text(data)
@@ -576,7 +569,7 @@ class OllamaProvider(Provider):
 
 async def is_ollama(session, url):
     try:
-        status, data = await _get(session, f"{url}/api/version", timeout=2)
+        status, data = await _get(session, f"{url}/api/version", seconds=2)
     except ProviderError:
         return False
     return status == 200 and isinstance(data, dict) and "version" in data
@@ -587,7 +580,7 @@ async def find_ollama(session, local_ip, candidates=()):
     import socket
 
     urls = [ollama_base(c) for c in candidates if c]
-    urls += [f"http://127.0.0.1:{OLLAMA_PORT}", f"http://ollama:{OLLAMA_PORT}"]
+    urls += [lan_url("127.0.0.1"), lan_url("ollama")]
     for url in urls:
         if await is_ollama(session, url):
             return url
@@ -610,13 +603,13 @@ async def find_ollama(session, local_ip, candidates=()):
                 )
                 writer.close()
                 return str(ip)
-            except (OSError, asyncio.TimeoutError):
+            except OSError:  # TimeoutError is an OSError
                 return None
 
     hosts = [ip for ip in net.hosts() if str(ip) != local_ip]
     found = [ip for ip in await asyncio.gather(*(probe(ip) for ip in hosts)) if ip]
     for ip in found:
-        url = f"http://{ip}:{OLLAMA_PORT}"
+        url = lan_url(ip)
         if await is_ollama(session, url):
             return url
     return ""

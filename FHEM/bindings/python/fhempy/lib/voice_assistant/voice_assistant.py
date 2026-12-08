@@ -19,7 +19,6 @@ answer is in the reading answer.
 
 import asyncio
 import base64
-import binascii
 import datetime
 import functools
 import json
@@ -30,6 +29,7 @@ from .. import fhem, generic, utils
 from . import agent, providers
 
 FWEXT_KEY = "/fhempy_voice_assistant"
+INVALID_DATA = "invalid data"
 REPLY_KEEP = 300
 MAX_AUDIO = 4 * 1024 * 1024
 MAX_CHUNKS = 200
@@ -84,12 +84,13 @@ def decode(token):
     "=" as named argument"""
     text = str(token or "")
     if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
-        raise ValueError("invalid data")
+        raise ValueError(INVALID_DATA)
     try:
         raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
         return json.loads(raw.decode("utf-8"))
-    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
-        raise ValueError(f"invalid data: {exc}") from exc
+    except ValueError as exc:
+        # binascii.Error and UnicodeDecodeError are ValueErrors too
+        raise ValueError(f"{INVALID_DATA}: {exc}") from exc
 
 
 def dumps(data):
@@ -149,7 +150,7 @@ class voice_assistant(generic.FhemModule):
                 "ollama_url": {
                     "default": "",
                     "help": "Address of Ollama, e.g. 192.168.1.20 or "
-                    "http://pc:11434. Empty: searched in the home network.",
+                    "pc:11434. Empty: searched in the home network.",
                 },
                 "speech": {
                     "default": "auto",
@@ -208,6 +209,7 @@ class voice_assistant(generic.FhemModule):
                 "language": {
                     "default": "",
                     "options": ",DE,EN",
+                    "function": "set_attr_button",
                     "help": "Language, default from attr global language.",
                 },
             }
@@ -468,11 +470,7 @@ class voice_assistant(generic.FhemModule):
         if not self._stopping and hasattr(self, "hash"):
             await self.setup_button()
 
-    async def set_attr_language(self, hash):
-        if not self._stopping and hasattr(self, "hash"):
-            await self.setup_button()
-
-    async def set_attr_provider(self, hash):
+    def set_attr_provider(self, hash):
         if self._stopping or not hasattr(self, "hash"):
             return
         self.agent.forget()
@@ -486,14 +484,14 @@ class voice_assistant(generic.FhemModule):
         elif self.configured():
             await self.choose_model()
 
-    async def set_attr_model(self, hash):
+    def set_attr_model(self, hash):
         self.agent.forget()
 
-    async def set_attr_ollama_url(self, hash):
+    def set_attr_ollama_url(self, hash):
         if not self._stopping and hasattr(self, "hash"):
             self.create_async_task(self.after_provider_change())
 
-    async def set_attr_speech(self, hash):
+    def set_attr_speech(self, hash):
         if self._stopping or not hasattr(self, "hash"):
             return
         if str(getattr(self, "_attr_speech", "")) == "whisper":
@@ -636,7 +634,7 @@ class voice_assistant(generic.FhemModule):
         self.create_async_task(self.choose_model())
         return ""
 
-    async def set_test(self, hash, params):
+    def set_test(self, hash, params):
         self.test = {"running": True}
         self.create_async_task(self.run_test())
         return ""
@@ -668,26 +666,26 @@ class voice_assistant(generic.FhemModule):
             await fhem.readingsSingleUpdate(self.hash, "test", f"error: {err.kind}", 1)
         await self.update_state()
 
-    async def set_reset(self, hash, params):
+    def set_reset(self, hash, params):
         self.agent.forget()
         return ""
 
-    async def set_find_ollama(self, hash, params):
+    def set_find_ollama(self, hash, params):
         self.start_ollama_search()
         return ""
 
-    async def set_ask(self, hash, params):
+    def set_ask(self, hash, params):
         text = str(params.get("text", "")).strip()[:MAX_TEXT]
         if not text:
             return "Usage: set <name> ask <question>"
         self.create_async_task(self.ask_from_fhem(text))
         return ""
 
-    async def set_confirm(self, hash, params):
+    def set_confirm(self, hash, params):
         self.create_async_task(self.ask_from_fhem("", True))
         return ""
 
-    async def set_cancel(self, hash, params):
+    def set_cancel(self, hash, params):
         self.create_async_task(self.ask_from_fhem("", False))
         return ""
 
@@ -715,13 +713,13 @@ class voice_assistant(generic.FhemModule):
 
     # --- chat window ------------------------------------------------------
 
-    async def set_audio(self, hash, params):
+    def set_audio(self, hash, params):
         upload_id = str(params.get("id", ""))
         if not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", upload_id):
             return "invalid id"
         data = str(params.get("data", ""))
         if not re.fullmatch(r"[A-Za-z0-9_-]*", data):
-            return "invalid data"
+            return INVALID_DATA
         try:
             part = int(params.get("part", 0))
         except ValueError:
@@ -736,13 +734,13 @@ class voice_assistant(generic.FhemModule):
             return "recording too long"
         return ""
 
-    async def set_chat(self, hash, params):
+    def set_chat(self, hash, params):
         try:
             data = decode(params.get("data", ""))
         except ValueError as err:
             return str(err)
         if not isinstance(data, dict):
-            return "invalid data"
+            return INVALID_DATA
         reply_id = str(data.get("id", ""))
         if not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", reply_id):
             return "invalid id"
@@ -882,8 +880,8 @@ class voice_assistant(generic.FhemModule):
             wav = base64.urlsafe_b64decode(
                 audio["data"] + "=" * (-len(audio["data"]) % 4)
             )
-        except (binascii.Error, ValueError):
-            raise ReadyError(ERRORS[lang]["audio"])
+        except ValueError as err:
+            raise ReadyError(ERRORS[lang]["audio"]) from err
         if len(wav) < 1000 or len(wav) > MAX_AUDIO:
             raise ReadyError(ERRORS[lang]["audio"])
         if self.speech_mode() == "whisper":
@@ -948,11 +946,12 @@ class voice_assistant(generic.FhemModule):
             self.created.append(name)
         if needs_approval and name not in self.pending:
             self.pending.append(name)
+        await self.save_lists()
 
     async def forget(self, name):
-        for names in (self.created, self.pending):
-            if name in names:
-                names.remove(name)
+        for known in (self.created, self.pending):
+            if name in known:
+                known.remove(name)
         await self.save_lists()
 
     async def forget_missing(self, names=None):
@@ -967,9 +966,9 @@ class voice_assistant(generic.FhemModule):
         existing = self._split(result)
         changed = False
         for name in [n for n in self.created if n not in existing]:
-            for names in (self.created, self.pending):
-                if name in names:
-                    names.remove(name)
+            for known in (self.created, self.pending):
+                if name in known:
+                    known.remove(name)
                     changed = True
         if changed:
             await self.save_lists()

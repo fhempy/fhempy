@@ -94,13 +94,14 @@ CRITICAL_COMMANDS = re.compile(
     re.IGNORECASE,
 )
 CRITICAL_GENERIC = ("lock", "security", "garage", "door", "alarm", "gate")
+OPEN_DE = "öffnen"
 VERBS = {
     "DE": {
         "unlock": "aufsperren",
         "lock": "zusperren",
-        "open": "öffnen",
-        "opendoor": "öffnen",
-        "unlatch": "öffnen",
+        "open": OPEN_DE,
+        "opendoor": OPEN_DE,
+        "unlatch": OPEN_DE,
         "close": "schließen",
         "disarm": "unscharf schalten",
         "arm": "scharf schalten",
@@ -114,6 +115,14 @@ VERBS = {
         "off": "switch off",
     },
 }
+
+AUTOMATION_TOOLS = (
+    "create_automation",
+    "change_automation",
+    "set_automation_attribute",
+    "activate_automation",
+    "delete_automation",
+)
 
 TEXTS = {
     "DE": {
@@ -517,71 +526,79 @@ class Agent:
         if name == "list_automations":
             return dumps(await t.list_automations())
         if name == "set_device" and self.module.allow_control:
-            device = fhem_tools.check_name(args.get("name", ""))
-            command = str(args.get("command", "")).strip()
-            info = await self.device_info(device)
-            if info is None:
-                raise ToolError(f"Device '{device}' not found, use list_devices.")
-            if self.is_critical_set(info, command):
-                label = (info.get("attributes") or {}).get("alias") or device
-                key = (
-                    "confirm_lock"
-                    if CRITICAL_COMMANDS.match(command.split(" ")[0])
-                    else "confirm_set"
-                )
-                return self.ask_first(
-                    conv,
-                    "set",
-                    call,
-                    self.tr(lang, key, device=label, command=self.verb(lang, command)),
-                )
-            result = await t.set_device(device, command)
-            turn["actions"].append({"device": device, "command": command})
-            return dumps(result)
-        if self.module.allow_automations:
-            if name == "create_automation":
-                result = await t.create_automation(
-                    args.get("name", ""),
-                    args.get("type", "DOIF"),
-                    args.get("definition", ""),
-                    args.get("description", ""),
-                )
-                return self.draft_result(args.get("name", ""), result, turn)
-            if name == "change_automation":
-                result = await t.change_automation(
-                    args.get("name", ""),
-                    args.get("definition", ""),
-                    args.get("description", ""),
-                )
-                return self.draft_result(args.get("name", ""), result, turn)
-            if name == "set_automation_attribute":
-                result = await t.set_automation_attribute(
-                    args.get("name", ""),
-                    args.get("attribute", ""),
-                    args.get("value", ""),
-                )
-                return self.draft_result(args.get("name", ""), result, turn)
-            if name == "activate_automation":
-                auto = fhem_tools.check_name(args.get("name", ""), "automation")
-                t._check_own(auto)
-                if auto in conv.offered and turn.get("user_yes"):
-                    # the user just said yes to this draft
-                    return dumps(await self.module.activate_automation(auto))
-                return self.ask_first(
-                    conv, "activate", call, self.tr(lang, "confirm_activate", name=auto)
-                )
-            if name == "delete_automation":
-                auto = fhem_tools.check_name(args.get("name", ""), "automation")
-                t._check_own(auto)
-                return self.ask_first(
-                    conv, "delete", call, self.tr(lang, "confirm_delete", name=auto)
-                )
+            return await self.set_tool(conv, call, args, lang, turn)
+        if self.module.allow_automations and name in AUTOMATION_TOOLS:
+            return await self.automation_tool(conv, call, args, lang, turn)
         if name in ("device_history", "reading_values", "why_did_it_happen"):
             return await self.history_tool(name, args)
         if name == "answer_open_question" and conv.pending:
             turn["answer"] = bool(args.get("yes"))
             return dumps({"result": "noted, the system handles it"})
         raise ToolError(f"Unknown or not allowed tool {name}")
+
+    async def set_tool(self, conv, call, args, lang, turn):
+        device = fhem_tools.check_name(args.get("name", ""))
+        command = str(args.get("command", "")).strip()
+        info = await self.device_info(device)
+        if info is None:
+            raise ToolError(f"Device '{device}' not found, use list_devices.")
+        if self.is_critical_set(info, command):
+            label = (info.get("attributes") or {}).get("alias") or device
+            key = (
+                "confirm_lock"
+                if CRITICAL_COMMANDS.match(command.split(" ")[0])
+                else "confirm_set"
+            )
+            return self.ask_first(
+                conv,
+                "set",
+                call,
+                self.tr(lang, key, device=label, command=self.verb(lang, command)),
+            )
+        result = await self.tools.set_device(device, command)
+        turn["actions"].append({"device": device, "command": command})
+        return dumps(result)
+
+    async def automation_tool(self, conv, call, args, lang, turn):
+        name = call["name"]
+        if name == "create_automation":
+            result = await self.tools.create_automation(
+                args.get("name", ""),
+                args.get("type", "DOIF"),
+                args.get("definition", ""),
+                args.get("description", ""),
+            )
+            return self.draft_result(args.get("name", ""), result, turn)
+        if name == "change_automation":
+            result = await self.tools.change_automation(
+                args.get("name", ""),
+                args.get("definition", ""),
+                args.get("description", ""),
+            )
+            return self.draft_result(args.get("name", ""), result, turn)
+        if name == "set_automation_attribute":
+            result = await self.tools.set_automation_attribute(
+                args.get("name", ""),
+                args.get("attribute", ""),
+                args.get("value", ""),
+            )
+            return self.draft_result(args.get("name", ""), result, turn)
+        if name == "activate_automation":
+            auto = fhem_tools.check_name(args.get("name", ""), "automation")
+            self.tools._check_own(auto)
+            if auto in conv.offered and turn.get("user_yes"):
+                # the user just said yes to this draft
+                return dumps(await self.module.activate_automation(auto))
+            return self.ask_first(
+                conv, "activate", call, self.tr(lang, "confirm_activate", name=auto)
+            )
+        if name == "delete_automation":
+            auto = fhem_tools.check_name(args.get("name", ""), "automation")
+            self.tools._check_own(auto)
+            return self.ask_first(
+                conv, "delete", call, self.tr(lang, "confirm_delete", name=auto)
+            )
+        raise ToolError(f"Unknown tool {name}")
 
     def ask_first(self, conv, kind, call, question):
         conv.pending = {
@@ -645,7 +662,7 @@ class Agent:
 
     # --- the conversation ------------------------------------------------
 
-    async def run_pending(self, conv, lang):
+    async def run_pending(self, conv):
         """runs the confirmed action, returns (ok, text for the AI)"""
         pending, conv.pending = conv.pending, None
         args = pending["args"]
@@ -662,6 +679,18 @@ class Agent:
         except ToolError as err:
             return False, str(err)
 
+    @staticmethod
+    def typed_answer(conv, text):
+        """a typed yes/no to the open question; something else drops it"""
+        if not conv.pending or not text:
+            return None
+        if is_yes(text):
+            return True
+        if is_no(text):
+            return False
+        conv.pending = None
+        return None
+
     async def ask(self, provider, client, text="", audio=None, lang="DE", confirm=None):
         """one question of the user.
         confirm: True/False when the user pressed yes/no of an open question.
@@ -671,13 +700,8 @@ class Agent:
         voice = bool(audio) and provider.audio
         heard = "" if voice else text
         turn["user_yes"] = not voice and is_yes(text)
-        if confirm is None and conv.pending and text and not voice:
-            if is_yes(text):
-                confirm = True
-            elif is_no(text):
-                confirm = False
-            else:
-                conv.pending = None
+        if confirm is None and not voice:
+            confirm = self.typed_answer(conv, text)
         if confirm is not None and conv.pending:
             return await self.answer_pending(provider, conv, confirm, lang, turn, heard)
         if confirm is not None:
@@ -710,7 +734,7 @@ class Agent:
             conv.messages.append({"role": "assistant", "text": text})
             return self.reply(turn, text, heard)
         pending = dict(conv.pending)
-        ok, result = await self.run_pending(conv, lang)
+        ok, result = await self.run_pending(conv)
         if ok and pending["kind"] == "set":
             turn["actions"].append(
                 {
