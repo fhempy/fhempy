@@ -7,6 +7,7 @@ from fhempy.lib.fusionsolar.fusionsolar_api import (
 )
 
 from .. import fhem, generic, utils
+from ..core import notify
 
 # FusionSolar refreshes its portal data every 5 minutes
 DEFAULT_INTERVAL = 300
@@ -74,6 +75,7 @@ class fusionsolar(generic.FhemModule):
                 self._region,
             )
             if await self.restapi.login():
+                await notify.login_ok(self.hash)
                 # returns as soon as an update fails, e.g. expired session
                 captchas = 0
                 updated, expired = await self.update_readings()
@@ -92,10 +94,24 @@ class fusionsolar(generic.FhemModule):
             else:
                 failures += 1
                 state, delay = "login failed", self.retry_delay(failures)
+                if self.restapi.login_error:
+                    await self.notify_login_refused(self.restapi.login_error)
             await fhem.readingsSingleUpdate(
                 self.hash, "state", f"{state}, reconnect in {delay}s", 1
             )
             await asyncio.sleep(delay)
+
+    async def notify_login_refused(self, error):
+        await notify.login_failed(
+            self.hash,
+            "FusionSolar",
+            message={
+                "DE": f"FusionSolar lehnt die Anmeldung ab: {error}. Benutzer "
+                "und Passwort stehen in der Definition (defmod).",
+                "EN": f"FusionSolar refuses the login: {error}. User and "
+                "password are in the definition (defmod).",
+            },
+        )
 
     @staticmethod
     def retry_delay(failures):
