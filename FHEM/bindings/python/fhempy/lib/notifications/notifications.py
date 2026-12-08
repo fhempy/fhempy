@@ -548,7 +548,7 @@ class notifications(generic.FhemModule):
             f' {k}="{self.push_text(v)}"' for k, v in options.items()
         )
         cmd += " " + self.push_text(text)
-        result = await fhem.sendCommandHash(
+        result = await fhem.run_command(
             self.hash, f"CommandSet(undef, {fhem.perlString(cmd)}) // ''"
         )
         if result:

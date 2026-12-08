@@ -545,3 +545,58 @@ def test_slow_fhem_replies_after_connect_are_warnings(monkeypatch):
     monkeypatch.setattr(fhem, "connected_at", 1000.0)
     assert fhem._slow_fhem_log(1000.0 + 100) == fhem.logger.warning
     assert fhem._slow_fhem_log(1000.0 + fhem.STARTUP_PHASE + 1) == fhem.logger.error
+
+
+@pytest.mark.asyncio
+async def test_closed_connection_is_no_answer_not_success(monkeypatch):
+    pb = fhem_pythonbinding.fhempy(ClosedWebsocket())
+    monkeypatch.setattr(fhem, "wsconnection", pb)
+    hash = {"NAME": "dev"}
+
+    ret = await asyncio.wait_for(fhem.sendCommandName("dev", "1+1"), 1)
+
+    # still empty for code which reads values ...
+    assert ret == ""
+    # ... but a command can tell it apart from a successful empty answer
+    assert fhem.no_answer(ret)
+    assert "didn't answer" in fhem.command_error(ret)
+    error = await asyncio.wait_for(fhem.run_command(hash, "CommandSet(undef, 'x')"), 1)
+    assert "connection to FHEM closed" in error
+
+
+@pytest.mark.asyncio
+async def test_timeout_is_no_answer(monkeypatch):
+    real_wait_for = asyncio.wait_for
+
+    async def hang(*_):
+        await asyncio.Event().wait()
+
+    async def short_wait_for(coro, timeout):
+        return await real_wait_for(coro, 0.01)
+
+    monkeypatch.setattr(fhem, "send_and_wait", hang)
+    monkeypatch.setattr(fhem.asyncio, "wait_for", short_wait_for)
+
+    ret = await fhem.sendCommandName("dev", "1+1")
+
+    assert ret == "" and fhem.no_answer(ret)
+    assert fhem.command_error(ret) == "FHEM didn't answer (no answer within 180s)"
+
+
+@pytest.mark.asyncio
+async def test_command_helpers_report_no_answer(monkeypatch):
+    async def closed(name, cmd, hash=None, fields=None):
+        return fhem.NoAnswer("connection to FHEM closed")
+
+    monkeypatch.setattr(fhem, "sendCommandName", closed)
+    hash = {"NAME": "dev"}
+
+    assert "didn't answer" in await fhem.CommandAttr(hash, "dev room x")
+    assert "didn't answer" in await fhem.CommandDeleteAttr(hash, "dev room")
+    assert "didn't answer" in await fhem.CommandDefine(hash, "x dummy")
+
+
+def test_command_error_of_normal_results():
+    assert fhem.command_error("") == ""
+    assert fhem.command_error(None) == ""
+    assert fhem.command_error("Unknown argument") == "Unknown argument"

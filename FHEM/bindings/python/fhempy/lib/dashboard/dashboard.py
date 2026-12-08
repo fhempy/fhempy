@@ -2023,7 +2023,7 @@ class dashboard(generic.FhemModule):
             command = f"CommandAttr(undef, {fhem.perlString(f'{name} room {value}')})"
         else:
             command = f"CommandDeleteAttr(undef, {fhem.perlString(f'{name} room')})"
-        result = await fhem.sendCommandHash(self.hash, command)
+        result = await fhem.run_command(self.hash, command)
         if result:
             self.logger.error(f"attr {name} room failed: {result}")
             return
@@ -2036,7 +2036,7 @@ class dashboard(generic.FhemModule):
         if name not in self._arrange_infos or name == self.hash["NAME"]:
             return
         self.logger.info(f"{tablet['name']}: delete {name}")
-        result = await fhem.sendCommandHash(
+        result = await fhem.run_command(
             self.hash, f"CommandDelete(undef, {fhem.perlString(name)})"
         )
         if result:
@@ -2414,7 +2414,7 @@ class dashboard(generic.FhemModule):
         """empty when set worked, otherwise the answer of FHEM"""
         definition = f"{device} {arg}"
         self.logger.info(f"{tablet['name']}: set {definition}")
-        result = await fhem.sendCommandHash(
+        result = await fhem.run_command(
             self.hash, f"CommandSet(undef, {fhem.perlString(definition)})"
         )
         if result:
