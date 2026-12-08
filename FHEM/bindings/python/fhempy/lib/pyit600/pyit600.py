@@ -6,6 +6,9 @@ from pyit600.exceptions import IT600AuthenticationError, IT600ConnectionError
 from pyit600 import IT600Gateway
 
 from .. import fhem, generic, utils
+from . import timeout_compat
+
+timeout_compat.install()
 
 _LOGGER = logging.getLogger(__name__)
 
