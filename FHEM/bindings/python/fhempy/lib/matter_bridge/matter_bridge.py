@@ -715,7 +715,7 @@ class matter_bridge(generic.FhemModule):
         for arg in args:
             definition = f"{endpoint['device']} {arg}"
             self.logger.info(f"Matter app: set {definition}")
-            result = await fhem.sendCommandHash(
+            result = await fhem.run_command(
                 self.hash, f"CommandSet(undef, {fhem.perlString(definition)})"
             )
             if result:

@@ -960,7 +960,7 @@ class heating_control(generic.FhemModule):
         return ", ".join(parts) or "none"
 
     async def send_set(self, definition):
-        result = await fhem.sendCommandHash(
+        result = await fhem.run_command(
             self.hash, f"CommandSet(undef, {fhem.perlString(definition)})"
         )
         if result:

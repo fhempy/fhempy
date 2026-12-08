@@ -422,7 +422,7 @@ class home_organizer(generic.FhemModule):
             cmd = f"CommandAttr(undef, {fhem.perlString(f'{name} room {value}')})"
         else:
             cmd = f"CommandDeleteAttr(undef, {fhem.perlString(f'{name} room')})"
-        result = await fhem.sendCommandHash(self.hash, cmd)
+        result = await fhem.run_command(self.hash, cmd)
         # read again next time even if the global event comes late
         catalog.get().invalidate([name])
         if result:

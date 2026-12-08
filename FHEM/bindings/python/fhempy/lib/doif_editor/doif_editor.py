@@ -1800,11 +1800,10 @@ class doif_editor(generic.FhemModule):
         except (TypeError, ValueError):
             return "case must be a number"
         return str(
-            await fhem.sendCommandHash(
+            await fhem.run_command(
                 self.hash,
                 f"CommandSet(undef, {fhem.perlString(f'{name} cmd_{case}')}) // ''",
             )
-            or ""
         )
 
     async def switch_rule(self, name, enable):
@@ -1822,7 +1821,7 @@ class doif_editor(generic.FhemModule):
         else:
             cmd = f"CommandAttr(undef, {fhem.perlString(name + ' disable 1')}) // ''"
         self._own_changes.add(name)
-        result = await fhem.sendCommandHash(self.hash, cmd)
+        result = await fhem.run_command(self.hash, cmd)
         self.add_change(name, "enabled" if enable else "disabled")
         await self.save_data()
         self._index_time = 0

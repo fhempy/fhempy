@@ -481,7 +481,7 @@ async def CommandDefine(hash, definition: str):
     cmd = f"CommandDefine(undef, {perlString(definition)})"
     ret = await _op(hash["NAME"], "define", {"def": definition}, cmd, hash)
     if ret is not None:
-        return ret
+        return command_error(ret)
 
     pos_fhempy = definition.find(" fhempy ")
     if pos_fhempy == -1:
@@ -507,7 +507,7 @@ async def CommandList(hash, listcmd):
 
 async def CommandAttr(hash, attrdef):
     cmd = f"CommandAttr(undef, {perlString(attrdef)})"
-    return await _op(hash["NAME"], "attr", {"def": attrdef}, cmd, hash)
+    return command_error(await _op(hash["NAME"], "attr", {"def": attrdef}, cmd, hash))
 
 
 # names of the default attributes fhempy already handled for a device
@@ -542,12 +542,16 @@ async def setDefaultAttrs(hash, attrs, name=None):
 
 async def CommandDeleteAttr(hash, deldef):
     cmd = f"CommandDeleteAttr(undef, {perlString(deldef)})"
-    return await _op(hash["NAME"], "delete_attr", {"def": deldef}, cmd, hash)
+    return command_error(
+        await _op(hash["NAME"], "delete_attr", {"def": deldef}, cmd, hash)
+    )
 
 
 async def CommandDeleteReading(hash, deldef):
     cmd = f"CommandDeleteReading(undef, {perlString(deldef)})"
-    return await _op(hash["NAME"], "delete_reading", {"def": deldef}, cmd, hash)
+    return command_error(
+        await _op(hash["NAME"], "delete_reading", {"def": deldef}, cmd, hash)
+    )
 
 
 async def FW_runJavascript(hash, javascript, detail=None):
@@ -947,6 +951,41 @@ async def send_and_wait(name, cmd, fields=None):
         connection.unregister_msg_listener(msg["awaitId"])
 
 
+class NoAnswer(str):
+    """Result of a command FHEM didn't answer (timeout, connection closed).
+
+    It is the empty string like before, so code which reads values gets its
+    default. Code which runs a command (set, attr, delete...) has to tell it
+    apart from a successful empty answer: use command_error() or
+    run_command()."""
+
+    def __new__(cls, reason):
+        obj = super().__new__(cls, "")
+        obj.reason = reason
+        return obj
+
+
+def no_answer(result):
+    """True if FHEM didn't answer the command (result of sendCommand*)."""
+    return isinstance(result, NoAnswer)
+
+
+def command_error(result):
+    """Error text of a command result, empty if it worked. A command FHEM
+    didn't answer is an error, it might not have been executed."""
+    if isinstance(result, NoAnswer):
+        return f"FHEM didn't answer ({result.reason})"
+    if result is None:
+        return ""
+    return result
+
+
+async def run_command(hash, cmd):
+    """Run Perl code of a command like CommandSet(...): returns the error text,
+    empty if it worked, also an error if FHEM didn't answer."""
+    return command_error(await sendCommandHash(hash, cmd))
+
+
 async def sendCommandName(name, cmd, hash=None, fields=None):
     ret = ""
     timeout = 180
@@ -972,11 +1011,11 @@ async def sendCommandName(name, cmd, hash=None, fields=None):
             + describeCommand(cmd, fields)
         )
         logger.debug(f"Command without response: {cmd}")
-        ret = ""
+        ret = NoAnswer(f"no answer within {timeout}s")
     except ConnectionError:
         # the closed connection itself is logged by the binding
         logger.debug("FHEM connection closed, command not sent")
-        ret = ""
+        ret = NoAnswer("connection to FHEM closed")
     except Exception as e:
         logger.exception(f"Exception while waiting for reply: {e}")
         ret = str(e)
