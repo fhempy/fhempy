@@ -130,9 +130,10 @@
       if (n.details) html += '<div class="fhn-det">' + markdown(n.details) + "</div>";
     }
     html += '<div class="fhn-acts">';
-    (n.actions || []).forEach(function (label, i) {
-      html += '<button type="button" class="fhn-b' + (i === 0 ? " p" : "") + '" data-run="' + (i + 1) + '"' +
-        (n.progress ? " disabled" : "") + ">" + esc(label) + "</button>";
+    (n.actions || []).forEach(function (a, i) {
+      var target = a.url ? ' data-url="' + esc(a.url) + '"' : ' data-run="' + (i + 1) + '"';
+      html += '<button type="button" class="fhn-b' + (i === 0 ? " p" : "") + '"' + target +
+        (n.progress ? " disabled" : "") + ">" + esc(a.label) + "</button>";
     });
     if (later) {
       html += '<button type="button" class="fhn-b t fhn-show">' + esc(t.show) + "</button>";
@@ -169,6 +170,12 @@
         answer = String(answer || "").trim();
         if (answer) { res.addClass("err").text(t.failed + ": " + answer); btn.prop("disabled", false); } else res.text("✓ " + t.started);
       });
+    });
+    box.find("[data-url]").on("click", function () {
+      var url = String($(this).data("url"));
+      if (/^https?:\/\//.test(url)) { window.open(url, "_blank", "noopener"); return; }
+      close();
+      window.location.href = url.charAt(0) === "?" ? FW_root + url : url;
     });
     box.find(".fhn-dis").on("click", function () {
       cmd("set " + api.dev + " dismiss " + $(this).closest(".fhn-item").data("key"));

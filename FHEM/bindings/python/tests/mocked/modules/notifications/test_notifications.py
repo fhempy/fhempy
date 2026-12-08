@@ -78,7 +78,7 @@ async def test_publish_dismiss_snooze(mocker, tmp_path, monkeypatch):
         data = json.loads(await module.get_list(hash, {}))
         item = data["open"][0]
         assert item["title"] == "Zigbee2MQTT 2.7.0 verfügbar"
-        assert item["actions"] == ["Aktualisieren"]
+        assert item["actions"] == [{"label": "Aktualisieren", "url": ""}]
 
         # same again: no new event
         mock_fhem.readings["notes"]["new"] = "-"
@@ -200,6 +200,26 @@ async def setup_keep_pending(mocker, tmp_path, monkeypatch):
     notify._pending.update(pending)
     await module.adopt_pending()
     return result
+
+
+@pytest.mark.asyncio
+async def test_link_button(mocker, tmp_path, monkeypatch):
+    module, hash, fake = await setup(mocker, tmp_path, monkeypatch)
+    try:
+        module._attr_push = "phone"
+        await notify.publish(
+            {"NAME": "disc"},
+            "new",
+            "2 new devices",
+            actions=[notify.link("Set up", "?detail=disc#found")],
+        )
+        data = json.loads(await module.get_list(hash, {}))
+        assert data["open"][0]["actions"][0]["url"] == "?detail=disc#found"
+        assert await module.set_run(hash, {"key": "disc:new", "button": "1"})
+        push = [c for c in fake.commands if "phone message" in c][0]
+        assert 'url="?detail=disc#found"' in push and "action=" not in push
+    finally:
+        await module.Undefine(hash)
 
 
 def test_decode_and_validation():

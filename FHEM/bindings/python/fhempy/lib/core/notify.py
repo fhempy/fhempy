@@ -41,6 +41,12 @@ def action(label, command):
     return {"label": label, "cmd": str(command)}
 
 
+def link(label, url):
+    """button of a notification which opens a page: url like
+    ?detail=<device> (FHEMWEB) or https://..."""
+    return {"label": label, "url": str(url)}
+
+
 def full_key(hash, key):
     return f"{hash['NAME']}:{key}"
 

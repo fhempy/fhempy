@@ -76,6 +76,14 @@ def translate(value, lang):
     return value
 
 
+def check_url(url):
+    """https://..., /path or ?detail=... (FHEMWEB)"""
+    url = str(url or "")[:500]
+    if url and not re.match(r"^(https?://|/|\?)", url):
+        raise ValueError("url must start with https://, / or ?")
+    return url
+
+
 def clean_item(data, now):
     """checked notification from publish"""
     key = str(data.get("key") or "").strip()
@@ -87,22 +95,24 @@ def clean_item(data, now):
     level = data.get("level") or "info"
     if level not in LEVELS:
         raise ValueError(f"level must be one of {', '.join(LEVELS)}")
-    url = str(data.get("url") or "")
-    if url and not re.match(r"^(https?://|/)", url):
-        raise ValueError("url must start with https:// or /")
+    url = check_url(data.get("url"))
     actions = []
     for entry in list(data.get("actions") or [])[:MAX_ACTIONS]:
-        if not isinstance(entry, dict) or not entry.get("cmd"):
-            raise ValueError("an action needs label and cmd")
-        label = text_value(entry.get("label") or entry["cmd"], 40)
-        actions.append({"label": label, "cmd": str(entry["cmd"])[:500]})
+        if not isinstance(entry, dict) or not (entry.get("cmd") or entry.get("url")):
+            raise ValueError("an action needs label and cmd or url")
+        if entry.get("cmd"):
+            label = text_value(entry.get("label") or entry["cmd"], 40)
+            actions.append({"label": label, "cmd": str(entry["cmd"])[:500]})
+        else:
+            label = text_value(entry.get("label") or "Open", 40)
+            actions.append({"label": label, "url": check_url(entry["url"])})
     return {
         "key": key,
         "source": str(data.get("source") or key.split(":", 1)[0])[:100],
         "title": title,
         "message": text_value(data.get("message"), MAX_TEXT * 2),
         "details": text_value(data.get("details"), MAX_DETAILS),
-        "url": url[:500],
+        "url": url,
         "level": level,
         "revision": str(data.get("revision") or "")[:100],
         "actions": actions,
@@ -341,7 +351,10 @@ class notifications(generic.FhemModule):
             "url": item.get("url", ""),
             "level": item.get("level", "info"),
             "progress": bool(item.get("progress")),
-            "actions": [translate(a["label"], lang) for a in item.get("actions", [])],
+            "actions": [
+                {"label": translate(a["label"], lang), "url": a.get("url", "")}
+                for a in item.get("actions", [])
+            ],
             "created": item.get("created", 0),
             "updated": item.get("updated", 0),
             "snoozed_until": item.get("snoozed_until") or 0,
@@ -513,9 +526,14 @@ class notifications(generic.FhemModule):
         options = {"title": title}
         if item.get("url"):
             options["url"] = item["url"]
-        for number, action in enumerate(item.get("actions", [])[:2]):
+        commands = [a for a in item.get("actions", []) if a.get("cmd")]
+        links = [a["url"] for a in item.get("actions", []) if a.get("url")]
+        if links and not item.get("url"):
+            options["url"] = links[0]
+        for action in commands[:2]:
+            number = item["actions"].index(action)
             label = translate(action["label"], lang).replace(":", " ")
-            name = "action" if number == 0 else "action2"
+            name = "action2" if "action" in options else "action"
             options[name] = (
                 f"{label}:set {self.hash['NAME']} run {item['key']} {number + 1}"
             )
@@ -582,6 +600,8 @@ class notifications(generic.FhemModule):
             if number < 1:
                 raise IndexError
             action = item["actions"][number - 1]
+            if not action.get("cmd"):
+                raise KeyError
         except (ValueError, IndexError, KeyError):
             return "Unknown button"
         command = action["cmd"]
