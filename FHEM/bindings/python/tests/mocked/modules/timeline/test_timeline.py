@@ -478,18 +478,130 @@ def test_cleanup_in_chunks(tmp_path):
     # along the index, not over the whole file
     for layer in ("story", "tech"):
         plan = store._db.execute(
-            "EXPLAIN QUERY PLAN SELECT rowid FROM events"
-            " WHERE layer = ? AND ts < ? LIMIT 2",
-            (layer, now),
+            f"EXPLAIN QUERY PLAN SELECT rowid FROM ev_{layer} WHERE ts < ? LIMIT 2",
+            (now,),
         ).fetchall()
-        assert "events_layer_ts" in str(plan)
-    plan = store._db.execute(
-        "EXPLAIN QUERY PLAN SELECT ts FROM events"
-        " WHERE layer IN ('trend', 'tech') AND ts >= ? AND ts < ?",
-        (0, now),
-    ).fetchall()
-    assert "SCAN" not in str(plan)
+        assert f"ev_{layer}_ts" in str(plan)
     store.close()
+
+
+LEGACY_SCHEMA = (
+    "CREATE TABLE events ("
+    " ts REAL NOT NULL, device TEXT NOT NULL, reading TEXT NOT NULL,"
+    " value TEXT NOT NULL, layer TEXT NOT NULL, category TEXT NOT NULL)",
+    "CREATE INDEX events_layer_ts ON events (layer, ts)",
+    "CREATE INDEX events_device_ts ON events (device, ts)",
+    "CREATE INDEX events_story ON events"
+    " (ts, device, reading, value, category) WHERE layer = 'story'",
+    "CREATE INDEX events_story_device ON events"
+    " (device, ts, reading, value, category) WHERE layer = 'story'",
+)
+
+
+def legacy_db(path, events):
+    """a database of a version before 2.28"""
+    import sqlite3
+
+    db = sqlite3.connect(path)
+    for statement in LEGACY_SCHEMA:
+        db.execute(statement)
+    db.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)", events)
+    db.commit()
+    db.close()
+
+
+def all_queries(store, now):
+    return (
+        store.story(0, now + 10),
+        store.device_story("door", 0, now + 10),
+        store.details(0, now + 10),
+        store.noisy(0, now + 10),
+        store.last_events("hall", now + 10, 3, story_only=False),
+        store.last_events("door", now + 10, 3),
+        store.first_ts(),
+    )
+
+
+def test_old_database_is_moved_in_chunks(tmp_path):
+    path = str(tmp_path / "old.db")
+    now = time.time()
+    old_events = [
+        (now - 100 + i, "hall", "rssi", str(i), "tech", "devices") for i in range(5)
+    ] + [
+        (now - 50, "hall", "temperature", "20", "trend", "climate"),
+        (now - 40, "door", "state", "open", "story", "security"),
+        (now - 30, "door", "state", "closed", "story", "security"),
+    ]
+    legacy_db(path, old_events)
+    store = Store(path)
+    store.open()
+    assert store.needs_migration()
+    # new events go into the series tables right away
+    store.add(
+        [
+            (now - 20, "door", "state", "open", "story", "security"),
+            (now - 10, "hall", "rssi", "9", "tech", "devices"),
+        ],
+        {},
+        {},
+    )
+    before = all_queries(store, now)
+    assert [row[3] for row in before[0]] == ["open", "closed", "open"]
+    assert before[3] == (7, [("hall", "rssi", 6, "9"), ("hall", "temperature", 1, "20")])
+    assert before[4][0] == (now - 10, "rssi", "9")
+    # a few rows per step, the answers stay the same meanwhile
+    steps = []
+    while True:
+        steps.append(store.migrate_step(limit=3))
+        assert all_queries(store, now) == before
+        if not steps[-1]:
+            break
+    assert steps == [3, 3, 2, 0]
+    assert not store.needs_migration()
+    tables = {
+        row[0] for row in store._db.execute("SELECT name FROM sqlite_master")
+    }
+    assert "events" not in tables and "events_story" not in tables
+    store.compact()
+    assert all_queries(store, now) == before
+    store.close()
+    # opened again: series known, nothing to move
+    again = Store(path)
+    again.open()
+    assert not again.needs_migration()
+    assert all_queries(again, now) == before
+    again.close()
+
+
+def test_series_tables_are_half_the_size(tmp_path):
+    import os
+    import random
+
+    rng = random.Random(1)
+    now = time.time()
+    events = [
+        (
+            now - 100000 + i * 0.1,
+            f"MQTT2_zigbee_sensor_{rng.randrange(60):02d}",
+            rng.choice(["temperature", "humidity", "linkquality", "battery"]),
+            f"{rng.uniform(0, 100):.1f}",
+            "tech",
+            "devices",
+        )
+        for i in range(20000)
+    ]
+    legacy_db(str(tmp_path / "old.db"), events)
+    new = Store(str(tmp_path / "new.db"))
+    new.open()
+    new.add(events, {}, {})
+    new.close()
+    old_size = os.path.getsize(tmp_path / "old.db")
+    new_size = os.path.getsize(tmp_path / "new.db") + (
+        os.path.getsize(tmp_path / "new.db-wal")
+        if os.path.exists(tmp_path / "new.db-wal")
+        else 0
+    )
+    assert new_size < old_size * 0.6, (old_size, new_size)
 
 
 def test_gets_while_starting():
@@ -956,34 +1068,24 @@ async def test_why_module(mocker, tmp_path, monkeypatch):
     assert any("fhempy_setSetRecorder('tlw', 0)" in c for c in sent)
 
 
-def test_story_reads_only_its_index(tmp_path):
-    path = str(tmp_path / "old.db")
-    # a database of a version before the story indexes
-    old = Store(path)
-    old.open(story_indexes=False)
-    assert old.needs_story_indexes()
-    old.create_story_indexes()
-    assert not old.needs_story_indexes()
+def test_story_reads_only_its_table(tmp_path):
+    store = Store(str(tmp_path / "t.db"))
+    store.open()
+    store.add([(1.0, "door", "state", "open", "story", "security")], {}, {})
     for sql, args in (
+        ("SELECT ts, series, value FROM ev_story WHERE ts >= ? AND ts < ?", (0, 2)),
         (
-            "SELECT ts, device, reading, value, category"
-            " FROM events INDEXED BY events_story"
-            " WHERE layer = 'story' AND ts >= ? AND ts < ? ORDER BY ts",
-            (0, 1),
-        ),
-        (
-            "SELECT ts, device, reading, value, category FROM events"
-            " WHERE layer = 'story' AND device = ? AND ts >= ? AND ts < ?"
-            " ORDER BY ts",
-            ("door", 0, 1),
+            "SELECT ts, series, value FROM ev_story"
+            " WHERE series = ? AND ts >= ? AND ts < ?",
+            (1, 0, 2),
         ),
     ):
         plan = " ".join(
-            str(row[-1]) for row in old._db.execute("EXPLAIN QUERY PLAN " + sql, args)
+            str(row[-1]) for row in store._db.execute("EXPLAIN QUERY PLAN " + sql, args)
         )
         # the rows of the story only, not every page of the file
-        assert "COVERING INDEX events_story" in plan, plan
-    old.close()
+        assert "USING INDEX ev_story_" in plan, plan
+    store.close()
 
 
 def test_why_find_many_actions():
