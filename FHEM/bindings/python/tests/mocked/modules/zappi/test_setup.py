@@ -120,3 +120,36 @@ async def test_set_request_failed(mocker):
     ret = await device.Set(device.hash, ["testzappi", "charge_mode", "Eco"], {})
 
     assert ret == "Request to myenergi failed: TimeoutError"
+
+
+@pytest.mark.asyncio
+async def test_certificates_loaded_once_outside_the_event_loop(mocker):
+    """pymyenergi opens a new httpx client per request: each one loaded all
+    CA certificates on the event loop (about a second on a Raspberry Pi)."""
+    import threading
+
+    import httpx
+
+    await check_and_install_dependencies("zappi")
+    from pymyenergi import connection as myenergi_connection
+
+    from fhempy.lib.zappi import zappi as zappi_module
+
+    mocker.patch.object(myenergi_connection, "httpx", httpx)
+    threads = []
+    original = httpx.create_ssl_context
+
+    def create(*args, **kwargs):
+        threads.append(threading.current_thread())
+        return original(*args, **kwargs)
+
+    mocker.patch.object(httpx, "create_ssl_context", create)
+    await zappi_module.share_ssl_context()
+    await zappi_module.share_ssl_context()
+    assert len(threads) == 1 and threads[0] is not threading.main_thread()
+
+    shared = myenergi_connection.httpx._ssl_context
+    async with myenergi_connection.httpx.AsyncClient() as client:
+        assert isinstance(client, httpx.AsyncClient)
+        assert client._transport._pool._ssl_context is shared
+    assert myenergi_connection.httpx.DigestAuth is httpx.DigestAuth

@@ -1,9 +1,37 @@
 import asyncio
+import functools
+
+import httpx
 
 from .. import fhem, generic, utils
+from pymyenergi import connection as myenergi_connection
 from pymyenergi.connection import Connection
 from pymyenergi.zappi import Zappi
 from pymyenergi.harvi import Harvi
+
+class _SharedSslHttpx:
+    """httpx for pymyenergi: every client gets the same SSL context"""
+
+    def __init__(self, ssl_context):
+        self._ssl_context = ssl_context
+
+    def __getattr__(self, name):
+        return getattr(httpx, name)
+
+    def AsyncClient(self, *args, **kwargs):  # NOSONAR (name used by pymyenergi)
+        kwargs.setdefault("verify", self._ssl_context)
+        return httpx.AsyncClient(*args, **kwargs)
+
+
+async def share_ssl_context():
+    """pymyenergi opens a new httpx client for every request and each one
+    loads all CA certificates on the event loop (about a second on a
+    Raspberry Pi). Load them once, in a thread."""
+    if isinstance(myenergi_connection.httpx, _SharedSslHttpx):
+        return
+    context = await utils.run_blocking(functools.partial(httpx.create_ssl_context))
+    myenergi_connection.httpx = _SharedSslHttpx(context)
+
 
 class zappi(generic.FhemModule):
     def __init__(self, logger):
@@ -59,6 +87,7 @@ class zappi(generic.FhemModule):
                 
             await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "connecting",1)
 
+            await share_ssl_context()
             conn = Connection(self.serialNo, self.Apikey)
             while True:
                 try:
