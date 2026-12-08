@@ -9,10 +9,12 @@ fhempy update, restart or crash.
 import asyncio
 import ctypes
 import os
+import re
 import signal
 import subprocess
 import sys
 import threading
+import time
 
 PR_SET_PDEATHSIG = 1
 
@@ -37,6 +39,41 @@ def _terminate_with_parent(parent_pid):
 def log_path(name):
     """Log file for the output of a child process, e.g. .fhempy/log/z2m.log"""
     return os.path.join(os.getcwd(), ".fhempy", "log", name + ".log")
+
+
+# last lines of crashed processes by log file: the same crash again is logged
+# in one line
+_LAST_CRASH = {}
+
+
+def _without_numbers(lines):
+    # the end of the output of this crash, timestamps and pids differ
+    return [re.sub(r"\d+", "", line) for line in lines[-3:]]
+
+
+class RestartBackoff:
+    """Delay before a crashed process is started again: it doubles while the
+    process keeps crashing right after the start (e.g. a missing USB stick),
+    so a crash loop doesn't use the CPU of a Raspberry Pi all the time."""
+
+    def __init__(self, first=10, maximum=600, stable=300):
+        self.first = first
+        self.maximum = maximum
+        self.stable = stable
+        self._delay = first
+        self._started = None
+
+    def started(self):
+        self._started = time.monotonic()
+
+    def next_delay(self):
+        if self._started is not None and time.monotonic() - self._started >= (
+            self.stable
+        ):
+            self._delay = self.first
+        delay = self._delay
+        self._delay = min(self._delay * 2, self.maximum)
+        return delay
 
 
 class OutputLog:
@@ -122,11 +159,21 @@ class OutputLog:
         if self.capture:
             self._copy(proc)
         returncode = proc.wait()
-        if returncode != 0 and not self.stopping and self.logger is not None:
-            self.logger.error(
-                f"Process exited with code {returncode}, last lines of "
-                f"{self.path}:\n" + "\n".join(self.tail())
+        if returncode == 0 or self.stopping or self.logger is None:
+            return
+        tail = self.tail()
+        same = _LAST_CRASH.get(self.path) == _without_numbers(tail)
+        _LAST_CRASH[self.path] = _without_numbers(tail)
+        if same:
+            self.logger.warning(
+                f"Process exited again with code {returncode}, same output as "
+                f"before, see {self.path}"
             )
+            return
+        self.logger.error(
+            f"Process exited with code {returncode}, last lines of "
+            f"{self.path}:\n" + "\n".join(tail)
+        )
 
 
 def start(args, output_log=None, **kwargs):

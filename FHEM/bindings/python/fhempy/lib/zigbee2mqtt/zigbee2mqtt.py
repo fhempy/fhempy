@@ -124,6 +124,7 @@ class zigbee2mqtt(FhemModule):
         super().__init__(logger)
         self.proc = None
         self.check_process_task = None
+        self._restart_backoff = child_process.RestartBackoff()
         self._shell_env = None
         self._update_check_task = None
         self._updating = False
@@ -514,6 +515,7 @@ class zigbee2mqtt(FhemModule):
                     child_process.log_path(self.hash["NAME"]), self.logger
                 ),
             )
+            self._restart_backoff.started()
             await fhem.readingsSingleUpdate(self.hash, "state", "running", 1)
             if self.check_process_task is None:
                 self.check_process_task = self.create_async_task(self.check_process())
@@ -543,7 +545,7 @@ class zigbee2mqtt(FhemModule):
                             ),
                             1,
                         )
-                        await asyncio.sleep(10)
+                        await asyncio.sleep(self._restart_backoff.next_delay())
                         await self.start_process()
                     elif poll == 0:
                         await fhem.readingsSingleUpdate(

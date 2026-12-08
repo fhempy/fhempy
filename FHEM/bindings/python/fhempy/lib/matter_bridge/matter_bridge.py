@@ -169,6 +169,7 @@ class matter_bridge(generic.FhemModule):
         # endpoint ids which matter.js couldn't add, left out until fhempy restarts
         self.failed_endpoints = set()
         self._failed_restart = None
+        self._restart_backoff = child_process.RestartBackoff(first=RESTART_DELAY)
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -299,11 +300,12 @@ class matter_bridge(generic.FhemModule):
             async with self._maintenance:
                 started = await self.start_bridge()
             if started:
+                self._restart_backoff.started()
                 await self.communicate()
             if self._stopping:
                 return
             await self.update_state("bridge stopped, restarting")
-            await asyncio.sleep(RESTART_DELAY)
+            await asyncio.sleep(self._restart_backoff.next_delay())
 
     async def install(self):
         await self.update_state("installing Node.js")
