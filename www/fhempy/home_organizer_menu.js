@@ -22,6 +22,17 @@
     try { return decodeURIComponent(m[1].replace(/\+/g, " ")); } catch (e) { return m[1]; }
   }
 
+  // f18 with a pinned menu places the page right of the menu once, when the
+  // page is loaded: the wider menu (e.g. "Räume einrichten") covered the
+  // left part of the page. Same calculation as f18's fixMenu().
+  function refit() {
+    if (!$("body").hasClass("pinnedMenu")) return;
+    var margin = typeof window.f18_margin === "number" ? window.f18_margin : 10;
+    var width = parseInt($("div#menu").width(), 10);
+    if (width > 0) $("#content").css("left", (width + 2 * margin) + "px");
+    if (typeof window.f18_resize === "function") window.f18_resize();
+  }
+
   $(function () {
     // the block with the room links (roomBlock1 holds "Save config" in some
     // styles, the rooms are in roomBlock2 then)
@@ -47,12 +58,14 @@
     rows.addClass("fhempyTechRow").detach();
     block.append(head).append(rows).append(setup);
     rows.toggle(open);
+    refit();
     head.find("a").on("click", function (e) {
       e.preventDefault();
       open = !open;
       localStorage.setItem(KEY, open ? "1" : "0");
       rows.toggle(open);
       $(this).text((open ? "▾ " : "▸ ") + (de ? "Technik" : "Technical") + " (" + rows.length + ")");
+      refit();
     });
   });
 })();
