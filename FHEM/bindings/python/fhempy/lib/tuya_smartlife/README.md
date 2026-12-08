@@ -11,7 +11,8 @@ This module uses the official tuya library to communicate with all sort of tuya 
 That's it: fhempy notices the scan by itself, stores the login and creates all
 devices of your SmartLife account. An expired QR code is replaced automatically.
 If the login expires later, use `set tuya_smartlife_integration relogin` and scan
-the new QR code.
+the new QR code. With a [notification center](../notifications/README.md) the
+FHEMWEB bell tells you when this is needed, with a button to the device page.
 
 ## Usage
 ```

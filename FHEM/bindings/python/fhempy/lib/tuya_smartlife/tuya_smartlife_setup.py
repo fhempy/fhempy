@@ -14,6 +14,7 @@ from tuya_sharing.exceptions import ApiRequestException
 
 import fhempy.lib.fhem as fhem
 import fhempy.lib.utils as utils
+from fhempy.lib.core import notify
 
 from .const import APP_QR_CODE_HEADER, CONF_CLIENT_ID, CONF_SCHEMA
 
@@ -273,6 +274,18 @@ class tuya_smartlife_setup:
                     await fhem.readingsSingleUpdate(
                         self.hash, "state", "login expired, please use set relogin", 1
                     )
+                    await notify.login_failed(
+                        self.hash,
+                        "Smart Life",
+                        message={
+                            "DE": "Die Geräte werden nicht mehr aktualisiert. "
+                            "Auf der Geräteseite set relogin ausführen und den "
+                            "QR-Code mit der Smart Life App scannen.",
+                            "EN": "Devices are not updated anymore. Run set "
+                            "relogin on the device page and scan the QR code "
+                            "with the Smart Life app.",
+                        },
+                    )
                     return
                 self.logger.error(
                     f"Failed to connect to Smart Life: {exc}, retry in {retry}s"
@@ -296,6 +309,7 @@ class tuya_smartlife_setup:
 
         await utils.run_blocking(functools.partial(self._start_mq))
         await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "connected", 1)
+        await notify.login_ok(self.hash)
 
     def _generate_qr_code(self, data: str) -> str:
         """Generate a base64 PNG string represent QR Code image of data."""
