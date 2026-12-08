@@ -224,3 +224,25 @@ def test_expected_error_logged_as_warning(monkeypatch, caplog):
     errors.failed("Device offline", exc=ValueError("lib specific"), expected=True)
     assert caplog.records[0].levelno == logging.WARNING
     assert caplog.records[0].exc_info is None
+
+
+def test_wrong_number_of_log_arguments_is_logged(caplog):
+    """pyit600 logs 'Exception. %s / %s' with three arguments: logging printed
+    '--- Logging error ---' with a traceback instead of the message"""
+    flt = utils.RepeatedLogFilter()
+    record = make_record(
+        "pyit600.gateway", "Exception. %s / %s", 1000.0, args=("a", "b", "c")
+    )
+    assert flt.filter(record)
+    assert record.getMessage() == "Exception. %s / %s ('a', 'b', 'c')"
+
+
+def test_workers_get_the_repeated_log_filter(mocker):
+    from fhempy.lib import fhem_pythonbinding
+
+    install = mocker.patch.object(utils, "install_repeated_log_filter")
+    mocker.patch.object(fhem_pythonbinding, "async_worker_main", mocker.AsyncMock())
+    exit_ = mocker.patch.object(fhem_pythonbinding.os, "_exit")
+    fhem_pythonbinding.run_worker("/tmp/none.sock", "testgroup")
+    install.assert_called_once()
+    exit_.assert_called_once()
