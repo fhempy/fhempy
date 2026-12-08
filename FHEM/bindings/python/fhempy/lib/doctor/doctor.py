@@ -37,6 +37,7 @@ TOOL_FHEMPY = {
     "autodiscovery",
     "remote_access",
     "push",
+    "notifications",
     "mcp_server",
     "system_update",
     "github_backup",
