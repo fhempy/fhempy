@@ -771,7 +771,8 @@ def convert2format(value, list_def):
         except Exception:
             return None
     elif target_format == "array":
-        return value.split(",")
+        # an empty attribute is an empty list, not [""]
+        return [item.strip() for item in str(value).split(",") if item.strip()]
     return value
 
 
