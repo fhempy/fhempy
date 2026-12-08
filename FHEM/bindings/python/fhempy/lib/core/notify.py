@@ -24,8 +24,10 @@ nothing happens, the last state of each key is kept in this process and
 handed over when the notification device starts.
 """
 
+import asyncio
 import base64
 import json
+import time
 
 from .. import fhem
 
@@ -37,6 +39,14 @@ _listeners = []
 # _pending over when they are ready, a set through FHEM would only block FHEM
 # and fail with "Command not available" while the device starts
 _expected = set()
+# commands for a notification device in another process (through FHEM)
+_queue = []
+_drain_task = None
+# FHEM sends the Defines right after fhempy connected: commands of the first
+# seconds wait until a notification device of this process had the chance to
+# start (the set through FHEM waited for the busy fhempy and blocked FHEM)
+STARTUP_WAIT = 20
+_first_send = None
 
 
 def action(label, command):
@@ -164,17 +174,42 @@ async def _send(hash, command):
         return ""
     if _expected:
         return ""
-    # notification device in another fhempy process (or none at all)
-    cmd = (
-        "my ($d) = grep { ($defs{$_}{TYPE} // '') eq 'fhempy' && "
-        "($defs{$_}{FHEMPYTYPE} // '') eq 'notifications' } sort keys %defs;"
-        f" $d ? (CommandSet(undef, \"$d \" . {fhem.perlString(command)}) // '')"
-        " : ''"
-    )
-    try:
-        return await fhem.sendCommandHash(hash, cmd)
-    except Exception:  # noqa: BLE001 - a notification must never break the caller
-        return ""
+    # notification device in another fhempy process (or none at all), in the
+    # background: the caller never waits for FHEM
+    global _drain_task, _first_send
+    if _first_send is None:
+        _first_send = time.monotonic()
+    _queue.append((hash, command))
+    if _drain_task is None or _drain_task.done():
+        _drain_task = asyncio.create_task(_drain())
+    return ""
+
+
+async def _drain():
+    wait = _first_send + STARTUP_WAIT - time.monotonic()
+    if wait > 0:
+        await asyncio.sleep(wait)
+    while _queue:
+        hash, command = _queue.pop(0)
+        if _listeners or _expected:
+            # a device of this process started meanwhile, it adopted pending()
+            continue
+        cmd = (
+            "my ($d) = grep { ($defs{$_}{TYPE} // '') eq 'fhempy' && "
+            "($defs{$_}{FHEMPYTYPE} // '') eq 'notifications' } sort keys %defs;"
+            f" $d ? (CommandSet(undef, \"$d \" . {fhem.perlString(command)}) // '')"
+            " : ''"
+        )
+        try:
+            await fhem.sendCommandHash(hash, cmd)
+        except Exception:  # noqa: BLE001 - a notification must never break the caller
+            pass
+
+
+async def drained():
+    """waits until all commands for another process were sent (tests)"""
+    while _drain_task is not None and not _drain_task.done():
+        await asyncio.shield(_drain_task)
 
 
 def expect(token):

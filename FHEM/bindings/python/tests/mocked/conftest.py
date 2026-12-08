@@ -100,3 +100,16 @@ def _fresh_device_catalog():
     catalog.get().reset()
     yield
     catalog.get().reset()
+
+
+@pytest.fixture(autouse=True)
+def _notify_without_startup_wait(monkeypatch):
+    """core.notify waits after the start before it sends through FHEM, tests
+    don't (they await notify.drained())."""
+    from fhempy.lib.core import notify
+
+    monkeypatch.setattr(notify, "STARTUP_WAIT", 0)
+    monkeypatch.setattr(notify, "_first_send", None)
+    notify._queue.clear()
+    yield
+    notify._queue.clear()
