@@ -20,6 +20,7 @@ import ctypes
 import gc
 import json
 import os
+import re
 import selectors
 import signal
 import socket
@@ -37,6 +38,7 @@ PRELOAD = (
     "websockets.asyncio.client",
 )
 CONNECT_TIMEOUT = 30
+_GROUP = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 
 def supported():
@@ -90,13 +92,17 @@ def _child(request, listener, selector, conns):
         _die_with_parent()
         if os.getppid() == 1:
             os._exit(1)
+        group = request["group"]
+        if not _GROUP.fullmatch(group):
+            raise ValueError("invalid worker group")
         os.environ.clear()
-        os.environ.update(request["env"])
-        os.chdir(request["cwd"])
-        sys.argv = ["fhempy.lib.worker_process", *request["args"]]
+        os.environ.update({str(k): str(v) for k, v in request["env"].items()})
         from fhempy.lib import worker_process
+        from fhempy.lib.core.workers import socket_path
 
-        worker_process.main(request["args"])
+        args = ["--socket", socket_path(group), "--group", group]
+        sys.argv = ["fhempy.lib.worker_process", *args]
+        worker_process.main(args)
         code = 0
     except SystemExit as err:
         code = err.code if isinstance(err.code, int) else 1
@@ -110,10 +116,13 @@ def _child(request, listener, selector, conns):
         os._exit(code)
 
 
-def serve(path):
-    """main loop of the zygote process"""
+def serve():
+    """main loop of the zygote process, in the working directory of fhempy"""
     _die_with_parent()
     _preload()
+    from fhempy.lib.core.workers import socket_path
+
+    path = socket_path("zygote")
     try:
         os.unlink(path)
     except FileNotFoundError:
@@ -230,13 +239,13 @@ class ForkedProcess:
         self.send_signal(signal.SIGKILL)
 
 
-def spawn(path, args, env, cwd):
+def spawn(path, group, env):
     """blocking: ask the zygote at path for a worker -> ForkedProcess"""
     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         conn.settimeout(CONNECT_TIMEOUT)
         conn.connect(path)
-        request = {"args": list(args), "env": dict(env), "cwd": cwd}
+        request = {"group": group, "env": dict(env)}
         conn.sendall(json.dumps(request).encode() + b"\n")
         data = b""
         while not data.endswith(b"\n"):
@@ -250,13 +259,8 @@ def spawn(path, args, env, cwd):
         raise
 
 
-def main(argv=None):
-    import argparse
-
-    parser = argparse.ArgumentParser(description="fhempy worker fork server")
-    parser.add_argument("--socket", required=True)
-    args = parser.parse_args(argv)
-    serve(args.socket)
+def main():
+    serve()
 
 
 if __name__ == "__main__":

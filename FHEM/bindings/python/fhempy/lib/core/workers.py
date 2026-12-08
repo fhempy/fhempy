@@ -147,7 +147,7 @@ class Worker:
         self.proc = None
         if not self.venv and self.router.forks is not None:
             # same environment as the core: fork of the preloaded zygote
-            self.proc = await self.router.forks.spawn(args[3:], env)
+            self.proc = await self.router.forks.spawn(self.group, env)
         if self.proc is None:
             # stdout/stderr like fhempy itself, the log lines go to the fhempy log
             self.proc = child_process.start(args, env=env, cwd=os.getcwd())
@@ -287,7 +287,7 @@ class Forks:
         self._lock = asyncio.Lock()
         self._failures = 0
 
-    async def spawn(self, args, env):
+    async def spawn(self, group, env):
         """forked worker process, None if the zygote doesn't work (the
         worker is started as new process then)"""
         if self._failures >= 3:
@@ -296,7 +296,7 @@ class Forks:
             try:
                 await self._ensure_started(env)
                 proc = await utils.run_blocking(
-                    functools.partial(zygote.spawn, self.path, args, env, os.getcwd())
+                    functools.partial(zygote.spawn, self.path, group, env)
                 )
                 self._failures = 0
                 return proc
@@ -312,7 +312,7 @@ class Forks:
         await utils.run_blocking(functools.partial(_prepare_socket, self.path))
         logger.info("Start fhempy zygote for worker processes")
         self.proc = child_process.start(
-            [sys.executable, "-m", "fhempy.lib.core.zygote", "--socket", self.path],
+            [sys.executable, "-m", "fhempy.lib.core.zygote"],
             env=env,
             cwd=os.getcwd(),
         )

@@ -37,9 +37,9 @@ def _env():
 async def test_worker_forked_and_stopped(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     forks = workers.Forks()
-    sock = str(tmp_path / "w.sock")
+    sock = workers.socket_path("g")
     try:
-        proc = await forks.spawn(["--socket", sock, "--group", "g"], _env())
+        proc = await forks.spawn("g", _env())
         assert isinstance(proc, zygote.ForkedProcess)
         # the worker serves its socket like a worker started as process
         await _until(lambda: os.path.exists(sock))
@@ -50,7 +50,7 @@ async def test_worker_forked_and_stopped(tmp_path, monkeypatch):
         assert proc.returncode == -signal.SIGTERM
         # the zygote keeps running for the next worker
         assert forks.proc.poll() is None
-        again = await forks.spawn(["--socket", sock, "--group", "g"], _env())
+        again = await forks.spawn("g", _env())
         await _until(lambda: _alive(again.pid))
         # the worker stops with the zygote (which stops with fhempy)
         await forks.stop()
@@ -66,7 +66,7 @@ async def test_broken_zygote_falls_back_to_process(tmp_path, monkeypatch):
     forks = workers.Forks()
     monkeypatch.setattr(sys, "executable", "/bin/false")
     for _ in range(3):
-        assert await forks.spawn(["--socket", "x", "--group", "g"], _env()) is None
+        assert await forks.spawn("g", _env()) is None
     # given up after 3 attempts, no new start
-    assert await forks.spawn(["--socket", "x", "--group", "g"], _env()) is None
+    assert await forks.spawn("g", _env()) is None
     assert forks.proc is None
