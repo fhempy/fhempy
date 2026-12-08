@@ -114,6 +114,8 @@ Devices which support firmware updates via Matter (not bridged devices, they are
 Firmware updates come from the Matter DCL (the official register of the Connectivity Standards Alliance).
 Only firmware the manufacturer published there is found; otherwise the manufacturer's app is needed.
 
+With a [notifications](../notifications/README.md) device, a new firmware shows up in the notification center with an *Update* button, followed by the progress while the device installs it. It is removed when the device runs the new version. The Matter server itself is updated together with fhempy.
+
 If a device has several outlets/lights, the second one gets commands and readings with the
 endpoint number, e.g. `on_2`, `onoff_2`.
 
