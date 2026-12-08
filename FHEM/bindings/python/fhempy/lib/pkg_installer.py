@@ -266,6 +266,13 @@ def uv_overrides_file():
     return path
 
 
+# uv doesn't write .pyc files like pip does, without them the first start after
+# an update compiled every imported file again (twice the import time, on a
+# Raspberry Pi several seconds while the devices are defined). Compiling during
+# the installation runs in the installer's process, outside the event loop.
+UV_COMPILE_ARGS = ["--compile-bytecode"]
+
+
 def install_args(package, upgrade, constraints, find_links, no_cache_dir, use_uv=True):
     """Return the command to install package, with uv if available, else pip."""
     uv = find_uv() if use_uv else None
@@ -273,6 +280,7 @@ def install_args(package, upgrade, constraints, find_links, no_cache_dir, use_uv
         return pip_args(package, upgrade, constraints, find_links, no_cache_dir)
 
     args = [uv, "pip", "install", "--python", sys.executable, "--quiet", package]
+    args += UV_COMPILE_ARGS
     if no_cache_dir:
         args.append("--no-cache")
     if upgrade:

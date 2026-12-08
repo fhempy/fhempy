@@ -206,7 +206,8 @@ class Worker:
             )
         # fhempy itself comes from the core, only its requirements are installed
         if reqs:
-            args = [uv, "pip", "install", "--quiet", "--python", python] + reqs
+            args = [uv, "pip", "install", "--quiet", "--python", python]
+            args += pkg_installer.UV_COMPILE_ARGS + reqs
             if overrides is not None:
                 args += ["--override", overrides]
             await _install(args, pkg_installer.uv_index_args(), env, self.group)
