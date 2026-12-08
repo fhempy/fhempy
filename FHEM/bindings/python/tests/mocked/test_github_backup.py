@@ -8,6 +8,7 @@ import pytest
 from aiohttp import web
 from tests.utils import mock_fhem
 
+from fhempy.lib.core import notify
 from fhempy.lib.github_backup import github_backup as gb
 
 
@@ -150,6 +151,10 @@ async def test_readings_after_failed_and_successful_backup(
     assert readings["failed_files"] == "fhem.cfg,log/fhem.save"
     assert readings["files_failed"] == 2
     assert "last_successful_backup" not in readings
+    item = notify.pending()["testbackup:failed"]
+    assert item["level"] == "error" and "github_token is invalid" in item["message"]
+    assert item["actions"][0]["cmd"] == "set testbackup backup_now"
+    assert "fhem.cfg" in item["details"]["EN"]
 
     async def get(url):
         if url.endswith("fhem.save"):
@@ -169,6 +174,7 @@ async def test_readings_after_failed_and_successful_backup(
     assert readings["files_unchanged"] == 1
     assert readings["last_successful_backup"] == readings["last_backup"]
     put.assert_awaited_once()
+    assert notify.pending()["testbackup:failed"] is None
 
 
 @pytest.mark.asyncio

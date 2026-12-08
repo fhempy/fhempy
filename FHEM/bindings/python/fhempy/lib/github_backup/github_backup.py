@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 import aiohttp
 
 from .. import fhem, generic, utils
+from ..core import notify
 
 # multiple of 3, so the base64 chunks can be joined
 B64_CHUNK = 3 * 2**16
@@ -412,6 +413,40 @@ class github_backup(generic.FhemModule):
             await fhem.CommandDeleteReading(
                 self.hash, f"{self.hash['NAME']} (error|failed_files)"
             )
+            await notify.withdraw(self.hash, "failed")
+        else:
+            await self.notify_failed(result)
+
+    async def notify_failed(self, result):
+        """failed backup in the notification center; dismissed until the
+        error changes"""
+        name = self.hash["NAME"]
+        files = ", ".join(result["failed"])
+        details = ""
+        if files:
+            details = {
+                "DE": f"Nicht gesichert: {files}",
+                "EN": f"Not backed up: {files}",
+            }
+        await notify.publish(
+            self.hash,
+            "failed",
+            {
+                "DE": f"Backup auf GitHub fehlgeschlagen ({name})",
+                "EN": f"Backup to GitHub failed ({name})",
+            },
+            result["error"],
+            level="error",
+            details=details,
+            revision=result["error"],
+            actions=[
+                notify.action(
+                    {"DE": "Erneut versuchen", "EN": "Try again"},
+                    f"set {name} backup_now",
+                ),
+                notify.link({"DE": "Öffnen", "EN": "Open"}, f"?detail={name}"),
+            ],
+        )
 
     async def update_static_readings(self):
         await fhem.readingsSingleUpdateIfChanged(
