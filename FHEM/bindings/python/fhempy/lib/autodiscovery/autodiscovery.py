@@ -1,9 +1,11 @@
+import hashlib
 import html
 import json
 import logging
 import time
 
 from .. import fhem, generic
+from ..core import notify
 from . import residents
 from .engine import STATUS_CHECKING, Engine
 
@@ -29,6 +31,8 @@ class autodiscovery(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.engine = None
+        self._notified_ids = set()
+        self._notify_revision = ""
         self._attr_popup = 1
         self._attr_ble = "continuous"
         self._attr_ble_interval = 300
@@ -211,6 +215,51 @@ class autodiscovery(generic.FhemModule):
             )
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
+        await self.update_notification()
+
+    async def update_notification(self):
+        """found devices in the notification center (one autodiscovery
+        device publishes for all)"""
+        if self.engine is None or self.engine.frontends[:1] != [self]:
+            return
+        found = sorted(
+            self.engine.open_candidates(), key=lambda c: c.get("first_seen", 0)
+        )
+        if not found:
+            self._notified_ids = set()
+            await notify.withdraw(self.hash, "found")
+            return
+        ids = {c["id"] for c in found}
+        # a device which is gone again (Bluetooth) is no news, a new one is
+        if not ids <= self._notified_ids or not self._notify_revision:
+            self._notified_ids = ids
+            self._notify_revision = hashlib.sha256(
+                "\n".join(sorted(ids)).encode()
+            ).hexdigest()[:12]
+        count = len(found)
+        names = ", ".join(str(c.get("title") or c.get("name")) for c in found[:5])
+        if count > 5:
+            names += f" (+{count - 5})"
+        await notify.publish(
+            self.hash,
+            "found",
+            {
+                "DE": "1 neues Gerät gefunden"
+                if count == 1
+                else f"{count} neue Geräte gefunden",
+                "EN": "1 new device found"
+                if count == 1
+                else f"{count} new devices found",
+            },
+            names,
+            revision=self._notify_revision,
+            actions=[
+                notify.link(
+                    {"DE": "Einrichten", "EN": "Set up"},
+                    f"?detail={self.hash['NAME']}#found",
+                )
+            ],
+        )
 
     async def zigbee_changed(self):
         """Readings of Zigbee2MQTT, set zigbeePairing only while it runs"""
@@ -539,10 +588,17 @@ class autodiscovery(generic.FhemModule):
         ret = "".join(
             button.format(js=html.escape(js), text=text) for js, text in buttons
         )
+        # the notification center links here to open the list right away
+        found = (
+            '<script>if(location.hash=="#found"){'
+            + self.popup_javascript("list")
+            + "}</script>"
+        )
         return (
             self.ble_warning_html()
             + self.zigbee_html()
             + f'<div id="fhempyDiscoveryButtons">{ret}</div>'
+            + found
             + str(detail)
         )
 
