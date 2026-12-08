@@ -512,6 +512,7 @@ class fhempy:
                 # version sent on connect might have been dropped by FHEM
                 id_received_timestamp.pop(hash["id"], None)
                 await fhem.send_version()
+                await fhem.set_io_name(hash.get("NAME", ""))
             elif hash["msgtype"] == "function":
                 if "id" in hash:
                     time_received = time.time()
