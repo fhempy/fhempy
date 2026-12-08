@@ -21,7 +21,7 @@ import re
 import time
 
 from .. import fhem, generic, utils
-from ..core import fhemweb
+from ..core import fhemweb, notify
 from . import controller, curve, discover, pumps, render, schedule
 
 EVENT_DELAY = 1.0
@@ -361,6 +361,8 @@ class heating_control(generic.FhemModule):
         super().__init__(logger)
         self.infos = {}
         self.numeric_devices = []
+        # text of the last notification (None: not sent since start)
+        self._notified = None
         # read before: while FHEM waits for FW_detailFn it answers no
         # command of another device (e.g. global), the page would time out
         self.language = "EN"
@@ -959,6 +961,53 @@ class heating_control(generic.FhemModule):
         ]
         return ", ".join(parts) or "none"
 
+    @staticmethod
+    def alert_line(room, alert, lang):
+        if alert["kind"] == "unreachable":
+            what = "nicht erreichbar" if lang == "DE" else "unreachable"
+        else:
+            what = "Batterie schwach" if lang == "DE" else "battery low"
+            if alert.get("battery") is not None:
+                what += f" ({alert['battery']:.0f} %)"
+        return f"- {room.name}: {alert['label']} – {what}"
+
+    async def notify_alerts(self, rooms):
+        """unreachable thermostats and low batteries in the notification
+        center; a new device brings a dismissed notification back"""
+        alerts = [(room, a) for room in rooms for a in room.alerts]
+        message = {
+            lang: "\n".join(self.alert_line(room, a, lang) for room, a in alerts)
+            for lang in ("DE", "EN")
+        }
+        if message == self._notified:
+            return
+        self._notified = message
+        if not alerts:
+            await notify.withdraw(self.hash, "alerts")
+            return
+        n = len(alerts)
+        if n == 1:
+            title = {
+                "DE": "Heizung: Problem mit einem Gerät",
+                "EN": "Heating: 1 problem",
+            }
+        else:
+            title = {"DE": f"Heizung: {n} Probleme", "EN": f"Heating: {n} problems"}
+        revision = ",".join(sorted(f"{a['device']}:{a['kind']}" for _, a in alerts))
+        await notify.publish(
+            self.hash,
+            "alerts",
+            title,
+            message,
+            level="warning",
+            revision=revision,
+            actions=[
+                notify.link(
+                    {"DE": "Ansehen", "EN": "Show"}, f"?detail={self.hash['NAME']}"
+                )
+            ],
+        )
+
     async def send_set(self, definition):
         result = await fhem.run_command(
             self.hash, f"CommandSet(undef, {fhem.perlString(definition)})"
@@ -1159,6 +1208,7 @@ class heating_control(generic.FhemModule):
             "reason": self.reason,
         }
         await self.update_readings(rooms)
+        await self.notify_alerts(rooms)
         self.add_history(now)
         await self.push_live(now)
 

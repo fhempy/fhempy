@@ -79,6 +79,8 @@ heat meter use `flow_factor` to calibrate, or `fixed_flow` for a known flow.
 | `learned_curve` | learned correction per outdoor temperature: `outdoor:offset:hours` |
 | `vacation` | `off` or `<day back> <temperature>` |
 
+With a [notifications](../notifications/README.md) device, the alerts also show up in the notification center as one warning per heating control (room, device and problem). A dismissed warning comes back when another device gets a problem; it is removed when all devices are fine again.
+
 ## Set
 
 - `mode setup|auto|off`: `setup` (after define) and `off` only measure and control nothing,
