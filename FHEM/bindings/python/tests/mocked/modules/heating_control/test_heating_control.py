@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 from tests.utils import mock_fhem
 
+from fhempy.lib.core import notify
 from fhempy.lib.heating_control import controller, curve, discover, pumps, schedule
 from fhempy.lib.heating_control import heating_control as hc
 
@@ -642,6 +643,16 @@ async def test_room_shows_unreachable_thermostat_and_low_battery(module):
     r = readings()
     assert "th_bath: unreachable" in r["alerts"]
     assert "living_sensor: battery low" in r["alerts"]
+    item = notify.pending()[f"{NAME}:alerts"]
+    assert item["level"] == "warning" and item["title"]["EN"] == "Heating: 2 problems"
+    assert "- Bath: th_bath – nicht erreichbar" in item["message"]["DE"]
+    assert "living_sensor – battery low (10 %)" in item["message"]["EN"]
+    assert item["revision"] == "living_sensor:battery,th_bath:unreachable"
     module.handle_event("th_bath", "Activity", "alive")
     await asyncio.sleep(1.3)
     assert module.rooms["Bath"].view()["alerts"] == []
+    item = notify.pending()[f"{NAME}:alerts"]
+    assert item["title"]["EN"] == "Heating: 1 problem"
+    module.handle_event("living_sensor", "battery", "90")
+    await asyncio.sleep(1.3)
+    assert notify.pending()[f"{NAME}:alerts"] is None
