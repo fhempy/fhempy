@@ -18,6 +18,7 @@ FHEM:
 import asyncio
 import fnmatch
 import functools
+import hashlib
 import html
 import json
 import os
@@ -29,6 +30,7 @@ import time
 from datetime import datetime
 
 from .. import fhem, generic, utils
+from ..core import notify
 from . import helper
 
 ICON = "system_fhem_update"
@@ -560,12 +562,125 @@ class system_update(generic.FhemModule):
             updates=", ".join(u["package"] for u in self.updates) or "-",
             last_check=datetime.now().strftime(TIME_FORMAT),
         )
+        # the list works again: an earlier problem is over
+        await notify.withdraw(self.hash, "problem")
+        await self.notify_updates(held)
+        await self.notify_reboot()
         return True
+
+    # --- notification center ---
+
+    async def notify_updates(self, held):
+        """waiting updates with an install button"""
+        if not self.updates:
+            await notify.withdraw(self.hash, "updates")
+            return
+        name = self.hash["NAME"]
+        count = len(self.updates)
+        security = sum(1 for u in self.updates if u["security"])
+        lines = []
+        for u in self.updates:
+            note = " (security)" if u["security"] else ""
+            if u["package"] in held:
+                note += " (update_all)"
+            lines.append(f"- **{u['package']}** {u['installed']} → {u['new']}{note}")
+        actions = [
+            notify.action(
+                {"DE": "Jetzt installieren", "EN": "Install now"},
+                f"set {name} update",
+            )
+        ]
+        if held:
+            actions.append(
+                notify.action(
+                    {"DE": "Alle inkl. Kernel", "EN": "All incl. kernel"},
+                    f"set {name} update_all",
+                )
+            )
+        revision = hashlib.sha256(
+            "\n".join(
+                sorted(f"{u['package']}={u['new']}" for u in self.updates)
+            ).encode()
+        ).hexdigest()[:12]
+        security_de = f", davon {security} Sicherheit" if security else ""
+        security_en = f", {security} security" if security else ""
+        await notify.publish(
+            self.hash,
+            "updates",
+            {
+                "DE": f"{count} System-Updates verfügbar{security_de}",
+                "EN": f"{count} system updates available{security_en}",
+            },
+            {
+                "DE": "Vorher läuft github_backup, danach prüft fhempy, ob FHEM "
+                "und alle Dienste laufen.",
+                "EN": "github_backup runs first, afterwards fhempy checks that "
+                "FHEM and all services run.",
+            },
+            level="warning" if security else "info",
+            details="\n".join(lines),
+            revision=revision,
+            actions=actions,
+        )
+
+    async def notify_reboot(self):
+        if not await self.reboot_required():
+            await notify.withdraw(self.hash, "reboot")
+            return
+        await notify.publish(
+            self.hash,
+            "reboot",
+            {
+                "DE": "Neustart nach dem Update nötig",
+                "EN": "Reboot needed after the update",
+            },
+            {
+                "DE": "Das letzte Update wird erst nach einem Neustart aktiv "
+                "(oder automatisch mit attr reboot_time).",
+                "EN": "The last update takes effect after a reboot (or "
+                "automatically with attr reboot_time).",
+            },
+            level="warning",
+            revision=str(
+                int((await self.load_state()).get("reboot_required_since") or 0)
+            ),
+            actions=[
+                notify.action(
+                    {"DE": "Jetzt neu starten", "EN": "Reboot now"},
+                    f"set {self.hash['NAME']} reboot",
+                )
+            ],
+        )
+
+    async def notify_problem(self, problem):
+        name = self.hash["NAME"]
+        actions = []
+        if "repair" in problem or "interrupted" in problem:
+            actions.append(
+                notify.action(
+                    {"DE": "Reparieren", "EN": "Repair"}, f"set {name} repair"
+                )
+            )
+        actions.append(
+            notify.action(
+                {"DE": "Erneut prüfen", "EN": "Check again"}, f"set {name} check"
+            )
+        )
+        await notify.publish(
+            self.hash,
+            "problem",
+            {"DE": "Problem beim System-Update", "EN": "System update problem"},
+            problem,
+            level="error",
+            revision=problem,
+            actions=actions,
+        )
 
     async def failed(self, problem):
         self.logger.error(problem)
         await self.set_state("failed: " + problem, last_error=problem)
         await self.notify(problem, problem=True)
+        await self.notify_problem(problem)
 
     # --- update ---
 
@@ -724,8 +839,10 @@ class system_update(generic.FhemModule):
             text += ", reboot needed" + (
                 "" if self._attr_reboot_time else " (set reboot or attr reboot_time)"
             )
+        await self.notify_reboot()
         if problems:
             await self.notify(f"{text}, but: " + "; ".join(problems), problem=True)
+            await self.notify_problem("after the update: " + "; ".join(problems))
         else:
             await self.notify(text, important=reboot and not self._attr_reboot_time)
 
@@ -829,8 +946,10 @@ class system_update(generic.FhemModule):
             reboot_required="no",
             health="; ".join(problems) or "ok",
         )
+        await notify.withdraw(self.hash, "reboot")
         if problems:
             await self.notify("After the reboot: " + "; ".join(problems), problem=True)
+            await self.notify_problem("after the reboot: " + "; ".join(problems))
         elif self._attr_notify == "all":
             await self.notify("Reboot finished, everything runs")
 
