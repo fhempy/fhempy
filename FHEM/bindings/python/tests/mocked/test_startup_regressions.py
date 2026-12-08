@@ -206,7 +206,7 @@ async def test_worker_memory_trim_on_slow_disk(monkeypatch):
 
     monkeypatch.setattr(memory, "_get_malloc_trim", get_malloc_trim)
     monkeypatch.setattr(memory, "first_delay", lambda worker=None: 0)
-    monkeypatch.setattr(memory, "_freeze", lambda check_all=False: None)
+    monkeypatch.setattr(memory, "_freeze", lambda check_all=False, first=False: None)
     task = asyncio.create_task(memory.trim_periodically("someworker"))
     try:
         await asyncio.wait_for(started.wait(), 5)

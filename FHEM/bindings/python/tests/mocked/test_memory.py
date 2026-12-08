@@ -21,7 +21,9 @@ async def test_trim_periodically(monkeypatch):
     monkeypatch.setattr(memory, "FIRST_TRIM_DELAY", 0)
     monkeypatch.setattr(memory, "TRIM_INTERVAL", 0.01)
     monkeypatch.setattr(memory, "trim", lambda: calls.append(1))
-    monkeypatch.setattr(memory, "freeze_objects", lambda check_all=False: None)
+    monkeypatch.setattr(
+        memory, "freeze_objects", lambda check_all=False, first=False: None
+    )
     task = asyncio.create_task(memory.trim_periodically())
     await asyncio.sleep(0.1)
     task.cancel()
@@ -72,7 +74,9 @@ async def test_no_full_check_without_removed_device(monkeypatch):
     monkeypatch.setattr(memory, "TRIM_INTERVAL", 0.01)
     monkeypatch.setattr(memory, "trim", lambda: None)
     monkeypatch.setattr(
-        memory, "freeze_objects", lambda check_all=False: calls.append(check_all)
+        memory,
+        "freeze_objects",
+        lambda check_all=False, first=False: calls.append(check_all),
     )
     task = asyncio.create_task(memory.trim_periodically())
     await asyncio.sleep(0.1)
@@ -92,7 +96,9 @@ async def test_full_check_after_removed_devices(monkeypatch):
     monkeypatch.setattr(memory, "trim", lambda: None)
     monkeypatch.setattr(gc, "get_freeze_count", lambda: 1)
     monkeypatch.setattr(
-        memory, "freeze_objects", lambda check_all=False: calls.append(check_all)
+        memory,
+        "freeze_objects",
+        lambda check_all=False, first=False: calls.append(check_all),
     )
     task = asyncio.create_task(memory.trim_periodically())
     await asyncio.sleep(0.02)
@@ -115,7 +121,7 @@ async def test_freeze_without_malloc_trim(monkeypatch):
     monkeypatch.setattr(memory, "FIRST_TRIM_DELAY", 0)
     monkeypatch.setattr(memory, "TRIM_INTERVAL", 0.01)
     monkeypatch.setattr(
-        memory, "freeze_objects", lambda check_all=False: calls.append(1)
+        memory, "freeze_objects", lambda check_all=False, first=False: calls.append(1)
     )
     task = asyncio.create_task(memory.trim_periodically())
     await asyncio.sleep(0.1)
@@ -143,3 +149,44 @@ def test_libc_without_find_library(monkeypatch):
     except OSError:
         pytest.skip("no glibc")
     assert libc.malloc_trim
+
+
+def test_first_freeze_doesnt_visit_old_objects(monkeypatch):
+    """the full collection after the startup visited every object and
+    blocked the loop for a minute when they were swapped out"""
+    import gc
+
+    generations = []
+    real_collect = gc.collect
+
+    def collect(generation=2):
+        generations.append(generation)
+        return real_collect(min(generation, 1))
+
+    monkeypatch.setattr(gc, "collect", collect)
+    try:
+        memory.freeze_objects(first=True)
+        assert generations == [1]
+        assert gc.get_freeze_count() > 0
+        memory.freeze_objects()
+        assert generations == [1, 2]
+    finally:
+        gc.unfreeze()
+
+
+@pytest.mark.asyncio
+async def test_first_freeze_after_start_is_the_light_one(monkeypatch):
+    calls = []
+    monkeypatch.setattr(memory, "FIRST_TRIM_DELAY", 0)
+    monkeypatch.setattr(memory, "TRIM_INTERVAL", 0.01)
+    monkeypatch.setattr(memory, "trim", lambda: None)
+    monkeypatch.setattr(
+        memory,
+        "freeze_objects",
+        lambda check_all=False, first=False: calls.append(first),
+    )
+    task = asyncio.create_task(memory.trim_periodically())
+    await asyncio.sleep(0.1)
+    task.cancel()
+    assert calls[0] is True
+    assert len(calls) >= 2 and not any(calls[1:])
