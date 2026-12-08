@@ -188,7 +188,11 @@ def install_command(version, files):
         "  } "
         "} "
         # reload after this command finished, BindingsIo itself might be reloaded
-        "InternalTimer(gettimeofday() + 1, sub { foreach my $module (@reload) { "
+        # reloading a loaded module redefines all of its subs, Perl warns once
+        # per sub ("Subroutine X redefined") and fhem_doctor listed ~50 warnings
+        "InternalTimer(gettimeofday() + 1, sub { my $warn = $SIG{__WARN__};; "
+        "local $SIG{__WARN__} = sub { return if ($_[0] =~ m/^Subroutine \\S+ redefined/);; "
+        "$warn->(@_) if (ref($warn) eq 'CODE');; };; foreach my $module (@reload) { "
         "  my $ret = CommandReload(undef, $module);; "
         "  Log3 undef, 1, \"fhempy: reload of $module failed: $ret\" if ($ret);; "
         "} }, undef) if (@reload);; "

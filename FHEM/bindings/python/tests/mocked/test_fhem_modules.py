@@ -361,3 +361,56 @@ async def test_download_gets_controls_file_and_its_files(monkeypatch):
     assert list(files)[-1] == "FHEM/" + fhem_modules.CONTROLS_FILE
     for path in fhem_modules.controls_files(CONTROLS):
         assert files[path] == b"content of " + path.encode()
+
+
+RELOAD_WARNINGS_HARNESS = r"""
+package main;
+use strict;
+use warnings;
+our (%attr, %modules, @timers, %kv, @warnings);
+$attr{global}{modpath} = shift @ARGV;
+$modules{BindingsIo}{LOADED} = 1;
+$SIG{__WARN__} = sub { push @warnings, $_[0] };
+sub Log3 {}
+sub readingsSingleUpdate {}
+sub setKeyValue { return undef }
+sub InternalTimer { push @timers, $_[1] }
+sub gettimeofday { time }
+sub CommandReload {
+  warn "Subroutine BindingsIo_Define redefined at ./FHEM/10_BindingsIo.pm line 151.\n";
+  warn "Use of uninitialized value in concatenation\n";
+  return undef;
+}
+my $hash = { NAME => 'binding' };
+local $/;
+my $cmd = <STDIN>;
+eval $cmd;
+die $@ if $@;
+$_->(undef) foreach @timers;
+warn "Subroutine later redefined at x line 1.\n";
+print join("|", @warnings);
+"""
+
+
+@pytest.mark.skipif(shutil.which("perl") is None, reason="perl not installed")
+def test_perl_reload_hides_only_redefined_warnings(tmp_path):
+    """Reloading an updated module must not flood the log (and fhem_doctor)
+    with one "Subroutine X redefined" warning per sub."""
+    fhem_dir = tmp_path / "FHEM"
+    fhem_dir.mkdir()
+    (fhem_dir / "10_BindingsIo.pm").write_bytes(b"old")
+    harness = tmp_path / "harness.pl"
+    harness.write_text(RELOAD_WARNINGS_HARNESS)
+    result = subprocess.run(
+        ["perl", str(harness), str(tmp_path)],
+        input=fhem_modules.install_command("2.6.0", {"FHEM/10_BindingsIo.pm": b"new"}),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    warnings = result.stdout.split("|")
+    assert warnings == [
+        "Use of uninitialized value in concatenation\n",
+        # FHEM's own handler is back after the reload
+        "Subroutine later redefined at x line 1.\n",
+    ]
