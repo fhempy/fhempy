@@ -291,6 +291,40 @@ async def test_module(mocker):
 
 
 @pytest.mark.asyncio
+async def test_catalog_is_built_outside_the_event_loop(mocker):
+    """Building the list of many devices blocked the event loop (and FHEM)
+    for about a second on a Raspberry Pi."""
+    import threading
+
+    from fhempy.lib.search import search as search_module
+
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("search", None)
+    mock_fhem.attributes["search"] = {}
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
+    threads = []
+    original = search_module.build_catalog
+
+    def build(devices):
+        threads.append(threading.current_thread())
+        return original(devices)
+
+    mocker.patch.object(search_module, "build_catalog", build)
+    module = search(logger)
+    hash = {"NAME": "search", "FHEMPYTYPE": "search"}
+    await module.Define(hash, ["search", "fhempy", "search"], {})
+    for _ in range(100):
+        if mock_fhem.readings["search"].get("state") == "ready":
+            break
+        await asyncio.sleep(0.05)
+    assert mock_fhem.readings["search"]["devices"] == 4
+    assert threads and threading.main_thread() not in threads
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
 async def test_device_is_read_when_the_list_misses_it(mocker):
     fake = FakeFhem()
     mocker.patch.object(fhem, "sendCommandHash", fake.send)
