@@ -3,7 +3,7 @@ import logging
 import pytest
 from tests.utils import mock_fhem
 
-from fhempy.lib.mitemp2 import mitemp2 as mitemp2_module
+from fhempy.lib.pkg_installer import check_and_install_dependencies
 
 logger = logging.getLogger(__name__)
 
@@ -13,6 +13,9 @@ async def test_sensor_configured_after_every_connect(mocker):
     """the setup waited 30s for the first connection and stopped for good
     with an error if the sensor wasn't in range at the start"""
     mock_fhem.mock_module(mocker)
+    await check_and_install_dependencies("mitemp2")
+    from fhempy.lib.mitemp2 import mitemp2 as mitemp2_module
+
     conn = mocker.Mock()
     conn.connect = mocker.AsyncMock()
     conn.write_gatt_char = mocker.AsyncMock()
