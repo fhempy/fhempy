@@ -3,6 +3,7 @@ import datetime
 import json
 import logging
 import re
+import sqlite3
 import time
 
 import pytest
@@ -10,7 +11,7 @@ from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
 from fhempy.lib.timeline import classify, story, why
-from fhempy.lib.timeline.store import Store, day_of, day_start
+from fhempy.lib.timeline.store import Store, day_of, day_start, events_source
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
     SKIP_EVENTS,
@@ -550,10 +551,23 @@ def test_old_database_is_moved_in_chunks(tmp_path):
     assert before[3] == (7, [("hall", "rssi", 6, "9"), ("hall", "temperature", 1, "20")])
     assert before[4][0] == (now - 10, "rssi", "9")
     # a few rows per step, the answers stay the same meanwhile
+    # other modules (doif_editor history, habits import) read the view
+    def other_module():
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        table = events_source(db)
+        rows = db.execute(
+            f"SELECT ts, device, reading, value, layer FROM {table} ORDER BY ts"
+        ).fetchall()
+        db.close()
+        return table, rows
+
+    seen = other_module()
+    assert seen[0] == "all_events" and len(seen[1]) == 10
     steps = []
     while True:
         steps.append(store.migrate_step(limit=3))
         assert all_queries(store, now) == before
+        assert other_module() == seen
         if not steps[-1]:
             break
     assert steps == [3, 3, 2, 0]

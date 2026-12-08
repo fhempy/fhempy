@@ -60,6 +60,30 @@ SCHEMA = (
 # the queries read both.
 LEGACY_TABLE = "events"
 LEGACY_STORY_INDEX = "events_story"
+# all events with device, reading, layer and category as text, for other
+# modules which read the database (doif_editor history, habits import)
+EVENTS_VIEW = "all_events"
+
+
+def events_view_sql(legacy):
+    parts = [
+        f"SELECT e.ts AS ts, s.device AS device, s.reading AS reading,"
+        f" e.value AS value, s.layer AS layer, s.category AS category"
+        f" FROM ev_{layer} e JOIN series s ON s.id = e.series"
+        for layer in ("story", "trend", "tech")
+    ]
+    if legacy:
+        parts.append(
+            f"SELECT ts, device, reading, value, layer, category FROM {LEGACY_TABLE}"
+        )
+    return f"CREATE VIEW {EVENTS_VIEW} AS " + " UNION ALL ".join(parts)
+
+
+def events_source(db):
+    """name of the table with all events in a timeline database opened by
+    another module: the view of 2.28, else the table of older versions"""
+    names = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+    return EVENTS_VIEW if EVENTS_VIEW in names else LEGACY_TABLE
 
 
 # hourly rows: the last value of hours written before it was stored is the
@@ -124,6 +148,12 @@ class Store:
                 self._series[row[1:]] = row[0]
                 self._series_by_id[row[0]] = row[1:]
             self._check_legacy()
+            self._create_view()
+
+    def _create_view(self):
+        self._db.execute(f"DROP VIEW IF EXISTS {EVENTS_VIEW}")
+        self._db.execute(events_view_sql(self._legacy))
+        self._db.commit()
 
     def _check_legacy(self):
         names = {
@@ -230,6 +260,7 @@ class Store:
                     "events_device_ts",
                 ):
                     db.execute(f"DROP INDEX IF EXISTS {name}")
+                db.execute(f"DROP VIEW IF EXISTS {EVENTS_VIEW}")
                 db.execute(f"DROP TABLE IF EXISTS {LEGACY_TABLE}")
                 db.execute(
                     "INSERT OR REPLACE INTO meta VALUES ('migrated', ?)",
@@ -237,6 +268,7 @@ class Store:
                 )
                 db.commit()
                 self._check_legacy()
+                self._create_view()
                 return 0
             self._insert_events(
                 [row[1:] for row in rows if row[5] in LAYERS]
