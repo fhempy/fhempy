@@ -16,7 +16,9 @@ from all devices. The FHEM modules of fhempy have to be up to date (`update all`
 says *FHEM update needed*.
 
 New suggestions appear on the device page with *Accept* and *Reject* buttons, as readings `suggestion_<n>` and, if
-there is a [push](../push/README.md) device, on your phone.
+there is a [push](../push/README.md) device, on your phone. With a [notifications](../notifications/README.md) device
+they also show up in the notification center (one entry for all open suggestions; a single one can be accepted or
+rejected right there). A dismissed entry comes back with the next new suggestion.
 
 | Command | |
 |---|---|
