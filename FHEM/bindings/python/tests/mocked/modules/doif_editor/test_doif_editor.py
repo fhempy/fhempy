@@ -7,6 +7,8 @@ import logging
 
 import pytest
 from tests.utils import mock_fhem
+from tests.utils import catalog_fake
+from fhempy.lib.core import catalog as device_catalog
 
 from fhempy.lib import fhem
 from fhempy.lib.doif_editor import doif_editor as doif_editor_module
@@ -430,6 +432,23 @@ def test_helpers():
     assert values.reading_name("Bewässerung") == "Bewaesserung"
 
 
+EDITOR_DEVICES = {
+    "motion": {
+        "NAME": "motion",
+        "TYPE": "dummy",
+        "readings": {"state": "off"},
+        "attrs": {},
+    },
+    "light": {
+        "NAME": "light",
+        "TYPE": "dummy",
+        "readings": {"state": "off"},
+        "attrs": {},
+        "sets": "on off",
+    },
+}
+
+
 class FakeFhem:
     def __init__(self):
         self.commands = []
@@ -444,6 +463,8 @@ class FakeFhem:
 
     async def send(self, hash, cmd):
         self.commands.append(cmd)
+        if catalog_fake.is_catalog(cmd):
+            return catalog_fake.answer(cmd, EDITOR_DEVICES)
         if "my %t = map" in cmd:
             return json.dumps(
                 {
@@ -453,23 +474,7 @@ class FakeFhem:
                 }
             )
         if "getAllSets" in cmd or "'webCmd'" in cmd:
-            return json.dumps(
-                {
-                    "motion": {
-                        "NAME": "motion",
-                        "TYPE": "dummy",
-                        "readings": {"state": "off"},
-                        "attrs": {},
-                    },
-                    "light": {
-                        "NAME": "light",
-                        "TYPE": "dummy",
-                        "readings": {"state": "off"},
-                        "attrs": {},
-                        "sets": "on off",
-                    },
-                }
-            )
+            return json.dumps(EDITOR_DEVICES)
         if "my @r" in cmd:
             return json.dumps([["motion", "state", "on", 0]])
         if "-temporary" in cmd:
@@ -621,7 +626,7 @@ async def test_catalog_slow_fhem(mocker, tmp_path, monkeypatch):
     slow = {"on": True}
 
     async def send(hash, cmd):
-        if "getAllSets" in cmd and slow["on"]:
+        if ("getAllSets" in cmd or catalog_fake.is_catalog(cmd)) and slow["on"]:
             await asyncio.sleep(0.3)
         return await fake.send(hash, cmd)
 
@@ -637,6 +642,7 @@ async def test_catalog_slow_fhem(mocker, tmp_path, monkeypatch):
 
     # FHEM answered no JSON: nothing cached, asked again next time
     module._catalog = None
+    device_catalog.get().reset()
     slow["on"] = False
     mocker.patch.object(fhem, "sendCommandHash", mocker.AsyncMock(return_value="error"))
     assert json.loads(await module.get_catalog(hash, {})) == {"pending": True}

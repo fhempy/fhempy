@@ -18,6 +18,7 @@ import os
 import re
 
 from .. import fhem, generic, utils
+from ..core import catalog
 from ..dashboard import model as dashboard_model
 from . import classify
 
@@ -131,6 +132,10 @@ def overview(infos, classes, gateways=()):
         "technical": groups,
         "unassigned": sorted(unassigned, key=lambda d: d["name"].lower()),
     }
+
+
+# read again after global events (catalog), this limits the age otherwise
+CATALOG_MAX_AGE = 600
 
 
 class home_organizer(generic.FhemModule):
@@ -284,29 +289,32 @@ class home_organizer(generic.FhemModule):
         return "DE" if lang.upper() == "DE" else "EN"
 
     async def fetch(self):
-        wanted = ",".join(fhem.perlString(r) for r in dashboard_model.READINGS)
-        cmd = (
-            "my %w = map { $_ => 1 } (" + wanted + "); my (%r, %io);"
-            " foreach my $d (keys %defs) { my $h = $defs{$d};"
-            " next if (!$h || $h->{TEMPORARY} || defined($h->{SNIPPET}));"
-            " $io{$h->{IODev}{NAME}} = 1 if (ref($h->{IODev}) eq 'HASH'"
-            " && defined($h->{IODev}{NAME}));"
-            " my %rd; foreach my $k (keys %{$h->{READINGS} // {}}) {"
-            " $rd{$k} = $h->{READINGS}{$k}{VAL} if ($w{$k}) }"
-            " $r{$d} = {NAME => $d, TYPE => $h->{TYPE},"
-            " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''),"
-            " alias => AttrVal($d, 'alias', ''), room => AttrVal($d, 'room', ''),"
-            " sets => (getAllSets($d) // ''), readings => \\%rd,"
-            " attrs => { genericDeviceType => AttrVal($d, 'genericDeviceType', ''),"
-            " matterType => AttrVal($d, 'matterType', '') } } }"
-            " to_json({devices => \\%r, gateways => [keys %io]})"
-        )
-        answer = await fhem.sendCommandHash(self.hash, cmd)
-        try:
-            data = json.loads(answer)
-        except (TypeError, ValueError):
-            self.logger.error(f"Unexpected answer of FHEM: {str(answer)[:300]}")
+        """all devices from the catalog shared with the other modules: only
+        devices changed since the last time are read again"""
+        devices = await catalog.devices(self.hash, CATALOG_MAX_AGE)
+        if not devices:
             return False
+        wanted = set(dashboard_model.READINGS)
+        data = {"devices": {}, "gateways": set()}
+        for name, info in devices.items():
+            if info.get("IODev"):
+                data["gateways"].add(info["IODev"])
+            attrs = info.get("attrs") or {}
+            data["devices"][name] = {
+                "NAME": name,
+                "TYPE": info.get("TYPE", ""),
+                "FHEMPYTYPE": info.get("FHEMPYTYPE", ""),
+                "alias": attrs.get("alias", ""),
+                "room": attrs.get("room", ""),
+                "sets": info.get("sets", ""),
+                "readings": {
+                    k: v for k, v in (info.get("readings") or {}).items() if k in wanted
+                },
+                "attrs": {
+                    "genericDeviceType": attrs.get("genericDeviceType", ""),
+                    "matterType": attrs.get("matterType", ""),
+                },
+            }
         self.infos = data.get("devices", {})
         for info in self.infos.values():
             # a dummy which the dashboard shows as device (lamp, sensor, ...)
@@ -415,6 +423,8 @@ class home_organizer(generic.FhemModule):
         else:
             cmd = f"CommandDeleteAttr(undef, {fhem.perlString(f'{name} room')})"
         result = await fhem.sendCommandHash(self.hash, cmd)
+        # read again next time even if the global event comes late
+        catalog.get().invalidate([name])
         if result:
             raise ValueError(str(result))
         self.infos[name]["room"] = value
