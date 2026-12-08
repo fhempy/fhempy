@@ -11,11 +11,12 @@ query never waits for getAllSets of all devices.
 import asyncio
 import base64
 import binascii
+import functools
 import json
 import re
 import time
 
-from .. import fhem, generic
+from .. import fhem, generic, utils
 from ..core import catalog
 from . import engine
 
@@ -378,7 +379,10 @@ class search(generic.FhemModule):
         devices = await self.fetch_devices()
         if not devices:
             return
-        self._catalog = build_catalog(devices)
+        # about a second for many devices on a Raspberry Pi: not on the loop
+        self._catalog = await utils.run_blocking(
+            functools.partial(build_catalog, devices)
+        )
         self._catalog_time = time.time()
         self._hidden = HIDDEN_ROOMS | await self.technical_rooms()
         await fhem.readingsSingleUpdate(
