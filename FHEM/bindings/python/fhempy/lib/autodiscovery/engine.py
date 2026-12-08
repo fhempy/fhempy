@@ -216,8 +216,9 @@ class Engine:
             self.frontends.append(frontend)
         if not self.running:
             await self.start()
-        else:
-            await frontend.candidates_changed()
+        # sets state right away: without it a new device kept "Installation
+        # finished. Please wait..." until the first device was found
+        await frontend.candidates_changed()
 
     async def remove_frontend(self, frontend):
         if frontend in self.frontends:
