@@ -505,3 +505,11 @@ async def test_http_get_runs_in_thread(monkeypatch):
 async def test_http_get_only_https():
     with pytest.raises(ValueError):
         await utils.http_get("file:///etc/passwd")
+
+
+def test_convert2format_empty_array():
+    """rct_power warned 'Unknown RCT object , skipping it' for the empty
+    default of attr device_readings"""
+    listdef = {"format": "array"}
+    assert utils.convert2format("", listdef) == []
+    assert utils.convert2format("a, b,,c", listdef) == ["a", "b", "c"]
