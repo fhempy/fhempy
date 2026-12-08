@@ -345,3 +345,43 @@ def test_history():
     history.prune(data, NOW + datetime.timedelta(days=31))
     assert data == {"last": data["last"], "hours": {}, "days": {}, "msgs": {}}
     assert history.clean("broken") == history.new()
+
+
+@pytest.mark.asyncio
+async def test_errors_in_notification_center(mocker):
+    from fhempy.lib.core import notify
+
+    mock_fhem.mock_module(mocker)
+    module = doctor(logger)
+    module.hash = {"NAME": "doc", "FHEMPYTYPE": "doctor"}
+    sent = []
+
+    async def listener(command):
+        sent.append(command.split(" ")[0])
+
+    def err(n):
+        return {"id": f"rule:d{n}", "level": "error", "title": f"Rule d{n} broken"}
+
+    notify._pending.clear()
+    notify.register(listener)
+    try:
+        errors = [err(n) for n in range(7)]
+        await module.notify_errors(errors, "DE")
+        item = notify.pending()["doc:errors"]
+        assert item["title"] == "7 Fehler in FHEM" and item["level"] == "error"
+        assert "Rule d4 broken" in item["message"]
+        assert "Rule d5" not in item["message"] and "2 weitere" in item["message"]
+        assert item["actions"][0]["url"] == "?detail=doc"
+        revision = item["revision"]
+        # same errors: nothing sent again
+        await module.notify_errors(list(errors), "DE")
+        assert sent == ["publish"]
+        # a new error changes the revision (shown again after dismiss)
+        await module.notify_errors([*errors, err(9)], "EN")
+        item = notify.pending()["doc:errors"]
+        assert item["title"] == "8 errors in FHEM" and item["revision"] != revision
+        await module.notify_errors([], "EN")
+        assert sent == ["publish", "publish", "withdraw"]
+        assert notify.pending()["doc:errors"] is None
+    finally:
+        notify.unregister(listener)
