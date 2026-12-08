@@ -646,7 +646,7 @@ class dashboard(generic.FhemModule):
         await self.start_server()
         self.ready = True
         self.create_async_task(self.start_cameras())
-        self.create_async_task(self.calendar_loop())
+        self.create_async_task(self.calendar_loop, restart=True)
         self.arm_done_expiry()
 
     # FHEM FUNCTION

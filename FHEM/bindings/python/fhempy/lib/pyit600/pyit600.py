@@ -3,9 +3,9 @@ import logging
 import re
 
 from pyit600.exceptions import IT600AuthenticationError, IT600ConnectionError
-from pyit600.gateway_singleton import IT600GatewaySingleton
+from pyit600 import IT600Gateway
 
-from .. import fhem, generic
+from .. import fhem, generic, utils
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,27 +59,46 @@ class pyit600(generic.FhemModule):
         await fhem.readingsSingleUpdate(self.hash, "state", "connecting", 1)
 
     async def start_login(self):
-        async with IT600GatewaySingleton.get_instance(
-            host=self.host, euid=self.euid, debug=self.debug
-        ) as self.gateway:
+        """Connect and poll, after a lost connection (e.g. gateway rebooted)
+        connect again with backoff instead of giving up."""
+        errors = utils.ErrorLogger(_LOGGER)
+        while True:
             try:
-                _LOGGER.debug(f"start login")
-                await self.gateway.connect()
-                await self.gateway.poll_status(send_callback=False)
-                await self.prepare_set_commands()
-                await self.update_readings()
-            except IT600ConnectionError:
-                await fhem.readingsSingleUpdate(
-                    self.hash, "state", "Connection error", 1
-                )
-                _LOGGER.info(f"Connection error: check if you have specified gateway")
+                await self._login_and_update()
             except IT600AuthenticationError:
+                # a wrong EUID doesn't get better with a retry
                 await fhem.readingsSingleUpdate(
                     self.hash, "state", "Authentication error", 1
                 )
-                _LOGGER.info(
-                    f"Authentication error: check if you have specified gateway EUID is correctly."
+                _LOGGER.error(
+                    "Authentication error: check if the gateway EUID is correct"
                 )
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                errors.failed(
+                    "Connection to Salus gateway failed, retrying",
+                    key="connect",
+                    expected=isinstance(exc, IT600ConnectionError)
+                    or utils.is_connection_error(exc),
+                )
+                await fhem.readingsSingleUpdate(
+                    self.hash, "state", "Connection error, retrying", 1
+                )
+            await asyncio.sleep(errors.next_delay("connect", 10, 600))
+
+    async def _login_and_update(self):
+        # a new gateway object for every attempt: after async with its
+        # session is closed (the library's singleton would keep that one)
+        async with IT600Gateway(
+            host=self.host, euid=self.euid, debug=self.debug
+        ) as self.gateway:
+            _LOGGER.debug("start login")
+            await self.gateway.connect()
+            await self.gateway.poll_status(send_callback=False)
+            await self.prepare_set_commands()
+            await self.update_readings()
 
     async def prepare_set_commands(self):
         self.set_config = {
@@ -117,9 +136,7 @@ class pyit600(generic.FhemModule):
                 break
             except Exception as e:
                 if remaining_attempts == 0:
-                    await fhem.readingsSingleUpdate(
-                        self.hash, "state", "Connection timeout: retrying stopped", 1
-                    )
+                    # start_login connects again
                     raise e
                 else:
                     _LOGGER.info(

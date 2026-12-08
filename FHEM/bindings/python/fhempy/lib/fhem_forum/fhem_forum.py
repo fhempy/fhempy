@@ -50,7 +50,7 @@ class fhem_forum(generic.FhemModule):
         self.cookie = args[3]
         self.first_run = True
 
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     async def set_attr_keywords(self, hash):
         self.create_async_task(self.update_once())

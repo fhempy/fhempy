@@ -83,7 +83,7 @@ class erelax_vaillant(generic.FhemModule):
         await fhem.readingsSingleUpdate(hash, "state", "connecting", 1)
         self.username = args[3]
         self.password = args[4]
-        self.create_async_task(self.do_update_loop())
+        self.create_async_task(self.do_update_loop, restart=True)
 
     # FHEM FUNCTION
     async def Set(self, hash, args, argsh):

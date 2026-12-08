@@ -53,7 +53,7 @@ async def run_update_loop(mocker, page_status, page_html=""):
 
     mock_fhem.readings.pop("testgh", None)
     device = gh_module.geizhals(logging.getLogger(__name__))
-    mocker.patch.object(device, "create_async_task", lambda coro: coro.close())
+    mocker.patch.object(device, "create_async_task", lambda coro, restart=False: None if restart else coro.close())
     await device.Define(
         {"NAME": "testgh", "FHEMPYTYPE": "geizhals"},
         ["testgh", "fhempy", "geizhals", "https://geizhals.at/pi-5-a3065178.html"],

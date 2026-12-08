@@ -460,7 +460,7 @@ class heating_control(generic.FhemModule):
         await self.load_state()
         self._ready = True
         await self.reload()
-        self.create_async_task(self.timer_loop())
+        self.create_async_task(self.timer_loop, restart=True)
 
     def history_path(self):
         return os.path.join(

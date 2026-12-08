@@ -432,7 +432,7 @@ class nefit(generic.FhemModule):
         await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "connected", 1)
 
         if self.first_run:
-            self.create_async_task(self.update_loop())
+            self.create_async_task(self.update_loop, restart=True)
             self.first_run = False
 
     async def failed_auth_handler(self, event):

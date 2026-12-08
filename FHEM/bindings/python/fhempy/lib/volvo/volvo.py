@@ -410,7 +410,7 @@ class volvo(generic.FhemModule):
             self._update_task.cancel()
             # wait until the old update loop has stopped
             await asyncio.gather(self._update_task, return_exceptions=True)
-        self._update_task = self.create_async_task(self.update_loop())
+        self._update_task = self.create_async_task(self.update_loop, restart=True)
 
     async def update_loop(self):
         try:

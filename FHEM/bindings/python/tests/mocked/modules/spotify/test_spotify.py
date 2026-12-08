@@ -163,7 +163,7 @@ async def test_connect_retries_without_internet(mocker):
 
     mocker.patch.object(spotify_module.asyncio, "sleep", no_sleep)
     mocker.patch.object(device, "update_devices", mocker.AsyncMock())
-    mocker.patch.object(device, "create_async_task", lambda coro: coro.close())
+    mocker.patch.object(device, "create_async_task", lambda coro, restart=False: None if restart else coro.close())
 
     await device.connect_spotipy()
 

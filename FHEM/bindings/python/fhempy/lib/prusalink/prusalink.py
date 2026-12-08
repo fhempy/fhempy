@@ -26,7 +26,7 @@ class prusalink(generic.FhemModule):
         self.username = args[4]
         self.password = args[5]
 
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     async def retrieve_data(self):
         data = {}

@@ -257,7 +257,7 @@ class doctor(generic.FhemModule):
             await self.log_hook(True)
             await self.add_log(await self.log_tail())
         await self.check()
-        self.create_async_task(self.check_loop())
+        self.create_async_task(self.check_loop, restart=True)
 
     async def check_loop(self):
         while not self._stopping:

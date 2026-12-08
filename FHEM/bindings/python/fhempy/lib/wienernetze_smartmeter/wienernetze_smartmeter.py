@@ -26,7 +26,7 @@ class wienernetze_smartmeter(FhemModule):
         self.username = args[3]
         self.password = args[4]
 
-        self._updateloop = self.create_async_task(self.update_loop())
+        self._updateloop = self.create_async_task(self.update_loop, restart=True)
 
     async def update_loop(self):
         async with aiohttp.ClientSession() as session:

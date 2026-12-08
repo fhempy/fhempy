@@ -31,7 +31,7 @@ class volvo_software_update(generic.FhemModule):
 
         self.update_url = args[3]
 
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     async def update_loop(self):
         while True:

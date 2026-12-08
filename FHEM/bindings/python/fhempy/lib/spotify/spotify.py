@@ -259,8 +259,8 @@ class spotify(generic.FhemModule):
             )
             await fhem.readingsSingleUpdate(self.hash, "state", "connected", 1)
             await self.update_devices()
-            self.create_async_task(self.update_playback_loop())
-            self.create_async_task(self.update_devices_loop())
+            self.create_async_task(self.update_playback_loop, restart=True)
+            self.create_async_task(self.update_devices_loop, restart=True)
 
     async def update_playback_loop(self):
         while True:

@@ -88,7 +88,7 @@ class gfprobt(generic.FhemModule):
             self.hash,
             self._mac,
         )
-        self.create_async_task(self.update_loop())
+        self.create_async_task(self.update_loop, restart=True)
 
     async def Undefine(self, hash):
         await super().Undefine(hash)

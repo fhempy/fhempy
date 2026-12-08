@@ -200,7 +200,7 @@ class matter_bridge(generic.FhemModule):
         await fhem.readingsSingleUpdate(self.hash, "state", "starting", 1)
         await self.setup_room()
         self.create_async_task(self.run())
-        self.create_async_task(self.update_candidates_loop())
+        self.create_async_task(self.update_candidates_loop, restart=True)
 
     def set_config(self, candidates=None, exposed=None, types=None):
         config = {

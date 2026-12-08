@@ -351,8 +351,8 @@ class timeline(generic.FhemModule):
         if not await self.start_recorder():
             return
         await fhem.readingsSingleUpdate(self.hash, "state", "recording", 1)
-        self.create_async_task(self.flush_loop())
-        self.create_async_task(self.cleanup_loop())
+        self.create_async_task(self.flush_loop, restart=True)
+        self.create_async_task(self.cleanup_loop, restart=True)
         self.create_async_task(self.migrate())
 
     async def start_recorder(self):

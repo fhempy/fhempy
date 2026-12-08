@@ -141,7 +141,7 @@ class kia_hyundai(generic.FhemModule):
                 await utils.run_blocking(
                     functools.partial(self.vm.check_and_refresh_token)
                 )
-                self.create_async_task(self.update_loop())
+                self.create_async_task(self.update_loop, restart=True)
                 self._errors.success(key="login")
                 break
             except Exception:
