@@ -83,16 +83,16 @@ async def _request(session, method, url, headers, body, seconds):
     import aiohttp
 
     try:
-        async with asyncio.timeout(seconds):
-            async with session.request(
-                method, url, headers=headers or {}, json=body
-            ) as resp:
-                text = await resp.text()
-                try:
-                    data = json.loads(text)
-                except ValueError:
-                    data = {"_text": text}
-                return resp.status, data
+        async with (
+            asyncio.timeout(seconds),
+            session.request(method, url, headers=headers or {}, json=body) as resp,
+        ):
+            text = await resp.text()
+            try:
+                data = json.loads(text)
+            except ValueError:
+                data = {"_text": text}
+            return resp.status, data
     except TimeoutError as err:
         raise ProviderError("network", "timeout") from err
     except aiohttp.ClientError as err:
@@ -495,6 +495,17 @@ class OllamaProvider(Provider):
             result += cls.convert(msg)
         return result
 
+    @staticmethod
+    def tool_call(n, call):
+        fn = call.get("function") or {}
+        args = fn.get("arguments") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                args = {}
+        return {"id": f"call_{n}", "name": fn.get("name", ""), "args": args}
+
     async def complete(self, system, messages, tools):
         if not self.url:
             raise ProviderError("network", "no Ollama address")
@@ -527,16 +538,10 @@ class OllamaProvider(Provider):
                 raise ProviderError("model", text)
             raise ProviderError("other", f"HTTP {status}: {text}")
         msg = data.get("message") or {}
-        calls = []
-        for n, call in enumerate(msg.get("tool_calls") or []):
-            fn = call.get("function") or {}
-            args = fn.get("arguments") or {}
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except ValueError:
-                    args = {}
-            calls.append({"id": f"call_{n}", "name": fn.get("name", ""), "args": args})
+        calls = [
+            self.tool_call(n, call)
+            for n, call in enumerate(msg.get("tool_calls") or [])
+        ]
         usage = (
             int(data.get("prompt_eval_count") or 0),
             int(data.get("eval_count") or 0),
