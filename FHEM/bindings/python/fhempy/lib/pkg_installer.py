@@ -356,9 +356,22 @@ def platform_requirement(req):
     return req
 
 
+# apt packages needed to build these requirements from source
+BUILD_APT_PACKAGES = {
+    "dbus-python": "libdbus-1-dev libglib2.0-dev pkg-config",
+    "pybluez": "libbluetooth-dev",
+}
+
+
 def system_packages_hint(req):
     """apt packages needed to build a requirement, None if not known."""
-    if requirement_name(req) != "pygobject":
+    name = requirement_name(req)
+    if name is None and "#" in req:
+        # git+https://...#pybluez==0.30
+        name = requirement_name(req.rsplit("#", 1)[1])
+    if name in BUILD_APT_PACKAGES:
+        return BUILD_APT_PACKAGES[name]
+    if name != "pygobject":
         return None
     if has_girepository2():
         return PYGOBJECT_GIREPOSITORY2_APT
@@ -370,6 +383,18 @@ _VERIFIED_MODULES = set()
 _MANIFEST_CACHE = {}
 # requirements which failed to install, not retried until fhempy restarts
 _FAILED_REQUIREMENTS = set()
+# packages whose build from source failed: the same build fails again, a retry
+# only costs minutes of CPU on a Raspberry Pi
+_BUILD_FAILED = set()
+BUILD_FAILED_MARKERS = ("Failed to build", "subprocess-exited-with-error")
+
+
+@functools.cache
+def pip_available():
+    """venvs created by uv have no pip"""
+    import importlib.util
+
+    return importlib.util.find_spec("pip") is not None
 
 
 def invalidate_dependency_cache():
@@ -407,8 +432,7 @@ def unsupported_python(module, python_version=None):
         logger.warning("Invalid requires_python %r in %s manifest", spec, module)
         return None
     return (
-        f"{module} doesn't run on Python {python_version} yet "
-        f"(requires Python {spec})"
+        f"{module} doesn't run on Python {python_version} yet (requires Python {spec})"
     )
 
 
@@ -507,7 +531,7 @@ async def check_and_install_dependencies(module):
                                     pool,
                                     functools.partial(install_package, req, **kwargs),
                                 )
-                            if ret:
+                            if ret or req in _BUILD_FAILED:
                                 break
                             inst_tries += 1
                         if not ret:
@@ -635,7 +659,12 @@ def install_package(
             args += ["--prefix="]
     process = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env)
     _, stderr = process.communicate()
-    if process.returncode != 0 and not target and args[0] != sys.executable:
+    if (
+        process.returncode != 0
+        and not target
+        and args[0] != sys.executable
+        and pip_available()
+    ):
         logger.warning(
             "Unable to install package %s with uv, trying pip: %s",
             package,
@@ -649,11 +678,10 @@ def install_package(
         process = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env)
         _, stderr = process.communicate()
     if process.returncode != 0:
-        logger.error(
-            "Unable to install package %s: %s",
-            package,
-            stderr.decode("utf-8").lstrip().strip(),
-        )
+        error = stderr.decode("utf-8", errors="replace").lstrip().strip()
+        if any(marker in error for marker in BUILD_FAILED_MARKERS):
+            _BUILD_FAILED.add(package)
+        logger.error("Unable to install package %s: %s", package, error)
         hint = system_packages_hint(package)
         if hint:
             logger.error(
