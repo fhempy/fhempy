@@ -7,6 +7,8 @@ import sqlite3
 import threading
 import time
 
+from ..timeline.store import events_source
+
 FUNCTIONS = ("sum", "min", "max", "avg", "count", "since")
 
 
@@ -15,6 +17,7 @@ class History:
         self.path = path
         self._db = None
         self._lock = threading.Lock()
+        self._events = "events"
 
     def available(self):
         return bool(self.path) and os.path.exists(self.path)
@@ -24,6 +27,7 @@ class History:
             self._db = sqlite3.connect(
                 f"file:{self.path}?mode=ro", uri=True, check_same_thread=False
             )
+            self._events = events_source(self._db)
         return self._db
 
     def close(self):
@@ -45,7 +49,7 @@ class History:
             for device in devices:
                 rows.extend(
                     db.execute(
-                        "SELECT ts, device, reading, value FROM events"
+                        f"SELECT ts, device, reading, value FROM {self._events}"
                         " WHERE device = ? AND ts >= ? AND ts < ?"
                         " ORDER BY ts LIMIT ?",
                         (device, start, end, limit),
@@ -68,7 +72,7 @@ class History:
                 if reading is None:
                     continue
                 row = db.execute(
-                    "SELECT ts, value FROM events WHERE device = ? AND reading = ?"
+                    f"SELECT ts, value FROM {self._events} WHERE device = ? AND reading = ?"
                     " AND ts < ? AND ts >= ? ORDER BY ts DESC LIMIT 1",
                     (device, reading, start, start - days * 86400),
                 ).fetchone()
@@ -93,14 +97,14 @@ class History:
             db = self._conn()
             if function == "count":
                 row = db.execute(
-                    "SELECT COUNT(*) FROM events WHERE device = ? AND reading = ?"
+                    f"SELECT COUNT(*) FROM {self._events} WHERE device = ? AND reading = ?"
                     " AND ts >= ? AND ts < ?",
                     (device, reading, start, now),
                 ).fetchone()
                 return float(row[0])
             if function == "since":
                 row = db.execute(
-                    "SELECT MAX(ts) FROM events WHERE device = ? AND reading = ?"
+                    f"SELECT MAX(ts) FROM {self._events} WHERE device = ? AND reading = ?"
                     " AND ts < ?",
                     (device, reading, now),
                 ).fetchone()
@@ -125,7 +129,7 @@ class History:
         with self._lock:
             db = self._conn()
             rows = db.execute(
-                "SELECT value, COUNT(*) AS n FROM events WHERE device = ?"
+                f"SELECT value, COUNT(*) AS n FROM {self._events} WHERE device = ?"
                 " AND reading = ? AND ts >= ? GROUP BY value ORDER BY n DESC"
                 " LIMIT ?",
                 (device, reading, time.time() - days * 86400, limit),

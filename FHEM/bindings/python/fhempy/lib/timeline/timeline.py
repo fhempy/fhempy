@@ -13,6 +13,7 @@ import functools
 import json
 import os
 import re
+import shutil
 import time
 
 from .. import fhem, generic, utils
@@ -25,6 +26,10 @@ READINGS_INTERVAL = 60
 CLEANUP_INTERVAL = 6 * 3600
 # seconds between two chunks of the cleanup
 CLEANUP_PAUSE = 0.05
+# pause between the chunks of the migration (s)
+MIGRATE_PAUSE = 0.05
+# VACUUM after the migration only if it gives back at least this (bytes)
+COMPACT_MIN_FREED = 50 * 1024 * 1024
 INFO_RELOAD_DELAY = 5
 # story readings changing more often become tech (not security/presence,
 # their repeats are bundled)
@@ -323,15 +328,7 @@ class timeline(generic.FhemModule):
     async def run(self):
         store = Store(self.db_path())
         try:
-            await utils.run_blocking(functools.partial(store.open, False))
-            if await utils.run_blocking(functools.partial(store.needs_story_indexes)):
-                self.logger.info(
-                    "Preparing the timeline database for faster loading, "
-                    "this is done once and can take a few minutes"
-                )
-                await utils.run_blocking(
-                    functools.partial(store.create_story_indexes)
-                )
+            await utils.run_blocking(functools.partial(store.open))
             self._frequent = await utils.run_blocking(functools.partial(store.frequent))
         except Exception as exc:
             self.logger.exception("Failed to open the timeline database")
@@ -356,6 +353,7 @@ class timeline(generic.FhemModule):
         await fhem.readingsSingleUpdate(self.hash, "state", "recording", 1)
         self.create_async_task(self.flush_loop())
         self.create_async_task(self.cleanup_loop())
+        self.create_async_task(self.migrate())
 
     async def start_recorder(self):
         fhem.register_recorder_listener(
@@ -613,6 +611,64 @@ class timeline(generic.FhemModule):
             self.hash, "database_size", f"{size / 1e6:.1f} MB"
         )
         await fhem.readingsEndUpdate(self.hash, 1)
+
+    async def migrate(self):
+        """moves the events of a database of a version before 2.28 into the
+        series tables (half the size), in small chunks with pauses: the
+        timeline works meanwhile and shows old and moved events"""
+        store = self.store
+        if not await utils.run_blocking(functools.partial(store.needs_migration)):
+            return
+        self.logger.info(
+            "Moving the timeline events into the compact format in the"
+            " background, on large databases this takes a while"
+        )
+        moved = 0
+        started = time.monotonic()
+        while not self._stopping:
+            count = await utils.run_blocking(functools.partial(store.migrate_step))
+            if not count:
+                break
+            moved += count
+            await asyncio.sleep(MIGRATE_PAUSE)
+        if self._stopping:
+            return
+        self.logger.info(
+            f"Timeline events moved into the compact format ({moved} events,"
+            f" {time.monotonic() - started:.0f} s)"
+        )
+        await self.compact_if_possible()
+
+    async def compact_if_possible(self):
+        """VACUUM once after the migration if the disk has room for it: the
+        file shrinks to the size the events need now"""
+        store = self.store
+        free, page_size = await utils.run_blocking(functools.partial(store.free_pages))
+        freed = free * page_size
+        size = await utils.run_blocking(functools.partial(store.size))
+        if freed < COMPACT_MIN_FREED or freed < size * 0.2:
+            return
+        disk = await utils.run_blocking(
+            functools.partial(shutil.disk_usage, os.path.dirname(self.db_path()))
+        )
+        # VACUUM writes a copy of the used part next to the file
+        if disk.free < (size - freed) * 1.2 + COMPACT_MIN_FREED:
+            self.logger.info(
+                f"Timeline database has {freed / 1e6:.0f} MB unused space, not"
+                " enough room on the disk to give it back now"
+            )
+            return
+        self.logger.info(
+            f"Giving {freed / 1e6:.0f} MB unused space of the timeline database"
+            " back to the disk, the timeline is loading meanwhile"
+        )
+        started = time.monotonic()
+        await utils.run_blocking(functools.partial(store.compact))
+        size_after = await utils.run_blocking(functools.partial(store.size))
+        self.logger.info(
+            f"Timeline database compacted: {size / 1e6:.0f} -> "
+            f"{size_after / 1e6:.0f} MB ({time.monotonic() - started:.0f} s)"
+        )
 
     async def cleanup_loop(self):
         while not self._stopping:

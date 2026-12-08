@@ -19,6 +19,8 @@ import re
 import sqlite3
 import time
 
+from ..timeline.store import events_source
+
 # the newest days which are read
 DAYS = 14
 # layers of the timeline (timeline.store.LAYERS)
@@ -104,26 +106,29 @@ class TimelineSource:
 
     def __init__(self, paths):
         self.connections = []
+        self.tables = []
         for path in paths:
             try:
                 db = sqlite3.connect(
                     f"file:{path}?mode=ro", uri=True, check_same_thread=False
                 )
-                db.execute("SELECT 1 FROM events LIMIT 1")
+                table = events_source(db)
+                db.execute(f"SELECT 1 FROM {table} LIMIT 1")
             except sqlite3.Error:
                 continue
             self.connections.append(db)
+            self.tables.append(table)
 
     def day(self, start, end):
         """events of a day; one query per layer, so the index (layer, ts) of
         the timeline is used, not a scan of all events"""
         events = []
-        for db in self.connections:
+        for db, table in zip(self.connections, self.tables):
             for layer in LAYERS:
                 try:
                     events.extend(
                         db.execute(
-                            "SELECT ts, device, reading, value FROM events"
+                            f"SELECT ts, device, reading, value FROM {table}"
                             " WHERE layer = ? AND ts >= ? AND ts < ? LIMIT ?",
                             (layer, start, end, MAX_PER_DAY),
                         ).fetchall()
