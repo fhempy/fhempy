@@ -60,8 +60,17 @@ function fhempyStart(device) {
   function actions(s) {
     var h = "";
     if (s.id === "language") {
-      h += '<button type="button" data-lang="DE"' + (data.language === "DE" ? ' class="gs-light"' : "") + ">" + esc(tr("de")) + "</button>";
-      h += '<button type="button" data-lang="EN"' + (data.language === "EN" ? ' class="gs-light"' : "") + ">" + esc(tr("en")) + "</button>";
+      // the chosen language is filled with a check mark like a selected
+      // option, the other one is light (it looked chosen before)
+      ["DE", "EN"].forEach(function (lang) {
+        var chosen = data.language === lang;
+        var other = !chosen && (data.language === "DE" || data.language === "EN");
+        var attr = "";
+        if (chosen) attr = ' aria-pressed="true"';
+        else if (other) attr = ' class="gs-light"';
+        h += '<button type="button" data-lang="' + lang + '"' + attr + ">" +
+          (chosen ? "✓ " : "") + esc(tr(lang.toLowerCase())) + "</button>";
+      });
     } else if (s.done) {
       h += '<button type="button" class="gs-light" data-open="' + esc(s.device) + '">' + esc(tr("open")) + "</button>";
     } else if (!s.skipped) {
