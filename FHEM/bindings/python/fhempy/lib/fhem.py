@@ -605,15 +605,38 @@ def unregister_event_listener(device, callback):
         callbacks.remove(callback)
     if not callbacks:
         event_listeners.pop(device, None)
+        for key in [k for k in _dispatched if k[0] == device]:
+            del _dispatched[key]
 
 
-async def dispatch_event(device, event):
+# (device, reading) -> (value, time) of events dispatched right away. A device
+# with an event filter (setEventFilter) gets the newest value 0.3 s later
+# again in an eventlist if another fhempy device listens without filter.
+_dispatched = {}
+# an eventlist entry with the value dispatched within this time (s) is a repeat
+REPEAT_WINDOW = 2.0
+
+
+async def dispatch_event(device, event, collected=False):
+    """collected: from an eventlist (setEventFilter), skipped if the listeners
+    got the same value already"""
     parts = event.split(": ", 1)
     if len(parts) > 1:
         reading, value = parts
     else:
         reading, value = "state", parts[0]
-    for callback in list(event_listeners.get(device, [])):
+    callbacks = event_listeners.get(device)
+    if not callbacks:
+        return
+    key = (device, reading)
+    now = time.monotonic()
+    if collected:
+        last = _dispatched.get(key)
+        if last is not None and last[0] == value and now - last[1] < REPEAT_WINDOW:
+            return
+    else:
+        _dispatched[key] = (value, now)
+    for callback in list(callbacks):
         try:
             result = callback(device, reading, value)
             # plain functions are fine for listeners without anything to await
