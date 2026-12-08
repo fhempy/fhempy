@@ -58,7 +58,6 @@ def test_child_is_stopped_when_fhempy_exits(tmp_path):
     assert not process_exists(child), process_status(child)
 
 
-
 @pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_PDEATHSIG")
 def test_child_is_stopped_even_if_fhempy_blocks_sigterm(tmp_path):
     pidfile = tmp_path / "child.pid"
@@ -80,6 +79,7 @@ def test_child_is_stopped_even_if_fhempy_blocks_sigterm(tmp_path):
             break
         time.sleep(0.1)
     assert not process_exists(child), process_status(child)
+
 
 def process_status(pid):
     """State and signal masks of a process for the failure message"""
@@ -152,3 +152,45 @@ def test_crash_of_process_writing_its_own_log_is_reported(tmp_path, mocker):
     message = logger.error.call_args[0][0]
     assert message.endswith("FATAL boom")
     assert "old10\n" not in message and "old11" in message
+
+
+def test_same_crash_again_is_one_line(tmp_path, mocker):
+    """a crash loop (e.g. zigbee2mqtt without USB stick) filled the log with
+    the same lines every few seconds"""
+    logger = mocker.Mock()
+    path = tmp_path / "z2m.log"
+    for run in range(3):
+        log = child_process.OutputLog(str(path), logger)
+        proc = child_process.start(
+            [
+                "sh",
+                "-c",
+                f"echo 12:00:0{run} start; echo at port.js:{run}; "
+                "echo error: no adapter; exit 1",
+            ],
+            output_log=log,
+        )
+        assert wait_for(lambda: proc.returncode is not None)
+        assert wait_for(
+            lambda: logger.error.call_count + logger.warning.call_count == run + 1
+        )
+    assert logger.error.call_count == 1
+    assert "error: no adapter" in logger.error.call_args[0][0]
+    assert logger.warning.call_count == 2
+    assert "same output as before" in logger.warning.call_args[0][0]
+
+
+def test_restart_backoff(mocker):
+    now = [1000.0]
+    mocker.patch.object(child_process.time, "monotonic", lambda: now[0])
+    backoff = child_process.RestartBackoff(first=10, maximum=60, stable=300)
+    delays = []
+    for _ in range(5):
+        backoff.started()
+        now[0] += 5  # crashes right after the start
+        delays.append(backoff.next_delay())
+    assert delays == [10, 20, 40, 60, 60]
+    # ran long enough: the next crash restarts quickly again
+    backoff.started()
+    now[0] += 400
+    assert backoff.next_delay() == 10
