@@ -32,6 +32,10 @@ wsconnection = None
 connected_at = 0.0
 STARTUP_PHASE = 300
 release_check_lock = asyncio.Lock()
+# name of the BindingsIo device of this fhempy (from its version request)
+# and the newest version found, for the notification center
+io_name = ""
+latest_version = None
 # callbacks for events of other FHEM devices: {device name: [callback]}
 event_listeners = {}
 # recorder device name -> callback, see setEventRecorder
@@ -830,6 +834,9 @@ async def check_update():
             reason = str(error) or type(error).__name__
             await _send_version_message(update_check=f"failed: {reason}")
             return
+        global latest_version
+        latest_version = versions[0]
+        await notify_update()
         await _send_version_message(
             version_available=versions[0],
             version_options=",".join(versions),
@@ -839,6 +846,60 @@ async def check_update():
                 "Release Notes</a></html>"
             ),
         )
+
+
+async def set_io_name(name):
+    """BindingsIo asked for the version: now the update notification knows
+    which device runs set update"""
+    global io_name
+    if not name or name == io_name:
+        return
+    io_name = name
+    await notify_update()
+
+
+async def notify_update():
+    """new fhempy version in the notification center (module
+    notifications), with an Update button of the BindingsIo device"""
+    if not io_name or latest_version is None:
+        return
+    from packaging.version import InvalidVersion, Version
+
+    from .core import notify
+
+    hash = {"NAME": io_name}
+    try:
+        newer = Version(latest_version) > Version(__version__)
+    except InvalidVersion:
+        return
+    try:
+        if not newer:
+            await notify.withdraw(hash, "update")
+            return
+        await notify.publish(
+            hash,
+            "update",
+            {
+                "DE": f"fhempy {latest_version} verfügbar",
+                "EN": f"fhempy {latest_version} available",
+            },
+            {
+                "DE": f"Installiert ist {__version__}. fhempy startet nach dem "
+                "Update neu, FHEM läuft weiter.",
+                "EN": f"Installed: {__version__}. fhempy restarts after the "
+                "update, FHEM keeps running.",
+            },
+            url="https://github.com/fhempy/fhempy/releases",
+            revision=latest_version,
+            actions=[
+                notify.action(
+                    {"DE": "Jetzt aktualisieren", "EN": "Update now"},
+                    f"set {io_name} update",
+                )
+            ],
+        )
+    except Exception:
+        logger.exception("Failed to hand the update to the notification center")
 
 
 async def send_latest_release():

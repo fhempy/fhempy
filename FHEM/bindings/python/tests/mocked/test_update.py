@@ -51,6 +51,9 @@ def binding(monkeypatch):
     monkeypatch.setattr(fhem_pythonbinding.version, "__version__", "2.1.4")
     monkeypatch.setattr(fhem, "__version__", "2.1.4")
     monkeypatch.setattr(fhem, "release_check_lock", asyncio.Lock())
+    # a version request sets the BindingsIo name for the update notification
+    monkeypatch.setattr(fhem, "io_name", "")
+    monkeypatch.setattr(fhem, "latest_version", None)
     websocket = AsyncMock()
     pb = fhem_pythonbinding.fhempy(websocket)
     monkeypatch.setattr(fhem, "wsconnection", pb)
@@ -308,3 +311,34 @@ async def test_import_module_waits_for_import_in_another_thread(monkeypatch):
     partial.__spec__._initializing = False
     assert await utils.import_module("fhempy_partial_test") is partial
     assert calls == ["fhempy_partial_test"]
+
+
+@pytest.mark.asyncio
+async def test_new_version_in_notification_center(binding, monkeypatch):
+    from fhempy.lib.core import notify
+
+    pb, ws = binding
+    sent = []
+
+    async def listener(command):
+        sent.append(command)
+
+    monkeypatch.setattr(fhem, "io_name", "")
+    monkeypatch.setattr(fhem, "latest_version", None)
+    notify._pending.clear()
+    notify.register(listener)
+    try:
+        await command(pb, "checkUpdate")
+        # the BindingsIo name is not known yet
+        assert sent == []
+        await fhem.set_io_name("fhempy_local")
+        item = notify.pending()["fhempy_local:update"]
+        assert item["title"]["EN"] == "fhempy 2.1.5 available"
+        assert item["actions"][0]["cmd"] == "set fhempy_local update"
+        assert item["revision"] == "2.1.5"
+        # up to date: withdrawn
+        monkeypatch.setattr(fhem, "__version__", "2.1.5")
+        await fhem.notify_update()
+        assert notify.pending()["fhempy_local:update"] is None
+    finally:
+        notify.unregister(listener)
