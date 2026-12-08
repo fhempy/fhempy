@@ -212,12 +212,27 @@ async def test_hyundai_brand_detection_and_restart(env):
 
 @pytest.mark.asyncio
 async def test_wrong_credentials(env):
-    server, define = env
-    device, testhash = await define()
-    await device.Set(testhash, [NAME, "credentials", CLIENT_ID, "wrong"], {})
-    await wait_for(lambda r: r.get("state", "").startswith("login failed"))
-    assert server.calls == ["token:kia", "token:hyundai", "token:genesis"]
-    assert "login failed" in device.setup_html()
+    from fhempy.lib.core import notify
+
+    sent = []
+
+    async def listener(command):
+        sent.append(command.split(" ")[0])
+
+    notify._pending.clear()
+    notify.register(listener)
+    try:
+        server, define = env
+        device, testhash = await define()
+        await device.Set(testhash, [NAME, "credentials", CLIENT_ID, "wrong"], {})
+        await wait_for(lambda r: r.get("state", "").startswith("login failed"))
+        assert server.calls == ["token:kia", "token:hyundai", "token:genesis"]
+        assert "login failed" in device.setup_html()
+        # the notification center shows the refused login
+        await wait_for(lambda r: "publish" in sent)
+        assert notify.pending()[f"{NAME}:login"]["level"] == "warning"
+    finally:
+        notify.unregister(listener)
 
 
 @pytest.mark.asyncio
