@@ -62,6 +62,20 @@ def shutting_down():
     _shutting_down = True
 
 
+def _stack_of(frame):
+    """The stack of the loop thread, outermost frame first, like
+    traceback.extract_stack but without reading the source lines: that
+    happens only when a blockade is logged. Reading the sources of all
+    frames took longer than the blockade itself on a busy system, the
+    stack arrived after the callback had finished and the blockade was
+    logged without its module."""
+    stack = traceback.StackSummary.extract(
+        traceback.walk_stack(frame), lookup_lines=False
+    )
+    stack.reverse()
+    return stack
+
+
 def _module_of(stack):
     """Name of the innermost fhempy module in the stack, e.g. tuya_cloud."""
     marker = os.sep + os.path.join("fhempy", "lib") + os.sep
@@ -189,7 +203,7 @@ class LoopWatchdog:
             frame = sys._current_frames().get(self._loop_thread_id)
             if frame is None:
                 return
-            self._seen = (since, traceback.extract_stack(frame))
+            self._seen = (since, _stack_of(frame))
             self._delay_seen = (since, now, self._run_delay())
             if self._delay_seen[2] is not None and lag >= self._threshold:
                 # the thread didn't get CPU time either: decide at the next
@@ -210,8 +224,7 @@ class LoopWatchdog:
         """Called in the loop after a callback which ran >= threshold."""
         if _shutting_down:
             logger.debug(
-                f"Event loop was blocked for {duration * 1000:.0f}ms "
-                "while fhempy stops"
+                f"Event loop was blocked for {duration * 1000:.0f}ms while fhempy stops"
             )
             return
         if self._logged_since != since and self.starved(since, time.monotonic()):
