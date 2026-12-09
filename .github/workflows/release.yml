@@ -25,6 +25,8 @@ jobs:
     permissions:
       id-token: write
       contents: write
+    outputs:
+      released: ${{ steps.release.outputs.released }}
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -57,3 +59,12 @@ jobs:
         uses: python-semantic-release/upload-to-gh-release@main
         if: steps.release.outputs.released == 'true'
 
+  # the release commit changes www/fhempy/modules_news.json; its push does not
+  # start fhem_test.yml (GITHUB_TOKEN), so update the FHEM controls file here,
+  # otherwise FHEM "update all" aborts on the size mismatch (issue 1295)
+  update_controls:
+    needs: [release]
+    if: needs.release.outputs.released == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update_controls.yml
