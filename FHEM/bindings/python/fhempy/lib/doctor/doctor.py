@@ -87,6 +87,9 @@ class doctor(generic.FhemModule):
         self.logfile = ""
         self.version = 0
         self._global_task = None
+        # devices of the last check and names changed since (global events)
+        self._devices = None
+        self._changed = set()
         self._stopping = False
         self._lock = asyncio.Lock()
         self._log_lock = asyncio.Lock()
@@ -365,14 +368,26 @@ class doctor(generic.FhemModule):
             return
         words = str(value).split(" ")
         if words[0] in ("DEFINED", "DELETED", "RENAMED", "MODIFIED", "ATTR"):
-            if len(words) > 1 and words[1].endswith("_doif_editor_check"):
+            if len(words) < 2 or words[1].endswith("_doif_editor_check"):
                 return
-            self.schedule_check()
+            # RENAMED old new
+            names = words[1:3] if words[0] == "RENAMED" else words[1:2]
+            self.schedule_check(names)
         elif words[0] in ("SAVE", "UNDEFINED"):
             self.schedule_check()
 
-    def schedule_check(self):
-        self._global_task = self.later(self._global_task, GLOBAL_DELAY, self.check)
+    def schedule_check(self, names=()):
+        """check after GLOBAL_DELAY, reading only the devices of names again
+        (all devices: ~0.3s for FHEM on a Raspberry Pi 2, after every
+        modified DOIF)"""
+        self._changed.update(names)
+        self._global_task = self.later(
+            self._global_task, GLOBAL_DELAY, self.check_changed
+        )
+
+    async def check_changed(self):
+        changed, self._changed = self._changed, set()
+        await self.check(changed)
 
     # --- checks -------------------------------------------------------------
 
@@ -383,13 +398,18 @@ class doctor(generic.FhemModule):
             self.logger.error(f"Unexpected answer of FHEM: {str(answer)[:300]}")
             return default
 
-    async def fetch(self):
+    async def fetch(self, devices=None):
+        """devices: names to read (None: all)"""
         wanted = set(checks.BATTERY_READINGS) | set(checks.REACH_READINGS)
         wanted |= {"error"}
         names = ",".join(fhem.perlString(r) for r in sorted(wanted))
+        if devices is None:
+            selection = "(keys %defs)"
+        else:
+            selection = "(" + ",".join(fhem.perlString(d) for d in devices) + ")"
         cmd = (
             "my %w = map { $_ => 1 } (" + names + "); my %r;"
-            " foreach my $d (keys %defs) { my $h = $defs{$d};"
+            " foreach my $d " + selection + " { my $h = $defs{$d};"
             " next if (!$h || $h->{TEMPORARY} || defined($h->{SNIPPET}));"
             " my (%rd, $last); $last = '';"
             " foreach my $k (keys %{$h->{READINGS} // {}}) { next if ($k =~ /^\\./);"
@@ -412,11 +432,28 @@ class doctor(generic.FhemModule):
         )
         return self._json(await fhem.sendCommandHash(self.hash, cmd), None)
 
-    async def check(self):
+    async def check(self, changed=None):
+        """changed: names of the devices which changed since the last check,
+        None: read all devices"""
         async with self._lock:
-            data = await self.fetch()
-            if data is None:
-                return
+            if changed is None or self._devices is None:
+                data = await self.fetch()
+                if data is None:
+                    return
+                self._devices = data.get("devices", {})
+            else:
+                data = await self.fetch(sorted(changed))
+                if data is None:
+                    return
+                fresh = data.get("devices", {})
+                devices = dict(self._devices)
+                for name in changed:
+                    if name in fresh:
+                        devices[name] = fresh[name]
+                    else:
+                        devices.pop(name, None)
+                self._devices = devices
+            data["devices"] = self._devices
             lang = await self.language()
             infos = data.get("devices", {})
             for info in infos.values():
