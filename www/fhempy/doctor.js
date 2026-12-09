@@ -10,7 +10,7 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️" },
       loading: "Prüfe …"
     },
     EN: {
@@ -19,7 +19,7 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️" },
       loading: "Checking …"
     }
   };
@@ -35,7 +35,20 @@ function fhempyDoctor(device) {
     ["noData", "Noch keine Daten, der Verlauf füllt sich ab jetzt.", "No data yet, the history fills up from now on."],
     ["dayNames", ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]]
   ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
-  var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {};
+  // texts of links and deleting: key, German, English
+  [
+    ["openRule", "Regel öffnen", "Open rule"], ["about", "Betrifft:", "Concerns:"], ["usedIn", "Verwendet in:", "Used in:"],
+    ["del", "Löschen", "Delete"], ["delAsk", "{d} wirklich löschen?", "Really delete {d}?"],
+    ["delUsed", "Diese Regeln nutzen es noch und finden es danach nicht mehr:", "These rules still use it and won't find it afterwards:"],
+    ["delNote", "Danach „Jetzt speichern“, damit es auch nach einem Neustart von FHEM weg bleibt.", "Afterwards \u201cSave now\u201d, so it stays deleted after a restart of FHEM."],
+    ["delYes", "Ja, löschen", "Yes, delete"], ["cancel", "Abbrechen", "Cancel"],
+    ["today", "heute", "today"], ["yesterday", "gestern", "yesterday"],
+    ["timesAll", "Wann:", "When:"], ["timesOf", "Die letzten {n} von {c}:", "The last {n} of {c}:"],
+    ["firstSeen", "Zum ersten Mal: {t}", "First time: {t}"], ["inChart", "im Verlauf oben markiert", "marked in the history above"],
+    ["thisMsg", "diese Meldung", "this message"]
+  ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
+  var RULES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
+  var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {}, ask = {}, focus = null;
   var hist = null, unit = "hour", sel = null, det = null;
 
   function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
@@ -45,12 +58,13 @@ function fhempyDoctor(device) {
     cmd("get " + device + " findings", function (r) {
       try { data = JSON.parse(r); } catch (e) { root.html('<div class="dc-e">' + esc(r) + "</div>"); return; }
       lang = data.lang === "DE" ? "DE" : "EN";
+      if (focus && !(data.findings || []).some(function (f) { return f.id === focus; })) focus = null;
       show();
       loadHistory();
     });
   }
   function loadHistory() {
-    cmd("get " + device + " history " + unit, function (r) {
+    cmd("get " + device + (focus ? " history_of " + unit + " " + focus : " history " + unit), function (r) {
       try { hist = JSON.parse(r); } catch (e) { hist = null; }
       if (sel && !(hist && hist.buckets.some(function (b) { return b.key === sel; }))) { sel = null; det = null; }
       showHistory();
@@ -99,6 +113,7 @@ function fhempyDoctor(device) {
           (o !== null ? ", " + o + " " + tr("openNow") : "");
         h += '<div class="dc-c' + (x.key === sel ? " on" : "") + '" data-key="' + esc(x.key) + '" title="' + esc(title) + '">' +
           '<div class="dc-st"><i class="w" style="height:' + (x.w * 100 / max) + '%"></i><i class="e" style="height:' + (x.e * 100 / max) + '%"></i></div>' +
+          (x.k ? '<i class="dc-k" style="height:' + (x.k * 100 / max) + '%"></i>' : "") +
           (o !== null ? '<b class="dc-o" style="bottom:' + (o * 100 / max) + '%"></b>' : "") + "</div>";
       });
       h += "</div><div class=\"dc-ax\">";
@@ -107,7 +122,8 @@ function fhempyDoctor(device) {
         h += "<span>" + (show ? esc(unit === "hour" ? parseInt(x.key.substr(11, 2), 10) + ":00" : x.key.substr(8, 2) + "." + x.key.substr(5, 2) + ".") : "") + "</span>";
       });
       h += '</div><div class="dc-lg"><span><i class="e"></i>' + esc(tr("error")) + " " + esc(tr("inLog")) + '</span><span><i class="w"></i>' +
-        esc(tr("warning")) + " " + esc(tr("inLog")) + '</span><span><b class="dc-o"></b>' + esc(tr("error")) + " + " + esc(tr("warning")) + " " + esc(tr("openNow")) + "</span></div>";
+        esc(tr("warning")) + " " + esc(tr("inLog")) + '</span><span><b class="dc-o"></b>' + esc(tr("error")) + " + " + esc(tr("warning")) + " " + esc(tr("openNow")) + "</span>" +
+        (focus ? '<span><i class="k"></i>' + esc(tr("thisMsg")) + "</span>" : "") + "</div>";
       if (!sel) h += '<div class="dc-x">' + esc(tr("pick")) + "</div>";
     }
     if (sel && det && det.key === sel) {
@@ -143,12 +159,19 @@ function fhempyDoctor(device) {
       ".dc-t p{margin:3px 0 0;color:#4A525E;font-size:13px;line-height:1.4}.dc-d{margin:8px 0 0;background:#F6F7F9;border-radius:8px;padding:8px 10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#3D4450}" +
       ".dc-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.dc-b button,.dc-top button{height:28px;padding:0 12px;border-radius:14px;border:1px solid #E3E6EB;background:#fff;font-weight:600;font-size:12.5px;cursor:pointer;color:#1C2128}" +
       ".dc-b button.p,.dc-top button.p{background:#3D7FC4;border-color:#3D7FC4;color:#fff}.dc-b button.q{border:0;color:#69717D;background:transparent}" +
+      ".dc-a{color:inherit;text-decoration:underline;text-decoration-color:#9DB8D8;text-underline-offset:2px}.dc-a:hover{color:#3D7FC4}" +
+      ".dc-l{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:12.5px;color:#69717D}" +
+      ".dc-chip{display:inline-block;padding:2px 10px;border-radius:12px;background:#EEF3FA;color:#2F659E;font-weight:600;text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dc-chip:hover{background:#DCE8F6}" +
+      ".dc-b button.d{color:#C62828;border-color:#F0C9C9}.dc-b button.x{background:#C62828;border-color:#C62828;color:#fff}" +
+      ".dc-ask{margin-top:8px;background:#FDF3F3;border:1px solid #F0C9C9;border-radius:10px;padding:10px 12px}.dc-ask p{margin:6px 0 0;color:#4A525E;font-size:13px}" +
       ".dc-e{background:#FDECEC;color:#8A1F1F;border-radius:10px;padding:8px 10px}.dc-x{color:#69717D;font-size:12.5px;margin-top:10px}.dc-x a{cursor:pointer;text-decoration:underline}" +
       ".dc-hist{background:#fff;border:1px solid #E3E6EB;border-radius:14px;padding:12px 14px;margin:0 0 14px}.dc-hh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dc-hh .sp{flex:1}" +
       ".dc-seg{display:inline-flex;border:1px solid #E3E6EB;border-radius:14px;overflow:hidden}.dc-seg button{height:26px;padding:0 12px;border:0;background:#fff;font-weight:600;font-size:12.5px;cursor:pointer;color:#69717D}.dc-seg button.on{background:#3D7FC4;color:#fff}" +
       ".dc-tr{color:#4A525E;font-size:13px;margin:6px 0 10px}.dc-ch{display:flex;align-items:stretch;gap:2px;height:120px;border-bottom:1px solid #E3E6EB}" +
       ".dc-c{flex:1;position:relative;cursor:pointer;border-radius:4px 4px 0 0;min-width:0}.dc-c:hover,.dc-c.on{background:#EEF3FA}.dc-st{position:absolute;left:12%;right:12%;bottom:0;top:0;display:flex;flex-direction:column;justify-content:flex-end}" +
       ".dc-st i{display:block;width:100%}.dc-st i.e,.dc-lg i.e{background:#C62828}.dc-st i.w,.dc-lg i.w{background:#E3A008}.dc-st i:first-child{border-radius:3px 3px 0 0}" +
+      ".dc-k{position:absolute;left:30%;right:30%;bottom:0;background:#1C2128;border-radius:2px 2px 0 0;min-height:3px}.dc-lg i.k{background:#1C2128}" +
+      ".dc-tm{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:8px;font-size:12px;color:#4A525E}.dc-tm b{width:100%;font-weight:600;color:#69717D}.dc-tm span{background:#F6F7F9;border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums}" +
       ".dc-o{position:absolute;left:50%;width:7px;height:7px;margin:0 0 -3px -3.5px;border-radius:50%;background:#3D7FC4;border:1px solid #fff}" +
       ".dc-ax{display:flex;gap:2px;font-size:11px;color:#69717D;margin-top:3px}.dc-ax span{flex:1;min-width:0;white-space:nowrap;overflow:visible}" +
       ".dc-lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#69717D;margin-top:8px}.dc-lg span{display:inline-flex;align-items:center;gap:5px}.dc-lg i{display:inline-block;width:10px;height:10px;border-radius:2px}.dc-lg .dc-o{position:static;margin:0}" +
@@ -157,15 +180,71 @@ function fhempyDoctor(device) {
       "@media (max-width:700px){#fhempyDoctor{border-radius:0;padding:12px}.dc-n{min-width:0;flex:1}}" +
       "</style>");
   }
-  function buttons(f) {
-    var h = "";
-    (f.fixes || []).forEach(function (x) {
-      if (x.editor) h += '<button type="button" class="p" data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.editor) + "#rule=" + encodeURIComponent(x.rule)) + '">' + esc(tr("editor")) + "</button>";
-      else if (x.open) h += '<button type="button"' + (f.fixes.length === 1 ? ' class="p"' : "") + ' data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.open)) + '">' + esc(tr("open")) + "</button>";
-      else if (x.log && data.logfile) h += '<button type="button" data-go="' + esc(FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile)) + '">' + esc(tr("log")) + "</button>";
-      else if (x.fix === "forget_log") h += '<button type="button" class="p" data-fix="' + esc(f.id) + '">' + esc(tr("forget")) + "</button>";
-      else if (x.fix) h += '<button type="button" class="p" data-fix="' + esc(x.fix) + '">' + esc(tr(x.fix)) + "</button>";
+  function url(l) {
+    if (l.type === "DOIF" && data.editor) return FW_root + "?detail=" + encodeURIComponent(data.editor) + "#rule=" + encodeURIComponent(l.name);
+    return FW_root + "?detail=" + encodeURIComponent(l.name);
+  }
+  function a(l, cls) {
+    return '<a class="' + cls + '" href="' + esc(url(l)) + '" title="' + esc(l.name + (l.type ? " (" + l.type + ")" : "")) + '">' + esc(l.label || l.name) + "</a>";
+  }
+  // the title with the device or rule as link; links which aren't in the
+  // title (log messages) as chips below
+  function title(f) {
+    var h = esc(f.title), rest = [];
+    (f.links || []).forEach(function (l, i) {
+      var t = esc(l.label || l.name), p = i === 0 && f.kind !== "log" ? h.indexOf(t) : -1;
+      if (p >= 0) h = h.substr(0, p) + a(l, "dc-a") + h.substr(p + t.length);
+      else rest.push(l);
     });
+    return "<b>" + h + "</b>" + (rest.length ? '<div class="dc-l"><span>' + esc(tr("about")) + "</span>" + rest.map(function (l) { return a(l, "dc-chip"); }).join("") + "</div>" : "");
+  }
+  function confirmBox(f) {
+    var l = (f.links || [])[0] || { name: f.device }, used = f.used_by || [];
+    return '<div class="dc-ask"><b>' + esc(tr("delAsk", { d: l.label || l.name })) + "</b>" +
+      (used.length ? "<p>" + esc(tr("delUsed")) + '</p><div class="dc-l">' + used.map(function (u) { return a(u, "dc-chip"); }).join("") + "</div>" : "") +
+      "<p>" + esc(tr("delNote")) + '</p><div class="dc-b"><button type="button" class="x" data-del-yes="' + esc(f.device) + '">' + esc(tr("delYes")) + "</button>" +
+      '<button type="button" data-del-no="' + esc(f.id) + '">' + esc(tr("cancel")) + "</button></div></div>";
+  }
+  // 2026.12.05 10:00:01 -> "heute 10:00:01" / "Fr 05.12. 10:00:01"
+  function when(t) {
+    var d = new Date(t.substr(0, 10).replaceAll(".", "-") + "T12:00:00"), now = new Date(), clock = t.substr(11, 8);
+    var day = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12) - d;
+    if (Math.abs(day) < 3600000) return tr("today") + " " + clock;
+    if (Math.abs(day - 86400000) < 3600000) return tr("yesterday") + " " + clock;
+    return T[lang].dayNames[d.getDay()] + " " + t.substr(8, 2) + "." + t.substr(5, 2) + ". " + clock;
+  }
+  function details(f) {
+    if (f.kind !== "log") return '<div class="dc-d">' + esc(f.detail) + "</div>";
+    var times = (f.times || []).slice().reverse();
+    var h = '<div class="dc-d">' + esc(f.detail.split("\n").slice(1).join("\n") || f.title) + "</div>";
+    h += '<div class="dc-tm"><b>' + esc(tr(times.length < f.count ? "timesOf" : "timesAll", { n: times.length, c: f.count })) + "</b>" +
+      times.map(function (t) { return "<span>" + esc(when(t)) + "</span>"; }).join("") + "</div>";
+    if (f.first) h += '<div class="dc-x" style="margin-top:6px">' + esc(tr("firstSeen", { t: when(f.first) })) + ' · <a data-act="tochart">' + esc(tr("inChart")) + "</a></div>";
+    return h;
+  }
+  function btn(primary, attr, value, text) {
+    return { primary: primary, html: '<button type="button"' + (primary ? ' class="p"' : "") + " " + attr + '="' + esc(value) + '">' + esc(text) + "</button>" };
+  }
+  // the button of one fix: {primary, html} or null
+  function fixButton(f, x) {
+    var first = (f.links || [])[0], rule = first && RULES[first.type], single = f.fixes.length === 1;
+    if (x.editor) return btn(true, "data-go", FW_root + "?detail=" + encodeURIComponent(x.editor) + "#rule=" + encodeURIComponent(x.rule), tr("editor"));
+    if (x.open) return btn(single, "data-go", FW_root + "?detail=" + encodeURIComponent(x.open), tr(rule ? "openRule" : "open"));
+    if (x.delete) return { primary: false, html: '<button type="button" class="d" data-del="' + esc(f.id) + '">' + esc(tr("del")) + "</button>" };
+    if (x.log) return data.logfile ? btn(false, "data-go", FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile), tr("log")) : null;
+    if (x.fix === "forget_log") return btn(true, "data-fix", f.id, tr("forget"));
+    if (x.fix) return btn(true, "data-fix", x.fix, tr(x.fix));
+    return null;
+  }
+  function buttons(f) {
+    if (ask[f.id]) return confirmBox(f);
+    var main = [], rest = [];
+    (f.fixes || []).forEach(function (x) {
+      var b = fixButton(f, x);
+      if (b) (b.primary ? main : rest).push(b.html);
+    });
+    // the blue button always comes first
+    var h = main.concat(rest).join("");
     if (f.detail && f.kind !== "battery") h += '<button type="button" class="q" data-more="' + esc(f.id) + '">' + esc(tr("more")) + "</button>";
     h += '<button type="button" class="q" data-ignore="' + esc(f.id) + '">' + esc(tr("ignore")) + "</button>";
     return '<div class="dc-b">' + h + "</div>";
@@ -189,9 +268,9 @@ function fhempyDoctor(device) {
         if (!list.length) return;
         h += '<div class="dc-h">' + esc(tr(l)) + " (" + list.length + ")</div>";
         list.forEach(function (f) {
-          h += '<div class="dc-f ' + l + '"><div class="dc-r"><span class="dc-i">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t"><b>' + esc(f.title) + "</b>" +
+          h += '<div class="dc-f ' + l + '"><div class="dc-r"><span class="dc-i">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t">' + title(f) +
             (f.help ? "<p>" + esc(f.help) + "</p>" : "") +
-            (open[f.id] && f.detail ? '<div class="dc-d">' + esc(f.detail) + "</div>" : "") + buttons(f) + "</div></div></div>";
+            (open[f.id] && f.detail ? details(f) : "") + buttons(f) + "</div></div></div>";
         });
       });
     }
@@ -223,9 +302,26 @@ function fhempyDoctor(device) {
   root.on("click", "[data-go]", function () {
     location.href = $(this).attr("data-go");
   });
+  root.on("click", "[data-del]", function () { ask[$(this).attr("data-del")] = true; show(); });
+  root.on("click", "[data-del-no]", function () { delete ask[$(this).attr("data-del-no")]; show(); });
+  root.on("click", "[data-del-yes]", function () { ask = {}; setThen("delete " + $(this).attr("data-del-yes")); });
   root.on("click", "[data-fix]", function () { setThen("fix " + $(this).attr("data-fix")); });
   root.on("click", "[data-ignore]", function () { setThen("ignore " + $(this).attr("data-ignore")); });
-  root.on("click", "[data-more]", function () { var id = $(this).attr("data-more"); open[id] = !open[id]; show(); });
+  root.on("click", "[data-more]", function () {
+    var id = $(this).attr("data-more"), before = focus;
+    open[id] = !open[id];
+    // the history above marks the log message whose details are open
+    if (id.indexOf("log:") === 0) {
+      if (open[id]) focus = id;
+      else if (focus === id) focus = null;
+    }
+    show();
+    if (focus !== before) loadHistory();
+  });
+  root.on("click", "[data-act=tochart]", function () {
+    var top = root.find(".dc-hist").offset().top - 60;
+    $("html,body").animate({ scrollTop: top }, 200);
+  });
   root.on("click", "[data-act=check]", function () { setThen("check"); });
   root.on("click", "[data-act=unignore]", function () { setThen("unignore_all"); });
   root.on("click", "[data-unit]", function () {

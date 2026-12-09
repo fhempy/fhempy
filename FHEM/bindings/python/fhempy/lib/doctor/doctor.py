@@ -53,6 +53,8 @@ LEVELS = ("error", "warning", "info")
 # errors listed in the notification
 NOTIFY_TITLES = 5
 HISTORY_SAVE_DELAY = 60
+# log messages remembered as read
+MAX_LOG_READ = 500
 
 
 def decode(token):
@@ -77,6 +79,9 @@ class doctor(generic.FhemModule):
         # marked as read: hidden while the problem lasts, shown again when it
         # is gone and comes back (log entries: when the message comes again)
         self.read = set()
+        # log messages marked as read: {log id: time of the last line read},
+        # lines up to then aren't counted again (log file read at start)
+        self.log_read = {}
         self.log_groups = {}
         self.findings = []
         # error ids of the last notification (None: not sent since start)
@@ -85,6 +90,7 @@ class doctor(generic.FhemModule):
         self._history_task = None
         self.checked = None
         self.logfile = ""
+        self.editor = ""
         self.version = 0
         self._global_task = None
         # devices of the last check and names changed since (global events)
@@ -113,6 +119,12 @@ class doctor(generic.FhemModule):
                     "entries when the message appears again)."
                 },
                 "unread_all": {"help": "Shows the findings marked as read again."},
+                "delete": {
+                    "args": ["name"],
+                    "help": "Deletes a device or rule which is unused for "
+                    "months (only those listed as unused, see attr "
+                    "unused_days). Save afterwards to keep it deleted.",
+                },
                 "fix": {
                     "args": ["id"],
                     "text": True,
@@ -132,6 +144,11 @@ class doctor(generic.FhemModule):
                     "help": "Errors and warnings per hour (last 48 hours) or "
                     "per day (last 30 days) as JSON.",
                 },
+                "history_of": {
+                    "args": ["unit", "id"],
+                    "help": "Like history, with the count of one log message "
+                    "(id log:... from get findings) as k.",
+                },
                 "history_detail": {
                     "args": ["unit", "key"],
                     "help": "What came in an hour (2026-12-05T10) or on a day "
@@ -146,6 +163,13 @@ class doctor(generic.FhemModule):
                     "format": "int",
                     "help": "A device which didn't report for this many days "
                     "is shown as quiet.",
+                },
+                "unused_days": {
+                    "default": "90",
+                    "format": "int",
+                    "help": "A device or rule without any new reading for "
+                    "this many days is listed as unused and can be deleted "
+                    "from the list (0: off).",
                 },
                 "read_log": {
                     "default": "1",
@@ -215,6 +239,12 @@ class doctor(generic.FhemModule):
         data = self._read_json(self.data_path())
         self.ignored = {str(i) for i in data.get("ignored", [])}
         self.read = {str(i) for i in data.get("read", [])}
+        log_read = data.get("log_read")
+        self.log_read = (
+            {str(k): str(v) for k, v in log_read.items()}
+            if isinstance(log_read, dict)
+            else {}
+        )
         self.history = history.clean(self._read_json(self.history_path()))
 
     def history_path(self):
@@ -230,7 +260,11 @@ class doctor(generic.FhemModule):
 
     async def save(self):
         text = json.dumps(
-            {"ignored": sorted(self.ignored), "read": sorted(self.read)},
+            {
+                "ignored": sorted(self.ignored),
+                "read": sorted(self.read),
+                "log_read": self.log_read,
+            },
             ensure_ascii=False,
         )
         await utils.run_blocking(functools.partial(self._write, text))
@@ -345,7 +379,9 @@ class doctor(generic.FhemModule):
             before = set(groups)
             copy = {key: dict(group) for key, group in groups.items()}
             result, entries = await utils.run_blocking(
-                functools.partial(checks.group_log_lines, lines, copy)
+                functools.partial(
+                    checks.group_log_lines, lines, copy, dict(self.log_read)
+                )
             )
             if history.add_log(self.history, entries):
                 self.history_changed()
@@ -403,6 +439,7 @@ class doctor(generic.FhemModule):
         wanted = set(checks.BATTERY_READINGS) | set(checks.REACH_READINGS)
         wanted |= {"error"}
         names = ",".join(fhem.perlString(r) for r in sorted(wanted))
+        reach = ",".join(fhem.perlString(r) for r in sorted(checks.REACH_READINGS))
         if devices is None:
             selection = "(keys %defs)"
         else:
@@ -411,16 +448,18 @@ class doctor(generic.FhemModule):
             selection = "(@{[" + ",".join(fhem.perlString(d) for d in devices) + "]})"
         cmd = (
             "my %w = map { $_ => 1 } (" + names + "); my %r;"
+            " my %x = map { $_ => 1 } (" + reach + ");"
             " foreach my $d " + selection + " { my $h = $defs{$d};"
             " next if (!$h || $h->{TEMPORARY} || defined($h->{SNIPPET}));"
-            " my (%rd, $last); $last = '';"
+            " my (%rd, $last, $other); $last = ''; $other = '';"
             " foreach my $k (keys %{$h->{READINGS} // {}}) { next if ($k =~ /^\\./);"
             " my $t = $h->{READINGS}{$k}{TIME} // ''; $last = $t if ($t gt $last);"
+            " $other = $t if (!$x{$k} && $t gt $other);"
             " $rd{$k} = $h->{READINGS}{$k}{VAL} if ($w{$k}) }"
             " $r{$d} = {NAME => $d, TYPE => $h->{TYPE},"
             " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''), STATE => ($h->{STATE} // ''),"
             " alias => AttrVal($d, 'alias', ''), disable => AttrVal($d, 'disable', 0),"
-            " readings => \\%rd, last => $last,"
+            " readings => \\%rd, last => $last, last_other => $other,"
             " DEF => ($h->{TYPE} =~ /^(?:DOIF|notify|at|watchdog)$/"
             " ? ($h->{DEF} // '') : '') } }"
             " my ($ed) = grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'doif_editor' }"
@@ -458,15 +497,14 @@ class doctor(generic.FhemModule):
             data["devices"] = self._devices
             lang = await self.language()
             infos = data.get("devices", {})
-            for info in infos.values():
-                info["TOOL"] = info.get("FHEMPYTYPE") in TOOL_FHEMPY
-            if self.hash["NAME"] in infos:
-                infos[self.hash["NAME"]]["TOOL"] = True
+            self.mark_tools(infos)
+            self.editor = data.get("editor", "")
             findings = checks.device_findings(
                 infos,
                 lang,
                 dead_days=int(self._attr_dead_days or checks.DEAD_DAYS),
-                editor=data.get("editor", ""),
+                editor=self.editor,
+                unused_days=self.unused_days(),
             )
             findings += checks.global_findings(data, lang)
             self.findings = findings
@@ -481,8 +519,24 @@ class doctor(generic.FhemModule):
             self.checked = time.time()
             await self.publish()
 
+    def mark_tools(self, infos):
+        for info in infos.values():
+            info["TOOL"] = info.get("FHEMPYTYPE") in TOOL_FHEMPY
+        if self.hash["NAME"] in infos:
+            infos[self.hash["NAME"]]["TOOL"] = True
+
+    def unused_days(self):
+        try:
+            return max(0, int(self._attr_unused_days))
+        except (TypeError, ValueError):
+            return checks.UNUSED_DAYS
+
     def visible(self, lang):
-        log = checks.log_findings(self.log_groups, lang) if self.log_groups else []
+        log = (
+            checks.log_findings(self.log_groups, lang, self._devices or {})
+            if self.log_groups
+            else []
+        )
         hidden = self.ignored | self.read
         items = [f for f in self.findings + log if f["id"] not in hidden]
         return sorted(items, key=lambda f: LEVELS.index(f["level"]))
@@ -565,6 +619,7 @@ class doctor(generic.FhemModule):
                 "version": self.version,
                 "log": str(self._attr_read_log) == "1",
                 "logfile": self.logfile,
+                "editor": self.editor,
             }
         )
 
@@ -575,6 +630,20 @@ class doctor(generic.FhemModule):
             {
                 "unit": unit,
                 "buckets": history.series(self.history, unit, now),
+                "trend": history.trend(self.history, now),
+                "since": min(self.history["hours"], default=""),
+            }
+        )
+
+    def get_history_of(self, hash, params):
+        now = datetime.datetime.now()
+        unit = "day" if str(params.get("unit", "")) == "day" else "hour"
+        message = str(params.get("id", ""))
+        return dumps(
+            {
+                "unit": unit,
+                "id": message,
+                "buckets": history.series(self.history, unit, now, message),
                 "trend": history.trend(self.history, now),
                 "since": min(self.history["hours"], default=""),
             }
@@ -605,7 +674,9 @@ class doctor(generic.FhemModule):
     async def set_mark_all_read(self, hash, params):
         self.read |= {f["id"] for f in self.findings}
         # log entries are forgotten until the message comes again
-        self.log_groups = {}
+        groups, self.log_groups = self.log_groups, {}
+        for key, group in groups.items():
+            self.remember_read(key, group["last"])
         await self.save()
         await self.publish()
         return ""
@@ -615,6 +686,50 @@ class doctor(generic.FhemModule):
         await self.save()
         await self.publish()
         return ""
+
+    async def set_delete(self, hash, params):
+        """deletes a device or rule which is listed as unused; FHEM is asked
+        again right before, so nothing which became active meanwhile is
+        deleted"""
+        name = str(params["name"])
+        async with self._lock:
+            data = await self.fetch([name])
+            infos = dict(self._devices or {})
+            fresh = (data or {}).get("devices", {})
+            if name in fresh:
+                infos[name] = fresh[name]
+            info = fresh.get(name)
+            unused = None
+            if info is not None:
+                self.mark_tools(infos)
+                unused = checks.unused_finding(
+                    name,
+                    info,
+                    "EN",
+                    datetime.datetime.now(),
+                    self.unused_days(),
+                    infos,
+                )
+            if unused is None:
+                return f"{name} is not unused, not deleted"
+            result = await fhem.sendCommandHash(
+                hash, f"CommandDelete(undef, {fhem.perlString(name)})"
+            )
+        result = str(result or "").strip()
+        if result:
+            return result
+        self.logger.info(f"Deleted {name}, unused since {info.get('last', '')}")
+        await self.check([name])
+        return ""
+
+    def remember_read(self, key, last):
+        """log lines of the group up to last are not counted again, also
+        after a restart: the count starts at 0"""
+        self.log_read[checks.log_id(key)] = last
+        if len(self.log_read) > MAX_LOG_READ:
+            oldest = sorted(self.log_read, key=self.log_read.get)
+            for id_ in oldest[: len(self.log_read) - MAX_LOG_READ]:
+                del self.log_read[id_]
 
     async def set_fix(self, hash, params):
         fix = str(params["id"])
@@ -632,7 +747,8 @@ class doctor(generic.FhemModule):
             return str(result or "")
         if fix.startswith("log:"):
             for key in [k for k in self.log_groups if checks.log_id(k) == fix]:
-                del self.log_groups[key]
+                self.remember_read(key, self.log_groups.pop(key)["last"])
+            await self.save()
             await self.publish()
             return ""
         return f"unknown fix {fix}"

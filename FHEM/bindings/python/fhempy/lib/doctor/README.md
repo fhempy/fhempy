@@ -18,8 +18,15 @@ define doctor fhempy doctor
 | 🧩 **Rules with errors** | DOIF, notify, at, watchdog with an `error` reading; *Open in editor* opens the DOIF in the Automations editor |
 | ⚠️ **Devices reporting errors** | the state of the device or module says error/failed |
 | 📜 **Errors in the FHEM log** | every log line of level 0–2, grouped (messages which only differ in numbers, addresses or line numbers are one entry with a count) and explained for known messages: missing module or Perl package, unknown command, missing Perl function, *Please define ... first*, network timeouts, Perl warnings and syntax errors, missing files and permissions |
+| 🕸️ **Unused for months** | devices, DOIF, notify and watchdog without any new reading for 90 days (attr `unused_days`), disabled ones too, and devices unreachable for that long (only readings other than state/availability/connection count, they are often refreshed while the device is gone); *Delete* removes them right from the list after a confirmation which lists the rules still using the device |
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
+
+Every device and rule in a finding is a link: the name in the title opens the device page, a DOIF opens in the Automations editor (when a doif_editor device exists). Devices named in a log message are shown below it as links.
+
+Nothing is deleted on its own. *Delete* asks first and shows which rules still use the device; FHEM is asked again right before deleting, so a device which reported meanwhile is not deleted. Save afterwards (*Save now*), otherwise the device is back after a restart of FHEM.
+
+*Details* of a log entry list when it came (the last 20 times, and the first time) and mark this message in dark in the history chart above, so a "100×" shows whether it was one burst or every day. *Read* sets the count to 0 for good: lines read again from the log file after a restart are not counted again, the entry comes back with the next new line only.
 
 Every finding can be hidden for good (*Don't show again*), log entries can be marked as read (they come back when the message appears again). *Mark all as read* (`set doctor mark_all_read`) marks every error, warning and note as read at once: a log entry comes back when the message appears again, any other finding when its problem was gone and comes again.
 
@@ -46,9 +53,11 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor unignore_all` | shows all hidden findings again |
 | `set doctor mark_all_read` | marks all errors, warnings and notes as read |
 | `set doctor unread_all` | shows the findings marked as read again |
+| `set doctor delete <name>` | deletes a device or rule listed as unused (nothing else) |
 | `set doctor fix save` / `fix motd` / `fix log:<id>` | saves, hides the security notice, marks a log entry as read |
 | `get doctor findings` | all findings as JSON |
 | `get doctor history hour` / `history day` | errors and warnings per hour / day as JSON |
+| `get doctor history_of hour log:<id>` | like `history`, with the count of one log message as `k` |
 | `get doctor history_detail day 2026-12-05` | what came on a day (or `hour 2026-12-05T10`) as JSON |
 
 ## Attributes
@@ -56,5 +65,6 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | Attribute | |
 |---|---|
 | `dead_days` | days without a reading after which a device counts as quiet (default 7) |
+| `unused_days` | days without a reading after which a device or rule is listed as unused and can be deleted (default 90, `0`: off) |
 | `read_log` | `1` (default): errors of the FHEM log are shown, `0`: not |
 | `language` | `DE` or `EN`, default from `attr global language` |

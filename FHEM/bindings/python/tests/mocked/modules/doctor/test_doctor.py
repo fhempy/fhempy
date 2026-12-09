@@ -9,7 +9,7 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.doctor import checks
+from fhempy.lib.doctor import checks, history
 from fhempy.lib.doctor.doctor import doctor
 
 logger = logging.getLogger(__name__)
@@ -74,7 +74,13 @@ def test_device_findings():
         "offline:Zigbee",
         "rule:di_test",
         "state:Hue",
+        "unused:Aus",
     }
+    assert found["unused:Aus"]["title"] == "Aus ist seit 6 Jahren deaktiviert"
+    assert {"delete": "Aus"} in found["unused:Aus"]["fixes"]
+    assert found["battery:Fenster"]["links"] == [
+        {"name": "Fenster", "label": "Fenster Bad", "type": "MQTT2_DEVICE"}
+    ]
     assert found["battery:Fenster"]["title"] == "Batterie von Fenster Bad schwach (8 %)"
     assert found["dead:Alt"]["title"] == "Alt meldet sich seit 15 Tagen nicht"
     assert found["offline:Plug"]["title"].endswith("(state: unreachable)")
@@ -83,6 +89,75 @@ def test_device_findings():
         "rule": "di_test",
     }
     assert found["rule:di_test"]["level"] == "error"
+
+
+def test_unused_devices_and_rules():
+    items = {
+        i["NAME"]: i
+        for i in [
+            dev("Sensor", readings={"battery": "5"}, last="2026-08-01 10:00:00"),
+            dev("Sensor2", last="2026-11-01 10:00:00"),
+            dev(
+                "di_old",
+                "DOIF",
+                last="2026-07-01 10:00:00",
+                DEF="([Sensor:temperature] > 25) (set Fan on)",
+            ),
+            dev("n_new", "notify", DEF="Sensor:on set Lamp on"),
+            dev("n_other", "notify", DEF="Sensor2.x:on set Sensor20 on"),
+            dev("at_old", "at", last="2026-01-01 10:00:00", DEF="*10:00 set x on"),
+            dev("Tool", "fhempy", last="2020-01-01 00:00:00", TOOL=True),
+            dev("Dummy", "dummy", last="2020-01-01 00:00:00"),
+            dev("Empty", readings={}, last=""),
+        ]
+        + [dev(n) for n in ("Fan", "Lamp", "x", "Sensor20")]
+    }
+    found = {
+        f["id"]: f
+        for f in checks.device_findings(items, "EN", NOW, editor="automations")
+    }
+    assert set(found) == {"unused:Sensor", "unused:di_old", "dead:Sensor2"}
+    sensor = found["unused:Sensor"]
+    assert sensor["level"] == "info"
+    assert sensor["title"] == "Sensor unused for 4 months"
+    assert "2026-08-01" in sensor["help"]
+    assert sensor["fixes"] == [{"open": "Sensor"}, {"delete": "Sensor"}]
+    assert [u["name"] for u in sensor["used_by"]] == ["di_old", "n_new"]
+    rule = found["unused:di_old"]
+    assert rule["title"] == "Rule di_old hasn't done anything for 5 months"
+    assert rule["fixes"][0] == {"editor": "automations", "rule": "di_old"}
+    assert rule["used_by"] == []
+    # off
+    found = checks.device_findings(items, "EN", NOW, unused_days=0)
+    assert "unused:Sensor" not in {f["id"] for f in found}
+    assert "battery:Sensor" in {f["id"] for f in found}
+
+
+def test_rule_uses_device_name_only_as_whole_word():
+    assert checks.uses("([lamp:state] eq 'on')", "lamp")
+    assert checks.uses("lamp:on set x off", "lamp")
+    assert checks.uses("(set lamp on)", "lamp")
+    assert not checks.uses("set lamp2 on", "lamp")
+    assert not checks.uses("set lamp.1 on", "lamp")
+    assert not checks.uses("set my_lamp on", "lamp")
+    assert checks.uses("set lamp.1 on", "lamp.1")
+
+
+def test_log_findings_link_devices():
+    groups = checks.group_log(
+        checks.parse_log(
+            [
+                "2026.12.05 10:00:01 1: Sensor: set on failed, global error\n",
+                "2026.12.05 10:00:02 2: Unknown command xyz\n",
+            ]
+        )
+    )
+    found = checks.log_findings(groups, "EN", {"Sensor": dev("Sensor", alias="Bad")})
+    links = {f["title"]: f["links"] for f in found}
+    assert next(v for k, v in links.items() if "Sensor" in k) == [
+        {"name": "Sensor", "label": "Bad", "type": "MQTT2_DEVICE"}
+    ]
+    assert next(v for k, v in links.items() if "xyz" in k) == []
 
 
 def test_expired_login():
@@ -150,7 +225,13 @@ def test_log_groups():
 class FakeFhem:
     def __init__(self):
         self.commands = []
+        # the module checks with the real time: move the times along
+        shift = datetime.datetime.now() - NOW
         self.devices = infos()
+        for info in self.devices.values():
+            last = checks.parse_time(info["last"])
+            info["last"] = str(last + shift)[:19]
+        self.deleted = []
         self.unsaved = 2
         self.buffer = []
 
@@ -171,6 +252,12 @@ class FakeFhem:
         if "'.doctorLog'} = []" in cmd:
             lines, self.buffer = self.buffer, []
             return json.dumps(lines)
+        if "CommandDelete" in cmd:
+            name = cmd.split("'")[1]
+            self.deleted.append(name)
+            self.devices.pop(name)
+            self.unsaved += 1
+            return ""
         if "CommandSave" in cmd:
             self.unsaved = 0
             return ""
@@ -233,6 +320,8 @@ async def test_module(mocker, tmp_path, monkeypatch):
     hist = json.loads(await module.get_history(hash, {"unit": "day"}))
     assert hist["unit"] == "day" and len(hist["buckets"]) == 30
     assert hist["buckets"][-1]["open"] is not None
+    of = json.loads(module.get_history_of(hash, {"unit": "hour", "id": "log:x"}))
+    assert of["id"] == "log:x" and all(b["k"] == 0 for b in of["buckets"])
     detail = json.loads(
         await module.get_history_detail(hash, {"unit": "hour", "key": "2026-12-05T10"})
     )
@@ -250,11 +339,20 @@ async def test_module(mocker, tmp_path, monkeypatch):
     assert mock_fhem.readings["doc"]["state"] == "ok"
     stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
     assert "battery:Fenster" in stored["read"]
-    # a log message which comes again is shown again
+    # lines read before (log file read again at a restart) stay read
+    stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
+    assert len(stored["log_read"]) == 3
     fake.buffer = [LOG[4]]
     await module.handle_event("doc", "log_new", "1")
-    ids = [f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]]
-    assert len(ids) == 1 and ids[0].startswith("log:")
+    assert json.loads(await module.get_findings(hash, {}))["findings"] == []
+    # a log message which comes again is shown again, counted from 0
+    fake.buffer = [LOG[4].replace("10:07:00", "11:07:00")]
+    await module.handle_event("doc", "log_new", "1")
+    found = json.loads(await module.get_findings(hash, {}))["findings"]
+    assert len(found) == 1 and found[0]["id"].startswith("log:")
+    assert found[0]["count"] == 1
+    assert found[0]["times"] == ["2026.12.05 11:07:00"]
+    ids = [f["id"] for f in found]
     # a problem which is gone and comes back is shown again
     module.read.add("battery:Gone")
     await module.check()
@@ -263,6 +361,17 @@ async def test_module(mocker, tmp_path, monkeypatch):
     ids = [f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]]
     assert "battery:Fenster" in ids
     assert "unknown fix" in await module.set_fix(hash, {"id": "nope"})
+
+    # deleting: only what is listed as unused
+    assert "unused:Aus" in [f["id"] for f in module.findings]
+    answer = await module.set_delete(hash, {"name": "Fenster"})
+    assert "not unused" in answer and fake.deleted == []
+    assert await module.set_delete(hash, {"name": "Aus"}) == ""
+    assert fake.deleted == ["Aus"]
+    assert any(c == "CommandDelete(undef, 'Aus')" for c in fake.commands)
+    ids = [f["id"] for f in module.findings]
+    assert "unused:Aus" not in ids and "unsaved" in ids
+    assert "not unused" in await module.set_delete(hash, {"name": "Aus"})
 
     # global changes check again
     count = sum("structChangeHist" in c for c in fake.commands)
@@ -342,9 +451,9 @@ async def test_add_log_groups_in_thread_and_keeps_removed_entries_removed(mocker
     # an entry fixed while the next lines are grouped stays removed
     original = checks.group_log_lines
 
-    def slow(lines, groups):
+    def slow(lines, groups, read=None):
         module.log_groups.pop("Cannot load module MAX", None)
-        return original(lines, groups)
+        return original(lines, groups, read)
 
     mocker.patch.object(checks, "group_log_lines", slow)
     await module.add_log(["2026.12.05 10:00:02 1: Other problem\n"])
@@ -432,3 +541,74 @@ async def test_errors_in_notification_center(mocker):
         assert notify.pending()["doc:errors"] is None
     finally:
         notify.unregister(listener)
+
+
+def test_period():
+    now = datetime.datetime(2026, 12, 5)
+    assert checks.period("DE", datetime.datetime(2026, 9, 1), now) == "3 Monaten"
+    assert checks.period("EN", datetime.datetime(2026, 9, 6), now) == "2 months"
+    assert checks.period("DE", datetime.datetime(2026, 11, 1), now) == "einem Monat"
+    assert checks.period("EN", datetime.datetime(2024, 1, 1), now) == "2 years"
+
+
+def test_unreachable_for_months_can_be_deleted():
+    items = {
+        # availability is refreshed by the bridge, nothing else came
+        "Gone": dev(
+            "Gone",
+            readings={"availability": "offline"},
+            last="2026-12-05 11:00:00",
+            last_other="2026-07-10 08:00:00",
+        ),
+        "Short": dev(
+            "Short",
+            readings={"availability": "offline"},
+            last_other="2026-11-20 08:00:00",
+        ),
+        "Old": dev(
+            "Old", readings={"state": "unreachable"}, last="2026-06-01 10:00:00"
+        ),
+    }
+    found = {f["id"]: f for f in checks.device_findings(items, "DE", NOW)}
+    assert set(found) == {"unused:Gone", "offline:Short", "unused:Old"}
+    gone = found["unused:Gone"]
+    assert gone["title"] == "Gone seit 4 Monaten nicht erreichbar"
+    assert "2026-07-10" in gone["help"] and {"delete": "Gone"} in gone["fixes"]
+    assert found["unused:Old"]["title"] == "Old seit 6 Monaten nicht erreichbar"
+
+
+def test_history_of_one_message():
+    data = history.new()
+    lines = [
+        "2026.12.05 10:00:01 1: Cannot load module MAX\n",
+        "2026.12.05 10:30:01 1: Cannot load module MAX\n",
+        "2026.12.05 11:00:01 2: Other problem\n",
+    ]
+    _, entries = checks.group_log_lines(lines, {})
+    history.add_log(data, entries)
+    message = checks.log_id("Cannot load module MAX")
+    now = datetime.datetime(2026, 12, 5, 12, 0, 0)
+    hours = {b["key"]: b for b in history.series(data, "hour", now, message)}
+    assert hours["2026-12-05T10"]["k"] == 2 and hours["2026-12-05T11"]["k"] == 0
+    assert "k" not in history.series(data, "day", now)[-1]
+    assert history.series(data, "day", now, message)[-1]["k"] == 2
+
+
+def test_log_times_and_read():
+    lines = [f"2026.12.05 10:0{n}:00 1: Cannot load module MAX\n" for n in range(3)]
+    groups, _ = checks.group_log_lines(lines, {})
+    group = groups["Cannot load module MAX"]
+    assert group["times"] == [
+        "2026.12.05 10:00:00",
+        "2026.12.05 10:01:00",
+        "2026.12.05 10:02:00",
+    ]
+    read = {checks.log_id("Cannot load module MAX"): "2026.12.05 10:01:00"}
+    groups, entries = checks.group_log_lines(lines, {}, read)
+    assert groups["Cannot load module MAX"]["count"] == 1
+    # the history still counts all of them
+    assert len(entries) == 3
+    many = [f"2026.12.05 10:{n:02d}:00 1: Cannot load module MAX\n" for n in range(30)]
+    groups, _ = checks.group_log_lines(many, {})
+    times = groups["Cannot load module MAX"]["times"]
+    assert len(times) == checks.MAX_TIMES and times[-1] == "2026.12.05 10:29:00"
