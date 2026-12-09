@@ -47,12 +47,13 @@ class tibber(generic.FhemModule):
                 return
             except Exception as ex:
                 self._errors.failed(
-                    "Failed to connect to Tibber, retry in 60s", key="connect"
+                    "Failed to connect to Tibber, retrying in the background",
+                    key="connect",
                 )
                 await fhem.readingsSingleUpdate(
                     self.hash, "state", f"connection failed: {ex}", 1
                 )
-                await asyncio.sleep(60)
+                await self._errors.wait(60, key="connect")
                 continue
             self._errors.success(key="connect")
             if home is not None:
@@ -151,9 +152,10 @@ class tibber(generic.FhemModule):
                 await home.update_info()
             except Exception:
                 self._errors.failed(
-                    "Failed to update data from tibber, retry in 60s", key="consumption"
+                    "Failed to update data from tibber, retrying in the background",
+                    key="consumption",
                 )
-                await asyncio.sleep(60)
+                await self._errors.wait(60, key="consumption")
                 continue
             self._errors.success(key="consumption")
 
@@ -221,9 +223,10 @@ class tibber(generic.FhemModule):
                     await home.update_info()
                 except Exception:
                     self._errors.failed(
-                        "Failed to update data from tibber, retry in 60s", key="price"
+                        "Failed to update data from tibber, retrying in the background",
+                        key="price",
                     )
-                    await asyncio.sleep(60)
+                    await self._errors.wait(60, key="price")
                     continue
                 self._errors.success(key="price")
 
@@ -295,9 +298,10 @@ class tibber(generic.FhemModule):
                     await home.update_info()
                 except Exception:
                     self._errors.failed(
-                        "Failed to update data from tibber, retry in 60s", key="periods"
+                        "Failed to update data from tibber, retrying in the background",
+                        key="periods",
                     )
-                    await asyncio.sleep(60)
+                    await self._errors.wait(60, key="periods")
                     continue
                 self._errors.success(key="periods")
 
