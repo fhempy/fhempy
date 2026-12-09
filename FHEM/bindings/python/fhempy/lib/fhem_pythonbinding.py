@@ -35,6 +35,8 @@ from .core.zeroconf import zeroconf
 from .json_utils import json_dumps, json_loads
 
 logger = logging.getLogger(__name__)
+# replies slower than this are logged as error (FHEM waits for them)
+SLOW_REPLY_MS = 1000
 
 loadedModuleInstances = {}
 moduleLoadingRunning = {}
@@ -363,7 +365,7 @@ class fhempy:
         fhem.setFunctionInactive(hash)
 
     def _log_reply(self, retHash, duration):
-        if duration > 1000:
+        if duration > SLOW_REPLY_MS:
             logger.error(
                 f"<<< {int(retHash['id']):08d} {duration:.2f}ms: "
                 f"{describe_hash(retHash)}"
