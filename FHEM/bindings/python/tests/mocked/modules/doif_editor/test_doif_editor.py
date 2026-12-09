@@ -647,3 +647,46 @@ async def test_catalog_slow_fhem(mocker, tmp_path, monkeypatch):
     mocker.patch.object(fhem, "sendCommandHash", mocker.AsyncMock(return_value="error"))
     assert json.loads(await module.get_catalog(hash, {})) == {"pending": True}
     assert module._catalog is None
+
+
+@pytest.mark.asyncio
+async def test_overview_slow_fhem(mocker, tmp_path, monkeypatch):
+    """Right after a start the overview takes longer than FHEM waits for a
+    get: it answers pending (never an empty rule list), the page asks again
+    and gets the overview built in the background"""
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    fake = FakeFhem()
+    slow = {"on": True}
+
+    async def send(hash, cmd):
+        if "my %t = map" in cmd and slow["on"]:
+            await asyncio.sleep(0.3)
+        return await fake.send(hash, cmd)
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    mocker.patch.object(doif_editor_module, "OVERVIEW_WAIT", 0.05)
+    module = doif_editor(logger)
+    module.hash = {"NAME": "regeln"}
+    hash = module.hash
+    assert json.loads(await module.get_overview(hash, {})) == {"pending": True}
+    # asking again doesn't start a second build
+    task = module._overview_task
+    assert json.loads(await module.get_overview(hash, {})) == {"pending": True}
+    assert module._overview_task is task
+    await task
+    overview = json.loads(await module.get_overview(hash, {}))
+    assert [r["name"] for r in overview["rules"]] == ["di_light"]
+
+    # the next get builds a new overview (rules changed meanwhile)
+    slow["on"] = False
+    fake.rules = {}
+    overview = json.loads(await module.get_overview(hash, {}))
+    assert overview["rules"] == []
+
+    # FHEM didn't answer: an error the page retries, not "no rules"
+    mocker.patch.object(
+        fhem, "sendCommandHash", mocker.AsyncMock(return_value=fhem.NoAnswer("x"))
+    )
+    overview = json.loads(await module.get_overview(hash, {}))
+    assert overview["retry"] is True and "rules" not in overview
