@@ -1071,12 +1071,8 @@ class fhempy:
         # import module
         pymodule = "fhempy.lib." + hash["FHEMPYTYPE"] + "." + hash["FHEMPYTYPE"]
 
-        # import might take a long time, therefore run_blocking
-        module_object = await utils.run_blocking(
-            functools.partial(importlib.import_module, pymodule)
-        )
-
-        return module_object
+        # import might take a long time, therefore in a thread
+        return await utils.import_module(pymodule)
 
     async def check_and_install_dependencies(self, hash):
         # check dependencies

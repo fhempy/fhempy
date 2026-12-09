@@ -121,10 +121,30 @@ def get_blocking_executor():
 
 
 def shutdown_blocking_executor(wait=False):
-    global _blocking_executor
+    global _blocking_executor, _import_executor
     if _blocking_executor is not None:
         _blocking_executor.shutdown(wait=wait)
         _blocking_executor = None
+    if _import_executor is not None:
+        _import_executor.shutdown(wait=wait)
+        _import_executor = None
+
+
+# Imports run one after another in their own thread. Python code is executed
+# by one thread at a time anyway, many parallel imports (one per device at the
+# start) are not faster. On a slow CPU they hold the import locks of shared
+# packages (aiohttp, httpcore, ...) for seconds, and a lazy import in the
+# event loop waited for all of them.
+_import_executor = None
+
+
+def get_import_executor():
+    global _import_executor
+    if _import_executor is None:
+        _import_executor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="fhempy_import"
+        )
+    return _import_executor
 
 
 async def import_module(name):
@@ -138,7 +158,9 @@ async def import_module(name):
     spec = getattr(module, "__spec__", None)
     if module is not None and not getattr(spec, "_initializing", False):
         return module
-    return await asyncio.to_thread(importlib.import_module, name)
+    return await asyncio.get_running_loop().run_in_executor(
+        get_import_executor(), importlib.import_module, name
+    )
 
 
 def _http_get(url, headers, timeout):
