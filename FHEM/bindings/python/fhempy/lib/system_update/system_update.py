@@ -223,6 +223,25 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
+# apt-get -s upgrade lists the same updates until one of these changes
+APT_STATE_PATHS = (
+    "/var/lib/dpkg/status",
+    "/var/lib/apt/lists",
+    "/var/lib/apt/extended_states",
+    "/etc/apt/preferences.d",
+)
+
+
+def apt_signature():
+    sig = []
+    for path in APT_STATE_PATHS:
+        try:
+            sig.append(os.stat(path).st_mtime_ns)
+        except OSError:
+            sig.append(None)
+    return sig
+
+
 def keep_newest(directory, prefix, count=KEEP_FILES):
     files = sorted(f for f in os.listdir(directory) if f.startswith(prefix))
     for name in files[:-count]:
@@ -463,7 +482,7 @@ class system_update(generic.FhemModule):
                             "started": status.get("started") or time.time(),
                         }
                     )
-            else:
+            elif not await self.restore_list():
                 await self.list_updates()
             self.create_async_task(self.after_reboot())
         while True:
@@ -536,14 +555,44 @@ class system_update(generic.FhemModule):
                 return False
         return await self.list_updates()
 
+    def list_file(self):
+        return os.path.join(data_directory(), self.hash["NAME"] + ".list.json")
+
+    async def restore_list(self):
+        """the list of the last run if apt didn't change since: apt-get -s
+        upgrade needs seconds of CPU on a Raspberry Pi, at every start"""
+        saved = await utils.run_blocking(functools.partial(read_json, self.list_file()))
+        if not saved or saved.get("signature") != await utils.run_blocking(
+            functools.partial(apt_signature)
+        ):
+            return False
+        updates = saved.get("updates")
+        if not isinstance(updates, list):
+            return False
+        await self.show_updates(updates, saved.get("checked"))
+        return True
+
     async def list_updates(self):
+        signature = await utils.run_blocking(functools.partial(apt_signature))
         code, out = await run_command(
             [tool("apt-get"), "-s", "-o", "Debug::NoLocking=1", *helper.UPGRADE[3:]]
         )
         if code != 0:
             await self.failed("can't list updates: " + last_line(out))
             return False
-        self.updates = parse_simulation(out)
+        updates = parse_simulation(out)
+        checked = datetime.now().strftime(TIME_FORMAT)
+        await utils.run_blocking(
+            functools.partial(
+                write_json,
+                self.list_file(),
+                {"signature": signature, "updates": updates, "checked": checked},
+            )
+        )
+        return await self.show_updates(updates, checked)
+
+    async def show_updates(self, updates, checked):
+        self.updates = updates
         hold = patterns(self._attr_hold_packages)
         held = [u["package"] for u in self.updates if matches(u["package"], hold)]
         security = [u for u in self.updates if u["security"]]
@@ -560,7 +609,7 @@ class system_update(generic.FhemModule):
             updates_security=len(security),
             updates_held=", ".join(held) or "-",
             updates=", ".join(u["package"] for u in self.updates) or "-",
-            last_check=datetime.now().strftime(TIME_FORMAT),
+            last_check=checked or datetime.now().strftime(TIME_FORMAT),
         )
         # the list works again: an earlier problem is over
         await notify.withdraw(self.hash, "problem")

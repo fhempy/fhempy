@@ -263,14 +263,9 @@ class zigbee2mqtt(FhemModule):
         if res is False:
             return
 
-        res = await self.check_npm_installation()
-        if res is False:
-            return
-
-        res = await self.check_pnpm_installation()
-        if res is False:
-            return
-
+        # npm and pnpm are only needed to install: "npm --version" and
+        # "pnpm --version" start Node.js twice, ~1.5s CPU on a Raspberry Pi
+        # at every start of fhempy
         res = await self.install_z2m()
         if res is False:
             return
@@ -402,6 +397,10 @@ class zigbee2mqtt(FhemModule):
                 )
 
             if await self._install_needed(z2m_directory, clone_needed):
+                if not await self.check_npm_installation():
+                    return False
+                if not await self.check_pnpm_installation():
+                    return False
                 await self.install_dependencies(z2m_directory, "installation")
 
                 # never replace an existing configuration, it holds the

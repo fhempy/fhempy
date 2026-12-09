@@ -438,6 +438,8 @@ class dashboard(generic.FhemModule):
         self.clients = {}
         self._listening = []
         self._reload_task = None
+        self._reload_all = False
+        self._reload_names = set()
         self._unique_id = None
         self.cameras = go2rtc.Go2rtc(logger)
         self.streams = []
@@ -651,7 +653,9 @@ class dashboard(generic.FhemModule):
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
-        await self.stop_server()
+        self.undefined = True
+        async with self._server_lock:
+            await self.stop_server()
         await self.cameras.stop()
         for name in self._listening:
             fhem.unregister_event_listener(name, self.handle_event)
@@ -1125,13 +1129,23 @@ class dashboard(generic.FhemModule):
             "bells": [{"id": b["id"], "name": b["name"]} for b in self.doorbells],
         }
 
-    def schedule_reload(self):
+    def schedule_reload(self, names=None):
+        """names: only these shown devices changed, their infos are read
+        again instead of all devices (FHEM waits ~0.5s for all devices on
+        a Raspberry Pi 2); None: everything"""
+        if names is None:
+            self._reload_all = True
+        else:
+            self._reload_names.update(names)
         if self._reload_task is not None and not self._reload_task.done():
             return
 
         async def reload_later():
             await asyncio.sleep(RELOAD_DELAY)
-            await self.reload()
+            names = None if self._reload_all else set(self._reload_names)
+            self._reload_all = False
+            self._reload_names = set()
+            await self.reload(names)
 
         self._reload_task = self.create_async_task(reload_later())
 
@@ -1153,15 +1167,26 @@ class dashboard(generic.FhemModule):
             return []
         return [r for r in result.split(",") if r]
 
-    async def reload(self):
-        model.set_technical_rooms(await self.fetch_technical_rooms())
-        names = await self.resolve_devices()
-        # devices of notices may have no room
-        names += [n["device"] for n in self.notices() if n["device"] not in names]
+    async def reload(self, changed=None):
+        """changed: names of shown devices whose infos changed, None: all"""
         alarm = self.alarm_system_name()
-        if alarm and alarm not in names:
-            names.append(alarm)
-        self.infos = await self.fetch_infos(names)
+        if changed and self.infos and all(n in self.infos for n in changed):
+            fresh = await self.fetch_infos(sorted(changed))
+            infos = dict(self.infos)
+            for name in changed:
+                if name in fresh:
+                    infos[name] = fresh[name]
+                else:
+                    infos.pop(name, None)
+            self.infos = infos
+        else:
+            model.set_technical_rooms(await self.fetch_technical_rooms())
+            names = await self.resolve_devices()
+            # devices of notices may have no room
+            names += [n["device"] for n in self.notices() if n["device"] not in names]
+            if alarm and alarm not in names:
+                names.append(alarm)
+            self.infos = await self.fetch_infos(names)
         for name, info in self.infos.items():
             if media.is_media(info):
                 info["preset_art"] = self.preset_art.setdefault(name, {})
@@ -1675,13 +1700,18 @@ class dashboard(generic.FhemModule):
             return
         name = words[1]
         if words[0] in ("ATTR", "DELETEATTR") and len(words) > 2:
-            if words[2] in RELOAD_ATTRS:
+            if words[2] == "room" or (
+                words[2] in RELOAD_ATTRS and name not in self.infos
+            ):
+                # the devices of the rooms might be others now
                 self.schedule_reload()
+            elif words[2] in RELOAD_ATTRS:
+                self.schedule_reload([name])
         elif words[0] in ("DELETED", "MODIFIED"):
             # FHEM defines, modifies and deletes helper devices (at, DOIF
             # timers) all the time, reading all devices again is expensive
             if name in self.infos:
-                self.schedule_reload()
+                self.schedule_reload([name])
         elif words[0] in ("RENAMED", "DEFINED"):
             if words[0] == "RENAMED" and name in self.infos:
                 self.schedule_reload()
@@ -2586,6 +2616,11 @@ class dashboard(generic.FhemModule):
     async def start_server(self):
         async with self._server_lock:
             await self.stop_server()
+            if self.undefined:
+                # Undefine ran while Define was still starting (e.g. the
+                # dashboard moved to a worker): the port belongs to the new
+                # instance now, a server here would keep it forever
+                return
             await self._start_server()
 
     def make_app(self):
@@ -2776,7 +2811,6 @@ class dashboard(generic.FhemModule):
         content_type = STATIC_FILES[key[0]]
         entry = self._static.get(key)
         if entry is None:
-
             entry = await utils.run_blocking(
                 functools.partial(read_static_entry, read, content_type)
             )

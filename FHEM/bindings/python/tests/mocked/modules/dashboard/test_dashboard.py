@@ -848,7 +848,7 @@ async def test_event_filter_and_global_events(module):
     assert module.data["tiles"]["wz_Deckenlicht"]["state"]["on"] is False
 
     reloads = []
-    module.schedule_reload = lambda: reloads.append(1)
+    module.schedule_reload = lambda names=None: reloads.append(names)
     # helper devices FHEM defines and deletes all the time: no reading again
     await module.handle_global_event("global", "state", "DEFINED at_123")
     await module.handle_global_event("global", "state", "DELETED at_123")
@@ -856,7 +856,33 @@ async def test_event_filter_and_global_events(module):
     assert reloads == []
     await module.handle_global_event("global", "state", "DELETED wz_Deckenlicht")
     await module.handle_global_event("global", "state", "ATTR wz_Deckenlicht room Bad")
-    assert len(reloads) == 2
+    await module.handle_global_event(
+        "global", "state", "ATTR wz_Deckenlicht alias Licht"
+    )
+    # only the changed device, except for rooms: other devices might be shown
+    assert reloads == [["wz_Deckenlicht"], None, ["wz_Deckenlicht"]]
+
+
+@pytest.mark.asyncio
+async def test_change_of_one_device_reads_only_this_device(module, mocker):
+    """a full reload kept FHEM busy for ~0.5s on a Raspberry Pi 2, for every
+    modified DOIF or changed alias"""
+    resolve = mocker.spy(module, "resolve_devices")
+    fetch = mocker.spy(module, "fetch_infos")
+    module.fake.devices["wz_Deckenlicht"]["alias"] = "Neues Licht"
+    await module.reload({"wz_Deckenlicht"})
+    resolve.assert_not_called()
+    assert fetch.call_args.args[0] == ["wz_Deckenlicht"]
+    assert module.infos["wz_Deckenlicht"]["alias"] == "Neues Licht"
+    assert len(module.infos) > 1
+    # deleted: gone from the tiles
+    del module.fake.devices["wz_Deckenlicht"]
+    await module.reload({"wz_Deckenlicht"})
+    assert "wz_Deckenlicht" not in module.infos
+    assert "wz_Deckenlicht" not in module.data["tiles"]
+    # unknown device: everything is read
+    await module.reload({"new_device"})
+    resolve.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -3257,3 +3283,41 @@ async def test_fhem_state_switched_on_tablet(module):
         assert module._attr_fhem_state == ""
         assert "fhem_state" not in module.data["tiles"]["wz_Stehlampe"]
         await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_undefine_during_define_keeps_the_port_free(mocker):
+    """the dashboard moved to a worker process while its Define was still
+    running: Define started the web server after Undefine, the old instance
+    kept the port forever and the new one couldn't start"""
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop(NAME, None)
+    port = free_port()
+    mock_fhem.attributes[NAME] = {"port": str(port), "https_port": "0"}
+    fake = FakeFhem()
+    mocker.patch("fhempy.lib.fhem.sendCommandHash", fake.send)
+    mocker.patch("fhempy.lib.fhem.setEventDevices", set_event_devices)
+    mocker.patch("fhempy.lib.fhem.setDefaultAttrs", set_default_attrs)
+    mod = dashboard(logger)
+    fake.module = mod
+    started = asyncio.Event()
+    original = mod.start_server
+
+    async def slow_start_server():
+        started.set()
+        await asyncio.sleep(0.2)
+        await original()
+
+    mocker.patch.object(mod, "start_server", slow_start_server)
+    define = asyncio.create_task(
+        mod.Define({"NAME": NAME, "FHEMPYTYPE": "dashboard"}, [], {})
+    )
+    await started.wait()
+    await mod.Undefine(mod.hash)
+    await define
+    assert mod.runners == []
+    # the port is free for the new instance
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("0.0.0.0", port))
+    mock_fhem.attributes.pop(NAME, None)

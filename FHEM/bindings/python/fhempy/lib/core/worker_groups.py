@@ -25,6 +25,7 @@ import logging
 import os
 import sys
 import tempfile
+import threading
 import time
 from importlib.metadata import PackageNotFoundError, distribution, version
 
@@ -82,7 +83,27 @@ def state_path():
     return os.path.join(os.getcwd(), ".fhempy", "workers.json")
 
 
-@functools.cache
+def _single_flight(func):
+    """functools.cache for a function without arguments, but computed only
+    once if several threads ask at the same time: at startup every module's
+    Define asked in its own thread, on a Raspberry Pi 2 each of them listed
+    site-packages for seconds."""
+    cached = functools.cache(func)
+    lock = threading.Lock()
+
+    @functools.wraps(func)
+    def wrapper():
+        if cached.cache_info().currsize:
+            return cached()
+        with lock:
+            return cached()
+
+    wrapper.cache_clear = cached.cache_clear
+    wrapper.cache_info = cached.cache_info
+    return wrapper
+
+
+@_single_flight
 def core_requirements():
     """Requirements of fhempy itself, every worker environment needs them."""
     try:
@@ -184,6 +205,8 @@ class GroupAssigner:
         self._resolver = resolver or resolve_requirements
         self._deps_ok = deps_ok or _deps_installed
         self._locks = {}
+        # all modules ask for the manifests at the same time after a start
+        self._manifests_lock = threading.Lock()
         self.state = self._load()
 
     # --- state ---
@@ -216,12 +239,14 @@ class GroupAssigner:
 
     def manifests(self):
         if self._manifests is None:
-            root = utils.get_fhempy_root()
-            manifests = {}
-            for entry in sorted(os.listdir(root)):
-                if os.path.isfile(os.path.join(root, entry, "manifest.json")):
-                    manifests[entry] = _read_manifest(entry)
-            self._manifests = manifests
+            with self._manifests_lock:
+                if self._manifests is None:
+                    root = utils.get_fhempy_root()
+                    manifests = {}
+                    for entry in sorted(os.listdir(root)):
+                        if os.path.isfile(os.path.join(root, entry, "manifest.json")):
+                            manifests[entry] = _read_manifest(entry)
+                    self._manifests = manifests
         return self._manifests
 
     async def load(self):

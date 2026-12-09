@@ -162,6 +162,7 @@ def test_failed_build_is_not_retried_and_names_apt_packages(
     """a build from source that failed fails again: three builds of
     dbus-python cost minutes of CPU on a Raspberry Pi at every start"""
     pkg_installer.invalidate_dependency_cache()
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(pkg_installer, "_FAILED_REQUIREMENTS", set())
     monkeypatch.setattr(pkg_installer, "_BUILD_FAILED", set())
     mod_dir = tmp_path / "test_mod"
@@ -196,6 +197,74 @@ def test_failed_build_is_not_retried_and_names_apt_packages(
         == "libbluetooth-dev"
     )
     pkg_installer.invalidate_dependency_cache()
+
+
+def test_failed_build_is_not_repeated_after_restart(tmp_path, monkeypatch, caplog):
+    """fhempy restarts often on an overloaded Raspberry Pi: each restart
+    built the same failing packages again for minutes"""
+    pkg_installer.invalidate_dependency_cache()
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".fhempy").mkdir()
+    mod_dir = tmp_path / "test_mod"
+    mod_dir.mkdir()
+    (mod_dir / "manifest.json").write_text(
+        '{"requirements": ["dbus-python==1.5.1", "other-pkg==1.0"]}'
+    )
+    monkeypatch.setattr(pkg_installer.utils, "get_fhempy_root", lambda: str(tmp_path))
+    monkeypatch.setattr(pkg_installer, "is_installed", lambda req: False)
+    monkeypatch.setattr(pkg_installer, "is_virtual_env", lambda: False)
+    monkeypatch.setattr(pkg_installer, "apt_packages_installed", lambda pkgs: False)
+    calls = []
+
+    class FakeFailingPopen:
+        def __init__(self, args, *a, **kwargs):
+            calls.append(args)
+            self.returncode = 1
+
+        def communicate(self):
+            return b"", b"x Failed to build `x`"
+
+    monkeypatch.setattr(pkg_installer, "Popen", FakeFailingPopen)
+
+    def start_fhempy():
+        # a new process: nothing in memory
+        monkeypatch.setattr(pkg_installer, "_FAILED_REQUIREMENTS", set())
+        monkeypatch.setattr(pkg_installer, "_BUILD_FAILED", set())
+        pkg_installer.invalidate_dependency_cache()
+        asyncio.run(pkg_installer.check_and_install_dependencies("test_mod"))
+
+    start_fhempy()
+    assert len(calls) == 2
+    start_fhempy()
+    assert len(calls) == 2
+    assert pkg_installer.failed_requirements("test_mod") == [
+        "dbus-python==1.5.1",
+        "other-pkg==1.0",
+    ]
+    assert "sudo apt install libdbus-1-dev" in caplog.text
+    assert "after an update of fhempy" in caplog.text
+
+    # the system packages were installed: built again
+    monkeypatch.setattr(pkg_installer, "apt_packages_installed", lambda pkgs: True)
+    start_fhempy()
+    assert len(calls) == 3
+
+    # another fhempy version: everything is built again
+    monkeypatch.setattr(
+        pkg_installer, "_build_key", lambda: {"fhempy": "99.0.0", "python": "3.13"}
+    )
+    start_fhempy()
+    assert len(calls) == 5
+    pkg_installer.invalidate_dependency_cache()
+
+
+def test_successful_install_forgets_the_failed_build(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".fhempy").mkdir()
+    pkg_installer.remember_build_result("other-pkg==1.0", failed=True)
+    assert pkg_installer.build_failed_before("other-pkg==1.0")
+    pkg_installer.remember_build_result("other-pkg==1.0", failed=False)
+    assert pkg_installer.build_failed_before("other-pkg==1.0") is None
 
 
 PIWHEELS = "https://www.piwheels.org/simple"

@@ -47,6 +47,8 @@ async def create_device(mocker, tmp_path, stop_result=True):
     mocker.patch.object(device, "_wait_for_port_release", wait)
     repo = mocker.patch.object(z2m_module, "Repo")
     mocker.patch.object(device, "_get_shell_env", mocker.AsyncMock(return_value={}))
+    device.check_npm_installation = mocker.AsyncMock(return_value=True)
+    device.check_pnpm_installation = mocker.AsyncMock(return_value=True)
     commands = []
 
     def run(args, cwd, **kwargs):
@@ -167,9 +169,12 @@ async def test_start_reinstalls_outdated_node_modules(mocker, tmp_path, monkeypa
     z2m_module().write_install_marker(str(directory))
     mock_fhem.readings["testz2m"] = {"installation": "successful"}
 
-    # node_modules fits the checkout: nothing to do
+    # node_modules fits the checkout: nothing to do, not even starting
+    # npm/pnpm to read their versions
     assert await device.install_z2m()
     assert device.commands == []
+    device.check_npm_installation.assert_not_awaited()
+    device.check_pnpm_installation.assert_not_awaited()
 
     # checkout changed without installing (e.g. interrupted update)
     (directory / "pnpm-lock.yaml").write_text("lock: 2\n")

@@ -15,6 +15,7 @@ _JS_ESCAPED_LT = r"\u003c"
 class FhemModule:
     def __init__(self, logger):
         self.logger = logger
+        self.undefined = False
         try:
             self.loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -253,6 +254,9 @@ class FhemModule:
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
         self.hash = hash
+        # Undefine while Define still runs (e.g. the device moves to a worker
+        # process): Define must not start servers or loops afterwards
+        self.undefined = False
         self._defargs = args
         self._defargsh = argsh
 
@@ -373,6 +377,7 @@ class FhemModule:
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
+        self.undefined = True
         # cancel all tasks, Define might be called again (attr disable 0)
         tasks = self._tasks
         self._tasks = []

@@ -253,6 +253,11 @@ async def test_module(mocker, tmp_path, monkeypatch):
     await module.handle_event("global", "", "DELETED Alt")
     await asyncio.sleep(0.1)
     assert sum("structChangeHist" in c for c in fake.commands) == count + 1
+    # only the changed device was read, not all devices of FHEM
+    last = [c for c in fake.commands if "structChangeHist" in c][-1]
+    assert "foreach my $d ('Alt')" in last
+    assert "keys %defs" not in last.split("my ($ed)")[0]
+    assert "battery:Fenster" in [f["id"] for f in module.findings]
 
     await module.Undefine(hash)
     assert "delete $logInform{'doc'}" in fake.commands[-1]
