@@ -1,4 +1,3 @@
-import asyncio
 import time
 
 from greeclimate.air_conditioner import AirConditionerDevice
@@ -165,15 +164,15 @@ class gree_climate(generic.FhemModule):
                 await self.connect_device()
                 if self.device is None:
                     self._errors.failed(
-                        "Couldn't find device, retry in 60s", key="connect"
+                        "Couldn't find device, retrying in the background", key="connect"
                     )
-                    # try to connect to device every 60s
-                    await asyncio.sleep(60)
+                    # backoff from 30s up to 15 minutes
+                    await self._errors.wait(60, key="connect")
                     continue
                 self._errors.success(key="connect")
                 continue
             await self.update_once()
-            await asyncio.sleep(self._attr_interval)
+            await self._errors.wait(self._attr_interval)
 
     async def update_readings(self):
         if self.device is None or not self.device.has_valid_state:
