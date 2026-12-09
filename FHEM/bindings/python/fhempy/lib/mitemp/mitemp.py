@@ -1,6 +1,9 @@
 import functools
+import logging
 
+import bluepy.btle
 import btlewrap
+from btlewrap import BluetoothBackendException
 from fhempy.lib.generic import FhemModule
 from mitemp_bt import mitemp_bt_poller
 
