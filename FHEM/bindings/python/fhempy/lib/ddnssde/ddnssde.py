@@ -120,10 +120,11 @@ class ddnssde(generic.FhemModule):
             try:
                 await self.update_ddnss_data()
                 self._errors.success(key="ddnss")
-                await asyncio.sleep(7500)
             except Exception:
-                self._errors.failed("Failed to update ddnss, retry in 30s", key="ddnss")
-                await asyncio.sleep(30)
+                self._errors.failed(
+                    "Failed to update ddnss, retrying in the background", key="ddnss"
+                )
+            await self._errors.wait(7500, key="ddnss")
 
     async def update_ddnss_readings(self):
         readings = {
@@ -229,10 +230,11 @@ class ddnssde(generic.FhemModule):
                 if await self.is_ip_updated():
                     await self.set_ddnss_ip()
                 self._errors.success(key="ip")
-                await asyncio.sleep(self._attr_ip_check_interval * 60)
             except Exception:
-                self._errors.failed("Failed to check ip, retry in 30s", key="ip")
-                await asyncio.sleep(30)
+                self._errors.failed(
+                    "Failed to check ip, retrying in the background", key="ip"
+                )
+            await self._errors.wait(self._attr_ip_check_interval * 60, key="ip")
 
     async def set_attr_hostname(self, hash):
         if self._attr_hostname != "-":

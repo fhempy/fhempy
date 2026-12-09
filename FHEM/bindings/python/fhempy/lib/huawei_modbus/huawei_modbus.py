@@ -64,7 +64,8 @@ class huawei_modbus(generic.FhemModule):
                 self._errors.success(key="update")
             except Exception:
                 self._errors.failed(
-                    "Failed to read inverter data, reconnect in 60s", key="update"
+                    "Failed to read inverter data, reconnecting in the background",
+                    key="update",
                 )
                 await self.reconnect()
                 continue
@@ -78,14 +79,15 @@ class huawei_modbus(generic.FhemModule):
                 self._errors.success(key="connect")
             except Exception:
                 self._errors.failed(
-                    f"Connect failed, retry in {retry_delay}s", key="connect"
+                    "Connect failed, retrying in the background", key="connect"
                 )
                 # without it the state stayed at the text of the module
                 # installation ("Installation finished. Please wait...")
                 await fhem.readingsSingleUpdateIfChanged(
                     self.hash, "state", "offline", 1
                 )
-                await asyncio.sleep(retry_delay)
+                # backoff from retry_delay up to 15 minutes
+                await self._errors.wait(retry_delay, key="connect")
 
     async def reconnect(self):
         try:
@@ -94,7 +96,7 @@ class huawei_modbus(generic.FhemModule):
         except Exception:
             self.logger.debug("Failed to stop modbus connection", exc_info=True)
         self.bridge = None
-        await asyncio.sleep(60)
+        await self._errors.wait(60, key="update")
         await self.connect_until_successful(60)
 
     async def connect(self):

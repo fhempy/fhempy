@@ -54,7 +54,8 @@ class prusalink(generic.FhemModule):
             while True:
                 data = await self.retrieve_data()
                 if not data:
-                    await asyncio.sleep(30)
+                    # printer off: back off instead of asking every 30s
+                    await self._errors.wait(30)
                     continue
                 flat_json = flatten_json(data)
                 await fhem.readingsBeginUpdate(self.hash)
@@ -73,4 +74,4 @@ class prusalink(generic.FhemModule):
                 finally:
                     await fhem.readingsEndUpdate(self.hash, 1)
 
-                await asyncio.sleep(30)
+                await self._errors.wait(30)

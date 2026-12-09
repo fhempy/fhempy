@@ -1,4 +1,3 @@
-import asyncio
 import functools
 import re
 from datetime import datetime
@@ -70,7 +69,7 @@ class volvo_software_update(generic.FhemModule):
                             )
             except Exception:
                 self._errors.failed("Failed to update")
-            await asyncio.sleep(self._attr_interval)
+            await self._errors.wait(self._attr_interval)
 
     async def handle_response(self, response):
         # parsing the page takes ~0.6s on a Raspberry Pi, not in the event loop

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import datetime
 import functools
 
@@ -192,11 +191,13 @@ class erelax_vaillant(generic.FhemModule):
                     self._errors.success(key="login")
                     break
                 except Exception:
-                    self._errors.failed("Login failed, retry in 5 minutes", key="login")
+                    self._errors.failed(
+                        "Login failed, retrying in the background", key="login"
+                    )
                     await fhem.readingsSingleUpdateIfChanged(
                         self.hash, "state", "login failed", 1
                     )
-                    await asyncio.sleep(300)
+                    await self._errors.wait(300, key="login")
             self.thermostat_client = ThermostatClient(client, token_store)
 
             while True:
@@ -219,7 +220,7 @@ class erelax_vaillant(generic.FhemModule):
                         self.hash, "state", "error", 1
                     )
 
-                await asyncio.sleep(self._attr_update_interval)
+                await self._errors.wait(self._attr_update_interval)
 
     async def async_get_token(self, client, token_store):
         client = AuthClient(client, token_store)

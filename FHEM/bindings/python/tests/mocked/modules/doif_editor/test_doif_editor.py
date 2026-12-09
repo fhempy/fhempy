@@ -757,3 +757,39 @@ async def test_overview_is_refreshed_in_the_background(mocker, tmp_path, monkeyp
     assert module._overview_generation == generation
     await module.Set(hash, ["regeln", "unknown_cmd"], {})
     assert module._overview_generation == generation + 1
+
+
+@pytest.mark.asyncio
+async def test_device_box_never_waits_for_a_slow_index(mocker, tmp_path, monkeypatch):
+    """The box on device pages built the index of all rules (seconds on a
+    Raspberry Pi) when it was older than 30s: it answers pending without an
+    index and from the previous one while a new one is built"""
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    fake = FakeFhem()
+    slow = {"on": True}
+
+    async def send(hash, cmd):
+        if "my %t = map" in cmd and slow["on"]:
+            await asyncio.sleep(0.3)
+        return await fake.send(hash, cmd)
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    mocker.patch.object(doif_editor_module, "INDEX_WAIT", 0.05)
+    module = doif_editor(logger)
+    module.hash = {"NAME": "regeln"}
+    hash = module.hash
+    params = {"device": "lamp"}
+    assert json.loads(await module.get_devicebox(hash, params)) == {"pending": True}
+    await module._index_task
+    box = json.loads(await module.get_devicebox(hash, params))
+    assert "pending" not in box and box["editor"] == "regeln"
+
+    # outdated: answered right away from the previous index
+    module._index_time = 0
+    start = asyncio.get_running_loop().time()
+    again = json.loads(await module.get_devicebox(hash, params))
+    assert asyncio.get_running_loop().time() - start < 0.2
+    assert again == box
+    await module._index_task
+    assert module._index_time > 0

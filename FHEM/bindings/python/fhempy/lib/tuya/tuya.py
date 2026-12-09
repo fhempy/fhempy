@@ -9,7 +9,7 @@ import time
 import tinytuya as tt
 
 from .. import fhem, generic, utils
-from . import mappings
+from . import broadcast, mappings
 
 
 class TuyaCloudError(Exception):
@@ -26,6 +26,7 @@ class tuya(generic.FhemModule):
         self._update_dps_task = None
         self._connected = False
         self._errors = utils.ErrorLogger(logger)
+        self._watching = False
         self.tuya_cloud = None
         self.tt_key = ""
         self.tt_secret = ""
@@ -660,25 +661,33 @@ class tuya(generic.FhemModule):
         """
         self._loop = asyncio.get_running_loop()
         state_set = False
-        while True:
-            try:
-                device, status = await utils.run_blocking(
-                    functools.partial(self._open_device)
-                )
-                self._errors.success("connect")
-                break
-            except Exception:
-                if not state_set:
-                    await fhem.readingsSingleUpdateIfChanged(
-                        self.hash, "online", "0", 1
+        try:
+            while True:
+                try:
+                    device, status = await utils.run_blocking(
+                        functools.partial(self._open_device)
                     )
-                    state_set = True
-                # device offline: logged once, then only rare summaries
-                self._errors.failed(
-                    "Failed to connect to device, retrying in the background",
-                    key="connect",
-                )
-                await asyncio.sleep(self._errors.next_delay("connect", 5, 60))
+                    self._errors.success("connect")
+                    self._stop_watching()
+                    break
+                except Exception:
+                    if not state_set:
+                        await fhem.readingsSingleUpdateIfChanged(
+                            self.hash, "online", "0", 1
+                        )
+                        state_set = True
+                    # device offline: logged once, then only rare summaries
+                    self._errors.failed(
+                        "Failed to connect to device, retrying in the background",
+                        key="connect",
+                    )
+                    # reconnect when the device broadcasts again, otherwise back
+                    # off from 5s up to 15 minutes
+                    await self._watch_broadcasts()
+                    await self._errors.wait(5, key="connect")
+        except asyncio.CancelledError:
+            self._stop_watching()
+            raise
 
         monitor = tt.Monitor(
             on_status=self._monitor_status,
@@ -734,7 +743,31 @@ class tuya(generic.FhemModule):
     async def set_attr_update_interval(self, hash):
         self._start_update_dps_loop()
 
+    async def _watch_broadcasts(self):
+        if self._watching:
+            return
+        self._watching = True
+        await broadcast.listener().watch(self.tt_did, self._device_broadcast)
+
+    def _stop_watching(self):
+        if not self._watching:
+            return
+        self._watching = False
+        broadcast.listener().unwatch(self.tt_did, self._device_broadcast)
+
+    def _device_broadcast(self, ip):
+        """The device is back on the network (maybe with a new IP)."""
+        if ip and ip != self.tt_ip:
+            self.logger.info(
+                f"Device announces IP {ip} instead of {self.tt_ip}, using it"
+            )
+            self.tt_ip = ip
+        if self._errors.is_failing("connect"):
+            self.logger.debug("Device broadcasts again, connecting")
+            self._errors.retry_now()
+
     async def close_connection(self):
+        self._stop_watching()
         if self._update_dps_task is not None:
             self.cancel_async_task(self._update_dps_task)
             self._update_dps_task = None

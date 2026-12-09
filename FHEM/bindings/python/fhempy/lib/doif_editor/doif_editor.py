@@ -31,6 +31,10 @@ ROOM_ICON = "edit_settings"
 DEVICE_ICON = "edit_settings"
 VALUE_INTERVAL = 60
 INDEX_MAX_AGE = 30
+# quick gets (box on device pages, relation map) wait this long for a new
+# index, then answer from the previous one (pending without one): building it
+# takes seconds on a Raspberry Pi and every get over 1s is logged as error
+INDEX_WAIT = 0.8
 # the device list of the page is built in the background (getAllSets of all
 # devices can take longer than FHEM waits for a get), a get answers from the
 # cache and refreshes it when it is older than this
@@ -221,6 +225,7 @@ class doif_editor(generic.FhemModule):
         self._room_resolve_task = None
         self._index = None
         self._index_time = 0
+        self._index_task = None
         self._index_lock = asyncio.Lock()
         self._history = None
         self._results = {}
@@ -755,6 +760,31 @@ class doif_editor(generic.FhemModule):
                 self._index_time = time.time()
             return self._index
 
+    async def recent_index(self):
+        """The index for quick gets: a new one if it is built within
+        INDEX_WAIT, otherwise the previous one (None if there is none yet),
+        the build goes on in the background for the next get."""
+        if self._index is not None and (
+            self._index_time and time.time() - self._index_time <= INDEX_MAX_AGE
+        ):
+            return self._index
+        task = self._index_task
+        if task is None or task.done():
+            task = self._index_task = asyncio.create_task(self.get_index())
+            self.track_async_task(task)
+            task.add_done_callback(self._index_done)
+        await asyncio.wait({task}, timeout=INDEX_WAIT)
+        if task.done() and not task.cancelled() and task.exception() is None:
+            return task.result()
+        return self._index
+
+    def _index_done(self, task):
+        if not task.cancelled() and task.exception() is not None:
+            self.logger.warning(
+                "Automations index failed: %s",
+                utils.describe_exception(task.exception()),
+            )
+
     async def location(self):
         latitude = await self.global_attr("latitude", "50.112")
         longitude = await self.global_attr("longitude", "8.686")
@@ -1267,7 +1297,9 @@ class doif_editor(generic.FhemModule):
         )
 
     async def get_devicebox(self, hash, params):
-        idx = await self.get_index()
+        idx = await self.recent_index()
+        if idx is None:
+            return dumps({"pending": True})
         device = params.get("device", "")
         box = idx.device_box(device)
         info = idx.devices.get(device) or {}
@@ -1529,7 +1561,9 @@ class doif_editor(generic.FhemModule):
         return dumps({"problems": problems, "checked": checked})
 
     async def get_graph(self, hash, params):
-        idx = await self.get_index()
+        idx = await self.recent_index()
+        if idx is None:
+            return dumps({"pending": True})
         return dumps(idx.graph(params.get("kind", "house"), params.get("focus", "")))
 
     async def get_health(self, hash, params):
@@ -1570,7 +1604,9 @@ class doif_editor(generic.FhemModule):
         """why does a device have its state: rules which wrote it around its
         last change, with their trigger"""
         device = params.get("device", "")
-        idx = await self.get_index(force=True)
+        idx = await self.recent_index()
+        if idx is None:
+            return dumps({"pending": True})
         current = await self.fetch_values([(device, "state")])
         ts, value = current.get((device, "state"), (None, None))
         changes = []

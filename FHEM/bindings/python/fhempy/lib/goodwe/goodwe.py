@@ -1,4 +1,3 @@
-import asyncio
 
 import goodwe as gw
 from goodwe.inverter import OperationMode
@@ -95,10 +94,11 @@ class goodwe(generic.FhemModule):
                 self._errors.success(key="connect")
             except Exception:
                 self._errors.failed(
-                    "Failed to connect to inverter, retry in 30s", key="connect"
+                    "Failed to connect to inverter, retrying in the background",
+                    key="connect",
                 )
                 await fhem.readingsSingleUpdate(self.hash, "state", "offline", 1)
-                await asyncio.sleep(30)
+                await self._errors.wait(30, key="connect")
 
         while True:
             try:
@@ -113,7 +113,7 @@ class goodwe(generic.FhemModule):
             except Exception:
                 self._errors.failed("Failed to read data from inverter")
                 await fhem.readingsSingleUpdate(self.hash, "state", "error", 1)
-            await asyncio.sleep(self._attr_interval)
+            await self._errors.wait(self._attr_interval)
 
     async def handle_data(self, runtime_data):
         await fhem.readingsBeginUpdate(self.hash)
