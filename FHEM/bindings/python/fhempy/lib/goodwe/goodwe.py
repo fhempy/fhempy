@@ -1,4 +1,3 @@
-import asyncio
 
 import goodwe as gw
 from goodwe.inverter import OperationMode
