@@ -35,7 +35,8 @@ class _Protocol(asyncio.DatagramProtocol):
             self.listener.received(info, addr[0])
 
     def error_received(self, exc):
-        pass
+        # ICMP errors of a listening socket don't matter, keep listening
+        return
 
 
 def _socket(port):
@@ -114,11 +115,11 @@ class BroadcastListener:
         self._transports = []
 
 
-_listener = None
+_listeners = []
 
 
 def listener():
-    global _listener
-    if _listener is None:
-        _listener = BroadcastListener()
-    return _listener
+    """The listener of this process."""
+    if not _listeners:
+        _listeners.append(BroadcastListener())
+    return _listeners[0]
