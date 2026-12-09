@@ -13,7 +13,8 @@ from pygatt.exceptions import BLEError, NotConnectedError, NotificationTimeout
 _LOGGER = logging.getLogger("nespresso_ble")
 
 # the machine is not reachable (switched off, out of range, adapter busy)
-BLE_ERRORS = (BLEError, NotConnectedError, NotificationTimeout)
+# (NotConnectedError and NotificationTimeout are BLEErrors)
+BLE_ERRORS = (BLEError,)
 
 # Use full UUID since we do not use UUID from bluepy.btle
 CHAR_UUID_DEVICE_NAME = UUID("00002a00-0000-1000-8000-00805f9b34fb")
@@ -301,20 +302,7 @@ class NespressoDetect:
                 dev = self._connect(mac)
                 self.connectnespresso(dev)
                 for characteristic in characteristics:
-                    _LOGGER.debug("characteristic {}".format(characteristic))
-                    data = dev.char_read_handle(
-                        "0x{:04x}".format(characteristic.handle)
-                    )
-                    if characteristic.uuid in sensor_decoders:
-                        _LOGGER.debug("{} data {}".format(characteristic.uuid, data))
-                        sensor_data = sensor_decoders[characteristic.uuid].decode_data(
-                            data
-                        )
-                        _LOGGER.debug("{} Got sensordata {}".format(mac, sensor_data))
-                        if self.sensordata.get(mac) is None:
-                            self.sensordata[mac] = sensor_data
-                        else:
-                            self.sensordata[mac].update(sensor_data)
+                    self._read_sensor(dev, mac, characteristic)
             except BLE_ERRORS:
                 self.dev = None
                 raise
@@ -322,3 +310,13 @@ class NespressoDetect:
                 self._release()
 
         return self.sensordata
+
+    def _read_sensor(self, dev, mac, characteristic):
+        _LOGGER.debug("characteristic {}".format(characteristic))
+        data = dev.char_read_handle("0x{:04x}".format(characteristic.handle))
+        if characteristic.uuid not in sensor_decoders:
+            return
+        _LOGGER.debug("{} data {}".format(characteristic.uuid, data))
+        sensor_data = sensor_decoders[characteristic.uuid].decode_data(data)
+        _LOGGER.debug("{} Got sensordata {}".format(mac, sensor_data))
+        self.sensordata.setdefault(mac, {}).update(sensor_data)
