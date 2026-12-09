@@ -219,7 +219,9 @@ class googlecast(generic.FhemModule):
                 utils.run_blocking_task(functools.partial(self.cast.disconnect))
             if self.tts_server:
                 await self.tts_server.stop()
-                await utils.run_blocking(self.tts_server.remove_files)
+                await utils.run_blocking(
+                    functools.partial(self.tts_server.remove_files)
+                )
         except Exception:
             self.logger.exception("Failed to undefine googlecast")
 

@@ -325,3 +325,57 @@ async def test_fhem_modules_unchanged_files_are_not_sent(monkeypatch):
         "www/fhempy/a.js": hashlib.sha256(b"same").hexdigest(),
     }
     assert set(fhem_modules.changed_files(files, hashes)) == {"FHEM/10_BindingsIo.pm"}
+
+
+RUN_BLOCKING = {"run_blocking", "run_blocking_task", "run_blocking_thread"}
+
+
+def _run_blocking_without_partial(root):
+    """utils.run_blocking* raise unless they get a functools.partial. A
+    method or function passed directly only fails when the code runs, e.g.
+    in Undefine during an update restart. Names are fine (the partial is
+    built elsewhere), attributes and lambdas are not."""
+    found = []
+    for path in sorted(root.rglob("*.py")):
+        if SKIP_DIRS & set(path.parts):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or not node.args:
+                continue
+            name = _dotted(node.func) or ""
+            if name.rsplit(".", 1)[-1] not in RUN_BLOCKING:
+                continue
+            arg = node.args[0]
+            if isinstance(arg, ast.Name):
+                continue
+            if isinstance(arg, ast.Call) and (
+                (_dotted(arg.func) or "").rsplit(".", 1)[-1] == "partial"
+            ):
+                continue
+            found.append(f"{path.relative_to(root)}:{node.lineno} {name}()")
+    return found
+
+
+def test_run_blocking_always_gets_a_partial():
+    found = _run_blocking_without_partial(LIB)
+    assert found == [], (
+        "utils.run_blocking needs functools.partial(...):\n" + "\n".join(found)
+    )
+
+
+def test_run_blocking_partial_finder(tmp_path):
+    (tmp_path / "mod.py").write_text(
+        "import functools\n"
+        "from fhempy.lib import utils\n"
+        "async def f(self, function):\n"
+        "    await utils.run_blocking(self.server.remove_files)\n"
+        "    await utils.run_blocking(lambda: 1)\n"
+        "    await utils.run_blocking(functools.partial(self.server.stop))\n"
+        "    await utils.run_blocking(function)\n"
+        "    utils.run_blocking_task(functools.partial(print))\n",
+        encoding="utf-8",
+    )
+    assert _run_blocking_without_partial(tmp_path) == [
+        "mod.py:4 utils.run_blocking()",
+        "mod.py:5 utils.run_blocking()",
+    ]
