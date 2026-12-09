@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import sys
+import threading
 import time
 import traceback
 
@@ -314,3 +315,25 @@ def test_stack_is_sampled_without_reading_sources(monkeypatch):
     assert [f.name for f in stack] == [f.name for f in traceback.extract_stack(frame)]
     # the lines are read when the stack is logged
     assert "_stack_of(frame)" in "".join(traceback.format_list(stack[-1:]))
+
+
+def test_no_garbage_collection_while_sampling(monkeypatch):
+    """A collection started by the sample's allocations ran in the watchdog
+    thread longer than the blockade, the stack came after it had ended"""
+    import gc
+
+    states = []
+    original = loop_watchdog._stack_of
+
+    def stack_of(frame):
+        states.append(gc.isenabled())
+        return original(frame)
+
+    monkeypatch.setattr(loop_watchdog, "_stack_of", stack_of)
+    watchdog = LoopWatchdog(None, threshold=0.2)
+    watchdog._loop_thread_id = threading.get_ident()
+    assert gc.isenabled()
+    stack = watchdog._sample()
+    assert states == [False]
+    assert gc.isenabled()
+    assert stack[-1].name == "_sample"
