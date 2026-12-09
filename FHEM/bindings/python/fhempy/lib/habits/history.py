@@ -26,20 +26,15 @@ def _same(old, new):
     return old == new
 
 
-def _keep(times, pins):
-    """indices needed for the pinned times: the value valid then and the one
-    before (its age needs to know that it changed)"""
-    keep = set()
-    if not times:
-        return keep
-    for pin in pins:
-        if pin < times[0]:
-            continue
-        index = bisect.bisect_right(times, pin) - 1
-        keep.add(index)
-        if index > 0:
-            keep.add(index - 1)
-    return keep
+def _kept(times, pins, index):
+    """True if the value at index is needed for a pinned time: it was valid
+    then, or the value after it was (its age needs to know that it
+    changed). pins are sorted, so one bisect is enough."""
+    first = bisect.bisect_left(pins, times[index])
+    if first >= len(pins):
+        return False
+    end = index + 2
+    return end >= len(times) or pins[first] < times[end]
 
 
 class History:
@@ -88,12 +83,13 @@ class History:
     def _drop(self, name, count, pins=()):
         """drops the oldest count values of a series which aren't pinned"""
         times, values = self.series[name]
-        keep = _keep(times, pins)
         drop = []
+        # only as far as needed: there are thousands of pinned times, checking
+        # all of them for every thinned out series blocked the event loop
         for index in range(len(times) - 1):
             if len(drop) >= count:
                 break
-            if index not in keep:
+            if not pins or not _kept(times, pins, index):
                 drop.append(index)
         if not drop:
             return 0

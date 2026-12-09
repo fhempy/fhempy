@@ -50,6 +50,11 @@ MAX_RULES = 3000
 MAX_FEATURES = 5000
 # contexts of observation times kept in memory for the analysis
 CONTEXT_CACHE = 500
+# seconds of rule evaluation per round while fhempy runs: the context of
+# every observation is read from the history of all readings, many touched
+# rules blocked the event loop for seconds on a Raspberry Pi. The rest is
+# evaluated in the next rounds (advance), shortly after.
+EVAL_BUDGET = 0.2
 # new candidate rules of one action, the latest triggers
 MAX_NEW_TRIGGERS = 25
 # set commands and the events they cause belong together
@@ -445,6 +450,8 @@ class Miner:
         self._contexts = collections.OrderedDict()
         self._models = {}  # rule key -> (observations signature, model)
         self._model_budget = None
+        # action -> {"rules": {key: rule}, "items": [(rule, analysis)], "now"}
+        self._eval_queue = collections.OrderedDict()
         self.recent = collections.deque()  # (time, trigger, context time)
         self.pending = {}  # rule key -> (time, context time)
         self.last_sets = {}  # device -> (time, source)
@@ -904,7 +911,7 @@ class Miner:
             # replayed history: evaluated once per day, not per action
             self.deferred.update((rule.key, rule) for rule in touched)
         else:
-            self._evaluate(touched, timestamp)
+            self._evaluate_soon(touched, timestamp)
         self._prune()
 
     def _note_echoes(self, timestamp, device):
@@ -1005,7 +1012,7 @@ class Miner:
         held = [item for item in self.held if now - item[0] >= LEAVE_CONFIRM]
         if held:
             self.held = [item for item in self.held if now - item[0] < LEAVE_CONFIRM]
-            self._evaluate(
+            self._evaluate_soon(
                 [rule for _, rules in held for rule in rules if rule.key in self.rules],
                 now,
             )
@@ -1230,6 +1237,7 @@ class Miner:
 
     def advance(self, now):
         """resolve the observations whose window ended: misses"""
+        self._evaluate_queued()
         self._settled(now)
         self._check_leaving(now)
         if self.burst:
@@ -1270,6 +1278,9 @@ class Miner:
     def next_deadline(self, now):
         """time of the next advance() which changes something"""
         times = [occurred + self.window + 2.5 for occurred, _ in self.pending.values()]
+        if self._eval_queue:
+            # evaluation of touched rules continues
+            times.append(now)
         times.extend(m[3] + SETTLE_SECONDS + 0.5 for m in self.moving.values())
         if self.burst:
             times.append(self.burst[-1][0] + BURST_SECONDS + 0.5)
@@ -1482,6 +1493,51 @@ class Miner:
             self._model_budget = None
         for action, items in by_action.items():
             self._suggest_best(action, items)
+
+    def _evaluate_soon(self, rules, now):
+        """like _evaluate, but at most EVAL_BUDGET seconds now, the rest in
+        the next rounds. All rules of an action are analysed before the best
+        of them is suggested, like in one round."""
+        for rule in rules:
+            group = self._eval_queue.setdefault(
+                rule.action, {"rules": collections.OrderedDict(), "items": []}
+            )
+            group["now"] = now
+            # touched again: analysed again with its new observation
+            group["items"] = [item for item in group["items"] if item[0] is not rule]
+            group["rules"][rule.key] = rule
+        self._evaluate_queued()
+
+    def _evaluate_queued(self, budget=None):
+        budget = EVAL_BUDGET if budget is None else budget
+        started = time.monotonic()
+        analysed = 0
+        self._model_budget = MODEL_FITS_PER_ROUND
+        try:
+            while self._eval_queue:
+                action, group = next(iter(self._eval_queue.items()))
+                rules = group["rules"]
+                while rules:
+                    # at least one rule per round, so it always goes on
+                    if analysed and time.monotonic() - started > budget:
+                        return
+                    _, rule = rules.popitem(last=False)
+                    analysed += 1
+                    if rule.key not in self.rules or not self._may_suggest(rule):
+                        continue
+                    analysis = self.analyse(rule, group["now"])
+                    if self._enough_evidence(analysis) and self.qualifies(analysis):
+                        group["items"].append((rule, analysis))
+                del self._eval_queue[action]
+                items = [
+                    item
+                    for item in group["items"]
+                    if item[0].key in self.rules and item[0].status == "candidate"
+                ]
+                if items:
+                    self._suggest_best(action, items)
+        finally:
+            self._model_budget = None
 
     def _qualified(self, rules, now, by_action):
         for rule in rules:
