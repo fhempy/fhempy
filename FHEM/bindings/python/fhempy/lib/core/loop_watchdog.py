@@ -62,6 +62,20 @@ def shutting_down():
     _shutting_down = True
 
 
+def _stack_of(frame):
+    """The stack of the loop thread, outermost frame first, like
+    traceback.extract_stack but without reading the source lines: that
+    happens only when a blockade is logged. Reading the sources of all
+    frames took longer than the blockade itself on a busy system, the
+    stack arrived after the callback had finished and the blockade was
+    logged without its module."""
+    stack = traceback.StackSummary.extract(
+        traceback.walk_stack(frame), lookup_lines=False
+    )
+    stack.reverse()
+    return stack
+
+
 def _module_of(stack):
     """Name of the innermost fhempy module in the stack, e.g. tuya_cloud."""
     marker = os.sep + os.path.join("fhempy", "lib") + os.sep
@@ -186,10 +200,10 @@ class LoopWatchdog:
         if lag < self._interval:
             return
         if self._seen is None or self._seen[0] != since:
-            frame = sys._current_frames().get(self._loop_thread_id)
-            if frame is None:
+            stack = self._sample()
+            if stack is None:
                 return
-            self._seen = (since, traceback.extract_stack(frame))
+            self._seen = (since, stack)
             self._delay_seen = (since, now, self._run_delay())
             if self._delay_seen[2] is not None and lag >= self._threshold:
                 # the thread didn't get CPU time either: decide at the next
@@ -206,12 +220,25 @@ class LoopWatchdog:
             in_gc = self._gc_start is not None or self._gc_time >= lag * GC_SHARE
             self._report(lag, self._seen[1], still_blocked=True, in_gc=in_gc)
 
+    def _sample(self):
+        """Stack of the loop thread. A garbage collection can't start
+        meanwhile: started by an allocation of the sample it ran in this
+        thread while holding the GIL, with many objects longer than the
+        blockade, and the stack came too late (logged without module)."""
+        enabled = gc.isenabled()
+        gc.disable()
+        try:
+            frame = sys._current_frames().get(self._loop_thread_id)
+            return None if frame is None else _stack_of(frame)
+        finally:
+            if enabled:
+                gc.enable()
+
     def finished(self, since, duration):
         """Called in the loop after a callback which ran >= threshold."""
         if _shutting_down:
             logger.debug(
-                f"Event loop was blocked for {duration * 1000:.0f}ms "
-                "while fhempy stops"
+                f"Event loop was blocked for {duration * 1000:.0f}ms while fhempy stops"
             )
             return
         if self._logged_since != since and self.starved(since, time.monotonic()):

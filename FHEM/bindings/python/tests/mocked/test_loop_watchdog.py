@@ -1,7 +1,10 @@
 import asyncio
 import logging
 import os
+import sys
+import threading
 import time
+import traceback
 
 import pytest
 
@@ -289,3 +292,48 @@ def test_blocking_code_with_cpu_is_still_reported(caplog, monkeypatch):
     watchdog._running_since = None
     watchdog.finished(100.0, 1.5)
     assert blamed == [1.5]
+
+
+def test_stack_is_sampled_without_reading_sources(monkeypatch):
+    """Reading the source lines of every frame while the loop is blocked was
+    slow enough on CI that the sample came after the blockade ended"""
+    import linecache
+
+    read = []
+    original = linecache.updatecache
+
+    def updatecache(filename, *args, **kwargs):
+        read.append(filename)
+        return original(filename, *args, **kwargs)
+
+    monkeypatch.setattr(linecache, "updatecache", updatecache)
+    linecache.clearcache()
+    frame = sys._getframe()
+    stack = loop_watchdog._stack_of(frame)
+    assert read == []
+    assert stack[-1].name == "test_stack_is_sampled_without_reading_sources"
+    assert [f.name for f in stack] == [f.name for f in traceback.extract_stack(frame)]
+    # the lines are read when the stack is logged
+    assert "_stack_of(frame)" in "".join(traceback.format_list(stack[-1:]))
+
+
+def test_no_garbage_collection_while_sampling(monkeypatch):
+    """A collection started by the sample's allocations ran in the watchdog
+    thread longer than the blockade, the stack came after it had ended"""
+    import gc
+
+    states = []
+    original = loop_watchdog._stack_of
+
+    def stack_of(frame):
+        states.append(gc.isenabled())
+        return original(frame)
+
+    monkeypatch.setattr(loop_watchdog, "_stack_of", stack_of)
+    watchdog = LoopWatchdog(None, threshold=0.2)
+    watchdog._loop_thread_id = threading.get_ident()
+    assert gc.isenabled()
+    stack = watchdog._sample()
+    assert states == [False]
+    assert gc.isenabled()
+    assert stack[-1].name == "_sample"
