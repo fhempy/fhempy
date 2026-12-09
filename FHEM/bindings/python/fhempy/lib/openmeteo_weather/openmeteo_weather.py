@@ -1,6 +1,5 @@
 # comment to allow FHEM update
 # Weather data from Open-Meteo (https://open-meteo.com), replaces google_weather.
-import asyncio
 import re
 from datetime import datetime
 
@@ -106,24 +105,26 @@ class openmeteo_weather(generic.FhemModule):
         self.city = args[3]
         self._location = None
 
-        self.create_async_task(self.update_loop, restart=True)
+        self._errors.track_connection(hash)
+        # core poll loop: backoff while Open-Meteo isn't reachable
+        self.poll(
+            self.update_once,
+            lambda: self._attr_interval * 60,
+            errors=self._errors,
+            message="Failed to update",
+        )
 
-    async def update_loop(self):
-        while True:
-            try:
-                async with aiohttp.ClientSession(
-                    trust_env=True, timeout=aiohttp.ClientTimeout(total=30)
-                ) as session:
-                    await self.update(session)
-                self._errors.success()
-            except asyncio.CancelledError:
-                raise
-            except Exception as ex:
-                self._errors.failed("Failed to update")
-                await fhem.readingsSingleUpdate(
-                    self.hash, "state", f"failed: {type(ex).__name__}", 1
-                )
-            await asyncio.sleep(self._attr_interval * 60)
+    async def update_once(self):
+        try:
+            async with aiohttp.ClientSession(
+                trust_env=True, timeout=aiohttp.ClientTimeout(total=30)
+            ) as session:
+                await self.update(session)
+        except Exception as ex:
+            await fhem.readingsSingleUpdate(
+                self.hash, "state", f"failed: {type(ex).__name__}", 1
+            )
+            raise
 
     def _lang(self):
         return "de" if self._attr_language == "de" else "en"
