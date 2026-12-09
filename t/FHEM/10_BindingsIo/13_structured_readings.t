@@ -18,7 +18,7 @@ InternalTimer(time()+0.5, sub {
 	my @replies;
 	{
 		no warnings 'redefine';
-		*main::DevIo_SimpleWrite = sub($$$;$) { push @replies, $_[1] };
+		*main::BindingsIo_SimpleWrite = sub($$) { push @replies, $_[1] };
 	}
 
 	subtest 'fhempy can detect structured readings' => sub {

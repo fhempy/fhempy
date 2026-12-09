@@ -34,7 +34,7 @@ require $module unless defined &BindingsIo_Set;
     my %autoattr;
     local *Log3 = sub {};
     local *DevIo_IsOpen = sub { 1 };
-    local *DevIo_SimpleWrite = sub { push @sent, JSON::PP::decode_json($_[1]) };
+    local *BindingsIo_SimpleWrite = sub { push @sent, JSON::PP::decode_json($_[1]) };
     local *BindingsIo_readWebsocketMessage = sub { die 'Update commands must not wait for a reply' };
     local *AttrVal = sub { $autoattr{$_[0]}{$_[1]} // $_[2] };
     local *ReadingsVal = sub { $defs{$_[0]}{READINGS}{$_[1]}{VAL} // $_[2] };

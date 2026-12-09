@@ -129,6 +129,14 @@ my $connect_grace = 300;
 my $loading_setlist_time = 120;
 # fhempy sends the get list after it loaded the module of a device
 my $loading_getlist_time = 120;
+# The socket is non-blocking (DevIo takes it over from the non-blocking
+# connect of HttpUtils). A big message (e.g. the device catalog, several
+# 100 KB) doesn't fit into the socket buffer while fhempy is busy, syswrite
+# then writes only a part of it. DevIo_SimpleWrite ignores that: the rest of
+# the frame was missing and fhempy took everything FHEM sent afterwards as
+# its payload, no reply or function reached fhempy anymore until a restart.
+# BindingsIo_writeAll waits until everything is sent, at most this long.
+my $write_timeout = 15;
 
 my $BindingsIo_devStateIconVersion = "1.6.1";
 # default devStateIcon 1.3.0 of fhempy 2.x, set before the default was remembered
@@ -372,10 +380,60 @@ BindingsIo_wsFrame($$) {
     # 64 bit length as two 32 bit values, works with 32 bit Perl too
     $header .= pack("CNN", 0x80 | 127, int($len / 4294967296), $len % 4294967296);
   }
-  my @mask = map { int(rand(256)) } 1..4;
-  my $i = 0;
-  my $masked = pack("C*", map { $_ ^ $mask[$i++ % 4] } unpack("C*", $payload));
-  return $header.pack("C4", @mask).$masked;
+  my $mask = pack("C4", map { int(rand(256)) } 1..4);
+  # xor of byte strings, much faster than per byte for big messages
+  my $masked = $payload ^ substr($mask x (int($len / 4) + 1), 0, $len);
+  return $header.$mask.$masked;
+}
+
+# Sends a websocket frame completely, see $write_timeout. Returns 1 if it
+# was sent, otherwise the connection is closed: a partly sent frame would
+# corrupt everything sent after it.
+sub
+BindingsIo_writeFrame($$$) {
+  my ($hash, $opcode, $payload) = @_;
+  return 0 if (!defined($hash->{TCPDev}));
+  return BindingsIo_writeAll($hash, BindingsIo_wsFrame($opcode, $payload));
+}
+
+sub
+BindingsIo_writeAll($$) {
+  my ($hash, $data) = @_;
+  my $sock = $hash->{TCPDev};
+  return 0 if (!defined($sock));
+  my $deadline = time + $write_timeout;
+  my $error;
+  while (length($data) > 0) {
+    my $written = syswrite($sock, $data);
+    if (defined($written)) {
+      substr($data, 0, $written) = "";
+      next;
+    }
+    if (!($!{EAGAIN} || $!{EWOULDBLOCK} || $!{EINTR})) {
+      $error = "$!";
+      last;
+    }
+    my $left = $deadline - time;
+    if ($left <= 0) {
+      $error = "not read for ${write_timeout}s";
+      last;
+    }
+    my $win = "";
+    vec($win, fileno($sock), 1) = 1;
+    select(undef, $win, undef, $left > 1 ? 1 : $left);
+  }
+  return 1 if (!defined($error));
+  Log3 $hash, 1, "BindingsIo ($hash->{NAME}): ERROR: couldn't send to $hash->{BindingType} ($error), closing connection";
+  DevIo_Disconnected($hash);
+  return 0;
+}
+
+# like DevIo_SimpleWrite of a websocket text message, but sent completely
+sub
+BindingsIo_SimpleWrite($$) {
+  my ($hash, $msg) = @_;
+  $msg = Encode::encode('UTF-8', $msg) if ($main::unicodeEncoding);
+  return BindingsIo_writeFrame($hash, 0x1, $msg);
 }
 
 # returns the next complete frame from the receive buffer as (opcode, payload)
@@ -507,7 +565,7 @@ BindingsIo_keepAlive($) {
   }
 
   # fhempy (websockets) answers with a pong, which updates .lastReceived
-  syswrite($hash->{TCPDev}, BindingsIo_wsFrame(0x9, "fhem"));
+  BindingsIo_writeFrame($hash, 0x9, "fhem");
   BindingsIo_scheduleKeepAlive($hash);
 }
 
@@ -519,7 +577,7 @@ BindingsIo_checkAlive($) {
   $hash->{".aliveCheckSent"} = time;
   RemoveInternalTimer($hash, 'BindingsIo_aliveCheckTimeout');
   # fhempy (websockets) answers with a pong, which updates .lastReceived
-  syswrite($hash->{TCPDev}, BindingsIo_wsFrame(0x9, "alive"));
+  BindingsIo_writeFrame($hash, 0x9, "alive");
   InternalTimer(gettimeofday()+BindingsIo_aliveCheckSeconds($hash), 'BindingsIo_aliveCheckTimeout', $hash, 0);
 }
 
@@ -800,7 +858,7 @@ BindingsIo_Write($$$$$) {
   # installPeer contains the password of the peer
   Log3 $hash, 4, "BindingsIo ($hash->{NAME}): <<< WS: ".($function eq "installPeer" ? "installPeer" : $utf8msg);
   if (length $utf8msg > 0) {
-    DevIo_SimpleWrite($hash, $utf8msg, 0);
+    BindingsIo_SimpleWrite($hash, $utf8msg);
     if ($waitforresponse == 0) {
       return undef;
     }
@@ -1228,7 +1286,7 @@ sub BindingsIo_processCommand($$) {
     my $utf8msg = BindingsIo_encodeJson(\%res);
     Log3 $hash, 4, "BindingsIo ($hash->{NAME}): <<< WS: ".$utf8msg;
     if (length $utf8msg > 0) {
-      DevIo_SimpleWrite($hash, $utf8msg, 0);
+      BindingsIo_SimpleWrite($hash, $utf8msg);
     }
   }
 }
@@ -1408,10 +1466,10 @@ sub BindingsIo_readWebsocketMessage {
         # answer to our keepalive ping, receiving it is all we need
         next;
       } elsif ($opcode == 0x9) {
-        syswrite($hash->{TCPDev}, BindingsIo_wsFrame(0xA, $r)) if (defined($hash->{TCPDev}));
+        BindingsIo_writeFrame($hash, 0xA, $r);
       } elsif ($opcode == 0x8) {
         Log3 $hash, 3, "BindingsIo ($hash->{NAME}): ".$hash->{BindingType}." closed the connection";
-        syswrite($hash->{TCPDev}, BindingsIo_wsFrame(0x8, substr($r, 0, 2))) if (defined($hash->{TCPDev}));
+        BindingsIo_writeFrame($hash, 0x8, substr($r, 0, 2));
         DevIo_Disconnected($hash);
         return "Websocket connection closed unexpected";
       } elsif ($r eq "") {
