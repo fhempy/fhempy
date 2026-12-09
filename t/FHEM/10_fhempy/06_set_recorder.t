@@ -35,16 +35,16 @@ InternalTimer(time()+0.5, sub {
 	# a user in FHEMWEB (CommandSet with client)
 	my $client = { TYPE => q[FHEMWEB], NAME => q[WEB_1] };
 	CommandSet($client, q[lamp on]);
-	my @sets = @{$hash->{".recordedSets"} // []};
+	my @sets = @{fhempy_sharedRecord($hash)->{sets}{hb} // []};
 	is([map { [$_->[1], $_->[2], $_->[3], $_->[4]] } @sets],
 	   [[q[lamp], q[on], q[user], q[FHEMWEB]]], q[set of a client is a user action]);
 	is($sets[0][5], q[WEB_1], q[the client is recorded]);
 
 	# a notify: no client, the notify module is found in the caller frames
 	CommandDefine(undef, q[n1 notify sensor:motion set lamp off]);
-	delete $hash->{".recordedSets"};
+	delete fhempy_sharedRecord($hash)->{sets}{hb};
 	CommandSet(undef, q[sensor motion]);
-	@sets = @{$hash->{".recordedSets"} // []};
+	@sets = @{fhempy_sharedRecord($hash)->{sets}{hb} // []};
 	is([map { [$_->[1], $_->[2], $_->[3], $_->[4]] } @sets],
 	   [[q[sensor], q[motion], q[auto], q[]], [q[lamp], q[off], q[auto], q[notify]]],
 	   q[set of a notify is an automation]);
@@ -52,7 +52,7 @@ InternalTimer(time()+0.5, sub {
 	   q[the notify and the event which started it are recorded]);
 
 	# a command of a fhempy device (e.g. a tap on the dashboard) via BindingsIo
-	delete $hash->{".recordedSets"};
+	delete fhempy_sharedRecord($hash)->{sets}{hb};
 	{
 		no warnings 'redefine';
 		local *main::DevIo_SimpleWrite = sub { return undef; };
@@ -60,22 +60,22 @@ InternalTimer(time()+0.5, sub {
 			msgtype => q[command], NAME => q[tablets], awaitId => 1,
 			command => q[CommandSet(undef, 'lamp on')] });
 	}
-	@sets = @{$hash->{".recordedSets"} // []};
+	@sets = @{fhempy_sharedRecord($hash)->{sets}{hb} // []};
 	is([map { [$_->[1], $_->[3], $_->[4]] } @sets], [[q[lamp], q[fhempy], q[tablets]]],
 	   q[set of a fhempy device is attributed to it]);
 	is($sets[0][5], q[tablets], q[the fhempy device is recorded as origin]);
 
 	# queries are no actions
-	delete $hash->{".recordedSets"};
+	delete fhempy_sharedRecord($hash)->{sets}{hb};
 	CommandSet($client, q[lamp ?]);
-	is($hash->{".recordedSets"}, U(), q[set ? is not recorded]);
+	is(fhempy_sharedRecord($hash)->{sets}{hb}, U(), q[set ? is not recorded]);
 
 	@written = ();
 	CommandSet($client, q[lamp off]);
 	fhempy_sendRecordedEvents($hash);
-	my @sent = grep { $_->[1] eq q[events] } @written;
+	my @sent = grep { $_->[1] eq q[recorded] } @written;
 	is(scalar(@sent), 1, q[events and sets in one message]);
-	is($sent[0][4][0][1], q[lamp], q[sets are the third argument]);
+	is($sent[0][4]{hb}[0][1], q[lamp], q[sets of each recorder are the third argument]);
 	ok((grep { $_->[2] eq q[state: off] || $_->[2] eq q[off] } @{$sent[0][2]}), q[the event of the set is sent too]);
 
 	# existing automations
@@ -89,7 +89,7 @@ InternalTimer(time()+0.5, sub {
 
 	fhempy_setSetRecorder(q[hb], 0);
 	CommandSet($client, q[lamp on]);
-	is($hash->{".recordedSets"}, U(), q[no sets after stop]);
+	is(fhempy_sharedRecord($hash)->{sets}{hb}, U(), q[no sets after stop]);
 
 	exit(0);
 }, 0);

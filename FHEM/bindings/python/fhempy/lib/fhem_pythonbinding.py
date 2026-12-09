@@ -541,6 +541,10 @@ class fhempy:
             elif hash["msgtype"] == "events":
                 id_received_timestamp.pop(hash.get("id"), None)
                 await fhem.dispatch_recorded_events(hash["NAME"], hash["args"])
+            elif hash["msgtype"] == "recorded":
+                # events of all recorders of this connection, sent once
+                id_received_timestamp.pop(hash.get("id"), None)
+                await fhem.dispatch_shared_record(hash["args"])
 
     async def handle_event(self, hash, msg):
         # events don't get a reply

@@ -600,3 +600,43 @@ def test_command_error_of_normal_results():
     assert fhem.command_error("") == ""
     assert fhem.command_error(None) == ""
     assert fhem.command_error("Unknown argument") == "Unknown argument"
+
+
+@pytest.mark.asyncio
+async def test_dispatch_shared_record():
+    got = {}
+
+    async def timeline(events, skipped):
+        got["tl"] = (events, skipped)
+
+    async def habits(events, skipped, sets):
+        got["hb"] = (events, skipped, sets)
+
+    fhem.register_recorder_listener("tl", timeline)
+    fhem.register_recorder_listener("hb", habits, with_sets=True)
+    try:
+        await fhem.dispatch_shared_record(
+            [
+                [
+                    ["1.5", "sensor", "rssi: -60", "tl"],
+                    ["1.6", "lamp", "on"],
+                    ["1.7", "tl", "state: ok"],
+                ],
+                {"tl": {"sensor": 3}},
+                {"hb": [["1.6", "lamp", "on", "user", "FHEMWEB", "WEB", ""]]},
+                ["hb", "tl"],
+            ]
+        )
+    finally:
+        fhem.unregister_recorder_listener("tl", timeline)
+        fhem.unregister_recorder_listener("hb", habits)
+    # timeline skips rssi and doesn't get its own events
+    assert got["tl"] == ([(1.6, "lamp", "state", "on")], {"sensor": 3})
+    events, skipped, sets = got["hb"]
+    assert events == [
+        (1.5, "sensor", "rssi", "-60"),
+        (1.6, "lamp", "state", "on"),
+        (1.7, "tl", "state", "ok"),
+    ]
+    assert skipped == {}
+    assert sets == [(1.6, "lamp", "on", "user", "FHEMWEB", "WEB", "")]

@@ -288,28 +288,56 @@ fhempy_setEventRecorder($$;$)
   my $hash = $defs{$name};
   return "Unknown device $name" if (!defined($hash));
 
-  RemoveInternalTimer($hash, "fhempy_sendRecordedEvents");
-  delete $hash->{".recordTimer"};
-  delete $hash->{".recordedEvents"};
-  delete $hash->{".skippedEvents"};
-  delete $hash->{".recordedSets"};
+  my $skipRe;
+  if ($enable && defined($skip) && $skip ne "") {
+    $skipRe = eval { qr/$skip/ };
+    return "Invalid regexp $skip: $@" if (!defined($skipRe));
+  }
+  my $shared = fhempy_sharedRecord($hash);
+  delete $shared->{recorders}{$name};
+  delete $shared->{skipped}{$name};
   if (!$enable) {
     delete $hash->{".eventRecorder"};
     delete $hash->{".eventSkip"};
     setDisableNotifyFn($hash, 1);
+    fhempy_dropSharedRecord($hash) if (!%{$shared->{recorders}} && !%{$shared->{sets}});
     return undef;
   }
 
-  my $skipRe;
-  if (defined($skip) && $skip ne "") {
-    $skipRe = eval { qr/$skip/ };
-    return "Invalid regexp $skip: $@" if (!defined($skipRe));
-  }
   $hash->{".eventRecorder"} = 1;
   $hash->{".eventSkip"} = $skipRe;
+  $shared->{recorders}{$name} = 1;
   # without NOTIFYDEV FHEM calls NotifyFn for the events of all devices
   setNotifyDev($hash, undef);
   setDisableNotifyFn($hash, 0);
+  return undef;
+}
+
+# Events recorded for all recorder devices (timeline, habits) of one fhempy
+# connection: each event is stored, encoded and sent once, with the names of
+# the recorders which skip it. Kept in the BindingsIo device.
+#   recorders => {name => 1}, events => [[time, device, event, skippedBy?]],
+#   skipped => {recorder => {device => count}}, sets => {recorder => [...]},
+#   seen => {device => trigger}
+sub
+fhempy_sharedRecord($)
+{
+  my ($hash) = @_;
+  my $io = $hash->{IODev};
+  # without IODev (not defined yet) a record of the device itself
+  my $owner = defined($io) ? $io : $hash;
+  return $owner->{".sharedRecord"} //=
+    { recorders => {}, events => [], skipped => {}, sets => {}, seen => {} };
+}
+
+sub
+fhempy_dropSharedRecord($)
+{
+  my ($hash) = @_;
+  my $owner = $hash->{IODev} // $hash;
+  RemoveInternalTimer($owner, "fhempy_sendSharedRecord");
+  delete $owner->{".sharedRecord"};
+  delete $owner->{".sharedRecordTimer"};
   return undef;
 }
 
@@ -318,24 +346,45 @@ fhempy_recordEvents($$$)
 {
   my ($hash, $dev, $events) = @_;
   my $devName = $dev->{NAME};
-  return undef if ($devName eq $hash->{NAME});
+  my $shared = fhempy_sharedRecord($hash);
+  # FHEM calls the NotifyFn of every recorder for one trigger: the first
+  # one records the events for all of them
+  my $trigger = "$dev:" . ($dev->{eventCount} // "$dev->{CHANGED}");
+  return undef if (($shared->{seen}{$devName} // "") eq $trigger);
+  $shared->{seen}{$devName} = $trigger;
 
-  my $skipRe = $hash->{".eventSkip"};
-  my $queue = $hash->{".recordedEvents"} //= [];
+  my @recorders = grep { $_ ne $devName && $defs{$_} && $defs{$_}{".eventRecorder"} }
+                  sort keys %{$shared->{recorders}};
+  return undef if (!@recorders);
+  my $queue = $shared->{events};
   my $now = sprintf("%.3f", time());
   foreach my $event (@{$events}) {
     next if (!defined($event));
-    if ((defined($skipRe) && "$devName:$event" =~ $skipRe)
-        || @{$queue} >= 10000) {
-      $hash->{".skippedEvents"}{$devName}++;
+    my @skippedBy;
+    foreach my $r (@recorders) {
+      my $skipRe = $defs{$r}{".eventSkip"};
+      push(@skippedBy, $r) if (defined($skipRe) && "$devName:$event" =~ $skipRe);
+    }
+    if (@skippedBy == @recorders || @{$queue} >= 10000) {
+      $shared->{skipped}{$_}{$devName}++ foreach (@recorders);
       next;
     }
-    push(@{$queue}, [$now, $devName, $event]);
+    $shared->{skipped}{$_}{$devName}++ foreach (@skippedBy);
+    push(@{$queue}, @skippedBy ? [$now, $devName, $event, join(",", @skippedBy)]
+                               : [$now, $devName, $event]);
   }
-  if (!$hash->{".recordTimer"}) {
-    $hash->{".recordTimer"} = 1;
-    InternalTimer(gettimeofday() + 1, "fhempy_sendRecordedEvents", $hash, 0);
-  }
+  fhempy_scheduleSharedRecord($hash);
+  return undef;
+}
+
+sub
+fhempy_scheduleSharedRecord($;$)
+{
+  my ($hash, $delay) = @_;
+  my $owner = $hash->{IODev} // $hash;
+  return undef if ($owner->{".sharedRecordTimer"});
+  $owner->{".sharedRecordTimer"} = 1;
+  InternalTimer(gettimeofday() + ($delay // 1), "fhempy_sendSharedRecord", $owner, 0);
   return undef;
 }
 
@@ -343,26 +392,50 @@ fhempy_recordEvents($$$)
 # messages after a restart of zigbee2mqtt) blocked FHEM for >250ms on a Pi
 my $fhempy_recordChunk = 500;
 
+# kept for callers of older versions: sends the record of the connection
 sub
 fhempy_sendRecordedEvents($)
 {
   my ($hash) = @_;
-  delete $hash->{".recordTimer"};
-  my $events = delete $hash->{".recordedEvents"} // [];
-  my $skipped = delete $hash->{".skippedEvents"} // {};
-  my $sets = delete $hash->{".recordedSets"} // [];
-  return undef if (!@{$events} && !%{$skipped} && !@{$sets});
+  return fhempy_sendSharedRecord($hash->{IODev} // $hash);
+}
 
+sub
+fhempy_sendSharedRecord($)
+{
+  my ($owner) = @_;
+  delete $owner->{".sharedRecordTimer"};
+  my $shared = $owner->{".sharedRecord"};
+  return undef if (!$shared);
+  my $events = $shared->{events};
+  my $skipped = $shared->{skipped};
+  my $sets = $shared->{sets};
+  return undef if (!@{$events} && !%{$skipped} && !%{$sets});
+
+  # one of the recorders sends the message (IOWrite needs a device)
+  my ($sender) = grep { $defs{$_} } sort(keys %{$shared->{recorders}}, keys %{$sets});
+  if (!defined($sender)) {
+    @{$events} = ();
+    %{$skipped} = ();
+    %{$sets} = ();
+    return undef;
+  }
+  my $hash = $defs{$sender};
   my $iohash = $hash->{IODev};
   # fhempy is offline, the events are lost
-  return undef if (!defined($iohash) || !DevIo_IsOpen($iohash));
-  if (@{$events} > $fhempy_recordChunk) {
-    # the rest follows right after FHEM handled other devices meanwhile
-    $hash->{".recordedEvents"} = [splice(@{$events}, $fhempy_recordChunk)];
-    $hash->{".recordTimer"} = 1;
-    InternalTimer(gettimeofday(), "fhempy_sendRecordedEvents", $hash, 0);
+  if (!defined($iohash) || !DevIo_IsOpen($iohash)) {
+    @{$events} = ();
+    %{$skipped} = ();
+    %{$sets} = ();
+    return undef;
   }
-  IOWrite($hash, $hash, "events", [$events, $skipped, $sets], {});
+  my @chunk = splice(@{$events}, 0, $fhempy_recordChunk);
+  $shared->{skipped} = {};
+  $shared->{sets} = {};
+  my @names = grep { $defs{$_} } sort keys %{$shared->{recorders}};
+  # the rest follows right after FHEM handled other devices meanwhile
+  fhempy_scheduleSharedRecord($hash, 0) if (@{$events});
+  IOWrite($hash, $hash, "recorded", [\@chunk, $skipped, $sets, \@names], {});
   return undef;
 }
 
@@ -477,13 +550,10 @@ fhempy_recordSet($)
       next;
     }
     next if ($name eq $dev);
-    my $queue = $hash->{".recordedSets"} //= [];
+    my $queue = fhempy_sharedRecord($hash)->{sets}{$name} //= [];
     next if (@{$queue} >= 2000);
     push(@{$queue}, [$now, $dev, $args, $source, $detail, $by, $trigger]);
-    if (!$hash->{".recordTimer"}) {
-      $hash->{".recordTimer"} = 1;
-      InternalTimer(gettimeofday() + 1, "fhempy_sendRecordedEvents", $hash, 0);
-    }
+    fhempy_scheduleSharedRecord($hash);
   }
   return;
 }
@@ -504,7 +574,7 @@ fhempy_setSetRecorder($$)
     $fhempy_setRecorders{$name} = 1;
   } else {
     delete $fhempy_setRecorders{$name};
-    delete $hash->{".recordedSets"};
+    delete fhempy_sharedRecord($hash)->{sets}{$name};
   }
   return undef;
 }

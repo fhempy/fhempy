@@ -727,30 +727,70 @@ def _recorded_sets(args):
     return sets
 
 
-async def dispatch_recorded_events(device, args):
-    callback = recorder_listeners.get(device)
-    if callback is None or not args:
-        return
+def _recorded_events(entries):
+    """[(time, device, reading, value, skipped by)] of FHEM's entries"""
     events = []
-    for entry in args[0] or []:
+    for entry in entries or []:
         try:
-            timestamp, name, event = entry
+            timestamp, name, event = entry[:3]
             parts = event.split(": ", 1)
             if len(parts) > 1:
                 reading, value = parts
             else:
                 reading, value = "state", parts[0]
-            events.append((float(timestamp), name, reading, value))
-        except (TypeError, ValueError):
+            skipped_by = entry[3].split(",") if len(entry) > 3 and entry[3] else ()
+            events.append((float(timestamp), name, reading, value, skipped_by))
+        except (TypeError, ValueError, AttributeError):
             logger.debug(f"Invalid recorded event: {entry}")
-    skipped = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
+    return events
+
+
+async def _call_recorder(device, events, skipped, sets):
+    callback = recorder_listeners.get(device)
+    if callback is None:
+        return
     try:
         if device in recorder_with_sets:
-            await callback(events, skipped, _recorded_sets(args))
+            await callback(events, skipped, sets)
         else:
             await callback(events, skipped)
     except Exception:
         logger.exception(f"Failed to handle recorded events of {device}")
+
+
+async def dispatch_recorded_events(device, args):
+    """events of one recorder (FHEM modules before the shared record)"""
+    if recorder_listeners.get(device) is None or not args:
+        return
+    events = [e[:4] for e in _recorded_events(args[0])]
+    skipped = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
+    await _call_recorder(device, events, skipped, _recorded_sets(args))
+
+
+async def dispatch_shared_record(args):
+    """events of all recorders of the connection, encoded and sent once by
+    FHEM: [events, {recorder: skipped}, {recorder: sets}, recorders]"""
+    if not args:
+        return
+    entries = _recorded_events(args[0])
+    skipped = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
+    sets = args[2] if len(args) > 2 and isinstance(args[2], dict) else {}
+    names = args[3] if len(args) > 3 and isinstance(args[3], list) else []
+    names = set(names) | set(sets) | set(skipped)
+    for device in sorted(names):
+        if recorder_listeners.get(device) is None:
+            continue
+        events = [e[:4] for e in entries if device not in e[4] and e[1] != device]
+        own_skipped = skipped.get(device)
+        own_sets = _recorded_sets([None, None, sets.get(device) or []])
+        if not events and not own_skipped and not own_sets:
+            continue
+        await _call_recorder(
+            device,
+            events,
+            own_skipped if isinstance(own_skipped, dict) else {},
+            own_sets,
+        )
 
 
 async def checkIfDeviceExists(hash, typeinternal, typevalue, internal, value):
