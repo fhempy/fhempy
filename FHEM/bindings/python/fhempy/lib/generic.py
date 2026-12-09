@@ -24,6 +24,9 @@ class FhemModule:
         self._conf_set = {}
         self._conf_get = {}
         self._conf_attr = {}
+        self._errors_default = None
+        self._poll_errors = []
+        self._wake_watches = []
 
     async def set_attr_config(self, attr_config):
         self._conf_attr = attr_config
@@ -315,6 +318,112 @@ class FhemModule:
         self._tasks.append(task)
         return task
 
+    # --- one poll/reconnect loop for all modules ---
+
+    @property
+    def connection_errors(self):
+        """ErrorLogger of this device: warning on the first failure, info on
+        recovery, a summary once a day, reading connection online/offline."""
+        if getattr(self, "_errors_default", None) is None:
+            hash = getattr(self, "hash", None)
+            self._errors_default = utils.ErrorLogger(
+                self.logger,
+                hash if isinstance(hash, dict) else None,
+                connection=isinstance(hash, dict),
+            )
+        return self._errors_default
+
+    def poll(
+        self,
+        update,
+        interval,
+        *,
+        key=None,
+        message="Device not reachable, retrying in the background",
+        errors=None,
+        maximum=None,
+        expected=None,
+    ):
+        """Runs await update() every interval seconds in the background,
+        the same way for all modules:
+
+        - update() raises if the device/service isn't reachable. The first
+          failure is one warning, the recovery one info line, in between a
+          summary once a day (utils.ErrorLogger, reading connection).
+        - While it fails, the first retry comes after at most 30s, then the
+          delay doubles up to 15 minutes (maximum, at least interval).
+        - reconnect_now() (or an event watcher such as
+          reconnect_on_ble_advertisement()) retries right away.
+        - interval may be a function (e.g. returning an attribute value),
+          0 or less stops the loop. Cancelled on Undefine.
+
+        Returns the task."""
+        errors = errors or self.connection_errors
+        poll_errors = self.__dict__.setdefault("_poll_errors", [])
+        if errors not in poll_errors:
+            poll_errors.append(errors)
+        return self.create_async_task(
+            self._poll_loop(update, interval, key, message, errors, maximum, expected)
+        )
+
+    def reconnect_now(self):
+        """The device is reachable again (event, user command): all poll()
+        loops try now instead of waiting for their backoff."""
+        for errors in getattr(self, "_poll_errors", []):
+            errors.retry_now()
+
+    def reconnect_on_ble_advertisement(self, address):
+        """Bluetooth device: while a poll() loop fails, the shared scan
+        watches for an advertisement of address and reconnects when the
+        device shows up again."""
+        from .core import reconnect
+
+        watch = reconnect.BleAdvertisementWatch(
+            self.logger, address, self.reconnect_now
+        )
+        self.__dict__.setdefault("_wake_watches", []).append(watch)
+        return watch
+
+    def _any_failing(self):
+        return any(
+            errors.is_failing_any() for errors in getattr(self, "_poll_errors", [])
+        )
+
+    def _update_watches(self):
+        failing = self._any_failing()
+        for watch in getattr(self, "_wake_watches", []):
+            if failing:
+                watch.start()
+            else:
+                watch.stop()
+
+    def _stop_watches(self):
+        for watch in getattr(self, "_wake_watches", []):
+            watch.stop()
+        # Define (e.g. after attr disable 0) registers them again
+        self._wake_watches = []
+        self._poll_errors = []
+
+    async def _poll_loop(
+        self, update, interval, key, message, errors, maximum, expected
+    ):
+        while True:
+            try:
+                await update()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                is_expected = expected(exc) if callable(expected) else expected
+                errors.failed(message, key=key, exc=exc, expected=is_expected)
+            else:
+                errors.success(key)
+            # event watchers only run while something fails
+            self._update_watches()
+            seconds = interval() if callable(interval) else interval
+            if seconds is None or seconds <= 0:
+                return
+            await errors.wait(seconds, key=key, maximum=maximum)
+
     async def _run_restarting(self, factory, name):
         hash = getattr(self, "hash", None)
         errors = utils.ErrorLogger(
@@ -378,6 +487,7 @@ class FhemModule:
     # FHEM FUNCTION
     async def Undefine(self, hash):
         self.undefined = True
+        self._stop_watches()
         # cancel all tasks, Define might be called again (attr disable 0)
         tasks = self._tasks
         self._tasks = []

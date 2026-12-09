@@ -170,11 +170,32 @@ test in `t/FHEM/10_BindingsIo/14_operations.t`.
 
 ## Reconnects and devices which keep retrying
 
-All modules retry the same way. A device which is offline for days must not fill the log and
-must not be polled every few seconds. Use `utils.ErrorLogger` for every polling or reconnect
-loop, it works like FHEM's DevIo: one warning when it fails, one info line when it works again,
-and in between only a summary once a day. The reading `connection` (`connection=True`, see
-`core/connection.py`) shows the problem in FHEMWEB, doctor and the notification center.
+All modules poll and reconnect the same way. Don't write your own loop, let the core run it:
+
+```python
+async def Define(self, hash, args, argsh):
+    ...
+    self.poll(self.update, 300)                   # update() raises if unreachable
+    self.reconnect_on_ble_advertisement(mac)      # Bluetooth: reconnect when it advertises
+
+async def set_on(self, hash, params):
+    await self.device.turn_on()
+    self.reconnect_now()                          # it answers: poll now
+```
+
+`poll(update, interval)` (generic.FhemModule):
+- One warning when it fails, one info line when it works again, in between a summary once a day.
+  The reading `connection` (online/offline, `core/connection.py`) shows the problem in FHEMWEB,
+  doctor and the notification center.
+- While it fails, the first retry comes after at most 30s, then the delay doubles up to 15
+  minutes (`maximum=`, or the poll interval if that is longer).
+- `interval` may be a function (e.g. an attribute), 0 stops the loop. Cancelled on Undefine.
+- `key=` for independent parts, `expected=True` (or a function of the exception) logs library
+  specific "offline" exceptions like connection errors, `errors=` uses an own ErrorLogger.
+- `reconnect_now()` ends the backoff wait. Call it on events that show the device is back (UDP or
+  zeroconf announcement, MQTT availability, a command that reached it).
+
+Loops that can't use `poll()` use `utils.ErrorLogger` directly:
 
 ```python
 self._errors = utils.ErrorLogger(logger, hash, connection=True)
@@ -184,12 +205,9 @@ while True:
         self._errors.success()
     except Exception:
         self._errors.failed("Failed to connect")
-    await self._errors.wait(300)  # poll interval
+    await self._errors.wait(300)  # poll interval, backs off while failing
 ```
 
-- `wait(interval)` sleeps the poll interval while it works. While it fails the first retry
-  comes after at most 30s, then the delay doubles with every attempt up to 15 minutes (or the
-  poll interval if that is longer). Don't sleep fixed intervals in retry loops.
 - `retry_now()` ends `wait()` early. Reconnect on events instead of waiting for the timer
   wherever there is one: a Bluetooth advertisement of the device in the shared scan
   (`core/ble_scanner`), a zeroconf/UDP announcement, a set command of the user.
