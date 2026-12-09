@@ -147,6 +147,8 @@ class ble_fitness(generic.FhemModule):
         self._pending = {}
         self._last_flush = 0
         self._flush_handle = None
+        # one readings update at a time, see _flush
+        self._writing = False
         self._crank = parser.RevolutionRate(16, 1024)
         self._wheel = None
         self._workout = None
@@ -470,9 +472,16 @@ class ble_fitness(generic.FhemModule):
 
     def _flush(self):
         self._flush_handle = None
+        if self._writing:
+            # FHEM didn't answer the last update yet (busy, waits for another
+            # device): keep collecting, _write sends the newest values when it
+            # is done. A new task per second would queue up on the readings
+            # lock while FHEM is slow, until readingsBeginUpdate gives up.
+            return
         self._last_flush = time.monotonic()
         values, self._pending = self._pending, {}
         if values:
+            self._writing = True
             self.create_async_task(self._write(values))
 
     def _state(self):
@@ -486,6 +495,15 @@ class ble_fitness(generic.FhemModule):
         return ", ".join(parts) if parts else "connected"
 
     async def _write(self, values):
+        try:
+            await self._write_readings(values)
+        finally:
+            self._writing = False
+            # not after Undefine (it sets _scanner to None)
+            if self._pending and self._scanner is not None:
+                self._schedule_flush(time.monotonic())
+
+    async def _write_readings(self, values):
         values.pop("rr", None)
         values.pop("calories", None)
         if "distance" in values:
