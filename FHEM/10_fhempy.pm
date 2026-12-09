@@ -619,6 +619,10 @@ fhempy_Notify($$)
 
   my $events = deviceEvents($dev, 1);
   return undef if (!$events);
+  if ($hash->{".eventStats"}) {
+    # counting window of the doctor: only its own devices go to fhempy
+    return undef if (!fhempy_countEvents($hash, $dev, $events));
+  }
   return fhempy_recordEvents($hash, $dev, $events) if ($hash->{".eventRecorder"});
   return fhempy_filterEvents($hash, $dev, $events) if ($hash->{".eventFilter"});
 
@@ -637,6 +641,142 @@ fhempy_Notify($$)
   }
 
   return undef;
+}
+
+# Called by the doctor: counts how many events each reading of each device
+# creates and how many of them repeat the last value (they could be left out
+# with event-on-change-reading). Meanwhile FHEM calls the NotifyFn of $name
+# for all devices, events of the devices it listened to before are still sent
+# to fhempy. Counting stops by itself after $seconds unless it is called
+# again, $seconds 0 stops it now. Counted so far is kept.
+sub
+fhempy_setEventStats($$)
+{
+  my ($name, $seconds) = @_;
+  my $hash = $defs{$name};
+  return "Unknown device $name" if (!defined($hash));
+
+  RemoveInternalTimer($hash, "fhempy_stopEventStats");
+  if (!$seconds) {
+    fhempy_stopEventStats($hash);
+    return undef;
+  }
+  if (!$hash->{".eventStats"}) {
+    my $before = $hash->{NOTIFYDEV} // "";
+    $hash->{".eventStatsNotifyDev"} = $before;
+    $hash->{".eventStatsForward"} = { map { $_ => 1 } devspec2array($before) }
+      if ($before ne "" && !$hash->{disableNotifyFn});
+    $hash->{".eventStatsForward"} //= {};
+  }
+  if (!$hash->{".eventStats"}) {
+    $hash->{".eventStats"} = {};
+    $hash->{".eventStatsStart"} = gettimeofday();
+    setNotifyDev($hash, undef);
+    setDisableNotifyFn($hash, 0);
+  }
+  # stops by itself, also if fhempy is gone
+  InternalTimer(gettimeofday() + $seconds, "fhempy_stopEventStats", $hash, 0);
+  return undef;
+}
+
+sub
+fhempy_stopEventStats($)
+{
+  my ($hash) = @_;
+  return undef if (!$hash->{".eventStats"});
+  my $forward = delete $hash->{".eventStatsForward"} // {};
+  my $before = delete $hash->{".eventStatsNotifyDev"} // "";
+  delete $hash->{".eventStats"};
+  delete $hash->{".eventStatsStart"};
+  if (%$forward) {
+    setNotifyDev($hash, $before);
+  } else {
+    setDisableNotifyFn($hash, 1);
+  }
+  return undef;
+}
+
+# 1 if the events have to be sent to fhempy as before
+sub
+fhempy_countEvents($$$)
+{
+  my ($hash, $dev, $events) = @_;
+  my $devName = $dev->{NAME};
+  my $forward = $hash->{".eventStatsForward"}{$devName} ? 1 : 0;
+  return $forward if ($devName eq "global" || $dev->{TEMPORARY});
+  my $stats = ($hash->{".eventStats"}{$devName} //= {});
+  foreach my $event (@{$events}) {
+    next if (!defined($event));
+    my ($reading, $value) = split(/: /, $event, 2);
+    next if (!defined($value));
+    # [events, repeated last value, last value]
+    my $entry = ($stats->{$reading} //= [0, 0, undef]);
+    $entry->[0]++;
+    $entry->[1]++ if (defined($entry->[2]) && $entry->[2] eq $value);
+    $entry->[2] = $value;
+  }
+  return $forward;
+}
+
+# counted so far: {seconds => ..., devices => {device => {reading => [events, repeated]}}},
+# $reset starts counting again (the last values are kept)
+sub
+fhempy_eventStats($;$)
+{
+  my ($name, $reset) = @_;
+  my $hash = $defs{$name};
+  return undef if (!defined($hash) || !$hash->{".eventStats"});
+  my %devices;
+  my $now = gettimeofday();
+  foreach my $d (keys %{$hash->{".eventStats"}}) {
+    my $readings = $hash->{".eventStats"}{$d};
+    if ($reset && !$defs{$d}) {
+      delete $hash->{".eventStats"}{$d};
+    }
+    my %counted;
+    foreach my $r (keys %$readings) {
+      my $entry = $readings->{$r};
+      next if (!$entry->[0]);
+      $counted{$r} = [$entry->[0], $entry->[1]];
+      @$entry[0, 1] = (0, 0) if ($reset);
+    }
+    $devices{$d} = \%counted if (%counted);
+  }
+  my $seconds = $now - $hash->{".eventStatsStart"};
+  $hash->{".eventStatsStart"} = $now if ($reset);
+  return { seconds => $seconds, devices => \%devices };
+}
+
+# What the doctor needs to know before it leaves out repeated events of
+# readings of the devices in $list (comma separated): their event attributes,
+# current values and the devices FHEM calls with their events (NotifyFn),
+# with what tells which events those use (DEF, REGEXP).
+sub
+fhempy_eventUsers($)
+{
+  my ($list) = @_;
+  createNtfyHash() if (!%ntfyHash);
+  my (%devices, %users);
+  foreach my $device (split(",", $list // "")) {
+    my $hash = $defs{$device};
+    next if (!defined($hash));
+    my $listeners = defined($ntfyHash{$device}) ? $ntfyHash{$device} : $ntfyHash{"*"};
+    my @names = grep { $_ ne $device && defined($defs{$_}) } @{$listeners // []};
+    foreach my $u (@names) {
+      next if ($users{$u});
+      my $uh = $defs{$u};
+      my %regexps = map { $_ => $uh->{$_} } grep { /^REGEXP/ && !ref($uh->{$_}) } keys %$uh;
+      $users{$u} = { NAME => $u, TYPE => $uh->{TYPE} // "",
+                     NOTIFYDEV => $uh->{NOTIFYDEV} // "",
+                     DEF => substr($uh->{DEF} // "", 0, 20000), REGEXP => \%regexps };
+    }
+    my %values = map { $_ => $hash->{READINGS}{$_}{VAL} } keys %{$hash->{READINGS} // {}};
+    $devices{$device} = { NAME => $device, TYPE => $hash->{TYPE} // "",
+                          eocr => AttrVal($device, "event-on-change-reading", ""),
+                          eour => AttrVal($device, "event-on-update-reading", ""),
+                          readings => \%values, users => \@names };
+  }
+  return { devices => \%devices, users => \%users };
 }
 
 # FHEM counts the triggers of each device (eventCount) and calls the

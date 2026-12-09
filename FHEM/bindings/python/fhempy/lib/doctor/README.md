@@ -36,6 +36,18 @@ Above the findings a chart shows how many errors and warnings came into the FHEM
 
 The history is kept for 30 days in `.fhempy/doctor/<name>_history.json`. Log lines read again after a restart are not counted twice.
 
+## Top events and event diet
+
+FHEM counts how many events each reading of each device creates and how many of them only repeat the last value. The doctor collects the counts every hour and keeps the last 24 hours: below the history a **Top events** list shows the readings with the most events, how many of them were the same value and whether they can be reduced.
+
+Sensors often send the same value again and again (`rssi`, `linkquality`, `voltage` …). Every such event goes to all DOIF, notify, logs and modules. A note lists the devices which save most with `event-on-change-reading`; *Change* sets it for one device, *Change all safe ones* for all of them. Value and time of the reading stay up to date, only the event without change is left out.
+
+A reading is only changed if nothing which reacts on events of the device uses it: every device FHEM calls with its events is checked (DOIF and watchdog naming the reading, the device without reading or a pattern like `sensor:.*`, notify/FileLog regexps matching it). Used readings are listed with the rule, so you can check them yourself. Readings where a repeated value is an event of its own (`action`, `button`, `motion`, `state` …) are never offered. Logs and displays (FileLog, DbLog, readingsGroup) don't block: afterwards only changes are logged.
+
+FHEM pitfall: once `event-on-change-reading` is set, readings in neither attribute send no events at all. The doctor therefore also sets `event-on-update-reading` for all other readings (`(?!(?:rssi|linkquality)$).*`), so everything else stays as it was. The old attributes are kept, *Undo all* restores them. Save afterwards.
+
+How much it saves depends on the installation: the reading update itself still happens, only the distribution of the event is saved. It helps most where many devices listen to all events (readingsGroup or notify with `.*`, DbLog without filter, many fhempy event modules).
+
 ## How it works
 
 Nothing is polled. FHEM hands every log line to the device (`%logInform`, like the event monitor of FHEMWEB), lines of level 0–2 are collected and fhempy is told with one event at most every 2 seconds (reading `log_new`). At start the end of the current log file is read once. Devices are checked again after changes in FHEM (define, delete, attr, save) and once an hour, because whether a device went quiet is a question of time.
@@ -55,7 +67,11 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor unread_all` | shows the findings marked as read again |
 | `set doctor delete <name>` | deletes a device or rule listed as unused (nothing else) |
 | `set doctor fix save` / `fix motd` / `fix log:<id>` | saves, hides the security notice, marks a log entry as read |
+| `set doctor events_measure` | evaluates the events counted so far now |
+| `set doctor fix events:<name>` / `fix events:all` | event-on-change-reading for the readings no rule uses |
+| `set doctor fix events_undo:<name>` / `fix events_undo:all` | restores the old event attributes |
 | `get doctor findings` | all findings as JSON |
+| `get doctor events` | top list of the events of the last 24 hours as JSON |
 | `get doctor history hour` / `history day` | errors and warnings per hour / day as JSON |
 | `get doctor history_of hour log:<id>` | like `history`, with the count of one log message as `k` |
 | `get doctor history_detail day 2026-12-05` | what came on a day (or `hour 2026-12-05T10`) as JSON |
@@ -68,3 +84,4 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `unused_days` | days without a reading after which a device or rule is listed as unused and can be deleted (default 90, `0`: off) |
 | `read_log` | `1` (default): errors of the FHEM log are shown, `0`: not |
 | `language` | `DE` or `EN`, default from `attr global language` |
+| `event_stats` | `1` (default): FHEM counts the events of all devices (top list, event diet), `0`: off |
