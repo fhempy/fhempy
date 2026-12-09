@@ -9,7 +9,11 @@ A finding is a dict:
     title   one line, e.g. "Battery of Window Bath low (8 %)"
     detail  what was found (value, log line ...)
     help    what it means and what to do
-    fixes   buttons: [{"fix": "save"}, {"open": "device"}, {"log": true} ...]
+    fixes   buttons: [{"fix": "save"}, {"open": "device"}, {"log": true},
+            {"delete": "device"} ...]
+    links   devices the finding is about: [{"name", "label", "type"}], the
+            page links them (title, chips)
+    used_by rules which use the device (unused devices, before deleting)
 """
 
 import datetime
@@ -17,6 +21,9 @@ import hashlib
 import re
 
 DEAD_DAYS = 7
+# devices and rules without any new reading for this many days can be
+# deleted from the list
+UNUSED_DAYS = 90
 BATTERY_LOW = 15
 # readings which tell the battery
 BATTERY_READINGS = (
@@ -98,6 +105,11 @@ NOT_DEVICES = {
     "configDB",
 }
 RULE_TYPES = ("DOIF", "notify", "at", "watchdog")
+# rules which show in readings when they ran (at runs by time, a one-time at
+# deletes itself)
+UNUSED_RULE_TYPES = ("DOIF", "notify", "watchdog")
+# names in log lines which are no device worth a link
+NO_LINK = {"global"}
 
 TEXTS = {
     "DE": {
@@ -120,6 +132,12 @@ TEXTS = {
         "motd": "FHEM meldet einen Sicherheitshinweis",
         "motd_help": "FHEM prüft beim Start, ob der Zugang geschützt ist. Den Hinweis lesen und z. B. ein Passwort setzen (allowed).",
         "log": "{n}× im Log: {m}",
+        "unused": "{d} seit {n} ungenutzt",
+        "unused_help": "Keine neue Meldung seit {t}. Wenn es das Gerät nicht mehr gibt, kann es hier gelöscht werden.",
+        "unused_rule": "Regel {d} hat seit {n} nichts getan",
+        "unused_rule_help": "Die Regel wurde seit {t} nicht mehr ausgelöst. Wird sie nicht mehr gebraucht, kann sie hier gelöscht werden.",
+        "unused_off": "{d} ist seit {n} deaktiviert",
+        "unused_off_help": "Deaktiviert und seit {t} unverändert. Wird es nicht mehr gebraucht, kann es hier gelöscht werden.",
     },
     "EN": {
         "battery": "Battery of {d} low ({v})",
@@ -141,6 +159,12 @@ TEXTS = {
         "motd": "FHEM shows a security notice",
         "motd_help": "FHEM checks at startup whether access is protected. Read the notice and e.g. set a password (allowed).",
         "log": "{n}× in the log: {m}",
+        "unused": "{d} unused for {n}",
+        "unused_help": "No new reading since {t}. If the device is gone, it can be deleted here.",
+        "unused_rule": "Rule {d} hasn't done anything for {n}",
+        "unused_rule_help": "The rule hasn't been triggered since {t}. If it isn't needed any more, it can be deleted here.",
+        "unused_off": "{d} has been disabled for {n}",
+        "unused_off_help": "Disabled and unchanged since {t}. If it isn't needed any more, it can be deleted here.",
     },
 }
 
@@ -282,7 +306,15 @@ def unreachable(readings):
     return None
 
 
-def _finding(kind, level, name, title, detail, help_, fixes):
+def link(name, info):
+    return {
+        "name": name,
+        "label": label(info) or name,
+        "type": str(info.get("TYPE") or ""),
+    }
+
+
+def _finding(kind, level, name, title, detail, help_, fixes, info=None):
     return {
         "id": f"{kind}:{name}",
         "level": level,
@@ -292,6 +324,7 @@ def _finding(kind, level, name, title, detail, help_, fixes):
         "detail": detail,
         "help": help_,
         "fixes": fixes,
+        "links": [link(name, info or {})],
     }
 
 
@@ -332,6 +365,7 @@ def rule_findings(name, info, lang, editor, names=None):
                 str(info.get("DEF") or "")[:300],
                 text(lang, "missing_help"),
                 fixes,
+                info,
             )
         )
     error = str((info.get("readings") or {}).get("error", "")).strip()
@@ -345,6 +379,7 @@ def rule_findings(name, info, lang, editor, names=None):
                 error[:300],
                 text(lang, "rule_help"),
                 fixes,
+                info,
             )
         )
     return found
@@ -365,6 +400,7 @@ def single_device_findings(name, info, lang, now, dead_days):
                 f"{low[0]}: {readings[low[0]]}",
                 text(lang, "battery_help"),
                 opener,
+                info,
             )
         )
     if str(readings.get("connection", "")).strip().lower() == "auth_error":
@@ -377,6 +413,7 @@ def single_device_findings(name, info, lang, now, dead_days):
                 str(readings.get("connection_error", "")),
                 text(lang, "login_help"),
                 opener,
+                info,
             )
         )
         return found
@@ -391,6 +428,7 @@ def single_device_findings(name, info, lang, now, dead_days):
                 "",
                 text(lang, "offline_help"),
                 opener,
+                info,
             )
         )
         return found
@@ -405,6 +443,7 @@ def single_device_findings(name, info, lang, now, dead_days):
                 str(info.get("last", ""))[:19],
                 text(lang, "dead_help"),
                 opener,
+                info,
             )
         )
     state = str(info.get("STATE", ""))
@@ -418,18 +457,109 @@ def single_device_findings(name, info, lang, now, dead_days):
                 state[:300],
                 text(lang, "state_help"),
                 opener,
+                info,
             )
         )
     return found
 
 
-def device_findings(infos, lang="EN", now=None, dead_days=DEAD_DAYS, editor=""):
+def uses(definition, name):
+    """whether a rule definition names the device"""
+    pattern = r"(?<![\w.\-])" + re.escape(name) + r"(?![\w\-]|\.\w)"
+    return re.search(pattern, definition) is not None
+
+
+def rules_using(name, infos):
+    """rules (DOIF, notify, at, watchdog) which name the device"""
+    return [
+        rule
+        for rule, info in sorted(infos.items(), key=lambda i: i[0].lower())
+        if rule != name
+        and info.get("TYPE") in RULE_TYPES
+        and uses(str(info.get("DEF") or ""), name)
+    ]
+
+
+def can_be_unused(info):
+    """devices and rules which can be offered for deleting when nothing
+    happened for months (disabled ones too)"""
+    if info.get("TOOL") or not info.get("readings"):
+        return False
+    disabled = str(info.get("disable", "0")) == "1"
+    type_ = info.get("TYPE")
+    if type_ in UNUSED_RULE_TYPES or (type_ == "at" and disabled):
+        return True
+    return is_device(info)
+
+
+def period(lang, last, now):
+    """time since last as text (4 Monaten, 4 months), from 2 years on in
+    years"""
+    months = (now.year - last.year) * 12 + now.month - last.month
+    months -= now.day < last.day
+    months = max(1, months)
+    de = lang == "DE"
+    if months >= 24:
+        years = months // 12
+        return f"{years} Jahren" if de else f"{years} years"
+    if months == 1:
+        return "einem Monat" if de else "a month"
+    return f"{months} Monaten" if de else f"{months} months"
+
+
+def unused_finding(name, info, lang, now, unused_days, infos, editor=""):
+    """a device or rule without any new reading for unused_days, with a
+    delete button"""
+    if not unused_days or not can_be_unused(info):
+        return None
+    last = parse_time(info.get("last", ""))
+    if last is None or (now - last).days < unused_days:
+        return None
+    if str(info.get("disable", "0")) == "1":
+        key = "unused_off"
+    elif info.get("TYPE") in RULE_TYPES:
+        key = "unused_rule"
+    else:
+        key = "unused"
+    fixes = [{"open": name}, {"delete": name}]
+    if editor and info.get("TYPE") == "DOIF":
+        fixes.insert(0, {"editor": editor, "rule": name})
+    since = str(info.get("last", ""))[:10]
+    found = _finding(
+        "unused",
+        "info",
+        name,
+        text(lang, key, d=label(info), n=period(lang, last, now)),
+        str(info.get("last", ""))[:19],
+        text(lang, key + "_help", t=since),
+        fixes,
+        info,
+    )
+    found["used_by"] = [link(r, infos[r]) for r in rules_using(name, infos)]
+    return found
+
+
+def device_findings(
+    infos,
+    lang="EN",
+    now=None,
+    dead_days=DEAD_DAYS,
+    editor="",
+    unused_days=UNUSED_DAYS,
+):
     """batteries, devices which went quiet, unreachable devices, rules and
-    devices with errors"""
+    devices with errors, devices and rules unused for months"""
     now = now or datetime.datetime.now()
     findings = []
     for name in sorted(infos, key=str.lower):
         info = infos[name]
+        unused = unused_finding(name, info, lang, now, unused_days, infos, editor)
+        if unused is not None:
+            findings.append(unused)
+            # old battery or reachability readings of a device which is
+            # gone for months are no news
+            if info.get("TYPE") not in RULE_TYPES:
+                continue
         if str(info.get("disable", "0")) == "1":
             continue
         if info.get("TYPE") in RULE_TYPES:
@@ -550,7 +680,23 @@ def log_id(key):
     return "log:" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
-def log_findings(groups, lang="EN"):
+_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.\-]*")
+MAX_LOG_LINKS = 3
+
+
+def log_links(message, infos):
+    """devices named in a log message (e.g. "lamp: set on failed")"""
+    found = []
+    for word in _WORD_RE.findall(message):
+        word = word.rstrip(".-")
+        if word in infos and word not in NO_LINK and word not in found:
+            found.append(word)
+            if len(found) >= MAX_LOG_LINKS:
+                break
+    return [link(name, infos[name]) for name in found]
+
+
+def log_findings(groups, lang="EN", infos=None):
     findings = []
     for key, group in sorted(groups.items(), key=lambda g: g[1]["last"], reverse=True):
         short = group["message"]
@@ -567,6 +713,7 @@ def log_findings(groups, lang="EN"):
                 "fixes": [{"log": True}, {"fix": "forget_log"}],
                 "count": group["count"],
                 "last": group["last"],
+                "links": log_links(group["message"], infos or {}),
             }
         )
     return findings

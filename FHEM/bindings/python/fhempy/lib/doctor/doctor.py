@@ -85,6 +85,7 @@ class doctor(generic.FhemModule):
         self._history_task = None
         self.checked = None
         self.logfile = ""
+        self.editor = ""
         self.version = 0
         self._global_task = None
         # devices of the last check and names changed since (global events)
@@ -113,6 +114,12 @@ class doctor(generic.FhemModule):
                     "entries when the message appears again)."
                 },
                 "unread_all": {"help": "Shows the findings marked as read again."},
+                "delete": {
+                    "args": ["name"],
+                    "help": "Deletes a device or rule which is unused for "
+                    "months (only those listed as unused, see attr "
+                    "unused_days). Save afterwards to keep it deleted.",
+                },
                 "fix": {
                     "args": ["id"],
                     "text": True,
@@ -146,6 +153,13 @@ class doctor(generic.FhemModule):
                     "format": "int",
                     "help": "A device which didn't report for this many days "
                     "is shown as quiet.",
+                },
+                "unused_days": {
+                    "default": "90",
+                    "format": "int",
+                    "help": "A device or rule without any new reading for "
+                    "this many days is listed as unused and can be deleted "
+                    "from the list (0: off).",
                 },
                 "read_log": {
                     "default": "1",
@@ -458,15 +472,14 @@ class doctor(generic.FhemModule):
             data["devices"] = self._devices
             lang = await self.language()
             infos = data.get("devices", {})
-            for info in infos.values():
-                info["TOOL"] = info.get("FHEMPYTYPE") in TOOL_FHEMPY
-            if self.hash["NAME"] in infos:
-                infos[self.hash["NAME"]]["TOOL"] = True
+            self.mark_tools(infos)
+            self.editor = data.get("editor", "")
             findings = checks.device_findings(
                 infos,
                 lang,
                 dead_days=int(self._attr_dead_days or checks.DEAD_DAYS),
-                editor=data.get("editor", ""),
+                editor=self.editor,
+                unused_days=self.unused_days(),
             )
             findings += checks.global_findings(data, lang)
             self.findings = findings
@@ -481,8 +494,24 @@ class doctor(generic.FhemModule):
             self.checked = time.time()
             await self.publish()
 
+    def mark_tools(self, infos):
+        for info in infos.values():
+            info["TOOL"] = info.get("FHEMPYTYPE") in TOOL_FHEMPY
+        if self.hash["NAME"] in infos:
+            infos[self.hash["NAME"]]["TOOL"] = True
+
+    def unused_days(self):
+        try:
+            return max(0, int(self._attr_unused_days))
+        except (TypeError, ValueError):
+            return checks.UNUSED_DAYS
+
     def visible(self, lang):
-        log = checks.log_findings(self.log_groups, lang) if self.log_groups else []
+        log = (
+            checks.log_findings(self.log_groups, lang, self._devices or {})
+            if self.log_groups
+            else []
+        )
         hidden = self.ignored | self.read
         items = [f for f in self.findings + log if f["id"] not in hidden]
         return sorted(items, key=lambda f: LEVELS.index(f["level"]))
@@ -565,6 +594,7 @@ class doctor(generic.FhemModule):
                 "version": self.version,
                 "log": str(self._attr_read_log) == "1",
                 "logfile": self.logfile,
+                "editor": self.editor,
             }
         )
 
@@ -614,6 +644,41 @@ class doctor(generic.FhemModule):
         self.read = set()
         await self.save()
         await self.publish()
+        return ""
+
+    async def set_delete(self, hash, params):
+        """deletes a device or rule which is listed as unused; FHEM is asked
+        again right before, so nothing which became active meanwhile is
+        deleted"""
+        name = str(params["name"])
+        async with self._lock:
+            data = await self.fetch([name])
+            infos = dict(self._devices or {})
+            fresh = (data or {}).get("devices", {})
+            if name in fresh:
+                infos[name] = fresh[name]
+            info = fresh.get(name)
+            unused = None
+            if info is not None:
+                self.mark_tools(infos)
+                unused = checks.unused_finding(
+                    name,
+                    info,
+                    "EN",
+                    datetime.datetime.now(),
+                    self.unused_days(),
+                    infos,
+                )
+            if unused is None:
+                return f"{name} is not unused, not deleted"
+            result = await fhem.sendCommandHash(
+                hash, f"CommandDelete(undef, {fhem.perlString(name)})"
+            )
+        result = str(result or "").strip()
+        if result:
+            return result
+        self.logger.info(f"Deleted {name}, unused since {info.get('last', '')}")
+        await self.check([name])
         return ""
 
     async def set_fix(self, hash, params):

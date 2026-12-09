@@ -10,7 +10,7 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️" },
       loading: "Prüfe …"
     },
     EN: {
@@ -19,7 +19,7 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️" },
       loading: "Checking …"
     }
   };
@@ -35,7 +35,16 @@ function fhempyDoctor(device) {
     ["noData", "Noch keine Daten, der Verlauf füllt sich ab jetzt.", "No data yet, the history fills up from now on."],
     ["dayNames", ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"], ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]]
   ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
-  var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {};
+  // texts of links and deleting: key, German, English
+  [
+    ["openRule", "Regel öffnen", "Open rule"], ["about", "Betrifft:", "Concerns:"], ["usedIn", "Verwendet in:", "Used in:"],
+    ["del", "Löschen", "Delete"], ["delAsk", "{d} wirklich löschen?", "Really delete {d}?"],
+    ["delUsed", "Diese Regeln nutzen es noch und finden es danach nicht mehr:", "These rules still use it and won't find it afterwards:"],
+    ["delNote", "Danach „Jetzt speichern“, damit es auch nach einem Neustart von FHEM weg bleibt.", "Afterwards \u201cSave now\u201d, so it stays deleted after a restart of FHEM."],
+    ["delYes", "Ja, löschen", "Yes, delete"], ["cancel", "Abbrechen", "Cancel"]
+  ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
+  var RULES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
+  var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {}, ask = {};
   var hist = null, unit = "hour", sel = null, det = null;
 
   function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
@@ -143,6 +152,11 @@ function fhempyDoctor(device) {
       ".dc-t p{margin:3px 0 0;color:#4A525E;font-size:13px;line-height:1.4}.dc-d{margin:8px 0 0;background:#F6F7F9;border-radius:8px;padding:8px 10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#3D4450}" +
       ".dc-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.dc-b button,.dc-top button{height:28px;padding:0 12px;border-radius:14px;border:1px solid #E3E6EB;background:#fff;font-weight:600;font-size:12.5px;cursor:pointer;color:#1C2128}" +
       ".dc-b button.p,.dc-top button.p{background:#3D7FC4;border-color:#3D7FC4;color:#fff}.dc-b button.q{border:0;color:#69717D;background:transparent}" +
+      ".dc-a{color:inherit;text-decoration:underline;text-decoration-color:#9DB8D8;text-underline-offset:2px}.dc-a:hover{color:#3D7FC4}" +
+      ".dc-l{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:12.5px;color:#69717D}" +
+      ".dc-chip{display:inline-block;padding:2px 10px;border-radius:12px;background:#EEF3FA;color:#2F659E;font-weight:600;text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dc-chip:hover{background:#DCE8F6}" +
+      ".dc-b button.d{color:#C62828;border-color:#F0C9C9}.dc-b button.x{background:#C62828;border-color:#C62828;color:#fff}" +
+      ".dc-ask{margin-top:8px;background:#FDF3F3;border:1px solid #F0C9C9;border-radius:10px;padding:10px 12px}.dc-ask p{margin:6px 0 0;color:#4A525E;font-size:13px}" +
       ".dc-e{background:#FDECEC;color:#8A1F1F;border-radius:10px;padding:8px 10px}.dc-x{color:#69717D;font-size:12.5px;margin-top:10px}.dc-x a{cursor:pointer;text-decoration:underline}" +
       ".dc-hist{background:#fff;border:1px solid #E3E6EB;border-radius:14px;padding:12px 14px;margin:0 0 14px}.dc-hh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dc-hh .sp{flex:1}" +
       ".dc-seg{display:inline-flex;border:1px solid #E3E6EB;border-radius:14px;overflow:hidden}.dc-seg button{height:26px;padding:0 12px;border:0;background:#fff;font-weight:600;font-size:12.5px;cursor:pointer;color:#69717D}.dc-seg button.on{background:#3D7FC4;color:#fff}" +
@@ -157,11 +171,38 @@ function fhempyDoctor(device) {
       "@media (max-width:700px){#fhempyDoctor{border-radius:0;padding:12px}.dc-n{min-width:0;flex:1}}" +
       "</style>");
   }
+  function url(l) {
+    if (l.type === "DOIF" && data.editor) return FW_root + "?detail=" + encodeURIComponent(data.editor) + "#rule=" + encodeURIComponent(l.name);
+    return FW_root + "?detail=" + encodeURIComponent(l.name);
+  }
+  function a(l, cls) {
+    return '<a class="' + cls + '" href="' + esc(url(l)) + '" title="' + esc(l.name + (l.type ? " (" + l.type + ")" : "")) + '">' + esc(l.label || l.name) + "</a>";
+  }
+  // the title with the device or rule as link; links which aren't in the
+  // title (log messages) as chips below
+  function title(f) {
+    var h = esc(f.title), rest = [];
+    (f.links || []).forEach(function (l, i) {
+      var t = esc(l.label || l.name), p = i === 0 && f.kind !== "log" ? h.indexOf(t) : -1;
+      if (p >= 0) h = h.substr(0, p) + a(l, "dc-a") + h.substr(p + t.length);
+      else rest.push(l);
+    });
+    return "<b>" + h + "</b>" + (rest.length ? '<div class="dc-l"><span>' + esc(tr("about")) + "</span>" + rest.map(function (l) { return a(l, "dc-chip"); }).join("") + "</div>" : "");
+  }
+  function confirmBox(f) {
+    var l = (f.links || [])[0] || { name: f.device }, used = f.used_by || [];
+    return '<div class="dc-ask"><b>' + esc(tr("delAsk", { d: l.label || l.name })) + "</b>" +
+      (used.length ? "<p>" + esc(tr("delUsed")) + '</p><div class="dc-l">' + used.map(function (u) { return a(u, "dc-chip"); }).join("") + "</div>" : "") +
+      "<p>" + esc(tr("delNote")) + '</p><div class="dc-b"><button type="button" class="x" data-del-yes="' + esc(f.device) + '">' + esc(tr("delYes")) + "</button>" +
+      '<button type="button" data-del-no="' + esc(f.id) + '">' + esc(tr("cancel")) + "</button></div></div>";
+  }
   function buttons(f) {
-    var h = "";
+    if (ask[f.id]) return confirmBox(f);
+    var h = "", first = (f.links || [])[0], rule = first && RULES[first.type];
     (f.fixes || []).forEach(function (x) {
       if (x.editor) h += '<button type="button" class="p" data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.editor) + "#rule=" + encodeURIComponent(x.rule)) + '">' + esc(tr("editor")) + "</button>";
-      else if (x.open) h += '<button type="button"' + (f.fixes.length === 1 ? ' class="p"' : "") + ' data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.open)) + '">' + esc(tr("open")) + "</button>";
+      else if (x.open) h += '<button type="button"' + (f.fixes.length === 1 ? ' class="p"' : "") + ' data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.open)) + '">' + esc(tr(rule ? "openRule" : "open")) + "</button>";
+      else if (x["delete"]) h += '<button type="button" class="d" data-del="' + esc(f.id) + '">' + esc(tr("del")) + "</button>";
       else if (x.log && data.logfile) h += '<button type="button" data-go="' + esc(FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile)) + '">' + esc(tr("log")) + "</button>";
       else if (x.fix === "forget_log") h += '<button type="button" class="p" data-fix="' + esc(f.id) + '">' + esc(tr("forget")) + "</button>";
       else if (x.fix) h += '<button type="button" class="p" data-fix="' + esc(x.fix) + '">' + esc(tr(x.fix)) + "</button>";
@@ -189,7 +230,7 @@ function fhempyDoctor(device) {
         if (!list.length) return;
         h += '<div class="dc-h">' + esc(tr(l)) + " (" + list.length + ")</div>";
         list.forEach(function (f) {
-          h += '<div class="dc-f ' + l + '"><div class="dc-r"><span class="dc-i">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t"><b>' + esc(f.title) + "</b>" +
+          h += '<div class="dc-f ' + l + '"><div class="dc-r"><span class="dc-i">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t">' + title(f) +
             (f.help ? "<p>" + esc(f.help) + "</p>" : "") +
             (open[f.id] && f.detail ? '<div class="dc-d">' + esc(f.detail) + "</div>" : "") + buttons(f) + "</div></div></div>";
         });
@@ -223,6 +264,9 @@ function fhempyDoctor(device) {
   root.on("click", "[data-go]", function () {
     location.href = $(this).attr("data-go");
   });
+  root.on("click", "[data-del]", function () { ask[$(this).attr("data-del")] = true; show(); });
+  root.on("click", "[data-del-no]", function () { delete ask[$(this).attr("data-del-no")]; show(); });
+  root.on("click", "[data-del-yes]", function () { ask = {}; setThen("delete " + $(this).attr("data-del-yes")); });
   root.on("click", "[data-fix]", function () { setThen("fix " + $(this).attr("data-fix")); });
   root.on("click", "[data-ignore]", function () { setThen("ignore " + $(this).attr("data-ignore")); });
   root.on("click", "[data-more]", function () { var id = $(this).attr("data-more"); open[id] = !open[id]; show(); });

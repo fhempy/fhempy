@@ -74,7 +74,13 @@ def test_device_findings():
         "offline:Zigbee",
         "rule:di_test",
         "state:Hue",
+        "unused:Aus",
     }
+    assert found["unused:Aus"]["title"] == "Aus ist seit 6 Jahren deaktiviert"
+    assert {"delete": "Aus"} in found["unused:Aus"]["fixes"]
+    assert found["battery:Fenster"]["links"] == [
+        {"name": "Fenster", "label": "Fenster Bad", "type": "MQTT2_DEVICE"}
+    ]
     assert found["battery:Fenster"]["title"] == "Batterie von Fenster Bad schwach (8 %)"
     assert found["dead:Alt"]["title"] == "Alt meldet sich seit 15 Tagen nicht"
     assert found["offline:Plug"]["title"].endswith("(state: unreachable)")
@@ -83,6 +89,75 @@ def test_device_findings():
         "rule": "di_test",
     }
     assert found["rule:di_test"]["level"] == "error"
+
+
+def test_unused_devices_and_rules():
+    items = {
+        i["NAME"]: i
+        for i in [
+            dev("Sensor", readings={"battery": "5"}, last="2026-08-01 10:00:00"),
+            dev("Sensor2", last="2026-11-01 10:00:00"),
+            dev(
+                "di_old",
+                "DOIF",
+                last="2026-07-01 10:00:00",
+                DEF="([Sensor:temperature] > 25) (set Fan on)",
+            ),
+            dev("n_new", "notify", DEF="Sensor:on set Lamp on"),
+            dev("n_other", "notify", DEF="Sensor2.x:on set Sensor20 on"),
+            dev("at_old", "at", last="2026-01-01 10:00:00", DEF="*10:00 set x on"),
+            dev("Tool", "fhempy", last="2020-01-01 00:00:00", TOOL=True),
+            dev("Dummy", "dummy", last="2020-01-01 00:00:00"),
+            dev("Empty", readings={}, last=""),
+        ]
+        + [dev(n) for n in ("Fan", "Lamp", "x", "Sensor20")]
+    }
+    found = {
+        f["id"]: f
+        for f in checks.device_findings(items, "EN", NOW, editor="automations")
+    }
+    assert set(found) == {"unused:Sensor", "unused:di_old", "dead:Sensor2"}
+    sensor = found["unused:Sensor"]
+    assert sensor["level"] == "info"
+    assert sensor["title"] == "Sensor unused for 4 months"
+    assert "2026-08-01" in sensor["help"]
+    assert sensor["fixes"] == [{"open": "Sensor"}, {"delete": "Sensor"}]
+    assert [u["name"] for u in sensor["used_by"]] == ["di_old", "n_new"]
+    rule = found["unused:di_old"]
+    assert rule["title"] == "Rule di_old hasn't done anything for 5 months"
+    assert rule["fixes"][0] == {"editor": "automations", "rule": "di_old"}
+    assert rule["used_by"] == []
+    # off
+    found = checks.device_findings(items, "EN", NOW, unused_days=0)
+    assert "unused:Sensor" not in {f["id"] for f in found}
+    assert "battery:Sensor" in {f["id"] for f in found}
+
+
+def test_rule_uses_device_name_only_as_whole_word():
+    assert checks.uses("([lamp:state] eq 'on')", "lamp")
+    assert checks.uses("lamp:on set x off", "lamp")
+    assert checks.uses("(set lamp on)", "lamp")
+    assert not checks.uses("set lamp2 on", "lamp")
+    assert not checks.uses("set lamp.1 on", "lamp")
+    assert not checks.uses("set my_lamp on", "lamp")
+    assert checks.uses("set lamp.1 on", "lamp.1")
+
+
+def test_log_findings_link_devices():
+    groups = checks.group_log(
+        checks.parse_log(
+            [
+                "2026.12.05 10:00:01 1: Sensor: set on failed, global error\n",
+                "2026.12.05 10:00:02 2: Unknown command xyz\n",
+            ]
+        )
+    )
+    found = checks.log_findings(groups, "EN", {"Sensor": dev("Sensor", alias="Bad")})
+    links = {f["title"]: f["links"] for f in found}
+    assert next(v for k, v in links.items() if "Sensor" in k) == [
+        {"name": "Sensor", "label": "Bad", "type": "MQTT2_DEVICE"}
+    ]
+    assert next(v for k, v in links.items() if "xyz" in k) == []
 
 
 def test_expired_login():
@@ -150,7 +225,13 @@ def test_log_groups():
 class FakeFhem:
     def __init__(self):
         self.commands = []
+        # the module checks with the real time: move the times along
+        shift = datetime.datetime.now() - NOW
         self.devices = infos()
+        for info in self.devices.values():
+            last = checks.parse_time(info["last"])
+            info["last"] = str(last + shift)[:19]
+        self.deleted = []
         self.unsaved = 2
         self.buffer = []
 
@@ -171,6 +252,12 @@ class FakeFhem:
         if "'.doctorLog'} = []" in cmd:
             lines, self.buffer = self.buffer, []
             return json.dumps(lines)
+        if "CommandDelete" in cmd:
+            name = cmd.split("'")[1]
+            self.deleted.append(name)
+            self.devices.pop(name)
+            self.unsaved += 1
+            return ""
         if "CommandSave" in cmd:
             self.unsaved = 0
             return ""
@@ -263,6 +350,17 @@ async def test_module(mocker, tmp_path, monkeypatch):
     ids = [f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]]
     assert "battery:Fenster" in ids
     assert "unknown fix" in await module.set_fix(hash, {"id": "nope"})
+
+    # deleting: only what is listed as unused
+    assert "unused:Aus" in [f["id"] for f in module.findings]
+    answer = await module.set_delete(hash, {"name": "Fenster"})
+    assert "not unused" in answer and fake.deleted == []
+    assert await module.set_delete(hash, {"name": "Aus"}) == ""
+    assert fake.deleted == ["Aus"]
+    assert any(c == "CommandDelete(undef, 'Aus')" for c in fake.commands)
+    ids = [f["id"] for f in module.findings]
+    assert "unused:Aus" not in ids and "unsaved" in ids
+    assert "not unused" in await module.set_delete(hash, {"name": "Aus"})
 
     # global changes check again
     count = sum("structChangeHist" in c for c in fake.commands)
@@ -432,3 +530,11 @@ async def test_errors_in_notification_center(mocker):
         assert notify.pending()["doc:errors"] is None
     finally:
         notify.unregister(listener)
+
+
+def test_period():
+    now = datetime.datetime(2026, 12, 5)
+    assert checks.period("DE", datetime.datetime(2026, 9, 1), now) == "3 Monaten"
+    assert checks.period("EN", datetime.datetime(2026, 9, 6), now) == "2 months"
+    assert checks.period("DE", datetime.datetime(2026, 11, 1), now) == "einem Monat"
+    assert checks.period("EN", datetime.datetime(2024, 1, 1), now) == "2 years"
