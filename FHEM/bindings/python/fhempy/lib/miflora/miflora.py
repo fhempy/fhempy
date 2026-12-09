@@ -1,4 +1,3 @@
-import asyncio
 import functools
 import logging
 
@@ -55,7 +54,7 @@ class miflora(FhemModule):
     async def update_task(self):
         while True:
             await self.do_update()
-            await asyncio.sleep(self._attr_update_interval)
+            await self._errors.wait(self._attr_update_interval)
 
     async def do_update(self):
         self.logger.debug("Run update task")
