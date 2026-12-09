@@ -1,11 +1,71 @@
 [
  {
-  "id": "doif_editor",
-  "version": "2.28.2",
+  "id": "alphaesscloud",
+  "version": "2.28.3",
   "date": "2026-12-09",
   "changes": [
-   "Answer pending gets before the slow reply error log",
-   "Answer the automations overview from the last build"
+   "Back off while the AlphaESS cloud isn't reachable"
+  ],
+  "added": {
+   "version": "0.1.730",
+   "date": "2024-04-01"
+  },
+  "new": false
+ },
+ {
+  "id": "autodiscovery",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while an MQTT broker isn't reachable"
+  ],
+  "added": {
+   "version": "2.10.1",
+   "date": "2026-10-25"
+  },
+  "new": false
+ },
+ {
+  "id": "blue_connect",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Retry sooner after a failed update"
+  ],
+  "added": {
+   "version": "0.1.463",
+   "date": "2022-09-16"
+  },
+  "new": false
+ },
+ {
+  "id": "ddnssde",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while ddnss.de or the IP check fail"
+  ],
+  "added": {
+   "version": "0.1.425",
+   "date": "2022-08-20"
+  },
+  "new": false
+ },
+ {
+  "id": "dlna_dmr",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the renderer is offline"
+  ],
+  "new": false
+ },
+ {
+  "id": "doif_editor",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Device box answers without waiting for the rule index"
   ],
   "added": {
    "version": "2.26.0",
@@ -14,11 +74,33 @@
   "new": false
  },
  {
-  "id": "erelax_vaillant",
-  "version": "2.28.2",
+  "id": "energie_gv_at",
+  "version": "2.28.3",
   "date": "2026-12-09",
   "changes": [
-   "Create the http client off the event loop"
+   "Back off while the API isn't reachable"
+  ],
+  "added": {
+   "version": "0.1.525",
+   "date": "2022-12-04"
+  },
+  "new": false
+ },
+ {
+  "id": "eq3bt",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the thermostat isn't reachable"
+  ],
+  "new": false
+ },
+ {
+  "id": "erelax_vaillant",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while login or updates fail"
   ],
   "added": {
    "version": "0.1.137",
@@ -27,13 +109,287 @@
   "new": false
  },
  {
-  "id": "nespresso_ble",
-  "version": "2.28.2",
+  "id": "gfprobt",
+  "version": "2.28.3",
   "date": "2026-12-09",
   "changes": [
-   "Catch BLEError once, sensor read in own method",
-   "Unreachable machine is one warning, retried in the background"
+   "Back off while the device isn't reachable"
   ],
+  "added": {
+   "version": "0.1.301",
+   "date": "2022-05-01"
+  },
+  "new": false
+ },
+ {
+  "id": "goodwe",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the inverter doesn't answer",
+   "Drop unused import"
+  ],
+  "added": {
+   "version": "0.1.629",
+   "date": "2023-03-12"
+  },
+  "new": false
+ },
+ {
+  "id": "gree_climate",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off on the key of the state request",
+   "Back off while the air conditioner isn't found"
+  ],
+  "added": {
+   "version": "0.1.301",
+   "date": "2022-05-01"
+  },
+  "new": false
+ },
+ {
+  "id": "homekit",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the accessory doesn't answer"
+  ],
+  "added": {
+   "version": "0.1.653",
+   "date": "2023-06-11"
+  },
+  "new": false
+ },
+ {
+  "id": "huawei_modbus",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the inverter doesn't answer"
+  ],
+  "added": {
+   "version": "0.1.672",
+   "date": "2023-11-10"
+  },
+  "new": false
+ },
+ {
+  "id": "kia_hyundai",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while login or updates of the legacy API fail"
+  ],
+  "added": {
+   "version": "0.1.388",
+   "date": "2022-08-06"
+  },
+  "new": false
+ },
+ {
+  "id": "miflora",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the sensor isn't reachable",
+   "Keep the library imports"
+  ],
+  "new": false
+ },
+ {
+  "id": "miio",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the device doesn't answer instead of a retry every 30s"
+  ],
+  "new": false
+ },
+ {
+  "id": "mitemp",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the sensor isn't reachable",
+   "Keep the library imports"
+  ],
+  "new": false
+ },
+ {
+  "id": "mqtt_ha_discovery",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the MQTT broker isn't reachable"
+  ],
+  "added": {
+   "version": "0.1.646",
+   "date": "2023-04-11"
+  },
+  "new": false
+ },
+ {
+  "id": "nefit",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the readings can't be requested"
+  ],
+  "added": {
+   "version": "0.1.207",
+   "date": "2022-01-23"
+  },
+  "new": false
+ },
+ {
+  "id": "nespresso_ble",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Reconnect when the machine advertises, back off instead of a connect every 5 minutes"
+  ],
+  "new": false
+ },
+ {
+  "id": "openmeteo_weather",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Use the core poll loop, back off while Open-Meteo is unreachable"
+  ],
+  "added": {
+   "version": "0.1.771",
+   "date": "2026-10-10"
+  },
+  "new": false
+ },
+ {
+  "id": "prusalink",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the printer is off instead of asking every 30s"
+  ],
+  "added": {
+   "version": "0.1.686",
+   "date": "2023-12-16"
+  },
+  "new": false
+ },
+ {
+  "id": "rct_power",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the inverter doesn't answer",
+   "Drop unused import, keep api.py untouched"
+  ],
+  "added": {
+   "version": "0.1.226",
+   "date": "2022-02-11"
+  },
+  "new": false
+ },
+ {
+  "id": "seatconnect",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while login or updates fail"
+  ],
+  "new": false
+ },
+ {
+  "id": "skodaconnect",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while login or updates fail"
+  ],
+  "new": false
+ },
+ {
+  "id": "tibber",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the Tibber API isn't reachable"
+  ],
+  "added": {
+   "version": "0.1.691",
+   "date": "2023-12-25"
+  },
+  "new": false
+ },
+ {
+  "id": "tuya",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Broadcast listener without global statement and empty method",
+   "Reconnect when an offline device broadcasts again, back off instead of retrying every minute"
+  ],
+  "added": {
+   "version": "0.1.38",
+   "date": "2021-01-28"
+  },
+  "new": false
+ },
+ {
+  "id": "volvo_software_update",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the update page can't be fetched"
+  ],
+  "added": {
+   "version": "0.1.369",
+   "date": "2022-07-09"
+  },
+  "new": false
+ },
+ {
+  "id": "warema",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the WMS gateway isn't reachable"
+  ],
+  "new": false
+ },
+ {
+  "id": "wienerlinien",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the departures can't be fetched",
+   "Drop unused import"
+  ],
+  "new": false
+ },
+ {
+  "id": "zappi",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Back off while the myenergi API isn't reachable"
+  ],
+  "new": false
+ },
+ {
+  "id": "doctor",
+  "version": "2.28.3",
+  "date": "2026-12-09",
+  "changes": [
+   "Link devices and rules, delete unused, log entry times",
+   "Top events of the last 24 hours and event diet"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
   "new": false
  },
  {
@@ -72,19 +428,6 @@
   "added": {
    "version": "2.25.0",
    "date": "2026-11-29"
-  },
-  "new": false
- },
- {
-  "id": "volvo_software_update",
-  "version": "2.28.1",
-  "date": "2026-12-09",
-  "changes": [
-   "Parse the release page outside the event loop"
-  ],
-  "added": {
-   "version": "0.1.369",
-   "date": "2022-07-09"
   },
   "new": false
  },
@@ -143,357 +486,5 @@
    "date": "2026-12-09"
   },
   "new": true
- },
- {
-  "id": "autodiscovery",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Found devices in the notification center",
-   "State set right after define, not stuck at \"Installation finished\""
-  ],
-  "added": {
-   "version": "2.10.1",
-   "date": "2026-10-25"
-  },
-  "new": false
- },
- {
-  "id": "ble_monitor",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Define works without Bluetooth adapter"
-  ],
-  "added": {
-   "version": "0.1.272",
-   "date": "2022-04-10"
-  },
-  "new": false
- },
- {
-  "id": "bose_soundtouch",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Switch over from BOSEST without freezing FHEM"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "dashboard",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "A change of one device reads only this device again",
-   "App files gzipped and with ETag, tablets load 73 % less",
-   "No server after Undefine during Define"
-  ],
-  "added": {
-   "version": "2.14.0",
-   "date": "2026-11-03"
-  },
-  "new": false
- },
- {
-  "id": "doctor",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "A change of one device reads only this device again",
-   "Open errors in the notification center",
-   "Check after save or delete works again"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "github_backup",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Failed backup in the notification center",
-   "An unusable backup_files pattern doesn't stop the daily backups"
-  ],
-  "added": {
-   "version": "0.1.436",
-   "date": "2022-08-21"
-  },
-  "new": false
- },
- {
-  "id": "home_organizer",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Pinned f18 menu doesn't cover the page anymore"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "huawei_modbus",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "State shows the power or offline"
-  ],
-  "added": {
-   "version": "0.1.672",
-   "date": "2023-11-10"
-  },
-  "new": false
- },
- {
-  "id": "object_detection",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Start runs once, stop works without a picture"
-  ],
-  "new": false
- },
- {
-  "id": "pyit600",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Gateway requests work again with async-timeout 5"
-  ],
-  "new": false
- },
- {
-  "id": "rct_power",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "No 'Unknown RCT object' warning for an empty device_readings"
-  ],
-  "added": {
-   "version": "0.1.226",
-   "date": "2022-02-11"
-  },
-  "new": false
- },
- {
-  "id": "search",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Search button at the top right, outside the command field",
-   "Build the device list outside the event loop"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "system_update",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Waiting updates, reboot and problems in the notification center",
-   "No apt-get simulation at every start"
-  ],
-  "added": {
-   "version": "2.9.0",
-   "date": "2026-10-24"
-  },
-  "new": false
- },
- {
-  "id": "timeline",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Compact database, events stored per series (58 % smaller)",
-   "Test of frequent readings works shortly after midnight",
-   "View all_events for modules which read the database"
-  ],
-  "added": {
-   "version": "2.11.0",
-   "date": "2026-10-27"
-  },
-  "new": false
- },
- {
-  "id": "tuya_cloud",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Tuya and Meross cloud setups close their connection on delete"
-  ],
-  "new": false
- },
- {
-  "id": "warema",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Set up/down/position before the gateway answered"
-  ],
-  "new": false
- },
- {
-  "id": "zappi",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Load CA certificates once, not on every request"
-  ],
-  "new": false
- },
- {
-  "id": "zigbee2mqtt",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "New Zigbee2MQTT version in the notification center",
-   "Npm and pnpm are only started to install"
-  ],
-  "added": {
-   "version": "0.1.272",
-   "date": "2022-04-10"
-  },
-  "new": false
- },
- {
-  "id": "esphome",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Devices with older firmware in the notification center"
-  ],
-  "new": false
- },
- {
-  "id": "fusionsolar",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Refused login in the notification center"
-  ],
-  "added": {
-   "version": "0.1.272",
-   "date": "2022-04-10"
-  },
-  "new": false
- },
- {
-  "id": "heating_control",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Unreachable thermostats and low batteries in the notification center"
-  ],
-  "added": {
-   "version": "2.24.0",
-   "date": "2026-11-23"
-  },
-  "new": false
- },
- {
-  "id": "kia_hyundai",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Refused Pleos login in the notification center"
-  ],
-  "added": {
-   "version": "0.1.388",
-   "date": "2022-08-06"
-  },
-  "new": false
- },
- {
-  "id": "matter",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Device firmware updates in the notification center"
-  ],
-  "added": {
-   "version": "2.0.0",
-   "date": "2026-10-16"
-  },
-  "new": false
- },
- {
-  "id": "remote_access",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Problems and expiring Tailscale login in the notification center"
-  ],
-  "added": {
-   "version": "2.7.0",
-   "date": "2026-10-23"
-  },
-  "new": false
- },
- {
-  "id": "ring",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Expired login in the notification center"
-  ],
-  "new": false
- },
- {
-  "id": "tuya_smartlife",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Expired login in the notification center"
-  ],
-  "new": false
- },
- {
-  "id": "volvo",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "One-time password and refused login in the notification center"
-  ],
-  "added": {
-   "version": "0.1.607",
-   "date": "2023-02-25"
-  },
-  "new": false
- },
- {
-  "id": "tuya",
-  "version": "2.27.7",
-  "date": "2026-12-07",
-  "changes": [
-   "Empty or invalid tuya_spec attributes don't break Define"
-  ],
-  "added": {
-   "version": "0.1.38",
-   "date": "2021-01-28"
-  },
-  "new": false
- },
- {
-  "id": "bt_presence",
-  "version": "2.27.6",
-  "date": "2026-12-06",
-  "changes": [
-   "Read RSSI without pybluez hci_send_req"
-  ],
-  "new": false
  }
 ]

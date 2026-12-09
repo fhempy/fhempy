@@ -2,6 +2,237 @@
 
 <!-- version list -->
 
+## v2.28.3 (2026-12-09)
+
+### Bug Fixes
+
+- **alphaesscloud**: Back off while the AlphaESS cloud isn't reachable
+  ([#1271](https://github.com/fhempy/fhempy/pull/1271),
+  [`974a394`](https://github.com/fhempy/fhempy/commit/974a394e193503f27ecb92863fae2cc4e9e6480c))
+
+- **autodiscovery**: Back off while an MQTT broker isn't reachable
+  ([#1288](https://github.com/fhempy/fhempy/pull/1288),
+  [`a805bb3`](https://github.com/fhempy/fhempy/commit/a805bb3067bf7069d39da21fadcff61b7f111ed2))
+
+- **blue_connect**: Retry sooner after a failed update
+  ([#1292](https://github.com/fhempy/fhempy/pull/1292),
+  [`0725d80`](https://github.com/fhempy/fhempy/commit/0725d80ce1440dac6931289880482127301e3028))
+
+- **ci**: Update FHEM controls file after each release
+  ([#1296](https://github.com/fhempy/fhempy/pull/1296),
+  [`5dc89ba`](https://github.com/fhempy/fhempy/commit/5dc89ba5beb16dc85e461e33a2e4708643ad9c71))
+
+- **core**: Loop watchdog samples the stack fast enough on busy systems
+  ([#1263](https://github.com/fhempy/fhempy/pull/1263),
+  [`ab99033`](https://github.com/fhempy/fhempy/commit/ab9903304e132deaba4fa5225f8a678378f6643f))
+
+- **core**: Loop watchdog samples the stack without reading sources
+  ([#1263](https://github.com/fhempy/fhempy/pull/1263),
+  [`ab99033`](https://github.com/fhempy/fhempy/commit/ab9903304e132deaba4fa5225f8a678378f6643f))
+
+- **core**: No garbage collection while the watchdog samples the stack
+  ([#1263](https://github.com/fhempy/fhempy/pull/1263),
+  [`ab99033`](https://github.com/fhempy/fhempy/commit/ab9903304e132deaba4fa5225f8a678378f6643f))
+
+- **ddnssde**: Back off while ddnss.de or the IP check fail
+  ([#1277](https://github.com/fhempy/fhempy/pull/1277),
+  [`dcdfa65`](https://github.com/fhempy/fhempy/commit/dcdfa658ebdb789a4b8afc9330ef7fbddf867f16))
+
+- **dlna_dmr**: Back off while the renderer is offline
+  ([#1284](https://github.com/fhempy/fhempy/pull/1284),
+  [`3a08217`](https://github.com/fhempy/fhempy/commit/3a08217aadc78cb243de2bd23367a2c138b70ade))
+
+- **doif_editor**: Device box answers without waiting for the rule index
+  ([#1258](https://github.com/fhempy/fhempy/pull/1258),
+  [`2e78c18`](https://github.com/fhempy/fhempy/commit/2e78c183f62d30029122117c7423a11b9394fe88))
+
+- **energie_gv_at**: Back off while the API isn't reachable
+  ([#1273](https://github.com/fhempy/fhempy/pull/1273),
+  [`b02cf24`](https://github.com/fhempy/fhempy/commit/b02cf242a23148c731169cd470d281f55c776ea4))
+
+- **eq3bt**: Back off while the thermostat isn't reachable
+  ([#1287](https://github.com/fhempy/fhempy/pull/1287),
+  [`f3f1553`](https://github.com/fhempy/fhempy/commit/f3f15535f56424cd8f639327ec2674038340dee0))
+
+- **erelax_vaillant**: Back off while login or updates fail
+  ([#1281](https://github.com/fhempy/fhempy/pull/1281),
+  [`9b3c354`](https://github.com/fhempy/fhempy/commit/9b3c3547679ce4403e13a1f8ed8fbb744e245861))
+
+- **gfprobt**: Back off while the device isn't reachable
+  ([#1291](https://github.com/fhempy/fhempy/pull/1291),
+  [`8729187`](https://github.com/fhempy/fhempy/commit/8729187a42bc1bdd0ee6115dfdeed05f97d9532e))
+
+- **goodwe**: Back off while the inverter doesn't answer
+  ([#1267](https://github.com/fhempy/fhempy/pull/1267),
+  [`afb1eac`](https://github.com/fhempy/fhempy/commit/afb1eace0abd9a72b3be9ce76bfdf8a6fad91a67))
+
+- **goodwe**: Drop unused import ([#1267](https://github.com/fhempy/fhempy/pull/1267),
+  [`afb1eac`](https://github.com/fhempy/fhempy/commit/afb1eace0abd9a72b3be9ce76bfdf8a6fad91a67))
+
+- **gree_climate**: Back off on the key of the state request
+  ([#1278](https://github.com/fhempy/fhempy/pull/1278),
+  [`62d6b07`](https://github.com/fhempy/fhempy/commit/62d6b07ad5e2759bc9f8f227dcd9778217e4fa0b))
+
+- **gree_climate**: Back off while the air conditioner isn't found
+  ([#1278](https://github.com/fhempy/fhempy/pull/1278),
+  [`62d6b07`](https://github.com/fhempy/fhempy/commit/62d6b07ad5e2759bc9f8f227dcd9778217e4fa0b))
+
+- **homekit**: Back off while the accessory doesn't answer
+  ([#1285](https://github.com/fhempy/fhempy/pull/1285),
+  [`fcb6a5b`](https://github.com/fhempy/fhempy/commit/fcb6a5b94dfba903c26e810433bf1ff70614439e))
+
+- **huawei_modbus**: Back off while the inverter doesn't answer
+  ([#1279](https://github.com/fhempy/fhempy/pull/1279),
+  [`cd5dbfc`](https://github.com/fhempy/fhempy/commit/cd5dbfce7c3e062a33e1929b6ad1fe7b06b74013))
+
+- **kia_hyundai**: Back off while login or updates of the legacy API fail
+  ([#1276](https://github.com/fhempy/fhempy/pull/1276),
+  [`9b925ca`](https://github.com/fhempy/fhempy/commit/9b925ca5fb59a306c1ba73572192dce2f7a430aa))
+
+- **miflora**: Back off while the sensor isn't reachable
+  ([#1289](https://github.com/fhempy/fhempy/pull/1289),
+  [`9e9c52d`](https://github.com/fhempy/fhempy/commit/9e9c52d6d009dd190350032e3bc22871c869263f))
+
+- **miflora**: Keep the library imports ([#1289](https://github.com/fhempy/fhempy/pull/1289),
+  [`9e9c52d`](https://github.com/fhempy/fhempy/commit/9e9c52d6d009dd190350032e3bc22871c869263f))
+
+- **miio**: Back off while the device doesn't answer instead of a retry every 30s
+  ([#1262](https://github.com/fhempy/fhempy/pull/1262),
+  [`13b8200`](https://github.com/fhempy/fhempy/commit/13b82003b2775dd5750045f6505a4b814caf54b6))
+
+- **mitemp**: Back off while the sensor isn't reachable
+  ([#1290](https://github.com/fhempy/fhempy/pull/1290),
+  [`39e1144`](https://github.com/fhempy/fhempy/commit/39e114435f8a757a1314b1cae3fec4fe5e7591df))
+
+- **mitemp**: Keep the library imports ([#1290](https://github.com/fhempy/fhempy/pull/1290),
+  [`39e1144`](https://github.com/fhempy/fhempy/commit/39e114435f8a757a1314b1cae3fec4fe5e7591df))
+
+- **mqtt_ha_discovery**: Back off while the MQTT broker isn't reachable
+  ([#1286](https://github.com/fhempy/fhempy/pull/1286),
+  [`25fb418`](https://github.com/fhempy/fhempy/commit/25fb418dbdc5241776c10bf05d2051ca26bdc2b7))
+
+- **nefit**: Back off while the readings can't be requested
+  ([#1268](https://github.com/fhempy/fhempy/pull/1268),
+  [`ec56903`](https://github.com/fhempy/fhempy/commit/ec569037120e088a398eac05165878f319c240bf))
+
+- **nespresso_ble**: Reconnect when the machine advertises, back off instead of a connect every 5
+  minutes ([#1260](https://github.com/fhempy/fhempy/pull/1260),
+  [`2003faa`](https://github.com/fhempy/fhempy/commit/2003faa6bf86951198c9c4777455d57512a1189c))
+
+- **openmeteo_weather**: Use the core poll loop, back off while Open-Meteo is unreachable
+  ([#1265](https://github.com/fhempy/fhempy/pull/1265),
+  [`c907db0`](https://github.com/fhempy/fhempy/commit/c907db033699ac4e6b685e6eb7504f2924649a17))
+
+- **prusalink**: Back off while the printer is off instead of asking every 30s
+  ([#1266](https://github.com/fhempy/fhempy/pull/1266),
+  [`3fc0c17`](https://github.com/fhempy/fhempy/commit/3fc0c179d17e2bf261d7ee9bb0934f52fbe575e0))
+
+- **rct_power**: Back off while the inverter doesn't answer
+  ([#1269](https://github.com/fhempy/fhempy/pull/1269),
+  [`22ea912`](https://github.com/fhempy/fhempy/commit/22ea912702725867830b1c0999074d2e96919c62))
+
+- **rct_power**: Drop unused import, keep api.py untouched
+  ([#1269](https://github.com/fhempy/fhempy/pull/1269),
+  [`22ea912`](https://github.com/fhempy/fhempy/commit/22ea912702725867830b1c0999074d2e96919c62))
+
+- **seatconnect**: Back off while login or updates fail
+  ([#1274](https://github.com/fhempy/fhempy/pull/1274),
+  [`e35238b`](https://github.com/fhempy/fhempy/commit/e35238b91ae0548000f6b840bba1ffc2f7408273))
+
+- **skodaconnect**: Back off while login or updates fail
+  ([#1275](https://github.com/fhempy/fhempy/pull/1275),
+  [`d0ba686`](https://github.com/fhempy/fhempy/commit/d0ba686f1ff524c7b72658e9e5de783bbf7b115c))
+
+- **tibber**: Back off while the Tibber API isn't reachable
+  ([#1283](https://github.com/fhempy/fhempy/pull/1283),
+  [`930057f`](https://github.com/fhempy/fhempy/commit/930057f93faaf74e88867c9c0c0f1a625313cb0c))
+
+- **tuya**: Broadcast listener without global statement and empty method
+  ([#1261](https://github.com/fhempy/fhempy/pull/1261),
+  [`3e943f7`](https://github.com/fhempy/fhempy/commit/3e943f7ede82697177f6606bb542d064ecfa32b5))
+
+- **tuya**: Reconnect when an offline device broadcasts again, back off instead of retrying every
+  minute ([#1261](https://github.com/fhempy/fhempy/pull/1261),
+  [`3e943f7`](https://github.com/fhempy/fhempy/commit/3e943f7ede82697177f6606bb542d064ecfa32b5))
+
+- **volvo_software_update**: Back off while the update page can't be fetched
+  ([#1282](https://github.com/fhempy/fhempy/pull/1282),
+  [`fcdafcd`](https://github.com/fhempy/fhempy/commit/fcdafcd35c2e13b6c965eeced5040a9f32fc94e9))
+
+- **warema**: Back off while the WMS gateway isn't reachable
+  ([#1280](https://github.com/fhempy/fhempy/pull/1280),
+  [`4210de7`](https://github.com/fhempy/fhempy/commit/4210de7b25d31a22f501a34ecbe17ac285352f16))
+
+- **wienerlinien**: Back off while the departures can't be fetched
+  ([#1270](https://github.com/fhempy/fhempy/pull/1270),
+  [`819da20`](https://github.com/fhempy/fhempy/commit/819da20c85b4c060eb84a18a9acf47112ad851a7))
+
+- **wienerlinien**: Drop unused import ([#1270](https://github.com/fhempy/fhempy/pull/1270),
+  [`819da20`](https://github.com/fhempy/fhempy/commit/819da20c85b4c060eb84a18a9acf47112ad851a7))
+
+- **zappi**: Back off while the myenergi API isn't reachable
+  ([#1272](https://github.com/fhempy/fhempy/pull/1272),
+  [`5fb9059`](https://github.com/fhempy/fhempy/commit/5fb905925055b3837c0b975e42d435231b4a09ee))
+
+### Features
+
+- **core**: One retry behaviour for all modules (backoff, event wake-up, daily summary)
+  ([#1259](https://github.com/fhempy/fhempy/pull/1259),
+  [`3b838c5`](https://github.com/fhempy/fhempy/commit/3b838c5a7b19d13c6745a09735bed1cdf4f15fdf))
+
+- **core**: One retry behaviour for all modules: backoff, event wake-up, daily summary
+  ([#1265](https://github.com/fhempy/fhempy/pull/1265),
+  [`c907db0`](https://github.com/fhempy/fhempy/commit/c907db033699ac4e6b685e6eb7504f2924649a17))
+
+- **core**: One retry behaviour for all modules: backoff, event wake-up, daily summary
+  ([#1264](https://github.com/fhempy/fhempy/pull/1264),
+  [`b20c79b`](https://github.com/fhempy/fhempy/commit/b20c79bb8f6c4f5b516a50e9a4178a09b10e24bc))
+
+- **core**: One retry behaviour for all modules: backoff, event wake-up, daily summary
+  ([#1262](https://github.com/fhempy/fhempy/pull/1262),
+  [`13b8200`](https://github.com/fhempy/fhempy/commit/13b82003b2775dd5750045f6505a4b814caf54b6))
+
+- **core**: One retry behaviour for all modules: backoff, event wake-up, daily summary
+  ([#1260](https://github.com/fhempy/fhempy/pull/1260),
+  [`2003faa`](https://github.com/fhempy/fhempy/commit/2003faa6bf86951198c9c4777455d57512a1189c))
+
+- **core**: One retry behaviour for all modules: backoff, event wake-up, daily summary
+  ([#1261](https://github.com/fhempy/fhempy/pull/1261),
+  [`3e943f7`](https://github.com/fhempy/fhempy/commit/3e943f7ede82697177f6606bb542d064ecfa32b5))
+
+- **core**: One shared event record for timeline and habits
+  ([#1294](https://github.com/fhempy/fhempy/pull/1294),
+  [`74d9ed6`](https://github.com/fhempy/fhempy/commit/74d9ed6bae903bdce13f7ac8d6f059dd3885461d))
+
+- **core**: Poll() runs the poll/reconnect loop for every module
+  ([#1265](https://github.com/fhempy/fhempy/pull/1265),
+  [`c907db0`](https://github.com/fhempy/fhempy/commit/c907db033699ac4e6b685e6eb7504f2924649a17))
+
+- **core**: Poll() runs the poll/reconnect loop for every module
+  ([#1264](https://github.com/fhempy/fhempy/pull/1264),
+  [`b20c79b`](https://github.com/fhempy/fhempy/commit/b20c79bb8f6c4f5b516a50e9a4178a09b10e24bc))
+
+- **doctor**: Link devices and rules, delete unused, log entry times
+  ([#1257](https://github.com/fhempy/fhempy/pull/1257),
+  [`0ddfce9`](https://github.com/fhempy/fhempy/commit/0ddfce9aa9dfe66916725e149392ee68c7018557))
+
+- **doctor**: Top events of the last 24 hours and event diet
+  ([#1293](https://github.com/fhempy/fhempy/pull/1293),
+  [`d0b871e`](https://github.com/fhempy/fhempy/commit/d0b871ebe43511d0fcd00b1d5a18bd76b6c96451))
+
+### Testing
+
+- **core**: Poll loop test without bleak ([#1265](https://github.com/fhempy/fhempy/pull/1265),
+  [`c907db0`](https://github.com/fhempy/fhempy/commit/c907db033699ac4e6b685e6eb7504f2924649a17))
+
+- **core**: Poll loop test without bleak ([#1264](https://github.com/fhempy/fhempy/pull/1264),
+  [`b20c79b`](https://github.com/fhempy/fhempy/commit/b20c79bb8f6c4f5b516a50e9a4178a09b10e24bc))
+
+- **dlna_dmr**: Stop the update loop at the retry wait
+  ([#1284](https://github.com/fhempy/fhempy/pull/1284),
+  [`3a08217`](https://github.com/fhempy/fhempy/commit/3a08217aadc78cb243de2bd23367a2c138b70ade))
+
+
 ## v2.28.2 (2026-12-09)
 
 ### Bug Fixes
