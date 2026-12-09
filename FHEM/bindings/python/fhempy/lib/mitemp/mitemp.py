@@ -1,10 +1,6 @@
-import asyncio
 import functools
-import logging
 
-import bluepy.btle
 import btlewrap
-from btlewrap import BluetoothBackendException
 from fhempy.lib.generic import FhemModule
 from mitemp_bt import mitemp_bt_poller
 
@@ -83,7 +79,7 @@ class mitemp(FhemModule):
                 await fhem.readingsSingleUpdateIfChanged(
                     self.hash, "state", "offline", 1
                 )
-            await asyncio.sleep(self._attr_update_interval)
+            await self._errors.wait(self._attr_update_interval)
 
     async def set_attr_update_interval(self, hash):
         await fhem.readingsSingleUpdateIfChanged(
