@@ -5,7 +5,7 @@ import logging
 
 import pytest
 from fhempy.lib import generic, utils
-from fhempy.lib.core import ble_scanner
+from fhempy.lib.core import reconnect
 
 from ..utils import mock_fhem
 
@@ -84,7 +84,9 @@ async def test_poll_interval_function_and_stop(mocker):
 async def test_reconnect_now_and_ble_advertisement(mocker):
     mock_fhem.mock_module(mocker)
     scanner = mocker.Mock()
-    mocker.patch.object(ble_scanner.BleScanner, "get_instance", return_value=scanner)
+    mocker.patch.object(
+        reconnect.BleAdvertisementWatch, "_shared_scanner", return_value=scanner
+    )
     module = generic.FhemModule(logging.getLogger("poll_ble"))
     module.hash = {"NAME": "poll_ble"}
     calls = []

@@ -39,11 +39,15 @@ class BleAdvertisementWatch:
     def start(self):
         if self._scanner is not None:
             return
+        self._last = None
+        self._scanner = self._shared_scanner()
+        self._scanner.add_callback(self._advertisement, proxies=True)
+
+    def _shared_scanner(self):
+        # bleak is only installed with the Bluetooth modules
         from . import ble_scanner
 
-        self._last = None
-        self._scanner = ble_scanner.BleScanner.get_instance(self.logger)
-        self._scanner.add_callback(self._advertisement, proxies=True)
+        return ble_scanner.BleScanner.get_instance(self.logger)
 
     def stop(self):
         if self._scanner is None:
