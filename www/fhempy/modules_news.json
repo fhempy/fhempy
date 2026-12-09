@@ -1,16 +1,402 @@
 [
  {
-  "id": "doctor",
-  "version": "2.27.7",
-  "date": "2026-12-07",
+  "id": "getting_started",
+  "version": "2.28.0",
+  "date": "2026-12-09",
   "changes": [
-   "History of errors and warnings per hour and day",
-   "Mark all errors and warnings as read",
-   "Group log lines outside the event loop"
+   "Checklist for a new FHEM, each step with one button",
+   "Chosen language shown as selected, not the other one"
+  ],
+  "added": {
+   "version": "2.28.0",
+   "date": "2026-12-09"
+  },
+  "new": true
+ },
+ {
+  "id": "notifications",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Buttons which open a page (notify.link)",
+   "Login_failed/login_ok helpers for cloud modules",
+   "Modern bell icon at the top right, command field ends before it",
+   "Notification center with buttons in FHEMWEB"
+  ],
+  "added": {
+   "version": "2.28.0",
+   "date": "2026-12-09"
+  },
+  "new": true
+ },
+ {
+  "id": "bmw",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Expired login in the notification center"
+  ],
+  "added": {
+   "version": "2.28.0",
+   "date": "2026-12-09"
+  },
+  "new": true
+ },
+ {
+  "id": "voice_assistant",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Talk to FHEM by voice or text with Gemini, Claude or Ollama"
+  ],
+  "added": {
+   "version": "2.28.0",
+   "date": "2026-12-09"
+  },
+  "new": true
+ },
+ {
+  "id": "autodiscovery",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Found devices in the notification center",
+   "State set right after define, not stuck at \"Installation finished\""
+  ],
+  "added": {
+   "version": "2.10.1",
+   "date": "2026-10-25"
+  },
+  "new": false
+ },
+ {
+  "id": "ble_monitor",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Define works without Bluetooth adapter"
+  ],
+  "added": {
+   "version": "0.1.272",
+   "date": "2022-04-10"
+  },
+  "new": false
+ },
+ {
+  "id": "bose_soundtouch",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Switch over from BOSEST without freezing FHEM"
   ],
   "added": {
    "version": "2.27.0",
    "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "dashboard",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "A change of one device reads only this device again",
+   "App files gzipped and with ETag, tablets load 73 % less",
+   "No server after Undefine during Define"
+  ],
+  "added": {
+   "version": "2.14.0",
+   "date": "2026-11-03"
+  },
+  "new": false
+ },
+ {
+  "id": "doctor",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "A change of one device reads only this device again",
+   "Open errors in the notification center",
+   "Check after save or delete works again"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "github_backup",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Failed backup in the notification center",
+   "An unusable backup_files pattern doesn't stop the daily backups"
+  ],
+  "added": {
+   "version": "0.1.436",
+   "date": "2022-08-21"
+  },
+  "new": false
+ },
+ {
+  "id": "habits",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Suggested automations in the notification center",
+   "History import works with FHEM language DE",
+   "Load stored history outside the event loop"
+  ],
+  "added": {
+   "version": "2.25.0",
+   "date": "2026-11-29"
+  },
+  "new": false
+ },
+ {
+  "id": "home_organizer",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Pinned f18 menu doesn't cover the page anymore"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "huawei_modbus",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "State shows the power or offline"
+  ],
+  "added": {
+   "version": "0.1.672",
+   "date": "2023-11-10"
+  },
+  "new": false
+ },
+ {
+  "id": "object_detection",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Start runs once, stop works without a picture"
+  ],
+  "new": false
+ },
+ {
+  "id": "pyit600",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Gateway requests work again with async-timeout 5"
+  ],
+  "new": false
+ },
+ {
+  "id": "rct_power",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "No 'Unknown RCT object' warning for an empty device_readings"
+  ],
+  "added": {
+   "version": "0.1.226",
+   "date": "2022-02-11"
+  },
+  "new": false
+ },
+ {
+  "id": "search",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Search button at the top right, outside the command field",
+   "Build the device list outside the event loop"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "system_update",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Waiting updates, reboot and problems in the notification center",
+   "No apt-get simulation at every start"
+  ],
+  "added": {
+   "version": "2.9.0",
+   "date": "2026-10-24"
+  },
+  "new": false
+ },
+ {
+  "id": "timeline",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Compact database, events stored per series (58 % smaller)",
+   "Test of frequent readings works shortly after midnight",
+   "View all_events for modules which read the database"
+  ],
+  "added": {
+   "version": "2.11.0",
+   "date": "2026-10-27"
+  },
+  "new": false
+ },
+ {
+  "id": "tuya_cloud",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Tuya and Meross cloud setups close their connection on delete"
+  ],
+  "new": false
+ },
+ {
+  "id": "warema",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Set up/down/position before the gateway answered"
+  ],
+  "new": false
+ },
+ {
+  "id": "zappi",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Load CA certificates once, not on every request"
+  ],
+  "new": false
+ },
+ {
+  "id": "zigbee2mqtt",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "New Zigbee2MQTT version in the notification center",
+   "Npm and pnpm are only started to install"
+  ],
+  "added": {
+   "version": "0.1.272",
+   "date": "2022-04-10"
+  },
+  "new": false
+ },
+ {
+  "id": "esphome",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Devices with older firmware in the notification center"
+  ],
+  "new": false
+ },
+ {
+  "id": "fusionsolar",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Refused login in the notification center"
+  ],
+  "added": {
+   "version": "0.1.272",
+   "date": "2022-04-10"
+  },
+  "new": false
+ },
+ {
+  "id": "heating_control",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Unreachable thermostats and low batteries in the notification center"
+  ],
+  "added": {
+   "version": "2.24.0",
+   "date": "2026-11-23"
+  },
+  "new": false
+ },
+ {
+  "id": "kia_hyundai",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Refused Pleos login in the notification center"
+  ],
+  "added": {
+   "version": "0.1.388",
+   "date": "2022-08-06"
+  },
+  "new": false
+ },
+ {
+  "id": "matter",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Device firmware updates in the notification center"
+  ],
+  "added": {
+   "version": "2.0.0",
+   "date": "2026-10-16"
+  },
+  "new": false
+ },
+ {
+  "id": "remote_access",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Problems and expiring Tailscale login in the notification center"
+  ],
+  "added": {
+   "version": "2.7.0",
+   "date": "2026-10-23"
+  },
+  "new": false
+ },
+ {
+  "id": "ring",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Expired login in the notification center"
+  ],
+  "new": false
+ },
+ {
+  "id": "tuya_smartlife",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "Expired login in the notification center"
+  ],
+  "new": false
+ },
+ {
+  "id": "volvo",
+  "version": "2.28.0",
+  "date": "2026-12-09",
+  "changes": [
+   "One-time password and refused login in the notification center"
+  ],
+  "added": {
+   "version": "0.1.607",
+   "date": "2023-02-25"
   },
   "new": false
  },
@@ -35,62 +421,6 @@
    "Read RSSI without pybluez hci_send_req"
   ],
   "new": false
- },
- {
-  "id": "bose_soundtouch",
-  "version": "2.27.5",
-  "date": "2026-12-06",
-  "changes": [
-   "Speak/notify as stream, no mDNS search on every reconnect"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "timeline",
-  "version": "2.27.5",
-  "date": "2026-12-06",
-  "changes": [
-   "Gets answer right away, story read from its own index"
-  ],
-  "added": {
-   "version": "2.11.0",
-   "date": "2026-10-27"
-  },
-  "new": false
- },
- {
-  "id": "search",
-  "version": "2.27.2",
-  "date": "2026-12-06",
-  "changes": [
-   "Suggest set commands and values after \"set <device>\", also by alias",
-   "Suggest set commands and values, also by alias"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "home_organizer",
-  "version": "2.27.0",
-  "date": "2026-12-05",
-  "changes": [
-   "Rooms of the home kept apart from technical groups",
-   "Clearer 'Not a room' button, '1 device'",
-   "Dummies which stand for a device without room are listed",
-   "Fold the technical groups in every FHEMWEB style"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": true
  },
  {
   "id": "infrared",
@@ -132,46 +462,6 @@
   "new": false
  },
  {
-  "id": "matter",
-  "version": "2.26.9",
-  "date": "2026-12-05",
-  "changes": [
-   "Power_on_state setting for power-on behaviour (#1134)"
-  ],
-  "added": {
-   "version": "2.0.0",
-   "date": "2026-10-16"
-  },
-  "new": false
- },
- {
-  "id": "fusionsolar",
-  "version": "2.26.8",
-  "date": "2026-12-03",
-  "changes": [
-   "Energy totals, battery mode and status readings",
-   "Read load and grid power from energy balance"
-  ],
-  "added": {
-   "version": "0.1.272",
-   "date": "2022-04-10"
-  },
-  "new": false
- },
- {
-  "id": "habits",
-  "version": "2.26.7",
-  "date": "2026-12-02",
-  "changes": [
-   "No switch off suggestions when motion is reported in the same room"
-  ],
-  "added": {
-   "version": "2.25.0",
-   "date": "2026-11-29"
-  },
-  "new": false
- },
- {
   "id": "googlecast",
   "version": "2.25.3",
   "date": "2026-11-30",
@@ -198,87 +488,6 @@
   "new": false
  },
  {
-  "id": "object_detection",
-  "version": "2.25.3",
-  "date": "2026-11-30",
-  "changes": [
-   "Bump ai-edge-litert from 2.4.0 to 2.4.1"
-  ],
-  "new": false
- },
- {
-  "id": "dashboard",
-  "version": "2.25.3",
-  "date": "2026-11-30",
-  "changes": [
-   "Tiles can show the state like FHEMWEB"
-  ],
-  "added": {
-   "version": "2.14.0",
-   "date": "2026-11-03"
-  },
-  "new": false
- },
- {
-  "id": "tuya_smartlife",
-  "version": "2.25.3",
-  "date": "2026-11-30",
-  "changes": [
-   "Connect automatically after scanning the QR code"
-  ],
-  "new": false
- },
- {
-  "id": "huawei_modbus",
-  "version": "2.24.9",
-  "date": "2026-11-27",
-  "changes": [
-   "Update huawei-solar to 3.2.3",
-   "Update huawei-solar to 3.2.4"
-  ],
-  "added": {
-   "version": "0.1.672",
-   "date": "2023-11-10"
-  },
-  "new": false
- },
- {
-  "id": "volvo",
-  "version": "2.24.9",
-  "date": "2026-11-27",
-  "changes": [
-   "Update volvocarsapi to 0.6.0"
-  ],
-  "added": {
-   "version": "0.1.607",
-   "date": "2023-02-25"
-  },
-  "new": false
- },
- {
-  "id": "esphome",
-  "version": "2.24.8",
-  "date": "2026-11-25",
-  "changes": [
-   "Update ESPHome Device Builder to 1.28.1"
-  ],
-  "new": false
- },
- {
-  "id": "heating_control",
-  "version": "2.24.8",
-  "date": "2026-11-25",
-  "changes": [
-   "Own temperature per time in the schedule, weekprofile format",
-   "SonarCloud findings (regex, complexity, JS/CSS)"
-  ],
-  "added": {
-   "version": "2.24.0",
-   "date": "2026-11-23"
-  },
-  "new": false
- },
- {
   "id": "tibber",
   "version": "2.24.8",
   "date": "2026-11-25",
@@ -288,215 +497,6 @@
   "added": {
    "version": "0.1.691",
    "date": "2023-12-25"
-  },
-  "new": false
- },
- {
-  "id": "autodiscovery",
-  "version": "2.24.0",
-  "date": "2026-11-23",
-  "changes": [
-   "Open button for the created device",
-   "Never offer fhempy's own Matter bridge"
-  ],
-  "added": {
-   "version": "2.10.1",
-   "date": "2026-10-25"
-  },
-  "new": false
- },
- {
-  "id": "ble_monitor",
-  "version": "2.24.0",
-  "date": "2026-11-23",
-  "changes": [
-   "Offer all supported devices with meaningful names, alias and correct state"
-  ],
-  "added": {
-   "version": "0.1.272",
-   "date": "2022-04-10"
-  },
-  "new": false
- },
- {
-  "id": "remote_access",
-  "version": "2.23.3",
-  "date": "2026-11-22",
-  "changes": [
-   "Restart Funnel after a change of the hostname"
-  ],
-  "added": {
-   "version": "2.7.0",
-   "date": "2026-10-23"
-  },
-  "new": false
- },
- {
-  "id": "wireguard",
-  "version": "2.23.3",
-  "date": "2026-11-22",
-  "changes": [
-   "DynDNS name instead of the IP while ddnssde is updating"
-  ],
-  "added": {
-   "version": "2.22.0",
-   "date": "2026-11-19"
-  },
-  "new": false
- },
- {
-  "id": "chefbbq",
-  "version": "2.23.0",
-  "date": "2026-11-20",
-  "changes": [
-   "CHEFBBQ BBQ thermometer, fixed Bluetooth adapter without own scan"
-  ],
-  "added": {
-   "version": "2.23.0",
-   "date": "2026-11-20"
-  },
-  "new": true
- },
- {
-  "id": "zigbee2mqtt",
-  "version": "2.22.4",
-  "date": "2026-11-20",
-  "changes": [
-   "Always reinstall node_modules on update"
-  ],
-  "added": {
-   "version": "0.1.272",
-   "date": "2022-04-10"
-  },
-  "new": false
- },
- {
-  "id": "ble_fitness",
-  "version": "2.21.1",
-  "date": "2026-11-18",
-  "changes": [
-   "Cadence and speed no longer alternate between Cycling Power and Fitness Machine data"
-  ],
-  "added": {
-   "version": "2.21.0",
-   "date": "2026-11-18"
-  },
-  "new": false
- },
- {
-  "id": "ring",
-  "version": "2.20.1",
-  "date": "2026-11-18",
-  "changes": [
-   "Port to ring_doorbell 0.9 with push events, stop re-login loop"
-  ],
-  "new": false
- },
- {
-  "id": "smlight_ble_proxy",
-  "version": "2.20.0",
-  "date": "2026-11-17",
-  "changes": [
-   "Import pysmlight in a thread before reading the device info"
-  ],
-  "new": false
- },
- {
-  "id": "matter_bridge",
-  "version": "2.16.0",
-  "date": "2026-11-06",
-  "changes": [
-   "One device with a value out of range no longer hides all devices"
-  ],
-  "added": {
-   "version": "2.1.0",
-   "date": "2026-10-16"
-  },
-  "new": false
- },
- {
-  "id": "skoda_api",
-  "version": "2.15.0",
-  "date": "2026-11-06",
-  "changes": [
-   "New module for the official MyŠkoda Public API"
-  ],
-  "added": {
-   "version": "2.15.0",
-   "date": "2026-11-06"
-  },
-  "new": true
- },
- {
-  "id": "dlna_dmr",
-  "version": "2.14.6",
-  "date": "2026-11-05",
-  "changes": [
-   "Port in use and closed session are one error line"
-  ],
-  "new": false
- },
- {
-  "id": "eq3bt",
-  "version": "2.14.6",
-  "date": "2026-11-05",
-  "changes": [
-   "Import the BlueZ backend of bleak in a thread"
-  ],
-  "new": false
- },
- {
-  "id": "mantra_ble",
-  "version": "2.14.6",
-  "date": "2026-11-05",
-  "changes": [
-   "More reliable commands for lamps further away, longer BLE beacon durations"
-  ],
-  "added": {
-   "version": "2.5.0",
-   "date": "2026-10-20"
-  },
-  "new": false
- },
- {
-  "id": "prusalink",
-  "version": "2.14.6",
-  "date": "2026-11-05",
-  "changes": [
-   "Creating the HTTP client doesn't block fhempy anymore"
-  ],
-  "added": {
-   "version": "0.1.686",
-   "date": "2023-12-16"
-  },
-  "new": false
- },
- {
-  "id": "push",
-  "version": "2.14.6",
-  "date": "2026-11-05",
-  "changes": [
-   "Also load the OpenSSL backend of cryptography in the thread",
-   "First start doesn't block fhempy while cryptography is imported"
-  ],
-  "added": {
-   "version": "2.8.0",
-   "date": "2026-10-23"
-  },
-  "new": false
- },
- {
-  "id": "scooter",
-  "version": "2.14.6",
-  "date": "2026-11-05",
-  "changes": [
-   "Import the BlueZ backend of bleak in a thread",
-   "Miauth/cryptography is imported in a thread, no block at startup",
-   "No BleakDBusError InProgress next to the shared Bluetooth scan"
-  ],
-  "added": {
-   "version": "2.4.0",
-   "date": "2026-10-20"
   },
   "new": false
  }

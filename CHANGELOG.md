@@ -2,6 +2,342 @@
 
 <!-- version list -->
 
+## v2.28.0 (2026-12-09)
+
+### Bug Fixes
+
+- **autodiscovery**: State set right after define, not stuck at "Installation finished"
+  ([#1206](https://github.com/fhempy/fhempy/pull/1206),
+  [`3fb5ff5`](https://github.com/fhempy/fhempy/commit/3fb5ff56695217cd5aa540d1cb06510983777760))
+
+- **bindingsio**: No connection errors while fhempy starts
+  ([#1193](https://github.com/fhempy/fhempy/pull/1193),
+  [`3ece111`](https://github.com/fhempy/fhempy/commit/3ece1114e7c95bd2dd57c166e6ef6c6d04b73eb0))
+
+- **ble_monitor**: Define works without Bluetooth adapter
+  ([#1216](https://github.com/fhempy/fhempy/pull/1216),
+  [`2a86e76`](https://github.com/fhempy/fhempy/commit/2a86e7621a54559c45540d955daf7853b8fcf4a0))
+
+- **bose_soundtouch**: Switch over from BOSEST without freezing FHEM
+  ([#1222](https://github.com/fhempy/fhempy/pull/1222),
+  [`4418c7a`](https://github.com/fhempy/fhempy/commit/4418c7ac207c8f5b32934422c4c82af88dde5c9a))
+
+- **core**: A command FHEM didn't answer is no longer reported as success
+  ([#1210](https://github.com/fhempy/fhempy/pull/1210),
+  [`45b7431`](https://github.com/fhempy/fhempy/commit/45b743166b9c7f0a429721ec237a22121299fddb))
+
+- **core**: Background loops start again after an unexpected error
+  ([#1207](https://github.com/fhempy/fhempy/pull/1207),
+  [`93f3b28`](https://github.com/fhempy/fhempy/commit/93f3b28b6c7a4bcc3c52fad18dcb65f964a233fc))
+
+- **core**: Crash loops of zigbee2mqtt and Matter bridge back off
+  ([#1225](https://github.com/fhempy/fhempy/pull/1225),
+  [`00fec8d`](https://github.com/fhempy/fhempy/commit/00fec8d50471a2dcd7c8f8f1c088f3b7eb3bd429))
+
+- **core**: Each FHEM event sent to fhempy once, not once per listening device
+  ([#1199](https://github.com/fhempy/fhempy/pull/1199),
+  [`e47dba2`](https://github.com/fhempy/fhempy/commit/e47dba2a8dfccd7db29fe2f5eb76a59224b61154))
+
+- **core**: Failed package builds are not repeated after every restart
+  ([#1234](https://github.com/fhempy/fhempy/pull/1234),
+  [`fa3a85a`](https://github.com/fhempy/fhempy/commit/fa3a85adc79d9fe3068c5bc62e9fb54062b4e258))
+
+- **core**: Failed package builds are not retried, apt hint for dbus-python and pybluez
+  ([#1224](https://github.com/fhempy/fhempy/pull/1224),
+  [`56851c3`](https://github.com/fhempy/fhempy/commit/56851c3671c319d0fd1255ed3132ac4b23843099))
+
+- **core**: FHEM caches the get lists of fhempy devices
+  ([#1232](https://github.com/fhempy/fhempy/pull/1232),
+  [`22856f3`](https://github.com/fhempy/fhempy/commit/22856f3db7974d0123dc0bcc83a3b0bf832cb45c))
+
+- **core**: FHEM doesn't wait for set lists while fhempy loads devices
+  ([#1231](https://github.com/fhempy/fhempy/pull/1231),
+  [`d9fd96e`](https://github.com/fhempy/fhempy/commit/d9fd96e25c1bf201db10531d9659d7c687b10694))
+
+- **core**: First garbage freeze after the start doesn't block the loop
+  ([#1194](https://github.com/fhempy/fhempy/pull/1194),
+  [`55b3595`](https://github.com/fhempy/fhempy/commit/55b35959929b93268f070f3e9402232622088731))
+
+- **core**: Hanging programs of a killed fhempy are stopped at the next start
+  ([#1243](https://github.com/fhempy/fhempy/pull/1243),
+  [`7aa93a0`](https://github.com/fhempy/fhempy/commit/7aa93a0250d2a48e2679a422521424fc6fb5b5b8))
+
+- **core**: Modules are imported one after another at the start
+  ([#1241](https://github.com/fhempy/fhempy/pull/1241),
+  [`7922e0d`](https://github.com/fhempy/fhempy/commit/7922e0dabb1d29853c69207b6ebd31aa11e18cfc))
+
+- **core**: No "Subroutine redefined" warnings when fhempy reloads updated FHEM modules
+  ([#1205](https://github.com/fhempy/fhempy/pull/1205),
+  [`1cd23d2`](https://github.com/fhempy/fhempy/commit/1cd23d2e5d4c3104aa604aec2b22b0c0d9145646))
+
+- **core**: No error logs for a normal FHEM restart or a reboot without network
+  ([#1211](https://github.com/fhempy/fhempy/pull/1211),
+  [`fb291d0`](https://github.com/fhempy/fhempy/commit/fb291d0b7eb0effafdf68351f76c75b80cdd7ebc))
+
+- **core**: Overload is not blamed on a module ([#1233](https://github.com/fhempy/fhempy/pull/1233),
+  [`de665ea`](https://github.com/fhempy/fhempy/commit/de665ea96b920d7adb6dc76fec165574679e1c14))
+
+- **core**: Requirements and manifests are read once at startup
+  ([#1235](https://github.com/fhempy/fhempy/pull/1235),
+  [`55c7f54`](https://github.com/fhempy/fhempy/commit/55c7f5499a053cb4ded2087a84250b08f66a55af))
+
+- **core**: Start child processes outside the event loop
+  ([#1223](https://github.com/fhempy/fhempy/pull/1223),
+  [`0e6c269`](https://github.com/fhempy/fhempy/commit/0e6c2690cd99ad89b05957561f1462f1f064def1))
+
+- **core**: Startup regression test follows the doctor log grouping
+  ([#1185](https://github.com/fhempy/fhempy/pull/1185),
+  [`5db5106`](https://github.com/fhempy/fhempy/commit/5db5106119f49299243e479c25ac1064fbcf1268))
+
+- **core**: Uv installs write .pyc files, first start after an update imports twice as fast
+  ([#1196](https://github.com/fhempy/fhempy/pull/1196),
+  [`8a9a15d`](https://github.com/fhempy/fhempy/commit/8a9a15d7b1d51da8e2038cdb36bf38ad49aaa466))
+
+- **core**: Worker processes filter repeated log lines, wrong log arguments are logged
+  ([#1226](https://github.com/fhempy/fhempy/pull/1226),
+  [`a8b312f`](https://github.com/fhempy/fhempy/commit/a8b312f0f1f9f40c49d397db950ae8631441c7bb))
+
+- **core**: Zygote takes only the worker group from the request
+  ([#1203](https://github.com/fhempy/fhempy/pull/1203),
+  [`fcca245`](https://github.com/fhempy/fhempy/commit/fcca24500bcd57b25050d3f2e789e5b6a39e034a))
+
+- **dashboard**: App files gzipped and with ETag, tablets load 73 % less
+  ([#1197](https://github.com/fhempy/fhempy/pull/1197),
+  [`42f50a6`](https://github.com/fhempy/fhempy/commit/42f50a6cab3461107f890f48b6b0d8d8b25fccdb))
+
+- **dashboard**: No server after Undefine during Define
+  ([#1230](https://github.com/fhempy/fhempy/pull/1230),
+  [`28ed5c8`](https://github.com/fhempy/fhempy/commit/28ed5c870aa1ec0afea403812d10945f7fc7875e))
+
+- **deps**: Lock certifi 2026.11.20 and idna 3.21
+  ([#1229](https://github.com/fhempy/fhempy/pull/1229),
+  [`aa27d7b`](https://github.com/fhempy/fhempy/commit/aa27d7b2f6377eb5a4333ed235dc4b4f4d3366ca))
+
+- **doctor**: Check after save or delete works again
+  ([#1242](https://github.com/fhempy/fhempy/pull/1242),
+  [`8762c70`](https://github.com/fhempy/fhempy/commit/8762c702efe18a6902c52c7cceb450db8f21706b))
+
+- **getting_started**: Chosen language shown as selected, not the other one
+  ([#1213](https://github.com/fhempy/fhempy/pull/1213),
+  [`5417e75`](https://github.com/fhempy/fhempy/commit/5417e7533bc51b67cdb51bd0e3e1e34298da5962))
+
+- **github_backup**: An unusable backup_files pattern doesn't stop the daily backups
+  ([#1208](https://github.com/fhempy/fhempy/pull/1208),
+  [`a97e42e`](https://github.com/fhempy/fhempy/commit/a97e42e657fac84cf3e90a441175d1ff6b12077d))
+
+- **habits**: History import works with FHEM language DE
+  ([#1209](https://github.com/fhempy/fhempy/pull/1209),
+  [`57849dc`](https://github.com/fhempy/fhempy/commit/57849dc8b1a7086f33a39dd4fde3bc647f577ee2))
+
+- **habits**: Load stored history outside the event loop
+  ([#1218](https://github.com/fhempy/fhempy/pull/1218),
+  [`9202e87`](https://github.com/fhempy/fhempy/commit/9202e871750f55eab6956f5104e46ab1d444d7cd))
+
+- **home_organizer**: Pinned f18 menu doesn't cover the page anymore
+  ([#1212](https://github.com/fhempy/fhempy/pull/1212),
+  [`1d3590a`](https://github.com/fhempy/fhempy/commit/1d3590a700ced779890b64ae1105997d3d975959))
+
+- **huawei_modbus**: State shows the power or offline
+  ([#1217](https://github.com/fhempy/fhempy/pull/1217),
+  [`bbe9218`](https://github.com/fhempy/fhempy/commit/bbe9218b7fd42fb64bd8758c7d752f594f52fecc))
+
+- **mitemp2**: Configure the sensor after every connect
+  ([#1227](https://github.com/fhempy/fhempy/pull/1227),
+  [`80fe03f`](https://github.com/fhempy/fhempy/commit/80fe03f4b3cb3932979fcc19f966a0b28290b302))
+
+- **notifications**: No set through FHEM while the notification device starts
+  ([#1214](https://github.com/fhempy/fhempy/pull/1214),
+  [`02a6aab`](https://github.com/fhempy/fhempy/commit/02a6aab100595fa9d99def55e63cb1fece3ae07f))
+
+- **notifications**: Remove notifications of deleted devices
+  ([#1173](https://github.com/fhempy/fhempy/pull/1173),
+  [`69a475a`](https://github.com/fhempy/fhempy/commit/69a475af456e811e9e407c4ff234fd2bb260a3ed))
+
+- **notifications**: Smaller functions (Sonar complexity), safe global event parsing
+  ([#1173](https://github.com/fhempy/fhempy/pull/1173),
+  [`69a475a`](https://github.com/fhempy/fhempy/commit/69a475af456e811e9e407c4ff234fd2bb260a3ed))
+
+- **object_detection**: Start runs once, stop works without a picture
+  ([#1245](https://github.com/fhempy/fhempy/pull/1245),
+  [`71c8502`](https://github.com/fhempy/fhempy/commit/71c85028daca86ce991424b743781e67715cb1c9))
+
+- **pyit600**: Gateway requests work again with async-timeout 5
+  ([#1215](https://github.com/fhempy/fhempy/pull/1215),
+  [`eede89d`](https://github.com/fhempy/fhempy/commit/eede89d36e709af00a5dac32e57e0d3d3a077693))
+
+- **rct_power**: No 'Unknown RCT object' warning for an empty device_readings
+  ([#1228](https://github.com/fhempy/fhempy/pull/1228),
+  [`e24a7d1`](https://github.com/fhempy/fhempy/commit/e24a7d13f11a472bcb16a1be36fe925fd3b46545))
+
+- **search**: Build the device list outside the event loop
+  ([#1219](https://github.com/fhempy/fhempy/pull/1219),
+  [`580c985`](https://github.com/fhempy/fhempy/commit/580c985a7ffc7467da9ae6a461593e6e7c87d3ce))
+
+- **system_update**: No apt-get simulation at every start
+  ([#1236](https://github.com/fhempy/fhempy/pull/1236),
+  [`460286e`](https://github.com/fhempy/fhempy/commit/460286e0c383120e3944acdf751e249739b953cd))
+
+- **timeline**: Test of frequent readings works shortly after midnight
+  ([#1238](https://github.com/fhempy/fhempy/pull/1238),
+  [`999d134`](https://github.com/fhempy/fhempy/commit/999d134b37b4c493379c9d4ca79e6c457adf4d26))
+
+- **timeline**: View all_events for modules which read the database
+  ([#1198](https://github.com/fhempy/fhempy/pull/1198),
+  [`02ade23`](https://github.com/fhempy/fhempy/commit/02ade232b1561fc91f6e44b0ed0266e237907229))
+
+- **tuya_cloud**: Tuya and Meross cloud setups close their connection on delete
+  ([#1204](https://github.com/fhempy/fhempy/pull/1204),
+  [`8e6ad75`](https://github.com/fhempy/fhempy/commit/8e6ad75d2a8738b0ca153d25ba5be31bb523d716))
+
+- **warema**: Set up/down/position before the gateway answered
+  ([#1244](https://github.com/fhempy/fhempy/pull/1244),
+  [`0fb3469`](https://github.com/fhempy/fhempy/commit/0fb3469934387b9f8826c19e4d06a8bad2d6f30b))
+
+- **zappi**: Load CA certificates once, not on every request
+  ([#1220](https://github.com/fhempy/fhempy/pull/1220),
+  [`e0909e4`](https://github.com/fhempy/fhempy/commit/e0909e437a8a812682d8c49b0e8135d60e1a2864))
+
+- **zeroconf**: Skip WireGuard and other tunnel interfaces for mDNS
+  ([#1221](https://github.com/fhempy/fhempy/pull/1221),
+  [`168e00f`](https://github.com/fhempy/fhempy/commit/168e00f94e6fded5eda4ffd9b829edf59fd52670))
+
+- **zigbee2mqtt**: Npm and pnpm are only started to install
+  ([#1237](https://github.com/fhempy/fhempy/pull/1237),
+  [`62d1b30`](https://github.com/fhempy/fhempy/commit/62d1b30cae727fc099cf10efc1ced416c166633c))
+
+### Features
+
+- **autodiscovery**: Found devices in the notification center
+  ([#1175](https://github.com/fhempy/fhempy/pull/1175),
+  [`290b9a9`](https://github.com/fhempy/fhempy/commit/290b9a91c97845958bf90d2d5faab191355ad6a2))
+
+- **bmw**: Expired login in the notification center
+  ([#1180](https://github.com/fhempy/fhempy/pull/1180),
+  [`c3da8b8`](https://github.com/fhempy/fhempy/commit/c3da8b8d3d7187e66653e4457a4ed551c43d9c54))
+
+- **core**: New fhempy version in the notification center
+  ([#1184](https://github.com/fhempy/fhempy/pull/1184),
+  [`ece5e1e`](https://github.com/fhempy/fhempy/commit/ece5e1edec2687e0df207a2afde9190a12c3ea7a))
+
+- **core**: One connection reading for all modules, expired logins in doctor and dashboard
+  ([#1201](https://github.com/fhempy/fhempy/pull/1201),
+  [`a4111a5`](https://github.com/fhempy/fhempy/commit/a4111a5f34fba1c13ee677b61a4eefe80f5a3078))
+
+- **core**: Shared device catalog, after a change only that device is read again
+  ([#1200](https://github.com/fhempy/fhempy/pull/1200),
+  [`848d1b9`](https://github.com/fhempy/fhempy/commit/848d1b919d5bbbe48905c2b4ab380318e6596abe))
+
+- **core**: Workers forked from a preloaded zygote
+  ([#1203](https://github.com/fhempy/fhempy/pull/1203),
+  [`fcca245`](https://github.com/fhempy/fhempy/commit/fcca24500bcd57b25050d3f2e789e5b6a39e034a))
+
+- **dashboard**: A change of one device reads only this device again
+  ([#1239](https://github.com/fhempy/fhempy/pull/1239),
+  [`56c660e`](https://github.com/fhempy/fhempy/commit/56c660ec0fbdce2d7e01a43fd976944d8ba2283d))
+
+- **doctor**: A change of one device reads only this device again
+  ([#1240](https://github.com/fhempy/fhempy/pull/1240),
+  [`1ed610e`](https://github.com/fhempy/fhempy/commit/1ed610eabb01f45a268fadf24d6ce1141d3b170e))
+
+- **doctor**: Open errors in the notification center
+  ([#1186](https://github.com/fhempy/fhempy/pull/1186),
+  [`5fe0008`](https://github.com/fhempy/fhempy/commit/5fe0008d1e275208078ec82f43206b731a7bf13a))
+
+- **esphome**: Devices with older firmware in the notification center
+  ([#1192](https://github.com/fhempy/fhempy/pull/1192),
+  [`ce0878d`](https://github.com/fhempy/fhempy/commit/ce0878dbb7c00626d94f460b9eb0cc45aae3de0c))
+
+- **fusionsolar**: Refused login in the notification center
+  ([#1178](https://github.com/fhempy/fhempy/pull/1178),
+  [`95b4205`](https://github.com/fhempy/fhempy/commit/95b42059ce8e1d2fc4f84bac8d14204ecd1f8a75))
+
+- **getting_started**: Checklist for a new FHEM, each step with one button
+  ([#1202](https://github.com/fhempy/fhempy/pull/1202),
+  [`4e91651`](https://github.com/fhempy/fhempy/commit/4e91651790531e11063707602974c198dbf1545d))
+
+- **github_backup**: Failed backup in the notification center
+  ([#1187](https://github.com/fhempy/fhempy/pull/1187),
+  [`8a42627`](https://github.com/fhempy/fhempy/commit/8a42627620645fb2b3883286b89dce8e834c1ad4))
+
+- **habits**: Suggested automations in the notification center
+  ([#1190](https://github.com/fhempy/fhempy/pull/1190),
+  [`bf73a93`](https://github.com/fhempy/fhempy/commit/bf73a93bb4c8323d1f36c6874a51f3b378504a3c))
+
+- **heating_control**: Unreachable thermostats and low batteries in the notification center
+  ([#1188](https://github.com/fhempy/fhempy/pull/1188),
+  [`273fe5f`](https://github.com/fhempy/fhempy/commit/273fe5fdbff97e2f012d41e959b925fca43eed20))
+
+- **kia_hyundai**: Refused Pleos login in the notification center
+  ([#1182](https://github.com/fhempy/fhempy/pull/1182),
+  [`a7ea590`](https://github.com/fhempy/fhempy/commit/a7ea5905797a10b869b57867da6248d8a6fcd015))
+
+- **matter**: Device firmware updates in the notification center
+  ([#1191](https://github.com/fhempy/fhempy/pull/1191),
+  [`5bfb8c7`](https://github.com/fhempy/fhempy/commit/5bfb8c70f162fa14036b6958ba6e46d058955ebf))
+
+- **notifications**: Buttons which open a page (notify.link)
+  ([#1173](https://github.com/fhempy/fhempy/pull/1173),
+  [`69a475a`](https://github.com/fhempy/fhempy/commit/69a475af456e811e9e407c4ff234fd2bb260a3ed))
+
+- **notifications**: Login_failed/login_ok helpers for cloud modules
+  ([#1173](https://github.com/fhempy/fhempy/pull/1173),
+  [`69a475a`](https://github.com/fhempy/fhempy/commit/69a475af456e811e9e407c4ff234fd2bb260a3ed))
+
+- **notifications**: Modern bell icon at the top right, command field ends before it
+  ([#1173](https://github.com/fhempy/fhempy/pull/1173),
+  [`69a475a`](https://github.com/fhempy/fhempy/commit/69a475af456e811e9e407c4ff234fd2bb260a3ed))
+
+- **notifications**: Notification center with buttons in FHEMWEB
+  ([#1173](https://github.com/fhempy/fhempy/pull/1173),
+  [`69a475a`](https://github.com/fhempy/fhempy/commit/69a475af456e811e9e407c4ff234fd2bb260a3ed))
+
+- **remote_access**: Problems and expiring Tailscale login in the notification center
+  ([#1189](https://github.com/fhempy/fhempy/pull/1189),
+  [`afef64b`](https://github.com/fhempy/fhempy/commit/afef64b08dc8998ad27d6d99c496b83db7c1da1b))
+
+- **ring**: Expired login in the notification center
+  ([#1176](https://github.com/fhempy/fhempy/pull/1176),
+  [`6f2c202`](https://github.com/fhempy/fhempy/commit/6f2c202c000caaa039efae64ee07f26b6b99401a))
+
+- **search**: Search button at the top right, outside the command field
+  ([#1195](https://github.com/fhempy/fhempy/pull/1195),
+  [`48ee18d`](https://github.com/fhempy/fhempy/commit/48ee18dcf77d5e4d4bff44325c50c4afc9ea312b))
+
+- **system_update**: Waiting updates, reboot and problems in the notification center
+  ([#1183](https://github.com/fhempy/fhempy/pull/1183),
+  [`f83f88a`](https://github.com/fhempy/fhempy/commit/f83f88a0428d82f8266036a41c59f9767929c89a))
+
+- **timeline**: Compact database, events stored per series (58 % smaller)
+  ([#1198](https://github.com/fhempy/fhempy/pull/1198),
+  [`02ade23`](https://github.com/fhempy/fhempy/commit/02ade232b1561fc91f6e44b0ed0266e237907229))
+
+- **tuya_smartlife**: Expired login in the notification center
+  ([#1179](https://github.com/fhempy/fhempy/pull/1179),
+  [`1a0f9b3`](https://github.com/fhempy/fhempy/commit/1a0f9b3bc16b5955237d48427c308818d0df9973))
+
+- **voice_assistant**: Talk to FHEM by voice or text with Gemini, Claude or Ollama
+  ([#1177](https://github.com/fhempy/fhempy/pull/1177),
+  [`b592ca7`](https://github.com/fhempy/fhempy/commit/b592ca747c896abfcf72c50f34e89d9780acb244))
+
+- **volvo**: One-time password and refused login in the notification center
+  ([#1181](https://github.com/fhempy/fhempy/pull/1181),
+  [`dcf10d4`](https://github.com/fhempy/fhempy/commit/dcf10d43659663676ca7997918d04044ad965f9d))
+
+- **zigbee2mqtt**: New Zigbee2MQTT version in the notification center
+  ([#1174](https://github.com/fhempy/fhempy/pull/1174),
+  [`0dc32c1`](https://github.com/fhempy/fhempy/commit/0dc32c1c395cc68ddba3984eda8bb11ebb59d977))
+
+### Testing
+
+- **core**: Reset update notification state in the update test fixture
+  ([#1184](https://github.com/fhempy/fhempy/pull/1184),
+  [`ece5e1e`](https://github.com/fhempy/fhempy/commit/ece5e1edec2687e0df207a2afde9190a12c3ea7a))
+
+- **core**: Startup regression tests for a slow machine
+  ([#1172](https://github.com/fhempy/fhempy/pull/1172),
+  [`d46b9de`](https://github.com/fhempy/fhempy/commit/d46b9de291425a701eb110cfbf77f4668901e4f3))
+
+
 ## v2.27.7 (2026-12-07)
 
 ### Bug Fixes
