@@ -10,7 +10,7 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁" },
       loading: "Prüfe …"
     },
     EN: {
@@ -19,7 +19,7 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁" },
       loading: "Checking …"
     }
   };
@@ -45,11 +45,20 @@ function fhempyDoctor(device) {
     ["today", "heute", "today"], ["yesterday", "gestern", "yesterday"],
     ["timesAll", "Wann:", "When:"], ["timesOf", "Die letzten {n} von {c}:", "The last {n} of {c}:"],
     ["firstSeen", "Zum ersten Mal: {t}", "First time: {t}"], ["inChart", "im Verlauf oben markiert", "marked in the history above"],
-    ["thisMsg", "diese Meldung", "this message"]
+    ["thisMsg", "diese Meldung", "this message"],
+    ["events", "Umstellen", "Change"], ["eventsAll", "Alle sicheren umstellen", "Change all safe ones"],
+    ["eventsMeasure", "Jetzt auswerten", "Evaluate now"], ["eventsUndoAll", "Alle rückgängig", "Undo all"],
+    ["topTitle", "Top-Events", "Top events"], ["topSpan", "letzte {h} h · {n} Events", "last {h} h · {n} events"],
+    ["topNone", "Noch keine Zahlen, FHEM zählt ab jetzt mit (erste Auswertung nach 10 Minuten).", "No numbers yet, FHEM counts from now on (first evaluation after 10 minutes)."],
+    ["topOff", "Zählen ist aus (attr event_stats).", "Counting is off (attr event_stats)."],
+    ["colDev", "Gerät", "Device"], ["colReading", "Reading", "Reading"], ["colEvents", "Events", "Events"], ["colSame", "gleich", "same"],
+    ["st_applied", "nur bei Änderung", "only on change"], ["st_safe", "kann reduziert werden", "can be reduced"],
+    ["st_used", "verwendet in {u}", "used in {u}"], ["st_repeat", "Wiederholung zählt", "repeat matters"],
+    ["topMore", "Alle {n} zeigen", "Show all {n}"], ["topLess", "Weniger zeigen", "Show less"]
   ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
   var RULES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
   var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {}, ask = {}, focus = null;
-  var hist = null, unit = "hour", sel = null, det = null;
+  var hist = null, unit = "hour", sel = null, det = null, top = null, topAll = false;
 
   function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
@@ -61,7 +70,39 @@ function fhempyDoctor(device) {
       if (focus && !(data.findings || []).some(function (f) { return f.id === focus; })) focus = null;
       show();
       loadHistory();
+      loadTop();
     });
+  }
+  function loadTop() {
+    cmd("get " + device + " events", function (r) {
+      try { top = JSON.parse(r); } catch (e) { top = null; }
+      showTop();
+    });
+  }
+  function fmt(n) { return Number(n || 0).toLocaleString(lang === "DE" ? "de-DE" : "en-US"); }
+  function showTop() {
+    var box = root.find(".dc-top10");
+    if (!box.length || !top) return;
+    var rows = top.top || [], h = '<div class="dc-hh"><b>' + esc(tr("topTitle")) + "</b>";
+    if (rows.length) h += '<span class="s">' + esc(tr("topSpan", { h: Math.max(1, Math.round(top.seconds / 3600)), n: fmt(top.total) })) + "</span>";
+    h += "</div>";
+    if (!rows.length) {
+      box.html(h + '<div class="dc-tr">' + esc(tr(top.on ? "topNone" : "topOff")) + "</div>");
+      return;
+    }
+    var shown = topAll ? rows : rows.slice(0, 15);
+    h += '<table class="dc-tt"><tr><th>' + esc(tr("colDev")) + "</th><th>" + esc(tr("colReading")) + '</th><th class="n">' + esc(tr("colEvents")) +
+      '</th><th class="n">' + esc(tr("colSame")) + "</th><th></th></tr>";
+    shown.forEach(function (r) {
+      var share = r.events ? Math.round(100 * r.repeated / r.events) : 0, st = "";
+      if (r.status === "used") st = tr("st_used", { u: (r.used_by || []).join(", ") });
+      else if (r.status !== "ok") st = tr("st_" + r.status);
+      h += "<tr><td>" + a({ name: r.device, label: r.label }, "dc-a") + "</td><td>" + esc(r.reading) + '</td><td class="n">' + fmt(r.events) +
+        '</td><td class="n">' + share + ' %</td><td class="st ' + esc(r.status) + '">' + esc(st) + "</td></tr>";
+    });
+    h += "</table>";
+    if (rows.length > 15) h += '<div class="dc-x"><a data-act="topall">' + esc(tr(topAll ? "topLess" : "topMore", { n: rows.length })) + "</a></div>";
+    box.html(h);
   }
   function loadHistory() {
     cmd("get " + device + (focus ? " history_of " + unit + " " + focus : " history " + unit), function (r) {
@@ -177,6 +218,9 @@ function fhempyDoctor(device) {
       ".dc-lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#69717D;margin-top:8px}.dc-lg span{display:inline-flex;align-items:center;gap:5px}.dc-lg i{display:inline-block;width:10px;height:10px;border-radius:2px}.dc-lg .dc-o{position:static;margin:0}" +
       ".dc-det{margin-top:12px;border-top:1px solid #E3E6EB;padding-top:10px}.dc-m{display:flex;gap:10px;align-items:flex-start;padding:7px 0 7px 10px;border-left:3px solid #C9CED6;margin-top:6px}" +
       ".dc-m.error{border-left-color:#C62828}.dc-m.warning{border-left-color:#E3A008}.dc-m .n{font-weight:700;min-width:34px;color:#4A525E}" +
+      ".dc-tt{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}.dc-tt th{text-align:left;color:#69717D;font-weight:600;font-size:12px;padding:4px 6px;border-bottom:1px solid #E3E6EB}" +
+      ".dc-tt td{padding:5px 6px;border-bottom:1px solid #F0F2F5;word-break:break-word}.dc-tt .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}" +
+      ".dc-tt .st{font-size:12px;color:#69717D}.dc-tt .st.safe{color:#2F659E;font-weight:600}.dc-tt .st.applied{color:#2E7D4F}.dc-tt .st.used{color:#9A6A00}" +
       "@media (max-width:700px){#fhempyDoctor{border-radius:0;padding:12px}.dc-n{min-width:0;flex:1}}" +
       "</style>");
   }
@@ -233,7 +277,7 @@ function fhempyDoctor(device) {
     if (x.delete) return { primary: false, html: '<button type="button" class="d" data-del="' + esc(f.id) + '">' + esc(tr("del")) + "</button>" };
     if (x.log) return data.logfile ? btn(false, "data-go", FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile), tr("log")) : null;
     if (x.fix === "forget_log") return btn(true, "data-fix", f.id, tr("forget"));
-    if (x.fix) return btn(true, "data-fix", x.fix, tr(x.fix));
+    if (x.fix) return btn(x.fix !== "events_measure", "data-fix", x.fix, tr(x.label || x.fix));
     return null;
   }
   function buttons(f) {
@@ -256,7 +300,7 @@ function fhempyDoctor(device) {
       '</span><span class="sp"></span>' +
       (items.length ? '<button type="button" data-act="read">' + esc(tr("allRead")) + "</button>" : "") +
       '<button type="button" data-act="check">' + esc(tr("again")) + "</button></div>";
-    var histBox = '<div class="dc-hist"></div>';
+    var histBox = '<div class="dc-hist"></div><div class="dc-hist dc-top10"></div>';
     if (!items.length) {
       h += '<div class="dc-ok" style="margin-bottom:14px"><span style="font-size:30px">✅</span><div><b>' + esc(tr("ok")) + "</b>" + esc(tr("okSub")) + "</div></div>" + histBox;
     } else {
@@ -278,6 +322,7 @@ function fhempyDoctor(device) {
     if (data.ignored) h += '<div class="dc-x">' + esc(tr("ignored", { n: data.ignored })) + ' · <a data-act="unignore">' + esc(tr("unignore")) + "</a></div>";
     root.html(h);
     showHistory();
+    showTop();
   }
   // FHEM answers a set empty when fhempy needs longer than 50 ms: the page
   // waits until the findings have a new version
@@ -335,6 +380,7 @@ function fhempyDoctor(device) {
     sel = key; det = null; showHistory(); loadDetail(key);
   });
   root.on("click", "[data-act=read]", function () { setThen("mark_all_read"); });
+  root.on("click", "[data-act=topall]", function () { topAll = !topAll; showTop(); });
   root.on("click", "[data-act=unread]", function () { setThen("unread_all"); });
 
   css();

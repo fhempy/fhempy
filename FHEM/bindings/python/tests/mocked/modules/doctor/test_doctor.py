@@ -612,3 +612,142 @@ def test_log_times_and_read():
     groups, _ = checks.group_log_lines(many, {})
     times = groups["Cannot load module MAX"]["times"]
     assert len(times) == checks.MAX_TIMES and times[-1] == "2026.12.05 10:29:00"
+
+
+class EventFhem(FakeFhem):
+    """FHEM with event counting (fhempy_setEventStats in 10_fhempy.pm)"""
+
+    def __init__(self):
+        super().__init__()
+        self.devices["Sensor"] = dev("Sensor", alias="Sensor Bad")
+        self.attrs = {}
+        self.stats_calls = []
+
+    async def send(self, hash, cmd):
+        if "fhempy_setEventStats" in cmd:
+            self.stats_calls.append(cmd)
+            return "ok"
+        if "fhempy_eventStats" in cmd:
+            return json.dumps(
+                {
+                    "seconds": 3600,
+                    "devices": {
+                        "Sensor": {
+                            "rssi": [700, 690],
+                            "temperature": [600, 590],
+                            "humidity": [50, 10],
+                        },
+                        "Zigbee": {"linkquality": [100, 100]},
+                    },
+                }
+            )
+        if "fhempy_eventUsers" in cmd:
+            assert_valid_perl(cmd)
+            return json.dumps(
+                {
+                    "devices": {
+                        "Sensor": {
+                            "NAME": "Sensor",
+                            "eocr": self.attrs.get(
+                                "Sensor event-on-change-reading", ""
+                            ),
+                            "eour": self.attrs.get(
+                                "Sensor event-on-update-reading", ""
+                            ),
+                            "readings": {
+                                "rssi": "-60",
+                                "temperature": "21",
+                                "humidity": "50",
+                            },
+                            "users": ["di_heat", "WEB"],
+                        },
+                        "Zigbee": {
+                            "NAME": "Zigbee",
+                            "eocr": "",
+                            "eour": "",
+                            "readings": {"linkquality": "100"},
+                            "users": [],
+                        },
+                    },
+                    "users": {
+                        "di_heat": {
+                            "NAME": "di_heat",
+                            "TYPE": "DOIF",
+                            "NOTIFYDEV": "Sensor",
+                            "DEF": "([Sensor:temperature] < 20) (set heat on)",
+                            "REGEXP": {},
+                        },
+                        "WEB": {
+                            "NAME": "WEB",
+                            "TYPE": "FHEMWEB",
+                            "NOTIFYDEV": "",
+                            "DEF": "8083",
+                            "REGEXP": {},
+                        },
+                    },
+                }
+            )
+        if cmd.startswith("CommandAttr(") or cmd.startswith("CommandDeleteAttr("):
+            assert_valid_perl(cmd)
+            words = cmd.split("'", 2)[1].split(" ", 2)
+            key = f"{words[0]} {words[1]}"
+            if cmd.startswith("CommandAttr("):
+                self.attrs[key] = words[2].replace("\\\\", "\\")
+            else:
+                self.attrs.pop(key, None)
+            return ""
+        return await super().send(hash, cmd)
+
+
+@pytest.mark.asyncio
+async def test_event_diet(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("doc", None)
+    mock_fhem.attributes["doc"] = {}
+    fake = EventFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
+    module = doctor(logger)
+    hash = {"NAME": "doc", "FHEMPYTYPE": "doctor"}
+    await module.Define(hash, ["doc", "fhempy", "doctor"], {})
+    for _ in range(100):
+        if fake.stats_calls and module.checked:
+            break
+        await asyncio.sleep(0.05)
+    assert "fhempy_setEventStats('doc', 10800)" in fake.stats_calls[0]
+
+    await module.evaluate_events(reset=True)
+    top = json.loads(await module.get_events(hash, {}))
+    assert [(r["device"], r["reading"], r["status"]) for r in top["top"][:3]] == [
+        ("Sensor", "rssi", "safe"),
+        ("Sensor", "temperature", "used"),
+        ("Zigbee", "linkquality", "safe"),
+    ]
+    assert top["top"][1]["used_by"] == ["di_heat"]
+    assert top["total"] == 1450
+    found = {
+        f["id"]: f for f in json.loads(await module.get_findings(hash, {}))["findings"]
+    }
+    assert found["events:Sensor"]["title"].startswith("Sensor Bad")
+    assert "di_heat" in found["events:Sensor"]["detail"]
+
+    # one click: only rssi, temperature is used by a rule
+    assert await module.set_fix(hash, {"id": "events:all"}) == ""
+    assert fake.attrs["Sensor event-on-change-reading"] == "rssi"
+    assert fake.attrs["Sensor event-on-update-reading"] == "(?!(?:rssi)$).*"
+    assert fake.attrs["Zigbee event-on-change-reading"] == "linkquality"
+    found = {
+        f["id"]: f for f in json.loads(await module.get_findings(hash, {}))["findings"]
+    }
+    assert "events:Sensor" not in found and "events_done" in found
+    stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
+    assert stored["event_applied"]["Sensor"]["readings"] == ["rssi"]
+    top = json.loads(await module.get_events(hash, {}))
+    assert top["top"][0]["status"] == "applied"
+
+    assert await module.set_fix(hash, {"id": "events_undo:all"}) == ""
+    assert fake.attrs == {}
+    assert module.event_applied == {}
+    await module.Undefine(hash)
+    assert "fhempy_setEventStats('doc', 0)" in fake.stats_calls[-1]
