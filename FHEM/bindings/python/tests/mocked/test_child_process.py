@@ -213,3 +213,49 @@ def test_restart_backoff(mocker):
     backoff.started()
     now[0] += 400
     assert backoff.next_delay() == 10
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="/proc")
+def test_hanging_leftover_of_killed_fhempy_is_stopped(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    # a program which ignores SIGTERM, like a server hanging in its shutdown
+    args = ["sh", "-c", "trap '' TERM; sleep 60 & wait; sleep 60"]
+    # started by the last fhempy, which was killed meanwhile
+    old = subprocess.Popen(args, start_new_session=True)
+    child_process._remember(child_process._pid_file(args), old.pid)
+    other = subprocess.Popen(["sleep", "60"], start_new_session=True)
+
+    new = child_process.start(args)
+    try:
+        old.wait(timeout=5)
+        assert old.returncode == -9
+        assert new.poll() is None
+        # only the program with the same arguments
+        assert other.poll() is None
+    finally:
+        new.kill()
+        other.kill()
+        new.wait()
+        other.wait()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="/proc")
+def test_number_of_another_process_is_not_killed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    args = ["sleep", "61"]
+    other = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    path = child_process._pid_file(args)
+    os.makedirs(os.path.dirname(path))
+    # the number of the old program belongs to another process now
+    with open(path, "w") as f:
+        f.write(f"{other.pid} 1")
+    new = child_process.start(args)
+    try:
+        assert other.poll() is None
+        with open(path) as f:
+            assert f.read().split()[0] == str(new.pid)
+    finally:
+        new.kill()
+        other.kill()
+        new.wait()
+        other.wait()

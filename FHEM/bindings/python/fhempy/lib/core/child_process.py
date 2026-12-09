@@ -9,6 +9,7 @@ fhempy update, restart or crash.
 import asyncio
 import ctypes
 import functools
+import hashlib
 import os
 import re
 import signal
@@ -181,11 +182,72 @@ class OutputLog:
         )
 
 
+def _pid_file(args):
+    """file which remembers the process of these arguments over restarts"""
+    if isinstance(args, (str, bytes, os.PathLike)):
+        args = [args]
+    key = "\0".join(os.fsdecode(a) for a in args)
+    name = hashlib.sha256(key.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return os.path.join(os.getcwd(), ".fhempy", "run", name + ".pid")
+
+
+def _start_time(pid):
+    """start time of the process in clock ticks, None if it doesn't run"""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            stat = f.read()
+    except OSError:
+        return None
+    # the name in brackets can contain spaces
+    fields = stat[stat.rfind(b")") + 2 :].split()
+    if fields[0] == b"Z":
+        return None
+    return fields[19].decode()
+
+
+def _kill_leftover(path):
+    """A program which still runs from the last fhempy process: fhempy was
+    killed (e.g. out of memory), the kernel sent SIGTERM to the program
+    (PR_SET_PDEATHSIG), but it hangs in its shutdown. It would keep its port
+    and memory and run twice after the new start."""
+    try:
+        with open(path) as f:
+            pid, started = f.read().split()
+        pid = int(pid)
+    except (OSError, ValueError):
+        return
+    if pid == os.getpid() or _start_time(pid) != started:
+        # gone, or the number belongs to another process meanwhile
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except OSError:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def _remember(path, pid):
+    started = _start_time(pid)
+    if started is None:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(f"{pid} {started}")
+    except OSError:
+        pass
+
+
 def start(args, output_log=None, **kwargs):
     """subprocess.Popen which stops the process together with fhempy.
 
     With output_log (OutputLog) a crash is reported in the fhempy log and with
     output_log.capture stdout and stderr go to its log file."""
+    pid_file = _pid_file(args) if sys.platform == "linux" else None
+    if pid_file is not None:
+        _kill_leftover(pid_file)
     if sys.platform == "linux":
         # loaded before the fork: the child must not load libraries
         _libc()
@@ -196,6 +258,8 @@ def start(args, output_log=None, **kwargs):
         kwargs["stdout"] = subprocess.PIPE
         kwargs["stderr"] = subprocess.STDOUT
     proc = subprocess.Popen(args, **kwargs)
+    if pid_file is not None:
+        _remember(pid_file, proc.pid)
     if output_log is not None:
         output_log.attach(proc)
     return proc
