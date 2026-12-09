@@ -124,3 +124,35 @@ async def test_send_error_is_logged(mocker):
     await device._send(AsyncMock(side_effect=TimeoutError())())
 
     error.assert_called_once_with("Failed to send command to Vaillant: TimeoutError")
+
+
+@pytest.mark.asyncio
+async def test_client_is_created_off_the_loop(mocker):
+    """The network backend import (anyio) and the CA certificates of the
+    client took about a second in the event loop on a Raspberry Pi"""
+    import sys
+    import threading
+
+    mock_fhem.mock_module(mocker)
+    await check_and_install_dependencies("erelax_vaillant")
+
+    from fhempy.lib.erelax_vaillant import erelax_vaillant as module
+
+    threads = []
+
+    class Client:
+        def __init__(self):
+            threads.append(threading.current_thread())
+
+        async def __aenter__(self):
+            raise asyncio.CancelledError
+
+        async def __aexit__(self, *args):
+            return False
+
+    mocker.patch.object(module, "AsyncClient", Client)
+    device = module.erelax_vaillant(logging.getLogger(__name__))
+    with pytest.raises(asyncio.CancelledError):
+        await device.do_update_loop()
+    assert threads and threads[0] is not threading.main_thread()
+    assert "httpcore._backends.anyio" in sys.modules
