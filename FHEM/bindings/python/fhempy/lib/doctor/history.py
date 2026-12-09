@@ -124,9 +124,10 @@ def _hours_of(data, unit, key):
     return [hour] if hour else []
 
 
-def series(data, unit, now):
+def series(data, unit, now, message=None):
     """[{key, e, w, open: [errors, warnings] or None}] for the chart: the
-    last 48 hours or the last 30 days. open of a day is its highest."""
+    last 48 hours or the last 30 days. open of a day is its highest.
+    message: log id of a message, its count is added as k"""
     unit = "day" if unit == "day" else "hour"
     buckets = []
     for key in _keys(unit, now):
@@ -140,6 +141,13 @@ def series(data, unit, now):
                 "open": max(opens, key=sum) if opens else None,
             }
         )
+        if message:
+            buckets[-1]["k"] = sum(
+                count
+                for h in hours
+                for key_, (_, count) in h.get("m", {}).items()
+                if checks.log_id(key_) == message
+            )
     return buckets
 
 

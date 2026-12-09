@@ -26,6 +26,8 @@ Every device and rule in a finding is a link: the name in the title opens the de
 
 Nothing is deleted on its own. *Delete* asks first and shows which rules still use the device; FHEM is asked again right before deleting, so a device which reported meanwhile is not deleted. Save afterwards (*Save now*), otherwise the device is back after a restart of FHEM.
 
+*Details* of a log entry list when it came (the last 20 times, and the first time) and mark this message in dark in the history chart above, so a "100×" shows whether it was one burst or every day. *Read* sets the count to 0 for good: lines read again from the log file after a restart are not counted again, the entry comes back with the next new line only.
+
 Every finding can be hidden for good (*Don't show again*), log entries can be marked as read (they come back when the message appears again). *Mark all as read* (`set doctor mark_all_read`) marks every error, warning and note as read at once: a log entry comes back when the message appears again, any other finding when its problem was gone and comes again.
 
 ## History
@@ -55,6 +57,7 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor fix save` / `fix motd` / `fix log:<id>` | saves, hides the security notice, marks a log entry as read |
 | `get doctor findings` | all findings as JSON |
 | `get doctor history hour` / `history day` | errors and warnings per hour / day as JSON |
+| `get doctor history_of hour log:<id>` | like `history`, with the count of one log message as `k` |
 | `get doctor history_detail day 2026-12-05` | what came on a day (or `hour 2026-12-05T10`) as JSON |
 
 ## Attributes

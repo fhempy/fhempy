@@ -658,11 +658,19 @@ def add_log_lines(lines, groups):
     return group_log(parse_log(lines), groups)
 
 
-def group_log_lines(lines, groups):
+def group_log_lines(lines, groups, read=None):
     """like add_log_lines, also returns the entries with their group key
-    [(time, level, message, key)] (for the history), blocking"""
+    [(time, level, message, key)] (for the history), blocking. read:
+    {log id: time} entries marked as read up to then are not counted again
+    (they come again when the log file is read after a restart)"""
     entries = [(*entry, normalize(entry[2])) for entry in parse_log(lines)]
-    return group_log(entries, groups), entries
+    fresh = entries
+    if read:
+        fresh = [e for e in entries if e[0] > read.get(log_id(e[3]), "")]
+    return group_log(fresh, groups), entries
+
+
+MAX_TIMES = 20
 
 
 def group_log(entries, groups=None, max_groups=200):
@@ -684,6 +692,8 @@ def group_log(entries, groups=None, max_groups=200):
             }
         group["count"] += 1
         group["last"] = time_
+        # a new list: the groups are copies for a thread
+        group["times"] = (group.get("times") or [])[-(MAX_TIMES - 1) :] + [time_]
         group["message"] = message[:400]
         group["level"] = min(group["level"], level)
     return groups
@@ -727,6 +737,8 @@ def log_findings(groups, lang="EN", infos=None):
                 "fixes": [{"log": True}, {"fix": "forget_log"}],
                 "count": group["count"],
                 "last": group["last"],
+                "first": group["first"],
+                "times": group.get("times") or [],
                 "links": log_links(group["message"], infos or {}),
             }
         )

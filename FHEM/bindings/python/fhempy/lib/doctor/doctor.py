@@ -53,6 +53,8 @@ LEVELS = ("error", "warning", "info")
 # errors listed in the notification
 NOTIFY_TITLES = 5
 HISTORY_SAVE_DELAY = 60
+# log messages remembered as read
+MAX_LOG_READ = 500
 
 
 def decode(token):
@@ -77,6 +79,9 @@ class doctor(generic.FhemModule):
         # marked as read: hidden while the problem lasts, shown again when it
         # is gone and comes back (log entries: when the message comes again)
         self.read = set()
+        # log messages marked as read: {log id: time of the last line read},
+        # lines up to then aren't counted again (log file read at start)
+        self.log_read = {}
         self.log_groups = {}
         self.findings = []
         # error ids of the last notification (None: not sent since start)
@@ -138,6 +143,11 @@ class doctor(generic.FhemModule):
                     "options": "hour,day",
                     "help": "Errors and warnings per hour (last 48 hours) or "
                     "per day (last 30 days) as JSON.",
+                },
+                "history_of": {
+                    "args": ["unit", "id"],
+                    "help": "Like history, with the count of one log message "
+                    "(id log:... from get findings) as k.",
                 },
                 "history_detail": {
                     "args": ["unit", "key"],
@@ -229,6 +239,12 @@ class doctor(generic.FhemModule):
         data = self._read_json(self.data_path())
         self.ignored = {str(i) for i in data.get("ignored", [])}
         self.read = {str(i) for i in data.get("read", [])}
+        log_read = data.get("log_read")
+        self.log_read = (
+            {str(k): str(v) for k, v in log_read.items()}
+            if isinstance(log_read, dict)
+            else {}
+        )
         self.history = history.clean(self._read_json(self.history_path()))
 
     def history_path(self):
@@ -244,7 +260,11 @@ class doctor(generic.FhemModule):
 
     async def save(self):
         text = json.dumps(
-            {"ignored": sorted(self.ignored), "read": sorted(self.read)},
+            {
+                "ignored": sorted(self.ignored),
+                "read": sorted(self.read),
+                "log_read": self.log_read,
+            },
             ensure_ascii=False,
         )
         await utils.run_blocking(functools.partial(self._write, text))
@@ -359,7 +379,9 @@ class doctor(generic.FhemModule):
             before = set(groups)
             copy = {key: dict(group) for key, group in groups.items()}
             result, entries = await utils.run_blocking(
-                functools.partial(checks.group_log_lines, lines, copy)
+                functools.partial(
+                    checks.group_log_lines, lines, copy, dict(self.log_read)
+                )
             )
             if history.add_log(self.history, entries):
                 self.history_changed()
@@ -613,6 +635,20 @@ class doctor(generic.FhemModule):
             }
         )
 
+    async def get_history_of(self, hash, params):
+        now = datetime.datetime.now()
+        unit = "day" if str(params.get("unit", "")) == "day" else "hour"
+        message = str(params.get("id", ""))
+        return dumps(
+            {
+                "unit": unit,
+                "id": message,
+                "buckets": history.series(self.history, unit, now, message),
+                "trend": history.trend(self.history, now),
+                "since": min(self.history["hours"], default=""),
+            }
+        )
+
     async def get_history_detail(self, hash, params):
         lang = await self.language()
         unit = "day" if str(params.get("unit", "")) == "day" else "hour"
@@ -638,7 +674,8 @@ class doctor(generic.FhemModule):
     async def set_mark_all_read(self, hash, params):
         self.read |= {f["id"] for f in self.findings}
         # log entries are forgotten until the message comes again
-        self.log_groups = {}
+        for key in list(self.log_groups):
+            self.forget_log(key)
         await self.save()
         await self.publish()
         return ""
@@ -684,6 +721,15 @@ class doctor(generic.FhemModule):
         await self.check([name])
         return ""
 
+    def forget_log(self, key):
+        """the count starts at 0 again, also after a restart"""
+        group = self.log_groups.pop(key)
+        self.log_read[checks.log_id(key)] = group["last"]
+        if len(self.log_read) > MAX_LOG_READ:
+            oldest = sorted(self.log_read, key=self.log_read.get)
+            for id_ in oldest[: len(self.log_read) - MAX_LOG_READ]:
+                del self.log_read[id_]
+
     async def set_fix(self, hash, params):
         fix = str(params["id"])
         if fix == "save":
@@ -700,7 +746,8 @@ class doctor(generic.FhemModule):
             return str(result or "")
         if fix.startswith("log:"):
             for key in [k for k in self.log_groups if checks.log_id(k) == fix]:
-                del self.log_groups[key]
+                self.forget_log(key)
+            await self.save()
             await self.publish()
             return ""
         return f"unknown fix {fix}"

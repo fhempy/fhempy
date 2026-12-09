@@ -9,7 +9,7 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.doctor import checks
+from fhempy.lib.doctor import checks, history
 from fhempy.lib.doctor.doctor import doctor
 
 logger = logging.getLogger(__name__)
@@ -337,11 +337,20 @@ async def test_module(mocker, tmp_path, monkeypatch):
     assert mock_fhem.readings["doc"]["state"] == "ok"
     stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
     assert "battery:Fenster" in stored["read"]
-    # a log message which comes again is shown again
+    # lines read before (log file read again at a restart) stay read
+    stored = json.loads((tmp_path / ".fhempy" / "doctor" / "doc.json").read_text())
+    assert len(stored["log_read"]) == 3
     fake.buffer = [LOG[4]]
     await module.handle_event("doc", "log_new", "1")
-    ids = [f["id"] for f in json.loads(await module.get_findings(hash, {}))["findings"]]
-    assert len(ids) == 1 and ids[0].startswith("log:")
+    assert json.loads(await module.get_findings(hash, {}))["findings"] == []
+    # a log message which comes again is shown again, counted from 0
+    fake.buffer = [LOG[4].replace("10:07:00", "11:07:00")]
+    await module.handle_event("doc", "log_new", "1")
+    found = json.loads(await module.get_findings(hash, {}))["findings"]
+    assert len(found) == 1 and found[0]["id"].startswith("log:")
+    assert found[0]["count"] == 1
+    assert found[0]["times"] == ["2026.12.05 11:07:00"]
+    ids = [f["id"] for f in found]
     # a problem which is gone and comes back is shown again
     module.read.add("battery:Gone")
     await module.check()
@@ -440,9 +449,9 @@ async def test_add_log_groups_in_thread_and_keeps_removed_entries_removed(mocker
     # an entry fixed while the next lines are grouped stays removed
     original = checks.group_log_lines
 
-    def slow(lines, groups):
+    def slow(lines, groups, read=None):
         module.log_groups.pop("Cannot load module MAX", None)
-        return original(lines, groups)
+        return original(lines, groups, read)
 
     mocker.patch.object(checks, "group_log_lines", slow)
     await module.add_log(["2026.12.05 10:00:02 1: Other problem\n"])
@@ -564,3 +573,40 @@ def test_unreachable_for_months_can_be_deleted():
     assert gone["title"] == "Gone seit 4 Monaten nicht erreichbar"
     assert "2026-07-10" in gone["help"] and {"delete": "Gone"} in gone["fixes"]
     assert found["unused:Old"]["title"] == "Old seit 6 Monaten nicht erreichbar"
+
+
+def test_history_of_one_message():
+    data = history.new()
+    lines = [
+        "2026.12.05 10:00:01 1: Cannot load module MAX\n",
+        "2026.12.05 10:30:01 1: Cannot load module MAX\n",
+        "2026.12.05 11:00:01 2: Other problem\n",
+    ]
+    _, entries = checks.group_log_lines(lines, {})
+    history.add_log(data, entries)
+    message = checks.log_id("Cannot load module MAX")
+    now = datetime.datetime(2026, 12, 5, 12, 0, 0)
+    hours = {b["key"]: b for b in history.series(data, "hour", now, message)}
+    assert hours["2026-12-05T10"]["k"] == 2 and hours["2026-12-05T11"]["k"] == 0
+    assert "k" not in history.series(data, "day", now)[-1]
+    assert history.series(data, "day", now, message)[-1]["k"] == 2
+
+
+def test_log_times_and_read():
+    lines = [f"2026.12.05 10:0{n}:00 1: Cannot load module MAX\n" for n in range(3)]
+    groups, _ = checks.group_log_lines(lines, {})
+    group = groups["Cannot load module MAX"]
+    assert group["times"] == [
+        "2026.12.05 10:00:00",
+        "2026.12.05 10:01:00",
+        "2026.12.05 10:02:00",
+    ]
+    read = {checks.log_id("Cannot load module MAX"): "2026.12.05 10:01:00"}
+    groups, entries = checks.group_log_lines(lines, {}, read)
+    assert groups["Cannot load module MAX"]["count"] == 1
+    # the history still counts all of them
+    assert len(entries) == 3
+    many = [f"2026.12.05 10:{n:02d}:00 1: Cannot load module MAX\n" for n in range(30)]
+    groups, _ = checks.group_log_lines(many, {})
+    times = groups["Cannot load module MAX"]["times"]
+    assert len(times) == checks.MAX_TIMES and times[-1] == "2026.12.05 10:29:00"
