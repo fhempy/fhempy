@@ -40,6 +40,16 @@ ATTRS = (
 VALUE_LENGTH = 80
 CHANGES = ("DEFINED", "MODIFIED", "ATTR", "DELETEATTR")
 DEFAULT_MAX_AGE = 300
+# devices per FHEM command: FHEM evaluates a command in one go, all devices
+# with their set/get lists took ~7s on a Raspberry Pi. Meanwhile FHEM
+# answered no other command of fhempy, and the big answer could fill the
+# socket buffer. Between the parts FHEM serves the other commands.
+CHUNK_SIZE = 30
+# Perl code which returns the names of all devices for the catalog
+NAMES_CMD = (
+    "my $catalog_names = 1;; to_json([grep { my $h = $defs{$_};; "
+    "$h && !$h->{TEMPORARY} && !defined($h->{SNIPPET}) } sort keys %defs])"
+)
 
 
 def perl(names=None):
@@ -119,10 +129,7 @@ class Catalog:
                 break
             # one read at a time, the others wait for it
             await asyncio.shield(task)
-        if (
-            self._devices is None
-            or time.monotonic() - self._time > max_age
-        ):
+        if self._devices is None or time.monotonic() - self._time > max_age:
             self._task = asyncio.create_task(self._read(hash, None))
         elif self._dirty:
             names, self._dirty = sorted(self._dirty), set()
@@ -136,15 +143,10 @@ class Catalog:
         if names is None:
             self._dirty.clear()
         started = time.monotonic()
-        answer = await fhem.sendCommandHash(hash, perl(names))
-        try:
-            found = json.loads(answer)
-        except (TypeError, ValueError):
-            logger.error(f"Unexpected answer of FHEM: {str(answer)[:300]}")
+        found = await self._read_devices(hash, names)
+        if found is None:
             if names is not None:
                 self._dirty.update(names)
-            return
-        if not isinstance(found, dict):
             return
         if names is None:
             self.full_reads += 1
@@ -159,6 +161,35 @@ class Catalog:
                 self._devices[name] = found[name]
             else:
                 self._devices.pop(name, None)
+
+    async def _read_devices(self, hash, names):
+        """{name: entry} of the devices (all: None) in parts of CHUNK_SIZE,
+        None if FHEM didn't answer"""
+        if names is None:
+            names = _answer(await fhem.sendCommandHash(hash, NAMES_CMD), list)
+            if names is None:
+                return None
+        found = {}
+        for start in range(0, len(names), CHUNK_SIZE):
+            part = _answer(
+                await fhem.sendCommandHash(
+                    hash, perl(names[start : start + CHUNK_SIZE])
+                ),
+                dict,
+            )
+            if part is None:
+                return None
+            found.update(part)
+        return found
+
+
+def _answer(answer, kind):
+    try:
+        value = json.loads(answer)
+    except (TypeError, ValueError):
+        logger.error(f"Unexpected answer of FHEM: {str(answer)[:300]}")
+        return None
+    return value if isinstance(value, kind) else None
 
 
 _catalog = Catalog()
