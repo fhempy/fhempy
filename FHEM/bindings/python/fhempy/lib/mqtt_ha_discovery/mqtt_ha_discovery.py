@@ -89,10 +89,11 @@ class mqtt_ha_discovery(generic.FhemModule):
                 # MqttError isn't an OSError, log it without traceback
                 self._errors.failed(
                     f"MQTT connection to {self.mqtt_host}:{self.mqtt_port} lost, "
-                    "reconnecting every 5s",
+                    "reconnecting in the background",
                     exc=ConnectionError(str(exc)),
                 )
-                await asyncio.sleep(5)
+                # 5s, then backoff up to 15 minutes
+                await self._errors.wait(5)
 
     async def handle_ha_msg(self, msg):
         topic = msg.topic.value
