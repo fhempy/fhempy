@@ -1,6 +1,7 @@
 import asyncio
 import functools
 import threading
+import time
 
 import pytest
 from fhempy.lib import utils
@@ -34,6 +35,31 @@ async def test_async_encrypt_decrypt_imports_in_thread(monkeypatch):
     encrypted = await utils.async_encrypt_string("secret", fhem_unique_id)
     assert await utils.async_decrypt_string(encrypted, fhem_unique_id) == "secret"
     assert set(imported) == set(utils.CRYPTO_MODULES)
+
+
+@pytest.mark.asyncio
+async def test_imports_run_one_after_another_in_own_thread(monkeypatch):
+    running = 0
+    most = 0
+    threads = set()
+
+    def slow_import(name):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        threads.add(threading.current_thread().name)
+        time.sleep(0.05)
+        running -= 1
+        return name
+
+    monkeypatch.setattr(utils.importlib, "import_module", slow_import)
+    names = [f"fhempy.lib.notloaded{i}.notloaded{i}" for i in range(6)]
+    assert await asyncio.gather(*(utils.import_module(n) for n in names)) == names
+    # parallel imports only fight for the GIL and the import locks
+    assert most == 1
+    assert all(t.startswith("fhempy_import") for t in threads)
+    # the shared pool stays free for blocking calls of modules
+    assert not any(t.startswith("fhempy_blocking") for t in threads)
 
 
 @pytest.mark.asyncio
