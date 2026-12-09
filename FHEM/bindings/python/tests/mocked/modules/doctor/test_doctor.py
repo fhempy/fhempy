@@ -2,6 +2,8 @@ import asyncio
 import datetime
 import json
 import logging
+import shutil
+import subprocess
 
 import pytest
 from tests.utils import mock_fhem
@@ -12,6 +14,19 @@ from fhempy.lib.doctor.doctor import doctor
 
 logger = logging.getLogger(__name__)
 NOW = datetime.datetime(2026, 12, 5, 12, 0, 0)
+
+
+def assert_valid_perl(cmd):
+    """compiles the command like FHEM's eval, without running it"""
+    perl = shutil.which("perl")
+    if perl is None:
+        return
+    result = subprocess.run(
+        [perl, "-c", "-e", "sub x { " + cmd + " }"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def dev(name, type_="MQTT2_DEVICE", readings=None, last="2026-12-05 11:00:00", **extra):
@@ -75,7 +90,10 @@ def test_expired_login():
         "car": dev(
             "car",
             "fhempy",
-            readings={"connection": "auth_error", "connection_error": "Volvo login refused or expired"},
+            readings={
+                "connection": "auth_error",
+                "connection_error": "Volvo login refused or expired",
+            },
         ),
         "inverter": dev("inverter", "fhempy", readings={"connection": "offline"}),
         "plug": dev("plug", "fhempy", readings={"connection": "online"}),
@@ -255,8 +273,15 @@ async def test_module(mocker, tmp_path, monkeypatch):
     assert sum("structChangeHist" in c for c in fake.commands) == count + 1
     # only the changed device was read, not all devices of FHEM
     last = [c for c in fake.commands if "structChangeHist" in c][-1]
-    assert "foreach my $d ('Alt')" in last
+    assert "foreach my $d (@{['Alt']})" in last
     assert "keys %defs" not in last.split("my ($ed)")[0]
+    assert "battery:Fenster" in [f["id"] for f in module.findings]
+    # save: no device changed, only the global values are read again
+    await module.handle_event("global", "", "SAVE")
+    await asyncio.sleep(0.1)
+    last = [c for c in fake.commands if "structChangeHist" in c][-1]
+    assert "foreach my $d (@{[]})" in last
+    assert_valid_perl(last)
     assert "battery:Fenster" in [f["id"] for f in module.findings]
 
     await module.Undefine(hash)
