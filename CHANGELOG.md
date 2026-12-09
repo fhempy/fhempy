@@ -2,6 +2,44 @@
 
 <!-- version list -->
 
+## v2.28.1 (2026-12-09)
+
+### Bug Fixes
+
+- **bindingsio**: Send messages to fhempy completely
+  ([#1250](https://github.com/fhempy/fhempy/pull/1250),
+  [`5c84841`](https://github.com/fhempy/fhempy/commit/5c84841e36f341837ee786ff6f20be9790fd63c7))
+
+- **ble_fitness**: Only one readings update waits for FHEM
+  ([#1247](https://github.com/fhempy/fhempy/pull/1247),
+  [`f487afc`](https://github.com/fhempy/fhempy/commit/f487afc08793fc7c7c1338212e42a8efd270926d))
+
+- **core**: Read the device catalog in parts ([#1252](https://github.com/fhempy/fhempy/pull/1252),
+  [`c32eb1f`](https://github.com/fhempy/fhempy/commit/c32eb1f60ebd76342e68db96ce2a7e37e03a56ed))
+
+- **doif_editor**: Show automations after a restart instead of "no rules yet"
+  ([#1249](https://github.com/fhempy/fhempy/pull/1249),
+  [`006b7a4`](https://github.com/fhempy/fhempy/commit/006b7a4e527f46d1548f8b22a9a6e783ec6d63f3))
+
+- **googlecast**: Delete TTS files on undefine without error
+  ([#1246](https://github.com/fhempy/fhempy/pull/1246),
+  [`40771b4`](https://github.com/fhempy/fhempy/commit/40771b493e4a81bec6dde1188079928a92f1c020))
+
+- **habits**: Rule evaluation and history thinning don't block the event loop
+  ([#1251](https://github.com/fhempy/fhempy/pull/1251),
+  [`a22681b`](https://github.com/fhempy/fhempy/commit/a22681bccc4403b515fa906df27e92057cd6f84e))
+
+- **volvo_software_update**: Parse the release page outside the event loop
+  ([#1248](https://github.com/fhempy/fhempy/pull/1248),
+  [`7ea1930`](https://github.com/fhempy/fhempy/commit/7ea19300d9c0bdec79da3594eb36153f01e56d0d))
+
+### Refactoring
+
+- **habits**: Split queued rule evaluation into smaller functions
+  ([#1251](https://github.com/fhempy/fhempy/pull/1251),
+  [`a22681b`](https://github.com/fhempy/fhempy/commit/a22681bccc4403b515fa906df27e92057cd6f84e))
+
+
 ## v2.28.0 (2026-12-09)
 
 ### Bug Fixes

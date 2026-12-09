@@ -1,5 +1,70 @@
 [
  {
+  "id": "ble_fitness",
+  "version": "2.28.1",
+  "date": "2026-12-09",
+  "changes": [
+   "Only one readings update waits for FHEM"
+  ],
+  "added": {
+   "version": "2.21.0",
+   "date": "2026-11-18"
+  },
+  "new": false
+ },
+ {
+  "id": "doif_editor",
+  "version": "2.28.1",
+  "date": "2026-12-09",
+  "changes": [
+   "Show automations after a restart instead of \"no rules yet\""
+  ],
+  "added": {
+   "version": "2.26.0",
+   "date": "2026-11-30"
+  },
+  "new": false
+ },
+ {
+  "id": "googlecast",
+  "version": "2.28.1",
+  "date": "2026-12-09",
+  "changes": [
+   "Delete TTS files on undefine without error"
+  ],
+  "added": {
+   "version": "0.1.137",
+   "date": "2021-10-12"
+  },
+  "new": false
+ },
+ {
+  "id": "habits",
+  "version": "2.28.1",
+  "date": "2026-12-09",
+  "changes": [
+   "Rule evaluation and history thinning don't block the event loop"
+  ],
+  "added": {
+   "version": "2.25.0",
+   "date": "2026-11-29"
+  },
+  "new": false
+ },
+ {
+  "id": "volvo_software_update",
+  "version": "2.28.1",
+  "date": "2026-12-09",
+  "changes": [
+   "Parse the release page outside the event loop"
+  ],
+  "added": {
+   "version": "0.1.369",
+   "date": "2022-07-09"
+  },
+  "new": false
+ },
+ {
   "id": "getting_started",
   "version": "2.28.0",
   "date": "2026-12-09",
@@ -136,21 +201,6 @@
   "added": {
    "version": "0.1.436",
    "date": "2022-08-21"
-  },
-  "new": false
- },
- {
-  "id": "habits",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Suggested automations in the notification center",
-   "History import works with FHEM language DE",
-   "Load stored history outside the event loop"
-  ],
-  "added": {
-   "version": "2.25.0",
-   "date": "2026-11-29"
   },
   "new": false
  },
@@ -437,67 +487,12 @@
   "new": true
  },
  {
-  "id": "doif_editor",
-  "version": "2.27.0",
-  "date": "2026-12-05",
-  "changes": [
-   "Code editor for power users",
-   "Room triggers for whole rooms",
-   "'1 hint' instead of '1 hints' in the code editor",
-   "Switching back from code view keeps a saved rule saved"
-  ],
-  "added": {
-   "version": "2.26.0",
-   "date": "2026-11-30"
-  },
-  "new": false
- },
- {
   "id": "esphome_ble_proxy",
   "version": "2.27.0",
   "date": "2026-12-05",
   "changes": [
    "Bump habluetooth from 7.2.0 to 7.2.1"
   ],
-  "new": false
- },
- {
-  "id": "googlecast",
-  "version": "2.25.3",
-  "date": "2026-11-30",
-  "changes": [
-   "Bump yt-dlp from 2026.10.26 to 2026.11.23"
-  ],
-  "added": {
-   "version": "0.1.137",
-   "date": "2021-10-12"
-  },
-  "new": false
- },
- {
-  "id": "gree_climate",
-  "version": "2.25.3",
-  "date": "2026-11-30",
-  "changes": [
-   "Bump greeclimate from 4.3.0 to 4.3.2"
-  ],
-  "added": {
-   "version": "0.1.301",
-   "date": "2022-05-01"
-  },
-  "new": false
- },
- {
-  "id": "tibber",
-  "version": "2.24.8",
-  "date": "2026-11-25",
-  "changes": [
-   "Test the setup without the live Tibber demo API"
-  ],
-  "added": {
-   "version": "0.1.691",
-   "date": "2023-12-25"
-  },
   "new": false
  }
 ]
