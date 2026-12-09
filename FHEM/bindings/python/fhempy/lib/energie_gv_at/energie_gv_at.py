@@ -1,4 +1,3 @@
-import asyncio
 import datetime
 import json
 
@@ -69,7 +68,7 @@ class energie_gv_at(generic.FhemModule):
                 wait_seconds = (next_hour - now).seconds
                 self._errors.success()
             except Exception as ex:
-                self._errors.failed("Failed to update, retry in 70s")
+                self._errors.failed("Failed to update, retrying in the background")
                 await fhem.readingsSingleUpdate(
                     self.hash,
                     "state",
@@ -77,7 +76,8 @@ class energie_gv_at(generic.FhemModule):
                     1,
                 )
                 wait_seconds = 60
-            await asyncio.sleep(wait_seconds + 10)
+            # next full hour; while it fails backoff from 30s to 15 minutes
+            await self._errors.wait(wait_seconds + 10)
 
     async def handle_renewable_now(self, res):
         await fhem.readingsSingleUpdate(
