@@ -1,10 +1,20 @@
 import asyncio
 import functools
 import logging
+import time
 
 from .. import fhem, generic
 from .. import utils as fpyutils
 from .nespresso import BLE_ERRORS, NespressoDetect
+
+# status update while the machine is reachable
+UPDATE_INTERVAL = 300
+# while it isn't reachable: retried as soon as the shared Bluetooth scan
+# receives an advertisement of it, otherwise backoff up to 30 minutes (every
+# connect attempt blocks the adapter for 20s)
+RETRY_MAX = 1800
+# an advertisement after this many seconds without one: the machine is back
+ADVERT_SILENCE = 120
 
 
 class nespresso_ble(generic.FhemModule):
@@ -17,6 +27,8 @@ class nespresso_ble(generic.FhemModule):
         self.sensors_data = None
         self._error = None
         self._errors = fpyutils.ErrorLogger(logger)
+        self._scanner = None
+        self._last_advert = None
         # pygatt logs every failed connect as error before raising it, the
         # module reports it once as warning and retries in the background
         logging.getLogger("pygatt.backends.gatttool.gatttool").setLevel(
@@ -53,6 +65,7 @@ class nespresso_ble(generic.FhemModule):
         await fhem.readingsEndUpdate(hash, 1)
         self.mac = args[3]
         hash["MAC"] = args[3]
+        self._errors.track_connection(hash)
 
         # check if there is already an authkey
         if len(args) > 4:
@@ -67,10 +80,48 @@ class nespresso_ble(generic.FhemModule):
         return ""
 
     async def update_status_task(self):
-        while True:
-            if self.nespressodetect:
-                await self.update_status()
-            await asyncio.sleep(300)
+        try:
+            while True:
+                if self.nespressodetect:
+                    await self.update_status()
+                if self._errors.is_failing():
+                    self._watch_advertisements()
+                else:
+                    self._stop_watching()
+                await self._errors.wait(UPDATE_INTERVAL, maximum=RETRY_MAX)
+        finally:
+            self._stop_watching()
+
+    def _watch_advertisements(self):
+        """Event-based reconnect: the machine is only connectable while it
+        advertises, the shared Bluetooth scan tells when it is back."""
+        if self._scanner is not None:
+            return
+        from ..core import ble_scanner
+
+        self._last_advert = None
+        self._scanner = ble_scanner.BleScanner.get_instance(self.logger)
+        self._scanner.add_callback(self._advertisement, proxies=False)
+
+    def _stop_watching(self):
+        if self._scanner is None:
+            return
+        self._scanner.remove_callback(self._advertisement)
+        self._scanner = None
+
+    def _advertisement(self, device, advertisement):
+        if device.address.upper() != self.mac.upper():
+            return
+        now = time.monotonic()
+        last, self._last_advert = self._last_advert, now
+        # only when it shows up again: a machine which advertises but
+        # refuses the connection must not be retried with every
+        # advertisement, the backoff handles that
+        if last is not None and now - last < ADVERT_SILENCE:
+            return
+        if self._errors.is_failing():
+            self.logger.debug("Coffee machine advertises, connecting")
+            self._errors.retry_now()
 
     # FHEM FUNCTION
     async def Set(self, hash, args, argsh):
@@ -102,6 +153,7 @@ class nespresso_ble(generic.FhemModule):
 
     async def Undefine(self, hash):
         await super().Undefine(hash)
+        self._stop_watching()
         await self.stop_nespressodetect()
 
     async def set_easybrew(self, hash, params):
@@ -121,10 +173,20 @@ class nespresso_ble(generic.FhemModule):
             await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "offline", 1)
 
     async def set_updateStatus(self, hash, params):
-        self.create_async_task(self.update_status())
+        if self.task is not None and not self.task.done():
+            # the update loop tries now, also while it backs off
+            self._errors.retry_now()
+        else:
+            self.create_async_task(self.update_status())
 
     async def update_status(self):
-        await fpyutils.run_blocking(functools.partial(self.blocking_update_status))
+        from ..core import ble_scanner
+
+        # gatttool connects on the same adapter, the shared scan pauses
+        async with ble_scanner.paused():
+            await fpyutils.run_blocking(
+                functools.partial(self.blocking_update_status)
+            )
         if self._error is None:
             self._errors.success()
         else:
@@ -165,7 +227,6 @@ class nespresso_ble(generic.FhemModule):
                     await fhem.readingsSingleUpdateIfChanged(self.hash, name, val, 1)
 
     def blocking_update_status(self):
-        self.logger.debug("nespresso_ble updatestatus")
         # logged in update_status (ErrorLogger needs the event loop)
         self._error = None
         detect = self.nespressodetect
