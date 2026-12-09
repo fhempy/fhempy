@@ -123,6 +123,8 @@ my $suspect_timeout = 500;
 # is refused until fhempy listens. Failed attempts within this time aren't
 # errors and are logged on verbose 3, later ones on verbose 1.
 my $connect_grace = 300;
+# fhempy sends the get list after it loaded the module of a device
+my $loading_getlist_time = 120;
 
 my $BindingsIo_devStateIconVersion = "1.6.1";
 # default devStateIcon 1.3.0 of fhempy 2.x, set before the default was remembered
@@ -698,13 +700,17 @@ BindingsIo_Write($$$$$) {
   } elsif ($function eq "Get") {
     # getAllGets of all devices (FHEMWEB, catalogs of search, doif_editor)
     # was a roundtrip per fhempy device while FHEM waits
-    if (defined(@$a[1]) && @$a[1] eq "?" && defined($devhash) && defined($devhash->{".get_default_response"}) && DevIo_IsOpen($hash)) {
-      return $devhash->{".get_default_response"};
+    if (defined(@$a[1]) && @$a[1] eq "?" && defined($devhash) && DevIo_IsOpen($hash)) {
+      return $devhash->{".get_default_response"} if (defined($devhash->{".get_default_response"}));
+      # fhempy loads the module right now and answers "" anyway, a busy
+      # fhempy right after the start would block FHEM for every device
+      return "" if (time - ($devhash->{".defineSent"} // 0) < $loading_getlist_time);
     }
   }
   if ($function eq "Define" && defined($devhash)) {
     # the module might be another one now, fhempy sends its get list again
     delete $devhash->{".get_default_response"};
+    $devhash->{".defineSent"} = time;
   }
 
   if($function ne "event" && $function ne "events" && $function ne "eventlist" && ($hash->{STATE} eq "disconnected" || !DevIo_IsOpen($hash))) {

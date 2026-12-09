@@ -42,16 +42,20 @@ InternalTimer(time()+0.5, sub {
 		is (BindingsIo_Write($hash, $devhash, q[Get], [qw(getlist_dev ?)], {}), q[], q[no gets]);
 	};
 
-	subtest 'Define forgets the get list' => sub {
-		plan(1);
+	subtest 'Define forgets the get list, empty list while fhempy loads' => sub {
+		plan(3);
 
 		BindingsIo_Write($hash, $devhash, q[InitDefine], [qw(getlist_dev fhempy helloworld)], {});
 		is ($devhash->{".get_default_response"}, U(), q[get list deleted]);
+		my $start = time;
+		is (BindingsIo_Write($hash, $devhash, q[Get], [qw(getlist_dev ?)], {}), q[], q[empty list]);
+		ok (time - $start < 0.2, q[no roundtrip while loading]);
 	};
 
-	subtest 'without a get list fhempy is asked' => sub {
+	subtest 'loaded long ago without a get list: fhempy is asked' => sub {
 		plan(1);
 
+		$devhash->{".defineSent"} = time - 600;
 		my $start = time;
 		BindingsIo_Write($hash, $devhash, q[Get], [qw(getlist_dev ?)], {});
 		ok (time - $start > 0.3, q[waited for fhempy]);
