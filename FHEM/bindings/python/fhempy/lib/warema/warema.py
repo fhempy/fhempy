@@ -7,17 +7,22 @@ from .. import fhem, utils
 from ..generic import FhemModule
 
 
+NOT_CONNECTED = "Not connected to the WMS gateway yet, see reading state"
+
+
 class warema(FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self._errors = utils.ErrorLogger(logger)
         self.hash = None
+        # set by connect(), sets before that answer "not connected"
+        self._warema_shades = None
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
         await super().Define(hash, args, argsh)
         self._errors.track_connection(hash)
-        
+
         attr_config = {
             "interval": {
                 "default": 60,
@@ -143,51 +148,35 @@ class warema(FhemModule):
 
     # Set functions in format: set_NAMEOFSETFUNCTION(self, hash, params)
     async def set_status(self, hash, params):
+        if self._warema_shades is None:
+            return NOT_CONNECTED
         self.create_async_task(self.do_update())
 
-    async def set_up(self, hash, params):
-        self._warema_shades[self._warema_channel].set_shade_position(
-            0
-        )  # 0=open; 100=closed
-        state = self._warema_shades[self._warema_channel].get_shade_state(
-            True
-        )  # Force update and get shade state
-        (position, ismoving, date) = state
+    def _move_blocking(self, position):
+        shade = self._warema_shades[self._warema_channel]
+        shade.set_shade_position(position)  # 0=open; 100=closed
+        # force update and get shade state
+        return shade.get_shade_state(True)
 
-        self._warema_position = str(int(position))
-        self._warema_ismoving = ismoving
-
-        await self.updateDeviceReadings()
-
-    async def set_down(self, hash, params):
-        self._warema_shades[self._warema_channel].set_shade_position(
-            100
-        )  # 0=open; 100=closed
-        state = self._warema_shades[self._warema_channel].get_shade_state(
-            True
-        )  # Force update and get shade state
-        (position, ismoving, date) = state
-
-        self._warema_position = str(int(position))
-        self._warema_ismoving = ismoving
-
-        await self.updateDeviceReadings()
-
-    async def set_position(self, hash, params):
-        pos = int(params["position"])
-
-        self._warema_shades[self._warema_channel].set_shade_position(
-            pos
-        )  # 0=open; 100=closed
-        state = self._warema_shades[self._warema_channel].get_shade_state(
-            True
-        )  # Force update and get shade state
-        (position, ismoving, date) = state
-
+    async def _move(self, position):
+        if self._warema_shades is None:
+            return NOT_CONNECTED
+        # HTTP requests to the WMS gateway, not in the event loop
+        (position, ismoving, date) = await utils.run_blocking(
+            functools.partial(self._move_blocking, position)
+        )
         self._warema_position = int(position)
         self._warema_ismoving = ismoving
-
         await self.updateDeviceReadings()
+
+    async def set_up(self, hash, params):
+        return await self._move(0)
+
+    async def set_down(self, hash, params):
+        return await self._move(100)
+
+    async def set_position(self, hash, params):
+        return await self._move(int(params["position"]))
 
     async def updateDeviceReadings(self):
         self.hash["POSITION"] = self._warema_position
