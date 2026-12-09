@@ -1,4 +1,3 @@
-import asyncio
 
 import aiohttp
 from fhempy.lib.generic import FhemModule
