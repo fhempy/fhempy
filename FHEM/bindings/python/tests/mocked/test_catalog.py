@@ -1,4 +1,5 @@
 import asyncio
+import re
 
 import pytest
 
@@ -33,14 +34,16 @@ async def test_one_read_for_all_modules_then_only_changes(mocker):
     results = await asyncio.gather(
         *(catalog.devices({"NAME": n}) for n in ("search", "rules", "rooms"))
     )
-    assert len(fake.commands) == 1 and cat.full_reads == 1
+    # the names, then the devices
+    assert len(fake.commands) == 2 and cat.full_reads == 1
+    assert fake.commands[0] == catalog.NAMES_CMD
     assert all(r is results[0] for r in results)
     assert results[0]["lamp"]["attrs"]["alias"] == "Lamp"
     assert results[0]["door"]["readings"] == {"state": "closed"}
 
     # nothing changed: no read at all
     await catalog.devices({"NAME": "search"})
-    assert len(fake.commands) == 1
+    assert len(fake.commands) == 2
 
     # attr of one device: only this device is read
     fake.devices["lamp"]["room"] = "Kitchen"
@@ -83,4 +86,37 @@ async def test_other_fhem_connection_reads_everything(mocker):
     await catalog.devices({"NAME": "x"})
     mocker.patch.object(fhem, "wsconnection", object())
     await catalog.devices({"NAME": "x"})
-    assert len(fake.commands) == 2 and "(keys %defs)" in fake.commands[-1]
+    assert len(fake.commands) == 4 and fake.commands[-2] == catalog.NAMES_CMD
+
+
+@pytest.mark.asyncio
+async def test_all_devices_are_read_in_parts(mocker):
+    """FHEM evaluates a command in one go: all devices at once blocked it for
+    seconds on a Raspberry Pi and gave a huge answer"""
+    fake = Fake()
+    fake.devices = {f"dev{i:03d}": {"TYPE": "dummy"} for i in range(70)}
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "wsconnection", object())
+    devices = await catalog.devices({"NAME": "x"})
+    assert len(devices) == 70
+    assert fake.commands[0] == catalog.NAMES_CMD
+    parts = fake.commands[1:]
+    assert len(parts) == 3
+    assert [len(re.findall(r"'dev\d", cmd)) for cmd in parts] == [30, 30, 10]
+
+
+@pytest.mark.asyncio
+async def test_failed_part_reads_everything_again(mocker):
+    fake = Fake()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "wsconnection", object())
+    answers = [None, "Exception: busy"]
+
+    async def send(hash, cmd):
+        if answers and answers.pop(0) is not None:
+            return "Exception: busy"
+        return await fake.send(hash, cmd)
+
+    mocker.patch.object(fhem, "sendCommandHash", send)
+    assert await catalog.devices({"NAME": "x"}) == {}
+    assert sorted(await catalog.devices({"NAME": "x"})) == ["door", "lamp", "plug"]

@@ -10,7 +10,7 @@ TOP_ATTRS = ("alias", "room", "group", "genericDeviceType", "widgetOverride")
 
 
 def is_catalog(cmd):
-    return "attrlist =>" in str(cmd)
+    return "attrlist =>" in str(cmd) or cmd == catalog.NAMES_CMD
 
 
 def entry(name, info):
@@ -43,6 +43,8 @@ def entry(name, info):
 
 def answer(cmd, devices):
     """JSON of the devices the catalog command asks for"""
+    if cmd == catalog.NAMES_CMD:
+        return json.dumps(sorted(devices))
     if "(keys %defs)" in cmd:
         names = list(devices)
     else:
