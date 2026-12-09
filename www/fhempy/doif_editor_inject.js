@@ -24,9 +24,16 @@
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function time(ts) { var d = new Date(ts * 1000); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
 
-  function get(sub, cb) {
+  // "pending": the editor builds its index of all rules, ask again
+  function get(sub, cb, tries) {
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + editor + " " + sub) + "&XHR=1", function (r) {
-      try { cb(JSON.parse(r)); } catch (e) { /* editor not ready */ }
+      var data;
+      try { data = JSON.parse(r); } catch (e) { return; /* editor not ready */ }
+      if (data && data.pending) {
+        if ((tries || 0) < 30) setTimeout(function () { get(sub, cb, (tries || 0) + 1); }, 1000);
+        return;
+      }
+      cb(data);
     });
   }
 

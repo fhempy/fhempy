@@ -197,6 +197,16 @@
       cb(data);
     });
   }
+  // gets answered from the index of all rules: "pending" while it is built
+  function getJSONReady(sub, cb) {
+    var tries = 0;
+    (function ask() {
+      getJSON(sub, function (data) {
+        if (data && data.pending && ++tries < 60) { setTimeout(ask, 1000); return; }
+        cb(data);
+      });
+    })();
+  }
   function setCmd(sub, cb) {
     cmd("set " + S.device + " " + sub, function (r) {
       var data = null;
@@ -3256,7 +3266,7 @@
       '<div class="rg-map" data-map><div class="rg-mu" style="padding:12px">' + esc(t("loading")) + "</div></div></div>" +
       '<div class="rg-card"><b>' + esc(t("whyQ")) + '</b><div class="rg-flex" style="margin-top:8px"><button class="rg-btn sm" data-act="why">' + icon("search", "s") + esc(t("chooseDevice")) + '</button></div><div data-why></div></div>';
     $body.html(h);
-    getJSON("graph " + S.focus.kind + (S.focus.id ? " " + S.focus.id : ""), function (data) {
+    getJSONReady("graph " + S.focus.kind + (S.focus.id ? " " + S.focus.id : ""), function (data) {
       var $m = $body.find("[data-map]");
       $m.html(graphSvg(data));
       panZoom($m);
