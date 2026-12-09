@@ -3,7 +3,6 @@ import logging
 import threading
 import time
 
-import numpy as np
 import pytest
 from tests.utils import mock_fhem
 
@@ -18,6 +17,9 @@ class FakeInterpreter:
         pass
 
     def get_input_details(self):
+        # numpy is installed with the module, not with fhempy
+        import numpy as np
+
         return [{"shape": [1, 300, 300, 3], "dtype": np.uint8, "index": 0}]
 
     def get_output_details(self):
