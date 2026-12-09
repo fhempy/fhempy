@@ -428,3 +428,29 @@ async def test_resume_after_restart(module, tmp_path):
     # pid is gone without result: killed
     assert readings()["state"].startswith("failed: update failed")
     assert "pending" not in await module.load_state()
+
+
+@pytest.mark.asyncio
+async def test_restart_keeps_the_list_if_apt_did_not_change(module, mocker):
+    """apt-get -s upgrade needs seconds of CPU on a Raspberry Pi at every
+    start of fhempy, the list stays the same until apt changes"""
+    signature = [1, 2, 3, 4]
+    mocker.patch.object(system_update, "apt_signature", lambda: list(signature))
+    await module.list_updates()
+    module.system.calls.clear()
+
+    restarted = system_update.system_update(logger)
+    restarted.hash = module.hash
+    restarted.__dict__.update(
+        {k: v for k, v in vars(module).items() if k.startswith("_attr_")}
+    )
+    assert await restarted.restore_list()
+    assert not [c for c in module.system.calls if c[0].endswith("apt-get")]
+    assert [u["package"] for u in restarted.updates] == [
+        u["package"] for u in module.updates
+    ]
+    assert readings()["updates_available"] == 3
+
+    # apt update or an installation changed something: listed again
+    signature[0] = 5
+    assert not await restarted.restore_list()
