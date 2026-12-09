@@ -184,9 +184,7 @@ class nespresso_ble(generic.FhemModule):
 
         # gatttool connects on the same adapter, the shared scan pauses
         async with ble_scanner.paused():
-            await fpyutils.run_blocking(
-                functools.partial(self.blocking_update_status)
-            )
+            await fpyutils.run_blocking(functools.partial(self.blocking_update_status))
         if self._error is None:
             self._errors.success()
         else:
