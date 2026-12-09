@@ -500,7 +500,8 @@ def period(lang, last, now):
     """time since last as text (4 Monaten, 4 months), from 2 years on in
     years"""
     months = (now.year - last.year) * 12 + now.month - last.month
-    months -= now.day < last.day
+    if now.day < last.day:
+        months -= 1
     months = max(1, months)
     de = lang == "DE"
     if months >= 24:

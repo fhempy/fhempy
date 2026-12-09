@@ -222,17 +222,26 @@ function fhempyDoctor(device) {
     if (f.first) h += '<div class="dc-x" style="margin-top:6px">' + esc(tr("firstSeen", { t: when(f.first) })) + ' · <a data-act="tochart">' + esc(tr("inChart")) + "</a></div>";
     return h;
   }
+  function btn(primary, attr, value, text) {
+    return { primary: primary, html: '<button type="button"' + (primary ? ' class="p"' : "") + " " + attr + '="' + esc(value) + '">' + esc(text) + "</button>" };
+  }
+  // the button of one fix: {primary, html} or null
+  function fixButton(f, x) {
+    var first = (f.links || [])[0], rule = first && RULES[first.type], single = f.fixes.length === 1;
+    if (x.editor) return btn(true, "data-go", FW_root + "?detail=" + encodeURIComponent(x.editor) + "#rule=" + encodeURIComponent(x.rule), tr("editor"));
+    if (x.open) return btn(single, "data-go", FW_root + "?detail=" + encodeURIComponent(x.open), tr(rule ? "openRule" : "open"));
+    if (x.delete) return { primary: false, html: '<button type="button" class="d" data-del="' + esc(f.id) + '">' + esc(tr("del")) + "</button>" };
+    if (x.log) return data.logfile ? btn(false, "data-go", FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile), tr("log")) : null;
+    if (x.fix === "forget_log") return btn(true, "data-fix", f.id, tr("forget"));
+    if (x.fix) return btn(true, "data-fix", x.fix, tr(x.fix));
+    return null;
+  }
   function buttons(f) {
     if (ask[f.id]) return confirmBox(f);
-    var first = (f.links || [])[0], rule = first && RULES[first.type], main = [], rest = [];
-    function add(primary, html) { (primary ? main : rest).push(html); }
+    var main = [], rest = [];
     (f.fixes || []).forEach(function (x) {
-      if (x.editor) add(true, '<button type="button" class="p" data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.editor) + "#rule=" + encodeURIComponent(x.rule)) + '">' + esc(tr("editor")) + "</button>");
-      else if (x.open) add(f.fixes.length === 1, '<button type="button"' + (f.fixes.length === 1 ? ' class="p"' : "") + ' data-go="' + esc(FW_root + "?detail=" + encodeURIComponent(x.open)) + '">' + esc(tr(rule ? "openRule" : "open")) + "</button>");
-      else if (x["delete"]) add(false, '<button type="button" class="d" data-del="' + esc(f.id) + '">' + esc(tr("del")) + "</button>");
-      else if (x.log && data.logfile) add(false, '<button type="button" data-go="' + esc(FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile)) + '">' + esc(tr("log")) + "</button>");
-      else if (x.fix === "forget_log") add(true, '<button type="button" class="p" data-fix="' + esc(f.id) + '">' + esc(tr("forget")) + "</button>");
-      else if (x.fix) add(true, '<button type="button" class="p" data-fix="' + esc(x.fix) + '">' + esc(tr(x.fix)) + "</button>");
+      var b = fixButton(f, x);
+      if (b) (b.primary ? main : rest).push(b.html);
     });
     // the blue button always comes first
     var h = main.concat(rest).join("");
@@ -302,7 +311,10 @@ function fhempyDoctor(device) {
     var id = $(this).attr("data-more"), before = focus;
     open[id] = !open[id];
     // the history above marks the log message whose details are open
-    if (id.indexOf("log:") === 0) focus = open[id] ? id : (focus === id ? null : focus);
+    if (id.indexOf("log:") === 0) {
+      if (open[id]) focus = id;
+      else if (focus === id) focus = null;
+    }
     show();
     if (focus !== before) loadHistory();
   });
