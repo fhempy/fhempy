@@ -4,7 +4,7 @@ import logging
 
 from .. import fhem, generic
 from .. import utils as fpyutils
-from .nespresso import NespressoDetect
+from .nespresso import BLE_ERRORS, NespressoDetect
 
 
 class nespresso_ble(generic.FhemModule):
@@ -13,13 +13,21 @@ class nespresso_ble(generic.FhemModule):
         self.nespressodetect = None
         self.task = None
         self.auth = None
-        logging.getLogger("pygatt.backends.gatttool.gatttool").setLevel(logging.ERROR)
+        self.device_info = None
+        self.sensors_data = None
+        self._error = None
+        self._errors = fpyutils.ErrorLogger(logger)
+        # pygatt logs every failed connect as error before raising it, the
+        # module reports it once as warning and retries in the background
+        logging.getLogger("pygatt.backends.gatttool.gatttool").setLevel(
+            logging.CRITICAL
+        )
         # logging.getLogger("nespresso_ble").setLevel(logging.DEBUG)
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
         await super().Define(hash, args, argsh)
-        
+
         self.set_conf_list = {
             "authkey": {"args": ["authkey"]},
             "brew": {
@@ -117,6 +125,14 @@ class nespresso_ble(generic.FhemModule):
 
     async def update_status(self):
         await fpyutils.run_blocking(functools.partial(self.blocking_update_status))
+        if self._error is None:
+            self._errors.success()
+        else:
+            self._errors.failed(
+                "Coffee machine not reachable, retrying in the background",
+                exc=self._error,
+                expected=isinstance(self._error, BLE_ERRORS),
+            )
 
         if self.device_info:
             for mac, dev in self.device_info.items():
@@ -150,12 +166,16 @@ class nespresso_ble(generic.FhemModule):
 
     def blocking_update_status(self):
         self.logger.debug("nespresso_ble updatestatus")
+        # logged in update_status (ErrorLogger needs the event loop)
+        self._error = None
+        detect = self.nespressodetect
+        if detect is None:
+            return
         try:
-            self.device_info = self.nespressodetect.get_info()
-            self.nespressodetect.get_sensors()
-            self.sensors_data = self.nespressodetect.get_sensor_data()
-
-        except Exception:
-            self.logger.exception("Failed to update status")
+            self.device_info = detect.get_info()
+            detect.get_sensors()
+            self.sensors_data = detect.get_sensor_data()
+        except Exception as exc:
+            self._error = exc
             self.sensors_data = None
             self.device_info = None

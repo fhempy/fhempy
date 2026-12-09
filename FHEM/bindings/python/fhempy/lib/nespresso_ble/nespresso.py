@@ -12,6 +12,10 @@ from pygatt.exceptions import BLEError, NotConnectedError, NotificationTimeout
 
 _LOGGER = logging.getLogger("nespresso_ble")
 
+# the machine is not reachable (switched off, out of range, adapter busy)
+# (NotConnectedError and NotificationTimeout are BLEErrors)
+BLE_ERRORS = (BLEError,)
+
 # Use full UUID since we do not use UUID from bluepy.btle
 CHAR_UUID_DEVICE_NAME = UUID("00002a00-0000-1000-8000-00805f9b34fb")
 CHAR_UUID_MANUFACTURER_NAME = UUID("00002a00-0000-1000-8000-00805f9b34fb")
@@ -162,46 +166,45 @@ class NespressoDetect:
         # stops gatttool, which also drops the BLE connection
         self.adapter.stop()
 
-    def get_info(self, tries=0):
-        # Try to get some info from the discovered Nespresso devices
+    def _connect(self, mac):
+        if self.dev is None:
+            self.adapter.start(reset_on_start=False)
+            self.dev = self.adapter.connect(
+                mac,
+                address_type=pygatt.BLEAddressType.random,
+                timeout=20,
+                auto_reconnect=self.keep_connected,
+            )
+        return self.dev
+
+    def _release(self):
+        if self.keep_connected is False:
+            dev, self.dev = self.dev, None
+            if dev is not None:
+                dev.disconnect()
+            self.adapter.stop()
+
+    def get_info(self):
+        """Raises BLE_ERRORS if the machine isn't reachable (out of range,
+        switched off), the caller retries later"""
         self.devices = {}
 
         for mac in self.nespresso_devices:
             device = NespressoDeviceInfo(serial_nr=mac)
             try:
-                if self.dev is None:
-                    self.adapter.start(reset_on_start=False)
-                    self.dev = self.adapter.connect(
-                        mac,
-                        address_type=pygatt.BLEAddressType.random,
-                        timeout=20,
-                        auto_reconnect=self.keep_connected,
-                    )
+                dev = self._connect(mac)
                 for characteristic in device_info_characteristics:
-                    try:
-                        data = self.dev.char_read(characteristic.uuid)
-                        setattr(
-                            device,
-                            characteristic.name,
-                            data.decode(characteristic.format),
-                        )
-                    except (BLEError, NotConnectedError, NotificationTimeout):
-                        self.dev = None
-                        _LOGGER.error("Failed to read characteristics")
-                if self.keep_connected is False:
-                    self.dev = None
-                    self.dev.disconnect()
-            except (BLEError, NotConnectedError, NotificationTimeout):
+                    data = dev.char_read(characteristic.uuid)
+                    setattr(
+                        device,
+                        characteristic.name,
+                        data.decode(characteristic.format),
+                    )
+            except BLE_ERRORS:
                 self.dev = None
-                _LOGGER.debug("Failed to connect")
-                time.sleep(5)  # wait 5s
-                if tries < 3:
-                    _LOGGER.debug("Failed to get_info, 3 times")
-                    self.get_info(tries + 1)  # retry
-                else:
-                    _LOGGER.error("Failed to get_info, more than 3 times")
-            if self.keep_connected is False:
-                self.adapter.stop()
+                raise
+            finally:
+                self._release()
             self.devices[mac] = device
 
         return self.devices
@@ -210,28 +213,18 @@ class NespressoDetect:
         self.sensors = {}
         for mac in self.nespresso_devices:
             try:
-                if self.dev is None:
-                    self.adapter.start(reset_on_start=False)
-                    self.dev = self.adapter.connect(
-                        mac,
-                        address_type=pygatt.BLEAddressType.random,
-                        timeout=20,
-                        auto_reconnect=self.keep_connected,
-                    )
-                characteristics = self.dev.discover_characteristics()
+                characteristics = self._connect(mac).discover_characteristics()
                 sensor_characteristics = []
                 for characteristic in characteristics.values():
                     _LOGGER.debug(characteristic)
                     if characteristic.uuid in sensors_characteristics_uuid_str:
                         sensor_characteristics.append(characteristic)
                 self.sensors[mac] = sensor_characteristics
-            except (BLEError, NotConnectedError, NotificationTimeout):
+            except BLE_ERRORS:
                 self.dev = None
-                _LOGGER.error("Failed to discover sensors")
-            if self.keep_connected is False:
-                self.dev = None
-                self.dev.disconnect()
-                self.adapter.stop()
+                raise
+            finally:
+                self._release()
 
         return self.sensors
 
@@ -276,8 +269,9 @@ class NespressoDetect:
                 self.dev = None
                 _LOGGER.error("Failed to write characteristic for coffee flow")
             if self.keep_connected is False:
-                self.dev = None
-                self.dev.disconnect()
+                dev, self.dev = self.dev, None
+                if dev is not None:
+                    dev.disconnect()
         except (BLEError, NotConnectedError, NotificationTimeout):
             self.dev = None
             _LOGGER.error("Failed to connect for coffee flow")
@@ -300,52 +294,29 @@ class NespressoDetect:
                 _LOGGER.debug("Failed to send auth code, 3 times")
                 self.connectnespresso(device, tries + 1)  # retry
             else:
-                _LOGGER.error("Failed to send auth code, more than 3 times")
+                raise
 
     def get_sensor_data(self):
         for mac, characteristics in self.sensors.items():
             try:
-                if self.dev is None:
-                    self.adapter.start(reset_on_start=False)
-                    self.dev = self.adapter.connect(
-                        mac,
-                        address_type=pygatt.BLEAddressType.random,
-                        timeout=20,
-                        auto_reconnect=self.keep_connected,
-                    )
-                self.connectnespresso(self.dev)
+                dev = self._connect(mac)
+                self.connectnespresso(dev)
                 for characteristic in characteristics:
-                    _LOGGER.debug("characteristic {}".format(characteristic))
-                    try:
-                        data = self.dev.char_read_handle(
-                            "0x{:04x}".format(characteristic.handle)
-                        )
-                        if characteristic.uuid in sensor_decoders:
-                            _LOGGER.debug(
-                                "{} data {}".format(characteristic.uuid, data)
-                            )
-                            sensor_data = sensor_decoders[
-                                characteristic.uuid
-                            ].decode_data(data)
-                            # sensor_data = str(data)
-                            _LOGGER.debug(
-                                "{} Got sensordata {}".format(mac, sensor_data)
-                            )
-                            if self.sensordata.get(mac) is None:
-                                self.sensordata[mac] = sensor_data
-                            else:
-                                self.sensordata[mac].update(sensor_data)
-                    except (BLEError, NotConnectedError, NotificationTimeout):
-                        self.dev = None
-                        _LOGGER.error("Failed to read characteristic")
-
-                if self.keep_connected is False:
-                    self.dev = None
-                    self.dev.disconnect()
-            except (BLEError, NotConnectedError, NotificationTimeout):
+                    self._read_sensor(dev, mac, characteristic)
+            except BLE_ERRORS:
                 self.dev = None
-                _LOGGER.error("Failed to connect")
-            if self.keep_connected is False:
-                self.adapter.stop()
+                raise
+            finally:
+                self._release()
 
         return self.sensordata
+
+    def _read_sensor(self, dev, mac, characteristic):
+        _LOGGER.debug("characteristic {}".format(characteristic))
+        data = dev.char_read_handle("0x{:04x}".format(characteristic.handle))
+        if characteristic.uuid not in sensor_decoders:
+            return
+        _LOGGER.debug("{} data {}".format(characteristic.uuid, data))
+        sensor_data = sensor_decoders[characteristic.uuid].decode_data(data)
+        _LOGGER.debug("{} Got sensordata {}".format(mac, sensor_data))
+        self.sensordata.setdefault(mac, {}).update(sensor_data)
