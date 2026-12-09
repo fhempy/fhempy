@@ -435,3 +435,45 @@ def test_normalize_fixed_decimals():
         {"cadence": 87.5, "speed": 30.12, "power": 210, "heart_rate": 140}
     ) == {"cadence": 88, "speed": 30.1, "power": 210, "heart_rate": 140}
     assert repr(ble_fitness.normalize({"speed": 0})["speed"]) == "0.0"
+
+
+@pytest.mark.asyncio
+async def test_slow_fhem_doesnt_queue_readings_updates(module, mocker):
+    """Notifications arrive every second. While FHEM doesn't answer (busy,
+    waits for another device), only one update may wait, otherwise the tasks
+    queue up on the readings lock until readingsBeginUpdate gives up."""
+    from fhempy.lib.ble_fitness import ble_fitness, parser
+
+    client = FakeClient([parser.INDOOR_BIKE_DATA])
+    module._conn._client = client
+    await module._connected()
+    await settle()
+
+    gate = asyncio.Event()
+    running = []
+    end_update = ble_fitness.fhem.readingsEndUpdate
+
+    async def slow_end_update(hash, do_trigger):
+        running.append(1)
+        await gate.wait()
+        await end_update(hash, do_trigger)
+        running.pop()
+
+    mocker.patch.object(ble_fitness.fhem, "readingsEndUpdate", slow_end_update)
+    begin = mocker.spy(ble_fitness.fhem, "readingsBeginUpdate")
+    flags = 0x0040
+    for watts in range(100, 110):
+        client.notify[parser.INDOOR_BIKE_DATA](
+            parser.INDOOR_BIKE_DATA, struct.pack("<Hhh", flags, 0, watts)
+        )
+        await settle()
+    assert running == [1]
+    assert begin.call_count == 1
+
+    gate.set()
+    await settle()
+    await settle()
+    # the newest values follow in one update
+    assert begin.call_count == 2
+    assert readings()["power"] == 109
+    assert running == []
