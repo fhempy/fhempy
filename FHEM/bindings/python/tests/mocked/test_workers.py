@@ -649,3 +649,59 @@ async def test_core_requirements_are_read_outside_the_event_loop(monkeypatch):
 def _parent_pid(pid):
     with open(f"/proc/{pid}/stat") as f:
         return int(f.read().rsplit(")", 1)[1].split()[1])
+
+
+def test_core_requirements_are_computed_once_for_many_threads(monkeypatch):
+    """at startup every module's Define asks at the same time"""
+    import threading
+    import time as _time
+
+    calls = []
+
+    def slow_distribution(name):
+        calls.append(name)
+        _time.sleep(0.05)
+
+        class Dist:
+            requires = ["aiohttp>=3"]
+
+        return Dist()
+
+    monkeypatch.setattr(worker_groups, "distribution", slow_distribution)
+    worker_groups.core_requirements.cache_clear()
+    try:
+        threads = [
+            threading.Thread(target=worker_groups.core_requirements) for _ in range(8)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert calls == ["fhempy"]
+        assert worker_groups.core_requirements() == ("aiohttp>=3",)
+    finally:
+        worker_groups.core_requirements.cache_clear()
+
+
+def test_manifests_are_read_once_for_many_threads(monkeypatch, tmp_path):
+    import threading
+
+    for name in ("mod_a", "mod_b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "manifest.json").write_text("{}")
+    monkeypatch.setattr(worker_groups.utils, "get_fhempy_root", lambda: str(tmp_path))
+    reads = []
+    original = worker_groups._read_manifest
+
+    def counting(module):
+        reads.append(module)
+        return original(module)
+
+    monkeypatch.setattr(worker_groups, "_read_manifest", counting)
+    assigner = worker_groups.GroupAssigner(path=str(tmp_path / "workers.json"))
+    threads = [threading.Thread(target=assigner.manifests) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(reads) == ["mod_a", "mod_b"]
