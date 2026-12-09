@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v2.28.2 (2026-12-09)
+
+### Bug Fixes
+
+- **doif_editor**: Answer pending gets before the slow reply error log
+  ([#1253](https://github.com/fhempy/fhempy/pull/1253),
+  [`fc670a4`](https://github.com/fhempy/fhempy/commit/fc670a46a0a3970cbf58c46de12bbcb2ae90737a))
+
+- **doif_editor**: Answer the automations overview from the last build
+  ([#1256](https://github.com/fhempy/fhempy/pull/1256),
+  [`280d2b1`](https://github.com/fhempy/fhempy/commit/280d2b134d9cf8d28e1d0cd40157f3d76d841298))
+
+- **erelax_vaillant**: Create the http client off the event loop
+  ([#1254](https://github.com/fhempy/fhempy/pull/1254),
+  [`665a3e8`](https://github.com/fhempy/fhempy/commit/665a3e8795825fe57ea13f2c2e336f59c589bff7))
+
+- **nespresso_ble**: Catch BLEError once, sensor read in own method
+  ([#1255](https://github.com/fhempy/fhempy/pull/1255),
+  [`3da09a5`](https://github.com/fhempy/fhempy/commit/3da09a5d1e4c49514f2a6d70350eef71c32f9cee))
+
+- **nespresso_ble**: Unreachable machine is one warning, retried in the background
+  ([#1255](https://github.com/fhempy/fhempy/pull/1255),
+  [`3da09a5`](https://github.com/fhempy/fhempy/commit/3da09a5d1e4c49514f2a6d70350eef71c32f9cee))
+
+
 ## v2.28.1 (2026-12-09)
 
 ### Bug Fixes
