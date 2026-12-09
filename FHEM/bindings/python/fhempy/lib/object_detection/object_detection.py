@@ -1,7 +1,7 @@
 import asyncio
-import concurrent
 import functools
 import os
+import threading
 import time
 
 import cv2
@@ -10,6 +10,10 @@ from fhempy.lib.generic import FhemModule
 from ai_edge_litert.interpreter import Interpreter
 
 from .. import fhem, utils
+
+
+# wait before the next try when the stream delivers no picture
+NO_FRAME_WAIT = 1
 
 
 class object_detection(FhemModule):
@@ -30,7 +34,7 @@ class object_detection(FhemModule):
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
         await super().Define(hash, args, argsh)
-        
+
         self._attr_list = {
             "detection_interval": {"default": 2, "format": "float"},
             "detection_threshold": {"default": 0.6, "format": "float"},
@@ -38,7 +42,7 @@ class object_detection(FhemModule):
         await self.set_attr_config(self._attr_list)
         set_list_conf = {"start": {}, "detect_once": {}, "stop": {}}
         await self.set_set_config(set_list_conf)
-        
+
         if len(args) < 5:
             return "Usage: define obj_detection fhempy object_detection <image/stream> <LOCATION>"
         if args[3] == "image":
@@ -91,14 +95,23 @@ class object_detection(FhemModule):
 
         # for frame1 in camera.capture_continuous(rawCapture, format="bgr",use_video_port=True):
         while True:
-
             try:
+                if self._stop_detection:
+                    # also without a picture (stream not reachable)
+                    videostream.stop()
+                    asyncio.run_coroutine_threadsafe(
+                        fhem.readingsSingleUpdate(self.hash, "state", "stopped", 1),
+                        self.loop,
+                    ).result()
+                    return
                 # Start timer (for calculating frame rate)
                 # t1 = cv2.getTickCount()
 
                 # Grab frame from video stream
                 frame1 = videostream.read()
                 if frame1 is None:
+                    # no picture yet, don't use the whole CPU while waiting
+                    time.sleep(NO_FRAME_WAIT)
                     continue
 
                 # Acquire frame and resize to expected shape [1xHxWx3]
@@ -133,7 +146,6 @@ class object_detection(FhemModule):
                     if (scores[i] > self._attr_detection_threshold) and (
                         scores[i] <= 1.0
                     ):
-
                         # Get bounding box coordinates and draw box
                         # Interpreter can return coordinates that are outside of image dimensions, need to force them to be within image using max() and min()
                         # ymin = int(max(1,(boxes[i][0] * imH)))
@@ -241,7 +253,6 @@ class object_detection(FhemModule):
         # Loop over all detections and draw detection box if confidence is above minimum threshold
         for i in range(len(scores)):
             if (scores[i] > self._attr_detection_threshold) and (scores[i] <= 1.0):
-
                 # Get bounding box coordinates and draw box
                 # Interpreter can return coordinates that are outside of image dimensions, need to force them to be within image using max() and min()
                 ymin = int(max(1, (boxes[i][0] * imH)))
@@ -292,16 +303,21 @@ class object_detection(FhemModule):
 
     async def set_start(self, hash, params):
         self._stop_detection = False
-        await self.start_detection()
+        return await self.start_detection()
 
     async def set_detect_once(self, hash, params):
         self._stop_detection = True
-        await self.start_detection()
+        return await self.start_detection()
 
     async def start_detection(self):
+        if self._detection_task is not None and not self._detection_task.done():
+            # each start loaded the model again and read the stream once more
+            return "Detection is already running"
         await fhem.readingsSingleUpdate(self.hash, "state", "running", 1)
         if self._source_type == "image":
-            self.create_async_task(self.image_detect_objects_loop())
+            self._detection_task = self.create_async_task(
+                self.image_detect_objects_loop()
+            )
         else:
             self._detection_task = asyncio.create_task(
                 utils.run_blocking_thread(
@@ -403,29 +419,23 @@ class VideoStream:
         self.stopped = False
 
     def start(self):
-        # Start the thread that reads frames from the video stream
-        self._task = self.loop.create_task(self.update_task())
+        # Start the thread that reads frames from the video stream. start()
+        # is called in the detection thread, not in the event loop.
+        threading.Thread(
+            target=self.update, name="object_detection_stream", daemon=True
+        ).start()
         return self
-
-    async def update_task(self):
-        with concurrent.futures.ThreadPoolExecutor() as pool:
-            return await self.loop.run_in_executor(pool, functools.partial(self.update))
 
     def update(self):
         # Keep looping indefinitely until the thread is stopped
-        while True:
-            try:
-                # If the camera is stopped, stop the thread
-                if self.stopped:
-                    # Close camera resources
-                    self.stream.release()
-                    return
-
-                # Otherwise, grab the next frame from the stream
-                (self.grabbed, self.frame) = self.stream.read()
-            except asyncio.CancelledError:
-                self.stream.release()
-                return
+        while not self.stopped:
+            # grab the next frame from the stream
+            (self.grabbed, self.frame) = self.stream.read()
+            if not self.grabbed:
+                # stream not reachable, read() returns at once
+                time.sleep(NO_FRAME_WAIT)
+        # Close camera resources
+        self.stream.release()
 
     def read(self):
         # Return the most recent frame
