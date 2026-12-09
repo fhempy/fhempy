@@ -1510,34 +1510,46 @@ class Miner:
 
     def _evaluate_queued(self, budget=None):
         budget = EVAL_BUDGET if budget is None else budget
-        started = time.monotonic()
-        analysed = 0
+        deadline = time.monotonic() + budget
         self._model_budget = MODEL_FITS_PER_ROUND
         try:
+            # at least one rule per round, so it always goes on
+            first = True
             while self._eval_queue:
                 action, group = next(iter(self._eval_queue.items()))
-                rules = group["rules"]
-                while rules:
-                    # at least one rule per round, so it always goes on
-                    if analysed and time.monotonic() - started > budget:
-                        return
-                    _, rule = rules.popitem(last=False)
-                    analysed += 1
-                    if rule.key not in self.rules or not self._may_suggest(rule):
-                        continue
-                    analysis = self.analyse(rule, group["now"])
-                    if self._enough_evidence(analysis) and self.qualifies(analysis):
-                        group["items"].append((rule, analysis))
+                if not self._analyse_group(group, deadline, first):
+                    return
+                first = False
                 del self._eval_queue[action]
-                items = [
-                    item
-                    for item in group["items"]
-                    if item[0].key in self.rules and item[0].status == "candidate"
-                ]
-                if items:
-                    self._suggest_best(action, items)
+                self._suggest_group(action, group["items"])
         finally:
             self._model_budget = None
+
+    def _analyse_group(self, group, deadline, first):
+        """analyses the queued rules of an action until the deadline; True
+        if all of them are done"""
+        rules = group["rules"]
+        while rules:
+            if not first and time.monotonic() > deadline:
+                return False
+            first = False
+            _, rule = rules.popitem(last=False)
+            if rule.key not in self.rules or not self._may_suggest(rule):
+                continue
+            analysis = self.analyse(rule, group["now"])
+            if self._enough_evidence(analysis) and self.qualifies(analysis):
+                group["items"].append((rule, analysis))
+        return True
+
+    def _suggest_group(self, action, items):
+        # rejected, accepted or deleted while the others were analysed
+        items = [
+            item
+            for item in items
+            if item[0].key in self.rules and item[0].status == "candidate"
+        ]
+        if items:
+            self._suggest_best(action, items)
 
     def _qualified(self, rules, now, by_action):
         for rule in rules:
