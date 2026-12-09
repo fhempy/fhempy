@@ -417,6 +417,7 @@ class doctor(generic.FhemModule):
         wanted = set(checks.BATTERY_READINGS) | set(checks.REACH_READINGS)
         wanted |= {"error"}
         names = ",".join(fhem.perlString(r) for r in sorted(wanted))
+        reach = ",".join(fhem.perlString(r) for r in sorted(checks.REACH_READINGS))
         if devices is None:
             selection = "(keys %defs)"
         else:
@@ -425,16 +426,18 @@ class doctor(generic.FhemModule):
             selection = "(@{[" + ",".join(fhem.perlString(d) for d in devices) + "]})"
         cmd = (
             "my %w = map { $_ => 1 } (" + names + "); my %r;"
+            " my %x = map { $_ => 1 } (" + reach + ");"
             " foreach my $d " + selection + " { my $h = $defs{$d};"
             " next if (!$h || $h->{TEMPORARY} || defined($h->{SNIPPET}));"
-            " my (%rd, $last); $last = '';"
+            " my (%rd, $last, $other); $last = ''; $other = '';"
             " foreach my $k (keys %{$h->{READINGS} // {}}) { next if ($k =~ /^\\./);"
             " my $t = $h->{READINGS}{$k}{TIME} // ''; $last = $t if ($t gt $last);"
+            " $other = $t if (!$x{$k} && $t gt $other);"
             " $rd{$k} = $h->{READINGS}{$k}{VAL} if ($w{$k}) }"
             " $r{$d} = {NAME => $d, TYPE => $h->{TYPE},"
             " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''), STATE => ($h->{STATE} // ''),"
             " alias => AttrVal($d, 'alias', ''), disable => AttrVal($d, 'disable', 0),"
-            " readings => \\%rd, last => $last,"
+            " readings => \\%rd, last => $last, last_other => $other,"
             " DEF => ($h->{TYPE} =~ /^(?:DOIF|notify|at|watchdog)$/"
             " ? ($h->{DEF} // '') : '') } }"
             " my ($ed) = grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'doif_editor' }"

@@ -18,7 +18,7 @@ define doctor fhempy doctor
 | 🧩 **Rules with errors** | DOIF, notify, at, watchdog with an `error` reading; *Open in editor* opens the DOIF in the Automations editor |
 | ⚠️ **Devices reporting errors** | the state of the device or module says error/failed |
 | 📜 **Errors in the FHEM log** | every log line of level 0–2, grouped (messages which only differ in numbers, addresses or line numbers are one entry with a count) and explained for known messages: missing module or Perl package, unknown command, missing Perl function, *Please define ... first*, network timeouts, Perl warnings and syntax errors, missing files and permissions |
-| 🕸️ **Unused for months** | devices, DOIF, notify and watchdog without any new reading for 90 days (attr `unused_days`), disabled ones too; *Delete* removes them right from the list after a confirmation which lists the rules still using the device |
+| 🕸️ **Unused for months** | devices, DOIF, notify and watchdog without any new reading for 90 days (attr `unused_days`), disabled ones too, and devices unreachable for that long (only readings other than state/availability/connection count, they are often refreshed while the device is gone); *Delete* removes them right from the list after a confirmation which lists the rules still using the device |
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
 

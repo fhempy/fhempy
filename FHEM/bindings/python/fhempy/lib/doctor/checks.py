@@ -136,6 +136,8 @@ TEXTS = {
         "unused_help": "Keine neue Meldung seit {t}. Wenn es das Gerät nicht mehr gibt, kann es hier gelöscht werden.",
         "unused_rule": "Regel {d} hat seit {n} nichts getan",
         "unused_rule_help": "Die Regel wurde seit {t} nicht mehr ausgelöst. Wird sie nicht mehr gebraucht, kann sie hier gelöscht werden.",
+        "unused_offline": "{d} seit {n} nicht erreichbar",
+        "unused_offline_help": "Nicht erreichbar und keine anderen Werte seit {t}. Wenn es das Gerät nicht mehr gibt, kann es hier gelöscht werden.",
         "unused_off": "{d} ist seit {n} deaktiviert",
         "unused_off_help": "Deaktiviert und seit {t} unverändert. Wird es nicht mehr gebraucht, kann es hier gelöscht werden.",
     },
@@ -163,6 +165,8 @@ TEXTS = {
         "unused_help": "No new reading since {t}. If the device is gone, it can be deleted here.",
         "unused_rule": "Rule {d} hasn't done anything for {n}",
         "unused_rule_help": "The rule hasn't been triggered since {t}. If it isn't needed any more, it can be deleted here.",
+        "unused_offline": "{d} unreachable for {n}",
+        "unused_offline_help": "Unreachable and no other values since {t}. If the device is gone, it can be deleted here.",
         "unused_off": "{d} has been disabled for {n}",
         "unused_off_help": "Disabled and unchanged since {t}. If it isn't needed any more, it can be deleted here.",
     },
@@ -512,25 +516,35 @@ def unused_finding(name, info, lang, now, unused_days, infos, editor=""):
     delete button"""
     if not unused_days or not can_be_unused(info):
         return None
-    last = parse_time(info.get("last", ""))
+    seen = info.get("last", "")
+    offline = info.get("TYPE") not in RULE_TYPES and unreachable(
+        info.get("readings") or {}
+    )
+    if offline and info.get("last_other"):
+        # the reachability readings may be refreshed while the device is
+        # gone (retries, availability): only the other readings count
+        seen = info["last_other"]
+    last = parse_time(seen)
     if last is None or (now - last).days < unused_days:
         return None
     if str(info.get("disable", "0")) == "1":
         key = "unused_off"
     elif info.get("TYPE") in RULE_TYPES:
         key = "unused_rule"
+    elif offline:
+        key = "unused_offline"
     else:
         key = "unused"
     fixes = [{"open": name}, {"delete": name}]
     if editor and info.get("TYPE") == "DOIF":
         fixes.insert(0, {"editor": editor, "rule": name})
-    since = str(info.get("last", ""))[:10]
+    since = str(seen)[:10]
     found = _finding(
         "unused",
         "info",
         name,
         text(lang, key, d=label(info), n=period(lang, last, now)),
-        str(info.get("last", ""))[:19],
+        str(seen)[:19],
         text(lang, key + "_help", t=since),
         fixes,
         info,

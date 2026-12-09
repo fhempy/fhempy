@@ -538,3 +538,29 @@ def test_period():
     assert checks.period("EN", datetime.datetime(2026, 9, 6), now) == "2 months"
     assert checks.period("DE", datetime.datetime(2026, 11, 1), now) == "einem Monat"
     assert checks.period("EN", datetime.datetime(2024, 1, 1), now) == "2 years"
+
+
+def test_unreachable_for_months_can_be_deleted():
+    items = {
+        # availability is refreshed by the bridge, nothing else came
+        "Gone": dev(
+            "Gone",
+            readings={"availability": "offline"},
+            last="2026-12-05 11:00:00",
+            last_other="2026-07-10 08:00:00",
+        ),
+        "Short": dev(
+            "Short",
+            readings={"availability": "offline"},
+            last_other="2026-11-20 08:00:00",
+        ),
+        "Old": dev(
+            "Old", readings={"state": "unreachable"}, last="2026-06-01 10:00:00"
+        ),
+    }
+    found = {f["id"]: f for f in checks.device_findings(items, "DE", NOW)}
+    assert set(found) == {"unused:Gone", "offline:Short", "unused:Old"}
+    gone = found["unused:Gone"]
+    assert gone["title"] == "Gone seit 4 Monaten nicht erreichbar"
+    assert "2026-07-10" in gone["help"] and {"delete": "Gone"} in gone["fixes"]
+    assert found["unused:Old"]["title"] == "Old seit 6 Monaten nicht erreichbar"
