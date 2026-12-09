@@ -344,6 +344,9 @@ class ErrorLogger:
     def is_failing(self, key=None):
         return (key or "default") in self._failing
 
+    def is_failing_any(self):
+        return bool(self._failing)
+
     def attempts(self, key=None):
         """Number of failed attempts since the last success."""
         failure = self._failing.get(key or "default")
