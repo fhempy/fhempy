@@ -207,7 +207,7 @@ function fhempyDoctor(device) {
   }
   // 2026.12.05 10:00:01 -> "heute 10:00:01" / "Fr 05.12. 10:00:01"
   function when(t) {
-    var d = new Date(t.substr(0, 10).replace(/\./g, "-") + "T12:00:00"), now = new Date(), clock = t.substr(11, 8);
+    var d = new Date(t.substr(0, 10).replaceAll(".", "-") + "T12:00:00"), now = new Date(), clock = t.substr(11, 8);
     var day = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12) - d;
     if (Math.abs(day) < 3600000) return tr("today") + " " + clock;
     if (Math.abs(day - 86400000) < 3600000) return tr("yesterday") + " " + clock;

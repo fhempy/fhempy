@@ -320,6 +320,8 @@ async def test_module(mocker, tmp_path, monkeypatch):
     hist = json.loads(await module.get_history(hash, {"unit": "day"}))
     assert hist["unit"] == "day" and len(hist["buckets"]) == 30
     assert hist["buckets"][-1]["open"] is not None
+    of = json.loads(module.get_history_of(hash, {"unit": "hour", "id": "log:x"}))
+    assert of["id"] == "log:x" and all(b["k"] == 0 for b in of["buckets"])
     detail = json.loads(
         await module.get_history_detail(hash, {"unit": "hour", "key": "2026-12-05T10"})
     )

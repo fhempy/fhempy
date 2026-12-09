@@ -635,7 +635,7 @@ class doctor(generic.FhemModule):
             }
         )
 
-    async def get_history_of(self, hash, params):
+    def get_history_of(self, hash, params):
         now = datetime.datetime.now()
         unit = "day" if str(params.get("unit", "")) == "day" else "hour"
         message = str(params.get("id", ""))
@@ -674,8 +674,9 @@ class doctor(generic.FhemModule):
     async def set_mark_all_read(self, hash, params):
         self.read |= {f["id"] for f in self.findings}
         # log entries are forgotten until the message comes again
-        for key in list(self.log_groups):
-            self.forget_log(key)
+        groups, self.log_groups = self.log_groups, {}
+        for key, group in groups.items():
+            self.remember_read(key, group["last"])
         await self.save()
         await self.publish()
         return ""
@@ -721,10 +722,10 @@ class doctor(generic.FhemModule):
         await self.check([name])
         return ""
 
-    def forget_log(self, key):
-        """the count starts at 0 again, also after a restart"""
-        group = self.log_groups.pop(key)
-        self.log_read[checks.log_id(key)] = group["last"]
+    def remember_read(self, key, last):
+        """log lines of the group up to last are not counted again, also
+        after a restart: the count starts at 0"""
+        self.log_read[checks.log_id(key)] = last
         if len(self.log_read) > MAX_LOG_READ:
             oldest = sorted(self.log_read, key=self.log_read.get)
             for id_ in oldest[: len(self.log_read) - MAX_LOG_READ]:
@@ -746,7 +747,7 @@ class doctor(generic.FhemModule):
             return str(result or "")
         if fix.startswith("log:"):
             for key in [k for k in self.log_groups if checks.log_id(k) == fix]:
-                self.forget_log(key)
+                self.remember_read(key, self.log_groups.pop(key)["last"])
             await self.save()
             await self.publish()
             return ""
