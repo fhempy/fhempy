@@ -222,13 +222,13 @@ class MqttDiscovery:
                 self._clients.pop(key, None)
                 # MqttError isn't an OSError, log it without traceback
                 self._errors.failed(
-                    f"MQTT discovery: connection to {host}:{port} failed, retry "
-                    f"every {RECONNECT_DELAY}s (attributes mqtt_username, "
-                    "mqtt_password)",
+                    f"MQTT discovery: connection to {host}:{port} failed, retrying "
+                    "in the background (attributes mqtt_username, mqtt_password)",
                     key=f"{host}:{port}",
                     exc=ConnectionError(str(exc)),
                 )
-                await asyncio.sleep(RECONNECT_DELAY)
+                # backoff from 30s up to 15 minutes
+                await self._errors.wait(RECONNECT_DELAY, key=f"{host}:{port}")
 
     # --- Zigbee2MQTT pairing ---
 
