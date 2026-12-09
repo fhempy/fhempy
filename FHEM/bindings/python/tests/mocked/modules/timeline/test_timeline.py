@@ -868,17 +868,22 @@ async def test_frequent_readings_are_hidden(mocker, tmp_path, monkeypatch):
         if mock_fhem.readings["tl2"].get("state") == "recording":
             break
         await asyncio.sleep(0.05)
-    now = time.time()
+    start = time.time() - 1000
+    if start % 3600 > 3600 - 70:
+        # the limit is per hour: all 70 events within one hour
+        start -= 70
     batch = [
-        [f"{now - 1000 + i:.3f}", "light1", "state: " + ("on" if i % 2 else "off")]
+        [f"{start + i:.3f}", "light1", "state: " + ("on" if i % 2 else "off")]
         for i in range(70)
     ]
     await fhem.dispatch_recorded_events("tl2", [batch, {}])
     assert ("light1", "state") in module._frequent
     data = json.loads(await module.Get(hash, ["tl2", "entries"], {}))
+    # shortly after midnight the events are on the day before
+    entries = [e for day in data["days"] for e in day["entries"]]
     # stored as story (bundled) until the limit was reached
-    assert max(e["count"] for e in data["days"][0]["entries"]) > 1
-    assert data["days"][0]["hidden"] == 70 - FREQUENT_PER_HOUR
+    assert max(e["count"] for e in entries) > 1
+    assert sum(day["hidden"] for day in data["days"]) == 70 - FREQUENT_PER_HOUR
     await module.Undefine(hash)
 
 
