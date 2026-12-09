@@ -235,3 +235,57 @@ def test_nothing_is_logged_while_fhempy_stops(caplog):
     assert caplog.records == []
     # a module isn't moved to a worker because of a slow shutdown
     assert blocked == []
+
+
+def _fake_delays(monkeypatch, watchdog, delays):
+    """run_delay of the loop thread: next value of delays per call"""
+    values = iter(delays)
+    monkeypatch.setattr(watchdog, "_run_delay", lambda: next(values))
+
+
+def test_overload_is_not_blamed_on_the_module(caplog, monkeypatch):
+    """the loop waited for a CPU most of the time: no stack, no worker move"""
+    caplog.set_level(logging.WARNING, logger="fhempy.lib.core.loop_watchdog")
+    blamed = []
+    watchdog = LoopWatchdog(None, threshold=0.5)
+    watchdog.on_blocked = lambda module, duration: blamed.append(module)
+    watchdog._loop_thread_id = __import__("threading").get_ident()
+    # waited 1.8s of 2s for a CPU
+    _fake_delays(monkeypatch, watchdog, [10.0, 10.2, 11.8, 11.8, 11.8])
+    watchdog._running_since = 100.0
+    watchdog.check(100.3)
+    watchdog.check(100.6)
+    watchdog.check(102.0)
+    assert caplog.records == []
+    watchdog._running_since = None
+    monkeypatch.setattr(loop_watchdog.time, "monotonic", lambda: 102.3)
+    watchdog.finished(100.0, 2.3)
+    assert blamed == []
+    assert len(caplog.records) == 1
+    assert "overloaded" in caplog.records[0].getMessage()
+    assert "Blocking code" not in caplog.records[0].getMessage()
+    # the next overload within STARVED_LOG_INTERVAL isn't a warning again
+    _fake_delays(monkeypatch, watchdog, [20.0, 21.9])
+    watchdog._running_since = 200.0
+    watchdog.check(200.3)
+    watchdog._running_since = None
+    monkeypatch.setattr(loop_watchdog.time, "monotonic", lambda: 202.3)
+    watchdog.finished(200.0, 2.3)
+    assert len(caplog.records) == 1
+
+
+def test_blocking_code_with_cpu_is_still_reported(caplog, monkeypatch):
+    caplog.set_level(logging.WARNING, logger="fhempy.lib.core.loop_watchdog")
+    blamed = []
+    watchdog = LoopWatchdog(None, threshold=0.5)
+    watchdog.on_blocked = lambda module, duration: blamed.append(duration)
+    watchdog._loop_thread_id = __import__("threading").get_ident()
+    # got the CPU all the time: blocked by its own code
+    _fake_delays(monkeypatch, watchdog, [10.0] * 10)
+    watchdog._running_since = 100.0
+    watchdog.check(100.3)
+    watchdog.check(101.0)
+    assert "Blocking code" in caplog.records[-1].getMessage()
+    watchdog._running_since = None
+    watchdog.finished(100.0, 1.5)
+    assert blamed == [1.5]

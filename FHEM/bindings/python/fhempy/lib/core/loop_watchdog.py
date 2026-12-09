@@ -15,6 +15,13 @@ The garbage collector runs within whatever callback allocates objects at that
 moment. Its time is measured separately: a blockade caused mostly by it names
 the collector instead of the callback's module (see core/memory for gc.freeze).
 The planned collections of core/memory are logged there, not as a warning.
+
+A loop that is only waiting for CPU time isn't blocked by its callback: on an
+overloaded system (e.g. a Raspberry Pi whose cores are all busy) every
+callback seems slow. The kernel counts the time a thread waited for a CPU
+(run_delay in /proc/self/task/<tid>/schedstat): if that is most of the
+blockade, it's reported as overload and no module is blamed (and moved to a
+worker process, which would need even more CPU and memory).
 """
 
 import asyncio
@@ -38,6 +45,10 @@ LOG_INTERVAL = 60
 STACK_LIMIT = 8
 # garbage collection time is mentioned from this share of the blockade on
 GC_SHARE = 0.5
+# waited for a CPU this share of the blockade: the system is overloaded
+STARVED_SHARE = 0.5
+# overload is logged at most this often
+STARVED_LOG_INTERVAL = 600
 
 # fhempy restarts or shuts down: all modules stop at once and child processes
 # (e.g. the Matter server) exit, the process gets little CPU time meanwhile.
@@ -85,9 +96,14 @@ class LoopWatchdog:
         # garbage collection in the loop thread: start, sum of the callback
         self._gc_start = None
         self._gc_time = 0.0
+        self._loop_native_id = None
+        # (start of the callback, time, run_delay) when the thread saw it
+        self._delay_seen = None
+        self._last_starved_log = None
 
     def start(self):
         self._loop_thread_id = threading.get_ident()
+        self._loop_native_id = threading.get_native_id()
         self._install()
         self._thread = threading.Thread(
             target=self._watch, name="fhempy_loop_watchdog", daemon=True
@@ -136,6 +152,27 @@ class LoopWatchdog:
             self._gc_time += time.monotonic() - self._gc_start
             self._gc_start = None
 
+    def _run_delay(self):
+        """seconds the loop thread waited for a CPU so far, None if unknown"""
+        if self._loop_native_id is None:
+            return None
+        try:
+            with open(f"/proc/self/task/{self._loop_native_id}/schedstat") as f:
+                return int(f.read().split()[1]) / 1e9
+        except (OSError, IndexError, ValueError):
+            return None
+
+    def starved(self, since, now):
+        """the callback since `since` mostly waited for a CPU"""
+        seen = self._delay_seen
+        if seen is None or seen[0] != since or seen[2] is None:
+            return False
+        wall = now - seen[1]
+        delay = self._run_delay()
+        if wall < self._interval or delay is None:
+            return False
+        return delay - seen[2] >= wall * STARVED_SHARE
+
     def _watch(self):
         while not self._stop.wait(self._interval):
             self.check(time.monotonic())
@@ -153,7 +190,15 @@ class LoopWatchdog:
             if frame is None:
                 return
             self._seen = (since, traceback.extract_stack(frame))
+            self._delay_seen = (since, now, self._run_delay())
+            if self._delay_seen[2] is not None and lag >= self._threshold:
+                # the thread didn't get CPU time either: decide at the next
+                # check whether the loop is blocked or waits for a CPU
+                return
         if lag >= self._threshold and self._logged_since != since:
+            if self.starved(since, now):
+                # not reported yet, finished() tells about the overload
+                return
             self._logged_since = since
             if memory.collecting:
                 # planned full check, core/memory logs its duration
@@ -168,6 +213,9 @@ class LoopWatchdog:
                 f"Event loop was blocked for {duration * 1000:.0f}ms "
                 "while fhempy stops"
             )
+            return
+        if self._logged_since != since and self.starved(since, time.monotonic()):
+            self._report_starved(duration)
             return
         seen = self._seen
         stack = seen[1] if seen is not None and seen[0] == since else None
@@ -195,6 +243,22 @@ class LoopWatchdog:
                 self.on_blocked(_module_of(stack) if stack else None, duration)
             except Exception:
                 logger.exception("Failed to handle the blocked event loop")
+
+    def _report_starved(self, duration):
+        now = time.monotonic()
+        text = (
+            f"fhempy got no CPU time for {duration * 1000:.0f}ms, the system is "
+            "overloaded (all CPU cores busy, e.g. by other programs or an "
+            "installation). FHEM waits for fhempy meanwhile."
+        )
+        if (
+            self._last_starved_log is None
+            or now - self._last_starved_log >= STARVED_LOG_INTERVAL
+        ):
+            self._last_starved_log = now
+            logger.warning(text)
+        else:
+            logger.debug(text)
 
     def _report(self, duration, stack, still_blocked, in_gc=False):
         module = _module_of(stack) if stack else None
