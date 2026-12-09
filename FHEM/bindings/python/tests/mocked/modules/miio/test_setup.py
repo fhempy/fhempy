@@ -3,6 +3,7 @@ import logging
 import pytest
 from tests.utils import mock_fhem
 
+from fhempy.lib import utils
 from fhempy.lib.pkg_installer import check_and_install_dependencies
 
 
@@ -120,14 +121,26 @@ async def test_unreachable_device_logged_once(mocker, caplog):
     mocker.patch.object(device, "send_command", send_command)
 
     async def sleep(sec):
+        pass
+
+    delays = []
+    errors = device._errors
+
+    async def wait(interval, key=None, maximum=None):
+        delays.append(errors.retry_delay(interval, key, maximum))
         # stop after the first successful update
-        if sec == 600:
+        if not errors.is_failing():
             raise StopAsyncIteration
 
     mocker.patch.object(miio_module.asyncio, "sleep", sleep)
+    mocker.patch.object(utils._jitter, "uniform", lambda a, b: 1.0)
+    mocker.patch.object(errors, "wait", wait)
     caplog.set_level(logging.DEBUG)
     with pytest.raises(StopAsyncIteration):
         await device.fct_update_loop("info", 600)
+
+    # first retry soon, then backoff, back to the interval when it works
+    assert delays == [30, 60, 120, 600]
 
     warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert len(warnings) == 1

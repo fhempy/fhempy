@@ -172,10 +172,11 @@ class miio(generic.FhemModule):
                 await fhem.readingsSingleUpdateIfChanged(
                     self.hash, "presence", "offline", 1
                 )
-                # e.g. the device didn't answer yet after startup, retry soon
-                await asyncio.sleep(min(sec, 30))
-                continue
-            await asyncio.sleep(sec)
+            # every sec seconds while it answers; while it doesn't the first
+            # retry comes soon (e.g. not answering yet after startup), then
+            # the retries back off up to 15 minutes. A set command which
+            # reaches the device ends the wait (send_command).
+            await self._errors.wait(sec)
 
     async def set_command(self, hash, params):
         cmd = params["cmd"]
@@ -219,6 +220,10 @@ class miio(generic.FhemModule):
         call_fct = getattr(self._device, fct_name)
         try:
             reply = await utils.run_blocking(functools.partial(call_fct, *args))
+            if not raise_exc and self._errors.is_failing():
+                # the device answers again: the update loops don't wait for
+                # their next retry
+                self._errors.retry_now()
         except Exception as exc:
             if raise_exc:
                 raise exc
