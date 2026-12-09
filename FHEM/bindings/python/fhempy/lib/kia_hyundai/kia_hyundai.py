@@ -147,17 +147,18 @@ class kia_hyundai(generic.FhemModule):
                 break
             except Exception:
                 self._errors.failed(
-                    "Failed to login to server, retry in 120s. In Europe use the "
+                    "Failed to login to server, retrying in the background. In "
+                    "Europe use the "
                     "official Pleos API instead: define my_car fhempy kia_hyundai "
                     "(without parameters)",
                     key="login",
                 )
-                await asyncio.sleep(120)
+                await self._errors.wait(120, key="login")
 
     async def update_loop(self):
         while True:
             await self.update_once()
-            await asyncio.sleep(self._attr_update_interval * 60)
+            await self._errors.wait(self._attr_update_interval * 60)
 
     async def update_once(self, force=False):
         try:
