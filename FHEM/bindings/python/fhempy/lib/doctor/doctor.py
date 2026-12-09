@@ -406,7 +406,9 @@ class doctor(generic.FhemModule):
         if devices is None:
             selection = "(keys %defs)"
         else:
-            selection = "(" + ",".join(fhem.perlString(d) for d in devices) + ")"
+            # "foreach my $d ()" is a syntax error in Perl, an empty list
+            # (SAVE, UNDEFINED: only the global values) must be written so
+            selection = "(@{[" + ",".join(fhem.perlString(d) for d in devices) + "]})"
         cmd = (
             "my %w = map { $_ => 1 } (" + names + "); my %r;"
             " foreach my $d " + selection + " { my $h = $defs{$d};"
