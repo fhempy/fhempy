@@ -678,9 +678,24 @@ async def test_overview_slow_fhem(mocker, tmp_path, monkeypatch):
     overview = json.loads(await module.get_overview(hash, {}))
     assert [r["name"] for r in overview["rules"]] == ["di_light"]
 
-    # the next get builds a new overview (rules changed meanwhile)
+    # unchanged: answered right away from the last build
+    calls = []
+    original = fhem.sendCommandHash
+
+    async def counting(hash, cmd):
+        calls.append(cmd)
+        return await original(hash, cmd)
+
+    mocker.patch.object(fhem, "sendCommandHash", counting)
+    overview = json.loads(await module.get_overview(hash, {}))
+    assert [r["name"] for r in overview["rules"]] == ["di_light"]
+    assert calls == []
+    mocker.patch.object(fhem, "sendCommandHash", send)
+
+    # a rule was deleted: the next get waits for a new overview
     slow["on"] = False
     fake.rules = {}
+    module.handle_global("DELETED di_light")
     overview = json.loads(await module.get_overview(hash, {}))
     assert overview["rules"] == []
 
@@ -688,6 +703,7 @@ async def test_overview_slow_fhem(mocker, tmp_path, monkeypatch):
     mocker.patch.object(
         fhem, "sendCommandHash", mocker.AsyncMock(return_value=fhem.NoAnswer("x"))
     )
+    module.handle_global('DEFINED di_new DOIF ([a] eq "on") (set b on)')
     overview = json.loads(await module.get_overview(hash, {}))
     assert overview["retry"] is True and "rules" not in overview
 
@@ -700,3 +716,44 @@ def test_gets_answer_pending_before_slow_reply_log():
     limit = fhem_pythonbinding.SLOW_REPLY_MS / 1000 * 0.9
     assert doif_editor_module.OVERVIEW_WAIT < limit
     assert doif_editor_module.CATALOG_WAIT < limit
+
+
+@pytest.mark.asyncio
+async def test_overview_is_refreshed_in_the_background(mocker, tmp_path, monkeypatch):
+    """An overview older than OVERVIEW_REFRESH is still answered right away,
+    the next get gets the rebuilt one; a set of the page invalidates it"""
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    module = doif_editor(logger)
+    module.hash = {"NAME": "regeln"}
+    hash = module.hash
+    first = await module.get_overview(hash, {})
+    assert json.loads(first)["rules"]
+
+    # older than OVERVIEW_REFRESH: old answer, rebuild in the background
+    generation, built, text = module._overview
+    module._overview = (
+        generation,
+        built - doif_editor_module.OVERVIEW_REFRESH - 1,
+        text,
+    )
+    assert await module.get_overview(hash, {}) == text
+    await module._overview_task
+    assert module._overview[1] > built - 1
+
+    # too old: not answered any more, built again
+    module._overview = (
+        generation,
+        built - doif_editor_module.OVERVIEW_MAX_AGE - 1,
+        "old",
+    )
+    assert await module.get_overview(hash, {}) != "old"
+
+    # a set of the page (e.g. value saved) is shown by the next overview
+    generation = module._overview_generation
+    await module.Set(hash, ["regeln", "?"], {})
+    assert module._overview_generation == generation
+    await module.Set(hash, ["regeln", "unknown_cmd"], {})
+    assert module._overview_generation == generation + 1

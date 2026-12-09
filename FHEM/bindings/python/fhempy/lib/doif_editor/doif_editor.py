@@ -42,8 +42,11 @@ CATALOG_WAIT = 0.8
 # and fhempy are busy and it takes longer than FHEM waits for a get): a get
 # waits this long for it, then answers pending and the page asks again
 OVERVIEW_WAIT = 0.8
-# a finished overview nobody fetched yet is answered if it is this young
-OVERVIEW_FRESH = 30
+# the last overview is answered right away while it is this young and nothing
+# was changed (rules, attributes, sets of the editor); older than
+# OVERVIEW_REFRESH it is rebuilt in the background for the next get
+OVERVIEW_MAX_AGE = 30
+OVERVIEW_REFRESH = 5
 GLOBAL_DELAY = 2
 # a room value is written this long after the last event of its devices
 ROOM_DELAY = 0.2
@@ -234,8 +237,11 @@ class doif_editor(generic.FhemModule):
         self._catalog_task = None
         self._catalog_dirty = False
         self._overview_task = None
-        self._overview_started = 0
-        self._overview_served = False
+        self._overview_task_generation = -1
+        # (generation, built at, json) of the last overview
+        self._overview = None
+        # increased by every change the overview shows
+        self._overview_generation = 0
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -373,6 +379,15 @@ class doif_editor(generic.FhemModule):
         self.create_async_task(self.run())
 
     # FHEM FUNCTION
+    async def Set(self, hash, args, argsh):
+        try:
+            return await super().Set(hash, args, argsh)
+        finally:
+            # values, inputs, rules saved by the page: the overview it loads
+            # next shows the change ("set x ?" only lists the commands)
+            if len(args) > 1 and args[1] != "?":
+                self._overview_generation += 1
+
     async def Undefine(self, hash):
         self._stopping = True
         await self.unregister_events()
@@ -570,12 +585,12 @@ class doif_editor(generic.FhemModule):
         ):
             self.schedule_resolve_rooms()
         if words[0] in ("DEFINED", "MODIFIED", "DELETED", "RENAMED"):
-            self._index_time = 0
+            self._invalidate_index()
             if not words[1].endswith(TEMP_SUFFIX):
                 self._global_pending.add((words[0], words[1], " ".join(words[2:])))
                 self.schedule_global()
         elif words[0] in ("ATTR", "DELETEATTR") and len(words) > 2:
-            self._index_time = 0
+            self._invalidate_index()
             if words[2] in DOIF_ATTRS:
                 self._global_pending.add(("ATTR", words[1], ""))
                 self.schedule_global()
@@ -729,11 +744,13 @@ class doif_editor(generic.FhemModule):
             ):
                 rules = await self.fetch_rules(required=True)
                 devices = await self.fetch_devices()
-                self._index = index.Index(
+                # parsing all rules takes a while on a Raspberry Pi
+                self._index = await self.blocking(
+                    index.Index,
                     list(rules.values()),
                     list(devices.values()),
                     editor=self.hash["NAME"],
-                    values=self.data["values"],
+                    values=list(self.data["values"]),
                 )
                 self._index_time = time.time()
             return self._index
@@ -1007,34 +1024,56 @@ class doif_editor(generic.FhemModule):
     async def get_overview(self, hash, params):
         """FHEM waits only 3s for a get and answers empty afterwards, the page
         showed that as "no rules yet" (e.g. right after a restart, when FHEM
-        and fhempy are busy). The overview is built in the background, the get
-        waits for it a little and answers pending otherwise. The page asks
-        again right away and gets the result as soon as it is finished."""
-        task = self._overview_task
-        if task is None or (
-            # a running build is shared, a finished one answered only once
-            task.done()
-            and (
-                self._overview_served
-                or time.time() - self._overview_started > OVERVIEW_FRESH
-            )
-        ):
-            self._overview_started = time.time()
-            self._overview_served = False
-            task = self._overview_task = asyncio.create_task(self.build_overview())
-            # cancelled on Undefine, the result is fetched by the next get
-            self.track_async_task(task)
-            task.add_done_callback(self._overview_done)
+        and fhempy are busy). Building the overview takes seconds on a
+        Raspberry Pi, so the last one is answered right away while nothing
+        changed and it is rebuilt in the background. Otherwise the get waits
+        for the build a little and answers pending, the page asks again and
+        gets the result as soon as it is finished."""
+        cached = self._overview
+        if cached is not None and cached[0] == self._overview_generation:
+            age = time.time() - cached[1]
+            if age < OVERVIEW_MAX_AGE:
+                if age > OVERVIEW_REFRESH:
+                    self._start_overview_build()
+                return cached[2]
+        task = self._start_overview_build()
         # asyncio.wait neither cancels the build on timeout nor raises its error
         await asyncio.wait({task}, timeout=OVERVIEW_WAIT)
         if not task.done() or task.cancelled():
             return dumps({"pending": True})
-        self._overview_served = True
         if task.exception() is not None:
             return dumps(
                 {"error": utils.describe_exception(task.exception()), "retry": True}
             )
         return task.result()
+
+    def _invalidate_index(self):
+        """rules or attributes changed: read them again, the next overview
+        waits for a new build"""
+        self._index_time = 0
+        self._overview_generation += 1
+
+    def _start_overview_build(self):
+        """a running build of the current state is shared"""
+        task = self._overview_task
+        if (
+            task is not None
+            and not task.done()
+            and self._overview_task_generation == self._overview_generation
+        ):
+            return task
+        generation = self._overview_task_generation = self._overview_generation
+
+        async def build():
+            result = await self.build_overview()
+            self._overview = (generation, time.time(), result)
+            return result
+
+        task = self._overview_task = asyncio.create_task(build())
+        # cancelled on Undefine, the result is fetched by the next get
+        self.track_async_task(task)
+        task.add_done_callback(self._overview_done)
+        return task
 
     def _overview_done(self, task):
         if not task.cancelled() and task.exception() is not None:
@@ -1709,7 +1748,7 @@ class doif_editor(generic.FhemModule):
         )
         self._own_changes.add(name)
         result = await fhem.sendCommandHash(self.hash, cmd)
-        self._index_time = 0
+        self._invalidate_index()
         if result == "ok":
             return ""
         # None: Perl error, details in the FHEM log
@@ -1787,7 +1826,7 @@ class doif_editor(generic.FhemModule):
         )
         self.add_change(name, "deleted")
         await self.save_data()
-        self._index_time = 0
+        self._invalidate_index()
         return str(result or "")
 
     async def set_restore(self, hash, params):
@@ -1887,7 +1926,7 @@ class doif_editor(generic.FhemModule):
         result = await fhem.run_command(self.hash, cmd)
         self.add_change(name, "enabled" if enable else "disabled")
         await self.save_data()
-        self._index_time = 0
+        self._invalidate_index()
         return str(result or "")
 
     async def set_enable(self, hash, params):
