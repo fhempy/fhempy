@@ -185,7 +185,7 @@ async def test_update_error_without_traceback(mocker, caplog):
         side_effect=RuntimeError("Session is closed")
     )
     mocker.patch.object(
-        dlna_module.asyncio, "sleep", side_effect=asyncio.CancelledError
+        device._errors, "wait", side_effect=asyncio.CancelledError
     )
     with pytest.raises(asyncio.CancelledError):
         await device.update()

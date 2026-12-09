@@ -6,7 +6,6 @@ import errno
 import functools
 import logging
 import time
-from datetime import timedelta
 
 from aiohttp import ClientError, ClientSession
 from async_upnp_client.aiohttp import AiohttpNotifyServer, AiohttpSessionRequester
@@ -288,7 +287,7 @@ class dlna_dmr(FhemModule):
                 self._errors.failed(
                     "Failed to update", traceback=not _is_expected_error(exc)
                 )
-            await asyncio.sleep(30)
+            await self._errors.wait(30)
 
     async def updateReadings(self):
         await fhem.readingsBeginUpdate(self.hash)
