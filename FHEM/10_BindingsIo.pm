@@ -123,6 +123,10 @@ my $suspect_timeout = 500;
 # is refused until fhempy listens. Failed attempts within this time aren't
 # errors and are logged on verbose 3, later ones on verbose 1.
 my $connect_grace = 300;
+# fhempy loads the module of a device after it answered Define. Meanwhile it
+# answers "set ?" with an empty list, so FHEM doesn't need to ask (and wait
+# for a busy fhempy) until the device sent its set list or this time passed.
+my $loading_setlist_time = 120;
 
 my $BindingsIo_devStateIconVersion = "1.6.1";
 # default devStateIcon 1.3.0 of fhempy 2.x, set before the default was remembered
@@ -692,9 +696,15 @@ BindingsIo_Write($$$$$) {
     # with one roundtrip per device
     $waitforresponse = 0;
   } elsif ($function eq "Set") {
-    if (@$a[1] eq "?" && defined($devhash) && defined($devhash->{".set_default_response"}) && DevIo_IsOpen($hash)) {
-      return $devhash->{".set_default_response"};
+    if (@$a[1] eq "?" && defined($devhash) && DevIo_IsOpen($hash)) {
+      return $devhash->{".set_default_response"} if (defined($devhash->{".set_default_response"}));
+      # e.g. getAllSets of all devices (FHEMWEB, DOIF, dashboard) right after
+      # the start: fhempy answers "" while it loads the module anyway
+      return "" if (time - ($devhash->{".defineSent"} // 0) < $loading_setlist_time);
     }
+  }
+  if ($function eq "Define" && defined($devhash)) {
+    $devhash->{".defineSent"} = time;
   }
 
   if($function ne "event" && $function ne "events" && $function ne "eventlist" && ($hash->{STATE} eq "disconnected" || !DevIo_IsOpen($hash))) {
