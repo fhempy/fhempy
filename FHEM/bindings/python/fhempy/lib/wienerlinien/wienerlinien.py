@@ -48,7 +48,7 @@ class wienerlinien(FhemModule):
     async def update_loop(self):
         while True:
             await self.update()
-            await asyncio.sleep(30)
+            await self._errors.wait(30)
 
     async def _parse_data(self, data, message):
         if len(data["monitors"]) == 0:
