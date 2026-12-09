@@ -1023,20 +1023,16 @@ class doif_editor(generic.FhemModule):
             # cancelled on Undefine, the result is fetched by the next get
             self.track_async_task(task)
             task.add_done_callback(self._overview_done)
-        try:
-            result = await asyncio.wait_for(asyncio.shield(task), OVERVIEW_WAIT)
-        except asyncio.TimeoutError:
+        # asyncio.wait neither cancels the build on timeout nor raises its error
+        await asyncio.wait({task}, timeout=OVERVIEW_WAIT)
+        if not task.done() or task.cancelled():
             return dumps({"pending": True})
-        except asyncio.CancelledError:
-            if task.cancelled() and not self._stopping:
-                return dumps({"pending": True})
-            raise
-        except Exception as exc:
-            self._overview_served = True
-            self.logger.debug("Overview failed", exc_info=True)
-            return dumps({"error": utils.describe_exception(exc), "retry": True})
         self._overview_served = True
-        return result
+        if task.exception() is not None:
+            return dumps(
+                {"error": utils.describe_exception(task.exception()), "retry": True}
+            )
+        return task.result()
 
     def _overview_done(self, task):
         if not task.cancelled() and task.exception() is not None:
