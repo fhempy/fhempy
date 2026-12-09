@@ -3257,3 +3257,41 @@ async def test_fhem_state_switched_on_tablet(module):
         assert module._attr_fhem_state == ""
         assert "fhem_state" not in module.data["tiles"]["wz_Stehlampe"]
         await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_undefine_during_define_keeps_the_port_free(mocker):
+    """the dashboard moved to a worker process while its Define was still
+    running: Define started the web server after Undefine, the old instance
+    kept the port forever and the new one couldn't start"""
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop(NAME, None)
+    port = free_port()
+    mock_fhem.attributes[NAME] = {"port": str(port), "https_port": "0"}
+    fake = FakeFhem()
+    mocker.patch("fhempy.lib.fhem.sendCommandHash", fake.send)
+    mocker.patch("fhempy.lib.fhem.setEventDevices", set_event_devices)
+    mocker.patch("fhempy.lib.fhem.setDefaultAttrs", set_default_attrs)
+    mod = dashboard(logger)
+    fake.module = mod
+    started = asyncio.Event()
+    original = mod.start_server
+
+    async def slow_start_server():
+        started.set()
+        await asyncio.sleep(0.2)
+        await original()
+
+    mocker.patch.object(mod, "start_server", slow_start_server)
+    define = asyncio.create_task(
+        mod.Define({"NAME": NAME, "FHEMPYTYPE": "dashboard"}, [], {})
+    )
+    await started.wait()
+    await mod.Undefine(mod.hash)
+    await define
+    assert mod.runners == []
+    # the port is free for the new instance
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("0.0.0.0", port))
+    mock_fhem.attributes.pop(NAME, None)
