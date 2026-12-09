@@ -35,11 +35,13 @@ INDEX_MAX_AGE = 30
 # devices can take longer than FHEM waits for a get), a get answers from the
 # cache and refreshes it when it is older than this
 CATALOG_MAX_AGE = 60
-CATALOG_WAIT = 2
+# both waits stay well below 1s: fhempy logs every get slower than that as an
+# error, the page simply asks again
+CATALOG_WAIT = 0.8
 # the overview is built in the background as well (right after a start FHEM
 # and fhempy are busy and it takes longer than FHEM waits for a get): a get
 # waits this long for it, then answers pending and the page asks again
-OVERVIEW_WAIT = 2
+OVERVIEW_WAIT = 0.8
 # a finished overview nobody fetched yet is answered if it is this young
 OVERVIEW_FRESH = 30
 GLOBAL_DELAY = 2

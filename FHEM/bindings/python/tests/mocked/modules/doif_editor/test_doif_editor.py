@@ -690,3 +690,13 @@ async def test_overview_slow_fhem(mocker, tmp_path, monkeypatch):
     )
     overview = json.loads(await module.get_overview(hash, {}))
     assert overview["retry"] is True and "rules" not in overview
+
+
+def test_gets_answer_pending_before_slow_reply_log():
+    """A get that waits for a background build must answer pending well
+    before fhempy logs the reply as slow (error)"""
+    from fhempy.lib import fhem_pythonbinding
+
+    limit = fhem_pythonbinding.SLOW_REPLY_MS / 1000 * 0.9
+    assert doif_editor_module.OVERVIEW_WAIT < limit
+    assert doif_editor_module.CATALOG_WAIT < limit
