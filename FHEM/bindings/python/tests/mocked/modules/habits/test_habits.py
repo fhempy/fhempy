@@ -1503,3 +1503,57 @@ async def test_suggestions_in_the_notification_center(mocker):
         assert sent == ["publish", "withdraw"]
     finally:
         notify.unregister(listener)
+
+
+def test_evaluation_continues_in_the_next_rounds(monkeypatch):
+    """with no time left in a round, the touched rules are evaluated in the
+    next rounds and lead to the same suggestion"""
+    from fhempy.lib.habits import miner as miner_module
+
+    monkeypatch.setattr(miner_module, "EVAL_BUDGET", 0)
+    m = make_miner()
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+    # each advance() evaluates at most one rule beyond the budget
+    assert m._eval_queue or event_suggestions(m)
+    now = START + 6 * 86400
+    if m._eval_queue:
+        assert m.next_deadline(now) == now
+    for _ in range(200):
+        if not m._eval_queue:
+            break
+        m.advance(now)
+    assert not m._eval_queue
+    rules = event_suggestions(m)
+    assert [r.key for r in rules] == ["event|motion|motion|on|>|light|on"]
+
+
+def test_history_drop_keeps_pinned_values_fast():
+    """values valid at pinned times and the ones before stay, the oldest
+    others are dropped; with many pins it must not check all of them"""
+    import random
+
+    from fhempy.lib.habits import history
+
+    rnd = random.Random(5)
+    for _ in range(200):
+        times = sorted(rnd.sample(range(10000), rnd.randint(2, 60)))
+        pins = sorted(rnd.sample(range(-100, 10100), rnd.randint(0, 30)))
+        expected = set()
+        for pin in pins:
+            if pin < times[0]:
+                continue
+            index = sum(1 for t in times if t <= pin) - 1
+            expected.add(index)
+            if index > 0:
+                expected.add(index - 1)
+        kept = {i for i in range(len(times)) if pins and history._kept(times, pins, i)}
+        assert kept == expected
+
+    h = history.History(lambda: list(range(0, 2_000_000, 7)))
+    for i in range(history.MAX_PER_SERIES + 1):
+        h.record("power", 1_000_000 + i * 10.0, float(i))
+    started = time.monotonic()
+    h._drop("power", 40, h.pinned())
+    assert time.monotonic() - started < 0.05
