@@ -429,15 +429,26 @@ def test_events_only_go_to_workers_which_listen():
     assert sent({"msgtype": "event", "NAME": "lamp"}) == ["a"]
     assert sent({"msgtype": "event", "NAME": "sensor"}) == []
     assert sent(
-        {"msgtype": "eventlist", "NAME": "x", "args": [[["sensor", "a: 1"], ["door", "state: open"]]]}
+        {
+            "msgtype": "eventlist",
+            "NAME": "x",
+            "args": [[["sensor", "a: 1"], ["door", "state: open"]]],
+        }
     ) == ["a"]
     # recorded events only to the worker of the recorder
     assert sent({"msgtype": "events", "NAME": "tl"}) == ["c"]
     assert sent({"msgtype": "events", "NAME": "core_timeline"}) == []
+    # one record for all recorders: the workers of the recorders named
+    assert sent(
+        {
+            "msgtype": "recorded",
+            "NAME": "tl",
+            "args": [[], {}, {}, ["tl", "core_timeline"]],
+        }
+    ) == ["c"]
+    assert sent({"msgtype": "recorded", "NAME": "x", "args": [[], {}, {}, ["x"]]}) == []
     # older BindingsIo: Perl code, the devices are unknown
-    router._event_devices(
-        "rules", {"command": "fhempy_setEventDevices('rules', 'x')"}
-    )
+    router._event_devices("rules", {"command": "fhempy_setEventDevices('rules', 'x')"})
     assert sent({"msgtype": "event", "NAME": "sensor"}) == ["b"]
     # unknown message: all
     assert sent({"msgtype": "eventlist", "NAME": "x", "args": []}) == ["a", "b", "c"]

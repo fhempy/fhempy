@@ -42,7 +42,7 @@ INSTALL_TIMEOUT = 900
 RESTART_DELAYS = (2, 5, 15, 30, 60, 300)
 # a worker which ran this long without crash starts with the first delay again
 STABLE_TIME = 600
-EVENT_MSGTYPES = ("event", "events", "eventlist")
+EVENT_MSGTYPES = ("event", "events", "eventlist", "recorded")
 
 # ids of Define messages the core sends itself, nobody waits for their reply
 _internal_ids = itertools.count(-1, -1)
@@ -493,6 +493,14 @@ class Router:
         if msgtype == "events":
             device = self.devices.get(hash.get("NAME"))
             return {device["group"]} if device is not None else set()
+        if msgtype == "recorded":
+            # one message for all recorders: the workers of these
+            try:
+                args = hash["args"]
+                names = set(args[3]) | set(args[2]) | set(args[1])
+            except (KeyError, IndexError, TypeError):
+                return None
+            return {self.devices[n]["group"] for n in names if n in self.devices}
         if msgtype == "event":
             sources = {hash.get("NAME")}
         elif msgtype == "eventlist":
