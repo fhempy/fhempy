@@ -172,7 +172,7 @@ class gree_climate(generic.FhemModule):
                 self._errors.success(key="connect")
                 continue
             await self.update_once()
-            await self._errors.wait(self._attr_interval)
+            await self._errors.wait(self._attr_interval, key="state")
 
     async def update_readings(self):
         if self.device is None or not self.device.has_valid_state:
