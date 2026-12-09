@@ -127,6 +127,8 @@ my $connect_grace = 300;
 # answers "set ?" with an empty list, so FHEM doesn't need to ask (and wait
 # for a busy fhempy) until the device sent its set list or this time passed.
 my $loading_setlist_time = 120;
+# fhempy sends the get list after it loaded the module of a device
+my $loading_getlist_time = 120;
 
 my $BindingsIo_devStateIconVersion = "1.6.1";
 # default devStateIcon 1.3.0 of fhempy 2.x, set before the default was remembered
@@ -702,8 +704,19 @@ BindingsIo_Write($$$$$) {
       # the start: fhempy answers "" while it loads the module anyway
       return "" if (time - ($devhash->{".defineSent"} // 0) < $loading_setlist_time);
     }
+  } elsif ($function eq "Get") {
+    # getAllGets of all devices (FHEMWEB, catalogs of search, doif_editor)
+    # was a roundtrip per fhempy device while FHEM waits
+    if (defined(@$a[1]) && @$a[1] eq "?" && defined($devhash) && DevIo_IsOpen($hash)) {
+      return $devhash->{".get_default_response"} if (defined($devhash->{".get_default_response"}));
+      # fhempy loads the module right now and answers "" anyway, a busy
+      # fhempy right after the start would block FHEM for every device
+      return "" if (time - ($devhash->{".defineSent"} // 0) < $loading_getlist_time);
+    }
   }
   if ($function eq "Define" && defined($devhash)) {
+    # the module might be another one now, fhempy sends its get list again
+    delete $devhash->{".get_default_response"};
     $devhash->{".defineSent"} = time;
   }
 
@@ -1162,6 +1175,9 @@ sub BindingsIo_processCommand($$) {
     my $devname = $json->{NAME};
     my $devhash = $defs{$devname};
     $devhash->{".set_default_response"} = $json->{set_default_response};
+  } elsif ($json->{msgtype} eq "get_update") {
+    my $devhash = $defs{$json->{NAME} // ""};
+    $devhash->{".get_default_response"} = $json->{get_default_response} if (defined($devhash));
   } elsif ($json->{msgtype} eq "command") {
     my $ret = 0;
     my %res;

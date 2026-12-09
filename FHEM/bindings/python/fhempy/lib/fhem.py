@@ -937,6 +937,22 @@ async def send_default_response(hash, set_default_response):
     await wsconnection.send(msg)
 
 
+async def send_get_default_response(hash, get_default_response):
+    """answer of "get <dev> ?": FHEM uses it for getAllGets (FHEMWEB,
+    catalogs) instead of asking fhempy for every device"""
+    msg = {
+        "msgtype": "get_update",
+        "NAME": hash["NAME"],
+        "get_default_response": get_default_response,
+    }
+    msg = json_dumps(msg)
+    logger.debug("<<< WS: " + msg)
+    if wsconnection is None:
+        # not connected: FHEM asks fhempy after connecting
+        return
+    await wsconnection.send(msg)
+
+
 def describeCommand(cmd, fields=None):
     """Short command description for error logs, the full command can contain
     reading values like tokens and is only logged on debug level."""
