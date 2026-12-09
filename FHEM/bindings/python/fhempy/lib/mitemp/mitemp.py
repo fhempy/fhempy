@@ -1,4 +1,3 @@
-import asyncio
 import functools
 import logging
 
@@ -83,7 +82,7 @@ class mitemp(FhemModule):
                 await fhem.readingsSingleUpdateIfChanged(
                     self.hash, "state", "offline", 1
                 )
-            await asyncio.sleep(self._attr_update_interval)
+            await self._errors.wait(self._attr_update_interval)
 
     async def set_attr_update_interval(self, hash):
         await fhem.readingsSingleUpdateIfChanged(
