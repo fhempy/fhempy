@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import re
 from datetime import datetime
 
@@ -72,40 +73,48 @@ class volvo_software_update(generic.FhemModule):
             await asyncio.sleep(self._attr_interval)
 
     async def handle_response(self, response):
-        # bs4
-        soup = BeautifulSoup(response, "html.parser")
-        entries = soup.findAll("section")
-        for entry in entries:
-            if entry.find("h2"):
-                await fhem.readingsBeginUpdate(self.hash)
-                await fhem.readingsBulkUpdateIfChanged(
-                    self.hash, "latest_release_notes", f"<html>{entry}</html>"
-                )
-                release_text = entry.find("h2").text
-                release_numbers = re.findall("\\d+\\.\\d+", release_text)
+        # parsing the page takes ~0.6s on a Raspberry Pi, not in the event loop
+        found = await utils.run_blocking(functools.partial(parse_release, response))
+        if found is None:
+            return
+        notes, release_text = found
+        release_numbers = re.findall("\\d+\\.\\d+", release_text)
+        if len(release_numbers) > 0:
+            release_number = release_numbers[0]
+            state_text = "Version "
+        else:
+            release_number = release_text
+            state_text = ""
 
-                if len(release_numbers) > 0:
-                    release_number = release_numbers[0]
-                    state_text = "Version "
-                else:
-                    release_number = release_text
-                    state_text = ""
-
-                updated = (
-                    await fhem.ReadingsVal(self.hash["NAME"], "latest_release", "")
-                    != release_number
-                )
+        updated = (
+            await fhem.ReadingsVal(self.hash["NAME"], "latest_release", "")
+            != release_number
+        )
+        await fhem.readingsBeginUpdate(self.hash)
+        try:
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, "latest_release_notes", f"<html>{notes}</html>"
+            )
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, "latest_release", release_number
+            )
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, "state", f"{state_text}{release_number}"
+            )
+            if updated:
                 await fhem.readingsBulkUpdateIfChanged(
-                    self.hash, "latest_release", release_number
+                    self.hash, "latest_update", datetime.now()
                 )
-                await fhem.readingsBulkUpdateIfChanged(
-                    self.hash, "state", f"{state_text}{release_number}"
-                )
+        finally:
+            await fhem.readingsEndUpdate(self.hash, 1)
 
-                if updated:
-                    latest_update = datetime.now()
-                    await fhem.readingsBulkUpdateIfChanged(
-                        self.hash, "latest_update", latest_update
-                    )
-                await fhem.readingsEndUpdate(self.hash, 1)
-                break
+
+def parse_release(response):
+    """(release notes HTML, headline) of the first section with a headline,
+    None if there is none"""
+    soup = BeautifulSoup(response, "html.parser")
+    for entry in soup.find_all("section"):
+        headline = entry.find("h2")
+        if headline:
+            return str(entry), headline.text
+    return None
