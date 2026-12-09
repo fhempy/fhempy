@@ -355,7 +355,7 @@ class homekit(generic.FhemModule):
                 self._errors.success()
             except Exception:
                 self._errors.failed("Failed to update readings from HomeKit device")
-            await asyncio.sleep(self._attr_interval)
+            await self._errors.wait(self._attr_interval)
 
     @staticmethod
     def _reading_name(char):
