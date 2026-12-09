@@ -42,11 +42,10 @@ def test_first_failure_once_then_summaries(monkeypatch, caplog):
     logged = messages(caplog)
     assert logged[0] == "Failed to connect: ConnectionRefusedError: refused"
     summaries = [m for m in logged if m.startswith("Still failing")]
-    # after 1h, 6h, 24h
-    assert len(summaries) == 3
-    assert summaries[0].startswith("Still failing since 1h (361 attempts)")
-    assert summaries[2].startswith("Still failing since 1d (")
-    assert len(logged) == 4
+    # once a day, not after 1h or 6h
+    assert len(summaries) == 1
+    assert summaries[0].startswith("Still failing since 1d (8641 attempts)")
+    assert len(logged) == 2
     assert errors.attempts() == 30 * 360
 
     errors.success()
@@ -66,8 +65,8 @@ def test_daily_summary_after_first_day(monkeypatch, caplog):
         fail(errors, TimeoutError())
         clock.now += 3600
     summaries = [m for m in messages(caplog) if m.startswith("Still failing")]
-    # 1h, 6h, 24h, 48h, 72h
-    assert len(summaries) == 5
+    # 24h, 48h, 72h
+    assert len(summaries) == 3
 
 
 def test_new_error_type_logged_once(monkeypatch, caplog):
@@ -246,3 +245,37 @@ def test_workers_get_the_repeated_log_filter(mocker):
     fhem_pythonbinding.run_worker("/tmp/none.sock", "testgroup")
     install.assert_called_once()
     exit_.assert_called_once()
+
+
+def test_retry_delay_backs_off_from_poll_interval(monkeypatch):
+    monkeypatch.setattr(utils._jitter, "uniform", lambda a, b: 1.0)
+    errors = utils.ErrorLogger(logging.getLogger("errlog_retry"))
+    assert errors.retry_delay(300) == 300
+    delays = []
+    for _ in range(8):
+        fail(errors, TimeoutError())
+        delays.append(errors.retry_delay(300))
+    # first retry soon, then doubled up to RETRY_MAX
+    assert delays == [30, 60, 120, 240, 480, 900, 900, 900]
+    # a slow poll interval is never shortened by the cap
+    assert errors.retry_delay(3600) == 3600
+    errors.success()
+    assert errors.retry_delay(300) == 300
+    # short intervals start with the interval itself
+    fail(errors, TimeoutError())
+    assert errors.retry_delay(10) == 10
+
+
+@pytest.mark.asyncio
+async def test_wait_ends_on_retry_now(monkeypatch):
+    errors = utils.ErrorLogger(logging.getLogger("errlog_wait"))
+    fail(errors, TimeoutError())
+    task = asyncio.ensure_future(errors.wait(3600))
+    await asyncio.sleep(0.01)
+    assert not task.done()
+    errors.retry_now()
+    assert await asyncio.wait_for(task, 1) is True
+    # a retry_now() before the wait isn't lost
+    errors.retry_now()
+    assert await asyncio.wait_for(errors.wait(3600), 1) is True
+    assert await errors.wait(0.01) is False
