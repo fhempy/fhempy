@@ -52,6 +52,9 @@ def stream_threads():
 @pytest.mark.asyncio
 async def test_start_twice_and_stop_without_picture(mocker):
     await check_and_install_dependencies("object_detection")
+    # ai_edge_litert has no build for every Python version (e.g. 3.15)
+    pytest.importorskip("ai_edge_litert")
+    pytest.importorskip("cv2")
     from fhempy.lib.object_detection import object_detection as module
 
     mock_fhem.mock_module(mocker)
