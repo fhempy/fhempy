@@ -1,8 +1,5 @@
-import asyncio
-
 from .. import fhem, generic, utils
 from alphaess.alphaess import alphaess
-from datetime import date, timedelta
 
 class alphaesscloud(generic.FhemModule):
     def __init__(self, logger):
@@ -51,15 +48,17 @@ class alphaesscloud(generic.FhemModule):
         while True:
             try:
                 await self.setup_connection()
+                self._errors.success(key="connect")
                 return
             except Exception:
                 self._errors.failed(
-                    "Failed to connect to AlphaESS cloud, retry in 300s", key="connect"
+                    "Failed to connect to AlphaESS cloud, retrying in the background",
+                    key="connect",
                 )
                 await fhem.readingsSingleUpdateIfChanged(
                     self.hash, "state", "connection failed", 1
                 )
-                await asyncio.sleep(300)
+                await self._errors.wait(300, key="connect")
 
     async def setup_connection(self):
             """
@@ -154,10 +153,7 @@ class alphaesscloud(generic.FhemModule):
                     self._errors.failed("Failed to update data from AlphaESS cloud")
                     await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "data update failed", 1)
 
-                if self._attr_interval > 10:
-                    await asyncio.sleep(self._attr_interval)
-                else:
-                    await asyncio.sleep(10)
+                await self._errors.wait(max(self._attr_interval, 10))
 
     async def update_readings_from_itemlist(self, itemlist):
             """
