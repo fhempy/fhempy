@@ -1,4 +1,3 @@
-import asyncio
 
 from aiohttp import ClientSession
 from skodaconnect import Connection
@@ -115,12 +114,14 @@ class skodaconnect(generic.FhemModule):
                     self._errors.success(key="login")
                     return
             except Exception:
-                self._errors.failed("Login failed, retry in 60s", key="login")
+                self._errors.failed(
+                    "Login failed, retrying in the background", key="login"
+                )
                 await fhem.readingsSingleUpdateIfChanged(
                     self.hash, "state", "login failed", 1
                 )
                 login_success = False
-            await asyncio.sleep(60)
+            await self._errors.wait(60, key="login")
 
     async def prepare_set_commands(self):
         self.set_config = {
@@ -292,7 +293,7 @@ class skodaconnect(generic.FhemModule):
                 self._errors.success()
             except Exception:
                 self._errors.failed("Failed to update readings")
-            await asyncio.sleep(self._attr_update_interval)
+            await self._errors.wait(self._attr_update_interval)
 
     async def update_readings_once(self):
         await self.connection.update_all()
