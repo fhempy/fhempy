@@ -127,7 +127,8 @@ class blue_connect(generic.FhemModule):
                 raise
             except Exception:
                 self._errors.failed("Failed to update readings")
-            await asyncio.sleep(7200)
+            # every 2 hours; after a failure first retry after 30s, then backoff
+            await self._errors.wait(7200)
 
     async def measure_once(self):
         async with self._ble_lock:
