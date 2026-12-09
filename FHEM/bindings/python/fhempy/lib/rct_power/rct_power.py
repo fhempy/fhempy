@@ -1,4 +1,3 @@
-import asyncio
 
 from fhempy.lib.rct_power.api import RctPowerApiClient, ValidApiResponse
 from rctclient.registry import REGISTRY
