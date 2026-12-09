@@ -168,22 +168,31 @@ code only with `fhem.perlString()` for values. A new operation needs an entry
 in `%BindingsIo_ops` (10_BindingsIo.pm), a Perl fallback in `fhem.py` and a
 test in `t/FHEM/10_BindingsIo/14_operations.t`.
 
-## Log errors of devices which keep retrying
+## Reconnects and devices which keep retrying
 
-A device which is offline for days must not fill the log. Use `utils.ErrorLogger` for every
-polling or reconnect loop, it works like FHEM's DevIo: one line when it fails, one line when it
-works again, and in between only a summary after 1h, 6h, 24h and then once a day.
+All modules retry the same way. A device which is offline for days must not fill the log and
+must not be polled every few seconds. Use `utils.ErrorLogger` for every polling or reconnect
+loop, it works like FHEM's DevIo: one warning when it fails, one info line when it works again,
+and in between only a summary once a day. The reading `connection` (`connection=True`, see
+`core/connection.py`) shows the problem in FHEMWEB, doctor and the notification center.
 
 ```python
-self._errors = utils.ErrorLogger(logger, hash, state="disconnected")
+self._errors = utils.ErrorLogger(logger, hash, connection=True)
 while True:
     try:
         await self.connect_and_update()
         self._errors.success()
     except Exception:
         self._errors.failed("Failed to connect")
-    await asyncio.sleep(self._errors.next_delay())
+    await self._errors.wait(300)  # poll interval
 ```
+
+- `wait(interval)` sleeps the poll interval while it works. While it fails the first retry
+  comes after at most 30s, then the delay doubles with every attempt up to 15 minutes (or the
+  poll interval if that is longer). Don't sleep fixed intervals in retry loops.
+- `retry_now()` ends `wait()` early. Reconnect on events instead of waiting for the timer
+  wherever there is one: a Bluetooth advertisement of the device in the shared scan
+  (`core/ble_scanner`), a zeroconf/UDP announcement, a set command of the user.
 
 - `failed()` logs the first failure (connection errors as warning without traceback, other
   errors with traceback), a different kind of error once, everything else on debug level.
@@ -191,7 +200,8 @@ while True:
   recovery; its timestamp tells when it happened.
 - With `state`, the state reading is set once on the first failure and set back to the previous
   value after recovery (unless the module set a new state meanwhile). No event per attempt.
-- `next_delay()` backs off from 5s, doubled with every failed attempt, up to 10 minutes.
+- `next_delay()` returns only the backoff delay (5s doubled up to 10 minutes) for loops that
+  wait on their own.
 - Use `key=` for independent parts (e.g. `"login"` and `"poll"`).
 - `expected=True` logs a library specific "device offline" exception like a connection error
   (warning without traceback).

@@ -279,8 +279,10 @@ class ErrorLogger:
       traceback) or error (unexpected errors, with traceback).
     - Repeated failures are logged on debug level. A different kind of error
       (other exception type) is logged once as warning.
-    - While it keeps failing, a summary is logged after 1h, 6h, 24h and then
-      once a day: "Still failing since 3h12m (140 attempts): ...".
+    - While it keeps failing, a summary is logged once a day:
+      "Still failing since 1d (140 attempts): ...". The reading connection
+      (connection=True) shows the problem in FHEMWEB, doctor and the
+      notification center right away, the log doesn't need to repeat it.
     - success() logs the recovery with duration and number of attempts.
 
     With hash, the reading lastError gets the error text (only when the text
@@ -289,21 +291,34 @@ class ErrorLogger:
     failure and set back to the previous value after recovery (unless the
     module changed state in the meantime).
 
-    next_delay() returns a retry delay with exponential backoff.
+    Retrying is the same for all modules: wait() sleeps the poll interval
+    while it works and backs off while it fails (first retry soon, then
+    doubled with every attempt up to RETRY_MAX). retry_now() ends the wait
+    early, call it when an event shows the device is back (Bluetooth
+    advertisement seen, zeroconf/UDP announcement, the user sent a command),
+    so a long backoff doesn't delay the reconnect.
 
     Usage:
-        self._errors = utils.ErrorLogger(logger, hash, state="disconnected")
+        self._errors = utils.ErrorLogger(logger, hash, connection=True)
         while True:
             try:
                 await self.update()
                 self._errors.success()
             except Exception:
                 self._errors.failed("Failed to update")
-            await asyncio.sleep(self._errors.next_delay())
+            await self._errors.wait(300)
+
+    next_delay() returns only the backoff delay (for loops that wait
+    themselves).
     """
 
-    # summaries after 1h, 6h, 24h, then every 24h
-    REMINDERS = (3600, 6 * 3600, 24 * 3600)
+    # a summary once a day while it keeps failing
+    REMINDERS = (24 * 3600,)
+    # longest wait between two attempts while a device is unreachable
+    # (unless the module polls even less often)
+    RETRY_MAX = 900
+    # first retry after a failure at the latest after this many seconds
+    RETRY_FIRST = 30
 
     def __init__(self, logger, hash=None, state=None, connection=False):
         self._logger = logger
@@ -318,6 +333,7 @@ class ErrorLogger:
         self._state_before = None
         self._state_set = False
         self._readings_task = None
+        self._retry_event = None
 
     def track_connection(self, hash):
         """failed() sets the reading connection to offline, success() of all
@@ -348,6 +364,43 @@ class ErrorLogger:
         else:
             delay = min(minimum * 2 ** min(attempts - 1, 30), maximum)
         return delay * _jitter.uniform(0.9, 1.1)
+
+    def retry_delay(self, interval, key=None, maximum=None):
+        """Seconds until the next attempt of a loop which runs every interval
+        seconds: interval while it works; while it fails the first retry
+        after min(interval, RETRY_FIRST), then doubled with every failed
+        attempt up to maximum (default RETRY_MAX, at least interval)."""
+        attempts = self.attempts(key)
+        if attempts == 0:
+            return interval
+        if maximum is None:
+            maximum = ErrorLogger.RETRY_MAX
+        maximum = max(maximum, interval)
+        first = max(1, min(interval, ErrorLogger.RETRY_FIRST))
+        delay = min(first * 2 ** min(attempts - 1, 30), maximum)
+        return delay * _jitter.uniform(0.9, 1.1)
+
+    async def wait(self, interval, key=None, maximum=None):
+        """Sleeps retry_delay(); returns early when retry_now() is called.
+        Returns True if it was woken by retry_now()."""
+        delay = self.retry_delay(interval, key, maximum)
+        if self._retry_event is None:
+            self._retry_event = asyncio.Event()
+        event = self._retry_event
+        try:
+            await asyncio.wait_for(event.wait(), delay)
+            return True
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            event.clear()
+
+    def retry_now(self):
+        """An event shows the device is reachable again: end wait() now.
+        Call it from the event loop."""
+        if self._retry_event is None:
+            self._retry_event = asyncio.Event()
+        self._retry_event.set()
 
     def failed(self, msg, key=None, exc=None, traceback=True, expected=None):
         """Call within an except block or pass the exception.
