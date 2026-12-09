@@ -161,7 +161,7 @@ class gfprobt(generic.FhemModule):
                 raise
             except Exception:
                 self._errors.failed("Failed to update readings")
-            await asyncio.sleep(60)
+            await self._errors.wait(60)
 
     async def update_once(self):
         async with self._ble_lock:
