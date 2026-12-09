@@ -36,6 +36,12 @@ INDEX_MAX_AGE = 30
 # cache and refreshes it when it is older than this
 CATALOG_MAX_AGE = 60
 CATALOG_WAIT = 2
+# the overview is built in the background as well (right after a start FHEM
+# and fhempy are busy and it takes longer than FHEM waits for a get): a get
+# waits this long for it, then answers pending and the page asks again
+OVERVIEW_WAIT = 2
+# a finished overview nobody fetched yet is answered if it is this young
+OVERVIEW_FRESH = 30
 GLOBAL_DELAY = 2
 # a room value is written this long after the last event of its devices
 ROOM_DELAY = 0.2
@@ -225,6 +231,9 @@ class doif_editor(generic.FhemModule):
         self._catalog_time = 0
         self._catalog_task = None
         self._catalog_dirty = False
+        self._overview_task = None
+        self._overview_started = 0
+        self._overview_served = False
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -612,8 +621,10 @@ class doif_editor(generic.FhemModule):
 
     # --- reading FHEM -------------------------------------------------------
 
-    async def fetch_rules(self, names=None):
-        """DEF, attributes, readings of the DOIF/notify/at/watchdog devices"""
+    async def fetch_rules(self, names=None, required=False):
+        """DEF, attributes, readings of the DOIF/notify/at/watchdog devices
+
+        required: raise if FHEM didn't answer instead of returning no rules"""
         types = ",".join(fhem.perlString(t) for t in index.RULE_TYPES)
         selection = (
             "(" + ",".join(fhem.perlString(n) for n in names) + ")"
@@ -635,7 +646,18 @@ class doif_editor(generic.FhemModule):
             " STATE => ($h->{STATE} // '') } } }"
             " to_json(\\%r)"
         )
-        return self._json(await fhem.sendCommandHash(self.hash, cmd), {})
+        result = await fhem.sendCommandHash(self.hash, cmd)
+        if required:
+            # not "no rules": the overview would show an empty list
+            if fhem.no_answer(result):
+                raise ConnectionError(fhem.command_error(result))
+            try:
+                return json.loads(result)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"Unexpected answer of FHEM: {str(result)[:300]}"
+                ) from None
+        return self._json(result, {})
 
     async def fetch_devices(self, with_sets=False, names=None):
         if names is None:
@@ -703,7 +725,7 @@ class doif_editor(generic.FhemModule):
                 or self._index is None
                 or time.time() - self._index_time > INDEX_MAX_AGE
             ):
-                rules = await self.fetch_rules()
+                rules = await self.fetch_rules(required=True)
                 devices = await self.fetch_devices()
                 self._index = index.Index(
                     list(rules.values()),
@@ -981,6 +1003,45 @@ class doif_editor(generic.FhemModule):
     # --- get ----------------------------------------------------------------
 
     async def get_overview(self, hash, params):
+        """FHEM waits only 3s for a get and answers empty afterwards, the page
+        showed that as "no rules yet" (e.g. right after a restart, when FHEM
+        and fhempy are busy). The overview is built in the background, the get
+        waits for it a little and answers pending otherwise. The page asks
+        again right away and gets the result as soon as it is finished."""
+        task = self._overview_task
+        if task is None or (
+            # a running build is shared, a finished one answered only once
+            task.done()
+            and (
+                self._overview_served
+                or time.time() - self._overview_started > OVERVIEW_FRESH
+            )
+        ):
+            self._overview_started = time.time()
+            self._overview_served = False
+            task = self._overview_task = asyncio.create_task(self.build_overview())
+            # cancelled on Undefine, the result is fetched by the next get
+            self.track_async_task(task)
+            task.add_done_callback(self._overview_done)
+        # asyncio.wait neither cancels the build on timeout nor raises its error
+        await asyncio.wait({task}, timeout=OVERVIEW_WAIT)
+        if not task.done() or task.cancelled():
+            return dumps({"pending": True})
+        self._overview_served = True
+        if task.exception() is not None:
+            return dumps(
+                {"error": utils.describe_exception(task.exception()), "retry": True}
+            )
+        return task.result()
+
+    def _overview_done(self, task):
+        if not task.cancelled() and task.exception() is not None:
+            self.logger.warning(
+                "Automations overview failed: %s",
+                utils.describe_exception(task.exception()),
+            )
+
+    async def build_overview(self):
         idx = await self.get_index(force=True)
         findings = idx.health(flaps=await self.flaps(idx))
         rooms = sorted(

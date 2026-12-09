@@ -70,7 +70,7 @@
       q_initialize: "Status beim Start", q_repeatsame: "Höchstens so oft hintereinander", q_cmdpause: "Danach Pause (Sekunden)",
       q_waitsame: "Nur wenn innerhalb von Sekunden zweimal ausgelöst", q_waitdel: "Wartezeit abbrechen, wenn neu ausgelöst (Sekunden)",
       q_cmdState: "Status-Text dieses Falls", q_state: "Status der Regel (Ausdruck)", q_startup: "Beim Start ausführen",
-      perCase: "Für diesen Fall", forRule: "Für die ganze Regel", nothingYet: "Noch keine Regeln. Lege die erste an!",
+      perCase: "Für diesen Fall", forRule: "Für die ganze Regel", nothingYet: "Noch keine Regeln. Lege die erste an!", loadFailed: "Die Automations konnten nicht geladen werden. Bitte die Seite neu laden.",
       p_no_trigger: "Fall {c} hat keinen Auslöser (nur Prüfungen) und wird nie ausgeführt.",
       p_single_case: "Nur ein Fall: DOIF führt ihn erst wieder aus, wenn die Bedingung dazwischen falsch war.",
       p_wait_always: "Mit „bei jedem Auslöser ausführen“ startet die Wartezeit bei jedem Ereignis neu.",
@@ -146,7 +146,7 @@
       q_initialize: "State at start", q_repeatsame: "At most this many times in a row", q_cmdpause: "Pause afterwards (seconds)",
       q_waitsame: "Only if triggered twice within seconds", q_waitdel: "Cancel the waiting time when triggered again (seconds)",
       q_cmdState: "State text of this case", q_state: "State of the rule (expression)", q_startup: "Execute at start",
-      perCase: "For this case", forRule: "For the whole rule", nothingYet: "No rules yet. Create the first one!",
+      perCase: "For this case", forRule: "For the whole rule", nothingYet: "No rules yet. Create the first one!", loadFailed: "The automations could not be loaded. Please reload the page.",
       p_no_trigger: "Case {c} has no trigger (only checks) and is never executed.",
       p_single_case: "Only one case: DOIF executes it again only after the condition was false in between.",
       p_wait_always: "With “execute on every trigger” the waiting time restarts on every event.",
@@ -732,13 +732,38 @@
 
   /* -------------------------------------------------------------- loading */
 
+  // fhempy builds the overview in the background: "pending" (or an empty
+  // answer, FHEM stopped waiting for the get) means it isn't finished yet,
+  // the get waits for it a moment, so asking again right away gets it as
+  // soon as it is there. Meanwhile the page keeps its loading state, an
+  // empty answer is never shown as "no rules yet".
+  var overviewLoad = null;
   function loadOverview(cb) {
-    getJSON("overview", function (data) {
-      if (data.error) { $("#fhempyRegeln").html('<div class="rg"><div class="rg-hint err">' + esc(data.error) + "</div></div>"); return; }
-      S.overview = data;
-      S.lang = data.lang || "DE";
-      if (cb) cb();
-    });
+    if (overviewLoad) { if (cb) overviewLoad.push(cb); return; }
+    overviewLoad = cb ? [cb] : [];
+    var tries = 0, started = Date.now();
+    (function ask() {
+      cmd("get " + S.device + " overview", function (r) {
+        var data = null;
+        try { data = JSON.parse(r); } catch (e) { data = null; }
+        var waiting = !data || data.pending || (data.error && data.retry);
+        if (waiting && Date.now() - started < 300000) {
+          tries++;
+          setTimeout(ask, tries < 3 ? 100 : 1000);
+          return;
+        }
+        var cbs = overviewLoad;
+        overviewLoad = null;
+        if (!data || data.pending || data.error) {
+          var msg = data && data.error ? data.error : t("loadFailed");
+          $("#fhempyRegeln").html('<div class="rg"><div class="rg-hint err">' + esc(msg || String(r || "")) + "</div></div>");
+          return;
+        }
+        S.overview = data;
+        S.lang = data.lang || "DE";
+        cbs.forEach(function (f) { f(); });
+      });
+    })();
   }
 
   /* ================================================================ STUDIO
