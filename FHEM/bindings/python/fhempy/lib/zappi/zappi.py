@@ -96,12 +96,13 @@ class zappi(generic.FhemModule):
                     break
                 except Exception:
                     self._errors.failed(
-                        "Failed to query myenergi devices, retry in 60s", key="connect"
+                        "Failed to query myenergi devices, retrying in the background",
+                        key="connect",
                     )
                     await fhem.readingsSingleUpdateIfChanged(
                         self.hash, "state", "error", 1
                     )
-                    await asyncio.sleep(60)
+                    await self._errors.wait(60, key="connect")
             if zappi_serial is None:
                 self.logger.error(
                     f"No zappi found for hub {self.serialNo}, check serial and API key"
@@ -249,6 +250,6 @@ class zappi(generic.FhemModule):
                     
                 
                 
-                await asyncio.sleep(self._attr_interval)
+                await self._errors.wait(self._attr_interval)
 
     
