@@ -84,10 +84,11 @@ class warema(FhemModule):
                 break
             except Exception:
                 self._errors.failed(
-                    "Failed to connect to WMS gateway, retry in 60s", key="connect"
+                    "Failed to connect to WMS gateway, retrying in the background",
+                    key="connect",
                 )
                 await fhem.readingsSingleUpdate(self.hash, "state", "offline", 1)
-                await asyncio.sleep(60)
+                await self._errors.wait(60, key="connect")
 
         self._warema_shades = shades
         self._warema_room = room
@@ -124,7 +125,7 @@ class warema(FhemModule):
                 self._errors.success()
             except Exception:
                 self._errors.failed("Failed to update shade state")
-            await asyncio.sleep(self._attr_interval)
+            await self._errors.wait(self._attr_interval)
 
     async def do_update(self):
         state = await utils.run_blocking(
