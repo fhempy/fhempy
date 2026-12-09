@@ -1,4 +1,3 @@
-import asyncio
 
 from fhempy.lib.rct_power.api import RctPowerApiClient, ValidApiResponse
 from rctclient.registry import REGISTRY
@@ -274,8 +273,8 @@ class rct_power(generic.FhemModule):
             try:
                 await self.update_readings()
             except Exception:
-                self.logger.exception("Failed update_readings in loop")
-            await asyncio.sleep(self._attr_interval)
+                self._errors.failed("Failed to update readings")
+            await self._errors.wait(self._attr_interval)
 
     async def update_readings(self):
         await fhem.readingsBeginUpdate(self.hash)
