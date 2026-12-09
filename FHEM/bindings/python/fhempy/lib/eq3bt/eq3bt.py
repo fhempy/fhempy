@@ -205,8 +205,12 @@ class eq3bt(generic.FhemModule):
             except asyncio.TimeoutError:
                 await self._set_offline()
             except Exception:
-                self._errors.failed(f"Failed to update, retry in {waittime}s", "update")
-            await asyncio.sleep(waittime)
+                self._errors.failed(
+                    "Failed to update, retrying in the background", "update"
+                )
+            # backoff while it isn't reachable (up to 15 minutes)
+            key = "offline" if self._errors.is_failing("offline") else "update"
+            await self._errors.wait(waittime, key=key)
 
     async def notification_received(self):
         """Handle notification from thermostat.
