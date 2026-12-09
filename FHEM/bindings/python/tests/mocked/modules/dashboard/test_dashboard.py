@@ -848,7 +848,7 @@ async def test_event_filter_and_global_events(module):
     assert module.data["tiles"]["wz_Deckenlicht"]["state"]["on"] is False
 
     reloads = []
-    module.schedule_reload = lambda: reloads.append(1)
+    module.schedule_reload = lambda names=None: reloads.append(names)
     # helper devices FHEM defines and deletes all the time: no reading again
     await module.handle_global_event("global", "state", "DEFINED at_123")
     await module.handle_global_event("global", "state", "DELETED at_123")
@@ -856,7 +856,33 @@ async def test_event_filter_and_global_events(module):
     assert reloads == []
     await module.handle_global_event("global", "state", "DELETED wz_Deckenlicht")
     await module.handle_global_event("global", "state", "ATTR wz_Deckenlicht room Bad")
-    assert len(reloads) == 2
+    await module.handle_global_event(
+        "global", "state", "ATTR wz_Deckenlicht alias Licht"
+    )
+    # only the changed device, except for rooms: other devices might be shown
+    assert reloads == [["wz_Deckenlicht"], None, ["wz_Deckenlicht"]]
+
+
+@pytest.mark.asyncio
+async def test_change_of_one_device_reads_only_this_device(module, mocker):
+    """a full reload kept FHEM busy for ~0.5s on a Raspberry Pi 2, for every
+    modified DOIF or changed alias"""
+    resolve = mocker.spy(module, "resolve_devices")
+    fetch = mocker.spy(module, "fetch_infos")
+    module.fake.devices["wz_Deckenlicht"]["alias"] = "Neues Licht"
+    await module.reload({"wz_Deckenlicht"})
+    resolve.assert_not_called()
+    assert fetch.call_args.args[0] == ["wz_Deckenlicht"]
+    assert module.infos["wz_Deckenlicht"]["alias"] == "Neues Licht"
+    assert len(module.infos) > 1
+    # deleted: gone from the tiles
+    del module.fake.devices["wz_Deckenlicht"]
+    await module.reload({"wz_Deckenlicht"})
+    assert "wz_Deckenlicht" not in module.infos
+    assert "wz_Deckenlicht" not in module.data["tiles"]
+    # unknown device: everything is read
+    await module.reload({"new_device"})
+    resolve.assert_called_once()
 
 
 @pytest.mark.asyncio
