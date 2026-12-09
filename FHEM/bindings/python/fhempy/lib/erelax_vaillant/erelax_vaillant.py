@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import functools
 
 from httpx import AsyncClient
 from vaillant_netatmo_api import (
@@ -174,7 +175,11 @@ class erelax_vaillant(generic.FhemModule):
         )
 
     async def do_update_loop(self):
-        async with AsyncClient() as client:
+        # the first connect would import the network backend in the loop and
+        # creating the client loads the CA certificates: both off the loop
+        await utils.load_httpx()
+        client = await utils.run_blocking(functools.partial(AsyncClient))
+        async with client:
             token_store = TokenStore(
                 "na_client_android_vaillant",
                 self.unknown_code,

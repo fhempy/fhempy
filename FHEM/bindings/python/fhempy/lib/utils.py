@@ -50,6 +50,17 @@ CRYPTO_MODULES = (
 )
 
 
+# httpcore imports its anyio backend only on the first connect, in the event
+# loop (anyio is a big package, about a second on a Raspberry Pi)
+HTTPX_MODULES = ("httpx", "httpcore._backends.anyio")
+
+
+async def load_httpx():
+    """Imports httpx and the network backend it uses in a worker thread"""
+    for name in HTTPX_MODULES:
+        await import_module(name)
+
+
 async def load_crypto():
     """Imports pycryptodomex in a worker thread"""
     for name in CRYPTO_MODULES:
