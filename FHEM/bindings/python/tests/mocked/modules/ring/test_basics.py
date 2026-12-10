@@ -159,6 +159,22 @@ class FakeCall:
         self.kwargs = kwargs
 
 
+class FakeRequestContext:
+    def __init__(self, coro):
+        self._coro = coro
+        self._resp = None
+
+    def __await__(self):
+        return self._coro.__await__()
+
+    async def __aenter__(self):
+        self._resp = await self._coro
+        return await self._resp.__aenter__()
+
+    async def __aexit__(self, *exc):
+        return await self._resp.__aexit__(*exc)
+
+
 class FakeApi:
     """Replaces aiohttp.ClientSession for the Ring API."""
 
@@ -178,7 +194,11 @@ class FakeApi:
                 self.headers = dict(headers or {})
                 self.closed = False
 
-            async def request(self, method, url, **kwargs):
+            def request(self, method, url, **kwargs):
+                # like aiohttp: awaitable and usable with "async with"
+                return FakeRequestContext(self._request(method, url, **kwargs))
+
+            async def _request(self, method, url, **kwargs):
                 fake_api.calls.append(FakeCall(method, str(url), kwargs))
                 for route_method, pattern, status, body in fake_api.routes:
                     if route_method == method and pattern.match(str(url)):

@@ -1,6 +1,6 @@
 {
   "requirements": [
-    "ring_doorbell==0.9.14"
+    "ring_doorbell==0.11.0"
   ],
   "installer": {
     "title": "Ring",
