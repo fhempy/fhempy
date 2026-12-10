@@ -159,11 +159,12 @@ class NefitCore:
             nefit_client=self,
         )
 
-    async def connect(self):
-        self.xmppclient.connect()
+    def connect(self):
+        """Start connecting, connected_event is set once the session runs."""
+        return self.xmppclient.connect()
 
-    async def disconnect(self):
-        self.xmppclient.disconnect()
+    def disconnect(self):
+        return self.xmppclient.disconnect()
 
     async def raw_message_callback(self, msg, source):
         if msg["type"] not in ("chat", "normal"):

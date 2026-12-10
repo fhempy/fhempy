@@ -424,7 +424,7 @@ class nefit(generic.FhemModule):
             self._nefit_client.no_content_callback = self.no_content_callback
             self._nefit_client.session_end_callback = self.session_end_callback
 
-        await self._nefit_client.connect()
+        self._nefit_client.connect()
         await self._nefit_client.xmppclient.connected_event.wait()
         self._connected = True
 
@@ -483,6 +483,6 @@ class nefit(generic.FhemModule):
         client = getattr(self, "_nefit_client", None)
         if client is not None:
             try:
-                await client.disconnect()
+                client.disconnect()
             except Exception:
                 self.logger.exception("Failed to disconnect")
