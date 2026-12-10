@@ -965,6 +965,20 @@ async def send_version():
     await _send_version_message(**msg)
 
 
+async def send_stopping():
+    """Tell FHEM that fhempy restarts or shuts down: BindingsIo doesn't send
+    functions anymore (they would only time out) until fhempy is back."""
+    if wsconnection is None:
+        return
+    try:
+        await asyncio.wait_for(
+            wsconnection.send(json_dumps({"msgtype": "stopping"})), 5
+        )
+    except Exception:
+        # connection lost already, FHEM notices that on its own
+        logger.debug("Couldn't announce the restart to FHEM", exc_info=True)
+
+
 async def send_default_response(hash, set_default_response):
     msg = {
         "msgtype": "set_update",

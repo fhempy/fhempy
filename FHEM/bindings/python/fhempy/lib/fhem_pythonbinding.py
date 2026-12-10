@@ -1014,6 +1014,7 @@ class fhempy:
         logger.info("Restart initiated...")
         self._stopping = True
         loop_watchdog.shutting_down()
+        await self.announce_stopping()
         await self.undefine_everywhere()
         self._stop()
 
@@ -1025,12 +1026,19 @@ class fhempy:
             logger.info("Shutdown initiated...")
             self._stopping = True
             loop_watchdog.shutting_down()
+            await self.announce_stopping()
             await self.undefine_everywhere()
             self._stop()
         else:
             logger.info("Shutdown is already running, keep calm.")
             asyncio.get_event_loop().remove_signal_handler(signal.SIGTERM)
             asyncio.get_event_loop().remove_signal_handler(signal.SIGINT)
+
+    async def announce_stopping(self):
+        """Only the core process is connected to FHEM, a worker's
+        connection leads to the core."""
+        if worker_group is None:
+            await fhem.send_stopping()
 
     async def undefine_everywhere(self):
         """Undefine the devices of the core and of all workers."""
