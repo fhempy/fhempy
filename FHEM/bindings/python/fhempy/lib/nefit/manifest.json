@@ -1,6 +1,7 @@
 {
   "requirements": [
-    "aionefit==0.14"
+    "pyaes==1.6.1",
+    "slixmpp==1.8.6"
   ],
   "installer": {
     "title": "Nefit / Bosch",

@@ -97,7 +97,7 @@ files = [
     {file = "aiodns-4.0.4-py3-none-any.whl", hash = "sha256:c24dd605bac70a1676ce503f967a98483ff163507198557d8e9db16267e6cfd2"},
     {file = "aiodns-4.0.4.tar.gz", hash = "sha256:cb10e0c0d2591636716ad2fe402e977c16d71bdaf76bb8cb49e8a6633596f736"},
 ]
-markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\""}
+markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\"", all = "sys_platform == \"linux\" or sys_platform == \"darwin\""}
 
 [package.dependencies]
 pycares = ">=5.0.0,<6"
@@ -465,21 +465,6 @@ aiohttp = ">=3"
 attrs = "*"
 multidict = "*"
 yarl = "*"
-
-[[package]]
-name = "aionefit"
-version = "0.14"
-description = "asyncio library for Bosch thermostats"
-optional = false
-python-versions = ">=3.5.0"
-groups = ["all"]
-files = [
-    {file = "aionefit-0.14.tar.gz", hash = "sha256:7d5c625112bd67ab588e2b33360b0b31558f7e0e6acd19dea604840da62483fa"},
-]
-
-[package.dependencies]
-pyaes = "*"
-slixmpp = "1.5.1"
 
 [[package]]
 name = "aiooui"
@@ -1571,7 +1556,7 @@ files = [
     {file = "cffi-2.1.1-cp315-cp315t-win_arm64.whl", hash = "sha256:d18e5ac0f2f03f4f518d3e23db0f0cad7faa1da8620e9c09461d443bbf6e6692"},
     {file = "cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be"},
 ]
-markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\" or platform_python_implementation != \"CPython\""}
+markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\" or platform_python_implementation != \"CPython\"", all = "sys_platform == \"linux\" or sys_platform == \"darwin\" or platform_python_implementation != \"PyPy\""}
 
 [package.dependencies]
 pycparser = {version = "*", markers = "implementation_name != \"PyPy\""}
@@ -4245,7 +4230,7 @@ files = [
     {file = "pycares-5.2.1-cp315-cp315t-win_arm64.whl", hash = "sha256:f5e33e287fbb25277f400667e46cd0e77f488917452cb520647de97a48ae5cd1"},
     {file = "pycares-5.2.1.tar.gz", hash = "sha256:3e89edc56a3745046676207958bf3dbf2971c5df0d64de9f7a893eba8bf255b4"},
 ]
-markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\""}
+markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\"", all = "sys_platform == \"linux\" or sys_platform == \"darwin\""}
 
 [package.dependencies]
 cffi = [
@@ -4284,7 +4269,7 @@ files = [
     {file = "pycparser-3.12-py3-none-any.whl", hash = "sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e"},
     {file = "pycparser-3.12.tar.gz", hash = "sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6"},
 ]
-markers = {main = "(sys_platform != \"android\" and sys_platform != \"ios\" or platform_python_implementation != \"CPython\") and implementation_name != \"PyPy\"", all = "implementation_name != \"PyPy\""}
+markers = {main = "(sys_platform != \"android\" and sys_platform != \"ios\" or platform_python_implementation != \"CPython\") and implementation_name != \"PyPy\"", all = "(sys_platform == \"linux\" or sys_platform == \"darwin\" or platform_python_implementation != \"PyPy\") and implementation_name != \"PyPy\""}
 
 [[package]]
 name = "pycryptodome"
@@ -5410,20 +5395,25 @@ pyjwt = "*"
 
 [[package]]
 name = "slixmpp"
-version = "1.5.1"
+version = "1.8.6"
 description = "Slixmpp is an elegant Python library for XMPP (aka Jabber)."
 optional = false
 python-versions = "*"
 groups = ["all"]
 files = [
-    {file = "slixmpp-1.5.1.tar.gz", hash = "sha256:665044678c4cfa1673a6b32294f5c0d7f371e60bef90c865d2ff76901f0827f1"},
+    {file = "slixmpp-1.8.6.tar.gz", hash = "sha256:60afcaa7c95a0fb9e7f1159cb70464a5558806d7abae29cd31e3fc883f9b8b0b"},
 ]
 
 [package.dependencies]
-aiodns = ">=1.0"
-aiohttp = "*"
+aiodns = {version = ">=1.0", markers = "sys_platform == \"linux\" or sys_platform == \"darwin\""}
 pyasn1 = "*"
 pyasn1_modules = "*"
+
+[package.extras]
+safer-xml-parsing = ["defusedxml"]
+xep-0363 = ["aiohttp"]
+xep-0444-compliance = ["emoji"]
+xep-0454 = ["cryptography"]
 
 [[package]]
 name = "smbus2"
@@ -6681,4 +6671,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "3582c3e41ea39ad7b0c277296a20a6a448dc31edb119509b34dbb7e98862581b"
+content-hash = "791c3d9e6fa0b17b802e63634e9d7d70fbbf524ec004bc4ebebd6efc8e03ba7e"
