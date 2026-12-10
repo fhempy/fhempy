@@ -39,7 +39,7 @@ UPD 2026-10-22_23:42:33 1869 www/fhempy/meross.png
 UPD 2026-10-22_23:42:33 3849 www/fhempy/miio.png
 UPD 2026-12-06_09:44:01 27183 www/fhempy/modules.js
 UPD 2026-12-08_18:15:06 34660 www/fhempy/modules.json
-UPD 2026-12-09_21:49:39 9094 www/fhempy/modules_news.json
+UPD 2026-12-10_19:53:22 8813 www/fhempy/modules_news.json
 UPD 2026-10-22_23:42:33 6803 www/fhempy/mqtt_ha_discovery.png
 UPD 2026-10-22_23:42:33 3910 www/fhempy/nefit.png
 UPD 2026-10-22_23:42:33 1628 www/fhempy/nespresso_ble.png
