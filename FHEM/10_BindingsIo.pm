@@ -137,6 +137,12 @@ my $loading_getlist_time = 120;
 # its payload, no reply or function reached fhempy anymore until a restart.
 # BindingsIo_writeAll waits until everything is sent, at most this long.
 my $write_timeout = 15;
+# fhempy announces a restart (update, set restart, systemctl restart) with
+# msgtype "stopping". Until the connection is back, functions aren't sent
+# anymore: the peer undefines its devices and exits, a function would only
+# wait into a timeout and log an error. The announcement is ignored after
+# this time, a peer which doesn't exit keeps working.
+my $stopping_max = 300;
 
 my $BindingsIo_devStateIconVersion = "1.6.1";
 # default devStateIcon 1.3.0 of fhempy 2.x, set before the default was remembered
@@ -601,6 +607,30 @@ BindingsIo_aliveCheckTimeout($) {
   }
 }
 
+# 1 while the peer announced a restart (msgtype stopping) and the
+# connection isn't set up again
+sub
+BindingsIo_peerStopping($) {
+  my ($hash) = @_;
+  my $since = $hash->{".peerStopping"};
+  return 0 if (!defined($since));
+  return 1 if (time - $since < $stopping_max);
+  delete $hash->{".peerStopping"};
+  return 0;
+}
+
+# A busy peer right after its (re)start loads all modules and might not
+# answer in time, the alive check closes the connection if it's really
+# stuck. Only a timeout of a running peer is an error, and only the first
+# of a series: the following ones wait for the same alive check.
+sub
+BindingsIo_timeoutLogLevel($) {
+  my ($hash) = @_;
+  return 3 if (defined($hash->{".aliveCheckSent"}));
+  return 3 if (time - ($hash->{connecttime} // 0) < $alive_check_startup_phase);
+  return 1;
+}
+
 sub
 BindingsIo_setIODevAttr($) {
   my ($hash) = @_;
@@ -644,6 +674,7 @@ BindingsIo_doInit($) {
   $hash->{messages_count} = {};
   $write_deep_recursion = 0;
   delete $hash->{".aliveCheckSent"};
+  delete $hash->{".peerStopping"};
   delete $hash->{".updateVersionSupported"};
   delete $hash->{".installPeerSupported"};
   RemoveInternalTimer($hash, 'BindingsIo_aliveCheckTimeout');
@@ -795,6 +826,20 @@ BindingsIo_Write($$$$$) {
     return undef;
   }
 
+  if ($function ne "event" && $function ne "events" && $function ne "eventlist"
+      && $function ne "update" && $function ne "restart" && $function ne "version"
+      && $function ne "checkUpdate" && $function ne "installPeer"
+      && BindingsIo_peerStopping($hash)) {
+    # the peer restarts and doesn't define devices anymore, don't wait for it
+    if ($function eq "Set" || $function eq "Get") {
+      my $arg = @$a[1];
+      return "" if (!defined($arg) || $arg eq "?");
+      Log3 $hash, 4, "BindingsIo ($hash->{NAME}): $devhash->{NAME} $function $arg not executed, $hash->{BindingType} is restarting";
+      return $hash->{BindingType}." is restarting, command not executed";
+    }
+    return undef;
+  }
+
   # FHEM is blocked while waiting, keep this short. fhempy answers Define
   # before it loads the module, so a long timeout isn't needed after connect.
   my $py_timeout = 3000;
@@ -873,15 +918,22 @@ BindingsIo_Write($$$$$) {
   my $t1 = time * 1000;
   while (1) {
     if (not defined(DevIo_IsOpen($hash))) {
-      Log3 $hash, 1, "BindingsIo ($hash->{NAME}): WARNING: Connection closed while waiting for function to finish (id: $waitingForId)";
+      # expected if the peer announced its restart
+      Log3 $hash, (BindingsIo_peerStopping($hash) ? 4 : 1), "BindingsIo ($hash->{NAME}): WARNING: Connection closed while waiting for function to finish ($msg{NAME} $msg{function}, id: $waitingForId)";
+      last;
+    }
+    if (BindingsIo_peerStopping($hash)) {
+      # announced while waiting, the peer doesn't answer anymore
+      Log3 $hash, 4, "BindingsIo ($hash->{NAME}): $msg{NAME} $msg{function} not finished, $hash->{BindingType} is restarting (id: $waitingForId)";
       last;
     }
     my $t2 = time * 1000;
     if (($t2 - $t1) > $py_timeout) {
       $timeouts = $timeouts + 1;
-      Log3 $hash, 1, "BindingsIo ($hash->{NAME}): ERROR: Timeout while waiting for function to finish (id: $waitingForId)";
-      # args and defargs might contain credentials
-      Log3 $hash, 1, "  NAME => $msg{NAME}, function => $msg{function}";
+      # one line (the doctor shows every error line on its own), args and
+      # defargs might contain credentials
+      my $level = BindingsIo_timeoutLogLevel($hash);
+      Log3 $hash, $level, "BindingsIo ($hash->{NAME}): ".($level == 1 ? "ERROR: " : "")."Timeout while waiting for function to finish ($msg{NAME} $msg{function}, id: $waitingForId)";
       BindingsIo_checkAlive($hash);
       last;
     }
@@ -1085,6 +1137,13 @@ sub BindingsIo_storeMessage($$) {
     Log3 $hash, 1, "BindingsIo ($hash->{NAME}): ERROR JSON: " . ($@ || "no JSON object");
     Log3 $hash, 1, "BindingsIo ($hash->{NAME}): received JSON was: " . $response;
     return "error";
+  }
+
+  if (($json->{msgtype} // "") eq "stopping") {
+    # handled right away, BindingsIo_Write might wait for a reply right now
+    $hash->{".peerStopping"} = time;
+    Log3 $hash, 3, "BindingsIo ($hash->{NAME}): $hash->{BindingType} is restarting, functions aren't sent until it's connected again";
+    return undef;
   }
 
   if (defined($json->{id})) {
