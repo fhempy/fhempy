@@ -3,9 +3,8 @@ import datetime
 import math
 import re
 
-from aionefit import NefitCore
-
 from .. import fhem, generic, utils
+from .nefit_core import NefitCore
 
 
 class nefit(generic.FhemModule):

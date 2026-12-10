@@ -484,21 +484,6 @@ multidict = "*"
 yarl = "*"
 
 [[package]]
-name = "aionefit"
-version = "0.14"
-description = "asyncio library for Bosch thermostats"
-optional = false
-python-versions = ">=3.5.0"
-groups = ["all"]
-files = [
-    {file = "aionefit-0.14.tar.gz", hash = "sha256:7d5c625112bd67ab588e2b33360b0b31558f7e0e6acd19dea604840da62483fa"},
-]
-
-[package.dependencies]
-pyaes = "*"
-slixmpp = "1.5.1"
-
-[[package]]
 name = "aiooui"
 version = "0.1.11"
 description = "Async OUI lookups"
@@ -6779,20 +6764,25 @@ pyjwt = "*"
 
 [[package]]
 name = "slixmpp"
-version = "1.5.1"
+version = "1.8.6"
 description = "Slixmpp is an elegant Python library for XMPP (aka Jabber)."
 optional = false
 python-versions = "*"
 groups = ["all"]
 files = [
-    {file = "slixmpp-1.5.1.tar.gz", hash = "sha256:665044678c4cfa1673a6b32294f5c0d7f371e60bef90c865d2ff76901f0827f1"},
+    {file = "slixmpp-1.8.6.tar.gz", hash = "sha256:60afcaa7c95a0fb9e7f1159cb70464a5558806d7abae29cd31e3fc883f9b8b0b"},
 ]
 
 [package.dependencies]
-aiodns = ">=1.0"
-aiohttp = "*"
+aiodns = {version = ">=1.0", markers = "sys_platform == \"linux\" or sys_platform == \"darwin\""}
 pyasn1 = "*"
 pyasn1_modules = "*"
+
+[package.extras]
+safer-xml-parsing = ["defusedxml"]
+xep-0363 = ["aiohttp"]
+xep-0444-compliance = ["emoji"]
+xep-0454 = ["cryptography"]
 
 [[package]]
 name = "smbus2"
@@ -8241,4 +8231,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "957d8a94769938c8cb023b65a144463afe423c4d9b1c5bd5284a67dd18d1bba9"
+content-hash = "5e714eacdfda072a3c56856661e8916d6fca477cb8de113665985b17f2dc90d5"
