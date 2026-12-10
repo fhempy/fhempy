@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.29.0 (2026-12-10)
+
+### Features
+
+- **geosphere**: Official weather of GeoSphere Austria for an address
+  ([#1302](https://github.com/fhempy/fhempy/pull/1302),
+  [`373bddb`](https://github.com/fhempy/fhempy/commit/373bddbe6d5ef3ff71baf2e0bb532b8358bcac16))
+
+
 ## v2.28.4 (2026-12-10)
 
 ### Bug Fixes

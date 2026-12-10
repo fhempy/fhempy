@@ -1,5 +1,18 @@
 [
  {
+  "id": "geosphere",
+  "version": "2.29.0",
+  "date": "2026-12-10",
+  "changes": [
+   "Official weather of GeoSphere Austria for an address"
+  ],
+  "added": {
+   "version": "2.29.0",
+   "date": "2026-12-10"
+  },
+  "new": true
+ },
+ {
   "id": "esphome",
   "version": "2.28.4",
   "date": "2026-12-10",
@@ -461,19 +474,5 @@
    "date": "2026-11-29"
   },
   "new": false
- },
- {
-  "id": "getting_started",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Checklist for a new FHEM, each step with one button",
-   "Chosen language shown as selected, not the other one"
-  ],
-  "added": {
-   "version": "2.28.0",
-   "date": "2026-12-09"
-  },
-  "new": true
  }
 ]
