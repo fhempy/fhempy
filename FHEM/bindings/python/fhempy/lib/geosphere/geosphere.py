@@ -196,23 +196,7 @@ class geosphere(generic.FhemModule):
             location["longitude"],
             NEARBY_STATIONS,
         )
-        wanted = api.option_station_id(self._attr_station) if self._attr_station else ""
-        station = None
-        if wanted:
-            station = next(
-                (s for s in nearby if s["id"] == wanted),
-                None,
-            )
-            if station is None:
-                station = next((s for s in self._stations if s["id"] == wanted), None)
-                if station is not None:
-                    station = api.nearest_stations(
-                        [station], location["latitude"], location["longitude"], 1
-                    )[0]
-                else:
-                    self.logger.warning(
-                        f"Station {wanted} not found, using the nearest station"
-                    )
+        station = self._wanted_station(location, nearby)
         station = station or nearby[0]
         self._station = station
         if [s["id"] for s in nearby] != [s["id"] for s in self._nearby]:
@@ -234,6 +218,22 @@ class geosphere(generic.FhemModule):
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
         return station
+
+    def _wanted_station(self, location, nearby):
+        """station of attr station (with distance), None: the nearest"""
+        if not self._attr_station:
+            return None
+        wanted = api.option_station_id(self._attr_station)
+        station = next((s for s in nearby if s["id"] == wanted), None)
+        if station is not None:
+            return station
+        station = next((s for s in self._stations if s["id"] == wanted), None)
+        if station is None:
+            self.logger.warning(f"Station {wanted} not found, using the nearest station")
+            return None
+        return api.nearest_stations(
+            [station], location["latitude"], location["longitude"], 1
+        )[0]
 
     # --- polling ---
 
@@ -612,7 +612,7 @@ class geosphere(generic.FhemModule):
         if await self._location_query():
             self._start_polls()
 
-    async def set_attr_station(self, hash):
+    def set_attr_station(self, hash):
         self._station = None
         if self._polls:
             self._polls["station"] = self._restart(

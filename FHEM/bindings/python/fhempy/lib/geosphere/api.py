@@ -275,20 +275,18 @@ def rain_outlook(timestamps, series, now, threshold=0.05, step_minutes=15):
         return sum(value for time, value, _ in steps if time < end)
 
     raining_now = steps[0][1] >= threshold
-    start = end = None
-    rain_type = None
-    peak = 0.0
-    for time, value, ptype in steps:
-        wet = value >= threshold
-        if wet:
-            peak = max(peak, value)
-            if rain_type is None and ptype is not None and int(ptype) != 255:
-                rain_type = int(ptype)
-        if raining_now:
-            if not wet and end is None:
-                end = time
-        elif wet and start is None:
-            start = time
+    wet_steps = [(time, value, ptype) for time, value, ptype in steps if value >= threshold]
+    # first change from the current state: rain starts or ends
+    change = next(
+        (time for time, value, _ in steps if (value >= threshold) != raining_now),
+        None,
+    )
+    start = None if raining_now else change
+    end = change if raining_now else None
+    rain_type = next(
+        (int(p) for _, _, p in wet_steps if p is not None and int(p) != 255), None
+    )
+    peak = max((value for _, value, _ in wet_steps), default=0.0)
     return {
         "raining": raining_now,
         "starts_in": None if raining_now or start is None else minutes(start),
@@ -326,8 +324,6 @@ def rain_summary(outlook, lang):
             return f"{kind} ({strength}), endet in {outlook['ends_in']} min"
         return f"{kind} ({strength}), ends in {outlook['ends_in']} min"
     if outlook["starts_in"] is not None:
-        if lang == "de":
-            return f"{kind} in {outlook['starts_in']} min ({strength})"
         return f"{kind} in {outlook['starts_in']} min ({strength})"
     if lang == "de":
         return f"trocken in den nächsten {hours} h"
