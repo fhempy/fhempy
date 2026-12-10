@@ -1,7 +1,7 @@
 {
   "requirements": [
     "luma_led-matrix==1.9.0",
-    "pillow==12.3.0",
+    "pillow==13.0.0",
     "rpi_gpio==0.7.1"
   ],
   "installer": {
