@@ -96,7 +96,7 @@ dbus-python = "==1.5.1"
 goodwe = "==0.4.10"
 greeclimate = "==4.3.2"
 habluetooth = "==7.2.1"
-httpx = "==0.28.1"
+httpx = "==0.29.0"
 huawei-solar = "==3.2.4"
 # hyundai_kia_connect_api 4.41 needs pycryptodome>=4, greeclimate 4.1 still pins <4,
 # fhempy installs it with an uv override (pkg_installer.UV_OVERRIDES)
