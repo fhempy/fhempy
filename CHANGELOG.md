@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v2.28.4 (2026-12-10)
+
+### Bug Fixes
+
+- **bindingsio**: No error flood while a fhempy peer restarts
+  ([#1301](https://github.com/fhempy/fhempy/pull/1301),
+  [`1e44564`](https://github.com/fhempy/fhempy/commit/1e445644ab5da85ce11237c62ada13c01c37c25a))
+
+- **esphome**: Update to esphome 2026.11.2 (filelock/pillow security fixes)
+  ([#1297](https://github.com/fhempy/fhempy/pull/1297),
+  [`5473e70`](https://github.com/fhempy/fhempy/commit/5473e70fefa4e15268b014fb20fbb9f8ba09ccbb))
+
+- **nefit**: Own copy of aionefit with slixmpp 1.8.6 (CVE-2022-45197)
+  ([#1300](https://github.com/fhempy/fhempy/pull/1300),
+  [`a4649f2`](https://github.com/fhempy/fhempy/commit/a4649f236c864d1cd97cbd1e469cbcdde218cda9))
+
+- **piclock**: Update pillow to 13.0.0 (security fixes)
+  ([#1298](https://github.com/fhempy/fhempy/pull/1298),
+  [`66b3681`](https://github.com/fhempy/fhempy/commit/66b368174e239599dabe4389ab02592dd6d47f84))
+
+- **ring**: Update ring_doorbell to 0.11.0 for oauthlib 4 (security fixes)
+  ([#1299](https://github.com/fhempy/fhempy/pull/1299),
+  [`f0b9f31`](https://github.com/fhempy/fhempy/commit/f0b9f31b3e0850ff32a04cb6a396714942aba2ae))
+
+
 ## v2.28.3 (2026-12-09)
 
 ### Bug Fixes

@@ -1,5 +1,49 @@
 [
  {
+  "id": "esphome",
+  "version": "2.28.4",
+  "date": "2026-12-10",
+  "changes": [
+   "Update to esphome 2026.11.2 (filelock/pillow security fixes)"
+  ],
+  "new": false
+ },
+ {
+  "id": "nefit",
+  "version": "2.28.4",
+  "date": "2026-12-10",
+  "changes": [
+   "Own copy of aionefit with slixmpp 1.8.6 (CVE-2022-45197)"
+  ],
+  "added": {
+   "version": "0.1.207",
+   "date": "2022-01-23"
+  },
+  "new": false
+ },
+ {
+  "id": "piclock",
+  "version": "2.28.4",
+  "date": "2026-12-10",
+  "changes": [
+   "Update pillow to 13.0.0 (security fixes)"
+  ],
+  "added": {
+   "version": "0.1.704",
+   "date": "2024-01-19"
+  },
+  "new": false
+ },
+ {
+  "id": "ring",
+  "version": "2.28.4",
+  "date": "2026-12-10",
+  "changes": [
+   "Update ring_doorbell to 0.11.0 for oauthlib 4 (security fixes)"
+  ],
+  "new": false
+ },
+ {
   "id": "alphaesscloud",
   "version": "2.28.3",
   "date": "2026-12-09",
@@ -231,19 +275,6 @@
   "new": false
  },
  {
-  "id": "nefit",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the readings can't be requested"
-  ],
-  "added": {
-   "version": "0.1.207",
-   "date": "2022-01-23"
-  },
-  "new": false
- },
- {
   "id": "nespresso_ble",
   "version": "2.28.3",
   "date": "2026-12-09",
@@ -438,48 +469,6 @@
   "changes": [
    "Checklist for a new FHEM, each step with one button",
    "Chosen language shown as selected, not the other one"
-  ],
-  "added": {
-   "version": "2.28.0",
-   "date": "2026-12-09"
-  },
-  "new": true
- },
- {
-  "id": "notifications",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Buttons which open a page (notify.link)",
-   "Login_failed/login_ok helpers for cloud modules",
-   "Modern bell icon at the top right, command field ends before it",
-   "Notification center with buttons in FHEMWEB"
-  ],
-  "added": {
-   "version": "2.28.0",
-   "date": "2026-12-09"
-  },
-  "new": true
- },
- {
-  "id": "bmw",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Expired login in the notification center"
-  ],
-  "added": {
-   "version": "2.28.0",
-   "date": "2026-12-09"
-  },
-  "new": true
- },
- {
-  "id": "voice_assistant",
-  "version": "2.28.0",
-  "date": "2026-12-09",
-  "changes": [
-   "Talk to FHEM by voice or text with Gemini, Claude or Ollama"
   ],
   "added": {
    "version": "2.28.0",
