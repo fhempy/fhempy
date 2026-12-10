@@ -7,7 +7,6 @@ import uuid
 
 import aiohttp
 from oauthlib.common import urldecode
-from oauthlib.oauth2 import OAuth2Error
 from ring_doorbell import Auth, Ring, RingEventListener
 from ring_doorbell.const import NAMESPACE_UUID, OAuth
 from ring_doorbell.exceptions import AuthenticationError
@@ -42,7 +41,11 @@ class RingAuth(Auth):
     """
 
     async def async_refresh_tokens(self):
-        try:
+        previous = self._token
+        async with self._refresh_lock:
+            if previous is not self._token:
+                # another request refreshed the token in the meantime
+                return self._token
             headers = {
                 "User-Agent": self.user_agent,
                 "hardware_id": self.hardware_id,
@@ -52,25 +55,8 @@ class RingAuth(Auth):
             body = self._oauth_client.prepare_refresh_body(
                 refresh_token=self._token["refresh_token"]
             )
-            resp = await self._session.request(
-                "POST",
-                OAuth.ENDPOINT,
-                data=dict(urldecode(body)),
-                headers=headers,
-                auth=self._auth,
-            )
-            async with resp:
-                text = await resp.text()
-            self._token = self._oauth_client.parse_request_body_response(
-                text, scope=OAuth.SCOPE
-            )
-        except OAuth2Error as ex:
-            raise AuthenticationError(ex) from ex
-
-        if self.token_updater is not None:
-            self.token_updater(self._token)
-
-        return self._token
+            # _request_token translates errors and calls token_updater
+            return await self._request_token(dict(urldecode(body)), headers)
 
 
 class ring(FhemModule):
