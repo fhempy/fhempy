@@ -1,0 +1,19 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Weather Austria (GeoSphere)",
+    "description": "Official weather of GeoSphere Austria: station values, rain in the next minutes, forecast with solar radiation and weather warnings. Just enter your address",
+    "category": "tools",
+    "order": 21,
+    "name": "weather_austria",
+    "icon": "🌦️",
+    "params": [
+      {
+        "label": "Address",
+        "placeholder": "Stephansplatz 1, Wien",
+        "help": "Address of your home, empty: location of FHEM (attr global latitude/longitude)",
+        "optional": true
+      }
+    ]
+  }
+}
