@@ -114,7 +114,7 @@ opencv-python-headless = "==5.1.0.95"
 paho-mqtt = "==1.6.1"
 pexpect = "==4.9.0"
 pillow = "==13.0.0"
-playwright = "==1.65.2"
+playwright = "==1.65.3"
 pysmlight = "==0.6.2"
 pyTibber = "==0.39.1"
 # pybluez 0.30 wasn't released yet, we use the github tag
