@@ -5555,14 +5555,14 @@ files = [
 
 [[package]]
 name = "tox"
-version = "4.67.17"
+version = "4.67.21"
 description = "tox is a generic virtualenv management and test command line tool"
 optional = false
 python-versions = ">=3.11"
 groups = ["dev"]
 files = [
-    {file = "tox-4.67.17-py3-none-any.whl", hash = "sha256:0bdd50bf5ef104cbaeaafdaa134188b554d6e5a426dd5fc381cb1ca245e823e5"},
-    {file = "tox-4.67.17.tar.gz", hash = "sha256:8b170aa8d97cd3020f221fb876902aa70878b9fcbdbd1440ab3a33502b6c4d4e"},
+    {file = "tox-4.67.21-py3-none-any.whl", hash = "sha256:23d38d6fdf3e63101e990d7ab96ce7dfe2b553bd49a9f1d842c06f0e96f5ca81"},
+    {file = "tox-4.67.21.tar.gz", hash = "sha256:4ba07e0fba341e3b16740fd227282bbb7098b856eafab6ee2d20140cff4d77c0"},
 ]
 
 [package.dependencies]
@@ -6671,4 +6671,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "791c3d9e6fa0b17b802e63634e9d7d70fbbf524ec004bc4ebebd6efc8e03ba7e"
+content-hash = "cd889027d4dfb6c33506c6fa58deeabfaf281074f967348157158471c975439d"
