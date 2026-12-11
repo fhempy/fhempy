@@ -5494,14 +5494,14 @@ test = ["pytest", "tornado (>=6.0)"]
 
 [[package]]
 name = "tinytuya"
-version = "1.21.1"
+version = "1.21.2"
 description = "Python module to interface with Tuya WiFi smart devices"
 optional = false
 python-versions = ">=3.10"
 groups = ["all"]
 files = [
-    {file = "tinytuya-1.21.1-py3-none-any.whl", hash = "sha256:2239b7fb1cfcb67705d5cedec5409e19af0b21c3d097f65416ae7cd5ec2d9fb0"},
-    {file = "tinytuya-1.21.1.tar.gz", hash = "sha256:037fd2e11f6bb2a1b879cfba226fa7e925fa43d42be52d718885bba3777b2ce7"},
+    {file = "tinytuya-1.21.2-py3-none-any.whl", hash = "sha256:edac1dc9726713d4f6a7fc0c31ca4e24860b9901f2a99911390d192b6a9737bb"},
+    {file = "tinytuya-1.21.2.tar.gz", hash = "sha256:062ad5d464facae9ceff701ee4a3e524ddac12183452c94335b0d67828a13071"},
 ]
 
 [package.dependencies]
@@ -6671,4 +6671,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "791c3d9e6fa0b17b802e63634e9d7d70fbbf524ec004bc4ebebd6efc8e03ba7e"
+content-hash = "a042a33b5258db5533c27b40e06bb9cb536d4867c289557102ef5d6b6334089e"
