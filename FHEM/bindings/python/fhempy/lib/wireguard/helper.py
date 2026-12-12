@@ -32,7 +32,7 @@ import sys
 import tempfile
 import zlib
 
-HELPER_VERSION = 4
+HELPER_VERSION = 5
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -69,6 +69,12 @@ MAX_NETWORKS = 64
 MAX_DOMAINS = 5000
 MAX_SERVICE_NETWORKS = 512
 DNSMASQ_DIR = "/etc/dnsmasq.d"
+# hotspot of NetworkManager (ipv4.method shared): its own dnsmasq
+NM_DNSMASQ_DIR = "/etc/NetworkManager/dnsmasq-shared.d"
+HOTSPOT_CONNECTION = "fhempy-hotspot"
+HOTSPOT_ADDRESS = "10.43.0.1/24"
+SSID = re.compile(r"^[^\x00-\x1f\x7f]{1,32}$")
+WIFI_PASSWORD = re.compile(r"^[\x20-\x7e]{8,63}$")
 ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
     "LANG": "C.UTF-8",
@@ -474,10 +480,12 @@ def client_check_config(data):
     if not isinstance(share, bool):
         raise Invalid("invalid share_network")
     services = client_check_services(data.get("services"))
-    if services and allowed != ["0.0.0.0/0"]:
-        raise Invalid("services need AllowedIPs 0.0.0.0/0")
+    hotspot = client_check_hotspot(data.get("hotspot"))
+    if (services or (hotspot and hotspot["all"])) and allowed != ["0.0.0.0/0"]:
+        raise Invalid("services and hotspot need AllowedIPs 0.0.0.0/0")
     return {
         "services": services,
+        "hotspot": hotspot,
         "interface": client_check_interface(data.get("interface")),
         "private_key": check_key(data.get("private_key")),
         "addresses": addresses,
@@ -558,6 +566,28 @@ def client_check_services(data):
     return {"domains": domains, "networks": networks}
 
 
+def client_check_hotspot(data):
+    """Wi-Fi interface of the hotspot, all: its devices send everything
+    through the VPN"""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise Invalid("invalid hotspot")
+    name = str(data.get("interface") or "")
+    if not IFNAME.match(name) or CLIENT_INTERFACE.match(name) or name == INTERFACE:
+        raise Invalid(f"invalid hotspot interface {name}")
+    everything = data.get("all", False)
+    if not isinstance(everything, bool):
+        raise Invalid("invalid hotspot all")
+    return {"interface": name, "all": everything}
+
+
+def client_policy(config):
+    """only marked packets go through the tunnel (services, hotspot)"""
+    hotspot = config.get("hotspot")
+    return bool(config.get("services") or (hotspot and hotspot["all"]))
+
+
 def client_table(interface):
     """routing table and firewall mark of a tunnel, 51900-51989"""
     return 51900 + zlib.crc32(interface.encode()) % 90
@@ -573,9 +603,21 @@ def client_nft(config):
     dnsmasq fills the set svc4 when a device looks up a service."""
     interface = config["interface"]
     mark = hex(client_table(interface))
-    nets = config["services"]["networks"]
+    nets = (config.get("services") or {}).get("networks") or []
     elements = f" elements = {{ {', '.join(nets)} }};" if nets else ""
     match = f'iifname != "{interface}" fib daddr type != local'
+    rules = [
+        f"    {match} ip daddr @svc4 meta mark set {mark}",
+        f"    {match} ip daddr @net4 meta mark set {mark}",
+    ]
+    hotspot = config.get("hotspot")
+    if hotspot and hotspot["all"]:
+        # everything of the hotspot devices except local networks
+        private = ", ".join(PRIVATE_NETWORKS)
+        rules.append(
+            f'    iifname "{hotspot["interface"]}" fib daddr type != local '
+            f"ip daddr != {{ {private} }} meta mark set {mark}"
+        )
     return "\n".join(
         [
             f"table inet {client_nft_name(interface)} {{",
@@ -583,8 +625,7 @@ def client_nft(config):
             f"  set net4 {{ type ipv4_addr; flags interval;{elements} }}",
             "  chain prerouting {",
             "    type filter hook prerouting priority mangle; policy accept;",
-            f"    {match} ip daddr @svc4 meta mark set {mark}",
-            f"    {match} ip daddr @net4 meta mark set {mark}",
+            *rules,
             "  }",
             "}",
             "",
@@ -606,9 +647,9 @@ def client_nft_path(interface):
     return os.path.join(CONFIG_DIR, client_check_interface(interface) + ".nft")
 
 
-def client_dnsmasq_path(interface):
+def client_dnsmasq_path(interface, directory=DNSMASQ_DIR):
     return os.path.join(
-        DNSMASQ_DIR, "fhempy-" + client_check_interface(interface) + ".conf"
+        directory, "fhempy-" + client_check_interface(interface) + ".conf"
     )
 
 
@@ -688,13 +729,13 @@ def client_render(config, lan=None, resolvconf=True):
         lines.append("DNS = " + ", ".join(config["dns"]))
     if config["mtu"]:
         lines.append(f"MTU = {config['mtu']}")
-    if config["services"]:
+    if client_policy(config):
         lines.append("Table = off")
-    if config["share_network"] or config["services"]:
+    if config["share_network"] or client_policy(config):
         lines.append("PostUp = sysctl -q -w net.ipv4.ip_forward=1")
         lines += ["PostUp = " + r for r in client_share_rules("I", config, lan)]
         lines += ["PostDown = " + r for r in client_share_rules("D", config, lan)]
-    if config["services"]:
+    if client_policy(config):
         lines += ["PostUp = " + r for r in client_policy_rules("I", config, lan)]
         lines += ["PostDown = " + r for r in client_policy_rules("D", config, lan)]
     lines += [
@@ -751,10 +792,14 @@ def client_cmd_apply(stdin):
     interface = config["interface"]
     if config["services"]:
         client_install_dnsmasq()
+    if config["hotspot"] and not os.path.isdir(
+        f"/sys/class/net/{config['hotspot']['interface']}"
+    ):
+        sys.exit(f"Wi-Fi {config['hotspot']['interface']} not found")
     path = client_config_path(interface)
     old = read(path) + read(client_nft_path(interface))
     new = client_render(config, client_default_interface(), resolvconf)
-    if config["services"]:
+    if client_policy(config):
         write_private(client_nft_path(interface), client_nft(config))
     write_private(path, new)
     changed = old != new + read(client_nft_path(interface))
@@ -765,7 +810,166 @@ def client_cmd_apply(stdin):
     if dns_changed or (changed and config["services"]):
         # new conf-file, and an empty set after the restart: fresh lookups
         client_restart_dnsmasq()
+        if config["hotspot"] and client_write_dnsmasq(config, NM_DNSMASQ_DIR):
+            # the dnsmasq of the NetworkManager hotspot reads it on restart
+            client_restart_hotspot()
+    elif config["hotspot"] and client_write_dnsmasq(config, NM_DNSMASQ_DIR):
+        client_restart_hotspot()
     return code
+
+
+def client_nmcli(*args):
+    return output(["nmcli", "-t", *args])
+
+
+def client_restart_hotspot():
+    """the NetworkManager hotspot again (its dnsmasq reads the new file)"""
+    code, out = client_nmcli("-f", "NAME,TYPE,DEVICE", "connection", "show", "--active")
+    for line in out.splitlines():
+        fields = line.split(":")
+        if len(fields) >= 3 and fields[0] and client_nm_mode(fields[0]) == "ap":
+            run(["nmcli", "connection", "up", fields[0]], stdout=subprocess.DEVNULL)
+
+
+def client_nm_mode(connection):
+    code, out = client_nmcli(
+        "-g", "802-11-wireless.mode", "connection", "show", connection
+    )
+    return out.strip() if code == 0 else ""
+
+
+def wifi_interfaces():
+    try:
+        names = sorted(os.listdir("/sys/class/net"))
+    except OSError:
+        return []
+    return [n for n in names if os.path.isdir(f"/sys/class/net/{n}/wireless")]
+
+
+def client_cmd_wifi():
+    """Wi-Fi of this computer: free for a hotspot (not the connection of
+    this computer), hotspots set up before (NetworkManager, hostapd)"""
+    result = {"interface": None, "free": False, "reason": "", "hotspots": []}
+    wifi = wifi_interfaces()
+    if not wifi:
+        result["reason"] = "no Wi-Fi"
+        print(json.dumps(result))
+        return 0
+    name = result["interface"] = wifi[0]
+    result["nm"] = shutil.which("nmcli", path=ENV["PATH"]) is not None
+    code, route = output(["ip", "-4", "route", "show", "default"])
+    if f"dev {name} " in route + " ":
+        result["reason"] = "Wi-Fi is the connection of this computer"
+    if result["nm"]:
+        code, out = client_nmcli("-f", "NAME,TYPE", "connection", "show")
+        for line in out.splitlines():
+            conn, _, kind = line.rpartition(":")
+            if kind != "802-11-wireless" or not conn:
+                continue
+            mode = client_nm_mode(conn)
+            if mode == "ap":
+                code, ssid = client_nmcli(
+                    "-g", "802-11-wireless.ssid", "connection", "show", conn
+                )
+                result["hotspots"].append(
+                    {
+                        "kind": "networkmanager",
+                        "name": conn[:64],
+                        "ssid": ssid.strip()[:32],
+                    }
+                )
+        code, out = client_nmcli("-f", "DEVICE,STATE,CONNECTION", "device")
+        for line in out.splitlines():
+            fields = line.split(":")
+            if fields[0] == name and fields[1] == "connected" and fields[2]:
+                if client_nm_mode(fields[2]) != "ap":
+                    result["reason"] = "Wi-Fi is the connection of this computer"
+    text = read("/etc/hostapd/hostapd.conf")
+    if text:
+        values = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+        result["hotspots"].append(
+            {
+                "kind": "hostapd",
+                "name": "hostapd",
+                "ssid": values.get("ssid", "")[:32],
+                "interface": values.get("interface", name)[:15],
+            }
+        )
+    result["free"] = not result["reason"]
+    print(json.dumps(result))
+    return 0
+
+
+def client_cmd_hotspot_up(stdin):
+    """own hotspot with NetworkManager: shared IPv4 (DHCP, DNS, NAT)"""
+    try:
+        data = json.loads(stdin.read() or "null")
+        if not isinstance(data, dict):
+            raise Invalid("invalid hotspot")
+        name = str(data.get("interface") or "")
+        ssid = str(data.get("ssid") or "")
+        password = str(data.get("password") or "")
+        if name not in wifi_interfaces():
+            raise Invalid(f"Wi-Fi {name} not found")
+        if not SSID.match(ssid):
+            raise Invalid("Wi-Fi name: 1 to 32 characters")
+        if not WIFI_PASSWORD.match(password):
+            raise Invalid("Wi-Fi password: 8 to 63 characters")
+    except (Invalid, ValueError) as exc:
+        sys.exit(str(exc))
+    if shutil.which("nmcli", path=ENV["PATH"]) is None:
+        sys.exit("NetworkManager is needed for the hotspot (Raspberry Pi OS Bookworm)")
+    run(
+        ["nmcli", "connection", "delete", HOTSPOT_CONNECTION],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    code, out = output(
+        [
+            "nmcli",
+            "connection",
+            "add",
+            "type",
+            "wifi",
+            "ifname",
+            name,
+            "con-name",
+            HOTSPOT_CONNECTION,
+            "autoconnect",
+            "yes",
+            "ssid",
+            ssid,
+            "802-11-wireless.mode",
+            "ap",
+            "802-11-wireless.band",
+            "bg",
+            "ipv4.method",
+            "shared",
+            "ipv4.addresses",
+            HOTSPOT_ADDRESS,
+            "ipv6.method",
+            "disabled",
+            "wifi-sec.key-mgmt",
+            "wpa-psk",
+            "wifi-sec.psk",
+            password,
+        ]
+    )
+    if code != 0:
+        sys.exit("creating the hotspot failed: " + out.strip()[-200:])
+    code, out = output(["nmcli", "connection", "up", HOTSPOT_CONNECTION])
+    if code != 0:
+        sys.exit("starting the hotspot failed: " + out.strip()[-200:])
+    return 0
+
+
+def client_cmd_hotspot_down():
+    run(
+        ["nmcli", "connection", "delete", HOTSPOT_CONNECTION],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return 0
 
 
 def client_install_dnsmasq():
@@ -787,9 +991,9 @@ def client_install_dnsmasq():
         sys.exit("dnsmasq without nftset support (needs 2.87 or newer)")
 
 
-def client_write_dnsmasq(config):
+def client_write_dnsmasq(config, directory=DNSMASQ_DIR):
     """True if the dnsmasq configuration changed"""
-    path = client_dnsmasq_path(config["interface"])
+    path = client_dnsmasq_path(config["interface"], directory)
     old = read(path)
     if not config["services"]:
         if old:
@@ -799,8 +1003,8 @@ def client_write_dnsmasq(config):
     new = client_dnsmasq(config)
     if new == old:
         return False
-    os.makedirs(DNSMASQ_DIR, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=DNSMASQ_DIR, prefix=".fhempy")
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".fhempy")
     # mkstemp: only root reads it, dnsmasq reads its files as root
     with os.fdopen(fd, "w") as f:
         f.write(new)
@@ -873,6 +1077,7 @@ def client_cmd_remove(interface):
         client_config_path(interface),
         client_nft_path(interface),
         client_dnsmasq_path(interface),
+        client_dnsmasq_path(interface, NM_DNSMASQ_DIR),
     ):
         try:
             os.remove(path)
@@ -1049,7 +1254,7 @@ def main(argv):
             "client-apply|client-status IF|client-connect IF|"
             "client-disconnect IF|client-remove IF|client-list|"
             "client-export NAME|client-stop-other NAME|client-start-other NAME|"
-            "client-check IF IP"
+            "client-check IF IP|client-wifi|client-hotspot-up|client-hotspot-down"
         )
     cmd, args = argv[0], argv[1:]
     if cmd == "version":
@@ -1064,6 +1269,9 @@ def main(argv):
         "uninstall": cmd_uninstall,
         "client-apply": lambda: client_cmd_apply(sys.stdin),
         "client-list": client_cmd_list,
+        "client-wifi": client_cmd_wifi,
+        "client-hotspot-up": lambda: client_cmd_hotspot_up(sys.stdin),
+        "client-hotspot-down": client_cmd_hotspot_down,
     }
     per_interface = {
         "client-status": client_cmd_status,

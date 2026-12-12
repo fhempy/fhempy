@@ -27,6 +27,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import time
 
 from .. import fhem, generic, utils
@@ -112,6 +113,23 @@ def remove_file(path):
         pass
 
 
+def wifi_password():
+    """easy to type: 3 groups of 4 letters/digits without look-alikes"""
+    alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+    return "-".join(
+        "".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3)
+    )
+
+
+def wifi_qr_text(ssid, password):
+    """text of a Wi-Fi QR code (phones join the network with it)"""
+
+    def esc(value):
+        return re.sub(r'([\\;,:"])', r"\\\1", value)
+
+    return f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;"
+
+
 TIMEZONE_COUNTRY = {
     "Europe/Vienna": "AT",
     "Europe/Berlin": "DE",
@@ -134,8 +152,8 @@ class TunnelDown(ConnectionError):
 
 class wireguard_client(RootHelper, generic.FhemModule):
     # the client-* commands came with version 3 of the helper
-    # client-* commands came with version 3, services with 4
-    min_helper_version = 4
+    # client-* commands came with version 3, services 4, hotspot 5
+    min_helper_version = 5
     root_reason = "A VPN connection needs root rights."
 
     def __init__(self, logger):
@@ -160,6 +178,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
             os.path.join(data_directory(), "services"), logger
         )
         self.test_results = {}
+        self.wifi = {}
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -184,6 +203,13 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "help": "Services through the VPN with traffic services, "
                     "comma separated, e.g. orf,servustv,netflix. Easiest: the "
                     "tiles on the device page. Known: " + ", ".join(services.SERVICES),
+                },
+                "hotspot_traffic": {
+                    "default": "all",
+                    "options": "all,same",
+                    "help": "Wi-Fi hotspot of this computer: all (default): "
+                    "its devices send everything through the VPN. same: like "
+                    "attr traffic (e.g. only the selected services).",
                 },
                 "custom_domains": {
                     "default": "",
@@ -241,6 +267,19 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "help": "Services through the VPN (sets attr services), "
                     "e.g. <code>services orf,servustv</code>, "
                     "<code>services none</code>.",
+                },
+                "hotspot": {
+                    "argsh": ["ssid", "password"],
+                    "help": "Own Wi-Fi of this computer whose devices go "
+                    "through the VPN, e.g. <code>hotspot ssid=TV-VPN</code> "
+                    "(password generated if missing). Only if the Wi-Fi of "
+                    "this computer isn't its own connection.",
+                },
+                "hotspot_off": {"help": "Switch the own Wi-Fi off and delete it."},
+                "hotspot_adopt": {
+                    "args": ["name"],
+                    "help": "Take over a hotspot set up before (shown on the "
+                    "device page): its devices go through the VPN.",
                 },
                 "test": {
                     "help": "Checks for every selected service if it goes "
@@ -309,6 +348,9 @@ class wireguard_client(RootHelper, generic.FhemModule):
         if self._started and self.config:
             self.create_async_task(self.update_catalog(force_apply=True))
 
+    def set_attr_hotspot_traffic(self, hash):
+        self.reapply()
+
     def set_attr_custom_domains(self, hash):
         self.test_results = {}
         self.reapply()
@@ -367,9 +409,12 @@ class wireguard_client(RootHelper, generic.FhemModule):
             if any(":" in a for a in self.config["addresses"]):
                 nets.append("::/0")
             return nets
-        if self.services_mode():
+        if self.services_mode() or self.hotspot_all():
             return ["0.0.0.0/0"]
         return self.split_networks()
+
+    def hotspot_all(self):
+        return bool(self.config.get("hotspot")) and self._attr_hotspot_traffic != "same"
 
     def split_networks(self):
         """the remote networks without those which collide here"""
@@ -431,6 +476,12 @@ class wireguard_client(RootHelper, generic.FhemModule):
             if not self.full_tunnel()
             else [],
             "services": self.services_config(),
+            "hotspot": {
+                "interface": self.config["hotspot"]["interface"],
+                "all": self.hotspot_all(),
+            }
+            if self.config.get("hotspot")
+            else None,
             "peer": {
                 "public_key": peer["public_key"],
                 "preshared_key": peer.get("preshared_key"),
@@ -534,6 +585,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         while not await self.check_helper():
             await asyncio.sleep(SETUP_INTERVAL)
         await self.find_tunnels()
+        await self.check_wifi()
         if self.config.get("wanted", True):
             await self.apply()
         self.poll(
@@ -663,6 +715,80 @@ class wireguard_client(RootHelper, generic.FhemModule):
         return f"VPN could not be started: {error}" if error else ""
 
     # --- tunnels set up by hand (e.g. wg0) ---
+
+    # --- own Wi-Fi (hotspot) ---
+
+    async def check_wifi(self):
+        if self.helper_problem:
+            return
+        code, out = await self.run_helper("client-wifi", limit=30)
+        try:
+            self.wifi = json.loads(out) if code == 0 else {}
+        except ValueError:
+            self.wifi = {}
+
+    async def set_hotspot(self, hash, params):
+        error = self.check_ready()
+        if error:
+            return error
+        await self.check_wifi()
+        if not self.wifi.get("interface"):
+            return "This computer has no Wi-Fi"
+        if not self.wifi.get("free") and not self.config.get("hotspot"):
+            return (
+                "The Wi-Fi of this computer is its own connection to the "
+                "network, it can't be a hotspot at the same time"
+            )
+        ssid = str(params.get("ssid") or "fhempy-VPN")
+        password = str(params.get("password") or wifi_password())
+        hotspot = {
+            "interface": self.wifi["interface"],
+            "ssid": ssid,
+            "password": password,
+        }
+        async with self._lock:
+            code, out = await self.run_helper(
+                "client-hotspot-up", stdin=json.dumps(hotspot), limit=60
+            )
+        if code != 0:
+            return "Hotspot failed: " + last_line(out)
+        self.config["hotspot"] = {**hotspot, "own": True}
+        await self.save_config()
+        await self.apply_and_check()
+        return ""
+
+    async def set_hotspot_adopt(self, hash, params):
+        error = self.check_ready()
+        if error:
+            return error
+        await self.check_wifi()
+        name = str(params.get("name") or "")
+        found = next(
+            (h for h in self.wifi.get("hotspots", []) if h.get("name") == name),
+            None,
+        )
+        if found is None:
+            return f"No hotspot {name} found"
+        self.config["hotspot"] = {
+            "interface": found.get("interface") or self.wifi.get("interface"),
+            "ssid": found.get("ssid", ""),
+            "adopted": name,
+        }
+        await self.save_config()
+        await self.apply_and_check()
+        return ""
+
+    async def set_hotspot_off(self, hash, params):
+        hotspot = self.config.get("hotspot")
+        if not hotspot:
+            return "No hotspot"
+        if hotspot.get("own") and not self.helper_problem:
+            await self.run_helper("client-hotspot-down")
+        del self.config["hotspot"]
+        await self.save_config()
+        await self.apply_and_check()
+        await self.check_wifi()
+        return ""
 
     async def find_tunnels(self):
         """client tunnels in /etc/wireguard which fhempy didn't set up"""
@@ -986,7 +1112,69 @@ class wireguard_client(RootHelper, generic.FhemModule):
         return (
             "<div class='wgcCard'><h4>VPN connection</h4>"
             f"<table class='wgcTable'>{table}</table>{''.join(notes)}"
-            f"{self.share_html()}{self.buttons_html()}</div>" + self.traffic_html()
+            f"{self.share_html()}{self.buttons_html()}</div>"
+            + self.traffic_html()
+            + self.hotspot_html()
+        )
+
+    def hotspot_html(self):
+        """own Wi-Fi whose devices go through the VPN"""
+        name = self.hash["NAME"]
+        hotspot = self.config.get("hotspot")
+        if hotspot:
+            qr = ""
+            password = ""
+            if hotspot.get("password"):
+                password = f"<br>Password: <b>{html.escape(hotspot['password'])}</b>"
+                qr = server.qr_image(wifi_qr_text(hotspot["ssid"], hotspot["password"]))
+            how = (
+                "Everything of its devices goes through the VPN."
+                if self.hotspot_all()
+                else "Its devices use the VPN like set above."
+            )
+            off = self.js_set(f"set {name} hotspot_off")
+            return (
+                "<div class='wgcCard'><h4>Wi-Fi for the VPN</h4><table><tr><td>"
+                f"{qr}</td><td style='vertical-align:top;padding-left:12px'>"
+                f"Wi-Fi name: <b>{html.escape(hotspot.get('ssid') or '?')}</b>"
+                f"{password}<br><br>Connect the TV, tablet... to this Wi-Fi "
+                f"(scan the code with the phone). {how}<br><br>"
+                f"<button type='button' onclick=\"{off}\">"
+                "Switch the Wi-Fi off</button></td></tr></table></div>"
+            )
+        if not self.wifi.get("interface"):
+            return ""
+        found = "".join(
+            f"<li><b>{html.escape(h.get('ssid') or h.get('name', ''))}</b> "
+            "<button type='button' onclick=\""
+            + self.js_set(f"set {name} hotspot_adopt {h.get('name', '')}")
+            + '">Use it for the VPN</button></li>'
+            for h in self.wifi.get("hotspots", [])
+            if re.match(r"^[A-Za-z0-9_.-]{1,64}$", str(h.get("name", "")))
+        )
+        if found:
+            found = (
+                "<p>This computer already has a Wi-Fi hotspot. Its devices can "
+                f"go through the VPN:</p><ul>{found}</ul>"
+            )
+        if not self.wifi.get("free"):
+            return (
+                "<div class='wgcCard'><h4>Wi-Fi for the VPN</h4>"
+                f"{found}<p>The Wi-Fi of this computer is its own connection "
+                "to the network, so it can't be a hotspot. Connect this "
+                "computer with a network cable to use it.</p></div>"
+            )
+        return (
+            "<div class='wgcCard'><h4>Wi-Fi for the VPN</h4>"
+            f"{found}<p>This computer can open its own Wi-Fi: every device in "
+            "it (e.g. a TV) goes through the VPN, nothing to set on the "
+            "device.</p><form onsubmit=\"return wgcCmd('set ' + "
+            + html.escape(json.dumps(name))
+            + " + ' hotspot ssid=' + this.s.value.replace(/\\s/g, '_'))\">"
+            "<label>Wi-Fi name <input name='s' value='fhempy-VPN' "
+            "maxlength='32'></label> <button type='submit'>Create Wi-Fi"
+            "</button></form><small>The password is created for you and shown "
+            "here with a QR code.</small></div>"
         )
 
     def js_set(self, command):
