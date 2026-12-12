@@ -1,18 +1,16 @@
 [
  {
   "id": "wireguard_client",
-  "version": "2.30.0",
+  "version": "2.30.1",
   "date": "2026-12-12",
   "changes": [
-   "New VPN client module",
-   "Only selected services through the VPN",
-   "Own Wi-Fi hotspot through the VPN"
+   "Use a running VPN connection as it is"
   ],
   "added": {
    "version": "2.30.0",
    "date": "2026-12-12"
   },
-  "new": true
+  "new": false
  },
  {
   "id": "tuya_smartlife",

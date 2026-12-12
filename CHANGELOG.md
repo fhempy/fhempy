@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.30.1 (2026-12-12)
+
+### Bug Fixes
+
+- **wireguard_client**: Use a running VPN connection as it is
+  ([#1312](https://github.com/fhempy/fhempy/pull/1312),
+  [`b4a44bd`](https://github.com/fhempy/fhempy/commit/b4a44bd646511c24f3e7cb0db5e6ab4494c0a5f4))
+
+
 ## v2.30.0 (2026-12-12)
 
 ### Features
