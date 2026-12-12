@@ -2,6 +2,22 @@
 
 <!-- version list -->
 
+## v2.30.0 (2026-12-12)
+
+### Features
+
+- **wireguard_client**: New VPN client module ([#1309](https://github.com/fhempy/fhempy/pull/1309),
+  [`a219741`](https://github.com/fhempy/fhempy/commit/a2197419ca7f835584a35c10adc19ecfe85ad03f))
+
+- **wireguard_client**: Only selected services through the VPN
+  ([#1310](https://github.com/fhempy/fhempy/pull/1310),
+  [`6245e8c`](https://github.com/fhempy/fhempy/commit/6245e8c3285a0027e131394dad41c21c3cc8ac3b))
+
+- **wireguard_client**: Own Wi-Fi hotspot through the VPN
+  ([#1311](https://github.com/fhempy/fhempy/pull/1311),
+  [`e892fc2`](https://github.com/fhempy/fhempy/commit/e892fc2e5ad7398a5d76e43eedae409d3cf3c655))
+
+
 ## v2.29.1 (2026-12-12)
 
 ### Bug Fixes

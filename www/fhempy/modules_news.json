@@ -1,5 +1,20 @@
 [
  {
+  "id": "wireguard_client",
+  "version": "2.30.0",
+  "date": "2026-12-12",
+  "changes": [
+   "New VPN client module",
+   "Only selected services through the VPN",
+   "Own Wi-Fi hotspot through the VPN"
+  ],
+  "added": {
+   "version": "2.30.0",
+   "date": "2026-12-12"
+  },
+  "new": true
+ },
+ {
   "id": "tuya_smartlife",
   "version": "2.29.1",
   "date": "2026-12-12",
@@ -455,19 +470,6 @@
   "added": {
    "version": "2.21.0",
    "date": "2026-11-18"
-  },
-  "new": false
- },
- {
-  "id": "googlecast",
-  "version": "2.28.1",
-  "date": "2026-12-09",
-  "changes": [
-   "Delete TTS files on undefine without error"
-  ],
-  "added": {
-   "version": "0.1.137",
-   "date": "2021-10-12"
   },
   "new": false
  }
