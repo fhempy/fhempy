@@ -13,6 +13,7 @@ from tuya_sharing import (
 from tuya_sharing.exceptions import ApiRequestException
 
 import fhempy.lib.fhem as fhem
+import fhempy.lib.fhem_pythonbinding as fpb
 import fhempy.lib.utils as utils
 from fhempy.lib.core import notify
 
@@ -234,7 +235,8 @@ class tuya_smartlife_setup:
                 dp_timestamps=None,
             ):
                 self.logger.debug(f"update_device received for {device.id}")
-                for dev in t_cloud_setup.tuya_devices:
+                # copy: devices register on the event loop meanwhile
+                for dev in list(t_cloud_setup.tuya_devices):
                     if dev.id == device.id:
                         try:
                             asyncio.run_coroutine_threadsafe(
@@ -254,6 +256,9 @@ class tuya_smartlife_setup:
 
             async def add_fhem_device(self, device: CustomerDevice):
                 await t_cloud_setup._create_fhem_device(device.name, device.id)
+                # the MQTT connection is running already, subscribe the new
+                # device, otherwise it never gets updates
+                t_cloud_setup.subscribe_device(device.id)
 
             def remove_device(self, device_id: str):
                 self.logger.info(f"remove_device received for {device_id}")
@@ -304,9 +309,18 @@ class tuya_smartlife_setup:
         self.device_manager.add_device_listener(listener)
 
         self._ready = True
+        # FHEM devices of a former instance (defmod, disable) or of the former
+        # login (relogin) still point to the old instance or device objects
+        self._reattach_devices()
 
         await self._init_devices()
 
+        # The cloud MQTT connection only gets updates for devices which are
+        # set_up when it starts (also on its 2h renewal). The FHEM devices
+        # register a few seconds later, so mark all devices of the account
+        # here, otherwise random devices never get updates after a restart.
+        for device in self.device_manager.device_map.values():
+            device.set_up = True
         await utils.run_blocking(functools.partial(self._start_mq))
         await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "connected", 1)
         await notify.login_ok(self.hash)
@@ -362,7 +376,41 @@ class tuya_smartlife_setup:
         return self._ready
 
     def register_tuya_device(self, device):
-        self._t_devicelist.append(device)
+        if device not in self._t_devicelist:
+            self._t_devicelist.append(device)
+        self.subscribe_device(device.id)
+
+    def subscribe_device(self, device_id):
+        """Subscribe a device the running MQTT connection doesn't know yet."""
+        manager = self.device_manager
+        cloud_device = manager.device_map.get(device_id) if manager else None
+        if cloud_device is None:
+            return
+        cloud_device.set_up = True
+        mq = getattr(manager, "mq", None)
+        if mq is None or cloud_device in mq.device:
+            # not started yet: refresh_mq takes all set_up devices
+            return
+        try:
+            if mq.client is None:
+                # not connected yet, subscribed in on_connect
+                mq.device.append(cloud_device)
+            else:
+                mq.subscribe_device(device_id, cloud_device)
+        except Exception:
+            self.logger.exception(f"Failed to subscribe {device_id}")
+
+    def _reattach_devices(self):
+        for instance in list(fpb.loadedModuleInstances.values()):
+            child = getattr(instance, "device", None)
+            if child is None or not hasattr(child, "reattach"):
+                continue
+            if getattr(child, "_t_setupdev", None) != self.hash["NAME"]:
+                continue
+            try:
+                child.reattach(self)
+            except Exception:
+                self.logger.exception("Failed to reattach device")
 
     def unregister_tuya_device(self, device):
         # the device registers only after the setup device is ready

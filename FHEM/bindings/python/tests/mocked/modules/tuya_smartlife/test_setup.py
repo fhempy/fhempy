@@ -154,6 +154,7 @@ async def test_undefine_stops_cloud_mqtt(mocker):
     mocker.patch.object(setup, "_init_devices", mocker.AsyncMock())
     manager = mocker.patch.object(tss, "Manager").return_value
     manager.mq = None
+    manager.device_map = {}
     mq = mocker.Mock()
 
     def refresh_mq():
@@ -198,3 +199,137 @@ async def test_mqtt_started_after_delete_is_stopped(mocker):
 
     mq.stop.assert_called_once()
     assert manager.mq is None
+
+
+def _connected_setup(mocker, tss, device_map, name="testsmartlife"):
+    mock_fhem.readings.pop(name, None)
+    fhemdev = mocker.Mock()
+    fhemdev.hash = {"NAME": name}
+    setup = tss.tuya_smartlife_setup(logging.getLogger(__name__), fhemdev)
+    setup.terminal_id = "t"
+    setup.endpoint = "https://example.invalid"
+    setup.token_info = {}
+    mocker.patch.object(setup, "_init_devices", mocker.AsyncMock())
+    manager = mocker.Mock()
+    manager.mq = None
+    manager.device_map = device_map
+    mocker.patch.object(tss, "Manager", return_value=manager)
+    return setup, manager
+
+
+def _cloud_device(device_id):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(id=device_id, name=device_id, set_up=False, status={})
+
+
+@pytest.mark.asyncio
+async def test_all_devices_subscribed_when_mqtt_starts(mocker):
+    # issue 1307: devices which registered after the MQTT start never got
+    # updates, it hit random devices after each restart
+    mock_fhem.mock_module(mocker)
+    await check_and_install_dependencies("tuya_smartlife")
+    from fhempy.lib.tuya_smartlife import tuya_smartlife_setup as tss
+
+    devices = {i: _cloud_device(i) for i in ("a", "b", "c")}
+    setup, manager = _connected_setup(mocker, tss, devices)
+    subscribed = []
+
+    def refresh_mq():
+        subscribed.extend(d.id for d in devices.values() if d.set_up)
+        manager.mq = mocker.Mock(device=[], client=None)
+
+    manager.refresh_mq.side_effect = refresh_mq
+
+    await setup.connect_to_smartlife()
+
+    assert sorted(subscribed) == ["a", "b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_device_registered_after_mqtt_start_is_subscribed(mocker):
+    mock_fhem.mock_module(mocker)
+    await check_and_install_dependencies("tuya_smartlife")
+    from fhempy.lib.tuya_smartlife import tuya_smartlife_setup as tss
+
+    known, late, offline = _cloud_device("a"), _cloud_device("b"), _cloud_device("c")
+    fhemdev = mocker.Mock()
+    fhemdev.hash = {"NAME": "testsmartlife"}
+    setup = tss.tuya_smartlife_setup(logging.getLogger(__name__), fhemdev)
+    setup.device_manager = manager = mocker.Mock()
+    manager.device_map = {"a": known, "b": late, "c": offline}
+    manager.mq = mq = mocker.Mock(device=[known], client=mocker.Mock())
+    # like SharingMQ.subscribe_device
+    mq.subscribe_device.side_effect = lambda dev_id, dev: mq.device.append(dev)
+
+    setup.register_tuya_device(mocker.Mock(id="a"))
+    mq.subscribe_device.assert_not_called()
+
+    child = mocker.Mock(id="b")
+    setup.register_tuya_device(child)
+    setup.register_tuya_device(child)
+    mq.subscribe_device.assert_called_once_with("b", late)
+    assert setup.tuya_devices.count(child) == 1
+    assert late.set_up
+
+    # not connected yet: on_connect subscribes the device list
+    mq.client = None
+    setup.register_tuya_device(mocker.Mock(id="c"))
+    assert offline in mq.device
+    mq.subscribe_device.assert_called_once()
+
+    # unknown ids are ignored
+    setup.subscribe_device("x")
+
+
+@pytest.mark.asyncio
+async def test_devices_follow_a_new_setup_instance(mocker):
+    # defmod/disable of the setup device creates a new instance, relogin a
+    # new device manager: the FHEM devices must get updates again
+    mock_fhem.mock_module(mocker)
+    await check_and_install_dependencies("tuya_smartlife")
+    from fhempy.lib import fhem_pythonbinding as fpb
+    from fhempy.lib.tuya_smartlife import tuya_smartlife_device as tsd
+    from fhempy.lib.tuya_smartlife import tuya_smartlife_setup as tss
+
+    old_setup = mocker.Mock()
+    child_fhemdev = mocker.Mock()
+    child_fhemdev.hash = {"NAME": "tuya_smartlife_a"}
+    child = tsd.tuya_smartlife_device(logging.getLogger(__name__), child_fhemdev)
+    child._t_setupdev = "testsmartlife"
+    child._t_deviceid = "a"
+    child.tuyaiot = old_setup
+    child.device = _cloud_device("a")
+    child.update = mocker.AsyncMock()
+    child_fhemdev.device = child
+    waiting = tsd.tuya_smartlife_device(logging.getLogger(__name__), mocker.Mock())
+    waiting._t_setupdev = "testsmartlife"
+    waiting._t_deviceid = "b"
+    waiting.tuyaiot = None
+    other = tsd.tuya_smartlife_device(logging.getLogger(__name__), mocker.Mock())
+    other._t_setupdev = "othersetup"
+    other._t_deviceid = "a"
+    other.tuyaiot = old_setup
+    other.device = None
+    mocker.patch.dict(
+        fpb.loadedModuleInstances,
+        {
+            "tuya_smartlife_a": child_fhemdev,
+            "tuya_smartlife_b": mocker.Mock(device=waiting),
+            "other": mocker.Mock(device=other),
+            "plain": mocker.Mock(spec=[]),
+        },
+    )
+
+    new_device = _cloud_device("a")
+    setup, manager = _connected_setup(mocker, tss, {"a": new_device})
+    manager.refresh_mq.side_effect = lambda: None
+
+    await setup.connect_to_smartlife()
+
+    old_setup.unregister_tuya_device.assert_called_once_with(child)
+    assert child.tuyaiot is setup
+    assert child.device is new_device
+    assert setup.tuya_devices == [child]
+    assert waiting.tuyaiot is None
+    assert other.tuyaiot is old_setup
