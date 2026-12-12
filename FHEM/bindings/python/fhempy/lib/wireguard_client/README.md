@@ -35,10 +35,17 @@ Then open the device page and paste the configuration of the server. Where to ge
   `add_client <name> network=192.168.2.0/24` (with the network of this site), then *Download* on its device page.
 - **OpenWrt, VPN provider**: export the WireGuard configuration of a new peer / device.
 
-**Already have a tunnel set up by hand** (e.g. `/etc/wireguard/wg0.conf`)? The device page lists the client
-connections it finds there (not the VPN server of the module wireguard, not configurations without `Endpoint`).
-*Take over* (`set <name> adopt wg0`) imports it and stops and disables the old `wg-quick@wg0`, so that only one
-tunnel runs. Its file stays, if the new tunnel can't be started the old one runs again as before.
+**Already have a VPN connection on this computer** (e.g. `/etc/wireguard/wg0.conf` set up by hand, or
+`wgfhempy` which `add_site` of the module wireguard set up on this Pi)? It is simply used as it is: if exactly one
+connection runs, the device takes it on define by itself, otherwise the device page lists the client connections
+it finds (not the VPN server of the module wireguard, not configurations without `Endpoint`) and *Use it*
+(`set <name> adopt wg0`) chooses one. Nothing of it is changed or restarted: fhempy watches it (readings,
+notification) and restarts it when it has no connection. `disconnect`/`connect` stop and start it, `remove`
+only forgets it (it keeps running).
+
+To choose what goes through the VPN (only some services) or for the own Wi-Fi fhempy has to manage the connection
+itself: *Let fhempy manage it* (`set <name> manage`) imports it and stops and disables the old `wg-quick@wg0`, so
+that only one tunnel runs. Its file stays, if the new tunnel can't be started the old one runs again as before.
 
 `set <name> import <base64>` does the same as the form (the text base64 encoded, so that newlines survive).
 
@@ -61,8 +68,8 @@ sudo python3 /opt/fhem/.fhempy/.../fhempy/lib/wireguard/helper.py install fhem
 
 It installs `wireguard-tools` (and `iptables` if missing), copies a small helper to
 `/usr/local/sbin/fhempy-wireguard` and allows `fhem` to run only this helper with sudo
-(`/etc/sudoers.d/fhempy-wireguard`). It is the same helper as for the VPN server of the module wireguard (version 3
-or newer has the commands for tunnels, an older one is installed again by the setup). The helper writes the
+(`/etc/sudoers.d/fhempy-wireguard`). It is the same helper as for the VPN server of the module wireguard (version 6
+or newer is needed, an older one is installed again by the setup). The helper writes the
 WireGuard configuration itself from checked values.
 Commands of an imported configuration (`PostUp`, `PreUp`, ...) and `Table`, `FwMark`, `ListenPort` are never taken
 over, the device page lists what was left out.
@@ -128,7 +135,8 @@ as it is. Routing rules for it in a taken over tunnel (`PostUp`) are not taken o
 - `set <name> reconnect`: restart the connection now.
 - `set <name> route remote|all|services`, `set <name> services <ids>`, `set <name> test`: see above.
 - `set <name> hotspot`, `hotspot_off`, `hotspot_adopt <name>`: own Wi-Fi, see above.
-- `set <name> adopt <tunnel>`: take over a tunnel set up by hand.
+- `set <name> adopt <tunnel>`: use a VPN connection of this computer as it is.
+- `set <name> manage`: let fhempy manage the connection used as it is (needed for services and own Wi-Fi).
 - `set <name> remove`: disconnect and delete the configuration of this computer.
 - `get <name> config`: the configuration as used (private key hidden).
 
