@@ -32,7 +32,7 @@ import sys
 import tempfile
 import zlib
 
-HELPER_VERSION = 5
+HELPER_VERSION = 6
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -1049,7 +1049,7 @@ def client_cmd_check(interface, address):
 
 def client_cmd_status(interface):
     """wg show dump of the interface, exit code 3 if it isn't running"""
-    code, out = output(["wg", "show", client_check_interface(interface), "dump"])
+    code, out = output(["wg", "show", any_tunnel(interface), "dump"])
     if code != 0:
         print("not running")
         return 3
@@ -1093,19 +1093,28 @@ def client_cmd_remove(interface):
 
 
 def other_tunnel(name):
-    """a tunnel set up by hand: not the server, not one of fhempy's"""
+    """a tunnel set up by hand (or by the add_site of the wireguard module
+    on another computer): not the server here, not one of fhempy's
+    wireguard_client"""
     name = str(name or "")
-    if (
-        not IFNAME.match(name)
-        or name == INTERFACE
-        or CLIENT_INTERFACE.match(name)
-        or name.startswith(".")
-    ):
+    if not IFNAME.match(name) or CLIENT_INTERFACE.match(name) or name.startswith("."):
         raise Invalid(f"invalid tunnel {name}")
     path = os.path.join(CONFIG_DIR, name + ".conf")
     if os.path.islink(path) or not os.path.isfile(path):
         raise Invalid(f"no tunnel {name}")
+    # wgfhempy: a server of the wireguard module here has no Endpoint, a
+    # site set up by add_site connects to the server
+    if name == INTERFACE and not tunnel_endpoint(read(path)):
+        raise Invalid(f"{name} is the VPN server of this computer")
     return name, path
+
+
+def any_tunnel(name):
+    """a tunnel of wireguard_client or one which it uses as it is"""
+    try:
+        return client_check_interface(name)
+    except Invalid:
+        return other_tunnel(name)[0]
 
 
 def tunnel_endpoint(text):
@@ -1166,12 +1175,18 @@ def client_cmd_stop_other(name):
     return 0
 
 
-def client_cmd_start_other(name):
-    """undo: the take over failed"""
+def client_cmd_start_other(name, restart=False):
+    """starts a tunnel used as it is (also after a reboot), restart: the
+    server name is resolved again"""
     name, _ = other_tunnel(name)
     if has_systemd():
         run(["systemctl", "enable", "--quiet", "wg-quick@" + name])
-        return run(["systemctl", "start", "wg-quick@" + name]).returncode
+        action = "restart" if restart else "start"
+        return run(["systemctl", action, "wg-quick@" + name]).returncode
+    if client_interface_up(name):
+        if not restart:
+            return 0
+        run(["wg-quick", "down", name], stderr=subprocess.DEVNULL)
     return run(["wg-quick", "up", name]).returncode
 
 
@@ -1254,6 +1269,7 @@ def main(argv):
             "client-apply|client-status IF|client-connect IF|"
             "client-disconnect IF|client-remove IF|client-list|"
             "client-export NAME|client-stop-other NAME|client-start-other NAME|"
+            "client-restart-other NAME|"
             "client-check IF IP|client-wifi|client-hotspot-up|client-hotspot-down"
         )
     cmd, args = argv[0], argv[1:]
@@ -1281,6 +1297,7 @@ def main(argv):
         "client-export": client_cmd_export,
         "client-stop-other": client_cmd_stop_other,
         "client-start-other": client_cmd_start_other,
+        "client-restart-other": lambda name: client_cmd_start_other(name, True),
     }
     try:
         if cmd == "client-check" and len(args) == 2:

@@ -225,6 +225,11 @@ class FakeHelper:
         self.version = str(helper.HELPER_VERSION)
         self.export = fritzbox_conf()
         self.other = []
+        self.other_running = {"wg0": True}
+        self.tunnels = [
+            {"name": "wg0", "endpoint": "home.example.com:51820", "running": True},
+            {"name": "wg1", "endpoint": "other.example.com:51820", "running": True},
+        ]
         self.vpn_addresses = set()
         self.hotspot = None
         self.wifi = {
@@ -248,8 +253,14 @@ class FakeHelper:
             self.applied.append(helper.client_check_config(json.loads(stdin)))
             self.running = True
             return 0, ""
+        if cmd[0] == "client-status" and not helper.CLIENT_INTERFACE.match(cmd[1]):
+            if not self.other_running.get(cmd[1]):
+                return 3, "not running"
+            return 0, (
+                f"PRIV\tPUB\t0\toff\n{SERVER_KEY}\t{PSK}\t198.51.100.4:58211\t"
+                f"192.168.178.0/24\t{self.handshake}\t4200000\t1300000\t25\n"
+            )
         if cmd[0] == "client-status":
-            assert helper.CLIENT_INTERFACE.match(cmd[1])
             if not self.running:
                 return 3, "not running"
             return 0, (
@@ -257,15 +268,18 @@ class FakeHelper:
                 f"192.168.178.0/24\t{self.handshake}\t4200000\t1300000\t25\n"
             )
         if cmd == ["client-list"]:
-            return 0, json.dumps(
-                [{"name": "wg0", "endpoint": "home.example.com:51820", "running": True}]
-            )
+            return 0, json.dumps(self.tunnels)
         if cmd[0] == "client-export":
             if cmd[1] != "wg0":
                 return 1, f"no tunnel {cmd[1]}"
             return 0, self.export
-        if cmd[0] in ("client-stop-other", "client-start-other"):
+        if cmd[0] in (
+            "client-stop-other",
+            "client-start-other",
+            "client-restart-other",
+        ):
             self.other.append(cmd)
+            self.other_running[cmd[1]] = cmd[0] != "client-stop-other"
             return 0, ""
         if cmd == ["client-wifi"]:
             return 0, json.dumps(self.wifi)
@@ -448,34 +462,82 @@ async def test_keeps_config_after_restart(module):
 
 
 @pytest.mark.asyncio
-async def test_adopt_tunnel_set_up_by_hand(module):
+async def test_adopt_uses_tunnel_as_it_is(module):
     await wait_for(lambda: module.found)
-    assert readings()["state"].startswith("found wg0")
+    assert readings()["state"].startswith("found wg0, wg1")
     page = module.detail_html()
     assert "VPN connections on this computer" in page and "adopt wg0" in page
     assert "no tunnel wg9" in await module.set_adopt(module.hash, {"name": "wg9"})
     module.fake.handshake = int(time.time())
     assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
-    assert module.fake.other[0][0] == "client-stop-other"
-    assert module.config["adopted"] == "wg0"
-    assert module.fake.applied[-1]["peer"]["host"] == "abc123.myfritz.net"
+    # kept running, not stopped, nothing written
+    assert module.fake.other == [["client-start-other", "wg0"]]
+    assert module.fake.applied == []
+    assert module.config["external"] == "wg0" and module.interface == "wg0"
     await wait_for(lambda: readings().get("state") == "connected")
+    assert readings()["routed"] == "192.168.178.0/24, 0.0.0.0/0"
+    page = module.detail_html()
+    assert "used as it is" in page and "Let fhempy manage it" in page
+    assert "Only some services" not in page
+    assert "set manage first" in await module.set_route(module.hash, {"what": "all"})
+    assert "set manage first" in await module.set_hotspot(module.hash, {})
+    assert "/etc/wireguard/wg0.conf" in await module.get_config(module.hash, {})
     assert "already" in await module.set_adopt(module.hash, {"name": "wg0"})
+    # reconnect restarts it, disconnect stops it
+    await module.set_reconnect(module.hash, {})
+    assert module.fake.other[-1] == ["client-restart-other", "wg0"]
+    assert await module.set_disconnect(module.hash, {}) == ""
+    assert module.fake.other[-1] == ["client-stop-other", "wg0"]
+    assert await module.set_connect(module.hash, {}) == ""
+    assert module.fake.other[-1] == ["client-start-other", "wg0"]
+    # remove: fhempy forgets it, the tunnel stays
+    assert await module.set_remove(module.hash, {}) == ""
+    assert module.fake.other[-1] == ["client-start-other", "wg0"]
+    assert module.config == {}
 
 
 @pytest.mark.asyncio
-async def test_adopt_fails_restores_old_tunnel(module):
+async def test_manage_takes_tunnel_over(module):
     await wait_for(lambda: module.found)
+    assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
+    assert await module.set_manage(module.hash, {}) == ""
+    assert module.fake.other[-1] == ["client-stop-other", "wg0"]
+    assert module.config["adopted"] == "wg0" and not module.external
+    assert module.interface.startswith("wgc")
+    assert module.fake.applied[-1]["peer"]["host"] == "abc123.myfritz.net"
+    assert "already" in await module.set_manage(module.hash, {})
+
+
+@pytest.mark.asyncio
+async def test_manage_fails_restores_old_tunnel(module):
+    await wait_for(lambda: module.found)
+    assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
     module.fake.fail_apply = "wg-quick failed"
-    error = await module.set_adopt(module.hash, {"name": "wg0"})
+    error = await module.set_manage(module.hash, {})
     assert "wg0 runs again" in error
-    assert [c[0] for c in module.fake.other] == [
+    assert [c[0] for c in module.fake.other[-2:]] == [
         "client-stop-other",
         "client-start-other",
     ]
-    assert module.config == {}
+    assert module.config["external"] == "wg0"
     module.fake.export = "[Interface]\n"
-    assert "can't be taken over" in await module.set_adopt(module.hash, {"name": "wg0"})
+    assert "can't be used" in await module.set_manage(module.hash, {})
+
+
+@pytest.mark.asyncio
+async def test_running_tunnel_is_used_by_itself(module):
+    """define on a computer with one running connection (e.g. a site set
+    up by the wireguard module): it is simply used further"""
+    await module.Undefine(module.hash)
+    module.fake.tunnels = module.fake.tunnels[:1]
+    module.fake.handshake = int(time.time())
+    mod = wireguard_client.wireguard_client(logger)
+    await mod.Define({"NAME": NAME, "FHEMPYTYPE": "wireguard_client"}, [], {})
+    await wait_for(lambda: mod.config.get("external") == "wg0")
+    await wait_for(lambda: readings().get("state") == "connected")
+    assert module.fake.other == [["client-start-other", "wg0"]]
+    assert module.fake.applied == []
+    await mod.Undefine(mod.hash)
 
 
 def test_helper_finds_tunnels_set_up_by_hand(tmp_path, mocker, capsys):
@@ -484,7 +546,6 @@ def test_helper_finds_tunnels_set_up_by_hand(tmp_path, mocker, capsys):
     client = "[Interface]\nPrivateKey = x\n[Peer]\nEndpoint = vpn.example.com:51820\n"
     (tmp_path / "wg0.conf").write_text(client)
     (tmp_path / "wg1.conf").write_text("[Interface]\nListenPort = 1\n[Peer]\n")
-    (tmp_path / "wgfhempy.conf").write_text(client)
     (tmp_path / "wgcsite.conf").write_text(client)
     (tmp_path / "evil.conf").symlink_to(tmp_path / "wg0.conf")
     helper.client_cmd_list()
@@ -493,9 +554,30 @@ def test_helper_finds_tunnels_set_up_by_hand(tmp_path, mocker, capsys):
     ]
     helper.client_cmd_export("wg0")
     assert capsys.readouterr().out == client
+    # wgfhempy: the server of the wireguard module here is no connection
+    (tmp_path / "wgfhempy.conf").write_text("[Interface]\nListenPort = 51820\n[Peer]\n")
     for name in ("wg1", "evil", "../wg0", "wgfhempy", "wgcsite"):
         with pytest.raises((helper.Invalid, SystemExit)):
             helper.client_cmd_export(name)
+    with pytest.raises(helper.Invalid):
+        helper.any_tunnel("wgfhempy")
+    assert helper.any_tunnel("wgcsite") == "wgcsite"
+    assert helper.any_tunnel("wg0") == "wg0"
+
+
+def test_helper_finds_site_set_up_by_wireguard_module(tmp_path, mocker, capsys):
+    """add_site of the wireguard module sets up wgfhempy as a connection to
+    the server: it can be used"""
+    mocker.patch.object(helper, "CONFIG_DIR", str(tmp_path))
+    mocker.patch.object(helper, "output", lambda args: (0, ""))
+    site = "[Interface]\nPrivateKey = x\n[Peer]\nEndpoint = home.example.com:51820\n"
+    (tmp_path / "wgfhempy.conf").write_text(site)
+    helper.client_cmd_list()
+    assert json.loads(capsys.readouterr().out) == [
+        {"name": "wgfhempy", "endpoint": "home.example.com:51820", "running": True}
+    ]
+    helper.client_cmd_export("wgfhempy")
+    assert capsys.readouterr().out == site
 
 
 @pytest.mark.asyncio
