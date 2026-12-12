@@ -632,7 +632,7 @@ async def test_only_some_services(module, mocker):
     page = module.detail_html()
     assert "ORF ON" in page and "wgcSvc wgcOn" in page and "Test now" in page
 
-    async def resolve(domain, server="127.0.0.1", timeout=3):
+    async def resolve(domain, server="127.0.0.1", seconds=3):
         return {"orf.at": ["194.232.104.140"], "netflix.com": ["3.3.3.3"]}[domain]
 
     mocker.patch.object(services, "resolve", resolve)
