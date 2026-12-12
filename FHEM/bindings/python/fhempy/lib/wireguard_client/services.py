@@ -13,6 +13,13 @@ import time
 V2FLY_URL = (
     "https://raw.githubusercontent.com/v2fly/domain-list-community/master/data/{}"
 )
+# address ranges of services that are reached without DNS names (Netflix
+# Open Connect AS2906, Telegram), data file next to this module
+with open(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "networks.json"),
+    encoding="utf-8",
+) as _file:
+    NETWORKS = json.load(_file)
 V2FLY_REFRESH = 7 * 24 * 3600
 V2FLY_DEPTH = 4
 DOMAIN = re.compile(
@@ -86,21 +93,6 @@ SERVICES = {
             "nflxso.net",
         ],
         "v2fly": ["netflix"],
-        # Netflix Open Connect (AS2906)
-        "networks": [
-            "23.246.0.0/18",
-            "37.77.184.0/21",
-            "45.57.0.0/17",
-            "64.120.128.0/17",
-            "66.197.128.0/17",
-            "108.175.32.0/20",
-            "185.2.220.0/22",
-            "185.9.188.0/22",
-            "192.173.64.0/18",
-            "198.38.96.0/19",
-            "198.45.48.0/20",
-            "208.75.76.0/22",
-        ],
     },
     "disney": {
         "name": "Disney+",
@@ -228,14 +220,6 @@ SERVICES = {
         "color": "#229ed9",
         "domains": ["telegram.org", "t.me", "telegram.me", "telesco.pe"],
         "v2fly": ["telegram"],
-        "networks": [
-            "91.108.4.0/22",
-            "91.108.8.0/22",
-            "91.108.12.0/22",
-            "91.108.16.0/22",
-            "91.108.56.0/22",
-            "149.154.160.0/20",
-        ],
     },
     "whatsapp": {
         "name": "WhatsApp",
@@ -369,11 +353,10 @@ class Catalog:
         if name in seen or depth > V2FLY_DEPTH or not re.match(r"^[a-z0-9-!]+$", name):
             return []
         seen.add(name)
-        async with asyncio.timeout(20):
-            async with session.get(V2FLY_URL.format(name)) as resp:
-                if resp.status != 200:
-                    return []
-                text = await resp.text()
+        async with asyncio.timeout(20), session.get(V2FLY_URL.format(name)) as resp:
+            if resp.status != 200:
+                return []
+            text = await resp.text()
         domains, includes = parse_v2fly(text)
         for include in includes:
             domains += await self.fetch(session, include, depth + 1, seen)
@@ -415,7 +398,7 @@ class Catalog:
 
     @staticmethod
     def networks(ids):
-        return [n for sid in ids for n in SERVICES[sid].get("networks", [])]
+        return [n for sid in ids for n in NETWORKS.get(sid, [])]
 
 
 def dns_query(name, qid=0x4648):
@@ -449,7 +432,7 @@ def dns_answers(data):
     return result
 
 
-async def resolve(name, server="127.0.0.1", timeout=3):
+async def resolve(name, server="127.0.0.1", seconds=3):
     """IPv4 addresses of name from the DNS server (dnsmasq of this
     computer, so that it puts them into the set)"""
     loop = asyncio.get_running_loop()
@@ -469,7 +452,7 @@ async def resolve(name, server="127.0.0.1", timeout=3):
     )
     try:
         transport.sendto(dns_query(name))
-        async with asyncio.timeout(timeout):
+        async with asyncio.timeout(seconds):
             return dns_answers(await answer)
     finally:
         transport.close()

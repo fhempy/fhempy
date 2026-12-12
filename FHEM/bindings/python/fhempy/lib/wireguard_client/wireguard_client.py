@@ -38,6 +38,7 @@ from ..wireguard.root import RootHelper
 from . import conf, services
 
 ICON = "secur_locked"
+JSON_LT = "\\u003c"  # no </script> inside JSON in HTML
 # WireGuard renews the handshake every 2 minutes while packets flow (the
 # keepalive makes sure they do): older means the tunnel is dead
 STALE_SECONDS = 180
@@ -888,7 +889,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
     async def test_service(self, domain):
         try:
             addresses = await services.resolve(domain)
-        except (OSError, TimeoutError, IndexError, ValueError):
+        except (OSError, IndexError, ValueError):
             return False
         for address in addresses[:3]:
             code, out = await self.run_helper(
@@ -1057,7 +1058,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         )
 
     def import_form(self):
-        name = html.escape(json.dumps(self.hash["NAME"]).replace("<", "\\u003c"))
+        name = html.escape(json.dumps(self.hash["NAME"]).replace("<", JSON_LT))
         return (
             "<form class='wgcImport' onsubmit='return wgcImport(this," + name + ")'>"
             "<textarea name='conf' rows='8' placeholder='[Interface]&#10;"
@@ -1178,7 +1179,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     def js_set(self, command):
         """onclick: FHEM command, reload the page after"""
-        cmd = json.dumps(command).replace("<", "\\u003c")
+        cmd = json.dumps(command).replace("<", JSON_LT)
         return html.escape(f"wgcCmd({cmd})", quote=True)
 
     def traffic_html(self):
@@ -1240,7 +1241,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
                 f"{html.escape(info['name'])}{mark}</button>"
             )
         presets = "".join(
-            f"<button type='button' class='wgcChip' onclick=\""
+            "<button type='button' class='wgcChip' onclick=\""
             + self.js_set(
                 f"set {name} services "
                 + ",".join(dict.fromkeys(selected + preset["services"]))
@@ -1311,7 +1312,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     def command_button(self, cmd, label):
         """button which runs set <device> <cmd>, reloads the page after"""
-        command = json.dumps(f"set {self.hash['NAME']} {cmd}").replace("<", "\\u003c")
+        command = json.dumps(f"set {self.hash['NAME']} {cmd}").replace("<", JSON_LT)
         js = html.escape(
             f"FW_cmd(FW_root+'?cmd='+encodeURIComponent({command})+'&XHR=1',"
             "function(r){if(r)FW_okDialog(r);else location.reload();})"

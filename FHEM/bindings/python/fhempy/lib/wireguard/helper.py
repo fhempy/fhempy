@@ -523,6 +523,23 @@ def client_default_interface():
     return None
 
 
+def client_check_domain(value):
+    value = str(value).lower().rstrip(".")
+    if not HOSTNAME.match(value) or "." not in value:
+        raise Invalid(f"invalid domain {value[:80]}")
+    return value
+
+
+def client_check_service_network(value):
+    try:
+        net = ipaddress.IPv4Network(str(value), strict=False)
+    except ValueError:
+        raise Invalid(f"invalid network {value}") from None
+    if net.prefixlen < 8 or net.is_private:
+        raise Invalid(f"invalid service network {net}")
+    return str(net)
+
+
 def client_check_services(data):
     """domains and address ranges which go through the VPN, None: no
     selection (remote networks or everything)"""
@@ -530,23 +547,20 @@ def client_check_services(data):
         return None
     if not isinstance(data, dict):
         raise Invalid("invalid services")
-    domains = []
-    for value in client_list(data.get("domains"), MAX_DOMAINS, "domains"):
-        value = str(value).lower().rstrip(".")
-        if not HOSTNAME.match(value) or "." not in value:
-            raise Invalid(f"invalid domain {value[:80]}")
-        if value not in domains:
-            domains.append(value)
-    networks = []
-    for value in client_list(data.get("networks"), MAX_SERVICE_NETWORKS, "networks"):
-        try:
-            net = ipaddress.IPv4Network(str(value), strict=False)
-        except ValueError:
-            raise Invalid(f"invalid network {value}") from None
-        if net.prefixlen < 8 or net.is_private:
-            raise Invalid(f"invalid service network {net}")
-        if str(net) not in networks:
-            networks.append(str(net))
+    domains = list(
+        dict.fromkeys(
+            client_check_domain(value)
+            for value in client_list(data.get("domains"), MAX_DOMAINS, "domains")
+        )
+    )
+    networks = list(
+        dict.fromkeys(
+            client_check_service_network(value)
+            for value in client_list(
+                data.get("networks"), MAX_SERVICE_NETWORKS, "networks"
+            )
+        )
+    )
     if not domains and not networks:
         raise Invalid("no services selected")
     return {"domains": domains, "networks": networks}
@@ -991,9 +1005,9 @@ def client_write_dnsmasq(config, directory=DNSMASQ_DIR):
         return False
     os.makedirs(directory, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".fhempy")
+    # mkstemp: only root reads it, dnsmasq reads its files as root
     with os.fdopen(fd, "w") as f:
         f.write(new)
-    os.chmod(tmp, 0o644)
     os.replace(tmp, path)
     return True
 
