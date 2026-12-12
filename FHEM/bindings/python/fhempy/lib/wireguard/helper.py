@@ -13,6 +13,9 @@ This installs wireguard-tools (and iptables if missing), copies the helper to
 /usr/local/sbin (owned by root, fhem can't change it) and allows fhem to run
 it with sudo without password.
 
+The module wireguard_client uses the same helper (commands client-*) for
+its tunnels to VPN servers elsewhere, interfaces wgc<name>.
+
 Only the Python standard library is used, it runs with the system Python.
 """
 
@@ -28,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 
-HELPER_VERSION = 2
+HELPER_VERSION = 3
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -50,6 +53,15 @@ MAX_PEERS = 250
 
 USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 IFNAME = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
+# module wireguard_client: one interface per VPN server elsewhere
+CLIENT_INTERFACE = re.compile(r"^wgc[a-z0-9]{1,12}$")
+HOSTNAME = re.compile(
+    r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
+MAX_ADDRESSES = 4
+MAX_DNS = 4
+MAX_NETWORKS = 64
 ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
     "LANG": "C.UTF-8",
@@ -65,7 +77,11 @@ class Invalid(Exception):
 def run(args, **kwargs):
     # stdin may hold the sudo password line (NOPASSWD): never pass it on
     kwargs.setdefault("stdin", subprocess.DEVNULL)
-    return subprocess.run(args, env=ENV, check=False, **kwargs)
+    try:
+        return subprocess.run(args, env=ENV, check=False, **kwargs)
+    except OSError as err:
+        # program missing (e.g. wg before the install)
+        return subprocess.CompletedProcess(args, 127, str(err).encode(), b"")
 
 
 def output(args):
@@ -361,6 +377,361 @@ def cmd_stop():
     return 0
 
 
+# --- tunnels of the module wireguard_client (this computer is the client
+# of a VPN server elsewhere): own interfaces wgc<name>, wgfhempy is never
+# touched. PostUp/PreUp of imported configurations never get here, the only
+# PostUp lines are the fixed ones of client_share_rules.
+
+
+def client_list(values, maximum, what):
+    if values is None:
+        return []
+    if not isinstance(values, list) or len(values) > maximum:
+        raise Invalid(f"invalid {what}")
+    return values
+
+
+def client_check_interface(name):
+    name = str(name or "")
+    if not CLIENT_INTERFACE.match(name):
+        raise Invalid(f"invalid interface {name}")
+    return name
+
+
+def client_config_path(interface):
+    return os.path.join(CONFIG_DIR, client_check_interface(interface) + ".conf")
+
+
+def client_unit(interface):
+    return "wg-quick@" + client_check_interface(interface)
+
+
+def client_check_networks(values, what="networks"):
+    networks = []
+    for value in client_list(values, MAX_NETWORKS, what):
+        try:
+            net = ipaddress.ip_network(str(value), strict=False)
+        except ValueError:
+            raise Invalid(f"invalid network {value}") from None
+        if str(net) not in networks:
+            networks.append(str(net))
+    return networks
+
+
+def client_check_int(value, low, high, what, optional=False):
+    if optional and value in (None, ""):
+        return None
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise Invalid(f"invalid {what}")
+    if not low <= value <= high:
+        raise Invalid(f"invalid {what}")
+    return value
+
+
+def client_check_endpoint_host(value):
+    value = str(value or "")
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        pass
+    if not HOSTNAME.match(value):
+        raise Invalid("invalid endpoint")
+    return value
+
+
+def client_check_config(data):
+    """the checked values of the configuration fhempy sends"""
+    if not isinstance(data, dict):
+        raise Invalid("configuration must be an object")
+    addresses = []
+    for value in client_list(data.get("addresses"), MAX_ADDRESSES, "addresses"):
+        try:
+            addresses.append(str(ipaddress.ip_interface(str(value))))
+        except ValueError:
+            raise Invalid(f"invalid address {value}") from None
+    if not addresses:
+        raise Invalid("an address is needed")
+    dns = []
+    for value in client_list(data.get("dns"), MAX_DNS, "dns"):
+        try:
+            dns.append(str(ipaddress.ip_address(str(value))))
+        except ValueError:
+            raise Invalid(f"invalid DNS server {value}") from None
+    peer = data.get("peer")
+    if not isinstance(peer, dict):
+        raise Invalid("invalid peer")
+    allowed = client_check_networks(peer.get("allowed_ips"), "allowed IPs")
+    if not allowed:
+        raise Invalid("no allowed IPs")
+    share = data.get("share_network", False)
+    if not isinstance(share, bool):
+        raise Invalid("invalid share_network")
+    return {
+        "interface": client_check_interface(data.get("interface")),
+        "private_key": check_key(data.get("private_key")),
+        "addresses": addresses,
+        "dns": dns,
+        "mtu": client_check_int(data.get("mtu"), 576, 9000, "MTU", optional=True),
+        "share_network": share,
+        "remote_networks": client_check_networks(data.get("remote_networks")),
+        "peer": {
+            "public_key": check_key(peer.get("public_key")),
+            "preshared_key": (
+                check_key(peer.get("preshared_key"))
+                if peer.get("preshared_key")
+                else None
+            ),
+            "host": client_check_endpoint_host(peer.get("host")),
+            "port": client_check_int(peer.get("port"), 1, 65535, "endpoint port"),
+            "allowed_ips": allowed,
+            "keepalive": client_check_int(
+                peer.get("keepalive"), 0, 65535, "keepalive", optional=True
+            ),
+        },
+    }
+
+
+def client_default_interface():
+    """network interface of the default route (the local network)"""
+    code, out = output(["ip", "-4", "route", "show", "default"])
+    if code == 0:
+        for line in out.splitlines():
+            words = line.split()
+            if "dev" in words[:-1]:
+                name = words[words.index("dev") + 1]
+                if IFNAME.match(name) and not CLIENT_INTERFACE.match(name):
+                    return name
+    return None
+
+
+def client_share_rules(action, config, lan):
+    """devices of the local network reach the remote networks through this
+    computer (it is their route), and the other side reaches the local
+    network. NAT both ways: the other side needs no route to the local
+    network, the local devices none back to the remote networks."""
+    rules = [
+        f"iptables -{action} FORWARD -i %i -j ACCEPT",
+        f"iptables -{action} FORWARD -o %i -j ACCEPT",
+        f"iptables -t nat -{action} POSTROUTING -o %i -j MASQUERADE",
+    ]
+    if lan:
+        rules += [
+            f"iptables -t nat -{action} POSTROUTING -s {net} -o {lan} -j MASQUERADE"
+            for net in config["remote_networks"]
+            if ipaddress.ip_network(net).version == 4
+            and ipaddress.ip_network(net).prefixlen > 0
+        ]
+    rules.append(
+        f"iptables -t mangle -{action} FORWARD -p tcp --tcp-flags SYN,RST SYN "
+        "-j TCPMSS --clamp-mss-to-pmtu"
+    )
+    return rules
+
+
+def client_endpoint(peer):
+    host = peer["host"]
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{host}:{peer['port']}"
+
+
+def client_render(config, lan=None, resolvconf=True):
+    """wg-quick configuration, only from checked values"""
+    peer = config["peer"]
+    lines = [
+        "# written by fhempy (module wireguard_client), changes are overwritten",
+        "[Interface]",
+        f"PrivateKey = {config['private_key']}",
+        "Address = " + ", ".join(config["addresses"]),
+    ]
+    if config["dns"] and resolvconf:
+        lines.append("DNS = " + ", ".join(config["dns"]))
+    if config["mtu"]:
+        lines.append(f"MTU = {config['mtu']}")
+    if config["share_network"]:
+        lines.append("PostUp = sysctl -q -w net.ipv4.ip_forward=1")
+        lines += ["PostUp = " + r for r in client_share_rules("I", config, lan)]
+        lines += ["PostDown = " + r for r in client_share_rules("D", config, lan)]
+    lines += [
+        "",
+        "[Peer]",
+        f"PublicKey = {peer['public_key']}",
+    ]
+    if peer["preshared_key"]:
+        lines.append(f"PresharedKey = {peer['preshared_key']}")
+    lines += [
+        f"Endpoint = {client_endpoint(peer)}",
+        "AllowedIPs = " + ", ".join(peer["allowed_ips"]),
+    ]
+    if peer["keepalive"]:
+        lines.append(f"PersistentKeepalive = {peer['keepalive']}")
+    return "\n".join(lines) + "\n"
+
+
+def client_interface_up(interface):
+    return output(["wg", "show", interface])[0] == 0
+
+
+def client_start(interface, restart):
+    if has_systemd():
+        run(["systemctl", "enable", "--quiet", client_unit(interface)])
+        action = "restart" if restart else "start"
+        return run(["systemctl", action, client_unit(interface)]).returncode
+    if restart and client_interface_up(interface):
+        run(["wg-quick", "down", interface], stderr=subprocess.DEVNULL)
+    return run(["wg-quick", "up", interface]).returncode
+
+
+def client_stop(interface):
+    if has_systemd():
+        run(["systemctl", "disable", "--quiet", client_unit(interface)])
+        run(["systemctl", "stop", client_unit(interface)])
+    if client_interface_up(interface):
+        run(["wg-quick", "down", interface])
+    return 0
+
+
+def client_cmd_apply(stdin):
+    """writes the configuration and (re)starts the tunnel"""
+    try:
+        config = client_check_config(json.loads(stdin.read() or "null"))
+    except (Invalid, ValueError) as exc:
+        sys.exit(f"invalid configuration: {exc}")
+    missing = [t for t in PACKAGES if shutil.which(t, path=ENV["PATH"]) is None]
+    if missing:
+        sys.exit(f"{', '.join(missing)} missing, run the install command again")
+    resolvconf = shutil.which("resolvconf", path=ENV["PATH"]) is not None
+    if config["dns"] and not resolvconf:
+        print("DNS of the tunnel ignored: resolvconf is not installed")
+    interface = config["interface"]
+    path = client_config_path(interface)
+    old = read(path)
+    new = client_render(config, client_default_interface(), resolvconf)
+    write_private(path, new)
+    if client_interface_up(interface) and old == new:
+        return 0
+    return client_start(interface, restart=client_interface_up(interface))
+
+
+def client_cmd_status(interface):
+    """wg show dump of the interface, exit code 3 if it isn't running"""
+    code, out = output(["wg", "show", client_check_interface(interface), "dump"])
+    if code != 0:
+        print("not running")
+        return 3
+    print(out, end="")
+    return 0
+
+
+def client_cmd_connect(interface):
+    """(re)starts the tunnel, it resolves the endpoint name again"""
+    if not os.path.exists(client_config_path(interface)):
+        sys.exit("no configuration, import one first")
+    return client_start(interface, restart=True)
+
+
+def client_cmd_disconnect(interface):
+    """stops the tunnel, also after a reboot"""
+    client_check_interface(interface)
+    return client_stop(interface)
+
+
+def client_cmd_remove(interface):
+    client_stop(interface)
+    try:
+        os.remove(client_config_path(interface))
+    except FileNotFoundError:
+        pass
+    return 0
+
+
+# --- tunnels set up by hand (e.g. wg0): offered to wireguard_client to take
+# over, then stopped so that two tunnels don't fight over the same routes
+
+
+def other_tunnel(name):
+    """a tunnel set up by hand: not the server, not one of fhempy's"""
+    name = str(name or "")
+    if (
+        not IFNAME.match(name)
+        or name == INTERFACE
+        or CLIENT_INTERFACE.match(name)
+        or name.startswith(".")
+    ):
+        raise Invalid(f"invalid tunnel {name}")
+    path = os.path.join(CONFIG_DIR, name + ".conf")
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise Invalid(f"no tunnel {name}")
+    return name, path
+
+
+def tunnel_endpoint(text):
+    """endpoint of the first peer, None for a server (peers without it)"""
+    for line in text.splitlines():
+        key, _, value = line.split("#", 1)[0].partition("=")
+        if key.strip().lower() == "endpoint" and value.strip():
+            return value.strip()
+    return None
+
+
+def client_cmd_list():
+    """tunnels set up by hand which connect to a server: name, server,
+    running. No keys."""
+    found = []
+    try:
+        names = sorted(os.listdir(CONFIG_DIR))
+    except OSError:
+        names = []
+    for file in names:
+        if not file.endswith(".conf"):
+            continue
+        try:
+            name, path = other_tunnel(file[: -len(".conf")])
+        except Invalid:
+            continue
+        endpoint = tunnel_endpoint(read(path))
+        if endpoint:
+            found.append(
+                {
+                    "name": name,
+                    "endpoint": endpoint[:260],
+                    "running": output(["wg", "show", name])[0] == 0,
+                }
+            )
+    print(json.dumps(found))
+    return 0
+
+
+def client_cmd_export(name):
+    """the configuration of a tunnel set up by hand, for the take over"""
+    name, path = other_tunnel(name)
+    text = read(path)
+    if not tunnel_endpoint(text):
+        sys.exit(f"{name} is not a connection to a VPN server")
+    print(text, end="")
+    return 0
+
+
+def client_cmd_stop_other(name):
+    """stops a taken over tunnel, also after a reboot (its file stays)"""
+    name, _ = other_tunnel(name)
+    if has_systemd():
+        run(["systemctl", "disable", "--quiet", "wg-quick@" + name])
+        run(["systemctl", "stop", "wg-quick@" + name])
+    if client_interface_up(name):
+        run(["wg-quick", "down", name])
+    return 0
+
+
+def client_cmd_start_other(name):
+    """undo: the take over failed"""
+    name, _ = other_tunnel(name)
+    if has_systemd():
+        run(["systemctl", "enable", "--quiet", "wg-quick@" + name])
+        return run(["systemctl", "start", "wg-quick@" + name]).returncode
+    return run(["wg-quick", "up", name]).returncode
+
+
 def install_packages():
     missing = [
         package
@@ -408,20 +779,39 @@ def cmd_install(user):
     return 0
 
 
+def client_interfaces():
+    try:
+        names = os.listdir(CONFIG_DIR)
+    except OSError:
+        return []
+    return [
+        n[: -len(".conf")]
+        for n in names
+        if n.endswith(".conf") and CLIENT_INTERFACE.match(n[: -len(".conf")])
+    ]
+
+
 def cmd_uninstall():
     cmd_stop()
+    for interface in client_interfaces():
+        client_cmd_remove(interface)
     for path in (CONFIG_PATH, SYSCTL_PATH, SUDOERS_PATH, INSTALL_PATH):
         try:
             os.remove(path)
         except FileNotFoundError:
             pass
-    print("Removed the WireGuard server of fhempy and its helper.")
+    print("Removed the WireGuard server and tunnels of fhempy and the helper.")
     return 0
 
 
 def main(argv):
     if not argv:
-        sys.exit("usage: version|apply|status|stop|install USER|uninstall")
+        sys.exit(
+            "usage: version|apply|status|stop|install USER|uninstall|"
+            "client-apply|client-status IF|client-connect IF|"
+            "client-disconnect IF|client-remove IF|client-list|"
+            "client-export NAME|client-stop-other NAME|client-start-other NAME"
+        )
     cmd, args = argv[0], argv[1:]
     if cmd == "version":
         print(HELPER_VERSION)
@@ -433,9 +823,25 @@ def main(argv):
         "status": cmd_status,
         "stop": cmd_stop,
         "uninstall": cmd_uninstall,
+        "client-apply": lambda: client_cmd_apply(sys.stdin),
+        "client-list": client_cmd_list,
     }
-    if cmd in commands and not args:
-        return commands[cmd]()
+    per_interface = {
+        "client-status": client_cmd_status,
+        "client-connect": client_cmd_connect,
+        "client-disconnect": client_cmd_disconnect,
+        "client-remove": client_cmd_remove,
+        "client-export": client_cmd_export,
+        "client-stop-other": client_cmd_stop_other,
+        "client-start-other": client_cmd_start_other,
+    }
+    try:
+        if cmd in commands and not args:
+            return commands[cmd]()
+        if cmd in per_interface and len(args) == 1:
+            return per_interface[cmd](args[0])
+    except Invalid as exc:
+        sys.exit(str(exc))
     if cmd == "install" and len(args) == 1:
         return cmd_install(args[0])
     sys.exit(f"unknown command {' '.join(argv)}")

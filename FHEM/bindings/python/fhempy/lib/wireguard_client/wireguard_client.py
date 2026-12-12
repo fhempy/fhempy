@@ -27,14 +27,14 @@ import ipaddress
 import json
 import os
 import re
-import shlex
 import time
 
-from .. import fhem, generic, utils
+from .. import generic, utils
 from ..core import notify
-from ..wireguard import remote
+from ..wireguard import helper, remote
 from ..wireguard import wireguard as server
-from . import conf, helper
+from ..wireguard.root import RootHelper
+from . import conf
 
 ICON = "secur_locked"
 # WireGuard renews the handshake every 2 minutes while packets flow (the
@@ -102,11 +102,22 @@ def parse_status(text):
     return {}
 
 
+def remove_file(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 class TunnelDown(ConnectionError):
     pass
 
 
-class wireguard_client(generic.FhemModule):
+class wireguard_client(RootHelper, generic.FhemModule):
+    # the client-* commands came with version 3 of the helper
+    min_helper_version = 3
+    root_reason = "A VPN connection needs root rights."
+
     def __init__(self, logger):
         super().__init__(logger)
         self._lock = asyncio.Lock()
@@ -115,16 +126,15 @@ class wireguard_client(generic.FhemModule):
         self.conflicts = []
         self.notes = []
         self.status = {}
-        self.helper_problem = "not checked yet"
         self.user = current_user()
         self.started_at = 0
         self.down_since = None
         self.notified = False
         self.setup_task = None
-        self.setup_state = ""
         self.setup_lines = []
         self._started = False
         self.state = "-"
+        self.found = []
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -190,6 +200,13 @@ class wireguard_client(generic.FhemModule):
                     "command line: <code>setup user=pi password=secret</code> "
                     "(a user with sudo rights, SSH must be enabled). The "
                     "password is not stored.",
+                },
+                "adopt": {
+                    "args": ["name"],
+                    "help": "Take over a tunnel set up by hand in "
+                    "/etc/wireguard, e.g. <code>adopt wg0</code>: its "
+                    "configuration is imported, the old tunnel is stopped and "
+                    "disabled (its file stays). The device page lists them.",
                 },
                 "remove": {
                     "help": "Disconnect and delete the VPN configuration of "
@@ -308,74 +325,6 @@ class wireguard_client(generic.FhemModule):
 
     # --- helper ---
 
-    @staticmethod
-    def helper_source():
-        return os.path.abspath(helper.__file__)
-
-    def setup_command(self):
-        return (
-            f"sudo python3 {shlex.quote(self.helper_source())} install "
-            f"{shlex.quote(self.user)}"
-        )
-
-    def helper_command(self, *args):
-        if is_root():
-            return [tool("python3"), "-I", self.helper_source(), *args]
-        return [tool("sudo"), "-n", helper.INSTALL_PATH, *args]
-
-    async def run_helper(self, *args, stdin=None, limit=120):
-        return await run_command(self.helper_command(*args), stdin, limit)
-
-    async def check_helper(self):
-        installed = await utils.run_blocking(
-            functools.partial(os.path.exists, helper.INSTALL_PATH)
-        )
-        if not is_root() and not installed:
-            problem = "helper not installed"
-        elif not is_root() and tool("sudo") is None:
-            problem = "sudo is not installed"
-        else:
-            code, out = await self.run_helper("version", limit=30)
-            if code != 0:
-                problem = "no sudo permission: " + last_line(out)
-            elif not out.strip().isdigit():
-                problem = "helper is outdated"
-            else:
-                problem = ""
-        changed = problem != self.helper_problem
-        self.helper_problem = problem
-        if problem and changed:
-            await self.set_readings(
-                "setup needed: run the command shown on the device page",
-                setup_problem=problem,
-            )
-        elif not problem and changed:
-            await fhem.CommandDeleteReading(
-                self.hash, f"{self.hash['NAME']} setup_problem"
-            )
-        return not problem
-
-    async def try_sudo_setup(self):
-        """fhempy may already use sudo: no question"""
-        if self.helper_problem != "helper not installed" or tool("sudo") is None:
-            return
-        code, out = await run_command(
-            [
-                tool("sudo"),
-                "-n",
-                tool("python3"),
-                "-I",
-                self.helper_source(),
-                "install",
-                self.user,
-            ],
-            limit=remote.INSTALL_TIMEOUT,
-        )
-        if code == 0:
-            self.setup_state = "done (sudo)"
-        else:
-            self.logger.debug(f"automatic setup with sudo -n: {last_line(out)}")
-
     def helper_config(self):
         peer = self.config["peer"]
         return {
@@ -412,7 +361,7 @@ class wireguard_client(generic.FhemModule):
             return "no remote network to route, set attr remote_networks"
         async with self._lock:
             code, out = await self.run_helper(
-                "apply", stdin=json.dumps(self.helper_config())
+                "client-apply", stdin=json.dumps(self.helper_config())
             )
         self.notes = [
             line.strip() for line in out.splitlines() if code == 0 and "ignored" in line
@@ -430,15 +379,6 @@ class wireguard_client(generic.FhemModule):
         self.reconnect_now()
 
     # --- readings ---
-
-    async def set_readings(self, state=None, **readings):
-        await fhem.readingsBeginUpdate(self.hash)
-        if state is not None:
-            self.state = state
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
-        for name, value in readings.items():
-            await fhem.readingsBulkUpdateIfChanged(self.hash, name, value)
-        await fhem.readingsEndUpdate(self.hash, 1)
 
     async def update_info(self):
         if not self.config:
@@ -470,6 +410,7 @@ class wireguard_client(generic.FhemModule):
             await self.try_sudo_setup()
         while not await self.check_helper():
             await asyncio.sleep(SETUP_INTERVAL)
+        await self.find_tunnels()
         if self.config.get("wanted", True):
             await self.apply()
         self.poll(
@@ -496,7 +437,7 @@ class wireguard_client(generic.FhemModule):
             await self.notify_up()
 
     async def check_tunnel(self):
-        code, out = await self.run_helper("status", self.interface, limit=30)
+        code, out = await self.run_helper("client-status", self.interface, limit=30)
         now = time.time()
         if code != 0:
             await self.set_readings("not running, restarting")
@@ -526,7 +467,7 @@ class wireguard_client(generic.FhemModule):
         """restart of the tunnel: the server name is resolved again (new IP
         of a DynDNS name), the handshake starts again"""
         async with self._lock:
-            code, out = await self.run_helper("connect", self.interface)
+            code, out = await self.run_helper("client-connect", self.interface)
         if code != 0:
             self.logger.debug(f"VPN restart failed: {last_line(out)}")
         self.started_at = time.time()
@@ -572,11 +513,17 @@ class wireguard_client(generic.FhemModule):
             parsed = conf.parse(params.get("config"))
         except conf.ConfError as err:
             return str(err)
+        return await self.use_config(parsed)
+
+    async def use_config(self, parsed, adopted=None):
+        """the new configuration, the error text or "" """
         parsed["interface"] = self.config.get("interface") or interface_name(
             self.hash["NAME"]
         )
         parsed["wanted"] = True
         parsed["imported"] = int(time.time())
+        if adopted:
+            parsed["adopted"] = adopted
         self.config = parsed
         await self.save_config()
         await self.detect_networks()
@@ -591,6 +538,51 @@ class wireguard_client(generic.FhemModule):
         self.down_since = None
         self.reconnect_now()
         return f"VPN could not be started: {error}" if error else ""
+
+    # --- tunnels set up by hand (e.g. wg0) ---
+
+    async def find_tunnels(self):
+        """client tunnels in /etc/wireguard which fhempy didn't set up"""
+        if self.helper_problem:
+            return
+        code, out = await self.run_helper("client-list", limit=30)
+        try:
+            found = json.loads(out) if code == 0 else []
+        except ValueError:
+            found = []
+        self.found = [t for t in found if isinstance(t, dict) and t.get("name")]
+        if not self.config and self.found:
+            names = ", ".join(t["name"] for t in self.found)
+            await self.set_readings(
+                f"found {names}: take it over on the device page (set adopt)"
+            )
+
+    async def set_adopt(self, hash, params):
+        """takes over a tunnel set up by hand: its configuration is
+        imported, the old tunnel is stopped (its file stays)"""
+        name = str(params.get("name") or "")
+        if self.helper_problem:
+            return "Please run the setup shown on the device page first"
+        if self.config:
+            return "This device has a VPN already, set remove first"
+        code, out = await self.run_helper("client-export", name, limit=30)
+        if code != 0:
+            return f"{name} can't be taken over: {last_line(out)}"
+        try:
+            parsed = conf.parse(out)
+        except conf.ConfError as err:
+            return f"{name} can't be taken over: {err}"
+        # both would add the same routes
+        await self.run_helper("client-stop-other", name)
+        error = await self.use_config(parsed, adopted=name)
+        if error:
+            await self.run_helper("client-start-other", name)
+            self.config = {}
+            await utils.run_blocking(functools.partial(remove_file, self.state_file()))
+            await self.set_readings(NOT_CONFIGURED)
+            return f"{error} ({name} runs again as before)"
+        self.found = [t for t in self.found if t["name"] != name]
+        return ""
 
     def check_ready(self):
         if not self.config:
@@ -629,7 +621,7 @@ class wireguard_client(generic.FhemModule):
         self.config["wanted"] = False
         await self.save_config()
         async with self._lock:
-            code, out = await self.run_helper("disconnect", self.interface)
+            code, out = await self.run_helper("client-disconnect", self.interface)
         if code != 0:
             return "Disconnect failed: " + last_line(out)
         self.down_since = None
@@ -640,22 +632,20 @@ class wireguard_client(generic.FhemModule):
     async def set_remove(self, hash, params):
         if not self.helper_problem and self.config:
             async with self._lock:
-                code, out = await self.run_helper("remove", self.interface)
+                code, out = await self.run_helper("client-remove", self.interface)
             if code != 0:
                 return "Remove failed: " + last_line(out)
         self.config = {}
-        try:
-            await utils.run_blocking(functools.partial(os.remove, self.state_file()))
-        except FileNotFoundError:
-            pass
+        await utils.run_blocking(functools.partial(remove_file, self.state_file()))
         await self.notify_up()
         await self.set_readings(NOT_CONFIGURED, problem="none")
+        await self.find_tunnels()
         return ""
 
     async def get_config(self, hash, params):
         if not self.config:
             return "No configuration imported yet"
-        text = helper.render(helper.check_config(self.helper_config()))
+        text = helper.client_render(helper.client_check_config(self.helper_config()))
         return text.replace(self.config["private_key"], "(hidden)")
 
     # --- automatic setup via SSH ---
@@ -691,18 +681,12 @@ class wireguard_client(generic.FhemModule):
             await self.report_setup(f"failed: {err}")
             return
         await self.report_setup("done")
-        if await self.check_helper() and self.config.get("wanted", True):
+        if not await self.check_helper():
+            return
+        await self.find_tunnels()
+        if self.config.get("wanted", True):
             await self.apply()
             self.reconnect_now()
-
-    async def report_setup(self, text):
-        self.setup_state = text
-        await self.set_readings(setup=text)
-
-    async def install_requirements(self):
-        from ..pkg_installer import check_and_install_dependencies
-
-        await check_and_install_dependencies("core/peer_installer")
 
     # --- FHEMWEB ---
 
@@ -712,6 +696,8 @@ class wireguard_client(generic.FhemModule):
         parts = [STYLE]
         if self.helper_problem and self.helper_problem != "not checked yet":
             parts.append(self.setup_html())
+        if not self.config and self.found:
+            parts.append(self.found_html())
         if self.config:
             parts.append(self.status_html())
             parts.append(
@@ -729,6 +715,28 @@ class wireguard_client(generic.FhemModule):
                 "file or a photo of its QR code.</p>" + self.import_form() + "</div>"
             )
         return "".join(parts)
+
+    def found_html(self):
+        rows = []
+        for tunnel in self.found:
+            running = "running" if tunnel.get("running") else "stopped"
+            rows.append(
+                f"<tr><td><b>{html.escape(str(tunnel['name']))}</b></td><td>"
+                f"{html.escape(str(tunnel.get('endpoint', '')))}</td><td>"
+                f"{running}</td><td>"
+                + self.command_button(f"adopt {tunnel['name']}", "Take over")
+                + "</td></tr>"
+            )
+        return (
+            "<div class='wgcCard'><h4>VPN connections on this computer</h4>"
+            "<p>These WireGuard connections were set up by hand. Take one "
+            "over: fhempy watches and reconnects it from now on, the old "
+            "tunnel is stopped so that only one runs (its file in "
+            "/etc/wireguard stays).</p><table class='wgcTable'><tr><th>Name"
+            "</th><th>VPN server</th><th>Status</th><th></th></tr>"
+            + "".join(rows)
+            + "</table></div>"
+        )
 
     def import_form(self):
         name = html.escape(json.dumps(self.hash["NAME"]).replace("<", "\\u003c"))
@@ -811,15 +819,17 @@ class wireguard_client(generic.FhemModule):
             "reaches the devices here through this computer by itself.</div>"
         )
 
-    def buttons_html(self):
-        name = json.dumps(self.hash["NAME"]).replace("<", "\\u003c")
+    def command_button(self, cmd, label):
+        """button which runs set <device> <cmd>, reloads the page after"""
+        command = json.dumps(f"set {self.hash['NAME']} {cmd}").replace("<", "\\u003c")
+        js = html.escape(
+            f"FW_cmd(FW_root+'?cmd='+encodeURIComponent({command})+'&XHR=1',"
+            "function(r){if(r)FW_okDialog(r);else location.reload();})"
+        )
+        return f"<button type='button' onclick=\"{js}\">{label}</button> "
 
-        def button(cmd, label):
-            js = html.escape(
-                f"FW_cmd(FW_root+'?cmd='+encodeURIComponent('set '+{name}+"
-                f"' {cmd}')+'&XHR=1',function(r){{if(r)FW_okDialog(r);}})"
-            )
-            return f"<button type='button' onclick=\"{js}\">{label}</button> "
+    def buttons_html(self):
+        button = self.command_button
 
         if self.config.get("wanted", True):
             return (
@@ -831,16 +841,6 @@ class wireguard_client(generic.FhemModule):
         return "<div class='wgcRow'>" + button("connect", "Connect") + "</div>"
 
     def setup_html(self):
-        name = json.dumps(self.hash["NAME"]).replace("<", "\\u003c")
-        form = (
-            '<form onsubmit=\'var f=this;FW_cmd(FW_root+"?cmd="+'
-            'encodeURIComponent("set "+' + html.escape(name) + '+" setup user="+'
-            'f.user.value+" password="+f.pw.value)+"&XHR=1",'
-            "function(r){if(r)FW_okDialog(r);});return false;'>"
-            "User <input name='user' value='pi' size='8'> Password "
-            "<input name='pw' type='password' size='12'> "
-            "<input type='submit' value='Set up'></form>"
-        )
         log = ""
         if self.setup_lines:
             log = (
@@ -848,20 +848,7 @@ class wireguard_client(generic.FhemModule):
                 + html.escape("\n".join(self.setup_lines))
                 + "</pre>"
             )
-        return (
-            "<div class='wgcWarn'><b>One-time setup needed</b> "
-            f"({html.escape(self.helper_problem)})<br>A VPN connection needs "
-            "root rights. Enter the user of this computer which may use sudo "
-            "(e.g. pi), fhempy logs in via SSH and does everything. The "
-            f"password is not stored.{form}"
-            f"Setup: {html.escape(str(self.setup_state or '-'))}{log}<br>"
-            "Or log in yourself (e.g. with ssh) and run once:<br>"
-            "<code style='user-select:all'>"
-            f"{html.escape(self.setup_command())}</code><br>Both install "
-            "WireGuard and a small helper "
-            f"({html.escape(helper.INSTALL_PATH)}), fhempy may only run this "
-            "helper as root. fhempy continues by itself afterwards.</div>"
-        )
+        return self.setup_box_html(log)
 
 
 STYLE = """<style>

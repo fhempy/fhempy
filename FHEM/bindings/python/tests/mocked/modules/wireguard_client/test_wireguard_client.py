@@ -9,8 +9,8 @@ import pytest_asyncio
 from tests.utils import mock_fhem
 
 from fhempy.lib.core import notify
-from fhempy.lib.wireguard import keys
-from fhempy.lib.wireguard_client import conf, helper, wireguard_client
+from fhempy.lib.wireguard import helper, keys
+from fhempy.lib.wireguard_client import conf, wireguard_client
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ def test_overlaps():
 def test_interface_name():
     assert wireguard_client.interface_name("vpn_Ferienhaus-2") == "wgcvpnferienhau"
     assert wireguard_client.interface_name("___") == "wgc0"
-    assert helper.INTERFACE.match(wireguard_client.interface_name("x" * 40))
+    assert helper.CLIENT_INTERFACE.match(wireguard_client.interface_name("x" * 40))
 
 
 # --- root helper ---
@@ -155,8 +155,8 @@ def helper_input(**changes):
 
 
 def test_helper_render():
-    config = helper.check_config(helper_input())
-    text = helper.render(config, "eth0", resolvconf=True)
+    config = helper.client_check_config(helper_input())
+    text = helper.client_render(config, "eth0", resolvconf=True)
     assert "Address = 10.99.7.3/32" in text
     assert "DNS = 192.168.178.1" in text
     assert "Endpoint = home.example.com:51820" in text
@@ -168,12 +168,16 @@ def test_helper_render():
     )
     assert "PostDown = iptables -D FORWARD -i %i -j ACCEPT" in text
     # without resolvconf wg-quick would fail with DNS
-    assert "DNS" not in helper.render(config, "eth0", resolvconf=False)
-    plain = helper.render(helper.check_config(helper_input(share_network=False)))
+    assert "DNS" not in helper.client_render(config, "eth0", resolvconf=False)
+    plain = helper.client_render(
+        helper.client_check_config(helper_input(share_network=False))
+    )
     assert "PostUp" not in plain
     v6 = helper_input()
     v6["peer"]["host"] = "2001:db8::1"
-    assert "Endpoint = [2001:db8::1]:51820" in helper.render(helper.check_config(v6))
+    assert "Endpoint = [2001:db8::1]:51820" in helper.client_render(
+        helper.client_check_config(v6)
+    )
 
 
 @pytest.mark.parametrize(
@@ -195,13 +199,13 @@ def test_helper_render():
 )
 def test_helper_rejects(changes):
     with pytest.raises(helper.Invalid):
-        helper.check_config(helper_input(**changes))
+        helper.client_check_config(helper_input(**changes))
 
 
 def test_helper_commands_check_interface():
     with pytest.raises(helper.Invalid):
-        helper.config_path("wgfhempy")
-    assert helper.config_path("wgcsite") == "/etc/wireguard/wgcsite.conf"
+        helper.client_config_path("wgfhempy")
+    assert helper.client_config_path("wgcsite") == "/etc/wireguard/wgcsite.conf"
 
 
 # --- module ---
@@ -217,6 +221,9 @@ class FakeHelper:
         self.calls = []
         self.connects = 0
         self.fail_apply = None
+        self.version = str(helper.HELPER_VERSION)
+        self.export = fritzbox_conf()
+        self.other = []
 
     async def run(self, args, stdin=None, limit=120):
         args = [str(a) for a in args]
@@ -225,26 +232,37 @@ class FakeHelper:
             return 127, "program not found"
         cmd = args[args.index(helper.INSTALL_PATH) + 1 :]
         if cmd == ["version"]:
-            return 0, f"{helper.HELPER_VERSION}\n"
-        if cmd == ["apply"]:
+            return 0, f"{self.version}\n"
+        if cmd == ["client-apply"]:
             if self.fail_apply:
                 return 1, self.fail_apply
-            self.applied.append(helper.check_config(json.loads(stdin)))
+            self.applied.append(helper.client_check_config(json.loads(stdin)))
             self.running = True
             return 0, ""
-        if cmd[0] == "status":
-            assert helper.INTERFACE.match(cmd[1])
+        if cmd[0] == "client-status":
+            assert helper.CLIENT_INTERFACE.match(cmd[1])
             if not self.running:
                 return 3, "not running"
             return 0, (
                 f"PRIV\tPUB\t0\toff\n{SERVER_KEY}\t{PSK}\t198.51.100.4:58211\t"
                 f"192.168.178.0/24\t{self.handshake}\t4200000\t1300000\t25\n"
             )
-        if cmd[0] == "connect":
+        if cmd == ["client-list"]:
+            return 0, json.dumps(
+                [{"name": "wg0", "endpoint": "home.example.com:51820", "running": True}]
+            )
+        if cmd[0] == "client-export":
+            if cmd[1] != "wg0":
+                return 1, f"no tunnel {cmd[1]}"
+            return 0, self.export
+        if cmd[0] in ("client-stop-other", "client-start-other"):
+            self.other.append(cmd)
+            return 0, ""
+        if cmd[0] == "client-connect":
             self.connects += 1
             self.running = True
             return 0, ""
-        if cmd[0] in ("disconnect", "remove"):
+        if cmd[0] in ("client-disconnect", "client-remove"):
             self.running = False
             return 0, ""
         return 1, "unknown"
@@ -257,7 +275,7 @@ async def module(mocker, tmp_path, monkeypatch):
     mock_fhem.attributes.pop(NAME, None)
     monkeypatch.chdir(tmp_path)
     fake = FakeHelper()
-    installed = tmp_path / "fhempy-wireguard-client"
+    installed = tmp_path / "fhempy-wireguard"
     installed.write_text("")
     mocker.patch.object(helper, "INSTALL_PATH", str(installed))
     mocker.patch.object(wireguard_client, "run_command", fake.run)
@@ -286,7 +304,8 @@ async def module(mocker, tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_waits_for_configuration(module):
-    await wait_for(lambda: readings().get("state") == wireguard_client.NOT_CONFIGURED)
+    # a tunnel set up by hand was found
+    await wait_for(lambda: readings().get("state", "").startswith("found wg0"))
     page = module.detail_html()
     assert "Connect to a VPN server" in page and "BarcodeDetector" in page
     assert "Import a configuration" in await module.set_connect(module.hash, {})
@@ -373,7 +392,7 @@ async def test_disconnect_connect_remove(module):
     await module.set_import(module.hash, {"config": fritzbox_conf()})
     assert await module.set_disconnect(module.hash, {}) == ""
     assert readings()["state"] == "disconnected"
-    assert ["disconnect", "wgcvpnsite"] == module.fake.calls[-1][-2:]
+    assert ["client-disconnect", "wgcvpnsite"] == module.fake.calls[-1][-2:]
     assert not module.fake.running
     assert "Connect</button>" in module.detail_html()
     applied = len(module.fake.applied)
@@ -381,8 +400,8 @@ async def test_disconnect_connect_remove(module):
     assert len(module.fake.applied) == applied + 1
     await wait_for(lambda: readings().get("state") == "connected")
     assert await module.set_remove(module.hash, {}) == ""
-    assert ["remove", "wgcvpnsite"] == module.fake.calls[-1][-2:]
-    assert readings()["state"] == wireguard_client.NOT_CONFIGURED
+    assert ["client-remove", "wgcvpnsite"] in [c[-2:] for c in module.fake.calls]
+    assert module.config == {}
 
 
 @pytest.mark.asyncio
@@ -405,12 +424,73 @@ async def test_keeps_config_after_restart(module):
 
 
 @pytest.mark.asyncio
+async def test_adopt_tunnel_set_up_by_hand(module):
+    await wait_for(lambda: module.found)
+    assert readings()["state"].startswith("found wg0")
+    page = module.detail_html()
+    assert "VPN connections on this computer" in page and "adopt wg0" in page
+    assert "no tunnel wg9" in await module.set_adopt(module.hash, {"name": "wg9"})
+    module.fake.handshake = int(time.time())
+    assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
+    assert module.fake.other[0][0] == "client-stop-other"
+    assert module.config["adopted"] == "wg0"
+    assert module.fake.applied[-1]["peer"]["host"] == "abc123.myfritz.net"
+    await wait_for(lambda: readings().get("state") == "connected")
+    assert "already" in await module.set_adopt(module.hash, {"name": "wg0"})
+
+
+@pytest.mark.asyncio
+async def test_adopt_fails_restores_old_tunnel(module):
+    await wait_for(lambda: module.found)
+    module.fake.fail_apply = "wg-quick failed"
+    error = await module.set_adopt(module.hash, {"name": "wg0"})
+    assert "wg0 runs again" in error
+    assert [c[0] for c in module.fake.other] == [
+        "client-stop-other",
+        "client-start-other",
+    ]
+    assert module.config == {}
+    module.fake.export = "[Interface]\n"
+    assert "can't be taken over" in await module.set_adopt(module.hash, {"name": "wg0"})
+
+
+def test_helper_finds_tunnels_set_up_by_hand(tmp_path, mocker, capsys):
+    mocker.patch.object(helper, "CONFIG_DIR", str(tmp_path))
+    mocker.patch.object(helper, "output", lambda args: (1, ""))
+    client = "[Interface]\nPrivateKey = x\n[Peer]\nEndpoint = vpn.example.com:51820\n"
+    (tmp_path / "wg0.conf").write_text(client)
+    (tmp_path / "wg1.conf").write_text("[Interface]\nListenPort = 1\n[Peer]\n")
+    (tmp_path / "wgfhempy.conf").write_text(client)
+    (tmp_path / "wgcsite.conf").write_text(client)
+    (tmp_path / "evil.conf").symlink_to(tmp_path / "wg0.conf")
+    helper.client_cmd_list()
+    assert json.loads(capsys.readouterr().out) == [
+        {"name": "wg0", "endpoint": "vpn.example.com:51820", "running": False}
+    ]
+    helper.client_cmd_export("wg0")
+    assert capsys.readouterr().out == client
+    for name in ("wg1", "evil", "../wg0", "wgfhempy", "wgcsite"):
+        with pytest.raises((helper.Invalid, SystemExit)):
+            helper.client_cmd_export(name)
+
+
+@pytest.mark.asyncio
+async def test_outdated_helper(module):
+    """the helper of the VPN server before version 3 has no client-*
+    commands: setup again"""
+    module.fake.version = "2"
+    assert not await module.check_helper()
+    assert module.helper_problem == "helper is outdated"
+    assert "One-time setup needed" in module.detail_html()
+
+
+@pytest.mark.asyncio
 async def test_setup_needed(mocker, tmp_path, monkeypatch):
     mock_fhem.mock_module(mocker)
     mock_fhem.readings.pop(NAME, None)
     monkeypatch.chdir(tmp_path)
     fake = FakeHelper()
-    missing = tmp_path / "fhempy-wireguard-client"
+    missing = tmp_path / "fhempy-wireguard"
     mocker.patch.object(helper, "INSTALL_PATH", str(missing))
     mocker.patch.object(wireguard_client, "run_command", fake.run)
     mocker.patch.object(wireguard_client, "is_root", lambda: False)
