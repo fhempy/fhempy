@@ -61,12 +61,27 @@ class tuya_smartlife_device:
 
             await asyncio.sleep(randrange(20))
 
-        self.tuyaiot.register_tuya_device(self)
         self.device = self.tuyaiot.device_manager.device_map[self._t_deviceid]
         self.device.set_up = True
+        self.tuyaiot.register_tuya_device(self)
         product_id = getattr(self.device, "product_id", "")
         if product_id:
             self.hash["PRODUCT_ID"] = product_id
+
+    def reattach(self, tuyaiot):
+        """The setup device connected again (defmod, disable, relogin)."""
+        if self.tuyaiot is None or getattr(self, "device", None) is None:
+            # still waiting in _connect_to_setup_device, it finds tuyaiot
+            return
+        device = tuyaiot.device_manager.device_map.get(self._t_deviceid)
+        if device is None:
+            return
+        if self.tuyaiot is not tuyaiot:
+            self.tuyaiot.unregister_tuya_device(self)
+            self.tuyaiot = tuyaiot
+        self.device = device
+        self.device.set_up = True
+        tuyaiot.register_tuya_device(self)
 
     async def _setup_device(self):
         # retrieve functions/status/types
