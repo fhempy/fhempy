@@ -32,7 +32,7 @@ import sys
 import tempfile
 import zlib
 
-HELPER_VERSION = 6
+HELPER_VERSION = 7
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -68,6 +68,7 @@ MAX_NETWORKS = 64
 # puts their addresses into an nftables set), address ranges of services
 MAX_DOMAINS = 5000
 MAX_SERVICE_NETWORKS = 512
+MAX_DEVICES = 64
 DNSMASQ_DIR = "/etc/dnsmasq.d"
 # hotspot of NetworkManager (ipv4.method shared): its own dnsmasq
 NM_DNSMASQ_DIR = "/etc/NetworkManager/dnsmasq-shared.d"
@@ -481,11 +482,15 @@ def client_check_config(data):
         raise Invalid("invalid share_network")
     services = client_check_services(data.get("services"))
     hotspot = client_check_hotspot(data.get("hotspot"))
-    if (services or (hotspot and hotspot["all"])) and allowed != ["0.0.0.0/0"]:
-        raise Invalid("services and hotspot need AllowedIPs 0.0.0.0/0")
+    devices = client_check_devices(data.get("devices"))
+    if (services or devices or (hotspot and hotspot["all"])) and allowed != [
+        "0.0.0.0/0"
+    ]:
+        raise Invalid("services, devices and hotspot need AllowedIPs 0.0.0.0/0")
     return {
         "services": services,
         "hotspot": hotspot,
+        "devices": devices,
         "interface": client_check_interface(data.get("interface")),
         "private_key": check_key(data.get("private_key")),
         "addresses": addresses,
@@ -582,10 +587,29 @@ def client_check_hotspot(data):
     return {"interface": name, "all": everything}
 
 
+def client_check_devices(data):
+    """devices of this network whose internet goes through the VPN (they
+    use this computer as router), no addresses: all of them"""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise Invalid("invalid devices")
+    addresses = list(
+        dict.fromkeys(
+            client_check_address(value)
+            for value in client_list(data.get("addresses"), MAX_DEVICES, "devices")
+        )
+    )
+    return {"addresses": addresses}
+
+
 def client_policy(config):
-    """only marked packets go through the tunnel (services, hotspot)"""
+    """only marked packets go through the tunnel (services, devices,
+    hotspot)"""
     hotspot = config.get("hotspot")
-    return bool(config.get("services") or (hotspot and hotspot["all"]))
+    return bool(
+        config.get("services") or config.get("devices") or (hotspot and hotspot["all"])
+    )
 
 
 def client_table(interface):
@@ -610,10 +634,20 @@ def client_nft(config):
         f"    {match} ip daddr @svc4 meta mark set {mark}",
         f"    {match} ip daddr @net4 meta mark set {mark}",
     ]
+    private = ", ".join(PRIVATE_NETWORKS)
+    devices = config.get("devices")
+    if devices is not None:
+        # everything of the devices which use this computer as router
+        # except local networks (prerouting: not this computer itself)
+        source = ""
+        if devices["addresses"]:
+            source = f"ip saddr {{ {', '.join(devices['addresses'])} }} "
+        rules.append(
+            f"    {match} {source}ip daddr != {{ {private} }} meta mark set {mark}"
+        )
     hotspot = config.get("hotspot")
     if hotspot and hotspot["all"]:
         # everything of the hotspot devices except local networks
-        private = ", ".join(PRIVATE_NETWORKS)
         rules.append(
             f'    iifname "{hotspot["interface"]}" fib daddr type != local '
             f"ip daddr != {{ {private} }} meta mark set {mark}"
@@ -663,6 +697,8 @@ def client_policy_rules(action, config, lan):
     if action == "I":
         rules = [
             "sysctl -q -w net.ipv4.conf.all.send_redirects=0",
+            # answers from the internet come in on the VPN (loose check)
+            "sysctl -q -w net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.%i.rp_filter=2",
             f"nft -f {client_nft_path(interface)}",
             f"ip rule add fwmark {table} table {table} priority {table}",
             f"ip route add default dev %i table {table}",
@@ -690,12 +726,20 @@ def client_share_rules(action, config, lan):
     computer (it is their route), and the other side reaches the local
     network. NAT both ways: the other side needs no route to the local
     network, the local devices none back to the remote networks."""
+    if config["share_network"]:
+        incoming = f"iptables -{action} FORWARD -i %i -j ACCEPT"
+    else:
+        # only answers: the other side doesn't reach the network here
+        incoming = (
+            f"iptables -{action} FORWARD -i %i -m conntrack --ctstate "
+            "RELATED,ESTABLISHED -j ACCEPT"
+        )
     rules = [
-        f"iptables -{action} FORWARD -i %i -j ACCEPT",
+        incoming,
         f"iptables -{action} FORWARD -o %i -j ACCEPT",
         f"iptables -t nat -{action} POSTROUTING -o %i -j MASQUERADE",
     ]
-    if lan:
+    if lan and config["share_network"]:
         rules += [
             f"iptables -t nat -{action} POSTROUTING -s {net} -o {lan} -j MASQUERADE"
             for net in config["remote_networks"]
@@ -792,6 +836,8 @@ def client_cmd_apply(stdin):
     interface = config["interface"]
     if config["services"]:
         client_install_dnsmasq()
+    elif client_policy(config):
+        client_install_packages({"nft": "nftables"})
     if config["hotspot"] and not os.path.isdir(
         f"/sys/class/net/{config['hotspot']['interface']}"
     ):
@@ -972,20 +1018,25 @@ def client_cmd_hotspot_down():
     return 0
 
 
+def client_install_packages(tools):
+    """tool -> package, installed with apt-get if missing"""
+    missing = [p for t, p in tools.items() if shutil.which(t, path=ENV["PATH"]) is None]
+    if not missing:
+        return
+    if shutil.which("apt-get", path=ENV["PATH"]) is None:
+        sys.exit("please install " + " ".join(missing))
+    run(["apt-get", "-q", "update"], stdout=subprocess.DEVNULL)
+    result = run(
+        ["apt-get", "-y", "-q", "install"] + missing, stdout=subprocess.DEVNULL
+    )
+    if result.returncode != 0:
+        sys.exit("apt-get install " + " ".join(missing) + " failed")
+
+
 def client_install_dnsmasq():
     """dnsmasq answers the DNS questions of the devices and puts the
     addresses of the services into the set (needs nftset support)"""
-    tools = {"dnsmasq": "dnsmasq", "nft": "nftables"}
-    missing = [p for t, p in tools.items() if shutil.which(t, path=ENV["PATH"]) is None]
-    if missing:
-        if shutil.which("apt-get", path=ENV["PATH"]) is None:
-            sys.exit("please install " + " ".join(missing))
-        run(["apt-get", "-q", "update"], stdout=subprocess.DEVNULL)
-        result = run(
-            ["apt-get", "-y", "-q", "install"] + missing, stdout=subprocess.DEVNULL
-        )
-        if result.returncode != 0:
-            sys.exit("apt-get install " + " ".join(missing) + " failed")
+    client_install_packages({"dnsmasq": "dnsmasq", "nft": "nftables"})
     code, out = output(["dnsmasq", "--version"])
     if code != 0 or "nftset" not in out or "no-nftset" in out:
         sys.exit("dnsmasq without nftset support (needs 2.87 or newer)")
