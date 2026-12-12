@@ -10,7 +10,7 @@ from tests.utils import mock_fhem
 
 from fhempy.lib.core import notify
 from fhempy.lib.wireguard import helper, keys
-from fhempy.lib.wireguard_client import conf, wireguard_client
+from fhempy.lib.wireguard_client import conf, services, wireguard_client
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +224,7 @@ class FakeHelper:
         self.version = str(helper.HELPER_VERSION)
         self.export = fritzbox_conf()
         self.other = []
+        self.vpn_addresses = set()
 
     async def run(self, args, stdin=None, limit=120):
         args = [str(a) for a in args]
@@ -258,6 +259,9 @@ class FakeHelper:
         if cmd[0] in ("client-stop-other", "client-start-other"):
             self.other.append(cmd)
             return 0, ""
+        if cmd[0] == "client-check":
+            ok = cmd[2] in self.vpn_addresses
+            return 0, json.dumps({"in_set": ok, "routed": ok})
         if cmd[0] == "client-connect":
             self.connects += 1
             self.running = True
@@ -293,6 +297,10 @@ async def module(mocker, tmp_path, monkeypatch):
 
     mocker.patch.object(notify, "publish", publish)
     mocker.patch.object(notify, "withdraw", withdraw)
+    # no downloads of the v2fly domain lists
+    mocker.patch.object(
+        services.Catalog, "update", mocker.AsyncMock(return_value=False)
+    )
     mod = wireguard_client.wireguard_client(logger)
     mod.fake = fake
     mod.published = published
@@ -508,3 +516,128 @@ async def test_setup_needed(mocker, tmp_path, monkeypatch):
     await wait_for(lambda: fake.applied)
     await wait_for(lambda: "setup_problem" not in readings())
     await mod.Undefine(mod.hash)
+
+
+# --- only some services through the VPN ---
+
+
+def test_helper_services_render(tmp_path):
+    data = helper_input(
+        share_network=False,
+        services={
+            "domains": ["orf.at", "Netflix.com."],
+            "networks": ["45.57.0.0/17"],
+        },
+    )
+    data["peer"]["allowed_ips"] = ["0.0.0.0/0"]
+    config = helper.client_check_config(data)
+    assert config["services"]["domains"] == ["orf.at", "netflix.com"]
+    text = helper.client_render(config, "eth0")
+    table = helper.client_table("wgcsite")
+    assert 51900 <= table < 51990
+    assert "Table = off" in text
+    assert f"PostUp = ip rule add fwmark {table} table {table} priority {table}" in text
+    assert f"PostUp = ip route add default dev %i table {table}" in text
+    assert "PostUp = ip route add 192.168.178.0/24 dev %i" in text
+    assert "PostUp = nft -f /etc/wireguard/wgcsite.nft" in text
+    assert "PostDown = nft delete table inet fhempy_wgcsite" in text
+    assert "send_redirects=0" in text
+    assert "--src-type LOCAL -j MASQUERADE" in text
+    nft = helper.client_nft(config)
+    assert "elements = { 45.57.0.0/17 }" in nft
+    assert f"ip daddr @svc4 meta mark set {hex(table)}" in nft
+    dns = helper.client_dnsmasq(config)
+    assert "nftset=/orf.at/netflix.com/4#inet#fhempy_wgcsite#svc4" in dns
+
+
+@pytest.mark.parametrize(
+    "services_data",
+    [
+        {"domains": ["bad domain"]},
+        {"domains": ["x.com\nserver=1.2.3.4"]},
+        {"domains": [], "networks": []},
+        {"networks": ["192.168.0.0/16"]},
+        {"networks": ["0.0.0.0/0"]},
+        "netflix",
+    ],
+)
+def test_helper_services_rejects(services_data):
+    data = helper_input(services=services_data)
+    data["peer"]["allowed_ips"] = ["0.0.0.0/0"]
+    with pytest.raises(helper.Invalid):
+        helper.client_check_config(data)
+
+
+def test_helper_services_need_full_allowed_ips():
+    with pytest.raises(helper.Invalid, match="0.0.0.0/0"):
+        helper.client_check_config(helper_input(services={"domains": ["orf.at"]}))
+
+
+def test_v2fly_and_catalog(tmp_path):
+    domains, includes = services.parse_v2fly(
+        "# comment\nnetflix.com\nfull:www.nflx.net\ndomain:nflxvideo.net @ads\n"
+        "regexp:^x$\nkeyword:nflx\ninclude:netflix-ext\nnetflix.cn @cn\n"
+    )
+    assert domains == ["netflix.com", "www.nflx.net"]
+    assert includes == ["netflix-ext"]
+    catalog = services.Catalog(str(tmp_path), logger)
+    catalog.lists = {
+        "netflix": {"time": time.time(), "domains": ["a.netflix.com", "x.io"]}
+    }
+    result = catalog.domains(["netflix"], ["example.com"])
+    # subdomains of a listed domain are covered by it
+    assert "a.netflix.com" not in result and "netflix.com" in result
+    assert "x.io" in result and "example.com" in result
+    assert catalog.needs_update(["netflix", "disney"]) == ["disney"]
+    catalog.save()
+    other = services.Catalog(str(tmp_path), logger)
+    other.load()
+    assert other.lists == catalog.lists
+    assert services.parse_domains("https://www.Example.com/x, *.foo.org bad") == [
+        "www.example.com",
+        "foo.org",
+    ]
+    assert services.ordered("AT")[:2] == ["orf", "servustv"]
+    assert set(services.ordered()) == set(services.SERVICES)
+
+
+def test_dns_message():
+    query = services.dns_query("orf.at")
+    answer = (
+        query[:2]
+        + b"\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00"
+        + query[12:]
+        + b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04\xc2\xe8\x68\x8c"
+    )
+    assert services.dns_answers(answer) == ["194.232.104.140"]
+
+
+@pytest.mark.asyncio
+async def test_only_some_services(module, mocker):
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    module._attr_traffic = "services"
+    module.set_attr_traffic(module.hash)
+    await wait_for(lambda: "no service selected" in readings().get("problem", ""))
+    assert "Only some services" in module.detail_html()
+    module._attr_services = "orf,netflix"
+    module.set_attr_services(module.hash)
+    await wait_for(lambda: module.fake.applied[-1].get("services"))
+    applied = module.fake.applied[-1]
+    assert applied["peer"]["allowed_ips"] == ["0.0.0.0/0"]
+    assert "orf.at" in applied["services"]["domains"]
+    assert "45.57.0.0/17" in applied["services"]["networks"]
+    # the network of the other side still goes through the tunnel
+    assert applied["remote_networks"] == ["192.168.178.0/24"]
+    assert applied["dns"] == []
+    page = module.detail_html()
+    assert "ORF ON" in page and "wgcSvc wgcOn" in page and "Test now" in page
+
+    async def resolve(domain, server="127.0.0.1", timeout=3):
+        return {"orf.at": ["194.232.104.140"], "netflix.com": ["3.3.3.3"]}[domain]
+
+    mocker.patch.object(services, "resolve", resolve)
+    module.fake.vpn_addresses = {"194.232.104.140"}
+    assert await module.set_test(module.hash, {}) == "Not through the VPN: netflix"
+    assert module.test_results == {"orf": True, "netflix": False}
+    assert "✅" in module.detail_html()
+    assert "Unknown service" in await module.set_services(module.hash, {"ids": "foo"})

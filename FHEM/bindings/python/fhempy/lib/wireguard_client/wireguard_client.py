@@ -29,12 +29,12 @@ import os
 import re
 import time
 
-from .. import generic, utils
+from .. import fhem, generic, utils
 from ..core import notify
 from ..wireguard import helper, remote
 from ..wireguard import wireguard as server
 from ..wireguard.root import RootHelper
-from . import conf
+from . import conf, services
 
 ICON = "secur_locked"
 # WireGuard renews the handshake every 2 minutes while packets flow (the
@@ -47,7 +47,9 @@ NOTIFY_AFTER = 300
 SETUP_INTERVAL = 10
 LOG_LINES = 40
 NOT_CONFIGURED = "waiting for configuration: paste or upload it on the device page"
-TRAFFIC_OPTIONS = ("remote", "all")
+TRAFFIC_OPTIONS = ("remote", "all", "services")
+# the domain lists of the selected services are checked once a day
+CATALOG_INTERVAL = 24 * 3600
 
 run_command = server.run_command
 tool = server.tool
@@ -109,13 +111,30 @@ def remove_file(path):
         pass
 
 
+TIMEZONE_COUNTRY = {
+    "Europe/Vienna": "AT",
+    "Europe/Berlin": "DE",
+    "Europe/Busingen": "DE",
+}
+
+
+def country():
+    """country of this computer from its time zone (order of the tiles)"""
+    try:
+        zone = os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1]
+    except (IndexError, OSError):
+        zone = os.environ.get("TZ", "")
+    return TIMEZONE_COUNTRY.get(zone)
+
+
 class TunnelDown(ConnectionError):
     pass
 
 
 class wireguard_client(RootHelper, generic.FhemModule):
     # the client-* commands came with version 3 of the helper
-    min_helper_version = 3
+    # client-* commands came with version 3, services with 4
+    min_helper_version = 4
     root_reason = "A VPN connection needs root rights."
 
     def __init__(self, logger):
@@ -133,8 +152,13 @@ class wireguard_client(RootHelper, generic.FhemModule):
         self.setup_task = None
         self.setup_lines = []
         self._started = False
+        self.session = None
         self.state = "-"
         self.found = []
+        self.catalog = services.Catalog(
+            os.path.join(data_directory(), "services"), logger
+        )
+        self.test_results = {}
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -149,7 +173,21 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "networks of the other side, the internet of this "
                     "computer stays direct (default).<br>all: everything, "
                     "also the internet. Without VPN connection this computer "
-                    "then has no internet (cloud modules!).",
+                    "then has no internet (cloud modules!).<br>services: "
+                    "only the services of attr services (e.g. ORF ON, "
+                    "Netflix) for the devices which use this computer as "
+                    "router and DNS, everything else stays direct.",
+                },
+                "services": {
+                    "default": "",
+                    "help": "Services through the VPN with traffic services, "
+                    "comma separated, e.g. orf,servustv,netflix. Easiest: the "
+                    "tiles on the device page. Known: " + ", ".join(services.SERVICES),
+                },
+                "custom_domains": {
+                    "default": "",
+                    "help": "Own web addresses through the VPN with traffic "
+                    "services, e.g. example.com (also covers www.example.com).",
                 },
                 "remote_networks": {
                     "default": "",
@@ -190,6 +228,23 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "the text base64 encoded.",
                 },
                 "connect": {"help": "Connect the VPN (also after a reboot)."},
+                "route": {
+                    "args": ["what"],
+                    "options": ",".join(TRAFFIC_OPTIONS),
+                    "help": "What goes through the VPN (sets attr traffic): "
+                    "remote (the network of the other side), all, services "
+                    "(only selected services).",
+                },
+                "services": {
+                    "args": ["ids"],
+                    "help": "Services through the VPN (sets attr services), "
+                    "e.g. <code>services orf,servustv</code>, "
+                    "<code>services none</code>.",
+                },
+                "test": {
+                    "help": "Checks for every selected service if it goes "
+                    "through the VPN (result on the device page).",
+                },
                 "disconnect": {
                     "help": "Disconnect the VPN, it stays off after a reboot."
                 },
@@ -230,6 +285,9 @@ class wireguard_client(RootHelper, generic.FhemModule):
         # the tunnel keeps running: Undefine also happens on every restart
         # of fhempy, set remove stops it for good
         await super().Undefine(hash)
+        if self.session is not None:
+            await self.session.close()
+            self.session = None
 
     # FHEM FUNCTION
     async def FW_detailFn(self, hash, args, argsh):
@@ -243,6 +301,15 @@ class wireguard_client(RootHelper, generic.FhemModule):
         self.reapply()
 
     def set_attr_share_network(self, hash):
+        self.reapply()
+
+    def set_attr_services(self, hash):
+        self.test_results = {}
+        if self._started and self.config:
+            self.create_async_task(self.update_catalog(force_apply=True))
+
+    def set_attr_custom_domains(self, hash):
+        self.test_results = {}
         self.reapply()
 
     def reapply(self):
@@ -281,14 +348,30 @@ class wireguard_client(RootHelper, generic.FhemModule):
     def full_tunnel(self):
         return self._attr_traffic == "all"
 
+    def services_mode(self):
+        return self._attr_traffic == "services"
+
+    def selected_services(self):
+        return services.parse_ids(self._attr_services)
+
+    def custom_domains(self):
+        return services.parse_domains(self._attr_custom_domains)
+
     def allowed_ips(self):
         """what goes through the tunnel: the remote networks without those
-        which collide with the local network, or everything"""
+        which collide with the local network, or everything (services: the
+        tunnel takes everything, the routing chooses)"""
         if self.full_tunnel():
             nets = ["0.0.0.0/0"]
             if any(":" in a for a in self.config["addresses"]):
                 nets.append("::/0")
             return nets
+        if self.services_mode():
+            return ["0.0.0.0/0"]
+        return self.split_networks()
+
+    def split_networks(self):
+        """the remote networks without those which collide here"""
         bad = {net for net, _ in self.conflicts}
         nets = [n for n in self.remote_networks() if n not in bad]
         # the VPN address of the server is always reachable
@@ -316,7 +399,11 @@ class wireguard_client(RootHelper, generic.FhemModule):
             "of the two sites in its router"
             for net, local in self.conflicts
         ]
-        if self.config and not self.full_tunnel() and not self.allowed_ips():
+        if self.services_mode() and not (
+            self.selected_services() or self.custom_domains()
+        ):
+            result.append("no service selected: choose them on the device page")
+        elif self.config and not self.full_tunnel() and not self.allowed_ips():
             result.append(
                 "no remote network to route, set attr remote_networks "
                 "(e.g. 192.168.2.0/24)"
@@ -338,8 +425,11 @@ class wireguard_client(RootHelper, generic.FhemModule):
             "mtu": self.config.get("mtu"),
             "share_network": self._attr_share_network == "on",
             "remote_networks": [
-                n for n in self.allowed_ips() if not conf.is_default_route(n)
-            ],
+                n for n in self.split_networks() if not conf.is_default_route(n)
+            ]
+            if not self.full_tunnel()
+            else [],
+            "services": self.services_config(),
             "peer": {
                 "public_key": peer["public_key"],
                 "preshared_key": peer.get("preshared_key"),
@@ -350,6 +440,34 @@ class wireguard_client(RootHelper, generic.FhemModule):
             },
         }
 
+    def services_config(self):
+        if not self.services_mode():
+            return None
+        ids = self.selected_services()
+        domains = self.catalog.domains(ids, self.custom_domains())
+        networks = self.catalog.networks(ids)
+        if not domains and not networks:
+            return None
+        return {"domains": domains, "networks": networks}
+
+    async def update_catalog(self, force_apply=False):
+        """fresh domain lists of the selected services (weekly)"""
+        if self.session is None:
+            import aiohttp
+
+            self.session = aiohttp.ClientSession()
+        changed = await self.catalog.update(self.session, self.selected_services())
+        if changed:
+            await utils.run_blocking(functools.partial(self.catalog.save))
+        if (changed or force_apply) and self.services_mode():
+            await self.apply_and_check()
+
+    async def catalog_loop(self):
+        while True:
+            if self.config and self.services_mode():
+                await self.update_catalog()
+            await asyncio.sleep(CATALOG_INTERVAL)
+
     async def apply(self):
         """writes the configuration and starts the tunnel if wanted, the
         error text or None"""
@@ -357,6 +475,8 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return None
         if not self.config.get("wanted", True):
             return None
+        if self.services_mode() and not self.services_config():
+            return "no service selected: choose them on the device page"
         if not self.allowed_ips():
             return "no remote network to route, set attr remote_networks"
         async with self._lock:
@@ -400,6 +520,8 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     async def start(self):
         await self.load_config()
+        await utils.run_blocking(functools.partial(self.catalog.load))
+        self.create_async_task(self.catalog_loop())
         await self.detect_networks()
         self._started = True
         if not self.config:
@@ -583,6 +705,76 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return f"{error} ({name} runs again as before)"
         self.found = [t for t in self.found if t["name"] != name]
         return ""
+
+    # --- what goes through the VPN ---
+
+    async def set_route(self, hash, params):
+        what = str(params.get("what") or "")
+        if what not in TRAFFIC_OPTIONS:
+            return "route: " + ", ".join(TRAFFIC_OPTIONS)
+        await fhem.CommandAttr(self.hash, f"{self.hash['NAME']} traffic {what}")
+        return ""
+
+    async def set_services(self, hash, params):
+        value = str(params.get("ids") or "")
+        ids = services.parse_ids(value)
+        unknown = [
+            v
+            for v in value.replace(";", ",").split(",")
+            if v.strip()
+            and v.strip().lower() not in services.SERVICES
+            and v.strip().lower() != "none"
+        ]
+        if unknown:
+            return f"Unknown service {', '.join(unknown)}, known: " + ", ".join(
+                services.SERVICES
+            )
+        name = self.hash["NAME"]
+        if ids:
+            await fhem.CommandAttr(self.hash, f"{name} services {','.join(ids)}")
+        else:
+            await fhem.CommandDeleteAttr(self.hash, f"{name} services")
+        return ""
+
+    async def set_test(self, hash, params):
+        """looks up a domain of each service at dnsmasq of this computer and
+        asks the helper if its address goes through the tunnel"""
+        if not self.services_mode():
+            return "Only for: set NAME route services"
+        error = self.check_ready()
+        if error:
+            return error
+        results = {}
+        for sid in self.selected_services():
+            results[sid] = await self.test_service(services.TEST_DOMAIN[sid])
+        for domain in self.custom_domains():
+            results[domain] = await self.test_service(domain)
+        self.test_results = results
+        failed = [k for k, ok in results.items() if not ok]
+        if not results:
+            return "No service selected"
+        return (
+            "All services go through the VPN"
+            if not failed
+            else ("Not through the VPN: " + ", ".join(failed))
+        )
+
+    async def test_service(self, domain):
+        try:
+            addresses = await services.resolve(domain)
+        except (OSError, TimeoutError, IndexError, ValueError):
+            return False
+        for address in addresses[:3]:
+            code, out = await self.run_helper(
+                "client-check", self.interface, address, limit=20
+            )
+            try:
+                result = json.loads(out) if code == 0 else {}
+            except ValueError:
+                result = {}
+            if result.get("in_set") and result.get("routed"):
+                return True
+        return False
 
     def check_ready(self):
         if not self.config:
@@ -793,16 +985,126 @@ class wireguard_client(RootHelper, generic.FhemModule):
         return (
             "<div class='wgcCard'><h4>VPN connection</h4>"
             f"<table class='wgcTable'>{table}</table>{''.join(notes)}"
-            f"{self.share_html()}{self.buttons_html()}</div>"
+            f"{self.share_html()}{self.buttons_html()}</div>" + self.traffic_html()
+        )
+
+    def js_set(self, command):
+        """onclick: FHEM command, reload the page after"""
+        cmd = json.dumps(command).replace("<", "\\u003c")
+        return html.escape(f"wgcCmd({cmd})", quote=True)
+
+    def traffic_html(self):
+        """three tiles: the network there, everything, some services"""
+        name = self.hash["NAME"]
+        current = self._attr_traffic or "remote"
+        tiles = [
+            (
+                "remote",
+                "🏠",
+                "Only the network there",
+                "Reach the devices at the other place. Internet stays direct.",
+            ),
+            (
+                "all",
+                "🌍",
+                "Everything",
+                "All internet of this computer goes through the VPN.",
+            ),
+            (
+                "services",
+                "📺",
+                "Only some services",
+                "e.g. Austrian TV abroad: only these services through the VPN, "
+                "the rest stays direct.",
+            ),
+        ]
+        cells = "".join(
+            f"<button type='button' class='wgcTile{' wgcOn' if key == current else ''}'"
+            f' onclick="{self.js_set(f"set {name} route {key}")}">'
+            f"<span class='wgcIcon'>{icon}</span><b>{title}</b><small>{text}</small>"
+            "</button>"
+            for key, icon, title, text in tiles
+        )
+        body = self.services_html() if current == "services" else ""
+        return (
+            "<div class='wgcCard'><h4>What should go through the VPN?</h4>"
+            f"<div class='wgcTiles'>{cells}</div>{body}</div>" + CMD_SCRIPT
+        )
+
+    def services_html(self):
+        name = self.hash["NAME"]
+        selected = self.selected_services()
+        tiles = []
+        for sid in services.ordered(country()):
+            info = services.SERVICES[sid]
+            on = sid in selected
+            new = [s for s in selected if s != sid] if on else selected + [sid]
+            command = f"set {name} services {','.join(new) or 'none'}"
+            mark = ""
+            if sid in self.test_results:
+                mark = " ✅" if self.test_results[sid] else " ❌"
+            tiles.append(
+                f"<button type='button' class='wgcSvc{' wgcOn' if on else ''}' "
+                f"data-name='{html.escape(info['name'].lower())}' "
+                f"onclick=\"{self.js_set(command)}\"><span class='wgcLogo' "
+                f"style='background:{info['color']}'>"
+                f"{html.escape(info['name'][0])}</span>"
+                f"{html.escape(info['name'])}{mark}</button>"
+            )
+        presets = "".join(
+            f"<button type='button' class='wgcChip' onclick=\""
+            + self.js_set(
+                f"set {name} services "
+                + ",".join(dict.fromkeys(selected + preset["services"]))
+            )
+            + f'">+ {html.escape(preset["name"]["EN"])}</button>'
+            for preset in services.PRESETS.values()
+        )
+        custom = ", ".join(self.custom_domains())
+        lan_ip = html.escape(
+            server.network.local_ip() or "the address of this computer"
+        )
+        tests = "".join(
+            f"<li>{html.escape(k)}: {'✅ through the VPN' if ok else '❌ not through the VPN'}</li>"
+            for k, ok in self.test_results.items()
+            if k not in services.SERVICES
+        )
+        return (
+            f"<p><b>Quick choice:</b> {presets}</p>"
+            "<input class='wgcSearch' type='search' placeholder='Search service' "
+            "oninput='wgcFilter(this)'>"
+            f"<div class='wgcSvcs'>{''.join(tiles)}</div>"
+            "<details><summary>Own web addresses</summary><form "
+            "onsubmit=\"return wgcCmd('attr ' + "
+            + html.escape(json.dumps(name))
+            + " + ' custom_domains ' + (this.d.value.replace(/\\s+/g, ',') || '-'))\">"
+            f"<input name='d' value='{html.escape(custom)}' placeholder="
+            "'example.com, other.org'> <button type='submit'>Save</button>"
+            "</form></details>"
+            "<div class='wgcNote'><b>Which devices:</b> every device which "
+            "uses this computer as router. On the device (e.g. TV: network "
+            "settings, manual), set <b>router / gateway</b> and <b>DNS</b> "
+            f"to <b>{lan_ip}</b>. Everything else of that device stays "
+            "direct.</div>"
+            f"<button type='button' onclick=\"{self.js_set(f'set {name} test')}\">"
+            f"Test now</button><ul>{tests}</ul>"
         )
 
     def routed_text(self):
         if self.full_tunnel():
             return "everything (attr traffic all)"
+        if self.services_mode():
+            names = [services.SERVICES[s]["name"] for s in self.selected_services()]
+            names += self.custom_domains()
+            return "services: " + (", ".join(names) or "none selected yet")
         return ", ".join(self.allowed_ips()) or "nothing"
 
     def share_html(self):
-        if self._attr_share_network != "on" or self.full_tunnel():
+        if (
+            self._attr_share_network != "on"
+            or self.full_tunnel()
+            or self.services_mode()
+        ):
             return ""
         lan_ip = server.network.local_ip()
         nets = [n for n in self.allowed_ips() if ":" not in n]
@@ -866,11 +1168,40 @@ max-width:640px;box-sizing:border-box}
 .wgcWarn{border:1px solid #c00;border-radius:6px;padding:6px 10px;margin:8px 0}
 .wgcNote{border:1px solid #c80;border-radius:6px;padding:6px 10px;margin:8px 0}
 .wgcMsg{display:block;min-height:1em;opacity:.8}
+.wgcTiles{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+.wgcTile{flex:1 1 160px;display:flex;flex-direction:column;gap:4px;text-align:left;
+border:2px solid #ccc;border-radius:10px;padding:10px;background:none;color:inherit}
+.wgcTile small{opacity:.75}
+.wgcIcon{font-size:24px}
+.wgcOn{border-color:#2a7ae2!important;background:rgba(42,122,226,.12)!important}
+.wgcSvcs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.wgcSvc{display:flex;align-items:center;gap:8px;border:2px solid #ccc;border-radius:10px;
+padding:6px 10px!important;background:none;color:inherit;min-width:140px}
+.wgcLogo{display:inline-flex;width:28px;height:28px;border-radius:6px;color:#fff;
+font-weight:bold;align-items:center;justify-content:center}
+.wgcChip{border:1px solid #2a7ae2;border-radius:16px;background:none;color:inherit;
+padding:4px 10px!important;margin:2px}
+.wgcSearch{width:100%;box-sizing:border-box;padding:6px 8px;margin:6px 0}
 .wgcLog{background:#1e1e1e;color:#d4d4d4;font:12px/1.4 monospace;padding:8px;
 border-radius:6px;max-height:240px;overflow:auto;white-space:pre-wrap}
 </style>"""
 # paste, .conf file or QR code photo (BarcodeDetector of the browser), sent
 # base64 encoded so that newlines and spaces survive the set command
+CMD_SCRIPT = """<script>
+function wgcCmd(cmd) {
+  FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function(r) {
+    if (r) FW_okDialog("<pre>" + FW_htmlQuote(r) + "</pre>");
+    location.reload();
+  });
+  return false;
+}
+function wgcFilter(input) {
+  var q = input.value.toLowerCase();
+  document.querySelectorAll(".wgcSvc").forEach(function(e) {
+    e.style.display = e.dataset.name.indexOf(q) >= 0 ? "" : "none";
+  });
+}
+</script>"""
 IMPORT_SCRIPT = """<script>
 function wgcMsg(el, text) {
   var m = el.closest("form").querySelector(".wgcMsg");

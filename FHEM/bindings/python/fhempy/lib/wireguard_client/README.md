@@ -76,10 +76,31 @@ Before deleting the device, run `set <name> remove`. To remove all tunnels and t
 
 ## What goes through the VPN
 
+The device page asks *What should go through the VPN?* with three tiles: *Only the network there* (default),
+*Everything* and *Only some services*. `set <name> route remote|all|services` does the same.
+
+### Only some services (e.g. Austrian TV abroad)
+
+Choose the services as tiles (the most used ones of your country first, search for the rest) or with a quick
+choice such as *Austrian TV* (ORF ON, ServusTV), *German TV*, *US streaming*. Own web addresses can be added. Only
+these services go through the VPN, everything else stays direct. `set <name> services orf,servustv` does the same.
+
+Which devices: every device which uses this computer as router. On the device (e.g. TV: network settings, manual)
+set router / gateway and DNS to the address of this computer, the page shows it. *Test now* (`set <name> test`)
+shows for every service whether it really goes through the VPN.
+
+How it works: dnsmasq on this computer answers the DNS questions of the devices and puts the addresses of the
+service domains into an nftables set, packets to them are marked and routed into the tunnel (the helper installs
+dnsmasq and nftables if missing, dnsmasq 2.87 or newer). The domains of each service are built in and completed
+by the lists of the open project [v2fly domain-list-community](https://github.com/v2fly/domain-list-community)
+(updated weekly). Services with fixed address ranges (Netflix, Telegram) also work for devices with encrypted DNS.
+Port 53 must be free (no Pi-hole or other DNS server on this computer).
+
 | attr | |
 |---|---|
 | `traffic remote` (default) | Only the remote networks: `AllowedIPs` of the configuration without `0.0.0.0/0`. A configuration which only says "everything" (typical for FRITZ!Box single devices) uses the network of its VPN address, e.g. the home network of the box. The DNS server of the other side is not used. |
 | `traffic all` | Everything, also the internet, and the DNS server of the other side (needs `resolvconf`). Without VPN connection this computer has no internet then (cloud modules!). |
+| `traffic services` | Only the services of `attr services` and `attr custom_domains`, see above. |
 | `remote_networks 192.168.2.0/24,10.8.0.0/24` | Sets the remote networks by hand. |
 | `share_network on` | Site to site: forwarding and NAT both ways. The devices here need a route to the remote network via this computer: add a static route in the router of this site (FRITZ!Box: *Home Network > Network > Network Settings > IPv4 Routes*), the device page shows the values. The other side reaches the devices here through this computer by itself. |
 | `notifications off` | No warning in the notification center. |
@@ -89,6 +110,7 @@ Before deleting the device, run `set <name> remove`. To remove all tunnels and t
 
 - `set <name> connect` / `disconnect`: the VPN on or off, also after a reboot.
 - `set <name> reconnect`: restart the connection now.
+- `set <name> route remote|all|services`, `set <name> services <ids>`, `set <name> test`: see above.
 - `set <name> adopt <tunnel>`: take over a tunnel set up by hand.
 - `set <name> remove`: disconnect and delete the configuration of this computer.
 - `get <name> config`: the configuration as used (private key hidden).

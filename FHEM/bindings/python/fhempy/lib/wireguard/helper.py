@@ -30,8 +30,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zlib
 
-HELPER_VERSION = 3
+HELPER_VERSION = 4
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -62,6 +63,11 @@ HOSTNAME = re.compile(
 MAX_ADDRESSES = 4
 MAX_DNS = 4
 MAX_NETWORKS = 64
+# "only some services through the VPN": domains of the services (dnsmasq
+# puts their addresses into an nftables set), address ranges of services
+MAX_DOMAINS = 5000
+MAX_SERVICE_NETWORKS = 512
+DNSMASQ_DIR = "/etc/dnsmasq.d"
 ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
     "LANG": "C.UTF-8",
@@ -466,7 +472,11 @@ def client_check_config(data):
     share = data.get("share_network", False)
     if not isinstance(share, bool):
         raise Invalid("invalid share_network")
+    services = client_check_services(data.get("services"))
+    if services and allowed != ["0.0.0.0/0"]:
+        raise Invalid("services need AllowedIPs 0.0.0.0/0")
     return {
+        "services": services,
         "interface": client_check_interface(data.get("interface")),
         "private_key": check_key(data.get("private_key")),
         "addresses": addresses,
@@ -502,6 +512,121 @@ def client_default_interface():
                 if IFNAME.match(name) and not CLIENT_INTERFACE.match(name):
                     return name
     return None
+
+
+def client_check_services(data):
+    """domains and address ranges which go through the VPN, None: no
+    selection (remote networks or everything)"""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise Invalid("invalid services")
+    domains = []
+    for value in client_list(data.get("domains"), MAX_DOMAINS, "domains"):
+        value = str(value).lower().rstrip(".")
+        if not HOSTNAME.match(value) or "." not in value:
+            raise Invalid(f"invalid domain {value[:80]}")
+        if value not in domains:
+            domains.append(value)
+    networks = []
+    for value in client_list(data.get("networks"), MAX_SERVICE_NETWORKS, "networks"):
+        try:
+            net = ipaddress.IPv4Network(str(value), strict=False)
+        except ValueError:
+            raise Invalid(f"invalid network {value}") from None
+        if net.prefixlen < 8 or net.is_private:
+            raise Invalid(f"invalid service network {net}")
+        if str(net) not in networks:
+            networks.append(str(net))
+    if not domains and not networks:
+        raise Invalid("no services selected")
+    return {"domains": domains, "networks": networks}
+
+
+def client_table(interface):
+    """routing table and firewall mark of a tunnel, 51900-51989"""
+    return 51900 + zlib.crc32(interface.encode()) % 90
+
+
+def client_nft_name(interface):
+    return "fhempy_" + client_check_interface(interface)
+
+
+def client_nft(config):
+    """nftables: packets of other devices (this computer as their
+    gateway) to the addresses of the services get the mark of the tunnel.
+    dnsmasq fills the set svc4 when a device looks up a service."""
+    interface = config["interface"]
+    mark = hex(client_table(interface))
+    nets = config["services"]["networks"]
+    elements = f" elements = {{ {', '.join(nets)} }};" if nets else ""
+    match = f'iifname != "{interface}" fib daddr type != local'
+    return "\n".join(
+        [
+            f"table inet {client_nft_name(interface)} {{",
+            "  set svc4 { type ipv4_addr; flags timeout; timeout 1d; }",
+            f"  set net4 {{ type ipv4_addr; flags interval;{elements} }}",
+            "  chain prerouting {",
+            "    type filter hook prerouting priority mangle; policy accept;",
+            f"    {match} ip daddr @svc4 meta mark set {mark}",
+            f"    {match} ip daddr @net4 meta mark set {mark}",
+            "  }",
+            "}",
+            "",
+        ]
+    )
+
+
+def client_dnsmasq(config):
+    """dnsmasq: addresses of the service domains into the set"""
+    target = f"4#inet#{client_nft_name(config['interface'])}#svc4"
+    domains = config["services"]["domains"]
+    lines = ["# written by fhempy (module wireguard_client), changes are overwritten"]
+    for i in range(0, len(domains), 40):
+        lines.append(f"nftset=/{'/'.join(domains[i : i + 40])}/{target}")
+    return "\n".join(lines) + "\n"
+
+
+def client_nft_path(interface):
+    return os.path.join(CONFIG_DIR, client_check_interface(interface) + ".nft")
+
+
+def client_dnsmasq_path(interface):
+    return os.path.join(
+        DNSMASQ_DIR, "fhempy-" + client_check_interface(interface) + ".conf"
+    )
+
+
+def client_policy_rules(action, config, lan):
+    """only the marked packets go through the tunnel (Table = off: wg-quick
+    adds no routes), the remote networks too. Other traffic of the devices
+    goes out to the router again: NAT, so the answers come back here, and no
+    ICMP redirects (they would tell the devices to bypass this computer)."""
+    interface = config["interface"]
+    table = client_table(interface)
+    if action == "I":
+        rules = [
+            "sysctl -q -w net.ipv4.conf.all.send_redirects=0",
+            f"nft -f {client_nft_path(interface)}",
+            f"ip rule add fwmark {table} table {table} priority {table}",
+            f"ip route add default dev %i table {table}",
+        ]
+        rules += [
+            f"ip route add {net} dev %i"
+            for net in config["remote_networks"]
+            if ipaddress.ip_network(net).prefixlen > 0
+        ]
+    else:
+        rules = [
+            f"ip rule del fwmark {table} table {table} priority {table}",
+            f"nft delete table inet {client_nft_name(interface)}",
+        ]
+    if lan:
+        rules.append(
+            f"iptables -t nat -{action} POSTROUTING -o {lan} -m addrtype ! "
+            "--src-type LOCAL -j MASQUERADE"
+        )
+    return rules
 
 
 def client_share_rules(action, config, lan):
@@ -548,10 +673,15 @@ def client_render(config, lan=None, resolvconf=True):
         lines.append("DNS = " + ", ".join(config["dns"]))
     if config["mtu"]:
         lines.append(f"MTU = {config['mtu']}")
-    if config["share_network"]:
+    if config["services"]:
+        lines.append("Table = off")
+    if config["share_network"] or config["services"]:
         lines.append("PostUp = sysctl -q -w net.ipv4.ip_forward=1")
         lines += ["PostUp = " + r for r in client_share_rules("I", config, lan)]
         lines += ["PostDown = " + r for r in client_share_rules("D", config, lan)]
+    if config["services"]:
+        lines += ["PostUp = " + r for r in client_policy_rules("I", config, lan)]
+        lines += ["PostDown = " + r for r in client_policy_rules("D", config, lan)]
     lines += [
         "",
         "[Peer]",
@@ -604,13 +734,90 @@ def client_cmd_apply(stdin):
     if config["dns"] and not resolvconf:
         print("DNS of the tunnel ignored: resolvconf is not installed")
     interface = config["interface"]
+    if config["services"]:
+        client_install_dnsmasq()
     path = client_config_path(interface)
-    old = read(path)
+    old = read(path) + read(client_nft_path(interface))
     new = client_render(config, client_default_interface(), resolvconf)
+    if config["services"]:
+        write_private(client_nft_path(interface), client_nft(config))
     write_private(path, new)
-    if client_interface_up(interface) and old == new:
-        return 0
-    return client_start(interface, restart=client_interface_up(interface))
+    changed = old != new + read(client_nft_path(interface))
+    dns_changed = client_write_dnsmasq(config)
+    code = 0
+    if changed or not client_interface_up(interface):
+        code = client_start(interface, restart=client_interface_up(interface))
+    if dns_changed or (changed and config["services"]):
+        # new conf-file, and an empty set after the restart: fresh lookups
+        client_restart_dnsmasq()
+    return code
+
+
+def client_install_dnsmasq():
+    """dnsmasq answers the DNS questions of the devices and puts the
+    addresses of the services into the set (needs nftset support)"""
+    tools = {"dnsmasq": "dnsmasq", "nft": "nftables"}
+    missing = [p for t, p in tools.items() if shutil.which(t, path=ENV["PATH"]) is None]
+    if missing:
+        if shutil.which("apt-get", path=ENV["PATH"]) is None:
+            sys.exit("please install " + " ".join(missing))
+        run(["apt-get", "-q", "update"], stdout=subprocess.DEVNULL)
+        result = run(
+            ["apt-get", "-y", "-q", "install"] + missing, stdout=subprocess.DEVNULL
+        )
+        if result.returncode != 0:
+            sys.exit("apt-get install " + " ".join(missing) + " failed")
+    code, out = output(["dnsmasq", "--version"])
+    if code != 0 or "nftset" not in out or "no-nftset" in out:
+        sys.exit("dnsmasq without nftset support (needs 2.87 or newer)")
+
+
+def client_write_dnsmasq(config):
+    """True if the dnsmasq configuration changed"""
+    path = client_dnsmasq_path(config["interface"])
+    old = read(path)
+    if not config["services"]:
+        if old:
+            os.remove(path)
+            return True
+        return False
+    new = client_dnsmasq(config)
+    if new == old:
+        return False
+    os.makedirs(DNSMASQ_DIR, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=DNSMASQ_DIR, prefix=".fhempy")
+    with os.fdopen(fd, "w") as f:
+        f.write(new)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    return True
+
+
+def client_restart_dnsmasq():
+    if has_systemd():
+        run(["systemctl", "enable", "--quiet", "dnsmasq"])
+        if run(["systemctl", "restart", "dnsmasq"]).returncode != 0:
+            print("dnsmasq did not start: is port 53 used by another program?")
+
+
+def client_cmd_check(interface, address):
+    """does a service address go through the tunnel: in the set and routed
+    into the tunnel with the mark"""
+    interface = client_check_interface(interface)
+    try:
+        ip = str(ipaddress.IPv4Address(address))
+    except ValueError:
+        raise Invalid(f"invalid address {address}") from None
+    name = client_nft_name(interface)
+    in_set = any(
+        output(["nft", "get", "element", "inet", name, s, "{ " + ip + " }"])[0] == 0
+        for s in ("svc4", "net4")
+    )
+    table = client_table(interface)
+    code, route = output(["ip", "-4", "route", "get", ip, "mark", str(table)])
+    routed = code == 0 and f"dev {interface}" in route
+    print(json.dumps({"in_set": in_set, "routed": routed}))
+    return 0
 
 
 def client_cmd_status(interface):
@@ -638,10 +845,18 @@ def client_cmd_disconnect(interface):
 
 def client_cmd_remove(interface):
     client_stop(interface)
-    try:
-        os.remove(client_config_path(interface))
-    except FileNotFoundError:
-        pass
+    dns = os.path.exists(client_dnsmasq_path(interface))
+    for path in (
+        client_config_path(interface),
+        client_nft_path(interface),
+        client_dnsmasq_path(interface),
+    ):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+    if dns:
+        client_restart_dnsmasq()
     return 0
 
 
@@ -810,7 +1025,8 @@ def main(argv):
             "usage: version|apply|status|stop|install USER|uninstall|"
             "client-apply|client-status IF|client-connect IF|"
             "client-disconnect IF|client-remove IF|client-list|"
-            "client-export NAME|client-stop-other NAME|client-start-other NAME"
+            "client-export NAME|client-stop-other NAME|client-start-other NAME|"
+            "client-check IF IP"
         )
     cmd, args = argv[0], argv[1:]
     if cmd == "version":
@@ -836,6 +1052,8 @@ def main(argv):
         "client-start-other": client_cmd_start_other,
     }
     try:
+        if cmd == "client-check" and len(args) == 2:
+            return client_cmd_check(*args)
         if cmd in commands and not args:
             return commands[cmd]()
         if cmd in per_interface and len(args) == 1:
