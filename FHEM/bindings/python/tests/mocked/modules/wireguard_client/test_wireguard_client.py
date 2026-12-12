@@ -1,0 +1,510 @@
+import asyncio
+import base64
+import json
+import logging
+import time
+
+import pytest
+import pytest_asyncio
+from tests.utils import mock_fhem
+
+from fhempy.lib.core import notify
+from fhempy.lib.wireguard import helper, keys
+from fhempy.lib.wireguard_client import conf, wireguard_client
+
+logger = logging.getLogger(__name__)
+
+NAME = "vpn_site"
+LOCAL = ["192.168.1.0/24"]
+SERVER_KEY = keys.public_key(keys.private_key())
+CLIENT_KEY = keys.private_key()
+PSK = keys.preshared_key()
+
+
+def fritzbox_conf(allowed="192.168.178.0/24, 0.0.0.0/0", extra=""):
+    return (
+        "[Interface]\n"
+        f"PrivateKey = {CLIENT_KEY}\n"
+        "Address = 192.168.178.201/24\n"
+        "DNS = 192.168.178.1, fritz.box\n"
+        f"{extra}"
+        "\n[Peer]\n"
+        f"PublicKey = {SERVER_KEY}\n"
+        f"PresharedKey = {PSK}\n"
+        f"AllowedIPs = {allowed}\n"
+        "Endpoint = abc123.myfritz.net:58211\n"
+        "PersistentKeepalive = 25\n"
+    )
+
+
+def readings():
+    return mock_fhem.readings.get(NAME, {})
+
+
+async def wait_for(condition, timeout=10):
+    for _ in range(int(timeout * 50)):
+        if condition():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"condition not reached, readings: {readings()}")
+
+
+def b64(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+# --- configuration parser ---
+
+
+def test_parse_fritzbox_conf():
+    parsed = conf.parse(fritzbox_conf())
+    assert parsed["private_key"] == CLIENT_KEY
+    assert parsed["addresses"] == ["192.168.178.201/24"]
+    # search domain fritz.box is not a DNS server
+    assert parsed["dns"] == ["192.168.178.1"]
+    assert parsed["peer"]["host"] == "abc123.myfritz.net"
+    assert parsed["peer"]["port"] == 58211
+    assert parsed["peer"]["preshared_key"] == PSK
+    assert conf.wants_all_traffic(parsed)
+    assert conf.remote_networks(parsed) == ["192.168.178.0/24"]
+    # base64 like the device page sends it
+    assert conf.parse(b64(fritzbox_conf())) == parsed
+
+
+def test_parse_only_default_route_uses_address_network():
+    parsed = conf.parse(fritzbox_conf(allowed="0.0.0.0/0, ::/0"))
+    assert conf.remote_networks(parsed) == ["192.168.178.0/24"]
+    assert conf.remote_networks(parsed, "10.1.0.0/16, 10.2.0.5/24") == [
+        "10.1.0.0/16",
+        "10.2.0.0/24",
+    ]
+
+
+def test_parse_ignores_commands_and_ipv6_endpoint():
+    text = fritzbox_conf(
+        extra="PostUp = rm -rf /\nTable = off\nListenPort = 51820\n"
+    ).replace("abc123.myfritz.net:58211", "[2001:db8::1]:51820")
+    parsed = conf.parse(text)
+    assert sorted(parsed["ignored"]) == ["listenport", "postup", "table"]
+    assert parsed["peer"]["host"] == "2001:db8::1"
+    # keepalive missing: default
+    parsed = conf.parse(text.replace("PersistentKeepalive = 25\n", ""))
+    assert parsed["peer"]["keepalive"] == conf.DEFAULT_KEEPALIVE
+
+
+@pytest.mark.parametrize(
+    "text, error",
+    [
+        ("", "empty"),
+        ("hello world", "not a WireGuard"),
+        ("[Interface]\nPrivateKey = abc\n", "no \\[Peer\\]"),
+        (fritzbox_conf().replace(CLIENT_KEY, "abc"), "PrivateKey"),
+        (
+            fritzbox_conf().replace("Endpoint = abc123.myfritz.net:58211\n", ""),
+            "Endpoint",
+        ),
+        (fritzbox_conf() + "\n[Peer]\nPublicKey = " + SERVER_KEY + "\n", "several"),
+        (fritzbox_conf().replace("myfritz.net:58211", "myfritz.net:0"), "port"),
+        (fritzbox_conf().replace("abc123.myfritz.net", "a;b"), "Invalid address"),
+        (
+            fritzbox_conf().replace("Address = 192.168.178.201/24", "Address = x"),
+            "address",
+        ),
+    ],
+)
+def test_parse_errors(text, error):
+    with pytest.raises(conf.ConfError, match=error):
+        conf.parse(text)
+
+
+def test_overlaps():
+    assert conf.overlaps(["192.168.1.0/24", "10.0.0.0/24"], LOCAL) == [
+        ("192.168.1.0/24", "192.168.1.0/24")
+    ]
+    assert conf.overlaps(["fd00::/64"], LOCAL) == []
+
+
+def test_interface_name():
+    assert wireguard_client.interface_name("vpn_Ferienhaus-2") == "wgcvpnferienhau"
+    assert wireguard_client.interface_name("___") == "wgc0"
+    assert helper.CLIENT_INTERFACE.match(wireguard_client.interface_name("x" * 40))
+
+
+# --- root helper ---
+
+
+def helper_input(**changes):
+    data = {
+        "interface": "wgcsite",
+        "private_key": CLIENT_KEY,
+        "addresses": ["10.99.7.3/32"],
+        "dns": ["192.168.178.1"],
+        "share_network": True,
+        "remote_networks": ["192.168.178.0/24"],
+        "peer": {
+            "public_key": SERVER_KEY,
+            "preshared_key": PSK,
+            "host": "home.example.com",
+            "port": 51820,
+            "allowed_ips": ["192.168.178.0/24", "10.99.7.0/24"],
+            "keepalive": 25,
+        },
+    }
+    data.update(changes)
+    return data
+
+
+def test_helper_render():
+    config = helper.client_check_config(helper_input())
+    text = helper.client_render(config, "eth0", resolvconf=True)
+    assert "Address = 10.99.7.3/32" in text
+    assert "DNS = 192.168.178.1" in text
+    assert "Endpoint = home.example.com:51820" in text
+    assert "AllowedIPs = 192.168.178.0/24, 10.99.7.0/24" in text
+    assert "PostUp = iptables -t nat -I POSTROUTING -o %i -j MASQUERADE" in text
+    assert (
+        "PostUp = iptables -t nat -I POSTROUTING -s 192.168.178.0/24 -o eth0 "
+        "-j MASQUERADE" in text
+    )
+    assert "PostDown = iptables -D FORWARD -i %i -j ACCEPT" in text
+    # without resolvconf wg-quick would fail with DNS
+    assert "DNS" not in helper.client_render(config, "eth0", resolvconf=False)
+    plain = helper.client_render(
+        helper.client_check_config(helper_input(share_network=False))
+    )
+    assert "PostUp" not in plain
+    v6 = helper_input()
+    v6["peer"]["host"] = "2001:db8::1"
+    assert "Endpoint = [2001:db8::1]:51820" in helper.client_render(
+        helper.client_check_config(v6)
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"interface": "wgfhempy"},
+        {"interface": "wgc../../x"},
+        {"private_key": "bad"},
+        {"addresses": []},
+        {"addresses": ["10.0.0.1/24\nPostUp = id"]},
+        {"dns": ["1.1.1.1; id"]},
+        {"share_network": "yes"},
+        {"mtu": 10},
+        {"peer": {**helper_input()["peer"], "host": "x.example.com\nPostUp=id"}},
+        {"peer": {**helper_input()["peer"], "port": 0}},
+        {"peer": {**helper_input()["peer"], "allowed_ips": []}},
+        {"peer": {**helper_input()["peer"], "allowed_ips": ["0.0.0.0/0 x"]}},
+    ],
+)
+def test_helper_rejects(changes):
+    with pytest.raises(helper.Invalid):
+        helper.client_check_config(helper_input(**changes))
+
+
+def test_helper_commands_check_interface():
+    with pytest.raises(helper.Invalid):
+        helper.client_config_path("wgfhempy")
+    assert helper.client_config_path("wgcsite") == "/etc/wireguard/wgcsite.conf"
+
+
+# --- module ---
+
+
+class FakeHelper:
+    """sudo fhempy-wireguard-client"""
+
+    def __init__(self):
+        self.applied = []
+        self.running = False
+        self.handshake = 0
+        self.calls = []
+        self.connects = 0
+        self.fail_apply = None
+        self.version = str(helper.HELPER_VERSION)
+        self.export = fritzbox_conf()
+        self.other = []
+
+    async def run(self, args, stdin=None, limit=120):
+        args = [str(a) for a in args]
+        self.calls.append(args)
+        if helper.INSTALL_PATH not in args:
+            return 127, "program not found"
+        cmd = args[args.index(helper.INSTALL_PATH) + 1 :]
+        if cmd == ["version"]:
+            return 0, f"{self.version}\n"
+        if cmd == ["client-apply"]:
+            if self.fail_apply:
+                return 1, self.fail_apply
+            self.applied.append(helper.client_check_config(json.loads(stdin)))
+            self.running = True
+            return 0, ""
+        if cmd[0] == "client-status":
+            assert helper.CLIENT_INTERFACE.match(cmd[1])
+            if not self.running:
+                return 3, "not running"
+            return 0, (
+                f"PRIV\tPUB\t0\toff\n{SERVER_KEY}\t{PSK}\t198.51.100.4:58211\t"
+                f"192.168.178.0/24\t{self.handshake}\t4200000\t1300000\t25\n"
+            )
+        if cmd == ["client-list"]:
+            return 0, json.dumps(
+                [{"name": "wg0", "endpoint": "home.example.com:51820", "running": True}]
+            )
+        if cmd[0] == "client-export":
+            if cmd[1] != "wg0":
+                return 1, f"no tunnel {cmd[1]}"
+            return 0, self.export
+        if cmd[0] in ("client-stop-other", "client-start-other"):
+            self.other.append(cmd)
+            return 0, ""
+        if cmd[0] == "client-connect":
+            self.connects += 1
+            self.running = True
+            return 0, ""
+        if cmd[0] in ("client-disconnect", "client-remove"):
+            self.running = False
+            return 0, ""
+        return 1, "unknown"
+
+
+@pytest_asyncio.fixture
+async def module(mocker, tmp_path, monkeypatch):
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop(NAME, None)
+    mock_fhem.attributes.pop(NAME, None)
+    monkeypatch.chdir(tmp_path)
+    fake = FakeHelper()
+    installed = tmp_path / "fhempy-wireguard"
+    installed.write_text("")
+    mocker.patch.object(helper, "INSTALL_PATH", str(installed))
+    mocker.patch.object(wireguard_client, "run_command", fake.run)
+    mocker.patch.object(wireguard_client, "is_root", lambda: False)
+    mocker.patch.object(wireguard_client, "tool", lambda name: "/usr/bin/" + name)
+    mocker.patch.object(wireguard_client, "local_networks", lambda exclude: LOCAL)
+    mocker.patch.object(wireguard_client, "SETUP_INTERVAL", 0.02)
+    published = []
+
+    async def publish(hash, key, title, message="", **fields):
+        published.append((key, title))
+
+    async def withdraw(hash, key):
+        published.append(("withdraw", key))
+
+    mocker.patch.object(notify, "publish", publish)
+    mocker.patch.object(notify, "withdraw", withdraw)
+    mod = wireguard_client.wireguard_client(logger)
+    mod.fake = fake
+    mod.published = published
+    await mod.Define({"NAME": NAME, "FHEMPYTYPE": "wireguard_client"}, [], {})
+    await wait_for(lambda: mod.helper_problem == "")
+    yield mod
+    await mod.Undefine(mod.hash)
+
+
+@pytest.mark.asyncio
+async def test_waits_for_configuration(module):
+    # a tunnel set up by hand was found
+    await wait_for(lambda: readings().get("state", "").startswith("found wg0"))
+    page = module.detail_html()
+    assert "Connect to a VPN server" in page and "BarcodeDetector" in page
+    assert "Import a configuration" in await module.set_connect(module.hash, {})
+    assert "not a WireGuard" in await module.set_import(module.hash, {"config": "x"})
+
+
+@pytest.mark.asyncio
+async def test_import_and_connect(module):
+    module.fake.handshake = int(time.time())
+    assert await module.set_import(module.hash, {"config": b64(fritzbox_conf())}) == ""
+    applied = module.fake.applied[-1]
+    assert applied["interface"] == "wgcvpnsite"
+    # split tunnel: only the remote network, no DNS of the other side
+    assert applied["peer"]["allowed_ips"] == ["192.168.178.0/24"]
+    assert applied["dns"] == []
+    assert applied["share_network"] is False
+    assert applied["peer"]["host"] == "abc123.myfritz.net"
+    await wait_for(lambda: readings().get("state") == "connected")
+    assert readings()["received_mb"] == 4.2
+    assert readings()["server"] == "abc123.myfritz.net:58211"
+    assert readings()["remote_networks"] == "192.168.178.0/24"
+    assert readings()["problem"] == "none"
+    page = module.detail_html()
+    assert "would send all traffic" in page
+    assert "Import another configuration" in page
+    shown = await module.get_config(module.hash, {})
+    assert CLIENT_KEY not in shown and "(hidden)" in shown
+    # the key file is private
+    path = module.state_file()
+    import os
+    import stat
+
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+
+
+@pytest.mark.asyncio
+async def test_full_tunnel_and_share(module, mocker):
+    await module.set_import(module.hash, {"config": b64(fritzbox_conf())})
+    module._attr_traffic = "all"
+    module.set_attr_traffic(module.hash)
+    await wait_for(
+        lambda: module.fake.applied[-1]["peer"]["allowed_ips"] == ["0.0.0.0/0"]
+    )
+    assert module.fake.applied[-1]["dns"] == ["192.168.178.1"]
+    module._attr_traffic = "remote"
+    module._attr_share_network = "on"
+    module.set_attr_share_network(module.hash)
+    await wait_for(lambda: module.fake.applied[-1]["share_network"])
+    assert module.fake.applied[-1]["remote_networks"] == ["192.168.178.0/24"]
+    assert "static route" in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_overlapping_network_left_out(module):
+    text = fritzbox_conf(allowed="192.168.1.0/24, 10.99.7.0/24").replace(
+        "192.168.178.201/24", "10.99.7.3/32"
+    )
+    await module.set_import(module.hash, {"config": text})
+    assert module.fake.applied[-1]["peer"]["allowed_ips"] == ["10.99.7.0/24"]
+    assert "same as the local network 192.168.1.0/24" in readings()["problem"]
+    assert "same as the local network" in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_reconnects_dead_tunnel_and_notifies(module, mocker):
+    mocker.patch.object(wireguard_client, "CONNECT_GRACE", 0)
+    mocker.patch.object(wireguard_client, "NOTIFY_AFTER", 0)
+    module.fake.handshake = int(time.time()) - 600
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    await wait_for(lambda: module.fake.connects >= 1)
+    await wait_for(lambda: readings().get("state") == "no connection, retrying")
+    await wait_for(lambda: module.published and module.published[0][0] == "down")
+    assert module.connection_errors.is_failing_any()
+    # the server answers again
+    module.fake.handshake = int(time.time())
+    await module.set_reconnect(module.hash, {})
+    await wait_for(lambda: readings().get("state") == "connected")
+    await wait_for(lambda: ("withdraw", "down") in module.published)
+
+
+@pytest.mark.asyncio
+async def test_disconnect_connect_remove(module):
+    module.fake.handshake = int(time.time())
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    assert await module.set_disconnect(module.hash, {}) == ""
+    assert readings()["state"] == "disconnected"
+    assert ["client-disconnect", "wgcvpnsite"] == module.fake.calls[-1][-2:]
+    assert not module.fake.running
+    assert "Connect</button>" in module.detail_html()
+    applied = len(module.fake.applied)
+    assert await module.set_connect(module.hash, {}) == ""
+    assert len(module.fake.applied) == applied + 1
+    await wait_for(lambda: readings().get("state") == "connected")
+    assert await module.set_remove(module.hash, {}) == ""
+    assert ["client-remove", "wgcvpnsite"] in [c[-2:] for c in module.fake.calls]
+    assert module.config == {}
+
+
+@pytest.mark.asyncio
+async def test_apply_error(module):
+    module.fake.fail_apply = "wg-quick: resolving abc123.myfritz.net failed"
+    error = await module.set_import(module.hash, {"config": fritzbox_conf()})
+    assert "resolving" in error
+    assert readings()["state"].startswith("error:")
+
+
+@pytest.mark.asyncio
+async def test_keeps_config_after_restart(module):
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    await module.Undefine(module.hash)
+    mod = wireguard_client.wireguard_client(logger)
+    await mod.Define({"NAME": NAME, "FHEMPYTYPE": "wireguard_client"}, [], {})
+    await wait_for(lambda: mod.config)
+    assert mod.config["peer"]["public_key"] == SERVER_KEY
+    await mod.Undefine(mod.hash)
+
+
+@pytest.mark.asyncio
+async def test_adopt_tunnel_set_up_by_hand(module):
+    await wait_for(lambda: module.found)
+    assert readings()["state"].startswith("found wg0")
+    page = module.detail_html()
+    assert "VPN connections on this computer" in page and "adopt wg0" in page
+    assert "no tunnel wg9" in await module.set_adopt(module.hash, {"name": "wg9"})
+    module.fake.handshake = int(time.time())
+    assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
+    assert module.fake.other[0][0] == "client-stop-other"
+    assert module.config["adopted"] == "wg0"
+    assert module.fake.applied[-1]["peer"]["host"] == "abc123.myfritz.net"
+    await wait_for(lambda: readings().get("state") == "connected")
+    assert "already" in await module.set_adopt(module.hash, {"name": "wg0"})
+
+
+@pytest.mark.asyncio
+async def test_adopt_fails_restores_old_tunnel(module):
+    await wait_for(lambda: module.found)
+    module.fake.fail_apply = "wg-quick failed"
+    error = await module.set_adopt(module.hash, {"name": "wg0"})
+    assert "wg0 runs again" in error
+    assert [c[0] for c in module.fake.other] == [
+        "client-stop-other",
+        "client-start-other",
+    ]
+    assert module.config == {}
+    module.fake.export = "[Interface]\n"
+    assert "can't be taken over" in await module.set_adopt(module.hash, {"name": "wg0"})
+
+
+def test_helper_finds_tunnels_set_up_by_hand(tmp_path, mocker, capsys):
+    mocker.patch.object(helper, "CONFIG_DIR", str(tmp_path))
+    mocker.patch.object(helper, "output", lambda args: (1, ""))
+    client = "[Interface]\nPrivateKey = x\n[Peer]\nEndpoint = vpn.example.com:51820\n"
+    (tmp_path / "wg0.conf").write_text(client)
+    (tmp_path / "wg1.conf").write_text("[Interface]\nListenPort = 1\n[Peer]\n")
+    (tmp_path / "wgfhempy.conf").write_text(client)
+    (tmp_path / "wgcsite.conf").write_text(client)
+    (tmp_path / "evil.conf").symlink_to(tmp_path / "wg0.conf")
+    helper.client_cmd_list()
+    assert json.loads(capsys.readouterr().out) == [
+        {"name": "wg0", "endpoint": "vpn.example.com:51820", "running": False}
+    ]
+    helper.client_cmd_export("wg0")
+    assert capsys.readouterr().out == client
+    for name in ("wg1", "evil", "../wg0", "wgfhempy", "wgcsite"):
+        with pytest.raises((helper.Invalid, SystemExit)):
+            helper.client_cmd_export(name)
+
+
+@pytest.mark.asyncio
+async def test_outdated_helper(module):
+    """the helper of the VPN server before version 3 has no client-*
+    commands: setup again"""
+    module.fake.version = "2"
+    assert not await module.check_helper()
+    assert module.helper_problem == "helper is outdated"
+    assert "One-time setup needed" in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_setup_needed(mocker, tmp_path, monkeypatch):
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop(NAME, None)
+    monkeypatch.chdir(tmp_path)
+    fake = FakeHelper()
+    missing = tmp_path / "fhempy-wireguard"
+    mocker.patch.object(helper, "INSTALL_PATH", str(missing))
+    mocker.patch.object(wireguard_client, "run_command", fake.run)
+    mocker.patch.object(wireguard_client, "is_root", lambda: False)
+    mocker.patch.object(wireguard_client, "tool", lambda name: "/usr/bin/" + name)
+    mocker.patch.object(wireguard_client, "local_networks", lambda exclude: LOCAL)
+    mocker.patch.object(wireguard_client, "SETUP_INTERVAL", 0.02)
+    mod = wireguard_client.wireguard_client(logger)
+    await mod.Define({"NAME": NAME, "FHEMPYTYPE": "wireguard_client"}, [], {})
+    await wait_for(lambda: readings().get("setup_problem") == "helper not installed")
+    assert "helper.py install" in mod.detail_html()
+    assert await mod.set_import(mod.hash, {"config": fritzbox_conf()}) == ""
+    assert readings()["state"].startswith("setup needed")
+    # the user ran the command: fhempy continues by itself
+    missing.write_text("")
+    await wait_for(lambda: fake.applied)
+    await wait_for(lambda: "setup_problem" not in readings())
+    await mod.Undefine(mod.hash)

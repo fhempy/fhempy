@@ -1,0 +1,11 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "VPN client (WireGuard)",
+    "description": "Connect this computer to a WireGuard VPN server elsewhere (FRITZ!Box, OpenWrt, fhempy wireguard): paste the configuration or scan its QR code, site to site",
+    "category": "tools",
+    "order": 7,
+    "name": "vpn_client",
+    "icon": "🔗"
+  }
+}

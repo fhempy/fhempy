@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>87 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>88 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -345,6 +345,7 @@ For Bluetooth and Matter (both ways):
 |[websitetests](FHEM/bindings/python/fhempy/lib/websitetests/)|Do some basic website checks|
 |[wienerlinien](FHEM/bindings/python/fhempy/lib/wienerlinien/README.md)|Wiener Linien departure times|
 |[wireguard](FHEM/bindings/python/fhempy/lib/wireguard/README.md)|Your own VPN server into the home network: QR code for the WireGuard app, port forwarding via UPnP, also connects other sites|
+|[wireguard_client](FHEM/bindings/python/fhempy/lib/wireguard_client/README.md)|Connect this computer to a WireGuard VPN server elsewhere (FRITZ!Box, OpenWrt, fhempy wireguard): paste the configuration or scan its QR code, site to site without port forwarding|
 |[helloworld](FHEM/bindings/python/fhempy/lib/helloworld/)|Hello World example for developers to start writing their own module|
 
 ## 🩺 Troubleshooting

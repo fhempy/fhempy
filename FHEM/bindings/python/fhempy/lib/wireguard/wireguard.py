@@ -20,7 +20,6 @@ import json
 import os
 import pwd
 import re
-import shlex
 import socket
 import time
 
@@ -28,6 +27,7 @@ import aiohttp
 
 from .. import fhem, fhem_pythonbinding, generic, utils
 from . import helper, keys, network, remote
+from .root import RootHelper
 
 ICON = "secur_locked"
 DEFAULT_PORT = 51820
@@ -450,7 +450,7 @@ def qr_image(text):
     )
 
 
-class wireguard(generic.FhemModule):
+class wireguard(RootHelper, generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self._lock = asyncio.Lock()
@@ -463,14 +463,11 @@ class wireguard(generic.FhemModule):
         self.problem = ""
         self.running = False
         self.internet_ok = 0
-        self.helper_problem = "not checked yet"
-        self.helper_version = 0
         self.user = current_user()
         self.router = network.Router(logger)
         self.session = None
         self._started = False
         self.setup_task = None
-        self.setup_state = ""
         self.log_lines = collections.deque(maxlen=LOG_LINES)
         self.traffic_time = 0
         # ddnssde devices: name -> DynDNS name of their attribute hostname
@@ -1023,56 +1020,11 @@ class wireguard(generic.FhemModule):
 
     # --- helper ---
 
-    @staticmethod
-    def helper_source():
-        return os.path.abspath(helper.__file__)
-
-    def setup_command(self):
-        return (
-            f"sudo python3 {shlex.quote(self.helper_source())} install "
-            f"{shlex.quote(self.user)}"
-        )
-
-    def helper_command(self, *args):
-        if is_root():
-            return [tool("python3"), "-I", self.helper_source(), *args]
-        return [tool("sudo"), "-n", helper.INSTALL_PATH, *args]
-
-    async def run_helper(self, *args, stdin=None, limit=120):
-        return await run_command(self.helper_command(*args), stdin, limit)
-
-    async def check_helper(self):
-        installed = await utils.run_blocking(
-            functools.partial(os.path.exists, helper.INSTALL_PATH)
-        )
-        if not is_root() and not installed:
-            problem = "helper not installed"
-        elif not is_root() and tool("sudo") is None:
-            problem = "sudo is not installed"
-        else:
-            code, out = await self.run_helper("version", limit=30)
-            if code != 0:
-                problem = "no sudo permission: " + last_line(out)
-            elif not out.strip().isdigit() or int(out) < MIN_HELPER_VERSION:
-                problem = "helper is outdated"
-            else:
-                self.helper_version = int(out)
-                problem = ""
-                if self.isolated_clients() and not self.supports_isolation():
-                    # an old helper would connect them without the firewall
-                    problem = "helper is outdated (needed for access=internet)"
-        changed = problem != self.helper_problem
-        self.helper_problem = problem
-        if problem and changed:
-            await self.set_readings(
-                "setup needed: run the command shown on the device page",
-                setup_problem=problem,
-            )
-        elif not problem and changed:
-            await fhem.CommandDeleteReading(
-                self.hash, f"{self.hash['NAME']} setup_problem"
-            )
-        return not problem
+    def extra_helper_problem(self):
+        if self.isolated_clients() and not self.supports_isolation():
+            # an old helper would connect them without the firewall
+            return "helper is outdated (needed for access=internet)"
+        return ""
 
     def isolated_clients(self):
         return [
@@ -1126,16 +1078,6 @@ class wireguard(generic.FhemModule):
             return False
         self.running = True
         return True
-
-    # --- readings ---
-
-    async def set_readings(self, state=None, **readings):
-        await fhem.readingsBeginUpdate(self.hash)
-        if state is not None:
-            await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
-        for name, value in readings.items():
-            await fhem.readingsBulkUpdateIfChanged(self.hash, name, value)
-        await fhem.readingsEndUpdate(self.hash, 1)
 
     # --- main loop ---
 
@@ -1375,36 +1317,6 @@ class wireguard(generic.FhemModule):
         await self.flush_log()
         await self.report_setup("done")
         await self.check_helper()
-
-    async def report_setup(self, text):
-        self.setup_state = text
-        await self.set_readings(setup=text)
-
-    async def install_requirements(self):
-        from ..pkg_installer import check_and_install_dependencies
-
-        await check_and_install_dependencies("core/peer_installer")
-
-    async def try_sudo_setup(self):
-        """fhempy may already use sudo (or runs as root): no question"""
-        if self.helper_problem != "helper not installed" or tool("sudo") is None:
-            return
-        code, out = await run_command(
-            [
-                tool("sudo"),
-                "-n",
-                tool("python3"),
-                "-I",
-                self.helper_source(),
-                "install",
-                self.user,
-            ],
-            limit=remote.INSTALL_TIMEOUT,
-        )
-        if code == 0:
-            await self.report_setup("done (sudo)")
-        else:
-            self.logger.debug(f"automatic setup with sudo -n: {last_line(out)}")
 
     async def set_add_site(self, hash, params):
         if not self.config:
@@ -1779,33 +1691,7 @@ class wireguard(generic.FhemModule):
         )
 
     def setup_html(self):
-        name = json.dumps(self.hash["NAME"]).replace("<", "\\u003c")
-        form = (
-            '<form onsubmit=\'var f=this;FW_cmd(FW_root+"?cmd="+'
-            'encodeURIComponent("set "+' + html.escape(name) + '+" setup user="+'
-            'f.user.value+" password="+f.pw.value)+"&XHR=1",'
-            "function(r){if(r)FW_okDialog(r);});return false;'>"
-            "User <input name='user' value='pi' size='8'> Password "
-            "<input name='pw' type='password' size='12'> "
-            "<input type='submit' value='Set up'></form>"
-        )
-        return (
-            '<div style="border:1px solid #c80;padding:8px;margin:8px 0">'
-            "<b>One-time setup needed</b> "
-            f"({html.escape(self.helper_problem)})<br>A VPN server needs root "
-            "rights. Enter the user of this computer which may use sudo (e.g. "
-            "pi), fhempy logs in via SSH and does everything. The password is "
-            f"not stored.{form}"
-            f"Setup: {html.escape(str(self.setup_state or '-'))}<br><br>"
-            "Or log in yourself (e.g. with ssh) and run once:<br>"
-            "<code style='user-select:all'>"
-            f"{html.escape(self.setup_command())}</code><br>Both install "
-            "WireGuard and a small helper "
-            f"({html.escape(helper.INSTALL_PATH)}), fhempy may only run this "
-            "helper as root. fhempy continues by itself afterwards.</div>"
-            + FORM_STYLE
-            + self.log_html()
-        )
+        return self.setup_box_html() + FORM_STYLE + self.log_html()
 
     def router_html(self):
         if not self.forwarding.startswith("needed"):
