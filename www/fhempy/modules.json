@@ -54,6 +54,14 @@
   "icon": "📱"
  },
  {
+  "id": "wireguard_client",
+  "title": "VPN client (WireGuard)",
+  "description": "Connect this computer to a WireGuard VPN server elsewhere (FRITZ!Box, OpenWrt, fhempy wireguard): paste the configuration or scan its QR code, site to site",
+  "category": "tools",
+  "name": "vpn_client",
+  "icon": "🔗"
+ },
+ {
   "id": "timeline",
   "title": "Timeline",
   "description": "See what happened at home, e.g. during your holidays, without technical noise",

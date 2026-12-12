@@ -1,0 +1,101 @@
+# VPN client (WireGuard)
+
+Connects this computer to a WireGuard VPN server somewhere else, e.g. a holiday home, the parents' house or a
+second office. The server can be a FRITZ!Box, an OpenWrt router, a VPN provider or the fhempy module
+[wireguard](../wireguard/README.md) at the other place. No port forwarding is needed on this side.
+
+- **No typing**: paste the configuration, choose the `.conf` file or take a photo of its QR code on the device
+  page.
+- **Only what belongs there goes through the VPN**: by default only the networks of the other side, the internet
+  of this computer stays direct (and keeps working when the VPN is down).
+- **Site to site**: with `attr <name> share_network on` the devices of this network reach the other side through
+  this computer, and the other side reaches them.
+- **Network conflicts are caught**: a remote network which is the same as the local one (e.g. both sites use
+  192.168.178.0/24) would cut this computer off its own network. It is left out and the device page explains what
+  to change.
+- **Reconnects by itself**: the connection is checked every 30 seconds. A dead tunnel is restarted (a DynDNS name
+  of the server is resolved again) with the backoff all fhempy modules use, the reading `connection` shows the
+  problem. After 5 minutes without connection a warning goes to the [notification center](../notifications/README.md),
+  with a *Reconnect* button.
+
+## Set up
+
+```
+define vpn_holiday fhempy wireguard_client
+```
+
+Or use the *VPN client (WireGuard)* tile in *Install modules* of the fhempy device. One device per VPN server,
+several devices for several servers are fine.
+
+Then open the device page and paste the configuration of the server. Where to get it:
+
+- **FRITZ!Box**: *Internet > Permit Access > VPN (WireGuard) > Add connection*. *Connect networks* (site to site,
+  the box asks for the network of this site) or *Set up a single device*. Download the file or show the QR code.
+- **fhempy wireguard** at the other place: `set <vpn> add_client <name>` (only this computer) or
+  `add_client <name> network=192.168.2.0/24` (with the network of this site), then *Download* on its device page.
+- **OpenWrt, VPN provider**: export the WireGuard configuration of a new peer / device.
+
+`set <name> import <base64>` does the same as the form (the text base64 encoded, so that newlines survive).
+
+### One-time setup (root)
+
+A VPN connection needs root rights (network interface, routes, NAT). The device page asks once for a user of this
+computer which may use sudo (e.g. `pi`):
+
+```
+set vpn_holiday setup user=pi password=secret
+```
+
+fhempy logs in to this computer via SSH with it and does the rest. The password is neither stored nor logged. If
+fhempy itself may already use sudo without password, nothing is asked. Without SSH, run the command shown on the
+device page once:
+
+```
+sudo python3 /opt/fhem/.fhempy/.../fhempy/lib/wireguard_client/helper.py install fhem
+```
+
+It installs `wireguard-tools` (and `iptables` if missing), copies a small helper to
+`/usr/local/sbin/fhempy-wireguard-client` and allows `fhem` to run only this helper with sudo
+(`/etc/sudoers.d/fhempy-wireguard-client`). The helper writes the WireGuard configuration itself from checked values.
+Commands of an imported configuration (`PostUp`, `PreUp`, ...) and `Table`, `FwMark`, `ListenPort` are never taken
+over, the device page lists what was left out.
+
+Each device gets its own interface `wgc<name>` and system service `wg-quick@wgc<name>`: the tunnel keeps running
+when FHEM or fhempy restart and starts again after a reboot. The VPN server of the module wireguard (`wgfhempy`) is
+not touched, both modules work side by side.
+
+Before deleting the device, run `set <name> remove`. To remove all tunnels and the helper:
+`sudo /usr/local/sbin/fhempy-wireguard-client uninstall`.
+
+## What goes through the VPN
+
+| attr | |
+|---|---|
+| `traffic remote` (default) | Only the remote networks: `AllowedIPs` of the configuration without `0.0.0.0/0`. A configuration which only says "everything" (typical for FRITZ!Box single devices) uses the network of its VPN address, e.g. the home network of the box. The DNS server of the other side is not used. |
+| `traffic all` | Everything, also the internet, and the DNS server of the other side (needs `resolvconf`). Without VPN connection this computer has no internet then (cloud modules!). |
+| `remote_networks 192.168.2.0/24,10.8.0.0/24` | Sets the remote networks by hand. |
+| `share_network on` | Site to site: forwarding and NAT both ways. The devices here need a route to the remote network via this computer: add a static route in the router of this site (FRITZ!Box: *Home Network > Network > Network Settings > IPv4 Routes*), the device page shows the values. The other side reaches the devices here through this computer by itself. |
+| `notifications off` | No warning in the notification center. |
+| `interval 30` | Seconds between the connection checks. |
+
+## Commands
+
+- `set <name> connect` / `disconnect`: the VPN on or off, also after a reboot.
+- `set <name> reconnect`: restart the connection now.
+- `set <name> remove`: disconnect and delete the configuration of this computer.
+- `get <name> config`: the configuration as used (private key hidden).
+
+## Readings
+
+`state` (connected, connecting, no connection, disconnected), `connection`, `last_handshake`, `received_mb`,
+`sent_mb`, `server`, `vpn_address`, `remote_networks`, `routed` (what goes through the tunnel), `interface`,
+`problem`.
+
+## Notes
+
+- WireGuard has no events: the module reads `wg show` every `interval` seconds. The handshake is renewed every
+  2 minutes while the tunnel works (`PersistentKeepalive` 25 s is added if the configuration has none), older than
+  3 minutes means no connection.
+- The QR code is read by the browser (BarcodeDetector, e.g. Chrome on Android). Other browsers: use the file or
+  paste the text.
+- Only IPv4 networks are checked for conflicts.
