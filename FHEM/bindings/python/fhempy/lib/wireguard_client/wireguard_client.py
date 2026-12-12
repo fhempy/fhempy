@@ -174,6 +174,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         self.session = None
         self.state = "-"
         self.found = []
+        self.manage_error = ""
         self.catalog = services.Catalog(
             os.path.join(data_directory(), "services"), logger
         )
@@ -908,6 +909,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return "Please run the setup shown on the device page first"
         parsed, error = await self.export_tunnel(name)
         if error:
+            self.manage_error = error
             return error
         old = self.config
         self.config = {}
@@ -920,7 +922,10 @@ class wireguard_client(RootHelper, generic.FhemModule):
             await self.save_config()
             await self.update_info()
             self.reconnect_now()
-            return f"{error} ({name} runs again as before)"
+            self.manage_error = f"{error} ({name} runs again as before)"
+            self.logger.warning(f"set manage: {self.manage_error}")
+            return self.manage_error
+        self.manage_error = ""
         return ""
 
     # --- what goes through the VPN ---
@@ -1197,7 +1202,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         notes = [
             f"<div class='wgcWarn'>{html.escape(p)}</div>" for p in self.problems()
         ]
-        if self.config.get("ignored"):
+        if self.config.get("ignored") and not self.external:
             notes.append(
                 "<div class='wgcNote'>Not taken over from the configuration: "
                 f"{html.escape(', '.join(sorted(set(self.config['ignored']))))} "
@@ -1229,12 +1234,28 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     def external_html(self):
         name = html.escape(self.external)
-        return (
+        warning = ""
+        if self.config.get("device_rules"):
+            warning = (
+                "<br><b>Note:</b> this connection also sends the internet of "
+                "other devices of this network through the VPN (its own "
+                "routing rules). When fhempy manages it, only the network "
+                "there goes through the VPN, for devices choose afterwards "
+                "<i>Only some services</i> or the own Wi-Fi. "
+            )
+        error = ""
+        if self.manage_error:
+            error = (
+                "<div class='wgcWarn'>Managing it did not work: "
+                f"{html.escape(self.manage_error)}</div>"
+            )
+        return error + (
             f"<div class='wgcNote'>The connection <b>{name}</b> of this "
             "computer is used as it is (/etc/wireguard/"
             f"{name}.conf): fhempy watches it and reconnects it, nothing of "
             "it is changed. To choose what goes through the VPN (e.g. only "
-            "some services) or for an own Wi-Fi, fhempy has to manage it: "
+            "some services) or for an own Wi-Fi, fhempy has to manage it. "
+            + warning
             + self.command_button("manage", "Let fhempy manage it")
             + "</div>"
         )

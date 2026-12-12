@@ -32,6 +32,9 @@ DEFAULT_ROUTES = {
     "::/1",
     "8000::/1",
 }
+# routes a configuration sets up itself with Table = off (e.g. a site of
+# the fhempy module wireguard): the networks behind the VPN server
+POSTUP_ROUTE = re.compile(r"^ip\s+(?:-4\s+)?route\s+add\s+(\S+)\s+dev\s+%i$")
 DEFAULT_KEEPALIVE = 25
 MAX_TEXT = 8000
 
@@ -124,7 +127,7 @@ def parse(text):
             "The configuration has several [Peer] sections, only one VPN "
             "server per device is possible: define one device per server"
         )
-    config = {"addresses": [], "dns": [], "mtu": None, "ignored": []}
+    config = {"addresses": [], "dns": [], "mtu": None, "ignored": [], "routes": []}
     for key, value in interfaces[0][1]:
         if key == "privatekey":
             config["private_key"] = check_key(value, "PrivateKey")
@@ -151,6 +154,8 @@ def parse(text):
             config["mtu"] = mtu
         elif key in IGNORED_KEYS:
             config["ignored"].append(key)
+            if key == "postup":
+                read_postup(config, value)
     peer = {"preshared_key": None, "allowed_ips": [], "keepalive": None}
     for key, value in peers[0][1]:
         if key == "publickey":
@@ -196,6 +201,22 @@ def parse(text):
     return config
 
 
+def read_postup(config, value):
+    """remembers what a PostUp command does (it is never run): routes into
+    the tunnel, and whether other devices are routed through it (ip rule)"""
+    value = " ".join(value.split())
+    match = POSTUP_ROUTE.match(value)
+    if match:
+        try:
+            net = str(ipaddress.ip_network(match.group(1), strict=False))
+        except ValueError:
+            return
+        if not is_default_route(net) and net not in config["routes"]:
+            config["routes"].append(net)
+    elif value.startswith("ip rule add") or value.startswith("ip -4 rule add"):
+        config["device_rules"] = True
+
+
 def is_default_route(net):
     return str(net) in DEFAULT_ROUTES
 
@@ -208,12 +229,15 @@ def remote_networks(config, override=None):
     """the networks behind the VPN server. override: attribute
     remote_networks. Otherwise AllowedIPs without the default route, a
     configuration which only says "everything" gets the network of its own
-    VPN address (FRITZ!Box: the home network of the box)."""
+    VPN address (FRITZ!Box: the home network of the box) or the routes its
+    PostUp commands set up (Table = off)."""
     if override:
         return [str(ipaddress.ip_network(n, strict=False)) for n in split(override)]
     nets = [n for n in config["peer"]["allowed_ips"] if not is_default_route(n)]
     if nets:
         return nets
+    if config.get("routes"):
+        return list(config["routes"])
     result = []
     for address in config["addresses"]:
         iface = ipaddress.ip_interface(address)

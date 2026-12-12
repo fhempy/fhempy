@@ -46,6 +46,10 @@ only forgets it (it keeps running).
 To choose what goes through the VPN (only some services) or for the own Wi-Fi fhempy has to manage the connection
 itself: *Let fhempy manage it* (`set <name> manage`) imports it and stops and disables the old `wg-quick@wg0`, so
 that only one tunnel runs. Its file stays, if the new tunnel can't be started the old one runs again as before.
+The networks there come from `AllowedIPs`, or for a configuration with `Table = off` from its
+`PostUp = ip route add <network> dev %i` lines (e.g. a site of the module wireguard). Its own routing rules for other
+devices (`ip rule`, e.g. `via_home`) are not taken over: the device page says so before, afterwards *Only some
+services* or the own Wi-Fi do this.
 
 `set <name> import <base64>` does the same as the form (the text base64 encoded, so that newlines survive).
 

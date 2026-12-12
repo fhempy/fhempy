@@ -508,6 +508,61 @@ async def test_manage_takes_tunnel_over(module):
     assert "already" in await module.set_manage(module.hash, {})
 
 
+def site_conf():
+    """a site of the fhempy module wireguard with internet of its devices
+    through home (Table = off, routes and rules in PostUp)"""
+    return (
+        f"[Interface]\nPrivateKey = {CLIENT_KEY}\nAddress = 10.99.7.2/32\n"
+        "Table = off\n"
+        "PostUp = sysctl -q -w net.ipv4.ip_forward=1\n"
+        "PostUp = ip route add 10.99.7.0/24 dev %i\n"
+        "PostUp = ip route add  192.168.50.0/24 dev %i\n"
+        "PostUp = ip route add default dev %i table 51821\n"
+        "PostUp = ip rule add iif eth0 table 51821 priority 101\n"
+        "PostDown = ip rule del iif eth0 table 51821 priority 101\n"
+        f"\n[Peer]\nPublicKey = {SERVER_KEY}\nAllowedIPs = 0.0.0.0/0\n"
+        "Endpoint = home.example.com:51820\n"
+    )
+
+
+def test_parse_routes_of_postup():
+    config = conf.parse(site_conf())
+    assert config["routes"] == ["10.99.7.0/24", "192.168.50.0/24"]
+    assert config["device_rules"] is True
+    assert conf.remote_networks(config) == ["10.99.7.0/24", "192.168.50.0/24"]
+    plain = conf.parse(fritzbox_conf())
+    assert plain["routes"] == [] and "device_rules" not in plain
+
+
+@pytest.mark.asyncio
+async def test_manage_site_with_routes_in_postup(module):
+    """the routes of the PostUp commands are the networks there: managing
+    works without attr remote_networks"""
+    await wait_for(lambda: module.found)
+    module.fake.export = site_conf()
+    assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
+    page = module.detail_html()
+    assert "other devices of this network" in page
+    assert "Not taken over" not in page
+    assert await module.set_manage(module.hash, {}) == ""
+    assert module.fake.applied[-1]["peer"]["allowed_ips"] == [
+        "10.99.7.0/24",
+        "192.168.50.0/24",
+    ]
+    assert not module.external
+
+
+@pytest.mark.asyncio
+async def test_manage_error_stays_on_page(module):
+    await wait_for(lambda: module.found)
+    module.fake.export = fritzbox_conf(allowed="0.0.0.0/0").replace("/24", "/32")
+    assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
+    error = await module.set_manage(module.hash, {})
+    assert "no remote network" in error
+    assert "Managing it did not work" in module.detail_html()
+    assert module.external == "wg0"
+
+
 @pytest.mark.asyncio
 async def test_manage_fails_restores_old_tunnel(module):
     await wait_for(lambda: module.found)
