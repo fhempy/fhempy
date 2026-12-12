@@ -63,7 +63,11 @@ class Invalid(Exception):
 def run(args, **kwargs):
     # stdin may hold the sudo password line (NOPASSWD): never pass it on
     kwargs.setdefault("stdin", subprocess.DEVNULL)
-    return subprocess.run(args, env=ENV, check=False, **kwargs)
+    try:
+        return subprocess.run(args, env=ENV, check=False, **kwargs)
+    except OSError as err:
+        # program missing (e.g. wg before the install)
+        return subprocess.CompletedProcess(args, 127, str(err).encode(), b"")
 
 
 def output(args):
