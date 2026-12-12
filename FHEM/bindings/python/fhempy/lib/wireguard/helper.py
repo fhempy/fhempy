@@ -55,6 +55,7 @@ MAX_PEERS = 250
 USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 IFNAME = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 # module wireguard_client: one interface per VPN server elsewhere
+IPV4_ADDRESS = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 CLIENT_INTERFACE = re.compile(r"^wgc[a-z0-9]{1,12}$")
 HOSTNAME = re.compile(
     r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
@@ -1004,14 +1005,22 @@ def client_restart_dnsmasq():
             print("dnsmasq did not start: is port 53 used by another program?")
 
 
+def client_check_address(address):
+    """an IPv4 address from the command line, only digits and dots"""
+    address = str(address or "")
+    if not IPV4_ADDRESS.match(address):
+        raise Invalid(f"invalid address {address}")
+    try:
+        return str(ipaddress.IPv4Address(address))
+    except ValueError:
+        raise Invalid(f"invalid address {address}") from None
+
+
 def client_cmd_check(interface, address):
     """does a service address go through the tunnel: in the set and routed
     into the tunnel with the mark"""
     interface = client_check_interface(interface)
-    try:
-        ip = str(ipaddress.IPv4Address(address))
-    except ValueError:
-        raise Invalid(f"invalid address {address}") from None
+    ip = client_check_address(address)
     name = client_nft_name(interface)
     in_set = any(
         output(["nft", "get", "element", "inet", name, s, "{ " + ip + " }"])[0] == 0
