@@ -726,12 +726,20 @@ def client_share_rules(action, config, lan):
     computer (it is their route), and the other side reaches the local
     network. NAT both ways: the other side needs no route to the local
     network, the local devices none back to the remote networks."""
+    if config["share_network"]:
+        incoming = f"iptables -{action} FORWARD -i %i -j ACCEPT"
+    else:
+        # only answers: the other side doesn't reach the network here
+        incoming = (
+            f"iptables -{action} FORWARD -i %i -m conntrack --ctstate "
+            "RELATED,ESTABLISHED -j ACCEPT"
+        )
     rules = [
-        f"iptables -{action} FORWARD -i %i -j ACCEPT",
+        incoming,
         f"iptables -{action} FORWARD -o %i -j ACCEPT",
         f"iptables -t nat -{action} POSTROUTING -o %i -j MASQUERADE",
     ]
-    if lan:
+    if lan and config["share_network"]:
         rules += [
             f"iptables -t nat -{action} POSTROUTING -s {net} -o {lan} -j MASQUERADE"
             for net in config["remote_networks"]

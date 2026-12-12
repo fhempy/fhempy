@@ -575,6 +575,9 @@ def test_helper_devices_render():
     text = helper.client_render(config, "eth0")
     assert "Table = off" in text and "rp_filter=2" in text
     assert "POSTROUTING -o %i -j MASQUERADE" in text
+    # not shared: the other side gets only answers, no NAT into this network
+    assert "FORWARD -i %i -m conntrack --ctstate RELATED,ESTABLISHED" in text
+    assert "-o eth0 -j MASQUERADE" not in text.replace("! --src-type", "")
     everyone = helper.client_check_config({**data, "devices": {"addresses": []}})
     assert "ip saddr" not in helper.client_nft(everyone)
     with pytest.raises(helper.Invalid):
