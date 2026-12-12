@@ -106,11 +106,28 @@ Port 53 must be free (no Pi-hole or other DNS server on this computer).
 | `notifications off` | No warning in the notification center. |
 | `interval 30` | Seconds between the connection checks. |
 
+## Own Wi-Fi for the VPN (hotspot)
+
+The Wi-Fi chip of the Raspberry Pi can open its own Wi-Fi: every device in it (TV, tablet, streaming stick) goes
+through the VPN, nothing has to be set on the device. On the device page: Wi-Fi name, *Create Wi-Fi*, the password is
+generated and shown with a QR code to join (`set <name> hotspot ssid=TV-VPN [password=...]`). `attr <name>
+hotspot_traffic all` (default) sends everything of the hotspot devices through the VPN, `same` treats them like the
+rest (e.g. only the selected services). `set <name> hotspot_off` deletes it again.
+
+Only possible if the Wi-Fi isn't the connection of this computer to the network (connect it with a cable then), the
+page says so. The hotspot uses NetworkManager (Raspberry Pi OS Bookworm), connection `fhempy-hotspot`, network
+10.43.0.0/24.
+
+A hotspot set up before (NetworkManager access point or hostapd) is listed on the device page: *Use it for the
+VPN* (`set <name> hotspot_adopt <name>`) only adds the VPN routing for its Wi-Fi interface, the hotspot itself stays
+as it is. Routing rules for it in a taken over tunnel (`PostUp`) are not taken over, fhempy's own rules replace them.
+
 ## Commands
 
 - `set <name> connect` / `disconnect`: the VPN on or off, also after a reboot.
 - `set <name> reconnect`: restart the connection now.
 - `set <name> route remote|all|services`, `set <name> services <ids>`, `set <name> test`: see above.
+- `set <name> hotspot`, `hotspot_off`, `hotspot_adopt <name>`: own Wi-Fi, see above.
 - `set <name> adopt <tunnel>`: take over a tunnel set up by hand.
 - `set <name> remove`: disconnect and delete the configuration of this computer.
 - `get <name> config`: the configuration as used (private key hidden).

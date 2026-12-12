@@ -9,6 +9,7 @@ import pytest_asyncio
 from tests.utils import mock_fhem
 
 from fhempy.lib.core import notify
+from fhempy.lib.pkg_installer import check_and_install_dependencies
 from fhempy.lib.wireguard import helper, keys
 from fhempy.lib.wireguard_client import conf, services, wireguard_client
 
@@ -225,6 +226,13 @@ class FakeHelper:
         self.export = fritzbox_conf()
         self.other = []
         self.vpn_addresses = set()
+        self.hotspot = None
+        self.wifi = {
+            "interface": "wlan0",
+            "free": True,
+            "reason": "",
+            "hotspots": [{"kind": "networkmanager", "name": "MyAP", "ssid": "Old AP"}],
+        }
 
     async def run(self, args, stdin=None, limit=120):
         args = [str(a) for a in args]
@@ -258,6 +266,14 @@ class FakeHelper:
             return 0, self.export
         if cmd[0] in ("client-stop-other", "client-start-other"):
             self.other.append(cmd)
+            return 0, ""
+        if cmd == ["client-wifi"]:
+            return 0, json.dumps(self.wifi)
+        if cmd == ["client-hotspot-up"]:
+            self.hotspot = json.loads(stdin)
+            return 0, ""
+        if cmd == ["client-hotspot-down"]:
+            self.hotspot = None
             return 0, ""
         if cmd[0] == "client-check":
             ok = cmd[2] in self.vpn_addresses
@@ -641,3 +657,102 @@ async def test_only_some_services(module, mocker):
     assert module.test_results == {"orf": True, "netflix": False}
     assert "✅" in module.detail_html()
     assert "Unknown service" in await module.set_services(module.hash, {"ids": "foo"})
+
+
+# --- own Wi-Fi for the VPN ---
+
+
+def test_helper_hotspot_render():
+    data = helper_input(
+        share_network=False, hotspot={"interface": "wlan0", "all": True}
+    )
+    data["peer"]["allowed_ips"] = ["0.0.0.0/0"]
+    config = helper.client_check_config(data)
+    text = helper.client_render(config, "eth0")
+    assert "Table = off" in text and "ip rule add fwmark" in text
+    nft = helper.client_nft(config)
+    assert 'iifname "wlan0" fib daddr type != local ip daddr != { 10.0.0.0/8' in nft
+    # not everything: no policy routing needed, only the remote networks
+    data = helper_input(hotspot={"interface": "wlan0", "all": False})
+    assert "Table = off" not in helper.client_render(helper.client_check_config(data))
+    for bad in ({"interface": "wgcx", "all": True}, {"interface": "a b"}, "wlan0"):
+        with pytest.raises(helper.Invalid):
+            helper.client_check_config(helper_input(hotspot=bad))
+    with pytest.raises(helper.Invalid, match="0.0.0.0/0"):
+        helper.client_check_config(
+            helper_input(hotspot={"interface": "wlan0", "all": True})
+        )
+
+
+def test_helper_hotspot_up_checks_input(mocker, capsys):
+    mocker.patch.object(helper, "wifi_interfaces", lambda: ["wlan0"])
+    calls = []
+
+    def output(args):
+        calls.append(args)
+        return 0, ""
+
+    mocker.patch.object(helper, "output", output)
+    mocker.patch.object(helper, "run", lambda args, **kw: None)
+    mocker.patch.object(helper.shutil, "which", lambda *a, **kw: "/usr/bin/nmcli")
+    import io
+
+    for data, error in (
+        ({"interface": "wlan1", "ssid": "x", "password": "12345678"}, "not found"),
+        ({"interface": "wlan0", "ssid": "", "password": "12345678"}, "name"),
+        ({"interface": "wlan0", "ssid": "x" * 33, "password": "12345678"}, "name"),
+        ({"interface": "wlan0", "ssid": "x\ny", "password": "12345678"}, "name"),
+        ({"interface": "wlan0", "ssid": "TV", "password": "short"}, "password"),
+    ):
+        with pytest.raises(SystemExit, match=error):
+            helper.client_cmd_hotspot_up(io.StringIO(json.dumps(data)))
+    data = {"interface": "wlan0", "ssid": "TV VPN", "password": "abcd-efgh-jkmn"}
+    assert helper.client_cmd_hotspot_up(io.StringIO(json.dumps(data))) == 0
+    add = calls[0]
+    assert add[:3] == ["nmcli", "connection", "add"]
+    assert add[add.index("ssid") + 1] == "TV VPN"
+    assert add[add.index("ipv4.method") + 1] == "shared"
+
+
+@pytest.mark.asyncio
+async def test_own_hotspot(module):
+    await check_and_install_dependencies("wireguard_client")
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    await wait_for(lambda: module.wifi.get("free"))
+    page = module.detail_html()
+    assert "Create Wi-Fi" in page and "Old AP" in page
+    assert await module.set_hotspot(module.hash, {"ssid": "TV-VPN"}) == ""
+    assert module.fake.hotspot["ssid"] == "TV-VPN"
+    password = module.fake.hotspot["password"]
+    assert len(password) == 14
+    applied = module.fake.applied[-1]
+    assert applied["hotspot"] == {"interface": "wlan0", "all": True}
+    assert applied["peer"]["allowed_ips"] == ["0.0.0.0/0"]
+    assert applied["remote_networks"] == ["192.168.178.0/24"]
+    page = module.detail_html()
+    assert "TV-VPN" in page and password in page and "data:image/png" in page
+    # like the rest (remote network only)
+    module._attr_hotspot_traffic = "same"
+    module.set_attr_hotspot_traffic(module.hash)
+    await wait_for(lambda: not module.fake.applied[-1]["hotspot"]["all"])
+    assert module.fake.applied[-1]["peer"]["allowed_ips"] == ["192.168.178.0/24"]
+    assert await module.set_hotspot_off(module.hash, {}) == ""
+    assert module.fake.hotspot is None
+    assert module.fake.applied[-1]["hotspot"] is None
+
+
+@pytest.mark.asyncio
+async def test_hotspot_wifi_in_use_and_adopt(module):
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    module.fake.wifi["free"] = False
+    module.fake.wifi["reason"] = "Wi-Fi is the connection of this computer"
+    await module.check_wifi()
+    assert "can't be a hotspot" in await module.set_hotspot(module.hash, {})
+    assert "can't be a hotspot" in module.detail_html()
+    assert "No hotspot" in await module.set_hotspot_adopt(module.hash, {"name": "x"})
+    assert await module.set_hotspot_adopt(module.hash, {"name": "MyAP"}) == ""
+    assert module.config["hotspot"]["adopted"] == "MyAP"
+    assert module.fake.applied[-1]["hotspot"] == {"interface": "wlan0", "all": True}
+    # not created by fhempy: switching off only stops the VPN routing
+    assert await module.set_hotspot_off(module.hash, {}) == ""
+    assert module.fake.hotspot is None and "hotspot-down" not in str(module.fake.calls)

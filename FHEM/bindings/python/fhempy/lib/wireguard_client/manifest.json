@@ -1,5 +1,7 @@
 {
-  "requirements": [],
+  "requirements": [
+    "segno==1.6.6"
+  ],
   "installer": {
     "title": "VPN client (WireGuard)",
     "description": "Connect this computer to a WireGuard VPN server elsewhere (FRITZ!Box, OpenWrt, fhempy wireguard): paste the configuration or scan its QR code, site to site",
