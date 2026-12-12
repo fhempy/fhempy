@@ -1,5 +1,14 @@
 [
  {
+  "id": "tuya_smartlife",
+  "version": "2.29.1",
+  "date": "2026-12-12",
+  "changes": [
+   "All devices get live updates after a restart"
+  ],
+  "new": false
+ },
+ {
   "id": "geosphere",
   "version": "2.29.0",
   "date": "2026-12-10",
@@ -459,19 +468,6 @@
   "added": {
    "version": "0.1.137",
    "date": "2021-10-12"
-  },
-  "new": false
- },
- {
-  "id": "habits",
-  "version": "2.28.1",
-  "date": "2026-12-09",
-  "changes": [
-   "Rule evaluation and history thinning don't block the event loop"
-  ],
-  "added": {
-   "version": "2.25.0",
-   "date": "2026-11-29"
   },
   "new": false
  }

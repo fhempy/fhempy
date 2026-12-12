@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.29.1 (2026-12-12)
+
+### Bug Fixes
+
+- **tuya_smartlife**: All devices get live updates after a restart
+  ([#1308](https://github.com/fhempy/fhempy/pull/1308),
+  [`f3a794d`](https://github.com/fhempy/fhempy/commit/f3a794dd8bd6dea1a0bbac796f766dd16b03d969))
+
+
 ## v2.29.0 (2026-12-10)
 
 ### Features
