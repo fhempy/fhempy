@@ -528,7 +528,7 @@ def site_conf():
 def test_parse_routes_of_postup():
     config = conf.parse(site_conf())
     assert config["routes"] == ["10.99.7.0/24", "192.168.50.0/24"]
-    assert config["device_rules"] is True
+    assert config["device_rules"] == {"all": True, "addresses": []}
     assert conf.remote_networks(config) == ["10.99.7.0/24", "192.168.50.0/24"]
     plain = conf.parse(fritzbox_conf())
     assert plain["routes"] == [] and "device_rules" not in plain
@@ -542,14 +542,59 @@ async def test_manage_site_with_routes_in_postup(module):
     module.fake.export = site_conf()
     assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
     page = module.detail_html()
-    assert "other devices of this network" in page
+    assert "fhempy keeps this" in page
     assert "Not taken over" not in page
     assert await module.set_manage(module.hash, {}) == ""
-    assert module.fake.applied[-1]["peer"]["allowed_ips"] == [
-        "10.99.7.0/24",
-        "192.168.50.0/24",
-    ]
+    applied = module.fake.applied[-1]
+    # via_home: the internet of the devices goes through the VPN
+    assert module._attr_traffic == "devices"
+    assert applied["devices"] == {"addresses": []}
+    assert applied["peer"]["allowed_ips"] == ["0.0.0.0/0"]
+    assert applied["remote_networks"] == ["10.99.7.0/24", "192.168.50.0/24"]
     assert not module.external
+    assert "Devices of this network" in module.detail_html()
+
+
+def test_parse_single_devices_of_postup():
+    text = site_conf().replace("iif eth0", "from 192.168.2.50")
+    assert conf.parse(text)["device_rules"] == {
+        "all": False,
+        "addresses": ["192.168.2.50"],
+    }
+
+
+def test_helper_devices_render():
+    data = helper_input(
+        share_network=False,
+        devices={"addresses": ["192.168.2.50"]},
+        peer={**helper_input()["peer"], "allowed_ips": ["0.0.0.0/0"]},
+    )
+    config = helper.client_check_config(data)
+    nft = helper.client_nft(config)
+    assert "ip saddr { 192.168.2.50 } ip daddr != {" in nft
+    text = helper.client_render(config, "eth0")
+    assert "Table = off" in text and "rp_filter=2" in text
+    assert "POSTROUTING -o %i -j MASQUERADE" in text
+    everyone = helper.client_check_config({**data, "devices": {"addresses": []}})
+    assert "ip saddr" not in helper.client_nft(everyone)
+    with pytest.raises(helper.Invalid):
+        helper.client_check_config({**data, "devices": {"addresses": ["1.2.3.4; x"]}})
+    with pytest.raises(helper.Invalid):
+        helper.client_check_config(
+            {**data, "peer": {**data["peer"], "allowed_ips": ["10.0.0.0/8"]}}
+        )
+
+
+@pytest.mark.asyncio
+async def test_traffic_devices(module):
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    assert await module.set_route(module.hash, {"what": "devices"}) == ""
+    module._attr_traffic = "devices"
+    module._attr_devices = "192.168.1.50, x"
+    await module.apply()
+    assert module.fake.applied[-1]["devices"] == {"addresses": ["192.168.1.50"]}
+    page = module.detail_html()
+    assert "Devices of this network" in page and "Only these devices" in page
 
 
 @pytest.mark.asyncio

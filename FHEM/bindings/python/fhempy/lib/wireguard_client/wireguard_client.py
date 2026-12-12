@@ -49,7 +49,7 @@ NOTIFY_AFTER = 300
 SETUP_INTERVAL = 10
 LOG_LINES = 40
 NOT_CONFIGURED = "waiting for configuration: paste or upload it on the device page"
-TRAFFIC_OPTIONS = ("remote", "all", "services")
+TRAFFIC_OPTIONS = ("remote", "all", "devices", "services")
 # the domain lists of the selected services are checked once a day
 CATALOG_INTERVAL = 24 * 3600
 
@@ -153,7 +153,7 @@ class TunnelDown(ConnectionError):
 class wireguard_client(RootHelper, generic.FhemModule):
     # the client-* commands came with version 3 of the helper
     # client-* commands came with version 3, services 4, hotspot 5
-    min_helper_version = 6
+    min_helper_version = 7
     root_reason = "A VPN connection needs root rights."
 
     def __init__(self, logger):
@@ -194,7 +194,12 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "networks of the other side, the internet of this "
                     "computer stays direct (default).<br>all: everything, "
                     "also the internet. Without VPN connection this computer "
-                    "then has no internet (cloud modules!).<br>services: "
+                    "then has no internet (cloud modules!).<br>devices: all "
+                    "internet of the devices which use this computer as "
+                    "router (gateway) goes through the VPN (e.g. a TV with "
+                    "the internet of home), this computer itself stays "
+                    "direct. attr devices limits it to some devices.<br>"
+                    "services: "
                     "only the services of attr services (e.g. ORF ON, "
                     "Netflix) for the devices which use this computer as "
                     "router and DNS, everything else stays direct.",
@@ -204,6 +209,13 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "help": "Services through the VPN with traffic services, "
                     "comma separated, e.g. orf,servustv,netflix. Easiest: the "
                     "tiles on the device page. Known: " + ", ".join(services.SERVICES),
+                },
+                "devices": {
+                    "default": "",
+                    "help": "With traffic devices: addresses of the devices "
+                    "whose internet goes through the VPN, e.g. "
+                    "192.168.2.50,192.168.2.51. Empty (default): all devices "
+                    "which use this computer as router.",
                 },
                 "hotspot_traffic": {
                     "default": "all",
@@ -260,8 +272,9 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "args": ["what"],
                     "options": ",".join(TRAFFIC_OPTIONS),
                     "help": "What goes through the VPN (sets attr traffic): "
-                    "remote (the network of the other side), all, services "
-                    "(only selected services).",
+                    "remote (the network of the other side), all, devices "
+                    "(internet of the devices which use this computer as "
+                    "router), services (only selected services).",
                 },
                 "services": {
                     "args": ["ids"],
@@ -351,6 +364,9 @@ class wireguard_client(RootHelper, generic.FhemModule):
     def set_attr_share_network(self, hash):
         self.reapply()
 
+    def set_attr_devices(self, hash):
+        self.reapply()
+
     def set_attr_services(self, hash):
         self.test_results = {}
         if self._started and self.config:
@@ -415,6 +431,21 @@ class wireguard_client(RootHelper, generic.FhemModule):
     def services_mode(self):
         return self._attr_traffic == "services"
 
+    def devices_mode(self):
+        return self._attr_traffic == "devices"
+
+    def device_addresses(self):
+        """the addresses of attr devices, invalid ones left out"""
+        result = []
+        for part in str(self._attr_devices or "").replace(";", ",").split(","):
+            try:
+                address = str(ipaddress.IPv4Address(part.strip()))
+            except ValueError:
+                continue
+            if address not in result:
+                result.append(address)
+        return result
+
     def selected_services(self):
         return services.parse_ids(self._attr_services)
 
@@ -432,7 +463,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
             if any(":" in a for a in self.config["addresses"]):
                 nets.append("::/0")
             return nets
-        if self.services_mode() or self.hotspot_all():
+        if self.services_mode() or self.devices_mode() or self.hotspot_all():
             return ["0.0.0.0/0"]
         return self.split_networks()
 
@@ -499,6 +530,9 @@ class wireguard_client(RootHelper, generic.FhemModule):
             if not self.full_tunnel()
             else [],
             "services": self.services_config(),
+            "devices": {"addresses": self.device_addresses()}
+            if self.devices_mode()
+            else None,
             "hotspot": {
                 "interface": self.config["hotspot"]["interface"],
                 "all": self.hotspot_all(),
@@ -898,6 +932,26 @@ class wireguard_client(RootHelper, generic.FhemModule):
         self.reconnect_now()
         return f"{name} could not be started: {error}" if error else ""
 
+    async def take_over_device_rules(self, parsed):
+        """its own rules for devices (e.g. via_home of the module wireguard)
+        become traffic devices"""
+        rules = parsed.get("device_rules")
+        if not rules:
+            return
+        addresses = "" if rules.get("all") else ",".join(rules.get("addresses", []))
+        await self.set_traffic("devices", addresses)
+
+    async def set_traffic(self, traffic, devices):
+        """attr traffic and devices, also right away for the next apply"""
+        name = self.hash["NAME"]
+        for attr, value in (("traffic", traffic), ("devices", devices)):
+            if value:
+                await fhem.CommandAttr(self.hash, f"{name} {attr} {value}")
+            else:
+                await fhem.CommandDeleteAttr(self.hash, f"{name} {attr}")
+        self._attr_traffic = traffic or "remote"
+        self._attr_devices = devices or ""
+
     async def set_manage(self, hash, params):
         """fhempy takes the tunnel used as it is over completely: its
         configuration is imported, the old tunnel is stopped (its file
@@ -912,12 +966,15 @@ class wireguard_client(RootHelper, generic.FhemModule):
             self.manage_error = error
             return error
         old = self.config
+        old_attrs = (self._attr_traffic, self._attr_devices)
         self.config = {}
+        await self.take_over_device_rules(parsed)
         # both would add the same routes
         await self.run_helper("client-stop-other", name)
         error = await self.use_config(parsed, adopted=name)
         if error:
             await self.run_helper("client-start-other", name)
+            await self.set_traffic(*old_attrs)
             self.config = old
             await self.save_config()
             await self.update_info()
@@ -1237,11 +1294,9 @@ class wireguard_client(RootHelper, generic.FhemModule):
         warning = ""
         if self.config.get("device_rules"):
             warning = (
-                "<br><b>Note:</b> this connection also sends the internet of "
-                "other devices of this network through the VPN (its own "
-                "routing rules). When fhempy manages it, only the network "
-                "there goes through the VPN, for devices choose afterwards "
-                "<i>Only some services</i> or the own Wi-Fi. "
+                "<br>It also sends the internet of devices of this network "
+                "through the VPN: fhempy keeps this (<i>Devices of this "
+                "network</i>). "
             )
         error = ""
         if self.manage_error:
@@ -1326,7 +1381,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         return html.escape(f"wgcCmd({cmd})", quote=True)
 
     def traffic_html(self):
-        """three tiles: the network there, everything, some services"""
+        """tiles: the network there, everything, devices, some services"""
         name = self.hash["NAME"]
         current = self._attr_traffic or "remote"
         tiles = [
@@ -1343,6 +1398,14 @@ class wireguard_client(RootHelper, generic.FhemModule):
                 "All internet of this computer goes through the VPN.",
             ),
             (
+                "devices",
+                "📡",
+                "Devices of this network",
+                "e.g. a TV with the internet of the other place: all internet "
+                "of the devices with this computer as router goes through the "
+                "VPN, this computer itself stays direct.",
+            ),
+            (
                 "services",
                 "📺",
                 "Only some services",
@@ -1357,10 +1420,31 @@ class wireguard_client(RootHelper, generic.FhemModule):
             "</button>"
             for key, icon, title, text in tiles
         )
-        body = self.services_html() if current == "services" else ""
+        body = ""
+        if current == "services":
+            body = self.services_html()
+        elif current == "devices":
+            body = self.devices_html()
         return (
             "<div class='wgcCard'><h4>What should go through the VPN?</h4>"
             f"<div class='wgcTiles'>{cells}</div>{body}</div>" + CMD_SCRIPT
+        )
+
+    def devices_html(self):
+        lan_ip = html.escape(server.network.local_ip() or "the IP of this computer")
+        addresses = self.device_addresses()
+        which = (
+            "Only these devices: <b>" + html.escape(", ".join(addresses)) + "</b>"
+            if addresses
+            else "All devices which use this computer as router"
+        )
+        return (
+            f"<p>{which} send their internet through the VPN "
+            f"(<code>attr {html.escape(self.hash['NAME'])} devices</code> "
+            "chooses single devices). Devices of this network stay reachable "
+            "directly.</p><p><b>On the device</b> (e.g. TV, network "
+            f"settings, manual): router / gateway <b>{lan_ip}</b>. Or for "
+            "all devices in the DHCP settings of the router.</p>"
         )
 
     def services_html(self):
@@ -1427,6 +1511,13 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return ", ".join(self.allowed_ips()) or "nothing"
         if self.full_tunnel():
             return "everything (attr traffic all)"
+        if self.devices_mode():
+            addresses = self.device_addresses()
+            return "internet of " + (
+                ", ".join(addresses)
+                if addresses
+                else "all devices with this computer as router"
+            )
         if self.services_mode():
             names = [services.SERVICES[s]["name"] for s in self.selected_services()]
             names += self.custom_domains()

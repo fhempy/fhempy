@@ -214,7 +214,19 @@ def read_postup(config, value):
         if not is_default_route(net) and net not in config["routes"]:
             config["routes"].append(net)
     elif value.startswith("ip rule add") or value.startswith("ip -4 rule add"):
-        config["device_rules"] = True
+        # e.g. via_home of the module wireguard: "iif eth0" = all devices
+        # which use this computer as router, "from <ip>" = single devices
+        devices = config.setdefault("device_rules", {"all": False, "addresses": []})
+        words = value.split()
+        if "iif" in words:
+            devices["all"] = True
+        if "from" in words and words.index("from") + 1 < len(words):
+            try:
+                address = str(ipaddress.IPv4Address(words[words.index("from") + 1]))
+            except ValueError:
+                return
+            if address not in devices["addresses"]:
+                devices["addresses"].append(address)
 
 
 def is_default_route(net):

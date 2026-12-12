@@ -47,9 +47,9 @@ To choose what goes through the VPN (only some services) or for the own Wi-Fi fh
 itself: *Let fhempy manage it* (`set <name> manage`) imports it and stops and disables the old `wg-quick@wg0`, so
 that only one tunnel runs. Its file stays, if the new tunnel can't be started the old one runs again as before.
 The networks there come from `AllowedIPs`, or for a configuration with `Table = off` from its
-`PostUp = ip route add <network> dev %i` lines (e.g. a site of the module wireguard). Its own routing rules for other
-devices (`ip rule`, e.g. `via_home`) are not taken over: the device page says so before, afterwards *Only some
-services* or the own Wi-Fi do this.
+`PostUp = ip route add <network> dev %i` lines (e.g. a site of the module wireguard). Its own rules which send the
+internet of other devices through the VPN (`ip rule ... iif <lan>` / `from <ip>`, e.g. `via_home`) become
+`traffic devices` (with `attr devices` for single devices).
 
 `set <name> import <base64>` does the same as the form (the text base64 encoded, so that newlines survive).
 
@@ -72,7 +72,7 @@ sudo python3 /opt/fhem/.fhempy/.../fhempy/lib/wireguard/helper.py install fhem
 
 It installs `wireguard-tools` (and `iptables` if missing), copies a small helper to
 `/usr/local/sbin/fhempy-wireguard` and allows `fhem` to run only this helper with sudo
-(`/etc/sudoers.d/fhempy-wireguard`). It is the same helper as for the VPN server of the module wireguard (version 6
+(`/etc/sudoers.d/fhempy-wireguard`). It is the same helper as for the VPN server of the module wireguard (version 7
 or newer is needed, an older one is installed again by the setup). The helper writes the
 WireGuard configuration itself from checked values.
 Commands of an imported configuration (`PostUp`, `PreUp`, ...) and `Table`, `FwMark`, `ListenPort` are never taken
@@ -111,6 +111,7 @@ Port 53 must be free (no Pi-hole or other DNS server on this computer).
 |---|---|
 | `traffic remote` (default) | Only the remote networks: `AllowedIPs` of the configuration without `0.0.0.0/0`. A configuration which only says "everything" (typical for FRITZ!Box single devices) uses the network of its VPN address, e.g. the home network of the box. The DNS server of the other side is not used. |
 | `traffic all` | Everything, also the internet, and the DNS server of the other side (needs `resolvconf`). Without VPN connection this computer has no internet then (cloud modules!). |
+| `traffic devices` | All internet of the devices which use this computer as router (gateway set on the device, or for all devices via DHCP of the router) goes through the VPN, e.g. a TV with the internet of home. This computer itself stays direct, local networks stay local. `attr devices 192.168.2.50,192.168.2.51` limits it to single devices. |
 | `traffic services` | Only the services of `attr services` and `attr custom_domains`, see above. |
 | `remote_networks 192.168.2.0/24,10.8.0.0/24` | Sets the remote networks by hand. |
 | `share_network on` | Site to site: forwarding and NAT both ways. The devices here need a route to the remote network via this computer: add a static route in the router of this site (FRITZ!Box: *Home Network > Network > Network Settings > IPv4 Routes*), the device page shows the values. The other side reaches the devices here through this computer by itself. |
