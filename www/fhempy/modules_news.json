@@ -1,10 +1,10 @@
 [
  {
   "id": "wireguard_client",
-  "version": "2.30.1",
-  "date": "2026-12-12",
+  "version": "2.30.2",
+  "date": "2026-12-13",
   "changes": [
-   "Use a running VPN connection as it is"
+   "Manage a site with via_home (traffic devices)"
   ],
   "added": {
    "version": "2.30.0",

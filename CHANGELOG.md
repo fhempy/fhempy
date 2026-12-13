@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.30.2 (2026-12-13)
+
+### Features
+
+- **wireguard_client**: Manage a site with via_home (traffic devices)
+  ([#1313](https://github.com/fhempy/fhempy/pull/1313),
+  [`86718a4`](https://github.com/fhempy/fhempy/commit/86718a4336a12413d1f42513fd6d0c4c5d109234))
+
+
 ## v2.30.1 (2026-12-12)
 
 ### Bug Fixes
