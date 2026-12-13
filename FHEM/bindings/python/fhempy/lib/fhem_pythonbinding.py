@@ -650,25 +650,7 @@ class fhempy:
                     ):
                         # requirements conflict, a worker process runs the device
                         return 0
-                    turn = await startup_gate.get().turn(
-                        hash["NAME"],
-                        hash["FHEMPYTYPE"],
-                        functools.partial(
-                            fhem.readingsSingleUpdate,
-                            hash,
-                            "state",
-                            startup_gate.WAITING_STATE,
-                            1,
-                        ),
-                    )
-                    try:
-                        await self.check_and_install_dependencies(hash)
-
-                        module_object = await self.import_module(hash)
-
-                        await self.define_module(hash, module_object, redefine=redefine)
-                    finally:
-                        startup_gate.get().done(turn)
+                    await self.load_and_define(hash, redefine)
                 except ModuleDisabledException:
                     return 0
                 except ModuleDefineException as exc:
@@ -779,6 +761,28 @@ class fhempy:
         if hash["function"] == "Undefine":
             if hash["NAME"] in loadedModuleInstances:
                 del loadedModuleInstances[hash["NAME"]]
+
+    async def load_and_define(self, hash, redefine):
+        """Installs, imports and defines the module. On a busy system the
+        devices of the start take turns (core/startup_gate)."""
+        gate = startup_gate.get()
+        turn = await gate.turn(
+            hash["NAME"],
+            hash["FHEMPYTYPE"],
+            functools.partial(
+                fhem.readingsSingleUpdate,
+                hash,
+                "state",
+                startup_gate.WAITING_STATE,
+                1,
+            ),
+        )
+        try:
+            await self.check_and_install_dependencies(hash)
+            module_object = await self.import_module(hash)
+            await self.define_module(hash, module_object, redefine=redefine)
+        finally:
+            gate.done(turn)
 
     async def call_while_loading(self, hash, msg, loaded):
         """Set or Get for a device whose module is still loading, e.g. right

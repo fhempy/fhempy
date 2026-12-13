@@ -169,31 +169,51 @@ def _snapshot():
     }
 
 
-def evaluate(first, second, with_loadavg=False):
-    """Reasons why the system is busy between two snapshots, [] if calm."""
-    reasons = []
-    wall_us = max(second["time"] - first["time"], 0.001) * 1_000_000
+def _cpu_reason(first, second, wall_us):
     if first["cpu_psi"] is not None and second["cpu_psi"] is not None:
         share = (second["cpu_psi"] - first["cpu_psi"]) / wall_us
-        if share >= CPU_PRESSURE:
-            reasons.append(f"cpu pressure {share:.0%}")
-    else:
-        busy = second["cpu"][0] - first["cpu"][0]
-        total = second["cpu"][1] - first["cpu"][1]
-        running = second["cpu"][2]
-        if total > 0 and busy / total >= CPU_BUSY and running > (os.cpu_count() or 1):
-            reasons.append(f"cpu busy {busy / total:.0%}")
-    if first["io_psi"] is not None and second["io_psi"] is not None:
-        share = (second["io_psi"] - first["io_psi"]) / wall_us
-        if share >= IO_PRESSURE:
-            reasons.append(f"io pressure {share:.0%}")
-    seconds = wall_us / 1_000_000
+        return f"cpu pressure {share:.0%}" if share >= CPU_PRESSURE else None
+    busy = second["cpu"][0] - first["cpu"][0]
+    total = second["cpu"][1] - first["cpu"][1]
+    if total <= 0 or busy / total < CPU_BUSY:
+        return None
+    if second["cpu"][2] <= (os.cpu_count() or 1):
+        # busy, but nothing waits for a CPU
+        return None
+    return f"cpu busy {busy / total:.0%}"
+
+
+def _io_reason(first, second, wall_us):
+    if first["io_psi"] is None or second["io_psi"] is None:
+        return None
+    share = (second["io_psi"] - first["io_psi"]) / wall_us
+    return f"io pressure {share:.0%}" if share >= IO_PRESSURE else None
+
+
+def _memory_reasons(first, second, seconds):
+    reasons = []
     swapped = (second["swap"] - first["swap"]) / seconds
     if swapped >= SWAP_PAGES:
         reasons.append(f"swapping {swapped:.0f} pages/s")
     available = _mem_available_share()
     if available < MEM_AVAILABLE:
         reasons.append(f"memory available {available:.0%}")
+    return reasons
+
+
+def evaluate(first, second, with_loadavg=False):
+    """Reasons why the system is busy between two snapshots, [] if calm."""
+    seconds = max(second["time"] - first["time"], 0.001)
+    wall_us = seconds * 1_000_000
+    reasons = [
+        reason
+        for reason in (
+            _cpu_reason(first, second, wall_us),
+            _io_reason(first, second, wall_us),
+        )
+        if reason is not None
+    ]
+    reasons += _memory_reasons(first, second, seconds)
     if with_loadavg:
         load = _load_per_cpu()
         if load >= LOAD_PER_CPU:

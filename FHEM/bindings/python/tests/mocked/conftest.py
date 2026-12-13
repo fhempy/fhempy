@@ -113,3 +113,12 @@ def _notify_without_startup_wait(monkeypatch):
     notify._queue.clear()
     yield
     notify._queue.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_staged_start(monkeypatch):
+    """Tests that connect a fake FHEM must not measure the load of the test
+    machine and load their devices one by one (test_startup_gate enables it)."""
+    from fhempy.lib.core import startup_gate
+
+    monkeypatch.setattr(startup_gate, "STARTUP_WINDOW", 0)

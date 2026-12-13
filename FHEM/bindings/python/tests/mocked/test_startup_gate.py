@@ -12,6 +12,8 @@ def fast_gate(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(startup_gate, "SAMPLE_SECONDS", 0.01)
     monkeypatch.setattr(startup_gate, "BUSY_RETRY", 0.01)
+    # conftest turns the staged start off for all other tests
+    monkeypatch.setattr(startup_gate, "STARTUP_WINDOW", 120)
 
 
 def fake_load(monkeypatch, results):
