@@ -516,6 +516,27 @@ async def test_manage_takes_tunnel_over(module):
     assert "already" in await module.set_manage(module.hash, {})
 
 
+@pytest.mark.asyncio
+async def test_manage_not_adopted_again_meanwhile(module):
+    """the startup (after the setup) looks for running tunnels while manage
+    has emptied the config: it must not adopt the old tunnel again"""
+    await wait_for(lambda: module.found)
+    assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
+    module.found = [{"name": "wg0", "running": True}]
+    run_helper = module.run_helper
+
+    async def racing(*cmd, **kw):
+        if cmd[0] == "client-stop-other":
+            await module.adopt_found()
+        return await run_helper(*cmd, **kw)
+
+    module.run_helper = racing
+    assert await module.set_manage(module.hash, {}) == ""
+    assert module.interface.startswith("wgc") and not module.external
+    assert module.fake.applied[-1]["interface"].startswith("wgc")
+    assert not module.managing
+
+
 def site_conf():
     """a site of the fhempy module wireguard with internet of its devices
     through home (Table = off, routes and rules in PostUp)"""
