@@ -32,7 +32,7 @@ import sys
 import tempfile
 import zlib
 
-HELPER_VERSION = 7
+HELPER_VERSION = 8
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -72,7 +72,23 @@ MAX_DEVICES = 64
 DNSMASQ_DIR = "/etc/dnsmasq.d"
 # hotspot of NetworkManager (ipv4.method shared): its own dnsmasq
 NM_DNSMASQ_DIR = "/etc/NetworkManager/dnsmasq-shared.d"
+# transmit power of the hotspot: set by a NetworkManager dispatcher script
+# each time the hotspot starts (NetworkManager itself can't set it)
+NM_DISPATCHER_DIR = "/etc/NetworkManager/dispatcher.d"
+TXPOWER_SCRIPT = "90-fhempy-hotspot-power"
+TXPOWER_LEVELS = {
+    "high": ["auto"],  # the chip's own maximum (driver default)
+    "medium": ["fixed", "1500"],
+    "low": ["fixed", "1000"],
+    "minimum": ["fixed", "500"],
+}
 HOTSPOT_CONNECTION = "fhempy-hotspot"
+# delayed start of the hotspot after boot (it needs a lot of power)
+HOTSPOT_UNIT_DIR = "/etc/systemd/system"
+HOTSPOT_UNIT = "fhempy-hotspot"
+NM_CONNECTION = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+TIMER = HOTSPOT_UNIT + ".timer"
+MAX_HOTSPOT_DELAY = 24 * 3600
 HOTSPOT_ADDRESS = "10.43.0.1/24"
 SSID = re.compile(r"^[^\x00-\x1f\x7f]{1,32}$")
 WIFI_PASSWORD = re.compile(r"^[\x20-\x7e]{8,63}$")
@@ -1010,11 +1026,141 @@ def client_cmd_hotspot_up(stdin):
 
 
 def client_cmd_hotspot_down():
+    hotspot_delay_off()
+    path = os.path.join(NM_DISPATCHER_DIR, TXPOWER_SCRIPT)
+    if os.path.exists(path):
+        os.remove(path)
     run(
         ["nmcli", "connection", "delete", HOTSPOT_CONNECTION],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    return 0
+
+
+def hotspot_unit_paths():
+    return (
+        os.path.join(HOTSPOT_UNIT_DIR, HOTSPOT_UNIT + ".service"),
+        os.path.join(HOTSPOT_UNIT_DIR, TIMER),
+    )
+
+
+def hotspot_delay_off():
+    """the timer of the delayed start away"""
+    service, timer = hotspot_unit_paths()
+    if not os.path.exists(timer):
+        return
+    if has_systemd():
+        run(
+            ["systemctl", "disable", "--now", "--quiet", TIMER],
+            stderr=subprocess.DEVNULL,
+        )
+    for path in (service, timer):
+        if os.path.exists(path):
+            os.remove(path)
+    if has_systemd():
+        run(["systemctl", "daemon-reload"])
+
+
+def hotspot_connection(name):
+    """the name of a NetworkManager hotspot as NetworkManager lists it (not
+    the text of the command line)"""
+    name = str(name or "")
+    if NM_CONNECTION.match(name):
+        code, out = client_nmcli("-f", "NAME,TYPE", "connection", "show")
+        for line in out.splitlines():
+            conn, _, kind = line.rpartition(":")
+            if (
+                conn == name
+                and kind == "802-11-wireless"
+                and NM_CONNECTION.match(conn)
+                and client_nm_mode(conn) == "ap"
+            ):
+                return conn
+    raise Invalid(f"no hotspot {name}")
+
+
+def hotspot_device(connection):
+    """the Wi-Fi interface of an active connection, None if not active"""
+    code, out = client_nmcli("-g", "GENERAL.DEVICES", "connection", "show", connection)
+    for name in wifi_interfaces():
+        if code == 0 and name in out.split():
+            return name
+    return None
+
+
+def client_cmd_hotspot_power(level, connection=HOTSPOT_CONNECTION):
+    """transmit power of the hotspot (iw), now and each time it starts"""
+    if level not in TXPOWER_LEVELS:
+        raise Invalid("power: " + ", ".join(TXPOWER_LEVELS))
+    power = TXPOWER_LEVELS[level]
+    connection = hotspot_connection(connection)
+    iw = shutil.which("iw", path=ENV["PATH"])
+    if iw is None:
+        client_install_packages({"iw": "iw"})
+        iw = shutil.which("iw", path=ENV["PATH"]) or "/usr/sbin/iw"
+    path = os.path.join(NM_DISPATCHER_DIR, TXPOWER_SCRIPT)
+    if level == "high":
+        if os.path.exists(path):
+            os.remove(path)
+    else:
+        text = (
+            "#!/bin/sh\n# written by fhempy (module wireguard_client)\n"
+            '[ "$2" = "up" ] || exit 0\n'
+            f'[ "$CONNECTION_ID" = "{connection}" ] || exit 0\n'
+            f'exec {iw} dev "$1" set txpower {" ".join(power)}\n'
+        )
+        os.makedirs(NM_DISPATCHER_DIR, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=NM_DISPATCHER_DIR, prefix=".fhempy")
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        # NetworkManager runs only scripts of root, executable for it
+        os.chmod(tmp, 0o700)
+        os.replace(tmp, path)
+    device = hotspot_device(connection)
+    if device:
+        code, out = output([iw, "dev", device, "set", "txpower", *power])
+        if code != 0:
+            print("the Wi-Fi chip doesn't accept this: " + out.strip()[-200:])
+    return 0
+
+
+def client_cmd_hotspot_delay(seconds, connection=HOTSPOT_CONNECTION):
+    """0: the hotspot starts with the computer (NetworkManager), else a
+    systemd timer starts it this many seconds after the boot"""
+    if not str(seconds).isdigit():
+        raise Invalid("invalid delay")
+    seconds = client_check_int(int(seconds), 0, MAX_HOTSPOT_DELAY, "delay")
+    connection = hotspot_connection(connection)
+    if seconds and not has_systemd():
+        sys.exit("a delayed start needs systemd")
+    autoconnect = "no" if seconds else "yes"
+    code, out = output(
+        ["nmcli", "connection", "modify", connection, "autoconnect", autoconnect]
+    )
+    if code != 0:
+        sys.exit("changing the hotspot failed: " + out.strip()[-200:])
+    hotspot_delay_off()
+    if not seconds:
+        return 0
+    nmcli = shutil.which("nmcli", path=ENV["PATH"]) or "/usr/bin/nmcli"
+    service, timer = hotspot_unit_paths()
+    # systemd reads them as root
+    write_private(
+        service,
+        "# written by fhempy (module wireguard_client)\n"
+        "[Unit]\nDescription=Wi-Fi hotspot of fhempy (delayed start)\n"
+        "After=NetworkManager.service\nWants=NetworkManager.service\n\n"
+        f"[Service]\nType=oneshot\nExecStart={nmcli} connection up {connection}\n",
+    )
+    write_private(
+        timer,
+        "# written by fhempy (module wireguard_client)\n"
+        "[Unit]\nDescription=Delayed start of the Wi-Fi hotspot of fhempy\n\n"
+        f"[Timer]\nOnBootSec={seconds}s\n\n[Install]\nWantedBy=timers.target\n",
+    )
+    run(["systemctl", "daemon-reload"])
+    run(["systemctl", "enable", "--quiet", TIMER])
     return 0
 
 
@@ -1321,7 +1467,9 @@ def main(argv):
             "client-disconnect IF|client-remove IF|client-list|"
             "client-export NAME|client-stop-other NAME|client-start-other NAME|"
             "client-restart-other NAME|"
-            "client-check IF IP|client-wifi|client-hotspot-up|client-hotspot-down"
+            "client-check IF IP|client-wifi|client-hotspot-up|client-hotspot-down|"
+            "client-hotspot-delay SECONDS [CONNECTION]|"
+            "client-hotspot-power auto|high|medium|low [CONNECTION]"
         )
     cmd, args = argv[0], argv[1:]
     if cmd == "version":
@@ -1353,6 +1501,10 @@ def main(argv):
     try:
         if cmd == "client-check" and len(args) == 2:
             return client_cmd_check(*args)
+        if cmd == "client-hotspot-delay" and len(args) in (1, 2):
+            return client_cmd_hotspot_delay(*args)
+        if cmd == "client-hotspot-power" and len(args) in (1, 2):
+            return client_cmd_hotspot_power(*args)
         if cmd in commands and not args:
             return commands[cmd]()
         if cmd in per_interface and len(args) == 1:
