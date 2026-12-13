@@ -1,27 +1,26 @@
 [
  {
+  "id": "wireguard_client",
+  "version": "2.30.6",
+  "date": "2026-12-13",
+  "changes": [
+   "Manage takes the tunnel over under its own name",
+   "Manage no longer fails with invalid interface",
+   "Manage takes the tunnel over under its own name"
+  ],
+  "added": {
+   "version": "2.30.0",
+   "date": "2026-12-12"
+  },
+  "new": false
+ },
+ {
   "id": "esphome",
   "version": "2.30.5",
   "date": "2026-12-13",
   "changes": [
    "Build firmware and install packages with lowest priority"
   ],
-  "new": false
- },
- {
-  "id": "wireguard_client",
-  "version": "2.30.3",
-  "date": "2026-12-13",
-  "changes": [
-   "Adjustable hotspot transmit power",
-   "Start the Wi-Fi hotspot later after boot",
-   "Start the Wi-Fi hotspot later and set its transmit power",
-   "Hotspot name from NetworkManager's list, not the command line"
-  ],
-  "added": {
-   "version": "2.30.0",
-   "date": "2026-12-12"
-  },
   "new": false
  },
  {

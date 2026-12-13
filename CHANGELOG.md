@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v2.30.6 (2026-12-13)
+
+### Bug Fixes
+
+- **wireguard_client**: Manage no longer fails with invalid interface
+  ([#1317](https://github.com/fhempy/fhempy/pull/1317),
+  [`a5f2f70`](https://github.com/fhempy/fhempy/commit/a5f2f70ea6089bfdf8445c8e8a1d13ea818f99d1))
+
+- **wireguard_client**: Manage takes the tunnel over under its own name
+  ([#1317](https://github.com/fhempy/fhempy/pull/1317),
+  [`a5f2f70`](https://github.com/fhempy/fhempy/commit/a5f2f70ea6089bfdf8445c8e8a1d13ea818f99d1))
+
+### Features
+
+- **wireguard_client**: Manage takes the tunnel over under its own name
+  ([#1317](https://github.com/fhempy/fhempy/pull/1317),
+  [`a5f2f70`](https://github.com/fhempy/fhempy/commit/a5f2f70ea6089bfdf8445c8e8a1d13ea818f99d1))
+
+
 ## v2.30.5 (2026-12-13)
 
 ### Bug Fixes
