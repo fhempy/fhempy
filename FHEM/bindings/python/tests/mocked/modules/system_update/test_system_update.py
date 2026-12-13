@@ -454,3 +454,67 @@ async def test_restart_keeps_the_list_if_apt_did_not_change(module, mocker):
     # apt update or an installation changed something: listed again
     signature[0] = 5
     assert not await restarted.restore_list()
+
+
+@pytest.mark.asyncio
+async def test_nightly_reboot(module, mocker):
+    mocker.patch.object(system_update, "boot_time", lambda: time.time() - 3600)
+
+    def reboots():
+        return [c for c in module.system.calls if "reboot" in c]
+
+    # off by default
+    await module.schedule(datetime(2026, 12, 13, 4, 0))
+    await asyncio.sleep(0.05)
+    assert not reboots()
+    module._attr_nightly_reboot = datetime.strptime("04:00", "%H:%M")
+    module._last_run.clear()
+    await module.schedule(datetime(2026, 12, 13, 3, 59))
+    await asyncio.sleep(0.05)
+    assert not reboots()
+    # reboots although no update needs it, nothing is installed
+    await module.schedule(datetime(2026, 12, 13, 4, 0))
+    await wait_for(lambda: reboots())
+    assert len(reboots()) == 1
+    assert not upgrades(module)
+    assert readings()["state"] == "rebooting"
+    # only once
+    await module.schedule(datetime(2026, 12, 13, 4, 0))
+    await module.nightly_reboot()
+    assert len(reboots()) == 1
+
+
+@pytest.mark.asyncio
+async def test_no_nightly_reboot_right_after_boot(module, mocker):
+    mocker.patch.object(system_update, "boot_time", lambda: time.time() - 30)
+    await module.nightly_reboot()
+    assert not [c for c in module.system.calls if "reboot" in c]
+
+
+def test_clean_reboot_stops_services_first(tmp_path, monkeypatch):
+    calls = []
+
+    class Result:
+        returncode = 0
+
+    def run(args, **kwargs):
+        calls.append(args)
+        return Result()
+
+    monkeypatch.setattr(helper, "run", run)
+    monkeypatch.setattr(
+        helper,
+        "output",
+        lambda args: "inactive" if "fhem.service" in args else "active",
+    )
+    monkeypatch.setattr(helper, "ensure_state_dir", lambda gid=None: None)
+    monkeypatch.setattr(helper, "share", lambda path: None)
+    monkeypatch.setattr(helper, "REBOOT_LOG", str(tmp_path / "reboot.log"))
+    monkeypatch.setattr(helper.shutil, "which", lambda name: "/usr/bin/" + name)
+    assert helper.cmd_clean_reboot() == 0
+    # fhempy stopped (FHEM not running), then the reboot
+    assert calls == [["systemctl", "stop", "fhempy.service"], ["systemctl", "reboot"]]
+    assert "reboot" in (tmp_path / "reboot.log").read_text()
+    # no arguments accepted
+    with pytest.raises(SystemExit):
+        helper.main(["clean-reboot", "ssh.service"])

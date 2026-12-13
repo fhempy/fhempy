@@ -24,13 +24,14 @@ import sys
 import tempfile
 import time
 
-HELPER_VERSION = 3
+HELPER_VERSION = 4
 INSTALL_PATH = "/usr/local/sbin/fhempy-system-update"
 SUDOERS_PATH = "/etc/sudoers.d/fhempy-system-update"
 # readable for fhem, written only by this helper
 STATE_DIR = "/var/log/fhempy-system-update"
 STATUS_FILE = STATE_DIR + "/status.json"
 LOG_FILE = STATE_DIR + "/upgrade.log"
+REBOOT_LOG = STATE_DIR + "/reboot.log"
 # packages held during an upgrade, released again if the upgrade got killed
 HOLD_FILE = "/var/lib/fhempy-system-update-holds.json"
 UNIT_PREFIX = "fhempy-system-update"
@@ -38,6 +39,9 @@ UNIT_PREFIX = "fhempy-system-update"
 PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 INST = re.compile(r"^Inst (\S+) \[(\S+)\] \(")
+# stopped in this order before a reboot if they run: fhempy shuts down its
+# devices, FHEM writes its statefile. If FHEM runs fhempy, FHEM stops it first.
+STOP_BEFORE_REBOOT = ("fhempy.service", "fhem.service")
 
 APT_ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
@@ -228,10 +232,48 @@ def cmd_repair():
     return code
 
 
-def cmd_reboot():
+def systemd():
+    return bool(shutil.which("systemctl")) and os.path.isdir("/run/systemd/system")
+
+
+def reboot_now():
     if shutil.which("systemctl"):
         return run(["systemctl", "reboot"]).returncode
     return run(["reboot"]).returncode
+
+
+def cmd_clean_reboot():
+    """runs as its own systemd unit: stops fhempy and FHEM cleanly (each
+    service gets its usual stop timeout), then reboots"""
+    ensure_state_dir()
+    with open(REBOOT_LOG, "w") as log:
+        share(REBOOT_LOG)
+        for service in STOP_BEFORE_REBOOT:
+            active = output(["systemctl", "is-active", service]).strip()
+            log.write(f"{time.strftime('%F %T')} {service}: {active}\n")
+            log.flush()
+            if active in ("active", "activating", "reloading"):
+                code = run(["systemctl", "stop", service]).returncode
+                log.write(f"{time.strftime('%F %T')} stopped {service} ({code})\n")
+                log.flush()
+        log.write(f"{time.strftime('%F %T')} reboot\n")
+    return reboot_now()
+
+
+def cmd_reboot():
+    """clean reboot: fhempy can't stop itself and reboot afterwards, a
+    systemd unit outside of fhempy does it"""
+    if systemd():
+        unit = f"{UNIT_PREFIX}-reboot-{int(time.time())}"
+        result = run(
+            ["systemd-run", "--quiet", "--collect", "--unit", unit]
+            # this file: the installed helper, or helper.py if fhempy runs as root
+            + [sys.executable, "-I", os.path.realpath(__file__), "clean-reboot"]
+        )
+        if result.returncode == 0:
+            print(f"started {unit}: stops fhempy and FHEM, then reboots")
+            return 0
+    return reboot_now()
 
 
 def cmd_install(user):
@@ -285,6 +327,7 @@ def main(argv):
         "refresh": cmd_refresh,
         "repair": cmd_repair,
         "reboot": cmd_reboot,
+        "clean-reboot": cmd_clean_reboot,
         "uninstall": cmd_uninstall,
     }
     if cmd in commands and not args:
