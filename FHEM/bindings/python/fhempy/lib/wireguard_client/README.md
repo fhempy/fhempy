@@ -74,7 +74,7 @@ sudo python3 /opt/fhem/.fhempy/.../fhempy/lib/wireguard/helper.py install fhem
 
 It installs `wireguard-tools` (and `iptables` if missing), copies a small helper to
 `/usr/local/sbin/fhempy-wireguard` and allows `fhem` to run only this helper with sudo
-(`/etc/sudoers.d/fhempy-wireguard`). It is the same helper as for the VPN server of the module wireguard (version 9
+(`/etc/sudoers.d/fhempy-wireguard`). It is the same helper as for the VPN server of the module wireguard (version 10
 or newer is needed, an older one is installed again by the setup). The helper writes the
 WireGuard configuration itself from checked values.
 Commands of an imported configuration (`PostUp`, `PreUp`, ...) and `Table`, `FwMark`, `ListenPort` are never taken
