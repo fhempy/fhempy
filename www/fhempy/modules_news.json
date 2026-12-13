@@ -1,12 +1,10 @@
 [
  {
   "id": "wireguard_client",
-  "version": "2.30.6",
+  "version": "2.30.7",
   "date": "2026-12-13",
   "changes": [
-   "Manage takes the tunnel over under its own name",
-   "Manage no longer fails with invalid interface",
-   "Manage takes the tunnel over under its own name"
+   "Marked traffic really goes through the VPN"
   ],
   "added": {
    "version": "2.30.0",

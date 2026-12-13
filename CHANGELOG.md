@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.30.7 (2026-12-13)
+
+### Bug Fixes
+
+- **wireguard_client**: Marked traffic really goes through the VPN
+  ([#1318](https://github.com/fhempy/fhempy/pull/1318),
+  [`4291c2f`](https://github.com/fhempy/fhempy/commit/4291c2fd68613f1e21b3d4d6c654a221b2f6b77d))
+
+
 ## v2.30.6 (2026-12-13)
 
 ### Bug Fixes
