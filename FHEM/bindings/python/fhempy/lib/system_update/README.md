@@ -54,7 +54,7 @@ Then `set system_update check` shows the available updates.
 
 Every reboot of this module (`set reboot`, `reboot_time`, `nightly_reboot`) is a clean one. The helper starts a small
 system service outside of fhempy which
-1. stops the fhempy service (fhempy shuts down all its devices),
+1. stops `fhempy.service` if it runs (fhempy shuts down all its devices),
 2. stops FHEM (`fhem.service`, FHEM writes its statefile; if FHEM runs fhempy itself, FHEM stops fhempy first),
 3. reboots with `systemctl reboot`, so all other services stop normally too (e.g. log2ram writes its logs to the
    SD card).

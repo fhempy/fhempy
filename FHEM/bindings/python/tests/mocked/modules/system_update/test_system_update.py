@@ -456,22 +456,6 @@ async def test_restart_keeps_the_list_if_apt_did_not_change(module, mocker):
     assert not await restarted.restore_list()
 
 
-def test_clean_reboot_order(tmp_path):
-    cgroup = tmp_path / "cgroup"
-    cgroup.write_text("0::/system.slice/fhempy.service\n")
-    assert helper.own_service(str(cgroup)) == "fhempy.service"
-    assert helper.stop_order("fhempy.service") == ["fhempy.service", "fhem.service"]
-    # fhempy started by FHEM: FHEM stops it first
-    cgroup.write_text("0::/system.slice/fhem.service\n")
-    assert helper.stop_order(helper.own_service(str(cgroup))) == ["fhem.service"]
-    # started by hand in a login session
-    cgroup.write_text("0::/user.slice/user-1000.slice/user@1000.service/app.slice\n")
-    assert helper.own_service(str(cgroup)) is None
-    assert helper.stop_order(None) == ["fhem.service"]
-    assert helper.own_service(str(tmp_path / "missing")) is None
-    assert not helper.SERVICE.match("fhem.service; reboot")
-
-
 @pytest.mark.asyncio
 async def test_nightly_reboot(module, mocker):
     mocker.patch.object(system_update, "boot_time", lambda: time.time() - 3600)
@@ -527,9 +511,10 @@ def test_clean_reboot_stops_services_first(tmp_path, monkeypatch):
     monkeypatch.setattr(helper, "share", lambda path: None)
     monkeypatch.setattr(helper, "REBOOT_LOG", str(tmp_path / "reboot.log"))
     monkeypatch.setattr(helper.shutil, "which", lambda name: "/usr/bin/" + name)
-    assert helper.cmd_clean_reboot(["fhempy.service", "fhem.service"]) == 0
+    assert helper.cmd_clean_reboot() == 0
     # fhempy stopped (FHEM not running), then the reboot
     assert calls == [["systemctl", "stop", "fhempy.service"], ["systemctl", "reboot"]]
     assert "reboot" in (tmp_path / "reboot.log").read_text()
+    # no arguments accepted
     with pytest.raises(SystemExit):
-        helper.cmd_clean_reboot(["../etc/passwd"])
+        helper.main(["clean-reboot", "ssh.service"])
