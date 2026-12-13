@@ -122,3 +122,5 @@ def no_staged_start(monkeypatch):
     from fhempy.lib.core import startup_gate
 
     monkeypatch.setattr(startup_gate, "STARTUP_WINDOW", 0)
+    # worker processes of the tests
+    monkeypatch.setenv(startup_gate.DISABLE_ENV, "0")

@@ -64,6 +64,8 @@ MEM_AVAILABLE = 0.10
 LOAD_PER_CPU = 1.5
 
 WAITING_STATE = "waiting for lower system load"
+# FHEMPY_STAGED_START=0 turns the staged start off (inherited by workers)
+DISABLE_ENV = "FHEMPY_STAGED_START"
 
 # loaded last: start child processes, read big databases or build catalogs
 HEAVY_TYPES = frozenset(
@@ -291,6 +293,9 @@ class StartupGate:
         the state of a staged start."""
         self._started = time.monotonic()
         self._staged = None
+        if os.environ.get(DISABLE_ENV) == "0":
+            # turned off, e.g. tests or a system that must start fast
+            self._staged = False
         self._deciding = None
         self._progress = progress
         self._loaded = 0

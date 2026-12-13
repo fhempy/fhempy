@@ -14,6 +14,7 @@ def fast_gate(monkeypatch, tmp_path):
     monkeypatch.setattr(startup_gate, "BUSY_RETRY", 0.01)
     # conftest turns the staged start off for all other tests
     monkeypatch.setattr(startup_gate, "STARTUP_WINDOW", 120)
+    monkeypatch.delenv(startup_gate.DISABLE_ENV, raising=False)
 
 
 def fake_load(monkeypatch, results):
@@ -227,3 +228,13 @@ def test_evaluate_without_psi_uses_proc_stat(monkeypatch, tmp_path):
     assert startup_gate.evaluate(first, startup_gate._snapshot()) == ["cpu busy 95%"]
     (tmp_path / "stat").write_text("cpu 95 0 0 5 0 0 0 0\nprocs_running 1\n")
     assert startup_gate.evaluate(first, startup_gate._snapshot()) == []
+
+
+@pytest.mark.asyncio
+async def test_environment_turns_it_off(monkeypatch):
+    calls = fake_load(monkeypatch, [["cpu pressure 90%"]])
+    monkeypatch.setenv(startup_gate.DISABLE_ENV, "0")
+    gate = startup_gate.StartupGate()
+    gate.begin()
+    assert await gate.turn("dev", "helloworld") is None
+    assert calls == []
