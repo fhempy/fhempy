@@ -162,7 +162,7 @@ class TunnelDown(ConnectionError):
 class wireguard_client(RootHelper, generic.FhemModule):
     # the client-* commands came with version 3 of the helper
     # client-* commands came with version 3, services 4, hotspot 5
-    min_helper_version = 8
+    min_helper_version = 9
     root_reason = "A VPN connection needs root rights."
 
     def __init__(self, logger):
@@ -850,13 +850,9 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     async def use_config(self, parsed, adopted=None):
         """the new configuration, the error text or "" """
-        # an adopted tunnel keeps its own name, fhempy's tunnel gets its own
-        current = "" if adopted else str(self.config.get("interface") or "")
-        parsed["interface"] = (
-            current
-            if helper.CLIENT_INTERFACE.match(current)
-            else interface_name(self.hash["NAME"])
-        )
+        # a taken over tunnel keeps its name (no second tunnel)
+        current = adopted or str(self.config.get("interface") or "")
+        parsed["interface"] = current or interface_name(self.hash["NAME"])
         parsed["wanted"] = True
         parsed["imported"] = int(time.time())
         if adopted:
@@ -978,7 +974,12 @@ class wireguard_client(RootHelper, generic.FhemModule):
             found = json.loads(out) if code == 0 else []
         except ValueError:
             found = []
-        self.found = [t for t in found if isinstance(t, dict) and t.get("name")]
+        own = self.config.get("interface") if self.config.get("adopted") else None
+        self.found = [
+            t
+            for t in found
+            if isinstance(t, dict) and t.get("name") and t["name"] != own
+        ]
         if not self.config and self.found:
             names = ", ".join(t["name"] for t in self.found)
             await self.set_readings(
@@ -1083,7 +1084,8 @@ class wireguard_client(RootHelper, generic.FhemModule):
         finally:
             self.managing = False
         if error:
-            await self.run_helper("client-start-other", name)
+            # its own file again (if fhempy wrote it already) and running
+            await self.run_helper("client-restore", name)
             await self.set_traffic(*old_attrs)
             self.config = old
             await self.save_config()
