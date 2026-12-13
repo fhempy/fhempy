@@ -44,6 +44,13 @@ JSON_LT = "\\u003c"  # no </script> inside JSON in HTML
 STALE_SECONDS = 180
 # longest delay of the hotspot after the start of the computer, minutes
 HOTSPOT_DELAY_MAX = 24 * 60
+# transmit power of the hotspot: attr value -> label
+POWER_LEVELS = {
+    "high": "high (maximum)",
+    "medium": "medium (15 dBm)",
+    "low": "low (10 dBm)",
+    "minimum": "minimum (5 dBm)",
+}
 # after a (re)start: time for the first handshake
 CONNECT_GRACE = 45
 # warning in the notification center when the tunnel is down this long
@@ -178,6 +185,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         self.found = []
         self.manage_error = ""
         self.hotspot_delay_error = ""
+        self.hotspot_power_note = ""
         self.catalog = services.Catalog(
             os.path.join(data_directory(), "services"), logger
         )
@@ -226,6 +234,14 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "the computer started (it needs a lot of power while the "
                     "computer starts), 0 (default): right away. Also works "
                     "when fhempy doesn't run (systemd timer).",
+                },
+                "hotspot_power": {
+                    "default": "high",
+                    "options": ",".join(POWER_LEVELS),
+                    "help": "Transmit power of the Wi-Fi hotspot: high "
+                    "(default, the maximum of the Wi-Fi chip), medium (15 dBm), "
+                    "low (10 dBm), minimum (5 dBm, least power and range). "
+                    "Set each time the hotspot starts.",
                 },
                 "hotspot_traffic": {
                     "default": "all",
@@ -388,6 +404,27 @@ class wireguard_client(RootHelper, generic.FhemModule):
     def set_attr_hotspot_delay(self, hash):
         if self._started and self.config.get("hotspot"):
             self.create_async_task(self.apply_hotspot_delay())
+
+    def set_attr_hotspot_power(self, hash):
+        if self._started and self.config.get("hotspot"):
+            self.create_async_task(self.apply_hotspot_power())
+
+    def hotspot_power(self):
+        level = str(self._attr_hotspot_power or "high")
+        return level if level in POWER_LEVELS else "high"
+
+    async def apply_hotspot_power(self, level=None):
+        """the error text or "" """
+        connection = self.hotspot_connection()
+        if connection is None or self.helper_problem:
+            return ""
+        code, out = await self.run_helper(
+            "client-hotspot-power", level or self.hotspot_power(), connection, limit=120
+        )
+        self.hotspot_power_note = last_line(out) if out.strip() else ""
+        if code != 0:
+            self.logger.warning(f"hotspot power: {self.hotspot_power_note}")
+        return self.hotspot_power_note if code != 0 else ""
 
     def hotspot_delay_minutes(self):
         try:
@@ -875,6 +912,8 @@ class wireguard_client(RootHelper, generic.FhemModule):
         self.config["hotspot"] = {**hotspot, "own": True}
         await self.save_config()
         await self.apply_hotspot_delay()
+        if self.hotspot_power() != "high":
+            await self.apply_hotspot_power()
         await self.apply_and_check()
         return ""
 
@@ -899,6 +938,8 @@ class wireguard_client(RootHelper, generic.FhemModule):
         await self.save_config()
         if self.hotspot_delay_minutes():
             await self.apply_hotspot_delay()
+        if self.hotspot_power() != "high":
+            await self.apply_hotspot_power()
         await self.apply_and_check()
         return ""
 
@@ -908,11 +949,15 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return "No hotspot"
         if hotspot.get("own") and not self.helper_problem:
             await self.run_helper("client-hotspot-down")
-        elif self.hotspot_connection() and self.hotspot_delay_minutes():
-            # the adopted hotspot starts with the computer again
-            await self.run_helper(
-                "client-hotspot-delay", "0", self.hotspot_connection()
-            )
+        elif self.hotspot_connection():
+            # the adopted hotspot as before: starts with the computer, power
+            # as the chip decides
+            if self.hotspot_delay_minutes():
+                await self.run_helper(
+                    "client-hotspot-delay", "0", self.hotspot_connection()
+                )
+            if self.hotspot_power() != "high":
+                await self.apply_hotspot_power("high")
         del self.config["hotspot"]
         await self.save_config()
         await self.apply_and_check()
@@ -1450,11 +1495,25 @@ class wireguard_client(RootHelper, generic.FhemModule):
             error = (
                 f"<div class='wgcWarn'>{html.escape(self.hotspot_delay_error)}</div>"
             )
+        power = self.hotspot_power()
+        power_options = "".join(
+            f"<option value='{key}'{' selected' if key == power else ''}>"
+            f"{label}</option>"
+            for key, label in POWER_LEVELS.items()
+        )
+        power_command = html.escape(json.dumps(f"attr {name} hotspot_power "))
+        if self.hotspot_power_note:
+            error += (
+                f"<div class='wgcNote'>{html.escape(self.hotspot_power_note)}</div>"
+            )
         return (
             "<label>Start the Wi-Fi when the computer starts: <select "
             f'onchange="wgcCmd({command} + this.value)">{options}</select>'
             "</label><br><small>Later saves power while the computer "
-            f"starts.</small>{error}<br><br>"
+            "starts.</small><br><label>Transmit power: <select "
+            f'onchange="wgcCmd({power_command} + this.value)">{power_options}'
+            "</select></label><br><small>Lower: less power, shorter range."
+            f"</small>{error}<br><br>"
         )
 
     def js_set(self, command):

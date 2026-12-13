@@ -131,6 +131,11 @@ The hotspot needs a lot of power while the Pi starts: *Start the Wi-Fi when the 
 NetworkManager connection and a systemd timer (`fhempy-hotspot.timer`, `OnBootSec`) starts it, also when fhempy
 doesn't run. Also for an adopted NetworkManager hotspot, not for hostapd. 0 (default) starts it right away again.
 
+*Transmit power* (`attr <name> hotspot_power high|medium|low|minimum`) saves power too: high (default) is the maximum
+of the Wi-Fi chip, medium 15 dBm, low 10 dBm, minimum 5 dBm (less range). The helper sets it right away and each time
+the hotspot starts (`iw dev <wlan> set txpower fixed <mBm>` in the NetworkManager dispatcher script
+`/etc/NetworkManager/dispatcher.d/90-fhempy-hotspot-power`). Some Wi-Fi chips ignore it.
+
 Only possible if the Wi-Fi isn't the connection of this computer to the network (connect it with a cable then), the
 page says so. The hotspot uses NetworkManager (Raspberry Pi OS Bookworm), connection `fhempy-hotspot`, network
 10.43.0.0/24.

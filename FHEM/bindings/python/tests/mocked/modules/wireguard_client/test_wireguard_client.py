@@ -233,6 +233,7 @@ class FakeHelper:
         self.vpn_addresses = set()
         self.hotspot = None
         self.delays = []
+        self.powers = []
         self.wifi = {
             "interface": "wlan0",
             "free": True,
@@ -289,6 +290,9 @@ class FakeHelper:
             return 0, ""
         if cmd[0] == "client-hotspot-delay":
             self.delays.append(cmd[1:])
+            return 0, ""
+        if cmd[0] == "client-hotspot-power":
+            self.powers.append(cmd[1:])
             return 0, ""
         if cmd == ["client-hotspot-down"]:
             self.hotspot = None
@@ -966,6 +970,55 @@ async def test_hotspot_delayed_start(module):
     assert module.fake.delays[-1] == ["120", "MyAP"]
     await module.set_hotspot_off(module.hash, {})
     assert module.fake.delays[-1] == ["0", "MyAP"]
+
+
+@pytest.mark.asyncio
+async def test_hotspot_power(module):
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    assert await module.set_hotspot(module.hash, {"ssid": "TV"}) == ""
+    assert module.fake.powers == []  # high = maximum, nothing to do
+    page = module.detail_html()
+    assert "<option value='high' selected>high (maximum)" in page
+    module._attr_hotspot_power = "low"
+    assert await module.apply_hotspot_power() == ""
+    assert module.fake.powers[-1] == ["low", "fhempy-hotspot"]
+    await module.set_hotspot_off(module.hash, {})
+    module._attr_hotspot_power = "minimum"
+    assert await module.set_hotspot_adopt(module.hash, {"name": "MyAP"}) == ""
+    assert module.fake.powers[-1] == ["minimum", "MyAP"]
+    await module.set_hotspot_off(module.hash, {})
+    assert module.fake.powers[-1] == ["high", "MyAP"]
+
+
+def test_helper_hotspot_power(tmp_path, mocker):
+    mocker.patch.object(helper, "NM_DISPATCHER_DIR", str(tmp_path))
+    mocker.patch.object(helper, "client_nm_mode", lambda name: "ap")
+    mocker.patch.object(helper.shutil, "which", lambda *a, **kw: "/usr/sbin/iw")
+    mocker.patch.object(helper, "wifi_interfaces", lambda: ["wlan0"])
+    commands = []
+
+    def output(args):
+        commands.append(args)
+        if args[-2:] == ["connection", "show"]:
+            return 0, "fhempy-hotspot:802-11-wireless\n"
+        if "GENERAL.DEVICES" in args:
+            return 0, "wlan0\n"
+        return 0, ""
+
+    mocker.patch.object(helper, "output", output)
+    script = tmp_path / "90-fhempy-hotspot-power"
+    assert helper.client_cmd_hotspot_power("medium") == 0
+    assert "set txpower fixed 1500" in script.read_text()
+    assert oct(script.stat().st_mode & 0o777) == "0o700"
+    assert ["/usr/sbin/iw", "dev", "wlan0", "set", "txpower", "fixed", "1500"] in (
+        commands
+    )
+    assert helper.client_cmd_hotspot_power("high") == 0
+    assert not script.exists()
+    assert ["/usr/sbin/iw", "dev", "wlan0", "set", "txpower", "auto"] in commands
+    for bad in ("auto", "-x", "max"):
+        with pytest.raises(helper.Invalid):
+            helper.client_cmd_hotspot_power(bad)
 
 
 def test_helper_hotspot_delay(tmp_path, mocker):
