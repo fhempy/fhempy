@@ -72,7 +72,7 @@ sudo python3 /opt/fhem/.fhempy/.../fhempy/lib/wireguard/helper.py install fhem
 
 It installs `wireguard-tools` (and `iptables` if missing), copies a small helper to
 `/usr/local/sbin/fhempy-wireguard` and allows `fhem` to run only this helper with sudo
-(`/etc/sudoers.d/fhempy-wireguard`). It is the same helper as for the VPN server of the module wireguard (version 7
+(`/etc/sudoers.d/fhempy-wireguard`). It is the same helper as for the VPN server of the module wireguard (version 8
 or newer is needed, an older one is installed again by the setup). The helper writes the
 WireGuard configuration itself from checked values.
 Commands of an imported configuration (`PostUp`, `PreUp`, ...) and `Table`, `FwMark`, `ListenPort` are never taken
@@ -125,6 +125,11 @@ through the VPN, nothing has to be set on the device. On the device page: Wi-Fi 
 generated and shown with a QR code to join (`set <name> hotspot ssid=TV-VPN [password=...]`). `attr <name>
 hotspot_traffic all` (default) sends everything of the hotspot devices through the VPN, `same` treats them like the
 rest (e.g. only the selected services). `set <name> hotspot_off` deletes it again.
+
+The hotspot needs a lot of power while the Pi starts: *Start the Wi-Fi when the computer starts* on the device page
+(`attr <name> hotspot_delay <minutes>`) starts it later. The helper then turns off the automatic start of the
+NetworkManager connection and a systemd timer (`fhempy-hotspot.timer`, `OnBootSec`) starts it, also when fhempy
+doesn't run. Also for an adopted NetworkManager hotspot, not for hostapd. 0 (default) starts it right away again.
 
 Only possible if the Wi-Fi isn't the connection of this computer to the network (connect it with a cable then), the
 page says so. The hotspot uses NetworkManager (Raspberry Pi OS Bookworm), connection `fhempy-hotspot`, network

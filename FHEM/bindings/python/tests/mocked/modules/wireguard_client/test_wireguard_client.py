@@ -232,6 +232,7 @@ class FakeHelper:
         ]
         self.vpn_addresses = set()
         self.hotspot = None
+        self.delays = []
         self.wifi = {
             "interface": "wlan0",
             "free": True,
@@ -285,6 +286,9 @@ class FakeHelper:
             return 0, json.dumps(self.wifi)
         if cmd == ["client-hotspot-up"]:
             self.hotspot = json.loads(stdin)
+            return 0, ""
+        if cmd[0] == "client-hotspot-delay":
+            self.delays.append(cmd[1:])
             return 0, ""
         if cmd == ["client-hotspot-down"]:
             self.hotspot = None
@@ -941,3 +945,61 @@ async def test_hotspot_wifi_in_use_and_adopt(module):
     # not created by fhempy: switching off only stops the VPN routing
     assert await module.set_hotspot_off(module.hash, {}) == ""
     assert module.fake.hotspot is None and "hotspot-down" not in str(module.fake.calls)
+
+
+@pytest.mark.asyncio
+async def test_hotspot_delayed_start(module):
+    await module.set_import(module.hash, {"config": fritzbox_conf()})
+    module._attr_hotspot_delay = "5"
+    assert await module.set_hotspot(module.hash, {"ssid": "TV"}) == ""
+    assert module.fake.delays == [["300", "fhempy-hotspot"]]
+    page = module.detail_html()
+    assert "Start the Wi-Fi when the computer starts" in page
+    assert "<option value='5' selected>5 minutes later" in page
+    module._attr_hotspot_delay = "x"
+    assert await module.apply_hotspot_delay() == ""
+    assert module.fake.delays[-1] == ["0", "fhempy-hotspot"]
+    await module.set_hotspot_off(module.hash, {})
+    # adopted hotspot of NetworkManager: delay too, back to normal when off
+    module._attr_hotspot_delay = "2"
+    assert await module.set_hotspot_adopt(module.hash, {"name": "MyAP"}) == ""
+    assert module.fake.delays[-1] == ["120", "MyAP"]
+    await module.set_hotspot_off(module.hash, {})
+    assert module.fake.delays[-1] == ["0", "MyAP"]
+
+
+def test_helper_hotspot_delay(tmp_path, mocker):
+    mocker.patch.object(helper, "HOTSPOT_UNIT_DIR", str(tmp_path))
+    mocker.patch.object(helper, "has_systemd", lambda: True)
+    mocker.patch.object(helper, "client_nm_mode", lambda name: "ap")
+    commands = []
+    mocker.patch.object(
+        helper, "output", lambda args: (commands.append(args), (0, ""))[1]
+    )
+    mocker.patch.object(helper, "run", lambda args, **kw: commands.append(args))
+    assert helper.client_cmd_hotspot_delay("300") == 0
+    timer = (tmp_path / "fhempy-hotspot.timer").read_text()
+    assert "OnBootSec=300s" in timer
+    service = (tmp_path / "fhempy-hotspot.service").read_text()
+    assert "connection up fhempy-hotspot" in service
+    assert [
+        "nmcli",
+        "connection",
+        "modify",
+        "fhempy-hotspot",
+        "autoconnect",
+        "no",
+    ] in commands
+    assert helper.client_cmd_hotspot_delay("0") == 0
+    assert not (tmp_path / "fhempy-hotspot.timer").exists()
+    assert [
+        "nmcli",
+        "connection",
+        "modify",
+        "fhempy-hotspot",
+        "autoconnect",
+        "yes",
+    ] in commands
+    for bad in (("-1",), ("5x",), ("999999",), ("10", "bad name")):
+        with pytest.raises(helper.Invalid):
+            helper.client_cmd_hotspot_delay(*bad)

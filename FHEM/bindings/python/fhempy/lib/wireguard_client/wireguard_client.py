@@ -42,6 +42,8 @@ JSON_LT = "\\u003c"  # no </script> inside JSON in HTML
 # WireGuard renews the handshake every 2 minutes while packets flow (the
 # keepalive makes sure they do): older means the tunnel is dead
 STALE_SECONDS = 180
+# longest delay of the hotspot after the start of the computer, minutes
+HOTSPOT_DELAY_MAX = 24 * 60
 # after a (re)start: time for the first handshake
 CONNECT_GRACE = 45
 # warning in the notification center when the tunnel is down this long
@@ -153,7 +155,7 @@ class TunnelDown(ConnectionError):
 class wireguard_client(RootHelper, generic.FhemModule):
     # the client-* commands came with version 3 of the helper
     # client-* commands came with version 3, services 4, hotspot 5
-    min_helper_version = 7
+    min_helper_version = 8
     root_reason = "A VPN connection needs root rights."
 
     def __init__(self, logger):
@@ -175,6 +177,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         self.state = "-"
         self.found = []
         self.manage_error = ""
+        self.hotspot_delay_error = ""
         self.catalog = services.Catalog(
             os.path.join(data_directory(), "services"), logger
         )
@@ -216,6 +219,13 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "whose internet goes through the VPN, e.g. "
                     "192.168.2.50,192.168.2.51. Empty (default): all devices "
                     "which use this computer as router.",
+                },
+                "hotspot_delay": {
+                    "default": "0",
+                    "help": "Start the Wi-Fi hotspot this many minutes after "
+                    "the computer started (it needs a lot of power while the "
+                    "computer starts), 0 (default): right away. Also works "
+                    "when fhempy doesn't run (systemd timer).",
                 },
                 "hotspot_traffic": {
                     "default": "all",
@@ -374,6 +384,42 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     def set_attr_hotspot_traffic(self, hash):
         self.reapply()
+
+    def set_attr_hotspot_delay(self, hash):
+        if self._started and self.config.get("hotspot"):
+            self.create_async_task(self.apply_hotspot_delay())
+
+    def hotspot_delay_minutes(self):
+        try:
+            minutes = int(float(str(self._attr_hotspot_delay or "0").strip()))
+        except ValueError:
+            return 0
+        return max(0, min(minutes, HOTSPOT_DELAY_MAX))
+
+    def hotspot_connection(self):
+        """NetworkManager connection of the hotspot, None: not possible
+        (e.g. hostapd)"""
+        hotspot = self.config.get("hotspot") or {}
+        if hotspot.get("own"):
+            return helper.HOTSPOT_CONNECTION
+        if hotspot.get("adopted") and hotspot.get("kind") == "networkmanager":
+            return hotspot["adopted"]
+        return None
+
+    async def apply_hotspot_delay(self):
+        """the error text or "" """
+        connection = self.hotspot_connection()
+        if connection is None or self.helper_problem:
+            self.hotspot_delay_error = ""
+            return ""
+        seconds = str(self.hotspot_delay_minutes() * 60)
+        code, out = await self.run_helper(
+            "client-hotspot-delay", seconds, connection, limit=60
+        )
+        self.hotspot_delay_error = "" if code == 0 else last_line(out)
+        if self.hotspot_delay_error:
+            self.logger.warning(f"hotspot delay: {self.hotspot_delay_error}")
+        return self.hotspot_delay_error
 
     def set_attr_custom_domains(self, hash):
         self.test_results = {}
@@ -828,6 +874,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return "Hotspot failed: " + last_line(out)
         self.config["hotspot"] = {**hotspot, "own": True}
         await self.save_config()
+        await self.apply_hotspot_delay()
         await self.apply_and_check()
         return ""
 
@@ -847,8 +894,11 @@ class wireguard_client(RootHelper, generic.FhemModule):
             "interface": found.get("interface") or self.wifi.get("interface"),
             "ssid": found.get("ssid", ""),
             "adopted": name,
+            "kind": found.get("kind", ""),
         }
         await self.save_config()
+        if self.hotspot_delay_minutes():
+            await self.apply_hotspot_delay()
         await self.apply_and_check()
         return ""
 
@@ -858,6 +908,11 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return "No hotspot"
         if hotspot.get("own") and not self.helper_problem:
             await self.run_helper("client-hotspot-down")
+        elif self.hotspot_connection() and self.hotspot_delay_minutes():
+            # the adopted hotspot starts with the computer again
+            await self.run_helper(
+                "client-hotspot-delay", "0", self.hotspot_connection()
+            )
         del self.config["hotspot"]
         await self.save_config()
         await self.apply_and_check()
@@ -1337,6 +1392,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
                 f"Wi-Fi name: <b>{html.escape(hotspot.get('ssid') or '?')}</b>"
                 f"{password}<br><br>Connect the TV, tablet... to this Wi-Fi "
                 f"(scan the code with the phone). {how}<br><br>"
+                f"{self.hotspot_delay_html()}"
                 f"<button type='button' onclick=\"{off}\">"
                 "Switch the Wi-Fi off</button></td></tr></table></div>"
             )
@@ -1373,6 +1429,32 @@ class wireguard_client(RootHelper, generic.FhemModule):
             "maxlength='32'></label> <button type='submit'>Create Wi-Fi"
             "</button></form><small>The password is created for you and shown "
             "here with a QR code.</small></div>"
+        )
+
+    def hotspot_delay_html(self):
+        """when the Wi-Fi starts after the computer started"""
+        if self.hotspot_connection() is None:
+            return ""
+        name = self.hash["NAME"]
+        current = self.hotspot_delay_minutes()
+        choices = sorted({0, 2, 5, 10, 30, current})
+        options = "".join(
+            f"<option value='{m}'{' selected' if m == current else ''}>"
+            + ("right away" if m == 0 else f"{m} minutes later")
+            + "</option>"
+            for m in choices
+        )
+        command = html.escape(json.dumps(f"attr {name} hotspot_delay "))
+        error = ""
+        if self.hotspot_delay_error:
+            error = (
+                f"<div class='wgcWarn'>{html.escape(self.hotspot_delay_error)}</div>"
+            )
+        return (
+            "<label>Start the Wi-Fi when the computer starts: <select "
+            f'onchange="wgcCmd({command} + this.value)">{options}</select>'
+            "</label><br><small>Later saves power while the computer "
+            f"starts.</small>{error}<br><br>"
         )
 
     def js_set(self, command):
@@ -1616,7 +1698,7 @@ CMD_SCRIPT = """<script>
 function wgcCmd(cmd) {
   FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function(r) {
     if (r) FW_okDialog("<pre>" + FW_htmlQuote(r) + "</pre>");
-    location.reload();
+    else location.reload();
   });
   return false;
 }
