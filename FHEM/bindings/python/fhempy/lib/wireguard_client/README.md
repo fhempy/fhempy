@@ -153,6 +153,7 @@ as it is. Routing rules for it in a taken over tunnel (`PostUp`) are not taken o
 - `set <name> route remote|all|services`, `set <name> services <ids>`, `set <name> test`: see above.
 - `set <name> hotspot`, `hotspot_off`, `hotspot_adopt <name>`: own Wi-Fi, see above.
 - `set <name> adopt <tunnel>`: use a VPN connection of this computer as it is.
+- `set <name> dismiss <note>`: hides a note of the device page (its x) until the configuration changes.
 - `set <name> manage`: let fhempy manage the connection used as it is (needed for services and own Wi-Fi).
 - `set <name> remove`: disconnect and delete the configuration of this computer.
 - `get <name> config`: the configuration as used (private key hidden).

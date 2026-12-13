@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import re
 import logging
 import time
 
@@ -545,6 +546,30 @@ async def test_manage_not_adopted_again_meanwhile(module):
     assert not module.managing
 
 
+@pytest.mark.asyncio
+async def test_notes_can_be_hidden(module):
+    await module.set_import(
+        module.hash, {"config": fritzbox_conf(extra="Table = off\n")}
+    )
+    page = module.detail_html()
+    assert "would send all traffic" in page and "Not taken over" in page
+    keys = re.findall(r"dismiss ([0-9a-f]{12})", page)
+    assert len(keys) == 2
+    for key in keys:
+        assert await module.set_dismiss(module.hash, {"note": key}) == ""
+    page = module.detail_html()
+    assert "would send all traffic" not in page and "Not taken over" not in page
+    assert "unknown" in await module.set_dismiss(module.hash, {"note": "x; y"})
+    # a new configuration shows them again
+    await module.set_import(
+        module.hash, {"config": fritzbox_conf(extra="Table = off\n")}
+    )
+    assert "would send all traffic" in module.detail_html()
+    # only when just the remote network goes through the VPN
+    module._attr_traffic = "devices"
+    assert "would send all traffic" not in module.detail_html()
+
+
 def site_conf():
     """a site of the fhempy module wireguard with internet of its devices
     through home (Table = off, routes and rules in PostUp)"""
@@ -589,7 +614,10 @@ async def test_manage_site_with_routes_in_postup(module):
     assert applied["peer"]["allowed_ips"] == ["0.0.0.0/0"]
     assert applied["remote_networks"] == ["10.99.7.0/24", "192.168.50.0/24"]
     assert not module.external
-    assert "Devices of this network" in module.detail_html()
+    page = module.detail_html()
+    assert "Devices of this network" in page
+    # handed over on purpose: no notes about the old configuration
+    assert "Not taken over" not in page and "would send all" not in page
 
 
 def test_parse_single_devices_of_postup():

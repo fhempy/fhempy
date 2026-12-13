@@ -22,6 +22,7 @@ helper.py, installed once with sudo or through the form on the device page.
 
 import asyncio
 import functools
+import hashlib
 import html
 import ipaddress
 import json
@@ -344,6 +345,11 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "running as it is, fhempy watches and reconnects it. "
                     "fhempy does this by itself when it finds one.",
                 },
+                "dismiss": {
+                    "args": ["note"],
+                    "help": "Hides a note on the device page (the x of the "
+                    "note) until the configuration changes.",
+                },
                 "manage": {
                     "help": "Let fhempy manage the connection which is used "
                     "as it is (adopt): needed to choose what goes through "
@@ -514,6 +520,37 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     def services_mode(self):
         return self._attr_traffic == "services"
+
+    def remote_mode(self):
+        """only the networks of the other side go through the VPN"""
+        return not (self.full_tunnel() or self.services_mode() or self.devices_mode())
+
+    @staticmethod
+    def note_key(text):
+        return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+    def note_html(self, text):
+        """a note which can be hidden (until its text changes)"""
+        key = self.note_key(text)
+        if key in self.config.get("dismissed", []):
+            return ""
+        command = html.escape(json.dumps(f"set {self.hash['NAME']} dismiss {key}"))
+        return (
+            f"<div class='wgcNote'><button type='button' class='wgcClose' "
+            f"title='Hide' onclick='return wgcCmd({command})'>&times;</button>"
+            f"{text}</div>"
+        )
+
+    async def set_dismiss(self, hash, params):
+        key = str(params.get("note") or "")
+        if not re.fullmatch(r"[0-9a-f]{12}", key):
+            return "dismiss: unknown note"
+        if not self.config:
+            return ""
+        # only the latest ones, a changed note shows up again
+        self.config["dismissed"] = [*self.config.get("dismissed", []), key][-20:]
+        await self.save_config()
+        return ""
 
     def devices_mode(self):
         return self._attr_traffic == "devices"
@@ -1371,23 +1408,33 @@ class wireguard_client(RootHelper, generic.FhemModule):
         notes = [
             f"<div class='wgcWarn'>{html.escape(p)}</div>" for p in self.problems()
         ]
-        if self.config.get("ignored") and not self.external:
+        # after manage the user handed it over on purpose, routes and rules
+        # for devices were taken over
+        if (
+            self.config.get("ignored")
+            and not self.external
+            and not self.config.get("adopted")
+        ):
             notes.append(
-                "<div class='wgcNote'>Not taken over from the configuration: "
-                f"{html.escape(', '.join(sorted(set(self.config['ignored']))))} "
-                "(commands and routing tables, fhempy sets up the routing "
-                "itself).</div>"
+                self.note_html(
+                    "Not taken over from the configuration: "
+                    f"{html.escape(', '.join(sorted(set(self.config['ignored']))))} "
+                    "(commands and routing tables, fhempy sets up the routing "
+                    "itself)."
+                )
             )
         if self.external:
             notes.append(self.external_html())
-        elif conf.wants_all_traffic(self.config) and not self.full_tunnel():
+        elif conf.wants_all_traffic(self.config) and self.remote_mode():
             notes.append(
-                "<div class='wgcNote'>The configuration would send all "
-                "traffic through the VPN. Only the remote network goes "
-                "through it, the internet of this computer stays direct. "
-                f"<code>attr {inform} traffic all</code> changes it.</div>"
+                self.note_html(
+                    "The configuration would send all "
+                    "traffic through the VPN. Only the remote network goes "
+                    "through it, the internet of this computer stays direct. "
+                    f"<code>attr {inform} traffic all</code> changes it."
+                )
             )
-        notes += [f"<div class='wgcNote'>{html.escape(n)}</div>" for n in self.notes]
+        notes += [self.note_html(html.escape(n)) for n in self.notes]
         card = (
             "<div class='wgcCard'><h4>VPN connection</h4>"
             f"<table class='wgcTable'>{table}</table>{''.join(notes)}"
@@ -1745,6 +1792,7 @@ max-width:640px;box-sizing:border-box}
 .wgcTable td{padding:3px 0}
 .wgcWarn{border:1px solid #c00;border-radius:6px;padding:6px 10px;margin:8px 0}
 .wgcNote{border:1px solid #c80;border-radius:6px;padding:6px 10px;margin:8px 0}
+.wgcNote .wgcClose{float:right;border:0;background:none;font-size:1.3em;line-height:1;padding:0 0 0 8px;cursor:pointer}
 .wgcMsg{display:block;min-height:1em;opacity:.8}
 .wgcTiles{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
 .wgcTile{flex:1 1 160px;display:flex;flex-direction:column;gap:4px;text-align:left;
