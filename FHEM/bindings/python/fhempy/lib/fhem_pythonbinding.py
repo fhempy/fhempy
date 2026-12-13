@@ -28,7 +28,7 @@ from . import (
 )
 from .autodiscovery import first_start
 from .getting_started import first_start as start_checklist
-from .core import loop_watchdog, memory, worker_groups, workers
+from .core import loop_watchdog, memory, startup_gate, worker_groups, workers
 from .core.loop_watchdog import LoopWatchdog
 from .core.peer_installer import peer_installer
 from .core.zeroconf import zeroconf
@@ -69,8 +69,9 @@ SET_REPLY_TIMEOUT = 0.05
 # the read loop yields to other tasks after this many messages in a row
 YIELD_EVERY = 20
 # a Set while its device is loading runs once the device is ready, a Get
-# waits for it a bit shorter than FHEM waits for the reply (s)
-LOADING_SET_WAIT = 600
+# waits for it a bit shorter than FHEM waits for the reply (s). On a busy
+# system the devices start one after another for up to 30 minutes.
+LOADING_SET_WAIT = startup_gate.MAX_DURATION + 600
 LOADING_GET_WAIT = 2.5
 
 
@@ -155,6 +156,7 @@ async def pybinding(websocket):
     loop.add_signal_handler(signal.SIGTERM, lambda: asyncio.create_task(pb.shutdown()))
     loop.add_signal_handler(signal.SIGINT, lambda: asyncio.create_task(pb.shutdown()))
     fhem.updateConnection(pb)
+    startup_gate.get().begin(report_startup_progress)
     if not worker_groups.workers_disabled():
         # devices of conflicting or blocking modules run in worker processes
         pb.router = workers.Router(pb)
@@ -221,6 +223,20 @@ async def read_messages(pb, websocket):
             await asyncio.sleep(0)
 
 
+def report_startup_progress(text):
+    """Staged start on a busy system: progress in the BindingsIo device."""
+    if not fhem.io_name:
+        return
+    task = asyncio.create_task(
+        fhem.readingsSingleUpdate({"NAME": fhem.io_name}, "startup", text, 1)
+    )
+    _progress_tasks.add(task)
+    task.add_done_callback(_progress_tasks.discard)
+
+
+_progress_tasks = set()
+
+
 async def worker_binding(websocket):
     """Connection of a worker process to the core, the core is its FHEM."""
     pb = fhempy(websocket)
@@ -232,6 +248,8 @@ async def worker_binding(websocket):
         signal.SIGINT, lambda: pb.create_background_task(pb.shutdown())
     )
     fhem.updateConnection(pb)
+    # the core shows the progress, the lock file serializes both
+    startup_gate.get().begin()
     capabilities_task = asyncio.create_task(fhem.detect_capabilities())
     trim_task = asyncio.create_task(memory.trim_periodically(worker_group))
     try:
@@ -632,11 +650,25 @@ class fhempy:
                     ):
                         # requirements conflict, a worker process runs the device
                         return 0
-                    await self.check_and_install_dependencies(hash)
+                    turn = await startup_gate.get().turn(
+                        hash["NAME"],
+                        hash["FHEMPYTYPE"],
+                        functools.partial(
+                            fhem.readingsSingleUpdate,
+                            hash,
+                            "state",
+                            startup_gate.WAITING_STATE,
+                            1,
+                        ),
+                    )
+                    try:
+                        await self.check_and_install_dependencies(hash)
 
-                    module_object = await self.import_module(hash)
+                        module_object = await self.import_module(hash)
 
-                    await self.define_module(hash, module_object, redefine=redefine)
+                        await self.define_module(hash, module_object, redefine=redefine)
+                    finally:
+                        startup_gate.get().done(turn)
                 except ModuleDisabledException:
                     return 0
                 except ModuleDefineException as exc:
