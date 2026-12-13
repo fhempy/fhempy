@@ -162,7 +162,7 @@ class TunnelDown(ConnectionError):
 class wireguard_client(RootHelper, generic.FhemModule):
     # the client-* commands came with version 3 of the helper
     # client-* commands came with version 3, services 4, hotspot 5
-    min_helper_version = 9
+    min_helper_version = 10
     root_reason = "A VPN connection needs root rights."
 
     def __init__(self, logger):

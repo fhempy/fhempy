@@ -32,7 +32,7 @@ import sys
 import tempfile
 import zlib
 
-HELPER_VERSION = 9
+HELPER_VERSION = 10
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -669,6 +669,12 @@ def client_table(interface):
     return 51900 + zlib.crc32(interface.encode()) % 90
 
 
+def client_rule_priority(interface):
+    """priority of the fwmark rule: before the main table (32766), else its
+    default route sends the marked packets out directly"""
+    return 5000 + client_table(interface) - 51900
+
+
 def client_nft_name(interface):
     return "fhempy_" + client_check_interface(interface)
 
@@ -746,13 +752,17 @@ def client_policy_rules(action, config, lan):
     ICMP redirects (they would tell the devices to bypass this computer)."""
     interface = config["interface"]
     table = client_table(interface)
+    priority = client_rule_priority(interface)
     if action == "I":
         rules = [
             "sysctl -q -w net.ipv4.conf.all.send_redirects=0",
             # answers from the internet come in on the VPN (loose check)
             "sysctl -q -w net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.%i.rp_filter=2",
             f"nft -f {client_nft_path(interface)}",
-            f"ip rule add fwmark {table} table {table} priority {table}",
+            # the rule of helper versions before 10 (after the main table)
+            f"ip rule del fwmark {table} table {table} priority {table} "
+            "2>/dev/null || true",
+            f"ip rule add fwmark {table} table {table} priority {priority}",
             f"ip route add default dev %i table {table}",
         ]
         rules += [
@@ -762,7 +772,7 @@ def client_policy_rules(action, config, lan):
         ]
     else:
         rules = [
-            f"ip rule del fwmark {table} table {table} priority {table}",
+            f"ip rule del fwmark {table} table {table} priority {priority}",
             f"nft delete table inet {client_nft_name(interface)}",
         ]
     if lan:

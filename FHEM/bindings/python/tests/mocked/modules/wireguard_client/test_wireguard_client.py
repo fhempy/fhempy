@@ -774,7 +774,16 @@ def test_helper_services_render(tmp_path):
     table = helper.client_table("wgcsite")
     assert 51900 <= table < 51990
     assert "Table = off" in text
-    assert f"PostUp = ip rule add fwmark {table} table {table} priority {table}" in text
+    # before the main table (32766), else its default route wins
+    priority = helper.client_rule_priority("wgcsite")
+    assert 5000 <= priority < 32766
+    assert (
+        f"PostUp = ip rule add fwmark {table} table {table} priority {priority}" in text
+    )
+    assert (
+        f"PostDown = ip rule del fwmark {table} table {table} priority {priority}"
+        in (text)
+    )
     assert f"PostUp = ip route add default dev %i table {table}" in text
     assert "PostUp = ip route add 192.168.178.0/24 dev %i" in text
     assert "PostUp = nft -f /etc/wireguard/wgcsite.nft" in text
