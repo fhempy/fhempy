@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.30.5 (2026-12-13)
+
+### Bug Fixes
+
+- **esphome**: Build firmware and install packages with lowest priority
+  ([#1316](https://github.com/fhempy/fhempy/pull/1316),
+  [`c2f5887`](https://github.com/fhempy/fhempy/commit/c2f5887fed1a5f1250e762c246cb5269d6aac32d))
+
+
 ## v2.30.4 (2026-12-13)
 
 ### Features
