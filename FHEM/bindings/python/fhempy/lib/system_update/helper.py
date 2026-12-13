@@ -24,13 +24,14 @@ import sys
 import tempfile
 import time
 
-HELPER_VERSION = 3
+HELPER_VERSION = 4
 INSTALL_PATH = "/usr/local/sbin/fhempy-system-update"
 SUDOERS_PATH = "/etc/sudoers.d/fhempy-system-update"
 # readable for fhem, written only by this helper
 STATE_DIR = "/var/log/fhempy-system-update"
 STATUS_FILE = STATE_DIR + "/status.json"
 LOG_FILE = STATE_DIR + "/upgrade.log"
+REBOOT_LOG = STATE_DIR + "/reboot.log"
 # packages held during an upgrade, released again if the upgrade got killed
 HOLD_FILE = "/var/lib/fhempy-system-update-holds.json"
 UNIT_PREFIX = "fhempy-system-update"
@@ -38,6 +39,9 @@ UNIT_PREFIX = "fhempy-system-update"
 PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]*(:[a-z0-9-]+)?$")
 USER = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 INST = re.compile(r"^Inst (\S+) \[(\S+)\] \(")
+SERVICE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@_.:-]*\.service$")
+# stopped after fhempy before the reboot, FHEM writes its statefile
+FHEM_SERVICE = "fhem.service"
 
 APT_ENV = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
@@ -228,10 +232,77 @@ def cmd_repair():
     return code
 
 
-def cmd_reboot():
+def systemd():
+    return bool(shutil.which("systemctl")) and os.path.isdir("/run/systemd/system")
+
+
+def own_service(cgroup_file="/proc/self/cgroup"):
+    """systemd service of fhempy: sudo and this helper run in its cgroup"""
+    try:
+        with open(cgroup_file) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        path = line.split(":", 2)[-1]
+        if not path.startswith("/system.slice/"):
+            continue
+        for part in reversed(path.split("/")):
+            if SERVICE.match(part) and not part.startswith(UNIT_PREFIX):
+                return part
+    return None
+
+
+def stop_order(service):
+    """fhempy first, then FHEM. If FHEM runs fhempy, FHEM stops it first."""
+    if service and service != FHEM_SERVICE:
+        return [service, FHEM_SERVICE]
+    return [FHEM_SERVICE]
+
+
+def reboot_now():
     if shutil.which("systemctl"):
         return run(["systemctl", "reboot"]).returncode
     return run(["reboot"]).returncode
+
+
+def cmd_clean_reboot(services):
+    """runs as its own systemd unit: stops fhempy and FHEM cleanly (each
+    service gets its usual stop timeout), then reboots"""
+    bad = [s for s in services if not SERVICE.match(s)]
+    if bad:
+        sys.exit("invalid service names: " + " ".join(bad))
+    ensure_state_dir()
+    with open(REBOOT_LOG, "w") as log:
+        share(REBOOT_LOG)
+        for service in services:
+            active = output(["systemctl", "is-active", service]).strip()
+            log.write(f"{time.strftime('%F %T')} {service}: {active}\n")
+            log.flush()
+            if active in ("active", "activating", "reloading"):
+                code = run(["systemctl", "stop", service]).returncode
+                log.write(f"{time.strftime('%F %T')} stopped {service} ({code})\n")
+                log.flush()
+        log.write(f"{time.strftime('%F %T')} reboot\n")
+    return reboot_now()
+
+
+def cmd_reboot():
+    """clean reboot: fhempy can't stop itself and reboot afterwards, a
+    systemd unit outside of fhempy does it"""
+    if systemd():
+        services = stop_order(own_service())
+        unit = f"{UNIT_PREFIX}-reboot-{int(time.time())}"
+        result = run(
+            ["systemd-run", "--quiet", "--collect", "--unit", unit]
+            # this file: the installed helper, or helper.py if fhempy runs as root
+            + [sys.executable, "-I", os.path.realpath(__file__), "clean-reboot"]
+            + services
+        )
+        if result.returncode == 0:
+            print(f"started {unit}, stopping {' '.join(services)}, then reboot")
+            return 0
+    return reboot_now()
 
 
 def cmd_install(user):
@@ -293,6 +364,8 @@ def main(argv):
         return cmd_upgrade(args)
     if cmd == "upgrade-now":
         return cmd_upgrade_now(args)
+    if cmd == "clean-reboot":
+        return cmd_clean_reboot(args)
     if cmd == "install" and len(args) == 1:
         return cmd_install(args[0])
     sys.exit(f"unknown command {' '.join(argv)}")

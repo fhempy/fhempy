@@ -17,6 +17,8 @@ that an update doesn't break FHEM:
   get a push notification on your phone (module [push](../push/README.md)).
 - **Reboot only when needed** (e.g. new kernel) and only at the time you allow (`attr reboot_time`). After the reboot
   the same checks run again.
+- **Nightly reboot if you want** (`attr nightly_reboot 04:00`): only a clean reboot, nothing is updated. fhempy and
+  FHEM are stopped first, then the computer reboots.
 
 Nothing can prevent every broken update, but with these rules they're rare and you know about it right away.
 
@@ -48,6 +50,19 @@ reboot) and checks the package names. fhempy gets no general apt or root rights.
 
 Then `set system_update check` shows the available updates.
 
+## Clean reboot
+
+Every reboot of this module (`set reboot`, `reboot_time`, `nightly_reboot`) is a clean one. The helper starts a small
+system service outside of fhempy which
+1. stops the fhempy service (fhempy shuts down all its devices),
+2. stops FHEM (`fhem.service`, FHEM writes its statefile; if FHEM runs fhempy itself, FHEM stops fhempy first),
+3. reboots with `systemctl reboot`, so all other services stop normally too (e.g. log2ram writes its logs to the
+   SD card).
+
+`/var/log/fhempy-system-update/reboot.log` shows these steps of the last reboot. A running update finishes first,
+the nightly reboot waits for it. The helper must be at least version 4: after the fhempy update the device page shows
+the install command again if needed.
+
 ## Notification center
 With a [notification center](../notifications/README.md) the FHEMWEB bell shows
 - waiting updates (*3 system updates available, 1 security*) with the package list and the buttons *Install now* (`set update`) and, if critical packages wait, *All incl. kernel* (`set update_all`)
@@ -73,6 +88,7 @@ Each disappears by itself when it's done.
 | `auto_update` | `security` | Installed automatically at `update_time`: `security`, `all` (except hold_packages) or `off` |
 | `update_time` | `03:15` | Daily check and automatic update |
 | `reboot_time` | empty | Reboot at this time if an update needs it, e.g. `04:30`. Empty: never automatically, you get a notification |
+| `nightly_reboot` | empty | Clean reboot every night at this time, e.g. `04:00`. Nothing else is done. Empty: off |
 | `hold_packages` | kernel, firmware, python3, nodejs, fhem | Critical packages (comma separated, `*` allowed), only installed with `update_all` |
 | `backup` | `required` | github_backup before each update: `required` (no update if it fails), `optional` or `off` |
 | `min_free_mb` | `500` | Minimum free space on `/` |

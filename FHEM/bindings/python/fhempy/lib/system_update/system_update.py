@@ -13,6 +13,8 @@ FHEM:
 - after: FHEM answers, fhempy peers are connected again, no service failed;
   on problems the push module sends a notification
 - a reboot happens only if needed and only at reboot_time
+- optional nightly reboot (attr nightly_reboot): nothing else than a clean
+  reboot, fhempy and FHEM are stopped first
 """
 
 import asyncio
@@ -67,6 +69,8 @@ SCHEDULE_INTERVAL = 30
 HEALTH_DELAY = 60
 HEALTH_RETRIES = 3
 REBOOT_CHECK_DELAY = 180
+# no nightly reboot right after a boot (e.g. fhempy up again in the same minute)
+MIN_UPTIME = 600
 # seconds an update may wait in "queued" until it counts as not started
 QUEUED_TIMEOUT = 120
 POLL_INTERVAL = 10
@@ -307,6 +311,7 @@ class system_update(generic.FhemModule):
         super().__init__(logger)
         self._lock = asyncio.Lock()
         self._last_run = {}
+        self._rebooting = False
         self.updates = []
         self.update_state = "up to date"
         self.helper_problem = "not checked yet"
@@ -338,6 +343,14 @@ class system_update(generic.FhemModule):
                     "help": "Reboot at this time (HH:MM) when an update needs "
                     "it, e.g. 04:30. Empty (default): never reboot "
                     "automatically, only notify.",
+                },
+                "nightly_reboot": {
+                    "default": "",
+                    "format": valid_time,
+                    "help": "Clean reboot every night at this time (HH:MM), "
+                    "e.g. 04:00. Nothing else is done, fhempy and FHEM are "
+                    "stopped first. A running update finishes first. Empty "
+                    "(default): off.",
                 },
                 "hold_packages": {
                     "default": DEFAULT_HOLD,
@@ -508,6 +521,15 @@ class system_update(generic.FhemModule):
         if self.due("reboot", self._attr_reboot_time, now):
             if await self.reboot_required() and not self._lock.locked():
                 await self.reboot("Rebooting for the last update (reboot_time)")
+        if self.due("nightly_reboot", self._attr_nightly_reboot, now):
+            self.create_async_task(self.nightly_reboot())
+
+    async def nightly_reboot(self):
+        if time.time() - boot_time() < MIN_UPTIME:
+            return
+        # waits for a running update, no update starts meanwhile
+        async with self._lock:
+            await self.reboot("Nightly reboot (nightly_reboot)")
 
     async def daily(self):
         if self._attr_auto_update == "off":
@@ -966,8 +988,10 @@ class system_update(generic.FhemModule):
         return since > boot_time()
 
     async def reboot(self, reason):
-        if not await self.check_helper():
+        """clean reboot: the helper stops fhempy and FHEM, then reboots"""
+        if self._rebooting or not await self.check_helper():
             return
+        self._rebooting = True
         state = await self.load_state()
         state["reboot"] = {"time": time.time(), "before": await self.health_snapshot()}
         await self.save_state(state)
@@ -975,6 +999,7 @@ class system_update(generic.FhemModule):
         self.logger.warning(reason)
         code, out = await self.run_helper("reboot")
         if code != 0:
+            self._rebooting = False
             await self.failed("reboot failed: " + last_line(out))
 
     async def after_reboot(self):
