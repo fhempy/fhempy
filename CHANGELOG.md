@@ -2,6 +2,29 @@
 
 <!-- version list -->
 
+## v2.30.3 (2026-12-13)
+
+### Bug Fixes
+
+- **wireguard_client**: Hotspot name from NetworkManager's list, not the command line
+  ([#1314](https://github.com/fhempy/fhempy/pull/1314),
+  [`7c53008`](https://github.com/fhempy/fhempy/commit/7c53008ff8b82f1bdd318b6bfa964e8a90fb4b51))
+
+### Features
+
+- **wireguard_client**: Adjustable hotspot transmit power
+  ([#1314](https://github.com/fhempy/fhempy/pull/1314),
+  [`7c53008`](https://github.com/fhempy/fhempy/commit/7c53008ff8b82f1bdd318b6bfa964e8a90fb4b51))
+
+- **wireguard_client**: Start the Wi-Fi hotspot later after boot
+  ([#1314](https://github.com/fhempy/fhempy/pull/1314),
+  [`7c53008`](https://github.com/fhempy/fhempy/commit/7c53008ff8b82f1bdd318b6bfa964e8a90fb4b51))
+
+- **wireguard_client**: Start the Wi-Fi hotspot later and set its transmit power
+  ([#1314](https://github.com/fhempy/fhempy/pull/1314),
+  [`7c53008`](https://github.com/fhempy/fhempy/commit/7c53008ff8b82f1bdd318b6bfa964e8a90fb4b51))
+
+
 ## v2.30.2 (2026-12-13)
 
 ### Features

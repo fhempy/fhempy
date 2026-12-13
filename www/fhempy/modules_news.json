@@ -1,10 +1,13 @@
 [
  {
   "id": "wireguard_client",
-  "version": "2.30.2",
+  "version": "2.30.3",
   "date": "2026-12-13",
   "changes": [
-   "Manage a site with via_home (traffic devices)"
+   "Adjustable hotspot transmit power",
+   "Start the Wi-Fi hotspot later after boot",
+   "Start the Wi-Fi hotspot later and set its transmit power",
+   "Hotspot name from NetworkManager's list, not the command line"
   ],
   "added": {
    "version": "2.30.0",
