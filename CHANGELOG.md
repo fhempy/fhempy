@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.30.8 (2026-12-13)
+
+### Features
+
+- **system_update**: Nightly clean reboot (attr nightly_reboot)
+  ([#1319](https://github.com/fhempy/fhempy/pull/1319),
+  [`ad2b103`](https://github.com/fhempy/fhempy/commit/ad2b103890efb10f6ea2ecedfad9b09bab7c9d5b))
+
+
 ## v2.30.7 (2026-12-13)
 
 ### Bug Fixes

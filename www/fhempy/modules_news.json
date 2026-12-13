@@ -1,5 +1,18 @@
 [
  {
+  "id": "system_update",
+  "version": "2.30.8",
+  "date": "2026-12-13",
+  "changes": [
+   "Nightly clean reboot (attr nightly_reboot)"
+  ],
+  "added": {
+   "version": "2.9.0",
+   "date": "2026-10-24"
+  },
+  "new": false
+ },
+ {
   "id": "wireguard_client",
   "version": "2.30.7",
   "date": "2026-12-13",
@@ -455,19 +468,6 @@
   "added": {
    "version": "2.27.0",
    "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "ble_fitness",
-  "version": "2.28.1",
-  "date": "2026-12-09",
-  "changes": [
-   "Only one readings update waits for FHEM"
-  ],
-  "added": {
-   "version": "2.21.0",
-   "date": "2026-11-18"
   },
   "new": false
  }
