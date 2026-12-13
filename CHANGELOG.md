@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.30.4 (2026-12-13)
+
+### Features
+
+- **core**: Staged device start when the system is busy
+  ([#1315](https://github.com/fhempy/fhempy/pull/1315),
+  [`544d0b4`](https://github.com/fhempy/fhempy/commit/544d0b46fcfa89cbd8bdd568a212289e54892399))
+
+
 ## v2.30.3 (2026-12-13)
 
 ### Bug Fixes
