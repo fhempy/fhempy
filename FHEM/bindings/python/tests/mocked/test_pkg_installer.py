@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from fhempy.lib import pkg_installer
+from fhempy.lib.core import low_priority
 
 
 def fake_uv(tmp_path):
@@ -112,8 +113,12 @@ def test_falls_back_to_pip_if_uv_fails(tmp_path, monkeypatch):
 
     calls = []
 
+    prefix = list(low_priority._prefix())
+
     class FakePopen:
         def __init__(self, args, **kwargs):
+            assert args[: len(prefix)] == prefix
+            args = args[len(prefix) :]
             calls.append(args)
             self.returncode = 1 if args[0] == str(failing_uv) else 0
 
@@ -639,3 +644,29 @@ def test_overridden_dependencies_are_ignored(monkeypatch):
         {"hyundai-kia-connect-api": "4.41.2", "pycryptodome": "3.23.0"},
     )
     assert pkg_installer.is_installed("hyundai-kia-connect-api==4.41.2") is True
+
+
+def test_install_runs_with_low_priority(tmp_path, monkeypatch):
+    """building a package from source must not make a small Pi unreachable"""
+    no_pip_config(monkeypatch)
+    monkeypatch.setenv("FHEMPY_UV", fake_uv(tmp_path))
+    monkeypatch.setattr(pkg_installer, "is_virtual_env", lambda: True)
+    monkeypatch.setattr(low_priority, "_prefix", lambda: ("nice", "-n", "19"))
+    monkeypatch.setattr(low_priority, "build_jobs", lambda: 1)
+    monkeypatch.delenv("UV_CONCURRENT_BUILDS", raising=False)
+    calls = []
+
+    class FakePopen:
+        def __init__(self, args, **kwargs):
+            calls.append((args, kwargs["env"]))
+            self.returncode = 0
+
+        def communicate(self):
+            return b"", b""
+
+    monkeypatch.setattr(pkg_installer, "Popen", FakePopen)
+
+    assert pkg_installer.install_package("helloworld-pkg") is True
+    args, env = calls[0]
+    assert args[:3] == ["nice", "-n", "19"]
+    assert env["UV_CONCURRENT_BUILDS"] == "1"

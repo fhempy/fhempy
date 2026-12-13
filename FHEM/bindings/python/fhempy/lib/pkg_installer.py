@@ -24,6 +24,7 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from fhempy.lib import utils
+from fhempy.lib.core import low_priority
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -757,7 +758,12 @@ def install_package(
             # Workaround for incompatible prefix setting
             # See http://stackoverflow.com/a/4495175
             args += ["--prefix="]
-    process = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env)
+    # building packages from source must not make a small Raspberry Pi swap
+    # until it no longer answers
+    env = low_priority.environ(env)
+    process = Popen(
+        low_priority.command(args), stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env
+    )
     _, stderr = process.communicate()
     if (
         process.returncode != 0
@@ -775,7 +781,9 @@ def install_package(
         )
         if is_virtual_env():
             args += pip_index_args(env)
-        process = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env)
+        process = Popen(
+            low_priority.command(args), stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env
+        )
         _, stderr = process.communicate()
     if process.returncode != 0:
         error = stderr.decode("utf-8", errors="replace").lstrip().strip()
