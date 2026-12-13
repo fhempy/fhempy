@@ -162,7 +162,7 @@ class TunnelDown(ConnectionError):
 class wireguard_client(RootHelper, generic.FhemModule):
     # the client-* commands came with version 3 of the helper
     # client-* commands came with version 3, services 4, hotspot 5
-    min_helper_version = 8
+    min_helper_version = 9
     root_reason = "A VPN connection needs root rights."
 
     def __init__(self, logger):
@@ -186,6 +186,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         self.manage_error = ""
         self.hotspot_delay_error = ""
         self.hotspot_power_note = ""
+        self.managing = False
         self.catalog = services.Catalog(
             os.path.join(data_directory(), "services"), logger
         )
@@ -849,9 +850,9 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     async def use_config(self, parsed, adopted=None):
         """the new configuration, the error text or "" """
-        parsed["interface"] = self.config.get("interface") or interface_name(
-            self.hash["NAME"]
-        )
+        # a taken over tunnel keeps its name (no second tunnel)
+        current = adopted or str(self.config.get("interface") or "")
+        parsed["interface"] = current or interface_name(self.hash["NAME"])
         parsed["wanted"] = True
         parsed["imported"] = int(time.time())
         if adopted:
@@ -973,7 +974,12 @@ class wireguard_client(RootHelper, generic.FhemModule):
             found = json.loads(out) if code == 0 else []
         except ValueError:
             found = []
-        self.found = [t for t in found if isinstance(t, dict) and t.get("name")]
+        own = self.config.get("interface") if self.config.get("adopted") else None
+        self.found = [
+            t
+            for t in found
+            if isinstance(t, dict) and t.get("name") and t["name"] != own
+        ]
         if not self.config and self.found:
             names = ", ".join(t["name"] for t in self.found)
             await self.set_readings(
@@ -982,7 +988,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
 
     async def adopt_found(self):
         """the running connection of this computer is simply used further"""
-        if self.config:
+        if self.config or self.managing:
             return False
         # a stopped one is not started by itself, several: the user chooses
         running = [t for t in self.found if t.get("running")]
@@ -1067,13 +1073,19 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return error
         old = self.config
         old_attrs = (self._attr_traffic, self._attr_devices)
-        self.config = {}
-        await self.take_over_device_rules(parsed)
-        # both would add the same routes
-        await self.run_helper("client-stop-other", name)
-        error = await self.use_config(parsed, adopted=name)
+        # while the config is empty, nothing else may adopt the tunnel again
+        self.managing = True
+        try:
+            self.config = {}
+            await self.take_over_device_rules(parsed)
+            # both would add the same routes
+            await self.run_helper("client-stop-other", name)
+            error = await self.use_config(parsed, adopted=name)
+        finally:
+            self.managing = False
         if error:
-            await self.run_helper("client-start-other", name)
+            # its own file again (if fhempy wrote it already) and running
+            await self.run_helper("client-restore", name)
             await self.set_traffic(*old_attrs)
             self.config = old
             await self.save_config()

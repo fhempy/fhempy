@@ -32,7 +32,7 @@ import sys
 import tempfile
 import zlib
 
-HELPER_VERSION = 8
+HELPER_VERSION = 9
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -421,11 +421,47 @@ def client_list(values, maximum, what):
     return values
 
 
+CLIENT_MARKER = "# written by fhempy (module wireguard_client)"
+# a taken over tunnel keeps its name, its own file is kept here
+BACKUP_SUFFIX = ".conf.before-fhempy"
+
+
 def client_check_interface(name):
+    """fhempy's own tunnel (wgc...) or a tunnel to a server which fhempy
+    took over under its own name (e.g. wgfhempy of a site)"""
     name = str(name or "")
-    if not CLIENT_INTERFACE.match(name):
+    if CLIENT_INTERFACE.match(name):
+        return name
+    try:
+        name, path = other_tunnel(name)
+    except Invalid:
+        raise Invalid(f"invalid interface {name}") from None
+    if not tunnel_endpoint(read(path)):
         raise Invalid(f"invalid interface {name}")
     return name
+
+
+def client_backup_path(interface):
+    return os.path.join(CONFIG_DIR, interface + BACKUP_SUFFIX)
+
+
+def client_keep_original(interface, path):
+    """the file of a taken over tunnel, before fhempy writes it first"""
+    if CLIENT_INTERFACE.match(interface):
+        return
+    backup = client_backup_path(interface)
+    text = read(path)
+    if text and not text.startswith(CLIENT_MARKER) and not os.path.exists(backup):
+        write_private(backup, text)
+
+
+def client_restore_original(interface):
+    """the tunnel's own file again (taken over tunnels), True if restored"""
+    backup = client_backup_path(interface)
+    if CLIENT_INTERFACE.match(interface) or not os.path.isfile(backup):
+        return False
+    os.replace(backup, os.path.join(CONFIG_DIR, interface + ".conf"))
+    return True
 
 
 def client_config_path(interface):
@@ -780,7 +816,7 @@ def client_render(config, lan=None, resolvconf=True):
     """wg-quick configuration, only from checked values"""
     peer = config["peer"]
     lines = [
-        "# written by fhempy (module wireguard_client), changes are overwritten",
+        CLIENT_MARKER + ", changes are overwritten",
         "[Interface]",
         f"PrivateKey = {config['private_key']}",
         "Address = " + ", ".join(config["addresses"]),
@@ -859,6 +895,7 @@ def client_cmd_apply(stdin):
     ):
         sys.exit(f"Wi-Fi {config['hotspot']['interface']} not found")
     path = client_config_path(interface)
+    client_keep_original(interface, path)
     old = read(path) + read(client_nft_path(interface))
     new = client_render(config, client_default_interface(), resolvconf)
     if client_policy(config):
@@ -1267,22 +1304,44 @@ def client_cmd_disconnect(interface):
     return client_stop(interface)
 
 
-def client_cmd_remove(interface):
-    client_stop(interface)
-    dns = os.path.exists(client_dnsmasq_path(interface))
-    for path in (
-        client_config_path(interface),
+def client_files(interface):
+    """files of fhempy for a tunnel besides its configuration"""
+    return [
         client_nft_path(interface),
         client_dnsmasq_path(interface),
         client_dnsmasq_path(interface, NM_DNSMASQ_DIR),
-    ):
+    ]
+
+
+def client_remove_files(interface, paths):
+    dns = os.path.exists(client_dnsmasq_path(interface))
+    for path in paths:
         try:
             os.remove(path)
         except FileNotFoundError:
             pass
     if dns:
         client_restart_dnsmasq()
-    return 0
+
+
+def client_cmd_restore(interface):
+    """a taken over tunnel runs with its own file again (take over failed)"""
+    client_check_interface(interface)
+    if client_restore_original(interface):
+        client_remove_files(interface, client_files(interface))
+    return client_start(interface, restart=True)
+
+
+def client_cmd_remove(interface):
+    """fhempy's tunnel is deleted, a taken over one runs with its own file
+    again as before the take over"""
+    client_stop(interface)
+    paths = client_files(interface)
+    restored = client_restore_original(interface)
+    if not restored and CLIENT_INTERFACE.match(interface):
+        paths.append(client_config_path(interface))
+    client_remove_files(interface, paths)
+    return client_start(interface, restart=False) if restored else 0
 
 
 # --- tunnels set up by hand (e.g. wg0): offered to wireguard_client to take
@@ -1442,7 +1501,11 @@ def client_interfaces():
     return [
         n[: -len(".conf")]
         for n in names
-        if n.endswith(".conf") and CLIENT_INTERFACE.match(n[: -len(".conf")])
+        if n.endswith(".conf")
+        and (
+            CLIENT_INTERFACE.match(n[: -len(".conf")])
+            or read(os.path.join(CONFIG_DIR, n)).startswith(CLIENT_MARKER)
+        )
     ]
 
 
@@ -1466,10 +1529,10 @@ def main(argv):
             "client-apply|client-status IF|client-connect IF|"
             "client-disconnect IF|client-remove IF|client-list|"
             "client-export NAME|client-stop-other NAME|client-start-other NAME|"
-            "client-restart-other NAME|"
+            "client-restart-other NAME|client-restore IF|"
             "client-check IF IP|client-wifi|client-hotspot-up|client-hotspot-down|"
             "client-hotspot-delay SECONDS [CONNECTION]|"
-            "client-hotspot-power auto|high|medium|low [CONNECTION]"
+            "client-hotspot-power high|medium|low|minimum [CONNECTION]"
         )
     cmd, args = argv[0], argv[1:]
     if cmd == "version":
@@ -1493,6 +1556,7 @@ def main(argv):
         "client-connect": client_cmd_connect,
         "client-disconnect": client_cmd_disconnect,
         "client-remove": client_cmd_remove,
+        "client-restore": client_cmd_restore,
         "client-export": client_cmd_export,
         "client-stop-other": client_cmd_stop_other,
         "client-start-other": client_cmd_start_other,

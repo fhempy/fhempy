@@ -279,6 +279,7 @@ class FakeHelper:
             "client-stop-other",
             "client-start-other",
             "client-restart-other",
+            "client-restore",
         ):
             self.other.append(cmd)
             self.other_running[cmd[1]] = cmd[0] != "client-stop-other"
@@ -320,6 +321,11 @@ async def module(mocker, tmp_path, monkeypatch):
     installed = tmp_path / "fhempy-wireguard"
     installed.write_text("")
     mocker.patch.object(helper, "INSTALL_PATH", str(installed))
+    # tunnels set up by hand which fhempy can take over
+    etc = tmp_path / "etc-wireguard"
+    etc.mkdir()
+    (etc / "wg0.conf").write_text(fritzbox_conf())
+    mocker.patch.object(helper, "CONFIG_DIR", str(etc))
     mocker.patch.object(wireguard_client, "run_command", fake.run)
     mocker.patch.object(wireguard_client, "is_root", lambda: False)
     mocker.patch.object(wireguard_client, "tool", lambda name: "/usr/bin/" + name)
@@ -511,9 +517,32 @@ async def test_manage_takes_tunnel_over(module):
     assert await module.set_manage(module.hash, {}) == ""
     assert module.fake.other[-1] == ["client-stop-other", "wg0"]
     assert module.config["adopted"] == "wg0" and not module.external
-    assert module.interface.startswith("wgc")
+    # no second tunnel: fhempy writes wg0 itself now
+    assert module.interface == "wg0"
+    assert module.fake.applied[-1]["interface"] == "wg0"
     assert module.fake.applied[-1]["peer"]["host"] == "abc123.myfritz.net"
     assert "already" in await module.set_manage(module.hash, {})
+
+
+@pytest.mark.asyncio
+async def test_manage_not_adopted_again_meanwhile(module):
+    """the startup (after the setup) looks for running tunnels while manage
+    has emptied the config: it must not adopt the old tunnel again"""
+    await wait_for(lambda: module.found)
+    assert await module.set_adopt(module.hash, {"name": "wg0"}) == ""
+    module.found = [{"name": "wg0", "running": True}]
+    run_helper = module.run_helper
+
+    async def racing(*cmd, **kw):
+        if cmd[0] == "client-stop-other":
+            await module.adopt_found()
+        return await run_helper(*cmd, **kw)
+
+    module.run_helper = racing
+    assert await module.set_manage(module.hash, {}) == ""
+    assert module.interface == "wg0" and not module.external
+    assert module.fake.applied[-1]["interface"] == "wg0"
+    assert not module.managing
 
 
 def site_conf():
@@ -628,7 +657,7 @@ async def test_manage_fails_restores_old_tunnel(module):
     assert "wg0 runs again" in error
     assert [c[0] for c in module.fake.other[-2:]] == [
         "client-stop-other",
-        "client-start-other",
+        "client-restore",
     ]
     assert module.config["external"] == "wg0"
     module.fake.export = "[Interface]\n"
@@ -1070,3 +1099,37 @@ def test_helper_hotspot_delay(tmp_path, mocker):
     ):
         with pytest.raises(helper.Invalid):
             helper.client_cmd_hotspot_delay(*bad)
+
+
+def test_helper_takes_tunnel_over_under_its_name(tmp_path, mocker):
+    """a taken over tunnel (e.g. wgfhempy of a site) keeps its name, its own
+    file comes back when fhempy lets it go"""
+    mocker.patch.object(helper, "CONFIG_DIR", str(tmp_path))
+    site = tmp_path / "wgfhempy.conf"
+    site.write_text(fritzbox_conf())
+    (tmp_path / "wg9.conf").write_text("[Interface]\nListenPort = 51820\n")
+    assert helper.client_check_interface("wgfhempy") == "wgfhempy"
+    for bad in ("wg9", "nothere", "-x", "../etc"):
+        with pytest.raises(helper.Invalid):
+            helper.client_check_interface(bad)
+    started = []
+    mocker.patch.object(helper, "client_stop", lambda name: 0)
+    mocker.patch.object(
+        helper, "client_start", lambda name, restart: started.append(name) or 0
+    )
+    helper.client_keep_original("wgfhempy", str(site))
+    backup = tmp_path / "wgfhempy.conf.before-fhempy"
+    assert backup.read_text() == fritzbox_conf()
+    site.write_text(helper.CLIENT_MARKER + "\n[Peer]\nEndpoint = a.b:1\n")
+    # fhempy's own file is no original
+    helper.client_keep_original("wgfhempy", str(site))
+    assert backup.read_text() == fritzbox_conf()
+    assert helper.client_interfaces() == ["wgfhempy"]
+    assert helper.client_cmd_remove("wgfhempy") == 0
+    assert site.read_text() == fritzbox_conf() and not backup.exists()
+    assert started == ["wgfhempy"]
+    # fhempy's own tunnel is deleted
+    own = tmp_path / "wgcvpn.conf"
+    own.write_text(helper.CLIENT_MARKER)
+    assert helper.client_cmd_remove("wgcvpn") == 0
+    assert not own.exists()
