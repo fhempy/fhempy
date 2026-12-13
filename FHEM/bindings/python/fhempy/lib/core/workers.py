@@ -30,7 +30,7 @@ import websockets.asyncio.client
 
 from .. import fhem, pkg_installer, utils
 from ..json_utils import json_dumps, json_loads
-from . import child_process, worker_groups, zygote
+from . import child_process, low_priority, worker_groups, zygote
 
 logger = logging.getLogger(__name__)
 
@@ -419,9 +419,12 @@ def _uses_other_index(index_args, env):
 
 
 async def _run_command(args, env):
+    # e.g. the environment of esphome on a small Raspberry Pi: low priority and
+    # few compiler jobs, the system must stay reachable
+    command = await asyncio.to_thread(low_priority.command, args)
     proc = await asyncio.create_subprocess_exec(
-        *args,
-        env=env,
+        *command,
+        env=low_priority.environ(env),
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
     )

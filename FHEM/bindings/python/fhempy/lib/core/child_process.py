@@ -18,6 +18,8 @@ import sys
 import threading
 import time
 
+from . import low_priority as low_prio
+
 PR_SET_PDEATHSIG = 1
 
 
@@ -240,11 +242,16 @@ def _remember(path, pid):
         pass
 
 
-def start(args, output_log=None, **kwargs):
+def start(args, output_log=None, low_priority=False, **kwargs):
     """subprocess.Popen which stops the process together with fhempy.
 
     With output_log (OutputLog) a crash is reported in the fhempy log and with
-    output_log.capture stdout and stderr go to its log file."""
+    output_log.capture stdout and stderr go to its log file. With low_priority
+    the process and its children (e.g. compilers) run with the lowest CPU and
+    IO priority and with fewer compiler jobs if there is little memory."""
+    if low_priority:
+        args = low_prio.command(args)
+        kwargs["env"] = low_prio.environ(kwargs.get("env"))
     pid_file = _pid_file(args) if sys.platform == "linux" else None
     if pid_file is not None:
         _kill_leftover(pid_file)
@@ -265,11 +272,14 @@ def start(args, output_log=None, **kwargs):
     return proc
 
 
-async def start_async(args, output_log=None, **kwargs):
+async def start_async(args, output_log=None, low_priority=False, **kwargs):
     """start() in a thread: the fork of the big fhempy process takes more than
     a second on a slow Raspberry Pi and must not block the event loop."""
     return await asyncio.get_running_loop().run_in_executor(
-        None, functools.partial(start, args, output_log=output_log, **kwargs)
+        None,
+        functools.partial(
+            start, args, output_log=output_log, low_priority=low_priority, **kwargs
+        ),
     )
 
 

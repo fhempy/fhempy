@@ -241,6 +241,8 @@ def test_uv_to_pip_fallback_preserves_exact_version(monkeypatch):
     monkeypatch.setattr(pkg_installer, "find_uv", lambda: "/test/uv")
     monkeypatch.setattr(pkg_installer, "uv_index_args", lambda: [])
     monkeypatch.setattr(pkg_installer, "is_virtual_env", lambda: False)
+    # nice/ionice prefix of low priority installs
+    monkeypatch.setattr(pkg_installer.low_priority, "_prefix", lambda: ())
 
     class Process:
         def __init__(self, args, **kwargs):

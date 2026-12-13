@@ -78,11 +78,15 @@ class esphome(FhemModule):
         ]
 
         try:
+            # the Device Builder compiles the firmwares: on a small
+            # Raspberry Pi all cores and the memory of several compiler jobs
+            # made the system swap until SSH and FHEM no longer answered
             self.proc = await child_process.start_async(
                 self._esphomeargs,
                 output_log=child_process.OutputLog(
                     child_process.log_path(self.hash["NAME"]), self.logger
                 ),
+                low_priority=True,
             )
         except Exception:
             self.logger.exception("Failed to start ESPHome Device Builder")
