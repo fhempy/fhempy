@@ -76,7 +76,8 @@ HOTSPOT_CONNECTION = "fhempy-hotspot"
 # delayed start of the hotspot after boot (it needs a lot of power)
 HOTSPOT_UNIT_DIR = "/etc/systemd/system"
 HOTSPOT_UNIT = "fhempy-hotspot"
-NM_CONNECTION = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+NM_CONNECTION = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+TIMER = HOTSPOT_UNIT + ".timer"
 MAX_HOTSPOT_DELAY = 24 * 3600
 HOTSPOT_ADDRESS = "10.43.0.1/24"
 SSID = re.compile(r"^[^\x00-\x1f\x7f]{1,32}$")
@@ -1027,7 +1028,7 @@ def client_cmd_hotspot_down():
 def hotspot_unit_paths():
     return (
         os.path.join(HOTSPOT_UNIT_DIR, HOTSPOT_UNIT + ".service"),
-        os.path.join(HOTSPOT_UNIT_DIR, HOTSPOT_UNIT + ".timer"),
+        os.path.join(HOTSPOT_UNIT_DIR, TIMER),
     )
 
 
@@ -1038,7 +1039,7 @@ def hotspot_delay_off():
         return
     if has_systemd():
         run(
-            ["systemctl", "disable", "--now", "--quiet", HOTSPOT_UNIT + ".timer"],
+            ["systemctl", "disable", "--now", "--quiet", TIMER],
             stderr=subprocess.DEVNULL,
         )
     for path in (service, timer):
@@ -1048,14 +1049,31 @@ def hotspot_delay_off():
         run(["systemctl", "daemon-reload"])
 
 
+def hotspot_connection(name):
+    """the name of a NetworkManager hotspot as NetworkManager lists it (not
+    the text of the command line)"""
+    name = str(name or "")
+    if NM_CONNECTION.match(name):
+        code, out = client_nmcli("-f", "NAME,TYPE", "connection", "show")
+        for line in out.splitlines():
+            conn, _, kind = line.rpartition(":")
+            if (
+                conn == name
+                and kind == "802-11-wireless"
+                and NM_CONNECTION.match(conn)
+                and client_nm_mode(conn) == "ap"
+            ):
+                return conn
+    raise Invalid(f"no hotspot {name}")
+
+
 def client_cmd_hotspot_delay(seconds, connection=HOTSPOT_CONNECTION):
     """0: the hotspot starts with the computer (NetworkManager), else a
     systemd timer starts it this many seconds after the boot"""
     if not str(seconds).isdigit():
         raise Invalid("invalid delay")
     seconds = client_check_int(int(seconds), 0, MAX_HOTSPOT_DELAY, "delay")
-    if not NM_CONNECTION.match(connection) or client_nm_mode(connection) != "ap":
-        raise Invalid(f"no hotspot {connection}")
+    connection = hotspot_connection(connection)
     if seconds and not has_systemd():
         sys.exit("a delayed start needs systemd")
     autoconnect = "no" if seconds else "yes"
@@ -1084,7 +1102,7 @@ def client_cmd_hotspot_delay(seconds, connection=HOTSPOT_CONNECTION):
         f"[Timer]\nOnBootSec={seconds}s\n\n[Install]\nWantedBy=timers.target\n",
     )
     run(["systemctl", "daemon-reload"])
-    run(["systemctl", "enable", "--quiet", HOTSPOT_UNIT + ".timer"])
+    run(["systemctl", "enable", "--quiet", TIMER])
     return 0
 
 

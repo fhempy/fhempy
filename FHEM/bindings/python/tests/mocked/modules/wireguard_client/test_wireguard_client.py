@@ -973,9 +973,15 @@ def test_helper_hotspot_delay(tmp_path, mocker):
     mocker.patch.object(helper, "has_systemd", lambda: True)
     mocker.patch.object(helper, "client_nm_mode", lambda name: "ap")
     commands = []
-    mocker.patch.object(
-        helper, "output", lambda args: (commands.append(args), (0, ""))[1]
+    listing = (
+        "fhempy-hotspot:802-11-wireless\n-x:802-11-wireless\nhome:802-3-ethernet\n"
     )
+
+    def output(args):
+        commands.append(args)
+        return 0, listing if args[-2:] == ["connection", "show"] else ""
+
+    mocker.patch.object(helper, "output", output)
     mocker.patch.object(helper, "run", lambda args, **kw: commands.append(args))
     assert helper.client_cmd_hotspot_delay("300") == 0
     timer = (tmp_path / "fhempy-hotspot.timer").read_text()
@@ -1000,6 +1006,14 @@ def test_helper_hotspot_delay(tmp_path, mocker):
         "autoconnect",
         "yes",
     ] in commands
-    for bad in (("-1",), ("5x",), ("999999",), ("10", "bad name")):
+    for bad in (
+        ("-1",),
+        ("5x",),
+        ("999999",),
+        ("10", "bad name"),
+        ("10", "-x"),
+        ("10", "home"),
+        ("10", "MyAP"),
+    ):
         with pytest.raises(helper.Invalid):
             helper.client_cmd_hotspot_delay(*bad)
