@@ -2,7 +2,7 @@
 
 Local text to speech with [Piper](https://github.com/OHF-Voice/piper1-gpl): natural voices, no cloud, no account.
 
-Once the device is ready, all fhempy modules which speak use it automatically: `set <speaker> speak <text>` of Cast speakers (googlecast), Bose SoundTouch and the voice assistant. Without a piper device, or if Piper fails, fhempy keeps using Google's online text to speech.
+Once the device is ready, all fhempy modules which speak use it automatically: `set <speaker> speak <text>` of Cast speakers (googlecast), Bose SoundTouch and the voice assistant. If Piper fails, a [google_translate_tts](../google_translate_tts/README.md) device speaks instead, if there is one.
 
 ## Setup
 
@@ -12,7 +12,7 @@ define tts fhempy piper
 
 That's all. fhempy installs Piper and the device loads the voice of your FHEM language (`attr global language`, about 60 MB), the state shows the progress and says `ready` at the end. Voices of other languages are loaded on first use.
 
-Piper needs a 64 bit system (e.g. Raspberry Pi OS 64 bit on a Pi 3, 4 or 5, or a PC). On 32 bit systems the device says that it needs a 64 bit system and fhempy keeps speaking with Google. A short sentence takes less than a second on a Pi 4 or 5.
+Piper needs a 64 bit system (e.g. Raspberry Pi OS 64 bit on a Pi 3, 4 or 5, or a PC). On 32 bit systems the device says that it needs a 64 bit system; use google_translate_tts there. A short sentence takes less than a second on a Pi 4 or 5.
 
 ## Attributes
 

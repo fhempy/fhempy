@@ -44,7 +44,7 @@ set cast play url=https://open.spotify.com/artist/4PBCFEjR4a3OGdOZ6jeKKM
 
  ## Attributes
   - speak_lang: Language of speak and speakDisplay (default: attr global language).
-  - tts_device: Text to speech device for speak, e.g. a [piper](../piper/README.md) device for local speech without cloud. Empty (default): the first one, without any Google's online speech.
+  - tts_device: Text to speech device for speak, e.g. a [piper](../piper/README.md) device for local speech without cloud. Empty (default): the first one. Without any text to speech device fhempy defines a [google_translate_tts](../google_translate_tts/README.md) device once.
   - speak_port: fhempy serves announcements and the icon to the cast device via HTTP on this port. 0 (default) picks a free port, set a fixed port if a firewall is in between.
   - spotify_sp_dn: Set this attributes to the cookie content of sp_dn found here chrome://settings/cookies/detail?site=spotify.com. You need to login to Spotify webclient first https://open.spotify.com/.
   - spotify_sp_key: Set this attributes to the cookie content of sp_key found here chrome://settings/cookies/detail?site=spotify.com. You need to login to Spotify webclient first https://open.spotify.com/.

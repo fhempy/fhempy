@@ -313,7 +313,7 @@ class bose_soundtouch(generic.FhemModule):
                 "default": "",
                 "help": (
                     "Text to speech device for speak (e.g. a piper device). Empty: "
-                    "the first one, without any Google's online speech."
+                    "the first one."
                 ),
             },
             "ttsVolume": {

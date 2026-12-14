@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Speech output (Google Translate)",
+    "description": "Online text to speech with Google Translate for Cast speakers, Bose SoundTouch and the voice assistant, no account. For speech without cloud use Piper",
+    "category": "media",
+    "order": 61,
+    "name": "google_translate_tts",
+    "single": true,
+    "icon": "🗨️"
+  }
+}

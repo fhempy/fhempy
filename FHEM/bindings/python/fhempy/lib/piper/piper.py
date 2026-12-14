@@ -3,16 +3,14 @@
 The device is a text to speech provider for all fhempy modules (core/tts.py):
 googlecast, bose_soundtouch, voice_assistant ... speak with Piper as soon as
 the device is ready. The voice of the FHEM language is loaded automatically
-when the device is defined, voices of other languages on first use. Without
-this device (or if Piper fails) fhempy uses Google's online TTS.
+when the device is defined, voices of other languages on first use. If Piper
+fails, another text to speech device (e.g. google_translate_tts) speaks.
 """
 
 import asyncio
 import functools
-import secrets
 
 import aiohttp
-from aiohttp import web
 
 from .. import fhem, generic, utils
 from ..core import low_priority, tts
@@ -29,8 +27,8 @@ TEXTS = {
     "starting": {"de": "Piper startet…", "en": "Starting Piper…"},
     "ready": {"de": "bereit", "en": "ready"},
     "error": {
-        "de": "Fehler: {} (fhempy spricht mit Google, set {} restart versucht es neu)",
-        "en": "error: {} (fhempy speaks with Google, set {} restart tries again)",
+        "de": "Fehler: {} (set {} restart versucht es neu)",
+        "en": "error: {} (set {} restart tries again)",
     },
 }
 
@@ -47,7 +45,6 @@ class piper(generic.FhemModule):
         super().__init__(logger)
         self.engine = engine.Engine()
         self.server = None
-        self.token = secrets.token_urlsafe(24)
         self.session = None
         self.ready = False
         self.lang = "en"
@@ -174,7 +171,7 @@ class piper(generic.FhemModule):
             await self._start_server()
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # shown in state, Google speaks
+        except Exception as exc:  # shown in state
             self.logger.error(f"Piper setup failed: {exc}")
             await self._set_state("error", str(exc)[:200], self.name)
             return
@@ -225,40 +222,13 @@ class piper(generic.FhemModule):
 
     async def _start_server(self):
         if self.server is None:
-            self.server = tts.AudioServer()
-        routes = [("POST", f"/api/{self.token}/synthesize", self._api_synthesize)]
-        await self.server.start(self._attr_port, routes)
-        base = await utils.run_blocking(functools.partial(self.server.base_url))
-        await fhem.readingsSingleUpdate(
-            self.hash, tts.API_READING, f"{base}/api/{self.token}", 0
-        )
+            self.server = tts.ProviderServer(self)
+        await self.server.start(self.hash, self._attr_port)
 
     async def _stop_server(self):
         server, self.server = self.server, None
         if server is not None:
             await server.stop()
-            await utils.run_blocking(functools.partial(server.remove_files))
-
-    async def _api_synthesize(self, request):
-        """speech for a module in another fhempy process (core/tts.py)"""
-        if not self.ready:
-            return web.Response(status=503, text="Piper is not ready")
-        try:
-            body = await request.json()
-            text = " ".join(str(body.get("text") or "").split())
-            lang = str(body.get("lang") or self.lang)
-            content_type = body.get("format") or tts.WAV
-        except (ValueError, AttributeError):
-            return web.Response(status=400, text="invalid request")
-        if not text:
-            return web.Response(status=400, text="no text")
-        if content_type not in self.formats:
-            content_type = tts.WAV
-        try:
-            speech = await self.synthesize(text, lang, content_type)
-        except Exception as exc:  # answered to the caller
-            return web.Response(status=500, text=str(exc)[:300])
-        return web.Response(body=speech.data, content_type=speech.content_type)
 
     # --- set / get ---
 
@@ -271,17 +241,14 @@ class piper(generic.FhemModule):
     async def _say(self, text):
         try:
             speech = await self.synthesize(text, self.lang)
-            path = await utils.run_blocking(
-                functools.partial(self.server.add, speech.data, speech.suffix)
-            )
-            base = await utils.run_blocking(functools.partial(self.server.base_url))
+            url = await self.server.url(speech)
         except Exception as exc:  # shown as reading
             self.logger.error(f"say failed: {exc}")
             await fhem.readingsSingleUpdate(self.hash, "last_error", str(exc)[:200], 1)
             return
         await fhem.readingsBeginUpdate(self.hash)
         try:
-            await fhem.readingsBulkUpdate(self.hash, "audio_url", base + path)
+            await fhem.readingsBulkUpdate(self.hash, "audio_url", url)
             await fhem.readingsBulkUpdate(
                 self.hash, "audio_duration", f"{speech.duration:.1f}"
             )
