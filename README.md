@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>88 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>89 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -303,6 +303,7 @@ For Bluetooth and Matter (both ways):
 |[bose_soundtouch](FHEM/bindings/python/fhempy/lib/bose_soundtouch/README.md)|Bose SoundTouch speakers usable again after the Bose cloud shutdown: presets, internet radio, multiroom, text to speech, set up automatically, same commands as BOSEST|
 |[dlna_dmr](FHEM/bindings/python/fhempy/lib/dlna_dmr/)|Control DLNA MediaRenderer devices|
 |[googlecast](FHEM/bindings/python/fhempy/lib/googlecast/README.md)|Control Cast devices and stream Spotify|
+|[piper](FHEM/bindings/python/fhempy/lib/piper/README.md)|Local text to speech without cloud: natural voices for Cast speakers, Bose SoundTouch and the voice assistant|
 |[spotify](FHEM/bindings/python/fhempy/lib/spotify/README.md)|Control Spotify Connect and use FHEM as Spotify Connect player|
 
 ### 🔍 Presence & discovery

@@ -498,12 +498,28 @@ def _module_manifest(module):
     return _MANIFEST_CACHE[module]
 
 
-def unsupported_python(module, python_version=None):
-    """Error message if the module doesn't run on this Python version.
+def unsupported_python(module, python_version=None, machine=None):
+    """Error message if the module doesn't run on this Python version or
+    system.
 
     A module declares it in its manifest.json, e.g. "requires_python": "<3.15"
-    if a requirement has no wheels for newer Python versions yet."""
-    spec = _module_manifest(module).get("requires_python")
+    if a requirement has no wheels for newer Python versions yet, or
+    "machines": ["x86_64", "aarch64"] if a requirement exists for 64 bit
+    systems only."""
+    manifest = _module_manifest(module)
+    machines = [m.lower() for m in manifest.get("machines") or []]
+    if machines:
+        if machine is None:
+            machine = platform.machine().lower()
+            if machine in ("x86_64", "aarch64") and sys.maxsize <= 2**32:
+                # 32 bit userland on a 64 bit kernel (e.g. Raspberry Pi OS 32 bit)
+                machine = "armv7l" if machine == "aarch64" else "i686"
+        if machine not in machines:
+            return (
+                f"{module} doesn't run on this system ({machine or 'unknown'}), "
+                "it needs a 64 bit system, e.g. Raspberry Pi OS 64 bit"
+            )
+    spec = manifest.get("requires_python")
     if not spec:
         return None
     if python_version is None:

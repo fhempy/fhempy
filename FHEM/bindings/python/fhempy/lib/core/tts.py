@@ -1,0 +1,470 @@
+"""Text to speech for all fhempy modules.
+
+Modules which speak (googlecast, bose_soundtouch, ...) only use this
+interface and don't know which engine is behind it:
+
+    from ..core import tts
+
+    speech = await tts.synthesize("Die Waschmaschine ist fertig", hash=self.hash)
+    url = await tts.serve(speech, host=speaker_ip)
+
+speech.data holds the audio (speech.content_type: audio/wav or audio/mpeg),
+speech.duration its length in seconds. serve() stores it on a small HTTP
+server of this fhempy process and returns the URL for the speaker at host.
+
+Engines are fhempy modules of their own (e.g. piper). Each one registers a
+provider here when its device is ready. Which provider speaks:
+  1. the one named by the caller (provider=<FHEM device>, e.g. from an
+     attribute tts_device of the speaker)
+  2. otherwise the provider defined first (lowest device number)
+  3. without provider, or if the provider fails: Google translate TTS (online)
+
+A provider device in another fhempy process (worker, remote peer) is found
+through FHEM: it publishes the hidden reading .tts_api with the address of
+its HTTP interface (POST <api>/synthesize, JSON text/lang/format, answer is
+the audio).
+"""
+
+import asyncio
+import collections
+import functools
+import logging
+import re
+import secrets
+import shutil
+import socket
+import tempfile
+import time
+import wave
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from urllib.parse import quote
+
+from .. import fhem, utils
+
+logger = logging.getLogger(__name__)
+
+WAV = "audio/wav"
+MP3 = "audio/mpeg"
+SUFFIX = {WAV: ".wav", MP3: ".mp3"}
+
+# reading of a provider device: address of its HTTP interface
+API_READING = ".tts_api"
+# a provider in another process is looked up again after this time (s)
+LOOKUP_TTL = 60
+# longest time a provider may need for one text (s)
+PROVIDER_TIMEOUT = 60
+
+GOOGLE = "google"
+GOOGLE_CHUNK_LEN = 200
+# Google speech: 32 kbit/s mp3
+GOOGLE_BYTES_PER_SECOND = 4000
+
+MAX_STORED_FILES = 10
+DISPLAY_LEN = 80
+STATIC_DIR = Path(__file__).parent / "static"
+ICON_PATH = "/static/fhempy_icon.png"
+
+
+class TTSError(Exception):
+    """no speech for the text"""
+
+
+@dataclass
+class Speech:
+    data: bytes
+    content_type: str
+    provider: str
+    duration: float = 0.0
+
+    @property
+    def suffix(self):
+        return SUFFIX.get(self.content_type, ".bin")
+
+
+# --- providers ---------------------------------------------------------------
+
+# providers of this process, in the order they registered
+_providers = []
+# providers in other processes: (time, [(name, api url)])
+_remote = {"time": 0.0, "list": []}
+# provider names which failed recently (warn only once until they work again)
+_failed = set()
+
+
+def register(provider):
+    """provider: object with name (FHEM device), number (FHEM device number,
+    lower = defined earlier), formats (tuple of content types it can make)
+    and async synthesize(text, lang, content_type) -> Speech"""
+    unregister(provider.name)
+    _providers.append(provider)
+    _providers.sort(key=lambda p: getattr(p, "number", 0) or 0)
+    _failed.discard(provider.name)
+
+
+def unregister(name):
+    for provider in list(_providers):
+        if provider.name == name:
+            _providers.remove(provider)
+
+
+def providers():
+    """names of the providers of this process"""
+    return [p.name for p in _providers]
+
+
+async def _remote_providers(hash):
+    if time.monotonic() - _remote["time"] < LOOKUP_TTL:
+        return _remote["list"]
+    found = []
+    if hash is not None:
+        cmd = (
+            "join(\"\\n\", map { \"$_ \" . ReadingsVal($_, '"
+            + API_READING
+            + "', '') } sort { ($defs{$a}{NR} // 0) <=> ($defs{$b}{NR} // 0) }"
+            " grep { ReadingsVal($_, '"
+            + API_READING
+            + "', '') ne '' } keys %defs)"
+        )
+        try:
+            answer = await fhem.sendCommandHash(hash, "{" + cmd + "}")
+        except Exception:  # noqa: BLE001 - no provider found, Google speaks
+            answer = ""
+        for line in str(answer or "").splitlines():
+            name, _, api = line.strip().partition(" ")
+            if name and api.startswith(("http:", "https:")):
+                found.append((name, api))
+    _remote["time"] = time.monotonic()
+    _remote["list"] = found
+    return found
+
+
+def forget_remote():
+    """look up the providers of other processes again (e.g. one was defined)"""
+    _remote["time"] = 0.0
+
+
+class RemoteProvider:
+    """provider device in another fhempy process, through its HTTP interface"""
+
+    formats = (WAV, MP3)
+
+    def __init__(self, name, api, session=None):
+        self.name = name
+        self.api = api.rstrip("/")
+        self.session = session
+
+    async def synthesize(self, text, lang, content_type):
+        import aiohttp
+
+        body = {"text": text, "lang": lang, "format": content_type}
+        session = self.session or aiohttp.ClientSession()
+        try:
+            async with asyncio.timeout(PROVIDER_TIMEOUT):
+                async with session.post(self.api + "/synthesize", json=body) as res:
+                    if res.status != 200:
+                        raise TTSError(f"{self.name}: {(await res.text())[:200]}")
+                    data = await res.read()
+                    got = res.headers.get("Content-Type", WAV).split(";")[0]
+                    return Speech(data, got, self.name, audio_duration(data, got))
+        finally:
+            if self.session is None:
+                await session.close()
+
+
+async def _candidates(hash, provider):
+    local = list(_providers)
+    if provider:
+        local = [p for p in local if p.name == provider]
+        if local:
+            return local
+        remote = [r for r in await _remote_providers(hash) if r[0] == provider]
+        return [RemoteProvider(*r) for r in remote]
+    if local:
+        return local
+    return [RemoteProvider(*r) for r in (await _remote_providers(hash))[:1]]
+
+
+# --- synthesize --------------------------------------------------------------
+
+
+async def default_language(lang=None):
+    """language of the text: lang or attr global language (de, en, ...)"""
+    if lang:
+        return str(lang).lower()[:2]
+    try:
+        value = await fhem.AttrVal("global", "language", "EN")
+    except Exception:  # noqa: BLE001 - no FHEM answer, English
+        value = "EN"
+    return str(value or "EN").lower()[:2]
+
+
+async def synthesize(
+    text, lang=None, *, hash=None, provider=None, formats=(WAV, MP3), google=True
+):
+    """Speech for text. lang: de, en, ... (default attr global language).
+    hash: FHEM device of the caller (to find providers in other processes).
+    provider: FHEM device of the provider to use (empty: the first one).
+    formats: content types the caller can play, preferred first.
+    google: fall back to Google translate TTS (needs internet)."""
+    text = " ".join(str(text or "").split())
+    if not text:
+        raise TTSError("no text")
+    lang = await default_language(lang)
+    for candidate in await _candidates(hash, provider):
+        wanted = [f for f in formats if f in candidate.formats]
+        if not wanted:
+            continue
+        try:
+            speech = await candidate.synthesize(text, lang, wanted[0])
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - next provider or Google
+            if candidate.name not in _failed:
+                _failed.add(candidate.name)
+                logger.warning(
+                    f"Text to speech with {candidate.name} failed, "
+                    f"using {'Google' if google else 'nothing'}: {exc}"
+                )
+            if isinstance(candidate, RemoteProvider):
+                forget_remote()
+            continue
+        _failed.discard(candidate.name)
+        return speech
+    if not google or MP3 not in formats:
+        raise TTSError("no text to speech provider")
+    return await google_speech(text, lang)
+
+
+# --- Google translate TTS (fallback) ------------------------------------------
+
+
+def split_text(text, max_len=GOOGLE_CHUNK_LEN):
+    """Split text into parts of at most max_len characters.
+
+    Splits after sentence ends first, then after commas/semicolons/colons,
+    then at spaces and only as a last resort inside a word.
+    """
+    text = " ".join(text.split())
+    chunks = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        _add_part(chunks, sentence, max_len, [r"(?<=[,;:])\s+", r"\s+"])
+    return chunks
+
+
+def _add_part(chunks, part, max_len, separators):
+    if not part:
+        return
+    if len(part) > max_len:
+        if separators:
+            for sub in re.split(separators[0], part):
+                _add_part(chunks, sub, max_len, separators[1:])
+        else:
+            for i in range(0, len(part), max_len):
+                chunks.append(part[i : i + max_len])
+        return
+    if chunks and len(chunks[-1]) + 1 + len(part) <= max_len:
+        chunks[-1] += " " + part
+    else:
+        chunks.append(part)
+
+
+def google_url(text, lang, idx=0, total=1, scheme="https"):
+    return (
+        f"{scheme}://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob"
+        f"&tl={quote(lang)}&q={quote(text)}"
+        f"&total={total}&idx={idx}&textlen={len(text)}"
+    )
+
+
+def strip_id3(data):
+    """Remove ID3v2 header and ID3v1 trailer so MP3 parts can be joined."""
+    if len(data) > 10 and data[:3] == b"ID3":
+        size = 0
+        for byte in data[6:10]:
+            size = (size << 7) | (byte & 0x7F)
+        footer = 10 if data[5] & 0x10 else 0
+        data = data[10 + size + footer :]
+    if len(data) >= 128 and data[-128:-125] == b"TAG":
+        data = data[:-128]
+    return data
+
+
+async def fetch_google(session, text, lang):
+    """Download the speech for text from Google, one MP3 file as bytes."""
+    chunks = split_text(text)
+    parts = []
+    for idx, chunk in enumerate(chunks):
+        url = google_url(chunk, lang, idx, len(chunks))
+        async with session.get(url, headers={"User-Agent": "Mozilla/5.0"}) as res:
+            res.raise_for_status()
+            parts.append(strip_id3(await res.read()))
+    return b"".join(parts)
+
+
+async def google_speech(text, lang, session=None):
+    import aiohttp
+
+    own = session is None
+    session = session or aiohttp.ClientSession()
+    try:
+        async with asyncio.timeout(30):
+            data = await fetch_google(session, text, lang)
+    except (aiohttp.ClientError, TimeoutError) as exc:
+        raise TTSError(f"Google text to speech failed: {exc}") from exc
+    finally:
+        if own:
+            await session.close()
+    if not data:
+        raise TTSError("no speech received")
+    return Speech(data, MP3, GOOGLE, len(data) / GOOGLE_BYTES_PER_SECOND)
+
+
+# --- audio helpers -------------------------------------------------------------
+
+
+def audio_duration(data, content_type):
+    """length of the audio in seconds (estimate for MP3)"""
+    if content_type == WAV:
+        try:
+            with wave.open(BytesIO(data)) as wav:
+                return wav.getnframes() / float(wav.getframerate() or 1)
+        except (wave.Error, EOFError):
+            return 0.0
+    # mp3 of the providers: 64 kbit/s, Google: 32 kbit/s
+    return len(data) / 8000
+
+
+def shorten(text, max_len=DISPLAY_LEN):
+    text = " ".join(text.split())
+    if len(text) <= max_len:
+        return text
+    cut = text[: max_len - 1]
+    if " " in cut:
+        cut = cut[: cut.rindex(" ")]
+    return cut.rstrip(" ,;:.") + "…"
+
+
+def local_ip_for(host):
+    """Return the own IP address which is used to reach host."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect((host, 8009))
+        return sock.getsockname()[0]
+    finally:
+        sock.close()
+
+
+def own_ip():
+    """IP address of this host in the LAN"""
+    return utils.get_local_ip()
+
+
+# --- HTTP server for the speakers ---------------------------------------------
+
+
+class AudioServer:
+    """Serves generated sound files and static images to speakers."""
+
+    def __init__(self, static_dir=STATIC_DIR):
+        self.static_dir = Path(static_dir)
+        self.runner = None
+        self.port = None
+        self.requested_port = None
+        self.files = collections.deque()
+        self.directory = Path(tempfile.mkdtemp(prefix="fhempy_tts_"))
+        self.routes = []
+
+    @property
+    def running(self):
+        return self.runner is not None
+
+    async def start(self, port=0, routes=None):
+        from aiohttp import web
+
+        await self.stop()
+        if not self.directory.exists():
+            self.directory.mkdir(parents=True)
+        app = web.Application(client_max_size=64 * 1024)
+        # static routes handle Range requests and never list the directory
+        app.router.add_static("/tts", self.directory)
+        app.router.add_static("/static", self.static_dir)
+        for method, path, handler in routes or self.routes:
+            app.router.add_route(method, path, handler)
+        self.routes = list(routes or self.routes)
+        runner = web.AppRunner(app, access_log=None)
+        await runner.setup()
+        # IPv4 only: with port 0 an IPv6 socket would get a different port,
+        # and the URL for the speaker uses the IPv4 address anyway
+        site = web.TCPSite(runner, host="0.0.0.0", port=port)  # NOSONAR speakers in the LAN
+        try:
+            await site.start()
+        except OSError:
+            await runner.cleanup()
+            raise
+        self.runner = runner
+        self.requested_port = port
+        self.port = runner.addresses[0][1]
+
+    async def stop(self):
+        runner, self.runner = self.runner, None
+        if runner is not None:
+            await runner.cleanup()
+
+    def add(self, data, suffix=".mp3"):
+        """Store data and return its path on the server. Blocking file I/O."""
+        name = secrets.token_urlsafe(16) + suffix
+        (self.directory / name).write_bytes(data)
+        self.files.append(name)
+        while len(self.files) > MAX_STORED_FILES:
+            (self.directory / self.files.popleft()).unlink(missing_ok=True)
+        return "/tts/" + name
+
+    def remove_files(self):
+        """Delete all stored files. Blocking file I/O."""
+        self.files.clear()
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def base_url(self, host=None):
+        from yarl import URL
+
+        ip = local_ip_for(host) if host else own_ip()
+        return str(URL.build(scheme="http", host=ip, port=self.port))
+
+
+_server = None
+_server_lock = None
+
+
+async def server(port=0):
+    """the shared audio server of this process (started on first use)"""
+    global _server, _server_lock
+    if _server_lock is None:
+        _server_lock = asyncio.Lock()
+    async with _server_lock:
+        if _server is None:
+            _server = AudioServer()
+        if not _server.running or (port and _server.requested_port != port):
+            await _server.start(port)
+            logger.info(f"Speech is served on port {_server.port}")
+    return _server
+
+
+async def serve(speech, host=None, port=0):
+    """URL of the speech for a speaker at host (IP address)"""
+    srv = await server(port)
+    path = await utils.run_blocking(
+        functools.partial(srv.add, speech.data, speech.suffix)
+    )
+    base = await utils.run_blocking(functools.partial(srv.base_url, host))
+    return base + path
+
+
+async def stop_server():
+    global _server
+    srv, _server = _server, None
+    if srv is not None:
+        await srv.stop()
+        srv.remove_files()
+
