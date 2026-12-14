@@ -106,7 +106,7 @@ async def test_define_registers_and_says(mocker, google_server, monkeypatch):
 
     mock_fhem.readings.pop(NAME, None)
     mock_fhem.attributes[NAME] = {}
-    mock_fhem.attributes["global"] = {"language": "DE"}
+    monkeypatch.setitem(mock_fhem.attributes, "global", {"language": "DE"})
     device = google_translate_tts(logging.getLogger(__name__))
     hash = {"NAME": NAME, "FHEMPYTYPE": NAME}
     await device.Define(hash, [NAME, "fhempy", NAME], {})
