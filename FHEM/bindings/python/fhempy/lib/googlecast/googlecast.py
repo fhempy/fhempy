@@ -5,6 +5,7 @@ import json
 import logging
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import aiohttp
@@ -30,11 +31,14 @@ from yarl import URL
 from spotipy.oauth2 import CacheFileHandler
 
 from .. import fhem, generic, utils
+from ..core import tts
 from ..core.zeroconf import zeroconf
 
 # Spotify
 from .spotcast.spotify_controller import SpotifyController
-from . import alarm, tts
+from . import alarm
+
+STATIC_DIR = Path(__file__).parent / "static"
 
 # set commands which work without a connected cast device
 SET_WITHOUT_CAST = ("authcode",)
@@ -160,7 +164,16 @@ class googlecast(generic.FhemModule):
             "favorite_3": {"default": ""},
             "favorite_4": {"default": ""},
             "favorite_5": {"default": ""},
-            "speak_lang": {"default": "de", "options": "de,en,nl,fr,it,es"},
+            "speak_lang": {
+                "default": "",
+                "options": ",de,en,nl,fr,it,es",
+                "help": "Language of speak, empty: attr global language.",
+            },
+            "tts_device": {
+                "default": "",
+                "help": "Text to speech device for speak (e.g. a piper device),"
+                + " empty: the first one, without any Google's online speech.",
+            },
             "speak_port": {
                 "default": 0,
                 "format": "int",
@@ -394,13 +407,16 @@ class googlecast(generic.FhemModule):
     async def do_set_speak(self, text, display=None):
         if display is None:
             display = tts.shorten(text)
-        lang = await fhem.AttrVal(self.hash["NAME"], "speak_lang", "de")
+        lang = await tts.default_language(self._attr_speak_lang)
         try:
             base_url = await self.start_tts_server()
-            async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=60)
-            ) as session:
-                mp3 = await tts.fetch_tts(session, text, lang)
+            speech = await tts.synthesize(
+                text,
+                lang,
+                hash=self.hash,
+                provider=self._attr_tts_device,
+                formats=(tts.WAV, tts.MP3),
+            )
         except Exception as err:
             self.logger.warning(
                 f"Failed to prepare announcement ({err}), play it directly"
@@ -408,13 +424,13 @@ class googlecast(generic.FhemModule):
             await self.speak_direct(text, display, lang)
             return
         url = base_url + await utils.run_blocking(
-            functools.partial(self.tts_server.add, mp3)
+            functools.partial(self.tts_server.add, speech.data, speech.suffix)
         )
         await utils.run_blocking(
             functools.partial(
                 self.cast.play_media,
                 url,
-                "audio/mpeg",
+                speech.content_type,
                 stream_type="BUFFERED",
                 metadata=self.speak_metadata(display, base_url),
             )
@@ -485,7 +501,7 @@ class googlecast(generic.FhemModule):
         """Start the HTTP server if needed and return its URL for the cast device."""
         port = self._attr_speak_port
         if self.tts_server is None:
-            self.tts_server = tts.TTSServer()
+            self.tts_server = tts.AudioServer(STATIC_DIR)
         if not self.tts_server.running or self.tts_server.requested_port != port:
             await self.tts_server.start(port)
             self.logger.info(f"Announcements are served on port {self.tts_server.port}")
@@ -517,7 +533,7 @@ class googlecast(generic.FhemModule):
             await utils.run_blocking(
                 functools.partial(
                     self.cast.play_media,
-                    tts.tts_url(chunk, lang, idx, len(chunks), scheme="http"),
+                    tts.google_url(chunk, lang, idx, len(chunks), scheme="http"),
                     "audio/mpeg",
                     stream_type="BUFFERED",
                     metadata=self.speak_metadata(display),

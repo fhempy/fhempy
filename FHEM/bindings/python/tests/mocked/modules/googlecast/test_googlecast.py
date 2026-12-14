@@ -209,3 +209,32 @@ def test_cast_name_matches_without_case_and_spaces():
     assert same_name("Living Room TV", "living room tv ")
     assert not same_name("Living Room TV", "Living Room")
     assert not same_name(None, "Living Room")
+
+
+@pytest.mark.asyncio
+async def test_speak_uses_core_tts(mocker):
+    from fhempy.lib.core import tts
+
+    device = await create_device(mocker)
+    device._set_conf = googlecast_conf(device)
+    await device.set_set_config(device._set_conf)
+    device.cast = mocker.MagicMock()
+    device.start_tts_server = mocker.AsyncMock(return_value="http://192.0.2.1:8080")
+    device.tts_server = mocker.MagicMock()
+    device.tts_server.add.return_value = "/tts/abc.wav"
+    device._attr_speak_lang = "de"
+    device._attr_tts_device = "tts"
+    speech = tts.Speech(b"RIFFxxxx", tts.WAV, "tts", 1.0)
+    synthesize = mocker.patch.object(tts, "synthesize", mocker.AsyncMock(return_value=speech))
+    tasks = []
+    device.create_async_task = lambda coro: tasks.append(coro)
+    hash = {"NAME": "testcast"}
+
+    await device.Set(hash, ["testcast", "speak", "Hallo", "Welt"], {})
+    await tasks.pop(0)
+    assert synthesize.call_args.args == ("Hallo Welt", "de")
+    assert synthesize.call_args.kwargs["provider"] == "tts"
+    device.tts_server.add.assert_called_once_with(b"RIFFxxxx", ".wav")
+    args, kwargs = device.cast.play_media.call_args
+    assert args == ("http://192.0.2.1:8080/tts/abc.wav", "audio/wav")
+    assert kwargs["metadata"]["title"] == "Hallo Welt"
