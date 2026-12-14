@@ -1,5 +1,70 @@
 [
  {
+  "id": "piper",
+  "version": "2.31.0",
+  "date": "2026-12-14",
+  "changes": [
+   "Local text to speech with Piper and shared core tts interface"
+  ],
+  "added": {
+   "version": "2.31.0",
+   "date": "2026-12-14"
+  },
+  "new": true
+ },
+ {
+  "id": "wireguard_client",
+  "version": "2.31.0",
+  "date": "2026-12-14",
+  "changes": [
+   "Notes of the device page can be closed"
+  ],
+  "added": {
+   "version": "2.30.0",
+   "date": "2026-12-12"
+  },
+  "new": false
+ },
+ {
+  "id": "bose_soundtouch",
+  "version": "2.31.0",
+  "date": "2026-12-14",
+  "changes": [
+   "Speak through the shared core text to speech"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "googlecast",
+  "version": "2.31.0",
+  "date": "2026-12-14",
+  "changes": [
+   "Speak through the shared core text to speech"
+  ],
+  "added": {
+   "version": "0.1.137",
+   "date": "2021-10-12"
+  },
+  "new": false
+ },
+ {
+  "id": "wireguard",
+  "version": "2.31.0",
+  "date": "2026-12-14",
+  "changes": [
+   "Choose and change access per device"
+  ],
+  "added": {
+   "version": "2.22.0",
+   "date": "2026-11-19"
+  },
+  "new": false
+ },
+ {
   "id": "system_update",
   "version": "2.30.8",
   "date": "2026-12-13",
@@ -9,19 +74,6 @@
   "added": {
    "version": "2.9.0",
    "date": "2026-10-24"
-  },
-  "new": false
- },
- {
-  "id": "wireguard_client",
-  "version": "2.30.7",
-  "date": "2026-12-13",
-  "changes": [
-   "Marked traffic really goes through the VPN"
-  ],
-  "added": {
-   "version": "2.30.0",
-   "date": "2026-12-12"
   },
   "new": false
  },
@@ -426,48 +478,6 @@
   "added": {
    "version": "0.1.369",
    "date": "2022-07-09"
-  },
-  "new": false
- },
- {
-  "id": "warema",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the WMS gateway isn't reachable"
-  ],
-  "new": false
- },
- {
-  "id": "wienerlinien",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the departures can't be fetched",
-   "Drop unused import"
-  ],
-  "new": false
- },
- {
-  "id": "zappi",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the myenergi API isn't reachable"
-  ],
-  "new": false
- },
- {
-  "id": "doctor",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Link devices and rules, delete unused, log entry times",
-   "Top events of the last 24 hours and event diet"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
   },
   "new": false
  }

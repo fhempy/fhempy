@@ -2,6 +2,37 @@
 
 <!-- version list -->
 
+## v2.31.0 (2026-12-14)
+
+### Bug Fixes
+
+- **core**: Repair a damaged fhempy installation on start
+  ([#1322](https://github.com/fhempy/fhempy/pull/1322),
+  [`03d3d5d`](https://github.com/fhempy/fhempy/commit/03d3d5d7fa188f99d55caf5584dff8e36c3199b7))
+
+- **wireguard_client**: Notes of the device page can be closed
+  ([#1320](https://github.com/fhempy/fhempy/pull/1320),
+  [`cf67414`](https://github.com/fhempy/fhempy/commit/cf6741488433986e23479cdbd956a73bebbddf94))
+
+### Features
+
+- **bose_soundtouch**: Speak through the shared core text to speech
+  ([#1324](https://github.com/fhempy/fhempy/pull/1324),
+  [`d9ac194`](https://github.com/fhempy/fhempy/commit/d9ac1940f13ebe895d1446637a05648d45094a29))
+
+- **googlecast**: Speak through the shared core text to speech
+  ([#1325](https://github.com/fhempy/fhempy/pull/1325),
+  [`7f53294`](https://github.com/fhempy/fhempy/commit/7f53294e6ca94943b14c416c543bf7dc29b9ac92))
+
+- **piper**: Local text to speech with Piper and shared core tts interface
+  ([#1323](https://github.com/fhempy/fhempy/pull/1323),
+  [`17c118b`](https://github.com/fhempy/fhempy/commit/17c118bef2f3e2d9d105ef0c8c2e4d4e5dab7fa9))
+
+- **wireguard**: Choose and change access per device
+  ([#1321](https://github.com/fhempy/fhempy/pull/1321),
+  [`b3b67cd`](https://github.com/fhempy/fhempy/commit/b3b67cda05eb7b6e3f71687db17c9809dff454c1))
+
+
 ## v2.30.8 (2026-12-13)
 
 ### Features
