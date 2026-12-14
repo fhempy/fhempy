@@ -32,7 +32,7 @@ import sys
 import tempfile
 import zlib
 
-HELPER_VERSION = 10
+HELPER_VERSION = 11
 # networks an "internet only" peer may not reach (home network, other
 # peers and sites, the router admin pages)
 PRIVATE_NETWORKS = (
@@ -42,6 +42,9 @@ PRIVATE_NETWORKS = (
     "100.64.0.0/10",
     "169.254.0.0/16",
 )
+# TCP ports of this computer an "internet only" peer may still open (FHEM
+# web and dashboard), one iptables multiport rule takes at most 15
+MAX_PEER_PORTS = 15
 INSTALL_PATH = "/usr/local/sbin/fhempy-wireguard"
 SUDOERS_PATH = "/etc/sudoers.d/fhempy-wireguard"
 INTERFACE = "wgfhempy"
@@ -158,6 +161,21 @@ def check_peer_networks(values, vpn, used):
     return networks
 
 
+def check_ports(values):
+    """TCP ports of this computer an isolated peer may open (FHEM)"""
+    if not isinstance(values, list) or len(values) > MAX_PEER_PORTS:
+        raise Invalid("invalid peer ports")
+    ports = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise Invalid("invalid peer ports")
+        if not 1 <= value <= 65535:
+            raise Invalid("invalid peer ports")
+        if value not in ports:
+            ports.append(value)
+    return ports
+
+
 def check_config(data):
     """the checked values of the configuration fhempy sends"""
     if not isinstance(data, dict):
@@ -198,6 +216,7 @@ def check_config(data):
         isolated = peer.get("isolated", False)
         if not isinstance(isolated, bool):
             raise Invalid("invalid peer isolated")
+        ports = check_ports(peer.get("ports", []))
         ips.add(ip)
         keys.add(public)
         checked.append(
@@ -207,6 +226,7 @@ def check_config(data):
                 "ip": str(ip),
                 "networks": networks,
                 "isolated": isolated,
+                "ports": ports if isolated else [],
             }
         )
     return {
@@ -264,8 +284,9 @@ def nat_rules(action, networks, out):
 def isolation_rules(action, peer, router):
     """iptables commands for an "internet only" peer: it may go to the
     internet, but not to private networks (home, other peers, sites) and not
-    to this computer, only DNS of the router. Nobody may open connections to
-    it. -I puts later rules first: the DNS exception before the drops."""
+    to this computer, only DNS of the router and the TCP ports in "ports"
+    (FHEM and the dashboard on this computer). Nobody may open connections
+    to it. -I puts later rules first: the exceptions before the drops."""
     sources = [f"{peer['ip']}/32"] + peer["networks"]
     rules = []
     for src in sources:
@@ -278,6 +299,12 @@ def isolation_rules(action, peer, router):
             f"iptables -{action} FORWARD -o %i -d {src} -m conntrack "
             "--ctstate NEW -j DROP",
         ]
+        if peer.get("ports"):
+            ports = ",".join(str(p) for p in peer["ports"])
+            rules.append(
+                f"iptables -{action} INPUT -i %i -s {src} -p tcp -m multiport "
+                f"--dports {ports} -j ACCEPT"
+            )
         if router:
             rules += [
                 f"iptables -{action} FORWARD -i %i -s {src} -d {router} "

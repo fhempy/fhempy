@@ -82,6 +82,22 @@ set vpn add_client Phone
 The QR codes of all devices are on the device page (click *QR code and configuration*). Keep them private, they are
 the key to your home network. A lost phone: `set vpn remove_client Phone`.
 
+### What a device may reach at home
+
+Every device and site has one of three access levels. Choose it in the form when you add it (*What may it reach at
+home?*) and change it any time in the list of devices (*May reach at home*) or with `set vpn access <device>
+all|fhem|internet`. A change works right away, the device keeps its QR code.
+
+| Access | Form | The device can reach |
+|---|---|---|
+| `all` (default) | *Everything at home* | everything at home, like being at home (for you and your family) |
+| `fhem` | *Internet + FHEM only* | the internet of your home plus FHEM and the dashboard on this computer, nothing else at home |
+| `internet` | *Internet only* | only the internet of your home, nothing at home (guests, public WiFi) |
+
+A device added with *Everything at home* sends only traffic for home through the VPN (with `attr client_traffic
+home`). If you change it to *Internet + FHEM* or *Internet only* it is locked right away, its internet keeps going
+directly; to send its internet through your home too, scan its QR code again (optional).
+
 ### Internet only (e.g. for guests)
 
 ```
@@ -91,8 +107,11 @@ set vpn add_client Guest access=internet
 The device gets the internet of your home, but it can't reach anything at home: not FHEM, not this computer, not
 the router admin page, no other device or site (the router is only reachable for DNS). Nobody at home can reach the
 device either. Everything of the device goes through the VPN (also with `attr client_traffic home`). In the form:
-*Internet only, no access to the devices at home*. To change it later remove the device and add it again (new QR
-code).
+*Internet only*. Change it later with `set vpn access Guest all` or in the list of devices.
+
+`access=fhem` (*Internet + FHEM only*) is the same, but the device may open the ports of FHEM (every FHEMWEB) and of
+the dashboards on this computer, e.g. a wall tablet or a phone of a family member who only needs FHEM. The device
+page shows the addresses to open. This needs helper version 11 (`set vpn setup` once more if it is older).
 
 The server blocks it with firewall rules (iptables): private networks (`10.0.0.0/8`, `172.16.0.0/12`,
 `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`) and this computer are dropped for the device. This needs
@@ -184,8 +203,9 @@ computer).
 
 | Command | |
 |---|---|
-| `set <name> add_client <device> [access=internet]` | Add a device, shows its QR code. `access=internet`: only internet through home, no access to devices at home |
-| `set <name> add_site <site> host=<ip> [port=<ssh port>] user=<user> password=<pw> [network=<network>] [via_home=all\|<ips>] [mode=networks\|internet_only] [access=internet]` | Set up (or change) the Pi of another site via SSH (site to site), optionally internet through home for devices with the Pi as gateway, `internet_only`: networks stay separate, `access=internet`: no access to devices at home |
+| `set <name> add_client <device> [access=all\|fhem\|internet]` | Add a device, shows its QR code. `access=internet`: only internet through home, no access to devices at home, `access=fhem`: internet + FHEM / dashboard |
+| `set <name> access <device> all\|fhem\|internet` | Change what a device or site may reach at home, right away, no new QR code |
+| `set <name> add_site <site> host=<ip> [port=<ssh port>] user=<user> password=<pw> [network=<network>] [via_home=all\|<ips>] [mode=networks\|internet_only] [access=internet\|fhem]` | Set up (or change) the Pi of another site via SSH (site to site), optionally internet through home for devices with the Pi as gateway, `internet_only`: networks stay separate, `access=internet`: no access to devices at home |
 | `set <name> add_client <site> network=<network>` | Add another site by hand |
 | `set <name> setup user=<user> password=<pw>` | One-time setup of this computer via SSH |
 | `set <name> remove_client <device>` | Remove a device, it can't connect anymore |
