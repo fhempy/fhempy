@@ -52,13 +52,35 @@ DEVICE_PREFIX = 24
 VIA_HOME_ALL = "all"
 # seconds to collect the events of a ddnssde update before refreshing
 DDNS_EVENT_DELAY = 1
-# access=internet: only the internet through home, no device at home
+# what a device may reach at home (attribute access of a device):
+# all: everything at home (default)
+# fhem: the internet through home and FHEM / the dashboard on this computer,
+#   nothing else at home
+# internet: only the internet through home, no device at home
+ACCESS_ALL = "all"
+ACCESS_FHEM = "fhem"
 ACCESS_INTERNET = "internet"
-ACCESS_OPTIONS = (ACCESS_INTERNET, "all")
+ACCESS_OPTIONS = (ACCESS_ALL, ACCESS_FHEM, ACCESS_INTERNET)
+ACCESS_NAMES = {
+    ACCESS_ALL: "full access at home",
+    ACCESS_FHEM: "internet + FHEM",
+    ACCESS_INTERNET: "internet only",
+}
+# FHEMWEB port if FHEM doesn't tell its ports
+DEFAULT_FHEM_PORT = 8083
 # the installed helper must be at least this version, internet only peers
-# need the firewall rules of version 2 (an older helper would ignore them)
+# need the firewall rules of version 2 (an older helper would ignore them),
+# internet + FHEM the open ports of version 11
 MIN_HELPER_VERSION = 1
 ISOLATION_HELPER_VERSION = 2
+FHEM_ACCESS_HELPER_VERSION = 11
+# Perl: TCP ports of FHEMWEB and of fhempy dashboards
+FHEM_PORTS_COMMAND = (
+    "join(',', (map { $defs{$_}{PORT} // '' } grep { $defs{$_} && "
+    "!$defs{$_}{TEMPORARY} } devspec2array('TYPE=FHEMWEB')), (map { "
+    "(AttrVal($_, 'port', 8095), AttrVal($_, 'https_port', 8096)) } grep { "
+    "$defs{$_} } devspec2array('FHEMPYTYPE=dashboard')))"
+)
 CLIENT_NAME = re.compile(r"^[A-Za-z0-9_-]{1,24}$")
 RESERVED_NAMES = {"state", "clients", "port", "endpoint", "public"}
 # live log of the setup via SSH (reading setup_log, terminal on the page)
@@ -174,6 +196,8 @@ padding:6px 8px;font-weight:normal}
 .wgDevices tfoot td{font-weight:bold;border-top:2px solid #ccc}
 .wgDevices small{display:block;opacity:.7}
 .wgDevices tr.wgMore td{padding-top:0}
+.wgAccess{margin:4px 0}
+.wgAccess select{margin-left:4px}
 .wgWhere{border:1px solid #ccc;border-radius:6px;margin:10px 0 4px;padding:4px 10px 8px}
 .wgWhere legend{font-weight:bold;padding:0 4px}
 .wgNote{border:1px solid #c80;border-radius:6px;padding:6px 10px;margin:4px 0}
@@ -331,12 +355,23 @@ function wgFillSite(name, host) {
   form.scrollIntoView({block: "center"});
   form.elements.namedItem("password").focus();
 }
+function wgAccess(select, dev, name) {
+  var cmd = "set " + dev + " access " + name + " " + select.value;
+  select.disabled = true;
+  FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function(r) {
+    select.disabled = false;
+    // the page shows the new access (texts, QR code) after a reload
+    if (r) FW_okDialog("<pre>" + FW_htmlQuote(r) + "</pre>", undefined,
+      function() { location.reload(); });
+    else location.reload();
+  });
+}
 function wgSend(form, dev, cmd) {
   var parts = ["set", dev, cmd, form.elements.namedItem("name").value];
   for (var i = 0; i < form.elements.length; i++) {
     var e = form.elements[i];
     if (!e.name || e.name == "name" || !e.value) continue;
-    if (e.type == "checkbox" && !e.checked) continue;
+    if ((e.type == "checkbox" || e.type == "radio") && !e.checked) continue;
     if (/^wg_/.test(e.name)) continue;
     var v = e.value.replace(/;/g, ";;");
     if (/[\\s"]/.test(v)) v = '"' + v.replace(/"/g, '\\\\"') + '"';
@@ -359,6 +394,52 @@ function wgSend(form, dev, cmd) {
 
 
 SITE_MODES = ("networks", "internet_only")
+
+
+def access_choice(site):
+    """radio buttons of the add forms: what the new device or site may
+    reach at home, explained without network words"""
+    who = "The devices there" if site else "The device"
+    # limited access for a site only makes sense with internet through home
+    extra = (
+        " onchange='this.form.elements.namedItem(\"via_home\").checked=true'"
+        if site
+        else ""
+    )
+    choices = [
+        (
+            "",
+            "Everything at home",
+            f"{who} can reach FHEM, the dashboard and every other device at "
+            "home (printer, NAS, cameras...), like being at home."
+            + (" For you and your family." if not site else ""),
+        ),
+        (
+            ACCESS_FHEM,
+            "Internet + FHEM only",
+            f"{who} can open FHEM and the dashboard and use the internet of "
+            "your home, but can't reach any other device at home.",
+        ),
+        (
+            ACCESS_INTERNET,
+            "Internet only",
+            f"{who} only use{'' if site else 's'} the internet of your home, "
+            "e.g. for guests or in a public WiFi. FHEM, your router and all "
+            "other devices at home stay locked.",
+        ),
+    ]
+    return (
+        "<fieldset class='wgWhere'><legend>What may it reach at home?</legend>"
+        + "".join(
+            f"<label class='wgCheck'><input type='radio' name='access' "
+            f"value='{value}'{' checked' if not value else ''}"
+            f"{extra if value else ''}> {title}</label><small>{text}</small>"
+            for value, title, text in choices
+        )
+        + "<small style='margin-top:6px'>You can change it later in the list of "
+        "devices.</small>"
+        "</fieldset>"
+    )
 
 
 def is_site(client):
@@ -463,6 +544,7 @@ class wireguard(RootHelper, generic.FhemModule):
         self.problem = ""
         self.running = False
         self.internet_ok = 0
+        self.fhem_ports = [DEFAULT_FHEM_PORT]
         self.user = current_user()
         self.router = network.Router(logger)
         self.session = None
@@ -528,13 +610,26 @@ class wireguard(RootHelper, generic.FhemModule):
                     "<code>add_client Phone</code>. Shows the QR code for the "
                     "WireGuard app.<br>access=internet: only the internet "
                     "goes through home, no access to the devices at home "
-                    "(e.g. for guests).<br>Another site (e.g. a Raspberry Pi in a "
+                    "(e.g. for guests). access=fhem: like internet, but FHEM "
+                    "and the dashboard can be opened. Change it later with "
+                    "<code>set access</code>.<br>Another site (e.g. a Raspberry Pi in a "
                     "holiday home) with its home network: <code>add_client "
                     "Holiday network=192.168.2.0/24</code>",
                 },
                 "remove_client": {
                     "args": ["name"],
                     "help": "Remove a device, it can't connect anymore.",
+                },
+                "access": {
+                    "args": ["name", "access"],
+                    "options": ",".join(ACCESS_OPTIONS),
+                    "help": "What a device or site may reach at home, e.g. "
+                    "<code>access Phone internet</code>. Works right away, "
+                    "no new QR code needed.<br>all: everything at home "
+                    "(default)<br>fhem: the internet of your home and FHEM / "
+                    "the dashboard, but no other device at home<br>"
+                    "internet: only the internet of your home, nothing at home "
+                    "(e.g. for guests)",
                 },
                 "add_site": {
                     "args": ["name"],
@@ -571,7 +666,9 @@ class wireguard(RootHelper, generic.FhemModule):
                     "then. mode=networks: connect both networks (default)."
                     "<br>access=internet: the via_home devices only get "
                     "internet through home, no access to the devices at home "
-                    "(needs via_home, the networks aren't connected).",
+                    "(needs via_home, the networks aren't connected). "
+                    "access=fhem: the same, but FHEM and the dashboard can be "
+                    "opened.",
                 },
                 "setup": {
                     "argsh": ["user", "password"],
@@ -1024,29 +1121,66 @@ class wireguard(RootHelper, generic.FhemModule):
         if self.isolated_clients() and not self.supports_isolation():
             # an old helper would connect them without the firewall
             return "helper is outdated (needed for access=internet)"
+        if self.isolated_clients(ACCESS_FHEM) and not self.supports_fhem_access():
+            # an old helper would block FHEM for them
+            return "helper is outdated (needed for access=fhem)"
         return ""
 
-    def isolated_clients(self):
+    def isolated_clients(self, *accesses):
+        accesses = accesses or (ACCESS_INTERNET, ACCESS_FHEM)
         return [
             name
             for name, c in self.config.get("clients", {}).items()
-            if c.get("access") == ACCESS_INTERNET
+            if c.get("access") in accesses
         ]
 
     def supports_isolation(self):
         return is_root() or self.helper_version >= ISOLATION_HELPER_VERSION
 
+    def supports_fhem_access(self):
+        return is_root() or self.helper_version >= FHEM_ACCESS_HELPER_VERSION
+
     def check_access(self, params):
-        """access parameter, error if invalid or the helper is too old"""
-        access = params.get("access") or "all"
+        """access parameter, None for full access, error if invalid or the
+        helper is too old"""
+        access = params.get("access") or ACCESS_ALL
         if access not in ACCESS_OPTIONS:
-            return None, "access: internet or all"
-        if access == ACCESS_INTERNET and not self.supports_isolation():
+            return None, "access: " + ", ".join(ACCESS_OPTIONS)
+        if access == ACCESS_ALL:
+            return None, None
+        supported = (
+            self.supports_fhem_access()
+            if access == ACCESS_FHEM
+            else self.supports_isolation()
+        )
+        if not supported:
             return None, (
-                "access=internet needs the new helper, run the setup once "
+                f"access={access} needs the new helper, run the setup once "
                 f"more: set {self.hash['NAME']} setup user=pi password=..."
             )
-        return (ACCESS_INTERNET if access == ACCESS_INTERNET else None), None
+        return access, None
+
+    async def read_fhem_ports(self):
+        """TCP ports of FHEM (FHEMWEB) and the dashboards on this computer
+        for devices with access=fhem"""
+        ports = []
+        try:
+            out = await fhem.sendCommandHash(self.hash, FHEM_PORTS_COMMAND)
+        except Exception:  # FHEM busy or gone: keep the last known ports
+            self.logger.debug("FHEM ports unknown", exc_info=True)
+            return self.fhem_ports
+        for word in str(out or "").split(","):
+            word = word.strip()
+            if word.isdigit() and 1 <= int(word) <= 65535 and int(word) not in ports:
+                ports.append(int(word))
+        ports = ports[: helper.MAX_PEER_PORTS] or [DEFAULT_FHEM_PORT]
+        self.fhem_ports = ports
+        return ports
+
+    def fhem_urls(self):
+        """addresses to open FHEM with access=fhem"""
+        ip = self.net.get("local_ip") or self.server_address().split("/")[0]
+        return [f"http://{ip}:{port}" for port in self.fhem_ports]  # NOSONAR
 
     def helper_config(self):
         return {
@@ -1060,6 +1194,11 @@ class wireguard(RootHelper, generic.FhemModule):
                     "ip": c["ip"],
                     "networks": c.get("networks", []),
                     **({"isolated": True} if c.get("access") else {}),
+                    **(
+                        {"ports": self.fhem_ports}
+                        if c.get("access") == ACCESS_FHEM
+                        else {}
+                    ),
                 }
                 for c in self.config["clients"].values()
             ],
@@ -1069,6 +1208,8 @@ class wireguard(RootHelper, generic.FhemModule):
         """writes the server configuration and starts or updates it"""
         if self.config.get("stopped"):
             return False
+        if self.isolated_clients(ACCESS_FHEM):
+            await self.read_fhem_ports()
         code, out = await self.run_helper(
             "apply", stdin=json.dumps(self.helper_config())
         )
@@ -1336,11 +1477,11 @@ class wireguard(RootHelper, generic.FhemModule):
             return error
         if access and not params.get("via_home"):
             return (
-                "access=internet needs via_home (e.g. via_home=all): only "
+                f"access={access} needs via_home (e.g. via_home=all): only "
                 "those devices get internet through home"
             )
         if access and params.get("mode") == "networks":
-            return "access=internet doesn't connect the networks (no mode=networks)"
+            return f"access={access} doesn't connect the networks (no mode=networks)"
         if missing:
             return (
                 f"Usage: set {self.hash['NAME']} add_site {name} host=192.168.1.77 [port=22] "
@@ -1421,6 +1562,8 @@ class wireguard(RootHelper, generic.FhemModule):
                 f"connected, only the Pi is reachable (VPN address "
                 f"{self.config['clients'][name]['ip']}), see device page"
             )
+        elif access == ACCESS_FHEM:
+            text += " (internet + FHEM, no access to other devices at home)"
         elif access:
             text += " (internet only, no access to the devices at home)"
         elif internet_only:
@@ -1487,6 +1630,43 @@ class wireguard(RootHelper, generic.FhemModule):
             return error
         await self.remove_client(name)
         return ""
+
+    async def set_access(self, hash, params):
+        """changes what a device or site may reach at home, only on this
+        server: the device keeps its configuration (no new QR code)"""
+        name = str(params["name"])
+        error = self.check_name(name, exists=True)
+        if error:
+            return error
+        access, error = self.check_access(params)
+        if error:
+            return error
+        client = self.config["clients"][name]
+        if client.get("access") == access:
+            return ""
+        before = self.allowed_ips(name)
+        if access:
+            client["access"] = access
+        else:
+            client.pop("access", None)
+        await self.save_config()
+        async with self._lock:
+            if not self.helper_problem:
+                await self.apply()
+        await self.update_status()
+        text = f"{name}: {ACCESS_NAMES[access or ACCESS_ALL]}, active right away."
+        if is_site(client) and access and not client.get("via_home"):
+            text += (
+                " The site has no devices with internet through home, so "
+                "only its Pi can use the VPN."
+            )
+        elif before != self.allowed_ips(name) and self.full_tunnel(name):
+            text += (
+                " The device keeps working without a new QR code, its "
+                "internet goes directly for now. To send its internet "
+                "through your home too, scan the QR code again (optional)."
+            )
+        return text
 
     async def remove_client(self, name):
         del self.config["clients"][name]
@@ -1555,7 +1735,14 @@ class wireguard(RootHelper, generic.FhemModule):
         if is_site(client):
             nets = html.escape(site_network(client))
             filename = helper.INTERFACE + ".conf"
-            if client.get("access"):
+            if client.get("access") == ACCESS_FHEM:
+                kind = (
+                    "Site, internet + FHEM: the devices below use the internet "
+                    "of your home and can open FHEM, but no other device at "
+                    "home."
+                )
+                together = ""
+            elif client.get("access"):
                 kind = (
                     "Site, internet only: the devices below use the internet "
                     "of your home, but they can't reach any device at home."
@@ -1592,17 +1779,51 @@ class wireguard(RootHelper, generic.FhemModule):
                 "1. Install the <b>WireGuard</b> app (Android, iPhone, Windows, "
                 "macOS, Linux)<br>2. Tap <b>+</b> and <b>Scan from QR code</b>"
                 "<br>3. Switch the tunnel on: you are at home.<br><br>"
-                + (
-                    "<b>Internet only:</b> the device uses the internet of your "
-                    "home, but it can't reach any device at home.<br><br>"
-                    if client.get("access")
-                    else ""
-                )
+                + self.access_note(client)
                 + f"{download.format(html.escape(filename), data)} (for "
                 "computers: import tunnel from file)"
             )
             qr = f"<td style='vertical-align:top'>{qr_image(conf)}</td>"
         return qr, how
+
+    def access_note(self, client):
+        """what a device with limited access may do, for its setup"""
+        if client.get("access") == ACCESS_FHEM:
+            urls = ", ".join(html.escape(u) for u in self.fhem_urls())
+            return (
+                "<b>Internet + FHEM:</b> the device uses the internet of your "
+                f"home and opens FHEM / the dashboard at {urls}, but it can't "
+                "reach any other device at home.<br><br>"
+            )
+        if client.get("access"):
+            return (
+                "<b>Internet only:</b> the device uses the internet of your "
+                "home, but it can't reach any device at home.<br><br>"
+            )
+        return ""
+
+    def access_html(self, name):
+        """choice what a device or site may reach at home, changes it right
+        away with set access"""
+        client = self.config["clients"][name]
+        current = client.get("access") or ACCESS_ALL
+        texts = {
+            ACCESS_ALL: "Everything at home",
+            ACCESS_FHEM: "Internet + FHEM only",
+            ACCESS_INTERNET: "Internet only",
+        }
+        options = "".join(
+            f"<option value='{key}'{' selected' if key == current else ''}>"
+            f"{texts[key]}</option>"
+            for key in ACCESS_OPTIONS
+        )
+        dev = html.escape(json.dumps(self.hash["NAME"]).replace("<", "\\u003c"))
+        esc = html.escape(json.dumps(name))
+        return (
+            "<div class='wgAccess'><label>May reach at home: <select "
+            f"onchange='wgAccess(this,{dev},{esc})'>{options}</select></label>"
+            "<small>Changes right away, no new QR code needed.</small></div>"
+        )
 
     def client_html(self, name, open_qr=False):
         return (
@@ -1615,7 +1836,7 @@ class wireguard(RootHelper, generic.FhemModule):
         client = self.config["clients"][name]
         qr, how = self.client_setup(name)
         return (
-            f"{self.site_warning_html(name, client)}"
+            f"{self.site_warning_html(name, client)}{self.access_html(name)}"
             f"<details{' open' if open_qr else ''}><summary>QR code and "
             f"configuration</summary><table><tr>{qr}"
             f"<td style='vertical-align:top;padding-left:12px'>{how}<br><br>"
@@ -1770,7 +1991,7 @@ class wireguard(RootHelper, generic.FhemModule):
             seen = format_time(peer["handshake"]) if peer.get("handshake") else "never"
             kind = "Site" if is_site(clients[name]) else "Device"
             if clients[name].get("access"):
-                kind += ", internet only"
+                kind += ", " + ACCESS_NAMES[clients[name]["access"]]
             rows.append(
                 f"<tbody class='wgDev'><tr><td><b>{esc}</b><small>{kind}</small>"
                 f"</td><td><span informId='{inform}_state'>{state}</span><small>"
@@ -1807,12 +2028,8 @@ class wireguard(RootHelper, generic.FhemModule):
             "you get a QR code for the WireGuard app.</p>"
             "<label>Name<input name='name' required pattern='[A-Za-z0-9_-]{1,24}'"
             " placeholder='Phone'></label>"
-            "<label class='wgCheck'><input type='checkbox' name='access' "
-            "value='internet'> Internet only, no access to the devices at "
-            "home</label>"
-            "<small>e.g. for guests: they use the internet of your home, but "
-            "can't reach FHEM, your router or any other device.</small>"
-            "<button type='submit'>Add device</button></form>"
+            + access_choice(site=False)
+            + "<button type='submit'>Add device</button></form>"
             "<form class='wgCard wgSite' onsubmit='return wgSend(this," + name + ","
             '"add_site")\'><h4>Add a site</h4><p>A Raspberry Pi at another '
             "place (e.g. holiday home): fhempy logs in via SSH, installs "
@@ -1854,12 +2071,6 @@ class wireguard(RootHelper, generic.FhemModule):
             "<small>e.g. a TV: set the address of the Pi as gateway / router "
             "on the TV, its internet goes through your home. The Pi itself "
             "and all other devices stay direct.</small>"
-            "<label class='wgCheck'><input type='checkbox' name='access' "
-            "value='internet' onchange='if(this.checked)this.form.elements."
-            'namedItem("via_home").checked=true\'> Internet only, no access '
-            "to the devices at home</label>"
-            "<small>The site gets only the internet of your home, it can't "
-            "reach FHEM, your router or any other device here (and the devices "
-            "at home can't reach the site).</small>"
-            "<button type='submit'>Set up site</button></form></div>"
+            + access_choice(site=True)
+            + "<button type='submit'>Set up site</button></form></div>"
         )

@@ -920,7 +920,7 @@ async def test_internet_only_device(module):
     ret = await module.set_add_client(
         module.hash, {"name": "Guest", "access": "everything"}
     )
-    assert ret == "access: internet or all"
+    assert ret == "access: all, fhem, internet"
     page = await module.set_add_client(
         module.hash, {"name": "Guest", "access": "internet"}
     )
@@ -936,6 +936,7 @@ async def test_internet_only_device(module):
     page = module.detail_html()
     assert "Device, internet only" in page
     assert "name='access' value='internet'" in page
+    assert "name='access' value='fhem'" in page
 
 
 @pytest.mark.asyncio
@@ -1051,3 +1052,115 @@ async def test_ddns_events(module, mocker):
     mock_fhem.attributes.pop("myddns", None)
     await module.Undefine(module.hash)
     assert "myddns" not in fhem.event_listeners
+
+
+def test_helper_fhem_ports_rules():
+    data = valid_config()
+    data["peers"][0].update(isolated=True, ports=[8083, 8095, 8083])
+    config = helper.check_config(data)
+    assert config["peers"][0]["ports"] == [8083, 8095]
+    text = helper.render(config, "eth0", "192.168.1.1")
+    up = [line[9:] for line in text.splitlines() if line.startswith("PostUp")]
+    accept = (
+        "iptables -I INPUT -i %i -s 10.99.7.2/32 -p tcp -m multiport "
+        "--dports 8083,8095 -j ACCEPT"
+    )
+    # -I: the FHEM exception is inserted after the drop = checked first
+    assert up.index(accept) > up.index(
+        "iptables -I INPUT -i %i -s 10.99.7.2/32 -j DROP"
+    )
+    assert accept.replace(" -I ", " -D ") in text
+    # ports only for isolated peers
+    data["peers"][0]["isolated"] = False
+    assert helper.check_config(data)["peers"][0]["ports"] == []
+    assert "multiport" not in helper.render(helper.check_config(data), "eth0")
+
+
+@pytest.mark.parametrize(
+    "ports", [[0], [65536], ["8083"], [True], "8083", list(range(1, 17))]
+)
+def test_helper_rejects_ports(ports):
+    data = valid_config()
+    data["peers"][0].update(isolated=True, ports=ports)
+    with pytest.raises(helper.Invalid):
+        helper.check_config(data)
+
+
+@pytest.mark.asyncio
+async def test_fhem_access_device(module, mocker):
+    await wait_for(lambda: readings().get("state", "").startswith("running, add"))
+
+    async def send(hash, cmd):
+        assert cmd == wireguard.FHEM_PORTS_COMMAND
+        return "8083,x,8095,8096,8083"
+
+    mocker.patch("fhempy.lib.fhem.sendCommandHash", send)
+    page = await module.set_add_client(
+        module.hash, {"name": "Tablet", "access": "fhem"}
+    )
+    assert "<b>Internet + FHEM:</b>" in page
+    assert "http://192.168.1.20:8083" in page
+    peer = module.fake.applied[-1]["peers"][0]
+    assert peer["isolated"] is True and peer["ports"] == [8083, 8095, 8096]
+    conf = await module.get_client_config(module.hash, {"name": "Tablet"})
+    assert "AllowedIPs = 0.0.0.0/0, ::/0" in conf
+    assert "Device, internet + FHEM" in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_change_access_of_existing_device(module):
+    await wait_for(lambda: readings().get("state", "").startswith("running, add"))
+    await module.set_add_client(module.hash, {"name": "Phone"})
+    client = module.config["clients"]["Phone"]
+    keys_before = (client["private_key"], client["ip"])
+    assert module.fake.applied[-1]["peers"][0]["isolated"] is False
+    page = module.detail_html()
+    assert "onchange='wgAccess(this," in page
+    assert "<option value='all' selected>" in page
+
+    ret = await module.set_access(module.hash, {"name": "Phone", "access": "guest"})
+    assert ret == "access: all, fhem, internet"
+    ret = await module.set_access(module.hash, {"name": "Nope", "access": "all"})
+    assert ret.startswith("Unknown device Nope")
+
+    ret = await module.set_access(module.hash, {"name": "Phone", "access": "internet"})
+    assert ret.startswith("Phone: internet only, active right away.")
+    # the phone still has its split tunnel: its internet goes directly
+    assert "scan the QR code again (optional)" in ret
+    assert module.fake.applied[-1]["peers"][0]["isolated"] is True
+    # same keys and address: no new QR code needed
+    client = module.config["clients"]["Phone"]
+    assert (client["private_key"], client["ip"]) == keys_before
+    assert "<option value='internet' selected>" in module.detail_html()
+
+    ret = await module.set_access(module.hash, {"name": "Phone", "access": "fhem"})
+    assert ret == "Phone: internet + FHEM, active right away."
+    peer = module.fake.applied[-1]["peers"][0]
+    assert peer["isolated"] is True and peer["ports"] == [8083]
+
+    count = len(module.fake.applied)
+    ret = await module.set_access(module.hash, {"name": "Phone", "access": "fhem"})
+    assert ret == "" and len(module.fake.applied) == count
+
+    ret = await module.set_access(module.hash, {"name": "Phone", "access": "all"})
+    assert ret == "Phone: full access at home, active right away."
+    assert "access" not in module.config["clients"]["Phone"]
+    assert module.fake.applied[-1]["peers"][0]["isolated"] is False
+
+
+@pytest.mark.asyncio
+async def test_fhem_access_needs_new_helper(module):
+    await wait_for(lambda: readings().get("state", "").startswith("running, add"))
+    await module.set_add_client(module.hash, {"name": "Phone"})
+    module.helper_version = 10
+    ret = await module.set_access(module.hash, {"name": "Phone", "access": "fhem"})
+    assert ret.startswith("access=fhem needs the new helper")
+    assert "access" not in module.config["clients"]["Phone"]
+    # internet only works with the old helper
+    ret = await module.set_access(module.hash, {"name": "Phone", "access": "internet"})
+    assert ret.startswith("Phone: internet only")
+    module.helper_version = 11
+    await module.set_access(module.hash, {"name": "Phone", "access": "fhem"})
+    module.fake.version = "10"
+    assert not await module.check_helper()
+    assert module.helper_problem == "helper is outdated (needed for access=fhem)"
