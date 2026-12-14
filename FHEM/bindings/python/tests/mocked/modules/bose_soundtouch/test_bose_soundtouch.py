@@ -443,11 +443,15 @@ def test_empty_presets_never_replace_stored(tmp_path):
 
 @pytest.mark.asyncio
 async def test_speak_streams_even_with_notification_api(speaker, mocker):
-    from fhempy.lib.googlecast import tts
+    from fhempy.lib.core import tts
 
     speaker.supported = ["/info", "/speaker"]
     speaker.capabilities = "<capabilities><clockDisplay>true</clockDisplay></capabilities>"
-    mocker.patch.object(tts, "fetch_tts", mocker.AsyncMock(return_value=b"\xff" * 400))
+    mocker.patch.object(
+        tts,
+        "synthesize",
+        mocker.AsyncMock(return_value=tts.Speech(b"\xff" * 400, tts.MP3, "google", 0.1)),
+    )
     port = free_tcp_port()
     module, hash = await define(port)
     try:
@@ -463,7 +467,9 @@ async def test_speak_streams_even_with_notification_api(speaker, mocker):
         await wait_for(lambda: any(p == "/select" for p, _ in speaker.posts))
         assert not any(p == "/speaker" for p, _ in speaker.posts)
         assert ("/volume", "<volume>30</volume>") in speaker.posts
-        tts.fetch_tts.assert_awaited_with(module.session, "Hallo Welt", "de")
+        tts.synthesize.assert_awaited_with(
+            "Hallo Welt", "de", hash=hash, provider="", formats=(tts.MP3,)
+        )
         item = ET.fromstring(next(b for p, b in speaker.posts if p == "/select"))
         assert item.attrib["source"] == "LOCAL_INTERNET_RADIO"
     finally:
@@ -472,9 +478,13 @@ async def test_speak_streams_even_with_notification_api(speaker, mocker):
 
 @pytest.mark.asyncio
 async def test_speak_without_notification_api_restores_state(speaker, mocker):
-    from fhempy.lib.googlecast import tts
+    from fhempy.lib.core import tts
 
-    mocker.patch.object(tts, "fetch_tts", mocker.AsyncMock(return_value=b"\xff" * 400))
+    mocker.patch.object(
+        tts,
+        "synthesize",
+        mocker.AsyncMock(return_value=tts.Speech(b"\xff" * 400, tts.MP3, "google", 0.1)),
+    )
     module, hash = await define(free_tcp_port())
     try:
         await wait_for(lambda: reading("cloud") == "fhempy", timeout=20)
