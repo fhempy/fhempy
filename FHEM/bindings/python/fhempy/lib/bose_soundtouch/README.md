@@ -124,7 +124,7 @@ Additional: `account`, `cloud` (fhempy, bose, other), `cloud_setup`, `other_clou
 - `channel_07` .. `channel_20`: channels 7-20 (itemName|type|location|source|sourceAccount),
   best stored with `set saveChannel`. Values copied from BOSEST work as they are.
 - `ttsLanguage` (default: `attr global language`), `ttsVolume` (0..100 or +x/-x, empty = current volume).
-- `tts_device`: text to speech device for `speak`, e.g. a [piper](../piper/README.md) device for local speech without cloud. Empty (default): the first one, without any Google's online speech.
+- `tts_device`: text to speech device for `speak`, e.g. a [piper](../piper/README.md) device for local speech without cloud. Empty (default): the first one. Without any text to speech device fhempy defines a [google_translate_tts](../google_translate_tts/README.md) device once.
 - `ttsSpeakOnError` 0/1: 1 (default) writes a failed `speak` to the log.
 - `ttsDirectory`: not needed with fhempy, accepted for BOSEST compatibility.
 - `speakChannel`: speaks the name of a channel when it is selected, e.g. `1-6` or `1,3,7-9`

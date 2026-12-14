@@ -140,7 +140,7 @@ async def test_define_loads_voice_and_registers(mocker, fake_piper):
     assert r["state"] == "bereit"
     assert r["voices_installed"] == "de_DE-thorsten-medium"
     assert r["piper_version"] == "1.9.1"
-    assert r[tts.API_READING].endswith("/api/" + device.token)
+    assert r[tts.API_READING].endswith("/api/" + device.server.token)
     assert fake_piper["requests"] == [
         "de_DE-thorsten-medium.onnx.json",
         "de_DE-thorsten-medium.onnx",
@@ -191,7 +191,7 @@ async def test_speed_and_say(mocker, fake_piper):
 async def test_api_for_other_processes(mocker, fake_piper):
     device = await define_device(mocker)
     await wait_ready(device)
-    api = f"http://127.0.0.1:{device.server.port}/api/{device.token}"
+    api = f"http://127.0.0.1:{device.server.port}/api/{device.server.token}"
     async with aiohttp.ClientSession() as session:
         remote = tts.RemoteProvider(NAME, api, session)
         speech = await remote.synthesize("Hallo", "de", tts.MP3)
@@ -207,7 +207,7 @@ async def test_api_for_other_processes(mocker, fake_piper):
 
 
 @pytest.mark.asyncio
-async def test_failed_download_shows_error_and_google_speaks(mocker, fake_piper):
+async def test_failed_download_shows_error(mocker, fake_piper):
     device = await define_device(mocker, attrs={"voice": "de_DE-missing-low"})
     await wait_ready(device)
     assert not device.ready

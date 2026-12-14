@@ -172,7 +172,7 @@ class googlecast(generic.FhemModule):
             "tts_device": {
                 "default": "",
                 "help": "Text to speech device for speak (e.g. a piper device),"
-                + " empty: the first one, without any Google's online speech.",
+                + " empty: the first one.",
             },
             "speak_port": {
                 "default": 0,
@@ -418,10 +418,10 @@ class googlecast(generic.FhemModule):
                 formats=(tts.WAV, tts.MP3),
             )
         except Exception as err:
-            self.logger.warning(
-                f"Failed to prepare announcement ({err}), play it directly"
+            self.logger.warning(f"Announcement failed: {err}")
+            await fhem.readingsSingleUpdate(
+                self.hash, "speak_error", str(err)[:200], 1
             )
-            await self.speak_direct(text, display, lang)
             return
         url = base_url + await utils.run_blocking(
             functools.partial(self.tts_server.add, speech.data, speech.suffix)
@@ -520,32 +520,6 @@ class googlecast(generic.FhemModule):
         if base_url:
             metadata["images"] = [{"url": base_url + tts.ICON_PATH}]
         return metadata
-
-    def set_from_thread(self, event, *_):
-        self.loop.call_soon_threadsafe(event.set)
-
-    async def speak_direct(self, text, display, lang):
-        """Fallback: the cast device downloads the parts itself, one after another."""
-        chunks = tts.split_text(text)
-        for idx, chunk in enumerate(chunks):
-            # wait for the LOAD answer, the next part needs the media session
-            loaded = asyncio.Event()
-            await utils.run_blocking(
-                functools.partial(
-                    self.cast.play_media,
-                    tts.google_url(chunk, lang, idx, len(chunks), scheme="http"),
-                    "audio/mpeg",
-                    stream_type="BUFFERED",
-                    metadata=self.speak_metadata(display),
-                    enqueue=idx > 0,
-                    callback_function=functools.partial(self.set_from_thread, loaded),
-                )
-            )
-            try:
-                await asyncio.wait_for(loaded.wait(), 10)
-            except asyncio.TimeoutError:
-                self.logger.error("Cast device didn't answer to the announcement")
-                return
 
     async def set_displayWebsite(self, hash, params):
         dashUrl = params["url"]

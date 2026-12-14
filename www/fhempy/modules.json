@@ -903,6 +903,15 @@
   ]
  },
  {
+  "id": "google_translate_tts",
+  "title": "Speech output (Google Translate)",
+  "description": "Online text to speech with Google Translate for Cast speakers, Bose SoundTouch and the voice assistant, no account. For speech without cloud use Piper",
+  "category": "media",
+  "name": "google_translate_tts",
+  "single": true,
+  "icon": "🗨️"
+ },
+ {
   "id": "ble_presence",
   "title": "BLE presence",
   "description": "Presence detection incl. RSSI for Bluetooth Low Energy tags",
