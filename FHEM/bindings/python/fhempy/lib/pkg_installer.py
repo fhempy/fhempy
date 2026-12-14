@@ -498,6 +498,29 @@ def _module_manifest(module):
     return _MANIFEST_CACHE[module]
 
 
+def current_machine():
+    """machine of the Python userland, e.g. armv7l for Raspberry Pi OS 32 bit
+    on a 64 bit kernel"""
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "aarch64") and sys.maxsize <= 2**32:
+        return "armv7l" if machine == "aarch64" else "i686"
+    return machine
+
+
+def unsupported_machine(module, manifest, machine=None):
+    """Error message if the module's manifest limits it to other machines"""
+    machines = [m.lower() for m in manifest.get("machines") or []]
+    if not machines:
+        return None
+    machine = current_machine() if machine is None else machine
+    if machine in machines:
+        return None
+    return (
+        f"{module} doesn't run on this system ({machine or 'unknown'}), "
+        "it needs a 64 bit system, e.g. Raspberry Pi OS 64 bit"
+    )
+
+
 def unsupported_python(module, python_version=None, machine=None):
     """Error message if the module doesn't run on this Python version or
     system.
@@ -507,18 +530,9 @@ def unsupported_python(module, python_version=None, machine=None):
     "machines": ["x86_64", "aarch64"] if a requirement exists for 64 bit
     systems only."""
     manifest = _module_manifest(module)
-    machines = [m.lower() for m in manifest.get("machines") or []]
-    if machines:
-        if machine is None:
-            machine = platform.machine().lower()
-            if machine in ("x86_64", "aarch64") and sys.maxsize <= 2**32:
-                # 32 bit userland on a 64 bit kernel (e.g. Raspberry Pi OS 32 bit)
-                machine = "armv7l" if machine == "aarch64" else "i686"
-        if machine not in machines:
-            return (
-                f"{module} doesn't run on this system ({machine or 'unknown'}), "
-                "it needs a 64 bit system, e.g. Raspberry Pi OS 64 bit"
-            )
+    unsupported = unsupported_machine(module, manifest, machine)
+    if unsupported:
+        return unsupported
     spec = manifest.get("requires_python")
     if not spec:
         return None

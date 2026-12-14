@@ -247,7 +247,13 @@ async def test_remote_provider_lookup_and_http(monkeypatch):
 
     monkeypatch.setattr(tts.fhem, "sendCommandHash", send)
     monkeypatch.setattr(tts, "_providers", [])
+    monkeypatch.setattr(tts, "_failed", set())
     monkeypatch.setattr(tts, "_remote", {"time": 0.0, "list": []})
+
+    async def no_google(text, lang, session=None):
+        raise AssertionError(f"remote provider not used: {tts._failed}")
+
+    monkeypatch.setattr(tts, "google_speech", no_google)
     try:
         speech = await tts.synthesize(
             "Hallo", "de", hash={"NAME": "speaker"}, formats=(tts.MP3, tts.WAV)

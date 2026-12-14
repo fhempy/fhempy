@@ -11,7 +11,9 @@ from yarl import URL
 
 VOICES_HOST = "huggingface.co"
 VOICES_PATH = "/rhasspy/piper-voices/resolve/v1.0.0/"
-NAME_RE = re.compile(r"^([a-z]{2,3})_([A-Z]{2})-([A-Za-z0-9_]+)-(x_low|low|medium|high)$")
+NAME_RE = re.compile(
+    r"^([a-z]{2,3})_([A-Z]{2})-(\w+)-(x_low|low|medium|high)$", re.ASCII
+)
 
 # voices offered in the dropdown, the first one of a language is its default
 VOICES = {
@@ -81,8 +83,9 @@ def choose(configured, lang, memory=None):
     separated list (the one in the language of the text is used, otherwise
     the first one)"""
     wanted = [v.strip() for v in str(configured or "").split(",") if valid(v.strip())]
+    prefix = str(lang or "").lower()[:2] + "_"
     for voice in wanted:
-        if language(voice) == str(lang or "").lower()[:2]:
+        if voice.startswith(prefix):
             return voice
     voice = default_voice(lang, memory)
     if voice:

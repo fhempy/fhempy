@@ -63,9 +63,10 @@ class piper(generic.FhemModule):
 
     @property
     def formats(self):
+        formats = [tts.WAV]
         if self.engine.mp3:
-            return (tts.WAV, tts.MP3)
-        return (tts.WAV,)
+            formats.append(tts.MP3)
+        return formats
 
     async def synthesize(self, text, lang, content_type=tts.WAV):
         voice = voices.choose(self._attr_voice, lang, self._memory())
@@ -148,7 +149,7 @@ class piper(generic.FhemModule):
         tts.unregister(hash["NAME"])
         self.ready = False
         await super().Undefine(hash)
-        await self.engine.stop()
+        self.engine.stop()
         await self._stop_server()
         if self.session is not None:
             session, self.session = self.session, None
@@ -173,7 +174,7 @@ class piper(generic.FhemModule):
             await self._start_server()
         except asyncio.CancelledError:
             raise
-        except Exception as exc:  # noqa: BLE001 - shown in state, Google speaks
+        except Exception as exc:  # shown in state, Google speaks
             self.logger.error(f"Piper setup failed: {exc}")
             await self._set_state("error", str(exc)[:200], self.name)
             return
@@ -255,13 +256,13 @@ class piper(generic.FhemModule):
             content_type = tts.WAV
         try:
             speech = await self.synthesize(text, lang, content_type)
-        except Exception as exc:  # noqa: BLE001 - answered to the caller
+        except Exception as exc:  # answered to the caller
             return web.Response(status=500, text=str(exc)[:300])
         return web.Response(body=speech.data, content_type=speech.content_type)
 
     # --- set / get ---
 
-    async def set_say(self, hash, params):
+    def set_say(self, hash, params):
         if not self.ready:
             return "Piper is not ready yet, see state"
         self.create_async_task(self._say(params["text"]))
@@ -274,7 +275,7 @@ class piper(generic.FhemModule):
                 functools.partial(self.server.add, speech.data, speech.suffix)
             )
             base = await utils.run_blocking(functools.partial(self.server.base_url))
-        except Exception as exc:  # noqa: BLE001 - shown as reading
+        except Exception as exc:  # shown as reading
             self.logger.error(f"say failed: {exc}")
             await fhem.readingsSingleUpdate(self.hash, "last_error", str(exc)[:200], 1)
             return
@@ -287,8 +288,8 @@ class piper(generic.FhemModule):
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
 
-    async def set_restart(self, hash, params):
-        await self.engine.stop()
+    def set_restart(self, hash, params):
+        self.engine.stop()
         self._start_setup()
         return ""
 
@@ -308,7 +309,7 @@ class piper(generic.FhemModule):
 
     # --- attributes ---
 
-    async def set_attr_voice(self, hash):
+    def set_attr_voice(self, hash):
         if self.ready:
             self.create_async_task(self._load_voice())
 
@@ -318,7 +319,7 @@ class piper(generic.FhemModule):
             return
         try:
             await self.engine.ensure_voice(voice, self._session(), self._progress)
-        except Exception as exc:  # noqa: BLE001 - shown in state
+        except Exception as exc:  # shown in state
             await self._set_state("error", str(exc)[:200], self.name)
             return
         await self._voices_reading()

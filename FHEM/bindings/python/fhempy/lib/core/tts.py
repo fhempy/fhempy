@@ -129,7 +129,7 @@ async def _remote_providers(hash):
         )
         try:
             answer = await fhem.sendCommandHash(hash, "{" + cmd + "}")
-        except Exception:  # noqa: BLE001 - no provider found, Google speaks
+        except Exception:  # no provider found, Google speaks
             answer = ""
         for line in str(answer or "").splitlines():
             name, _, api = line.strip().partition(" ")
@@ -160,14 +160,17 @@ class RemoteProvider:
 
         body = {"text": text, "lang": lang, "format": content_type}
         session = self.session or aiohttp.ClientSession()
+        url = self.api + "/synthesize"
         try:
-            async with asyncio.timeout(PROVIDER_TIMEOUT):
-                async with session.post(self.api + "/synthesize", json=body) as res:
-                    if res.status != 200:
-                        raise TTSError(f"{self.name}: {(await res.text())[:200]}")
-                    data = await res.read()
-                    got = res.headers.get("Content-Type", WAV).split(";")[0]
-                    return Speech(data, got, self.name, audio_duration(data, got))
+            async with (
+                asyncio.timeout(PROVIDER_TIMEOUT),
+                session.post(url, json=body) as res,
+            ):
+                if res.status != 200:
+                    raise TTSError(f"{self.name}: {(await res.text())[:200]}")
+                data = await res.read()
+                got = res.headers.get("Content-Type", WAV).split(";")[0]
+                return Speech(data, got, self.name, audio_duration(data, got))
         finally:
             if self.session is None:
                 await session.close()
@@ -195,7 +198,7 @@ async def default_language(lang=None):
         return str(lang).lower()[:2]
     try:
         value = await fhem.AttrVal("global", "language", "EN")
-    except Exception:  # noqa: BLE001 - no FHEM answer, English
+    except Exception:  # no FHEM answer, English
         value = "EN"
     return str(value or "EN").lower()[:2]
 
@@ -213,28 +216,35 @@ async def synthesize(
         raise TTSError("no text")
     lang = await default_language(lang)
     for candidate in await _candidates(hash, provider):
-        wanted = [f for f in formats if f in candidate.formats]
-        if not wanted:
-            continue
-        try:
-            speech = await candidate.synthesize(text, lang, wanted[0])
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - next provider or Google
-            if candidate.name not in _failed:
-                _failed.add(candidate.name)
-                logger.warning(
-                    f"Text to speech with {candidate.name} failed, "
-                    f"using {'Google' if google else 'nothing'}: {exc}"
-                )
-            if isinstance(candidate, RemoteProvider):
-                forget_remote()
-            continue
-        _failed.discard(candidate.name)
-        return speech
+        speech = await _try_provider(candidate, text, lang, formats, google)
+        if speech is not None:
+            return speech
     if not google or MP3 not in formats:
         raise TTSError("no text to speech provider")
     return await google_speech(text, lang)
+
+
+async def _try_provider(candidate, text, lang, formats, google):
+    """speech of one provider, None if it can't make one of formats or fails"""
+    wanted = [f for f in formats if f in candidate.formats]
+    if not wanted:
+        return None
+    try:
+        speech = await candidate.synthesize(text, lang, wanted[0])
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # next provider or Google
+        if candidate.name not in _failed:
+            _failed.add(candidate.name)
+            logger.warning(
+                f"Text to speech with {candidate.name} failed, "
+                f"using {'Google' if google else 'nothing'}: {exc}"
+            )
+        if isinstance(candidate, RemoteProvider):
+            forget_remote()
+        return None
+    _failed.discard(candidate.name)
+    return speech
 
 
 # --- Google translate TTS (fallback) ------------------------------------------
@@ -397,7 +407,7 @@ class AudioServer:
         await runner.setup()
         # IPv4 only: with port 0 an IPv6 socket would get a different port,
         # and the URL for the speaker uses the IPv4 address anyway
-        site = web.TCPSite(runner, host="0.0.0.0", port=port)  # NOSONAR speakers in the LAN
+        site = web.TCPSite(runner, host="0.0.0.0", port=port)
         try:
             await site.start()
         except OSError:

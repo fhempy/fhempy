@@ -29,6 +29,9 @@ DOWNLOAD_TIMEOUT = 900
 # the voice is freed after this idle time (s)
 IDLE_UNLOAD = 1800
 CACHE_FILES = 100
+ONNX = ".onnx"
+WAV = "audio/wav"
+MP3 = "audio/mpeg"
 MP3_BITRATE = 64
 
 
@@ -55,11 +58,9 @@ def piper_version():
 
 
 def mp3_available():
-    try:
-        import lameenc  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    import importlib.util
+
+    return importlib.util.find_spec("lameenc") is not None
 
 
 def load_voice(model):
@@ -119,15 +120,15 @@ class Engine:
     # --- voices -----------------------------------------------------------------
 
     def voice_path(self, name):
-        return self.voices_dir / (name + ".onnx")
+        return self.voices_dir / (name + ONNX)
 
     def installed_voices(self):
         if not self.voices_dir.is_dir():
             return []
         return sorted(
-            p.name[: -len(".onnx")]
+            p.name[: -len(ONNX)]
             for p in self.voices_dir.glob("*.onnx")
-            if voices.valid(p.name[: -len(".onnx")])
+            if voices.valid(p.name[: -len(ONNX)])
             and p.with_name(p.name + ".json").is_file()
         )
 
@@ -146,7 +147,7 @@ class Engine:
                 functools.partial(self.voices_dir.mkdir, parents=True, exist_ok=True)
             )
             # settings first: a model without its settings isn't used
-            for suffix in (".onnx.json", ".onnx"):
+            for suffix in (ONNX + ".json", ONNX):
                 target = self.voices_dir / (name + suffix)
                 await self._download(session, voices.url(name, suffix), target)
             return path
@@ -154,22 +155,21 @@ class Engine:
     async def _download(self, session, url, target):
         tmp = target.with_name(target.name + ".part")
         try:
-            async with asyncio.timeout(DOWNLOAD_TIMEOUT):
-                async with session.get(url) as res:
-                    if res.status != 200:
-                        raise PiperError(
-                            f"download of {target.name} failed: HTTP {res.status}"
-                        )
-                    async with aiofiles.open(tmp, "wb") as file:
-                        async for chunk in res.content.iter_chunked(256 * 1024):
-                            await file.write(chunk)
+            async with asyncio.timeout(DOWNLOAD_TIMEOUT), session.get(url) as res:
+                if res.status != 200:
+                    raise PiperError(
+                        f"download of {target.name} failed: HTTP {res.status}"
+                    )
+                async with aiofiles.open(tmp, "wb") as file:
+                    async for chunk in res.content.iter_chunked(256 * 1024):
+                        await file.write(chunk)
             await utils.run_blocking(functools.partial(os.replace, tmp, target))
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
 
     def delete_voice(self, name):
-        for suffix in (".onnx", ".onnx.json"):
+        for suffix in (ONNX, ONNX + ".json"):
             (self.voices_dir / (name + suffix)).unlink(missing_ok=True)
 
     # --- speech -----------------------------------------------------------------
@@ -198,7 +198,7 @@ class Engine:
         self._model = None
         gc.collect()
 
-    async def stop(self):
+    def stop(self):
         task, self._idle_task = self._idle_task, None
         if task is not None and task is not asyncio.current_task():
             task.cancel()
@@ -212,9 +212,9 @@ class Engine:
                 await utils.run_blocking(functools.partial(self.unload))
                 return
 
-    async def synthesize(self, model, text, length_scale=1.0, content_type="audio/wav"):
+    async def synthesize(self, model, text, length_scale=1.0, content_type=WAV):
         """returns (bytes, content type, cached)"""
-        name = Path(model).name[: -len(".onnx")]
+        name = Path(model).name[: -len(ONNX)]
         key = cache_key(name, length_scale, content_type, text)
         cached = await utils.run_blocking(functools.partial(self._cached, key))
         if cached is not None:
@@ -229,12 +229,12 @@ class Engine:
                 await utils.run_blocking(
                     functools.partial(synthesize_wav, voice, text, length_scale, wav)
                 )
-                got = "audio/wav"
+                got = WAV
                 part = wav
-                if content_type == "audio/mpeg" and self.mp3:
+                if content_type == MP3 and self.mp3:
                     part = self.cache_dir / f"{key}.mp3.part"
                     await utils.run_blocking(functools.partial(wav_to_mp3, wav, part))
-                    got = "audio/mpeg"
+                    got = MP3
                 data = await utils.run_blocking(
                     functools.partial(self._store, key, part, got)
                 )
@@ -250,7 +250,7 @@ class Engine:
             path.unlink(missing_ok=True)
 
     def _cached(self, key):
-        for content_type, suffix in (("audio/wav", ".wav"), ("audio/mpeg", ".mp3")):
+        for content_type, suffix in ((WAV, ".wav"), (MP3, ".mp3")):
             path = self.cache_dir / (key + suffix)
             if path.is_file():
                 os.utime(path)
@@ -258,7 +258,7 @@ class Engine:
         return None
 
     def _store(self, key, part, content_type):
-        suffix = ".mp3" if content_type == "audio/mpeg" else ".wav"
+        suffix = ".mp3" if content_type == MP3 else ".wav"
         target = self.cache_dir / (key + suffix)
         os.replace(part, target)
         data = target.read_bytes()
