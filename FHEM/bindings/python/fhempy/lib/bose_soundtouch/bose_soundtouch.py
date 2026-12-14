@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from .. import fhem, generic, utils
-from ..googlecast import tts as gtts
+from ..core import tts
 from . import api, cloud, discovery, other_cloud
 
 USAGE = (
@@ -54,7 +54,6 @@ CHANNELS = 20
 RECENTS = 15
 SAVE_CHANNELS = [f"{n:02d}" for n in range(PRESETS + 1, CHANNELS + 1)]
 DOUBLE_TAP = 1.0  # seconds between two presses of the same preset button
-TTS_BYTES_PER_SECOND = 4000  # Google speech: 32 kbit/s mp3
 HTTP_PREFIXES = ("http://", "https://")
 ON_OFF = "on,off"
 TIMER_COMMANDS = (
@@ -307,8 +306,15 @@ class bose_soundtouch(generic.FhemModule):
                 ),
             },
             "ttsLanguage": {
-                "default": "en",
-                "help": "Language of speak, e.g. de, en, fr (default en).",
+                "default": "",
+                "help": "Language of speak, e.g. de, en, fr. Empty: attr global language.",
+            },
+            "tts_device": {
+                "default": "",
+                "help": (
+                    "Text to speech device for speak (e.g. a piper device). Empty: "
+                    "the first one, without any Google's online speech."
+                ),
             },
             "ttsVolume": {
                 "default": "",
@@ -1119,7 +1125,7 @@ class bose_soundtouch(generic.FhemModule):
                 self.logger.warning(f"{self.hash['NAME']}: speak failed: {exc}")
 
     async def _speak(self, text, volume, lang, off_after):
-        lang = lang or self._attr_ttsLanguage or "en"
+        lang = await tts.default_language(lang or self._attr_ttsLanguage)
         current = await self._current_volume()
         wanted = volume if volume not in (None, "") else self._attr_ttsVolume
         try:
@@ -1127,13 +1133,23 @@ class bose_soundtouch(generic.FhemModule):
         except ValueError as exc:
             raise api.SoundTouchError(str(exc)) from None
         await self.ensure_cloud()
-        async with asyncio.timeout(30):
-            data = await gtts.fetch_tts(self.session, text, lang)
-        if not data:
-            raise api.SoundTouchError("no speech received")
-        url = self.cloud.base_url(local_ip_for(self.host)) + self.cloud.add_clip(data)
-        duration = len(data) / TTS_BYTES_PER_SECOND
-        await self._play_clip(url, gtts.shorten(text, 60), volume, duration, off_after)
+        try:
+            # the speakers play mp3 streams
+            speech = await tts.synthesize(
+                text,
+                lang,
+                hash=self.hash,
+                provider=self._attr_tts_device,
+                formats=(tts.MP3,),
+            )
+        except tts.TTSError as exc:
+            raise api.SoundTouchError(str(exc)) from None
+        url = self.cloud.base_url(local_ip_for(self.host)) + self.cloud.add_clip(
+            speech.data
+        )
+        await self._play_clip(
+            url, tts.shorten(text, 60), volume, speech.duration, off_after
+        )
 
     async def _play_clip(self, url, title, volume, duration, off_after=False):
         """Plays url as stream of the local cloud and restores what played
