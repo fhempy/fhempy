@@ -779,6 +779,15 @@
   ]
  },
  {
+  "id": "piper",
+  "title": "Speech output (Piper)",
+  "description": "Local text to speech without cloud: Cast speakers, Bose SoundTouch and the voice assistant speak with natural voices. Needs a 64 bit system",
+  "category": "media",
+  "name": "piper",
+  "single": true,
+  "icon": "🗣️"
+ },
+ {
   "id": "tuya",
   "title": "Tuya local",
   "description": "Control Tuya WiFi devices locally incl. real-time updates",
