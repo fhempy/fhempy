@@ -186,10 +186,6 @@ def report_install_step(step):
     print(f"fhempy-install: {step}", flush=True)
 
 
-# set when start_fhempy.py restarted itself after repairing damaged packages
-REPAIRED_ENV = "FHEMPY_SELF_REPAIRED"
-
-
 class FhempyTooOld(ImportError):
     """The installed fhempy is older than this start script supports."""
 
@@ -210,16 +206,20 @@ def damaged_files(dist):
     such a module fails in strange ways (e.g. a module without attributes).
     """
     damaged = []
+    prefix = os.path.join(os.path.realpath(sys.prefix), "")
     # dist.files leaves out missing files, read RECORD directly
     for row in csv.reader((dist.read_text("RECORD") or "").splitlines()):
         if len(row) < 3 or not row[1].startswith("sha256=") or not row[2].isdigit():
             continue
-        path = Path(dist.locate_file(row[0]))
+        path = os.path.realpath(dist.locate_file(row[0]))
+        if not path.startswith(prefix):
+            # only files within this Python environment
+            continue
         try:
-            if path.stat().st_size != int(row[2]) or file_hash(path) != row[1][7:]:
-                damaged.append(str(path))
+            if os.path.getsize(path) != int(row[2]) or file_hash(path) != row[1][7:]:
+                damaged.append(path)
         except OSError:
-            damaged.append(str(path))
+            damaged.append(path)
     return damaged
 
 
@@ -244,13 +244,10 @@ def damaged_distributions():
 
 
 def repair_damaged_packages(log, **kwargs):
-    """Reinstall packages with damaged files and restart this script.
+    """Reinstall packages with damaged files.
 
-    Returns only if nothing is damaged or the repair failed. Repairs only once,
-    if the import fails again after the restart, something else is wrong.
+    Return True if damaged packages were reinstalled.
     """
-    if os.environ.get(REPAIRED_ENV):
-        return False
     log.info("Checking the installed packages for damaged files...")
     damaged = damaged_distributions()
     if not damaged:
@@ -269,12 +266,16 @@ def repair_damaged_packages(log, **kwargs):
     kwargs["no_cache_dir"] = True
     if not install_package(packages, upgrade=False, reinstall=names, **kwargs):
         return False
-    log.info("Damaged packages reinstalled, restarting fhempy")
-    os.environ[REPAIRED_ENV] = "1"
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os.execv(sys.executable, [sys.executable, *sys.argv])
+    log.info("Damaged packages reinstalled, loading fhempy again")
     return True
+
+
+def forget_modules(known):
+    """Remove the modules imported since known from sys.modules, the next
+    import loads them again from the repaired files."""
+    for name in set(sys.modules) - known:
+        del sys.modules[name]
+    importlib.invalidate_caches()
 
 
 def load_fhempy():
@@ -298,6 +299,7 @@ def main():
     log = logging.getLogger(__name__)
     kwargs = pip_kwargs(None)
     installed = False
+    known_modules = set(sys.modules)
 
     try:
         fpb = load_fhempy()
@@ -308,8 +310,10 @@ def main():
             log.info(str(err))
         else:
             log.exception("Failed to load fhempy")
-            # empty or truncated files after a crash: reinstall and restart
-            repair_damaged_packages(log, **kwargs)
+            # empty or truncated files after a crash: reinstall and load again
+            if repair_damaged_packages(log, **kwargs):
+                forget_modules(known_modules)
+                return start(load_or_exit(log), True)
             if not isinstance(err, ImportError):
                 exit_failed(
                     "failed: loading fhempy failed, see fhempy log",
@@ -321,17 +325,26 @@ def main():
                 "failed: installing fhempy failed, see fhempy log",
                 "Failed to install fhempy, exit now...",
             )
-        try:
-            import fhempy.lib.fhem_pythonbinding as fpb
-        except Exception:
-            log.exception("Failed to import fhempy")
-            exit_failed(
-                "failed: loading fhempy failed, see fhempy log",
-                "Failed to import fhempy, exit now...",
-            )
+        fpb = load_or_exit(log)
         installed = True
 
-    if installed or os.environ.get(REPAIRED_ENV):
+    start(fpb, installed)
+
+
+def load_or_exit(log):
+    try:
+        import fhempy.lib.fhem_pythonbinding as fpb
+    except Exception:
+        log.exception("Failed to import fhempy")
+        exit_failed(
+            "failed: loading fhempy failed, see fhempy log",
+            "Failed to import fhempy, exit now...",
+        )
+    return fpb
+
+
+def start(fpb, installed):
+    if installed:
         report_install_step("4/4 starting fhempy")
     fpb.run()
 

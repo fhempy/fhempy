@@ -13,9 +13,14 @@ def start(monkeypatch):
     spec = importlib.util.spec_from_file_location("start_fhempy_under_test", START)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.delenv(module.REPAIRED_ENV, raising=False)
     monkeypatch.setattr(module.time, "sleep", lambda s: None)
     return module
+
+
+@pytest.fixture(autouse=True)
+def prefix(tmp_path, monkeypatch):
+    # the fake distributions are installed in this Python environment
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
 
 
 def make_dist(tmp_path, files):
@@ -113,7 +118,7 @@ def test_install_command_unchanged_for_normal_install(start, monkeypatch):
     ]
 
 
-def test_repair_reinstalls_damaged_packages_and_restarts(start, monkeypatch):
+def test_repair_reinstalls_damaged_packages(start, monkeypatch):
     monkeypatch.setattr(
         start,
         "damaged_distributions",
@@ -123,8 +128,6 @@ def test_repair_reinstalls_damaged_packages_and_restarts(start, monkeypatch):
     monkeypatch.setattr(
         start, "install_package", lambda pkgs, **kw: installs.append((pkgs, kw)) or True
     )
-    execs = []
-    monkeypatch.setattr(start.os, "execv", lambda exe, args: execs.append(args))
     assert start.repair_damaged_packages(start.logging.getLogger("t")) is True
     assert installs == [
         (
@@ -132,16 +135,28 @@ def test_repair_reinstalls_damaged_packages_and_restarts(start, monkeypatch):
             {"upgrade": False, "reinstall": ["fhempy"], "no_cache_dir": True},
         )
     ]
-    assert execs and execs[0][0] == sys.executable
-    assert os.environ[start.REPAIRED_ENV] == "1"
 
 
-def test_repair_only_once(start, monkeypatch):
-    monkeypatch.setenv(start.REPAIRED_ENV, "1")
-    monkeypatch.setattr(
-        start, "damaged_distributions", lambda: pytest.fail("must not check again")
-    )
-    assert start.repair_damaged_packages(start.logging.getLogger("t")) is False
+def test_files_outside_the_environment_are_ignored(start, monkeypatch, tmp_path):
+    dist, pkg = make_dist(tmp_path, {"a.py": b"x = 1\n"})
+    (pkg / "a.py").write_bytes(b"")
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "other"))
+    assert start.damaged_files(dist) == []
+
+
+def test_forget_modules_reloads_from_disk(start, tmp_path, monkeypatch):
+    (tmp_path / "repaired_mod.py").write_text("")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    known = set(sys.modules)
+    import repaired_mod
+
+    assert not hasattr(repaired_mod, "version")
+    (tmp_path / "repaired_mod.py").write_text("version = 1\n")
+    start.forget_modules(known)
+    import repaired_mod
+
+    assert repaired_mod.version == 1
+    del sys.modules["repaired_mod"]
 
 
 def test_nothing_damaged_no_reinstall(start, monkeypatch):
@@ -152,7 +167,7 @@ def test_nothing_damaged_no_reinstall(start, monkeypatch):
     assert start.repair_damaged_packages(start.logging.getLogger("t")) is False
 
 
-def test_broken_module_triggers_repair(start, monkeypatch):
+def test_broken_module_is_repaired_and_started(start, monkeypatch):
     """An empty fhem_pythonbinding.py (no 'version' attribute) gets repaired."""
 
     def broken():
@@ -161,16 +176,21 @@ def test_broken_module_triggers_repair(start, monkeypatch):
         )
 
     monkeypatch.setattr(start, "load_fhempy", broken)
-    repairs = []
-
-    def repair(log, **kwargs):
-        repairs.append(kwargs)
-        raise SystemExit(0)  # execv replaces the process
-
-    monkeypatch.setattr(start, "repair_damaged_packages", repair)
-    with pytest.raises(SystemExit):
-        start.main()
-    assert len(repairs) == 1
+    monkeypatch.setattr(start, "repair_damaged_packages", lambda log, **kw: True)
+    forgotten = []
+    monkeypatch.setattr(start, "forget_modules", forgotten.append)
+    fpb = object()
+    monkeypatch.setattr(start, "load_or_exit", lambda log: fpb)
+    started = []
+    monkeypatch.setattr(
+        start, "start", lambda mod, installed: started.append((mod, installed))
+    )
+    monkeypatch.setattr(
+        start, "install_package", lambda *a, **k: pytest.fail("no install")
+    )
+    start.main()
+    assert len(forgotten) == 1
+    assert started == [(fpb, True)]
 
 
 def test_broken_module_without_damage_exits(start, monkeypatch):
