@@ -22,7 +22,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import notify
-from . import checks, events, history
+from . import checks, envs, events, history
 
 CHECK_INTERVAL = 3600
 GLOBAL_DELAY = 5
@@ -106,6 +106,11 @@ class doctor(generic.FhemModule):
         self.event_applied = {}
         self._events_lock = asyncio.Lock()
         self._event_task = None
+        # all device names of FHEM (also snippets, which aren't checked)
+        self._names = set()
+        # own Python environments of worker groups without devices (scanned
+        # with every full check, sizes take a while)
+        self.envs = []
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -143,7 +148,9 @@ class doctor(generic.FhemModule):
                     "motd (hide the security notice), log:... (forget a log "
                     "message until it comes again), events:<device> or "
                     "events:all (event-on-change-reading for the readings "
-                    "no rule uses), events_undo:<device> or events_undo:all.",
+                    "no rule uses), events_undo:<device> or events_undo:all, "
+                    "remove_env:<group> (Python environment of fhempy modules "
+                    "without devices).",
                 },
             }
         )
@@ -164,7 +171,7 @@ class doctor(generic.FhemModule):
                 },
                 "events": {
                     "args": [],
-                    "help": "Top list of the events of the last 24 hours as " "JSON.",
+                    "help": "Top list of the events of the last 24 hours as JSON.",
                 },
                 "history_detail": {
                     "args": ["unit", "key"],
@@ -175,6 +182,12 @@ class doctor(generic.FhemModule):
         )
         await self.set_attr_config(
             {
+                "stale_hours": {
+                    "default": "12",
+                    "format": "int",
+                    "help": "A weather or solar forecast which wasn't updated "
+                    "for this many hours is shown as outdated (0: off).",
+                },
                 "dead_days": {
                     "default": "7",
                     "format": "int",
@@ -717,6 +730,8 @@ class doctor(generic.FhemModule):
         wanted |= {"error"}
         names = ",".join(fhem.perlString(r) for r in sorted(wanted))
         reach = ",".join(fhem.perlString(r) for r in sorted(checks.REACH_READINGS))
+        refs = ",".join(fhem.perlString(a) for a in checks.REF_ATTRS)
+        def_types = "|".join(checks.RULE_TYPES + checks.REF_DEF_TYPES)
         if devices is None:
             selection = "(keys %defs)"
         else:
@@ -737,7 +752,9 @@ class doctor(generic.FhemModule):
             " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''), STATE => ($h->{STATE} // ''),"
             " alias => AttrVal($d, 'alias', ''), disable => AttrVal($d, 'disable', 0),"
             " readings => \\%rd, last => $last, last_other => $other,"
-            " DEF => ($h->{TYPE} =~ /^(?:DOIF|notify|at|watchdog)$/"
+            " refs => {map { $_ => $attr{$d}{$_} }"
+            " grep { defined($attr{$d}{$_}) } (" + refs + ")},"
+            " DEF => ($h->{TYPE} =~ /^(?:" + def_types + ")$/"
             " ? ($h->{DEF} // '') : '') } }"
             " my ($ed) = grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'doif_editor' }"
             " sort keys %defs;"
@@ -745,6 +762,7 @@ class doctor(generic.FhemModule):
             " localtime()); $lf =~ s,.*/,,;"
             " $lf = '' if (!$defs{Logfile} || $defs{Logfile}{TYPE} ne 'FileLog');"
             " to_json({devices => \\%r, unsaved => scalar(@structChangeHist),"
+            " names => [grep { !$defs{$_}{TEMPORARY} } keys %defs],"
             " logfile => $lf,"
             " motd => AttrVal('global', 'motd', ''), editor => ($ed // '')})"
         )
@@ -772,18 +790,26 @@ class doctor(generic.FhemModule):
                         devices.pop(name, None)
                 self._devices = devices
             data["devices"] = self._devices
+            if isinstance(data.get("names"), list):
+                self._names = set(data["names"])
             lang = await self.language()
             infos = data.get("devices", {})
             self.mark_tools(infos)
             self.editor = data.get("editor", "")
+            used_types = {i.get("FHEMPYTYPE") for i in infos.values()} - {"", None}
+            if changed is None:
+                self.envs = await self.scan_envs(used_types)
             findings = checks.device_findings(
                 infos,
                 lang,
                 dead_days=int(self._attr_dead_days or checks.DEAD_DAYS),
                 editor=self.editor,
                 unused_days=self.unused_days(),
+                stale_hours=self.stale_hours(),
+                names=self._names,
             )
             findings += checks.global_findings(data, lang)
+            findings += checks.module_findings(self.envs, used_types, lang)
             findings += events.findings(
                 self.event_report, self.event_applied, lang, infos
             )
@@ -804,6 +830,19 @@ class doctor(generic.FhemModule):
             info["TOOL"] = info.get("FHEMPYTYPE") in TOOL_FHEMPY
         if self.hash["NAME"] in infos:
             infos[self.hash["NAME"]]["TOOL"] = True
+
+    async def scan_envs(self, used_types):
+        try:
+            return await utils.run_blocking(functools.partial(envs.scan, used_types))
+        except Exception:
+            self.logger.debug("Worker environments not readable", exc_info=True)
+            return []
+
+    def stale_hours(self):
+        try:
+            return max(0, int(self._attr_stale_hours))
+        except (TypeError, ValueError):
+            return checks.STALE_HOURS
 
     def unused_days(self):
         try:
@@ -1002,6 +1041,24 @@ class doctor(generic.FhemModule):
         await self.check([name])
         return ""
 
+    async def remove_env(self, group):
+        """only an environment listed as not needed, checked again right
+        before (a device of the module may have been defined meanwhile)"""
+        async with self._lock:
+            used = {i.get("FHEMPYTYPE") for i in (self._devices or {}).values()} - {
+                "",
+                None,
+            }
+            current = await self.scan_envs(used)
+            if not any(e["group"] == group for e in current):
+                return f"{group} is in use or has no environment, not removed"
+            result = await utils.run_blocking(functools.partial(envs.remove, group))
+        if result:
+            return result
+        self.logger.info(f"Removed the Python environment of worker group {group}")
+        await self.check()
+        return ""
+
     def remember_read(self, key, last):
         """log lines of the group up to last are not counted again, also
         after a restart: the count starts at 0"""
@@ -1040,6 +1097,8 @@ class doctor(generic.FhemModule):
             target = fix[len("events_undo:") :]
             names = list(self.event_applied) if target == "all" else [target]
             return await self.undo_events(names)
+        if fix.startswith("remove_env:"):
+            return await self.remove_env(fix[len("remove_env:") :])
         if fix == "events_measure":
             await self.evaluate_events(reset=False)
             return ""

@@ -7,19 +7,19 @@ function fhempyDoctor(device) {
     DE: {
       title: "Gesundheitscheck", ok: "Alles in Ordnung", okSub: "Keine Fehler, keine leeren Batterien, nichts im Log.",
       error: "Fehler", warning: "Warnungen", info: "Hinweise", checked: "geprüft um {t}", again: "Jetzt prüfen",
-      open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden",
+      open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden", removeEnv: "Entfernen",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁" },
       loading: "Prüfe …"
     },
     EN: {
       title: "Health check", ok: "Everything is fine", okSub: "No errors, no empty batteries, nothing in the log.",
       error: "Errors", warning: "Warnings", info: "Notes", checked: "checked at {t}", again: "Check now",
-      open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide",
+      open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide", removeEnv: "Remove",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁" },
       loading: "Checking …"
     }
   };

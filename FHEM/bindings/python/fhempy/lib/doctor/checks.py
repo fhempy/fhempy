@@ -4,7 +4,8 @@ doctor.py reads FHEM and the log and shows the findings.
 A finding is a dict:
     id      stable key (ignore list, fix commands)
     level   error, warning or info
-    kind    battery, dead, offline, rule, state, log, unsaved, motd
+    kind    battery, dead, offline, rule, missing, missing_ref, stale, state,
+            log, unsaved, motd, unused, module
     device  device name (if any)
     title   one line, e.g. "Battery of Window Bath low (8 %)"
     detail  what was found (value, log line ...)
@@ -21,6 +22,24 @@ import hashlib
 import re
 
 DEAD_DAYS = 7
+# a weather or solar forecast older than this is outdated (the device itself
+# may still report, e.g. an error state)
+STALE_HOURS = 12
+FORECAST_TYPES = {
+    "Weather",
+    "DWD_OpenData",
+    "PROPLANTA",
+    "SolarForecast",
+    "OPENWEATHER",
+}
+FORECAST_FHEMPY = {"openmeteo_weather", "geosphere", "google_weather"}
+# devices which name other devices in their definition
+REF_DEF_TYPES = ("structure", "LightScene", "readingsProxy", "readingsGroup", "SVG")
+# attributes which name other devices: IODev of any device, device lists
+# (devspec) of fhempy modules like matter_bridge, mcp_server, dashboard
+REF_ATTRS = ("IODev", "devices", "hidden_devices")
+# a plain device name, anything else (room=x, TYPE=y, regexps) is a devspec
+DEVICE_NAME_RE = re.compile(r"^[A-Za-z0-9._]*[A-Za-z0-9_]$")
 # devices and rules without any new reading for this many days can be
 # deleted from the list
 UNUSED_DAYS = 90
@@ -123,6 +142,12 @@ TEXTS = {
         "login_help": "Der Dienst hat die gespeicherte Anmeldung abgelehnt. Auf der Geräteseite neu anmelden, dann kommen die Daten wieder.",
         "missing": "Regel {d} nutzt {m}, das gibt es nicht",
         "missing_help": "Das Gerät wurde wohl umbenannt oder gelöscht. Die Regel öffnen und das richtige Gerät wählen.",
+        "missing_ref": "{d} verweist auf {m}, das es nicht gibt",
+        "missing_ref_help": "Das Gerät wurde wohl umbenannt oder gelöscht. Auf der Geräteseite die Definition oder das genannte Attribut korrigieren.",
+        "stale": "Vorhersage von {d} ist {n} Stunden alt",
+        "stale_help": "Der Dienst liefert keine neuen Daten mehr. Internetverbindung, API-Schlüssel oder Abfragelimit prüfen, auf der Geräteseite steht meist der Grund. Regeln mit dieser Vorhersage arbeiten mit alten Werten.",
+        "module": "Python-Umgebung von {m} wird nicht mehr gebraucht ({s})",
+        "module_help": "Für diese fhempy-Module gibt es kein Gerät mehr. Ihre eigene Python-Umgebung belegt {s} Speicher. Entfernen gibt den Platz frei; wird das Modul wieder genutzt, legt fhempy sie von selbst neu an.",
         "rule": "Regel {d} hat einen Fehler",
         "rule_help": "Die Regel läuft nicht so wie gedacht. Im Automations-Editor zeigt die Code-Ansicht die Stelle.",
         "state": "{d} meldet einen Fehler",
@@ -152,6 +177,12 @@ TEXTS = {
         "login_help": "The service refused the stored login. Log in again on the device page, then the data comes back.",
         "missing": "Rule {d} uses {m}, which doesn't exist",
         "missing_help": "The device was probably renamed or deleted. Open the rule and choose the right device.",
+        "missing_ref": "{d} refers to {m}, which doesn't exist",
+        "missing_ref_help": "The device was probably renamed or deleted. Correct the definition or the named attribute on the device page.",
+        "stale": "Forecast of {d} is {n} hours old",
+        "stale_help": "The service doesn't deliver new data. Check the internet connection, API key or request limit, the device page mostly tells why. Rules using this forecast work with old values.",
+        "module": "Python environment of {m} is no longer needed ({s})",
+        "module_help": "There is no device of these fhempy modules any more. Their own Python environment takes {s} of storage. Removing it frees the space; when the module is used again, fhempy creates it again by itself.",
         "rule": "Rule {d} has an error",
         "rule_help": "The rule doesn't work as intended. The code view of the Automations editor shows where.",
         "state": "{d} reports an error",
@@ -353,6 +384,140 @@ def missing_devices(info, names):
     return found
 
 
+def _names(text_, separators=r"[\s,]+"):
+    return [w for w in re.split(separators, text_.strip()) if w]
+
+
+def def_references(info):
+    """devices named in the definition of structure, LightScene,
+    readingsProxy, readingsGroup and SVG (only plain names, devspecs and
+    regexps can't be checked)"""
+    type_ = info.get("TYPE")
+    definition = str(info.get("DEF") or "")
+    if type_ == "structure":
+        # the first word is the type of the structure
+        words = _names(definition)[1:]
+    elif type_ == "LightScene":
+        words = _names(definition)
+    elif type_ in ("readingsProxy", "SVG"):
+        words = [definition.split(":", 1)[0].strip()]
+    elif type_ == "readingsGroup":
+        # <header> cells, device:readings, devspecs
+        words = [
+            w.split(":", 1)[0]
+            for w in definition.split()
+            if not w.startswith("<") and not w.startswith("{")
+        ]
+        words = [n for w in words for n in w.split(",")]
+    else:
+        return []
+    return [w for w in words if DEVICE_NAME_RE.match(w)]
+
+
+def attr_references(info):
+    """{attribute: [device names]} of IODev and the device lists of fhempy
+    modules"""
+    result = {}
+    for attr, value in (info.get("refs") or {}).items():
+        if attr not in REF_ATTRS:
+            continue
+        # other FHEM modules may use these names for something else
+        if attr != "IODev" and not info.get("FHEMPYTYPE"):
+            continue
+        names = [n for n in _names(str(value)) if DEVICE_NAME_RE.match(n)]
+        if names:
+            result[attr] = names
+    return result
+
+
+def missing_ref_finding(name, info, names, lang):
+    """one finding for a device which names devices that don't exist"""
+    places = []
+    missing = []
+    gone = [d for d in def_references(info) if d not in names]
+    if gone:
+        places.append("DEF: " + ", ".join(gone))
+        missing += gone
+    for attr, refs in attr_references(info).items():
+        gone = [d for d in refs if d not in names and d != name]
+        if gone:
+            places.append(f"attr {attr}: " + ", ".join(gone))
+            missing += [d for d in gone if d not in missing]
+    if not missing:
+        return None
+    return _finding(
+        "missing_ref",
+        "warning",
+        name,
+        text(lang, "missing_ref", d=label(info), m=", ".join(missing[:5])),
+        "\n".join(places)[:300],
+        text(lang, "missing_ref_help"),
+        [{"open": name}],
+        info,
+    )
+
+
+def is_forecast(info):
+    return (
+        info.get("TYPE") in FORECAST_TYPES or info.get("FHEMPYTYPE") in FORECAST_FHEMPY
+    )
+
+
+def stale_finding(name, info, lang, now, stale_hours, dead_days):
+    """a forecast which wasn't updated for stale_hours (but less than
+    dead_days, then the device is quiet altogether)"""
+    if not stale_hours or not is_forecast(info):
+        return None
+    last = parse_time(info.get("last", ""))
+    if last is None:
+        return None
+    age = now - last
+    hours = int(age.total_seconds() // 3600)
+    if hours < stale_hours or age.days >= dead_days:
+        return None
+    return _finding(
+        "stale",
+        "warning",
+        name,
+        text(lang, "stale", d=label(info), n=hours),
+        str(info.get("last", ""))[:19],
+        text(lang, "stale_help"),
+        [{"open": name}],
+        info,
+    )
+
+
+def size_text(size):
+    """1.2 GB, 350 MB"""
+    if size >= 1024**3:
+        return f"{size / 1024**3:.1f} GB"
+    return f"{max(1, round(size / 1024**2))} MB"
+
+
+def module_findings(envs, used_types, lang):
+    """envs: [{group, modules, size}] own Python environments of fhempy
+    worker groups; those whose modules have no device any more"""
+    found = []
+    for env in envs:
+        modules = env.get("modules") or [env["group"]]
+        if any(m in used_types for m in modules):
+            continue
+        size = size_text(int(env.get("size") or 0))
+        names = ", ".join(modules)
+        found.append(
+            {
+                "id": f"module:{env['group']}",
+                "level": "info",
+                "kind": "module",
+                "title": text(lang, "module", m=names, s=size),
+                "detail": env.get("path", ""),
+                "help": text(lang, "module_help", s=size),
+                "fixes": [{"fix": f"remove_env:{env['group']}", "label": "removeEnv"}],
+            }
+        )
+    return found
+
+
 def rule_findings(name, info, lang, editor, names=None):
     fixes = [{"open": name}]
     if editor and info.get("TYPE") == "DOIF":
@@ -389,7 +554,7 @@ def rule_findings(name, info, lang, editor, names=None):
     return found
 
 
-def single_device_findings(name, info, lang, now, dead_days):
+def single_device_findings(name, info, lang, now, dead_days, stale_hours=STALE_HOURS):
     readings = info.get("readings") or {}
     found = []
     opener = [{"open": name}]
@@ -436,6 +601,9 @@ def single_device_findings(name, info, lang, now, dead_days):
             )
         )
         return found
+    stale = stale_finding(name, info, lang, now, stale_hours, dead_days)
+    if stale is not None:
+        found.append(stale)
     last = parse_time(info.get("last", ""))
     if last is not None and readings and (now - last).days >= dead_days:
         found.append(
@@ -561,10 +729,16 @@ def device_findings(
     dead_days=DEAD_DAYS,
     editor="",
     unused_days=UNUSED_DAYS,
+    stale_hours=STALE_HOURS,
+    names=None,
 ):
     """batteries, devices which went quiet, unreachable devices, rules and
-    devices with errors, devices and rules unused for months"""
+    devices with errors, devices and rules unused for months, references to
+    devices which don't exist, outdated forecasts.
+
+    names: all device names of FHEM (also those not in infos, e.g. snippets)"""
     now = now or datetime.datetime.now()
+    names = set(infos) | set(names or ())
     findings = []
     for name in sorted(infos, key=str.lower):
         info = infos[name]
@@ -578,9 +752,15 @@ def device_findings(
         if str(info.get("disable", "0")) == "1":
             continue
         if info.get("TYPE") in RULE_TYPES:
-            findings += rule_findings(name, info, lang, editor, set(infos))
-        elif is_device(info):
-            findings += single_device_findings(name, info, lang, now, dead_days)
+            findings += rule_findings(name, info, lang, editor, names)
+            continue
+        ref = missing_ref_finding(name, info, names, lang)
+        if ref is not None:
+            findings.append(ref)
+        if is_device(info):
+            findings += single_device_findings(
+                name, info, lang, now, dead_days, stale_hours
+            )
     return findings
 
 
