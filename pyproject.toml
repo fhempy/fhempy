@@ -91,8 +91,8 @@ dbus-python = "==1.5.1"
 # esphome pins paho-mqtt 2, zeroconf, aioesphomeapi, pillow and filelock exactly and
 # conflicts with this group. fhempy runs it in its own worker venv
 # (core/worker_groups.py), the versions are only in esphome/manifest.json.
-# esphome = "==2026.11.2"
-# esphome-device-builder = "==1.30.0"
+# esphome = "==2026.11.3"
+# esphome-device-builder = "==1.30.2"
 goodwe = "==0.4.10"
 greeclimate = "==4.3.2"
 habluetooth = "==7.2.1"
