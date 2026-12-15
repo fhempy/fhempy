@@ -242,9 +242,13 @@ def uv_index_args():
 # greeclimate versions require <4. Both work with 3.x (kia_hyundai uses only
 # PKCS1_v1_5 and RSA), keeping 3.x avoids that every install of one of them
 # swaps pycryptodome while other modules have already imported it.
+# filelock: esphome pins filelock==4.2.6 exactly, which has known
+# vulnerabilities (fixed in 4.3.0). esphome only uses FileLock, which works the
+# same in 4.3.
 UV_OVERRIDES = [
     'netifaces; python_version < "0"',
     "pycryptodome>=3.24,<4",
+    "filelock>=4.3.0",
 ]
 
 
