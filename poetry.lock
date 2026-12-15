@@ -606,18 +606,18 @@ files = [
 
 [[package]]
 name = "async-upnp-client"
-version = "0.49.0"
+version = "0.49.2"
 description = "Async UPnP Client"
 optional = false
 python-versions = ">=3.11"
 groups = ["main", "all"]
 files = [
-    {file = "async_upnp_client-0.49.0-py3-none-any.whl", hash = "sha256:c9be3bb327a73a7c096cde4164926d4c3b2c317205d11397d10136bf560e95d6"},
-    {file = "async_upnp_client-0.49.0.tar.gz", hash = "sha256:b2306b2277471f3d3544d688159aa98ee656306af7f203a9e48386e9a94bfbd0"},
+    {file = "async_upnp_client-0.49.2-py3-none-any.whl", hash = "sha256:3493d91a34c2dba546f7412098bc6635cffc56732f1ff05ea13c698a95a6f1cf"},
+    {file = "async_upnp_client-0.49.2.tar.gz", hash = "sha256:cfbf926e7a43393f15fb597a7268de7c1e224893efffdf9bade4c5cc8da6c36f"},
 ]
 
 [package.dependencies]
-aiohttp = ">3.9.0,<4.0"
+aiohttp = ">=3.12.14,<4.0"
 defusedxml = ">=0.6.0"
 python-didl-lite = ">=1.5.0,<1.6.0"
 voluptuous = ">=0.15.2"
@@ -6671,4 +6671,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "791c3d9e6fa0b17b802e63634e9d7d70fbbf524ec004bc4ebebd6efc8e03ba7e"
+content-hash = "3fb4a36536ca8fe2f14571e5b6438c04a783d87bdbe8c4439027dd1c87026877"
