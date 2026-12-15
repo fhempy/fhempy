@@ -412,6 +412,17 @@ async def test_controller_and_device(mocker):
         await fake.send_event("node_updated", offline)
         await wait_for(lambda: devreadings.get("state") == "offline")
 
+        # a report from the device means it is reachable again, even if the
+        # server sends no node_updated with available true
+        await fake.send_event("attribute_updated", [5, "1/6/0", True])
+        await wait_for(lambda: devreadings.get("state") == "on")
+        assert controller.impl.nodes[5]["available"] is True
+
+        offline = light_node()
+        offline["available"] = False
+        await fake.send_event("node_updated", offline)
+        await wait_for(lambda: devreadings.get("state") == "offline")
+
         # share with another app
         await dev.Set(devhash, ["matter_5", "share"], {})
         await wait_for(lambda: devreadings.get("share_code") == "1234-567-8901")
