@@ -4,6 +4,7 @@ import subprocess
 import datetime
 import json
 import logging
+import time
 
 import pytest
 from tests.utils import mock_fhem
@@ -793,3 +794,109 @@ async def test_device_box_never_waits_for_a_slow_index(mocker, tmp_path, monkeyp
     assert again == box
     await module._index_task
     assert module._index_time > 0
+
+
+def test_pause_durations():
+    from fhempy.lib.doif_editor import pause
+
+    now = datetime.datetime(2026, 12, 15, 10, 0).timestamp()
+    assert pause.until("2h", now) == now + 7200
+    assert pause.until("30m", now) == now + 1800
+    assert pause.until("90", now) == now + 5400
+    assert pause.until("1d", now) == now + 86400
+    assert pause.until("1,5h", now) == now + 5400
+    # a clock time today, or tomorrow when it has passed
+    assert pause.until("18:00", now) == now + 8 * 3600
+    assert pause.until("06:00", now) == now + 20 * 3600
+    for bad in ("", "soon", "0h", "31d", "25:00", "-1h"):
+        with pytest.raises(ValueError):
+            pause.until(bad, now)
+    assert pause.end_text(now + 8 * 3600, now, "DE") == "18:00"
+    assert pause.end_text(now + 20 * 3600, now, "DE") == "morgen 06:00"
+    assert pause.end_text(now + 20 * 3600, now, "EN") == "tomorrow 06:00"
+    assert pause.end_text(now + 3 * 86400, now, "DE") == "Fr 10:00"
+    assert pause.end_text(now + 10 * 86400, now, "EN") == "25.12. 10:00"
+    paused = {"b": now + 7200, "a": now + 3600}
+    assert pause.summary(paused, now, "DE", {"a": "Licht"}) == (
+        "Licht bis 11:00, b bis 12:00"
+    )
+    title, message = pause.notification(paused, now, {})
+    assert title["DE"] == "2 Regeln pausiert"
+    assert message["EN"] == "- a until 11:00\n- b until 12:00"
+
+
+@pytest.mark.asyncio
+async def test_pause_rule(mocker, tmp_path, monkeypatch):
+    from fhempy.lib.core import notify
+
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("regeln", None)
+    mock_fhem.attributes["regeln"] = {}
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
+    mocker.patch.object(fhem, "CommandDeleteReading", mocker.AsyncMock())
+    publish = mocker.patch.object(notify, "publish", mocker.AsyncMock())
+    withdraw = mocker.patch.object(notify, "withdraw", mocker.AsyncMock())
+    module = doif_editor(logger)
+    hash = {"NAME": "regeln", "FHEMPYTYPE": "doif_editor"}
+    await module.Define(hash, ["regeln", "fhempy", "doif_editor"], {})
+    for _ in range(100):
+        if mock_fhem.readings["regeln"].get("state") == "ready":
+            break
+        await asyncio.sleep(0.05)
+    assert mock_fhem.readings["regeln"]["paused"] == 0
+
+    assert "invalid duration" in await module.set_pause(
+        hash, {"rule": "di_light", "duration": "soon"}
+    )
+    assert "not found" in await module.set_pause(
+        hash, {"rule": "missing", "duration": "2h"}
+    )
+    assert await module.set_pause(hash, {"rule": "di_light", "duration": "2h"}) == ""
+    assert any("di_light disable" in c for c in fake.commands)
+    assert 7190 < module.data["paused"]["di_light"] - time.time() < 7210
+    assert mock_fhem.readings["regeln"]["paused"] == 1
+    assert mock_fhem.readings["regeln"]["paused_rules"].startswith("di_light until ")
+    assert publish.call_args.args[1] == "paused"
+    assert "resume_all" in publish.call_args.kwargs["actions"][0]["cmd"]
+    overview = json.loads(await module.get_overview(hash, {}))
+    assert "di_light" in overview["paused"]
+    stored = json.loads(
+        (tmp_path / ".fhempy" / "doif_editor" / "regeln.json").read_text()
+    )
+    assert "di_light" in stored["paused"]
+
+    # the pause ends by itself
+    fake.commands.clear()
+    module.data["paused"]["di_light"] = time.time() + 0.1
+    await module.pauses_changed()
+    for _ in range(50):
+        if mock_fhem.readings["regeln"]["paused"] == 0:
+            break
+        await asyncio.sleep(0.05)
+    assert module.data["paused"] == {}
+    assert any("di_light enable" in c for c in fake.commands)
+    assert mock_fhem.readings["regeln"]["paused"] == 0
+    withdraw.assert_called_with(hash, "paused")
+    assert module.data["changes"][-1]["action"] == "resumed"
+
+    # switched on by hand: the pause is over, nothing is switched later
+    await module.set_pause(hash, {"rule": "di_light", "duration": "18:00"})
+    await module.set_enable(hash, {"rule": "di_light"})
+    assert module.data["paused"] == {}
+    assert module._pause_task is None
+
+    # resume and resume_all, a deleted rule is forgotten
+    await module.set_pause(hash, {"rule": "di_light", "duration": "1h"})
+    assert "not paused" in await module.set_resume(hash, {"rule": "other"})
+    assert await module.set_resume_all(hash, {}) == ""
+    assert module.data["paused"] == {}
+    await module.set_pause(hash, {"rule": "di_light", "duration": "1h"})
+    module.handle_global("RENAMED di_light di_hall")
+    assert list(module.data["paused"]) == ["di_hall"]
+    module.handle_global("DELETED di_hall")
+    assert module.data["paused"] == {}
+    await asyncio.sleep(0.05)
+    await module.Undefine(hash)
