@@ -541,6 +541,17 @@ class matter_controller:
         node = self.nodes.get(node_id)
         if node is not None:
             node["attributes"][path] = value
+            if node.get("available") is False:
+                # A report from the device proves it is reachable again. The
+                # Matter server doesn't always send a node_updated with
+                # available true after a reconnect, the node stayed offline.
+                node["available"] = True
+                self.logger.info(
+                    f"Node {node_id} sends reports again, marked available"
+                )
+                for device in self.devices_of(node_id):
+                    await device.node_updated()
+                return
         for device in self.devices_of(node_id):
             await device.attribute_updated(path, value)
 
