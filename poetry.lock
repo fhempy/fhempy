@@ -5234,14 +5234,14 @@ fixture = ["fixtures"]
 
 [[package]]
 name = "ring-doorbell"
-version = "0.11.0"
+version = "0.11.2"
 description = "A Python library to communicate with Ring Door Bell (https://ring.com/)"
 optional = false
 python-versions = ">=3.11"
 groups = ["all"]
 files = [
-    {file = "ring_doorbell-0.11.0-py3-none-any.whl", hash = "sha256:23bd23cbca863b694eb881710768e3b496e0e8eed00cd8d589da0ef827c7025a"},
-    {file = "ring_doorbell-0.11.0.tar.gz", hash = "sha256:9d2692c8886a68cce5a2bd00fa83f276973c81c2e1de2700eb42d75768f11b50"},
+    {file = "ring_doorbell-0.11.2-py3-none-any.whl", hash = "sha256:517aa5ddaa50b62a5f074a0451f6357c10188accb116aa9240886d84fc551c6f"},
+    {file = "ring_doorbell-0.11.2.tar.gz", hash = "sha256:e66e2a30bcb1eb39d74ac3d808455c94cff0b8ee8fb8834a1d4009cc6986258f"},
 ]
 
 [package.dependencies]
@@ -6669,4 +6669,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "b81bb0ece836209229f9aa28edbae5c14b17a758ac4c57ce29a9ee8db28a6968"
+content-hash = "0d2472ba0b4562af5a78314ebc73b9ad4d3705c64cec3e1e0d5ecd94e8299626"
