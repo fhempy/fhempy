@@ -2360,19 +2360,19 @@ files = [
 
 [[package]]
 name = "greeclimate"
-version = "4.3.2"
+version = "4.3.6"
 description = "Discover, connect and control Gree based minisplit systems"
 optional = false
 python-versions = ">=3.10"
 groups = ["all"]
 files = [
-    {file = "greeclimate-4.3.2-py3-none-any.whl", hash = "sha256:82caa3c6bd8273f67e0a66637c27def0532c49b884bc29f43a650662f2caadbf"},
-    {file = "greeclimate-4.3.2.tar.gz", hash = "sha256:32ce0f5f80df8d24db4cf0b296dda72e702b2072aa15b99d1cf528d4a9e7d04d"},
+    {file = "greeclimate-4.3.6-py3-none-any.whl", hash = "sha256:4e0b1300146b74911d187feb4d076ac83b2a625bea98c8d673b887ab52544e50"},
+    {file = "greeclimate-4.3.6.tar.gz", hash = "sha256:e778e6585e35c51146b8734041413d853847791f1e364c7f7cae77970beb7ea1"},
 ]
 
 [package.dependencies]
 ifaddr = ">=0.2.0,<0.3.0"
-pycryptodome = ">=3.24,<4.0"
+pycryptodome = ">=3.24,<5"
 
 [[package]]
 name = "greenlet"
@@ -6671,4 +6671,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "791c3d9e6fa0b17b802e63634e9d7d70fbbf524ec004bc4ebebd6efc8e03ba7e"
+content-hash = "e5cfa74b9c1957f09516876692b28317338fac1deca6b3f4f402014cb1d22d01"
