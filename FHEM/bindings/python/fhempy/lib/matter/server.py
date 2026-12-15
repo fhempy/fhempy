@@ -19,11 +19,11 @@ from ..core import child_process
 from ..core.shell_env import interactive_shell_env
 
 MATTER_SERVER_PACKAGE = "matter-server"
-MATTER_SERVER_VERSION = "1.4.0"
+MATTER_SERVER_VERSION = "1.6.1"
 NODE_WHEEL = "nodejs-wheel-binaries==24.19.0"
 NODE_MIN_VERSION = (22, 13)
 # name of the controller in other apps, set by the controller after connect
-# (--default-fabric-label of matter-server 1.4.0 isn't used for pairing)
+# (--default-fabric-label of matter-server isn't used for pairing)
 FABRIC_LABEL = "FHEM"
 NODE_WHEEL_MACHINES = ("x86_64", "amd64", "aarch64", "arm64")
 # --log-level of matter-server (applies to the log file)
