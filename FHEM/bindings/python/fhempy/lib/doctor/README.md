@@ -19,6 +19,9 @@ define doctor fhempy doctor
 | ⚠️ **Devices reporting errors** | the state of the device or module says error/failed |
 | 📜 **Errors in the FHEM log** | every log line of level 0–2, grouped (messages which only differ in numbers, addresses or line numbers are one entry with a count) and explained for known messages: missing module or Perl package, unknown command, missing Perl function, *Please define ... first*, network timeouts, Perl warnings and syntax errors, missing files and permissions |
 | 🕸️ **Unused for months** | devices, DOIF, notify and watchdog without any new reading for 90 days (attr `unused_days`), disabled ones too, and devices unreachable for that long (only readings other than state/availability/connection count, they are often refreshed while the device is gone); *Delete* removes them right from the list after a confirmation which lists the rules still using the device |
+| 🔗 **References to devices which don't exist** | a structure, LightScene, readingsGroup, readingsProxy or SVG naming a device which was renamed or deleted, an `IODev` pointing to nothing, a device list (`devices`, `hidden_devices`) of matter_bridge, mcp_server, dashboard ... with a name which doesn't exist (only plain names, `room=...` and regexps can't be checked) |
+| ⏳ **Outdated forecasts** | a weather or solar forecast (Weather, DWD_OpenData, PROPLANTA, SolarForecast, OPENWEATHER, openmeteo_weather, geosphere) without new data for 12 hours (attr `stale_hours`, 0 = off): rules using it work with old values |
+| 📦 **Python environments no longer needed** | fhempy modules with conflicting requirements get their own Python environment (`.fhempy/workers/<group>/venv`, often a few hundred MB). When all devices of the module are deleted, it is listed with its size; *Remove* frees the space, fhempy creates it again when the module is used again |
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
 
@@ -67,6 +70,7 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor unread_all` | shows the findings marked as read again |
 | `set doctor delete <name>` | deletes a device or rule listed as unused (nothing else) |
 | `set doctor fix save` / `fix motd` / `fix log:<id>` | saves, hides the security notice, marks a log entry as read |
+| `set doctor fix remove_env:<group>` | removes a Python environment listed as no longer needed (nothing else) |
 | `set doctor events_measure` | evaluates the events counted so far now |
 | `set doctor fix events:<name>` / `fix events:all` | event-on-change-reading for the readings no rule uses |
 | `set doctor fix events_undo:<name>` / `fix events_undo:all` | restores the old event attributes |
@@ -80,6 +84,7 @@ With a [notifications](../notifications/README.md) device, open errors also show
 
 | Attribute | |
 |---|---|
+| `stale_hours` | hours without new data after which a forecast counts as outdated (default 12, 0 = off) |
 | `dead_days` | days without a reading after which a device counts as quiet (default 7) |
 | `unused_days` | days without a reading after which a device or rule is listed as unused and can be deleted (default 90, `0`: off) |
 | `read_log` | `1` (default): errors of the FHEM log are shown, `0`: not |

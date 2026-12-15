@@ -751,3 +751,165 @@ async def test_event_diet(mocker, tmp_path, monkeypatch):
     assert module.event_applied == {}
     await module.Undefine(hash)
     assert "fhempy_setEventStats('doc', 0)" in fake.stats_calls[-1]
+
+
+def test_missing_references():
+    items = {
+        "lamp": dev("lamp"),
+        "s_all": dev("s_all", "structure", DEF="light lamp gone_lamp room=Kitchen"),
+        "scene": dev("scene", "LightScene", DEF="lamp old_lamp"),
+        "proxy": dev("proxy", "readingsProxy", DEF="old_sensor:temperature"),
+        "plot": dev("plot", "SVG", DEF="FileLog_old:temp:CURRENT"),
+        "rg": dev(
+            "rg",
+            "readingsGroup",
+            DEF="<Temperature> lamp:state,pct TYPE=CUL_HM:battery Temp.* gone:x",
+        ),
+        "plug": dev("plug", refs={"IODev": "old_gateway"}),
+        "bridge": dev(
+            "bridge",
+            "fhempy",
+            FHEMPYTYPE="matter_bridge",
+            refs={"devices": "lamp,renamed_lamp,room=Living", "hidden_devices": ""},
+        ),
+        "ok_struct": dev("ok_struct", "structure", DEF="light lamp"),
+    }
+    names = set(items) | {"snippet_dev"}
+    found = {
+        f["device"]: f
+        for f in checks.device_findings(items, "EN", now=NOW, names=names)
+        if f["kind"] == "missing_ref"
+    }
+    assert set(found) == {"s_all", "scene", "proxy", "plot", "rg", "plug", "bridge"}
+    assert found["s_all"]["title"] == "s_all refers to gone_lamp, which doesn't exist"
+    assert found["s_all"]["detail"] == "DEF: gone_lamp"
+    assert found["rg"]["detail"] == "DEF: gone"
+    assert found["plug"]["detail"] == "attr IODev: old_gateway"
+    assert found["bridge"]["detail"] == "attr devices: renamed_lamp"
+    assert found["plug"]["level"] == "warning"
+    assert found["plug"]["fixes"] == [{"open": "plug"}]
+    # a device which exists only as name (snippet) is no missing reference
+    items["snippet_user"] = dev("snippet_user", refs={"IODev": "snippet_dev"})
+    assert not [
+        f
+        for f in checks.device_findings(items, "EN", now=NOW, names=names)
+        if f["device"] == "snippet_user"
+    ]
+    de = checks.missing_ref_finding("scene", items["scene"], names, "DE")
+    assert de["title"] == "scene verweist auf old_lamp, das es nicht gibt"
+
+
+def test_stale_forecast():
+    items = {
+        "weather": dev("weather", "Weather", last="2026-12-04 20:00:00"),
+        "omw": dev(
+            "omw", "fhempy", FHEMPYTYPE="openmeteo_weather", last="2026-12-05 06:00:00"
+        ),
+        "fresh": dev("fresh", "DWD_OpenData", last="2026-12-05 10:00:00"),
+        "old": dev("old", "PROPLANTA", last="2026-11-20 10:00:00"),
+        "sensor": dev("sensor", last="2026-12-04 20:00:00"),
+    }
+    found = checks.device_findings(items, "EN", now=NOW)
+    stale = {f["device"]: f for f in found if f["kind"] == "stale"}
+    assert set(stale) == {"weather"}
+    assert stale["weather"]["title"] == "Forecast of weather is 16 hours old"
+    # quiet for days: the device is dead, not only the forecast outdated
+    assert "dead:old" in [f["id"] for f in found]
+    found = checks.device_findings(items, "DE", now=NOW, stale_hours=4)
+    stale = {f["device"]: f for f in found if f["kind"] == "stale"}
+    assert set(stale) == {"weather", "omw"}
+    assert stale["omw"]["title"] == "Vorhersage von omw ist 6 Stunden alt"
+    assert not [
+        f
+        for f in checks.device_findings(items, "EN", now=NOW, stale_hours=0)
+        if f["kind"] == "stale"
+    ]
+
+
+class FakeAssigner:
+    def __init__(self, groups):
+        # group -> modules
+        self.groups = groups
+
+    def assigned_group(self, module):
+        return next((g for g, m in self.groups.items() if module in m), None)
+
+    def families_in(self, group):
+        return list(self.groups.get(group, []))
+
+    def families(self):
+        return self
+
+    def members(self, key):
+        return [key]
+
+
+def test_unused_worker_envs(tmp_path):
+    from fhempy.lib.doctor import envs
+
+    for group, size in (("esphome", 2048), ("gree_climate", 1024), ("tuya", 10)):
+        venv = tmp_path / group / "venv" / "lib"
+        venv.mkdir(parents=True)
+        (venv / "pkg.py").write_bytes(b"x" * size)
+    (tmp_path / "esphome.sock").write_text("")
+    assigner = FakeAssigner(
+        {"esphome": ["esphome"], "gree_climate": ["gree_climate", "gree_ac"]}
+    )
+    found = envs.scan({"esphome", "tuya"}, tmp_path, assigner)
+    assert [e["group"] for e in found] == ["gree_climate"]
+    assert found[0]["modules"] == ["gree_ac", "gree_climate"]
+    assert found[0]["size"] == 1024
+    assert envs.scan({"gree_ac", "esphome", "tuya"}, tmp_path, assigner) == []
+    assert envs.scan(set(), tmp_path / "missing", assigner) == []
+
+    findings = checks.module_findings(found, {"esphome"}, "EN")
+    assert findings[0]["id"] == "module:gree_climate"
+    assert findings[0]["title"] == (
+        "Python environment of gree_ac, gree_climate is no longer needed (1 MB)"
+    )
+    assert findings[0]["fixes"] == [
+        {"fix": "remove_env:gree_climate", "label": "removeEnv"}
+    ]
+    # a device of the module was defined again
+    assert checks.module_findings(found, {"gree_ac"}, "EN") == []
+    assert checks.size_text(3 * 1024**3) == "3.0 GB"
+
+    assert "invalid" in envs.remove("../x", tmp_path)
+    assert "no environment" in envs.remove("nope", tmp_path)
+    assert envs.remove("gree_climate", tmp_path) == ""
+    assert not (tmp_path / "gree_climate" / "venv").exists()
+
+
+@pytest.mark.asyncio
+async def test_remove_env_fix(mocker, tmp_path, monkeypatch):
+    from fhempy.lib.doctor import envs
+
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("doc", None)
+    mock_fhem.attributes["doc"] = {}
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
+    unused = [{"group": "gree_climate", "modules": ["gree_climate"], "size": 5}]
+    scan = mocker.patch.object(envs, "scan", return_value=unused)
+    remove = mocker.patch.object(envs, "remove", return_value="")
+    module = doctor(logger)
+    hash = {"NAME": "doc", "FHEMPYTYPE": "doctor"}
+    await module.Define(hash, ["doc", "fhempy", "doctor"], {})
+    for _ in range(100):
+        if mock_fhem.readings["doc"].get("state") not in (None, "starting"):
+            break
+        await asyncio.sleep(0.05)
+    assert "module:gree_climate" in [f["id"] for f in module.findings]
+    assert "in use" in await module.set_fix(hash, {"id": "remove_env:esphome"})
+    remove.assert_not_called()
+    assert await module.set_fix(hash, {"id": "remove_env:gree_climate"}) == ""
+    remove.assert_called_once_with("gree_climate")
+    scan.return_value = []
+    await module.check()
+    assert "module:gree_climate" not in [f["id"] for f in module.findings]
+    last = [c for c in fake.commands if "structChangeHist" in c][-1]
+    assert "refs => {map" in last and "names => [grep" in last
+    assert_valid_perl(last)
+    await module.Undefine(hash)
