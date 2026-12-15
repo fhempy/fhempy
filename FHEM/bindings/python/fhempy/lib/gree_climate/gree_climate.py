@@ -285,7 +285,12 @@ class gree_climate(generic.FhemModule):
         self.create_async_task(self.send_command())
 
     async def set_desiredTemp(self, hash, params):
-        self.device.target_temperature = params["temperature"]
+        try:
+            self.device.target_temperature = params["temperature"]
+        except ValueError:
+            # greeclimate >= 4.3.6 needs the temperature unit of the device
+            # (first status answer) before it accepts a target temperature
+            return "Temperature unit of the air conditioner not known yet, try again"
         self.create_async_task(self.send_command())
 
     async def set_fan_speed(self, hash, params):
