@@ -74,6 +74,26 @@ async def test_set_mode(mocker):
 
 
 @pytest.mark.asyncio
+async def test_set_desired_temp(mocker):
+    device, testhash, gree = await setup_device(mocker)
+
+    # no status answer yet: the unit of the device is unknown
+    ret = await device.Set(testhash, ["testac", "desiredTemp", "22"], {})
+    assert "not known yet" in ret
+
+    gree.packet_received(
+        state_packet(
+            Pow=1, Mod=1, SetTem=20, TemRec=0, TemUn=0, WdSpd=0, SwingLfRig=0, SwUpDn=0
+        ),
+        ("192.0.2.10", 7000),
+    )
+    await asyncio.sleep(0.2)
+    assert not await device.Set(testhash, ["testac", "desiredTemp", "22"], {})
+    await asyncio.sleep(0.2)
+    assert gree.target_temperature == 22
+
+
+@pytest.mark.asyncio
 async def test_set_while_not_found(mocker):
     # sets crashed with AttributeError while the device was not found
     mock_fhem.mock_module(mocker)
