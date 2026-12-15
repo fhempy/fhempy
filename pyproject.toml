@@ -35,10 +35,10 @@ python = ">=3.12,<3.16"
 websockets = "==17.4"
 pycryptodomex = "3.24.2"
 ifaddr = "==0.2.0"
-zeroconf = "==0.151.5"
+zeroconf = "==0.153.0"
 markdown2 = "2.5.5"
 requests = "2.34.2"
-async-upnp-client = "0.49.0"
+async-upnp-client = "0.49.2"
 packaging = "26.4"
 pexpect = "==4.9.0"
 aiofiles = "==25.1.0"
@@ -63,12 +63,12 @@ GitPython = "==3.2.1"
 pyaes = "==1.6.1"
 PyGObject = "<=3.50.0"
 aioblescan = "==0.2.14"
-aioesphomeapi = "==46.12.0"
+aioesphomeapi = "==46.25.1"
 aiohomekit = "==4.0.1"
 # aionefit 0.14 pins slixmpp 1.5.1 (CVE-2022-45197), nefit has its own copy
 alphaessopenapi = "==0.0.21"
 async-timeout = "==5.0.1"
-async-upnp-client = "==0.49.0"
+async-upnp-client = "==0.49.2"
 asyncssh = "==2.24.2"
 # aiomqtt 2 and meross-iot 0.4.10 need paho-mqtt 2, tuya needs 1.6.1. fhempy runs
 # them in their own worker process (core/worker_groups.py), their versions are
@@ -88,11 +88,12 @@ cryptography = [
     { version = "==48.0.1", markers = "platform_system == 'Darwin' and platform_machine == 'x86_64'" },
 ]
 dbus-python = "==1.5.1"
-# esphome pins paho-mqtt 2, zeroconf, aioesphomeapi, pillow and filelock exactly and
-# conflicts with this group. fhempy runs it in its own worker venv
-# (core/worker_groups.py), the versions are only in esphome/manifest.json.
-# esphome = "==2026.11.2"
-# esphome-device-builder = "==1.30.0"
+# esphome pins paho-mqtt 2, zeroconf, aioesphomeapi, pillow and filelock exactly.
+# Keep zeroconf and aioesphomeapi at esphome's versions, then esphome fits into
+# the fhempy process. paho-mqtt 2 conflicts with this group (tuya), so the
+# versions are only in esphome/manifest.json (core/worker_groups.py decides).
+# esphome = "==2026.11.3"
+# esphome-device-builder = "==1.30.2"
 goodwe = "==0.4.10"
 greeclimate = "==4.3.2"
 habluetooth = "==7.2.1"
