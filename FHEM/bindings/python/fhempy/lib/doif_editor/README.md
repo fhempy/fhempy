@@ -124,6 +124,23 @@ The tab *Relations* reads all DOIF, notify, at and watchdog devices:
 - day plan: what happens today (DOIF timers, waiting times, at)
 - changes: who changed which rule when, also changes made directly in FHEM
 
+## Pause a rule
+
+Guests, holidays, the cleaner is there: instead of switching a rule off and forgetting it, pause it.
+The pause button on the rule card or in the editor offers 1, 2, 4, 8 hours, a day or a time of day.
+The rule is switched off and comes back on by itself, also when fhempy was not running at that time.
+
+```
+set automations pause di_light 2h      # 30m, 2h, 1d or a time like 18:00 (at most 30 days)
+set automations resume di_light        # end the pause now
+set automations resume_all
+```
+
+Paused rules show *paused until 18:00* on their card (filter *Paused*). The readings `paused`
+(number) and `paused_rules` (`Light hall until 18:00, ...`) can be used in a notify or a dashboard.
+With a [notifications](../notifications/README.md) device the paused rules are listed in the notification center,
+with a button *Resume all*. Switching the rule on or off by hand ends its pause.
+
 Every device page gets a box *Who controls this?* and DOIF pages a button *Edit visually* (attribute
 `device_pages`, default 1).
 
@@ -133,6 +150,8 @@ Every device page gets a box *Who controls this?* and DOIF pages a button *Edit 
 |---|---|
 | `set automations input <name> <value>` | value of an input |
 | `set automations enable/disable <rule>` | switch a rule on or off |
+| `set automations pause <rule> <duration>` | switch a rule off, it comes back on by itself (30m, 2h, 1d, 18:00) |
+| `set automations resume <rule>` / `resume_all` | end a pause now |
 | `set automations run <rule> <case>` | execute a case now |
 | `set automations restore <rule> <version>` | restore a version |
 | `set automations recompute` | compute all values again |

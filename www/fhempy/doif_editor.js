@@ -47,7 +47,10 @@
       planEmpty: "Heute ist nichts mehr geplant.", nowLine: "jetzt", planTimer: "Zeitpunkt", planWait: "Wartezeit endet",
       planDone: "ausgeführt", planAt: "at", noChanges: "Noch keine Änderungen.", c_created: "angelegt", c_saved: "gespeichert",
       c_modified: "in FHEM geändert", c_defined: "in FHEM angelegt", c_deleted: "gelöscht", c_renamed: "umbenannt",
-      c_restored: "wiederhergestellt", c_enabled: "eingeschaltet", c_disabled: "ausgeschaltet", c_value: "Wert gespeichert",
+      c_restored: "wiederhergestellt", c_enabled: "eingeschaltet", c_disabled: "ausgeschaltet", c_paused: "pausiert bis", c_resumed: "Pause beendet",
+      pause: "Pausieren", pausedUntil: "pausiert bis {t}", resume: "Fortsetzen", pauseTitle: "{r} pausieren",
+      pauseHelp: "Die Regel wird ausgeschaltet und schaltet sich danach von selbst wieder ein.", pauseClock: "Oder bis Uhrzeit",
+      p_1h: "1 Stunde", p_2h: "2 Stunden", p_4h: "4 Stunden", p_8h: "8 Stunden", p_1d: "1 Tag", pausedN: "{n} pausiert", c_value: "Wert gespeichert",
       c_value_deleted: "Wert gelöscht", newValue: "Neuer Wert", valueTitle: "Bezeichnung", unit: "Einheit",
       start: "Start mit", mul: "× Faktor", add: "+ dazu", sub: "− weg", set: "= ersetzen durch", fixed: "fester Wert",
       dependsOn: "je nach", onlyIf: "nur wenn", src_reading: "Gerät", src_history: "Verlauf", src_time: "Uhrzeit/Tag",
@@ -123,7 +126,10 @@
       planEmpty: "Nothing more planned for today.", nowLine: "now", planTimer: "Time", planWait: "Wait ends",
       planDone: "executed", planAt: "at", noChanges: "No changes yet.", c_created: "created", c_saved: "saved",
       c_modified: "changed in FHEM", c_defined: "created in FHEM", c_deleted: "deleted", c_renamed: "renamed",
-      c_restored: "restored", c_enabled: "switched on", c_disabled: "switched off", c_value: "value saved",
+      c_restored: "restored", c_enabled: "switched on", c_disabled: "switched off", c_paused: "paused until", c_resumed: "pause ended",
+      pause: "Pause", pausedUntil: "paused until {t}", resume: "Resume", pauseTitle: "Pause {r}",
+      pauseHelp: "The rule is switched off and comes back on by itself afterwards.", pauseClock: "Or until a time",
+      p_1h: "1 hour", p_2h: "2 hours", p_4h: "4 hours", p_8h: "8 hours", p_1d: "1 day", pausedN: "{n} paused", c_value: "value saved",
       c_value_deleted: "value deleted", newValue: "New value", valueTitle: "Title", unit: "Unit",
       start: "Start with", mul: "× factor", add: "+ add", sub: "− subtract", set: "= replace by", fixed: "fixed value",
       dependsOn: "depending on", onlyIf: "only if", src_reading: "Device", src_history: "History", src_time: "Time/day",
@@ -252,7 +258,7 @@
   function dayOf(ts) { var d = new Date(ts * 1000); return DAYNAMES[S.lang][d.getDay()] + " " + pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "."; }
 
   var ICONS = {
-    bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', pause: '<path d="M9 5v14M15 5v14"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     back: '<path d="M15 18l-6-6 6-6"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4"/>', play: '<path d="M7 5v14l11-7z"/>', check: '<path d="M5 12l5 5 9-10"/>',
     warn: '<path d="M12 3 2 20h20zM12 10v4M12 17v.5"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/>',
@@ -383,6 +389,22 @@
     $dim.on("click", "[data-ok]", function () { if (onOk($dim.find(".mb")) !== false) $dim.remove(); });
     return $dim;
   }
+  // pause a rule: it is switched off and fhempy switches it on again
+  function pauseRule(name, title, done) {
+    var body = '<p class="rg-mu" style="margin:0 0 12px">' + esc(t("pauseHelp")) + '</p><div style="display:flex;flex-wrap:wrap;gap:8px">' +
+      ["1h", "2h", "4h", "8h", "1d"].map(function (k) { return '<button type="button" class="rg-btn" data-pz="' + k + '">' + esc(t("p_" + k)) + "</button>"; }).join("") +
+      "</div><label>" + esc(t("pauseClock")) + '</label><input type="time" class="rg-input" data-pzclock style="max-width:140px">';
+    function run(spec, $dim) {
+      setCmd("pause " + name + " " + spec, function (err) { if (err) toast(err); if ($dim) $dim.remove(); if (done) done(); });
+    }
+    var $dim = modal(t("pauseTitle", { r: title || name }), body, function ($b) {
+      var v = $b.find("[data-pzclock]").val();
+      if (!v) return false;
+      run(v, null); return true;
+    }, t("pause"));
+    $dim.on("click", "[data-pz]", function () { run($(this).attr("data-pz"), $dim); });
+  }
+  function pausedUntil(name) { var p = (S.overview && S.overview.paused) || {}; return p[name] || 0; }
   function toast(text) {
     var $m = $('<div class="rg-msg">' + esc(text) + "</div>");
     $("body").append($m);
@@ -824,7 +846,7 @@
       startedBy: "Startet bei", checkedOnly: "geprüft", trueNow: "trifft gerade zu", falseNow: "trifft gerade nicht zu",
       runCase: "Diesen Fall jetzt ausführen", quick: "Schnellstart", quickSub: "Wähle ein Rezept, fhempy fragt nur noch nach den Geräten.",
       suggestions: "Vorschläge aus deinem Alltag", accept: "Übernehmen", reject: "Nein danke", habitModel: "Dieser Vorschlag entscheidet mit vielen Werten in habits und kann nur so übernommen werden", allAuto: "Deine Automations",
-      f_all: "Alle", f_on: "Aktiv", f_off: "Aus", f_hint: "Mit Hinweisen", newAuto: "Neue Automation",
+      f_all: "Alle", f_on: "Aktiv", f_off: "Aus", f_paused: "Pausiert", f_hint: "Mit Hinweisen", newAuto: "Neue Automation",
       r_empty: "Leer beginnen", r_emptyD: "Alles selbst zusammenstellen",
       r_motion: "Licht bei Bewegung", r_motionD: "Bewegung → Licht an, nach 3 Min. ohne Bewegung aus",
       r_schedule: "Zeitplan", r_scheduleD: "Werktags um 7:00 an, um 22:00 aus",
@@ -896,7 +918,7 @@
       startedBy: "Starts on", checkedOnly: "checked", trueNow: "true right now", falseNow: "not true right now",
       runCase: "Run this case now", quick: "Quick start", quickSub: "Pick a recipe, fhempy only asks for the devices.",
       suggestions: "Suggestions from your daily routine", accept: "Accept", reject: "No thanks", habitModel: "This suggestion decides with many values in habits and can only be accepted as it is", allAuto: "Your automations",
-      f_all: "All", f_on: "Active", f_off: "Off", f_hint: "With hints", newAuto: "New automation",
+      f_all: "All", f_on: "Active", f_off: "Off", f_paused: "Paused", f_hint: "With hints", newAuto: "New automation",
       r_empty: "Start empty", r_emptyD: "Put it together yourself",
       r_motion: "Light on motion", r_motionD: "Motion → light on, off after 3 min without motion",
       r_schedule: "Schedule", r_scheduleD: "On at 7:00 on workdays, off at 22:00",
@@ -1775,6 +1797,8 @@
       (S.model && S.model.mode === "fhem" && !S.model.error ? '<button class="st-btn sm hide-s' + (S.pro ? " on" : "") + '" data-s="pro" title="' + attr(t("proHelp")) + ' (Ctrl+E)">' + icon("code", "s") + esc(S.pro ? t("proOff") : t("proOn")) + "</button>" : "") +
       '<button class="st-ib hide-s" data-s="undo" title="' + attr(t("undo")) + ' (Ctrl+Z)"' + (S.undo.length ? "" : " disabled") + ">" + icon("undo") + "</button>" +
       '<button class="st-ib hide-s" data-s="redo" title="' + attr(t("redo")) + ' (Ctrl+Y)"' + (S.redo.length ? "" : " disabled") + ">" + icon("redo") + "</button>" +
+      (r.isNew ? "" : pausedUntil(r.name) ? '<span class="st-pill a">' + esc(t("pausedUntil", { t: ago(pausedUntil(r.name)) })) + '</span><button type="button" class="st-btn sm" data-s="resume">' + esc(t("resume")) + "</button>" :
+        isDisabled() ? "" : '<button type="button" class="st-ib" data-s="pause" title="' + attr(t("pause")) + '">' + icon("pause") + "</button>") +
       (r.isNew ? "" : '<button class="st-tg' + (isDisabled() ? "" : " on") + '" data-s="enable" title="' + attr(isDisabled() ? t("disabled") : t("enabled")) + '"></button>') +
       '<button class="st-btn p" data-s="save"' + (miss.length && S.model && S.model.mode === "fhem" ? ' title="' + attr(t("missing", { n: miss.length })) + '"' : "") + ">" + icon("check", "s") + esc(t("save")) + "</button></div>" +
       '<div class="st-main"><aside class="st-pal' + (S.sheet ? " st-sheet" : "") + '"></aside><main class="st-canvas"></main><aside class="st-insp' + (S.sel && S.phoneInsp ? " st-sheet" : "") + '"></aside></div>' +
@@ -2527,7 +2551,17 @@
         case "redo": undo(false); break;
         case "enable":
           if (S.rule.isNew) return;
-          setCmd((isDisabled() ? "enable " : "disable ") + S.rule.name, function (err) { if (err) toast(err); getJSON("rule " + S.rule.name, function (d) { if (d.attrs) { S.rule.attrs.disable = d.attrs.disable; S.rule.readings = d.readings; renderStudio(); } }); });
+          setCmd((isDisabled() ? "enable " : "disable ") + S.rule.name, function (err) { if (err) toast(err); if (S.overview && S.overview.paused) delete S.overview.paused[S.rule.name]; getJSON("rule " + S.rule.name, function (d) { if (d.attrs) { S.rule.attrs.disable = d.attrs.disable; S.rule.readings = d.readings; renderStudio(); } }); });
+          break;
+        case "pause":
+        case "resume":
+          if (S.rule.isNew) return;
+          var after = function (err) {
+            if (err) toast(err);
+            loadOverview(function () { getJSON("rule " + S.rule.name, function (d) { if (d.attrs) { S.rule.attrs.disable = d.attrs.disable; S.rule.readings = d.readings; } renderStudio(); }); });
+          };
+          if (s === "resume") setCmd("resume " + S.rule.name, after);
+          else pauseRule(S.rule.name, S.rule.attrs.alias, after);
           break;
         case "add":
           if (phone()) { S.sheet = { ci: ci, z: $t.data("z") }; S.side = "blocks"; S.palQ = ""; renderStudio(); }
@@ -2984,7 +3018,7 @@
     var warn = health.filter(function (x) { return x.severity !== "info"; });
     if (warn.length) h += '<div class="rg-hint" data-act="tab" data-tab="health" style="cursor:pointer">' + icon("warn") + "<span>" + esc(t("health")) + ": " + esc(t("hints", { n: warn.length })) + "</span></div>";
     h += '<div class="hm-h" style="margin-top:6px"><b>' + esc(t("allAuto")) + '</b></div><div class="hm-bar"><div class="st-search" style="margin:0;flex:1;max-width:380px">' + icon("search", "s") + '<input data-filter placeholder="' + attr(t("search")) + '" value="' + attr(S.filter) + '"></div>' +
-      '<div class="st-chips">' + ["all", "on", "off", "hint"].map(function (k) { return '<span class="st-chip' + (f === k ? " on" : "") + '" data-lf="' + k + '">' + esc(t("f_" + k)) + "</span>"; }).join("") + "</div></div>";
+      '<div class="st-chips">' + ["all", "on", "off"].concat(Object.keys((S.overview && S.overview.paused) || {}).length ? ["paused"] : []).concat(["hint"]).map(function (k) { return '<span class="st-chip' + (f === k ? " on" : "") + '" data-lf="' + k + '">' + esc(t("f_" + k)) + "</span>"; }).join("") + "</div></div>";
     if (!rules.length) h += '<div class="rg-card rg-mu">' + esc(t("nothingYet")) + "</div>";
     var groups = {};
     rules.forEach(function (r) {
@@ -2993,6 +3027,7 @@
       var problems = health.filter(function (x) { return x.rules.indexOf(r.name) >= 0 && x.severity !== "info"; }).length;
       if (f === "on" && r.disabled) return;
       if (f === "off" && !r.disabled) return;
+      if (f === "paused" && !pausedUntil(r.name)) return;
       if (f === "hint" && !problems) return;
       r._problems = problems;
       var room = (r.room || "").split(",").filter(function (x) { return x && x !== "Automations" && x !== "Regeln" && x !== "fhempy"; })[0] || t("noRoom");
@@ -3003,7 +3038,8 @@
       groups[room].forEach(function (r) {
         var share = r.type === "DOIF" ? (r.visual === r.total ? "" : '<span class="rg-badge">' + esc(t("codeParts", { n: r.total - r.visual })) + "</span>") : '<span class="rg-badge v">' + esc(r.type) + "</span>";
         var reads = r.reads.slice(0, 3).map(devLabel).join(", "), writes = r.writes.slice(0, 3).map(devLabel).join(", ");
-        h += '<div class="hm-card' + (r.disabled ? " off" : "") + '" data-act="open" data-rule="' + attr(r.name) + '"><div class="t"><div class="n">' + esc(r.alias || r.name) + '</div><button class="rg-toggle' + (r.disabled ? "" : " on") + '" data-act="toggle" data-rule="' + attr(r.name) + '"></button></div>' +
+        h += '<div class="hm-card' + (r.disabled ? " off" : "") + '" data-act="open" data-rule="' + attr(r.name) + '"><div class="t"><div class="n">' + esc(r.alias || r.name) + '</div>' + (r.disabled ? "" : '<button type="button" class="hm-pz" data-act="pause" data-rule="' + attr(r.name) + '" title="' + attr(t("pause")) + '">' + icon("pause", "s") + "</button>") + '<button class="rg-toggle' + (r.disabled ? "" : " on") + '" data-act="toggle" data-rule="' + attr(r.name) + '"></button></div>' +
+          (pausedUntil(r.name) ? '<div><span class="rg-badge v hm-pzb">' + icon("pause", "s") + esc(t("pausedUntil", { t: ago(pausedUntil(r.name)) })) + '</span> <button type="button" class="st-btn sm" data-act="resume" data-rule="' + attr(r.name) + '">' + esc(t("resume")) + "</button></div>" : "") +
           '<div class="flow">' + (reads ? '<span class="a">' + icon("bolt", "s") + esc(reads) + "</span>" : "") + (writes ? '<span class="b">' + icon("play", "s") + esc(writes) + "</span>" : "") + "</div>" +
           (r.comment ? '<div class="d">' + esc(r.comment) + "</div>" : "") +
           '<div class="f">' + (r._problems ? '<span class="rg-badge a">' + icon("warn", "s") + r._problems + "</span>" : "") + share + '<span class="rg-mu rg-small rg-ml">' + esc(t("lastRun", { t: ago(r.last) })) + "</span></div></div>";
@@ -3036,6 +3072,8 @@
       ".hm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}" +
       ".hm-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:6px}" +
       ".hm-card:hover{border-color:var(--blue3);box-shadow:0 6px 18px rgba(16,24,40,.07)}.hm-card.off{opacity:.62}" +
+      ".hm-pz{border:0;background:transparent;color:var(--mu2);cursor:pointer;padding:4px;border-radius:8px;display:inline-flex}.hm-pz:hover{background:var(--line2);color:var(--tx)}" +
+      ".hm-pzb{display:inline-flex;gap:4px;align-items:center}" +
       ".hm-card .t{display:flex;align-items:center;gap:10px}.hm-card .n{font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}" +
       ".hm-card .flow{display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px}.hm-card .flow span{display:inline-flex;gap:4px;align-items:center;padding:2px 8px;border-radius:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       ".hm-card .flow .a{background:#FFF6E5;color:#8A5300}.hm-card .flow .b{background:#E9F7EF;color:#11643D}" +
@@ -3527,6 +3565,12 @@
           e.stopPropagation();
           var r = (S.overview.rules || []).filter(function (x) { return x.name === $t.attr("data-rule"); })[0];
           setCmd((r && r.disabled ? "enable " : "disable ") + $t.attr("data-rule"), function (err) { if (err) toast(err); loadOverview(render); }); break;
+        case "pause":
+          e.stopPropagation();
+          var pr = (S.overview.rules || []).filter(function (x) { return x.name === $t.attr("data-rule"); })[0];
+          pauseRule($t.attr("data-rule"), pr && pr.alias, function () { loadOverview(render); }); break;
+        case "resume":
+          e.stopPropagation(); setCmd("resume " + $t.attr("data-rule"), function (err) { if (err) toast(err); loadOverview(render); }); break;
         case "newvalue": openValue(""); break;
         case "openvalue": openValue($t.attr("data-name")); break;
         case "newinput": newInput(); break;

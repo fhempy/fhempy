@@ -22,8 +22,8 @@ import re
 import time
 
 from .. import fhem, generic, utils
-from ..core import catalog, fhemweb
-from . import evaluate, index, lint, parser, rooms, values
+from ..core import catalog, fhemweb, notify
+from . import evaluate, index, lint, parser, pause, rooms, values
 from .history import History
 
 ROOM = "Automations"
@@ -219,7 +219,10 @@ class doif_editor(generic.FhemModule):
             "rooms": [],
             "versions": {},
             "changes": [],
+            # rule -> timestamp when a paused rule is switched on again
+            "paused": {},
         }
+        self._pause_task = None
         self._room_members = {}
         self._room_task = None
         self._room_resolve_task = None
@@ -276,6 +279,17 @@ class doif_editor(generic.FhemModule):
                 },
                 "enable": {"args": ["rule"], "help": "Switches a rule on."},
                 "disable": {"args": ["rule"], "help": "Switches a rule off."},
+                "pause": {
+                    "args": ["rule", "duration"],
+                    "help": "Switches a rule off for a while, it comes back on by "
+                    "itself, e.g. set automations pause di_light 2h. Duration: "
+                    "30m, 2h, 1d or a time like 18:00 (at most 30 days).",
+                },
+                "resume": {
+                    "args": ["rule"],
+                    "help": "Ends the pause of a rule now and switches it on.",
+                },
+                "resume_all": {"help": "Ends all pauses now."},
                 "value_save": {
                     "args": ["data"],
                     "help": "Saves a computed value (used by the detail page).",
@@ -487,6 +501,7 @@ class doif_editor(generic.FhemModule):
         await self.find_history()
         await self.resolve_rooms()
         await self.compute_values()
+        await self.resume_due()
         self.create_async_task(self.value_loop, restart=True)
         self.refresh_catalog()
         await fhem.readingsSingleUpdate(self.hash, "state", "ready", 1)
@@ -578,6 +593,8 @@ class doif_editor(generic.FhemModule):
         words = str(value).split(" ")
         if len(words) < 2:
             return
+        if words[1] in self.data["paused"] and words[0] in ("DELETED", "RENAMED"):
+            self.pause_renamed(words[1], words[2] if words[0] == "RENAMED" else "")
         if not words[1].endswith(TEMP_SUFFIX):
             self._catalog_dirty = True
         if self.data["rooms"] and (
@@ -1138,6 +1155,7 @@ class doif_editor(generic.FhemModule):
                 "results": self._results,
                 "history": self._history is not None,
                 "rooms": rooms,
+                "paused": self.data["paused"],
                 "habits": await self.habit_suggestions(),
                 "now": time.time(),
             }
@@ -1966,10 +1984,128 @@ class doif_editor(generic.FhemModule):
         return str(result or "")
 
     async def set_enable(self, hash, params):
+        # switched on or off by hand: a pause of the rule is over
+        await self.drop_pause(params.get("rule", ""))
         return await self.switch_rule(params.get("rule", ""), True)
 
     async def set_disable(self, hash, params):
+        await self.drop_pause(params.get("rule", ""))
         return await self.switch_rule(params.get("rule", ""), False)
+
+    # --- pause --------------------------------------------------------------
+
+    async def set_pause(self, hash, params):
+        name = params.get("rule", "")
+        try:
+            end = pause.until(params.get("duration", ""), time.time())
+        except ValueError as exc:
+            return str(exc)
+        result = await self.switch_rule(name, False)
+        if result.endswith("not found"):
+            return result
+        self.data["paused"][name] = end
+        lang = await self.language()
+        self.add_change(name, "paused", pause.end_text(end, time.time(), lang))
+        await self.save_data()
+        await self.pauses_changed()
+        return result
+
+    async def set_resume(self, hash, params):
+        name = params.get("rule", "")
+        if name not in self.data["paused"]:
+            return f"{name} is not paused"
+        return await self.resume(name)
+
+    async def set_resume_all(self, hash, params):
+        errors = [await self.resume(name) for name in list(self.data["paused"])]
+        return "\n".join(e for e in errors if e)
+
+    async def resume(self, name):
+        self.data["paused"].pop(name, None)
+        result = await self.switch_rule(name, True)
+        if not result.endswith("not found"):
+            self.add_change(name, "resumed")
+        await self.save_data()
+        await self.pauses_changed()
+        return "" if result.endswith("not found") else result
+
+    async def drop_pause(self, name):
+        if self.data["paused"].pop(name, None) is not None:
+            await self.save_data()
+            await self.pauses_changed()
+
+    def pause_renamed(self, old, new):
+        """a paused rule was deleted (new empty) or renamed"""
+        end = self.data["paused"].pop(old, None)
+        if new and end is not None:
+            self.data["paused"][new] = end
+        self.create_async_task(self.pause_renamed_saved())
+
+    async def pause_renamed_saved(self):
+        await self.save_data()
+        await self.pauses_changed()
+
+    async def resume_due(self):
+        """switches on every rule whose pause is over (also pauses which
+        ended while fhempy was not running) and waits for the next end"""
+        now = time.time()
+        for name, end in sorted(self.data["paused"].items(), key=lambda i: i[1]):
+            if end <= now:
+                await self.resume(name)
+        await self.pauses_changed()
+
+    async def pauses_changed(self):
+        """readings, notification and the timer for the next end"""
+        if self._pause_task is not None and not self._pause_task.done():
+            if self._pause_task is not asyncio.current_task():
+                self._pause_task.cancel()
+        self._pause_task = None
+        self._overview_generation += 1
+        paused = dict(self.data["paused"])
+        now = time.time()
+        lang = await self.language()
+        aliases = await self.rule_aliases(list(paused)) if paused else {}
+        await fhem.readingsBeginUpdate(self.hash)
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "paused", len(paused))
+        await fhem.readingsBulkUpdateIfChanged(
+            self.hash, "paused_rules", pause.summary(paused, now, lang, aliases) or "-"
+        )
+        await fhem.readingsEndUpdate(self.hash, 1)
+        if not paused:
+            await notify.withdraw(self.hash, "paused")
+            return
+        title, message = pause.notification(paused, now, aliases)
+        await notify.publish(
+            self.hash,
+            "paused",
+            title,
+            message,
+            revision=",".join(sorted(paused)),
+            actions=[
+                notify.action(
+                    {"DE": "Alle fortsetzen", "EN": "Resume all"},
+                    f"set {self.hash['NAME']} resume_all",
+                ),
+                notify.link(
+                    {"DE": "Ansehen", "EN": "Show"}, f"?detail={self.hash['NAME']}"
+                ),
+            ],
+        )
+        if not self._stopping:
+            self._pause_task = self.create_async_task(
+                self.wait_for_pause_end(min(paused.values()))
+            )
+
+    async def wait_for_pause_end(self, end):
+        await asyncio.sleep(max(0.0, end - time.time()))
+        await self.resume_due()
+
+    async def rule_aliases(self, names):
+        infos = await self.fetch_rules(names)
+        return {
+            name: (info.get("attrs") or {}).get("alias", "")
+            for name, info in infos.items()
+        }
 
     async def set_value_save(self, hash, params):
         return await self.with_reply(params, self.value_save)
