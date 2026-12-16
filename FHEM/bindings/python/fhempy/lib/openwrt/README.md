@@ -182,6 +182,20 @@ A connection without handshake for 3 minutes is restarted (`ifup`, a DynDNS name
 growing pauses up to 15 minutes. After 5 minutes a warning goes to the notification center with a *Reconnect* button
 (`attr router notifications off` to switch it off).
 
+## Guest Wi-Fi
+
+```
+set router guest_wifi_on ssid=Guests schedule=08:00-22:00
+```
+
+creates a guest Wi-Fi on every radio with its own network (`10.45.0.0/24`, DHCP, firewall zone `fhguest`): only the
+internet, no access to the devices at home, the guests can't see each other. The password is generated if not given,
+the device page shows it with a QR code to print (the phone camera joins the Wi-Fi with it). `schedule=` switches it
+on and off by time with two lines in the crontab of the router (*System > Scheduled Tasks* in LuCI, marked
+`# fhempy guest wifi`), so it also works while FHEM is down. `guest_wifi_off` / `guest_wifi_on` switch it,
+`guest_wifi_schedule schedule=none` removes the times, `guest_wifi_remove` deletes it. Readings `guest_wifi`
+(`on`, `off`, `none`) and `guest_clients`.
+
 ## Own Wi-Fi
 
 ```

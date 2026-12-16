@@ -30,6 +30,7 @@ from ..wireguard_client import conf as wgconf
 from ..wireguard_client import services as wgservices
 from . import clients as cl
 from .basics import SetupMixin
+from .guest import GuestMixin
 from . import uci, vpn
 from .router import Router, RouterError
 
@@ -130,7 +131,7 @@ def read_qr(raw):
     return None
 
 
-class openwrt(SetupMixin, generic.FhemModule):
+class openwrt(SetupMixin, GuestMixin, generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.config = {}
