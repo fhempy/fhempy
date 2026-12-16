@@ -33,6 +33,7 @@ from .basics import SetupMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
+from .newdevices import NewDevicesMixin
 from . import uci, vpn
 from .router import Router, RouterError
 
@@ -133,7 +134,14 @@ def read_qr(raw):
     return None
 
 
-class openwrt(SetupMixin, GuestMixin, HostsMixin, ForwardsMixin, generic.FhemModule):
+class openwrt(
+    SetupMixin,
+    GuestMixin,
+    HostsMixin,
+    ForwardsMixin,
+    NewDevicesMixin,
+    generic.FhemModule,
+):
     def __init__(self, logger):
         super().__init__(logger)
         self.config = {}
