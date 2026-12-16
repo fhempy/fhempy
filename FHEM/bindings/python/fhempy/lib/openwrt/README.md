@@ -109,6 +109,22 @@ A static lease in the DHCP settings (LuCI: Network > DHCP and DNS > Static Lease
 gets it when it connects again (e.g. Wi-Fi off and on). Fixed addresses made in LuCI are shown, but fhempy leaves
 them alone.
 
+### Port forwards
+
+Make a device at home reachable from the internet (card *Port forwards*, or a command):
+
+```
+set router port_forward camera port=8443 to_port=443
+set router port_forward console port=3074 proto=udp
+set router port_forward_remove camera_8443
+```
+
+`proto` tcp, udp or both (default), `to_port` the port on the device (default the same), ranges like 5000-5010
+work too. The device gets a fixed address first, so the forward keeps pointing to it. A normal port forward of the
+firewall (LuCI: Network > Firewall > Port Forwards). fhempy refuses ports that are forwarded already or used by the
+VPN, shows the forwards made in LuCI and leaves them alone. Not offered when the router is an access point (the
+main router does that). Reading `port_forwards`: number of active forwards.
+
 ## VPN server
 
 ```
