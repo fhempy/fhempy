@@ -35,6 +35,7 @@ from .. import fhem, generic, utils
 from ..core import notify
 from ..wireguard import helper, remote
 from ..wireguard import wireguard as server
+from ..wireguard.qr_reader import read_wireguard_qr
 from ..wireguard.root import RootHelper
 from . import conf, services
 
@@ -294,6 +295,12 @@ class wireguard_client(RootHelper, generic.FhemModule):
                     "(FRITZ!Box, OpenWrt, fhempy wireguard...), easiest "
                     "through the device page (paste, file or QR code). Here: "
                     "the text base64 encoded.",
+                },
+                "read_qr": {
+                    "args": ["image"],
+                    "help": "Reads the WireGuard QR code of a photo (base64 "
+                    "image), used by the device page when the browser can't "
+                    "read the QR code itself.",
                 },
                 "connect": {"help": "Connect the VPN (also after a reboot)."},
                 "route": {
@@ -885,6 +892,18 @@ class wireguard_client(RootHelper, generic.FhemModule):
             return str(err)
         return await self.use_config(parsed)
 
+    async def set_read_qr(self, hash, params):
+        """the configuration of the WireGuard QR code in a photo, for the
+        device page (the browser can't read it or found nothing)"""
+        text, error = await read_wireguard_qr(params.get("image"), self.logger)
+        if error:
+            return f"ERROR: {error}"
+        try:
+            conf.parse(text)
+        except conf.ConfError as err:
+            return f"ERROR: {err}"
+        return "CONF:" + text
+
     async def use_config(self, parsed, adopted=None):
         """the new configuration, the error text or "" """
         # a taken over tunnel keeps its name (no second tunnel)
@@ -1374,14 +1393,20 @@ class wireguard_client(RootHelper, generic.FhemModule):
     def import_form(self):
         name = html.escape(json.dumps(self.hash["NAME"]).replace("<", JSON_LT))
         return (
-            "<form class='wgcImport' onsubmit='return wgcImport(this," + name + ")'>"
+            "<form class='wgcImport' data-dev='"
+            + html.escape(self.hash["NAME"])
+            + "' onsubmit='return wgcImport(this,"
+            + name
+            + ")'>"
             "<textarea name='conf' rows='8' placeholder='[Interface]&#10;"
             "PrivateKey = ...&#10;Address = ...&#10;&#10;[Peer]&#10;"
             "PublicKey = ...&#10;Endpoint = ...&#10;AllowedIPs = ...'></textarea>"
             "<div class='wgcRow'><label>.conf file <input type='file' "
             "accept='.conf,text/plain' onchange='wgcFile(this)'></label>"
             "<label>QR code (photo) <input type='file' accept='image/*' "
-            "capture='environment' onchange='wgcQr(this)'></label></div>"
+            "capture='environment' onchange='wgcQr(this," + name + ")'></label>"
+            "</div><small>Tip: a screenshot of the QR code can also be pasted "
+            "into the text box.</small><br>"
             "<small class='wgcMsg'></small>"
             "<button type='submit'>Connect</button></form>" + IMPORT_SCRIPT
         )
@@ -1841,30 +1866,73 @@ function wgcFile(input) {
     wgcMsg(input, file.name + " loaded");
   });
 }
-function wgcQr(input) {
-  var file = input.files && input.files[0];
-  if (!file) return;
-  if (!("BarcodeDetector" in window)) {
-    wgcMsg(input, "This browser can't read QR codes, please use the .conf "
-      + "file or paste the text (or try Chrome on a phone).");
+function wgcQrText(el, text) {
+  if (!text || text.indexOf("[Interface]") < 0) {
+    wgcMsg(el, "This QR code is not a WireGuard configuration.");
     return;
   }
+  el.closest("form").elements.namedItem("conf").value = text;
+  wgcMsg(el, "QR code read, press Connect.");
+}
+function wgcQrServer(el, dev, file) {
+  // fhempy reads a smaller copy of the photo (works in every browser)
+  wgcMsg(el, "Reading the QR code ...");
+  createImageBitmap(file).then(function(img) {
+    var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    // without "=" padding: FHEM would read "x=" as a named argument
+    var b64 = canvas.toDataURL("image/jpeg", 0.92).split(",")[1].replace(/=+$/, "");
+    var body = new URLSearchParams();
+    body.append("cmd", "set " + dev + " read_qr " + b64);
+    body.append("XHR", "1");
+    var csrf = document.body.getAttribute("fwcsrf");
+    if (csrf) body.append("fwcsrf", csrf);
+    return fetch(FW_root, {method: "POST", body: body}).then(function(r) { return r.text(); });
+  }).then(function(answer) {
+    answer = (answer || "").trim();
+    if (answer.indexOf("CONF:") === 0) wgcQrText(el, answer.substring(5));
+    else wgcMsg(el, answer.replace(/^ERROR: /, "") || "QR code not readable.");
+  }).catch(function(e) { wgcMsg(el, "QR code not readable: " + e); });
+}
+function wgcQrImage(el, dev, file) {
+  // the browser reads it itself where it can (Chrome on Android, Safari on
+  // macOS), otherwise or if it finds nothing fhempy reads it
+  if (!("BarcodeDetector" in window)) { wgcQrServer(el, dev, file); return; }
   createImageBitmap(file).then(function(img) {
     return new BarcodeDetector({formats: ["qr_code"]}).detect(img);
   }).then(function(codes) {
     var text = codes.length ? codes[0].rawValue : "";
-    if (text.indexOf("[Interface]") < 0) {
-      wgcMsg(input, "No WireGuard QR code found in the photo.");
-      return;
-    }
-    input.closest("form").elements.namedItem("conf").value = text;
-    wgcMsg(input, "QR code read");
-  }).catch(function(e) { wgcMsg(input, "QR code not readable: " + e); });
+    if (text.indexOf("[Interface]") >= 0) wgcQrText(el, text);
+    else wgcQrServer(el, dev, file);
+  }).catch(function() { wgcQrServer(el, dev, file); });
+}
+function wgcQr(input, dev) {
+  var file = input.files && input.files[0];
+  if (file) wgcQrImage(input, dev, file);
+  input.value = "";
+}
+if (!window.wgcPasteHooked) {
+window.wgcPasteHooked = true;
+document.addEventListener("paste", function(ev) {
+  // a pasted screenshot of the QR code
+  var form = ev.target.closest && ev.target.closest("form.wgcImport");
+  if (!form || !ev.clipboardData) return;
+  var items = Array.prototype.slice.call(ev.clipboardData.items || []);
+  var item = items.find(function(i) { return i.type.indexOf("image/") === 0; });
+  if (!item) return;
+  ev.preventDefault();
+  wgcQrImage(form.elements.namedItem("conf"), form.dataset.dev, item.getAsFile());
+});
 }
 function wgcImport(form, dev) {
   var text = form.elements.namedItem("conf").value.trim();
   if (!text) { wgcMsg(form, "Paste the configuration first."); return false; }
-  var b64 = btoa(String.fromCharCode.apply(null, new TextEncoder().encode(text)));
+  // without "=" padding: FHEM would read "x=" as a named argument
+  var b64 = btoa(String.fromCharCode.apply(null, new TextEncoder().encode(text)))
+    .replace(/=+$/, "");
   wgcMsg(form, "Connecting ...");
   FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + dev + " import " + b64)
     + "&XHR=1", function(r) {

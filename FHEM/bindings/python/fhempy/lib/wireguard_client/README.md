@@ -169,6 +169,7 @@ as it is. Routing rules for it in a taken over tunnel (`PostUp`) are not taken o
 - WireGuard has no events: the module reads `wg show` every `interval` seconds. The handshake is renewed every
   2 minutes while the tunnel works (`PersistentKeepalive` 25 s is added if the configuration has none), older than
   3 minutes means no connection.
-- The QR code is read by the browser (BarcodeDetector, e.g. Chrome on Android). Other browsers: use the file or
-  paste the text.
+- The QR code is read by the browser where it can (Chrome on Android, Safari on macOS). Otherwise, or if the browser
+  finds nothing, the page sends a smaller copy of the photo to fhempy, which reads it (`zxing-cpp`, installed on first
+  use, also sharpens slightly blurred photos). A screenshot of the QR code can be pasted into the text box too.
 - Only IPv4 networks are checked for conflicts.
