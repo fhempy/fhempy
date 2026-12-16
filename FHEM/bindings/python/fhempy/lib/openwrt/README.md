@@ -125,6 +125,22 @@ firewall (LuCI: Network > Firewall > Port Forwards). fhempy refuses ports that a
 VPN, shows the forwards made in LuCI and leaves them alone. Not offered when the router is an access point (the
 main router does that). Reading `port_forwards`: number of active forwards.
 
+### New devices
+
+When a device joins that the router has never seen, fhempy sends a notification (fhempy module `notifications`)
+with the buttons *Known* and *Block*. At the first start every device there is known. The device list shows new
+devices with the same buttons.
+
+```
+set router device_known aa:bb:cc:dd:ee:ff
+set router device_block aa:bb:cc:dd:ee:ff
+set router device_unblock aa:bb:cc:dd:ee:ff
+```
+
+A blocked device gets no internet and reaches nothing at home or on the router: two firewall rules with its MAC
+address (LuCI: Network > Firewall > Traffic Rules, `fhempy block ...`). Readings `new_devices` (not yet confirmed)
+and `last_new_device`. `attr router new_device_notifications off`: readings only, no notification.
+
 ## VPN server
 
 ```

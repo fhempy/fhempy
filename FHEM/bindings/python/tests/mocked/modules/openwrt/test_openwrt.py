@@ -283,7 +283,8 @@ async def module(mocker, tmp_path, monkeypatch):
         published.append(key)
 
     async def withdraw(hash, key):
-        published.remove(key)
+        if key in published:
+            published.remove(key)
 
     mocker.patch.object(openwrt.notify, "publish", publish)
     mocker.patch.object(openwrt.notify, "withdraw", withdraw)
@@ -1040,3 +1041,51 @@ async def test_port_forward(module):
         module.hash, {"device": TV, "port": "80"}
     )
     assert "Port forwards" not in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_new_devices(module, mocker):
+    from fhempy.lib.openwrt import newdevices
+
+    mocker.patch.object(newdevices, "WIFI_SETTLE", 0)
+    uci = module.router.uci
+    # first start: what is there now is known, no notification
+    assert sorted(module.config["known_devices"]) == sorted([PHONE, TV])
+    assert not [k for k in module.published if k.startswith("new_")]
+    new = "aa:bb:cc:dd:ee:99"
+    module.router.stations[new] = -60
+    module.router.events.put_nowait(
+        f"Mon Dec 16 10:00:00 2026 daemon.info hostapd: phy1-ap0: AP-STA-CONNECTED {new}"
+    )
+    await wait_for(lambda: "new_aabbccddee99" in module.published)
+    assert readings()["new_devices"] == 1
+    assert readings()["last_new_device"] == f"? {new}"
+    page = module.detail_html()
+    assert "<b>new</b>" in page and f"device_known {new}" in page
+    # only once
+    await module.update()
+    assert module.published.count("new_aabbccddee99") == 1
+    # known
+    assert await module.set_device_known(module.hash, {"device": new}) is None
+    assert "new_aabbccddee99" not in module.published
+    assert new in module.config["known_devices"]
+    assert readings()["new_devices"] == 0
+    # block and allow again
+    assert await module.set_device_block(module.hash, {"device": new}) is None
+    rule = uci["firewall"][newdevices.block_section(new)]
+    assert rule["src_mac"] == [new] and rule["target"] == "REJECT"
+    assert rule["dest"] == "*" and rule["src"] == "lan"
+    assert "dest" not in uci["firewall"][newdevices.block_section(new) + "_in"]
+    assert "<b>blocked</b>" in module.detail_html()
+    assert await module.set_device_unblock(module.hash, {"device": new}) is None
+    assert not [n for n in uci["firewall"] if n.startswith("fh_block")]
+    assert "not blocked" in await module.set_device_unblock(
+        module.hash, {"device": new}
+    )
+    # notifications off: reading only
+    module._attr_new_device_notifications = "off"
+    other = "aa:bb:cc:dd:ee:98"
+    module.router.stations[other] = -60
+    await module.update()
+    assert readings()["new_devices"] == 1
+    assert "new_aabbccddee98" not in module.published
