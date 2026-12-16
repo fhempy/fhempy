@@ -752,13 +752,14 @@ async def test_tunnel_from_qr_photo(module):
     buffer = io.BytesIO()
     segno.make("hello", error="l").save(buffer, kind="png", scale=6)
     image = base64.b64encode(buffer.getvalue()).decode()
-    assert "no WireGuard QR code" in await module.set_tunnel_qr(
+    assert "not a WireGuard configuration" in await module.set_tunnel_qr(
         module.hash, {"image": image}
     )
     assert (await module.set_tunnel_qr(module.hash, {"image": "bm9wZQ"})).startswith(
         "ERROR"
     )
-    assert "owQr(this" in module.detail_html()
+    page = module.detail_html()
+    assert "owQr(this" in page and "owImportForm" in page and "owPasteHooked" in page
 
 
 @pytest.mark.asyncio

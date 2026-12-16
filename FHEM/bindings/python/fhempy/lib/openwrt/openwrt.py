@@ -25,6 +25,7 @@ from ..core import notify
 from ..wireguard import keys
 from ..wireguard import network as wgnetwork
 from ..wireguard import remote
+from ..wireguard.qr_reader import read_wireguard_qr
 from ..wireguard.wireguard import FHEM_PORTS_COMMAND, qr_image
 from ..wireguard_client import conf as wgconf
 from ..wireguard_client import services as wgservices
@@ -53,8 +54,6 @@ TUNNEL_NAME = re.compile(vpn.TUNNEL_NAME)
 LOG_LINES = 60
 DEFAULT_FHEM_PORT = 8083
 EVENT_RETRY = 30
-# photo of a QR code sent by the device page (downscaled there)
-MAX_QR_IMAGE = 2 * 1024 * 1024
 MAX_PING = 20
 WIFI_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
@@ -116,22 +115,6 @@ def parse_ips(value):
         if ip not in result:
             result.append(ip)
     return result
-
-
-def read_qr(raw):
-    """text of the first QR code in an image (blocking)"""
-    import io
-
-    import zxingcpp
-    from PIL import Image
-
-    with Image.open(io.BytesIO(raw)) as image:
-        image.load()
-        codes = zxingcpp.read_barcodes(image.convert("L"))
-    for code in codes:
-        if code.text:
-            return code.text
-    return None
 
 
 class openwrt(
@@ -1333,25 +1316,9 @@ class openwrt(
     async def set_tunnel_qr(self, hash, params):
         """the text of the WireGuard QR code in a photo, for browsers
         without BarcodeDetector (iPhone, Firefox, desktop)"""
-        from ..pkg_installer import check_and_install_dependencies
-
-        try:
-            raw = base64.b64decode(
-                str(params.get("image") or "")
-                + "=" * (-len(params.get("image") or "") % 4)
-            )
-        except ValueError:
-            return "ERROR: not an image"
-        if not raw or len(raw) > MAX_QR_IMAGE:
-            return "ERROR: the photo is empty or too big"
-        await check_and_install_dependencies("openwrt/qr")
-        try:
-            text = await utils.run_blocking(functools.partial(read_qr, raw))
-        except Exception as err:  # broken image or missing library
-            self.logger.debug("QR code not readable", exc_info=True)
-            return f"ERROR: QR code not readable ({err})"
-        if not text or "[Interface]" not in text:
-            return "ERROR: no WireGuard QR code found in the photo"
+        text, error = await read_wireguard_qr(params.get("image"), self.logger)
+        if error:
+            return f"ERROR: {error}"
         try:
             wgconf.parse(text)
         except wgconf.ConfError as err:
@@ -1808,7 +1775,9 @@ class openwrt(
             "fhempy wireguard, a VPN provider). Connections set up in LuCI are "
             "listed too: fhempy watches and reconnects them.</p>"
             + "".join(rows)
-            + "<form onsubmit='return owImport(this,"
+            + "<form class='owImportForm' data-dev='"
+            + html.escape(self.hash["NAME"])
+            + "' onsubmit='return owImport(this,"
             + name
             + ")'><b>New VPN "
             "connection</b><label>Name (a-z, 0-9)<input name='name' required "
@@ -1817,8 +1786,9 @@ class openwrt(
             "placeholder='[Interface] ...'></textarea></label><input type='file' "
             "accept='.conf,text/plain' onchange='owFile(this)'><label>QR code "
             "(photo)<input type='file' accept='image/*' capture='environment' "
-            "onchange='owQr(this," + name + ")'></label><small class='owQrMsg'>"
-            "</small><button "
+            "onchange='owQr(this," + name + ")'></label><small>Tip: a "
+            "screenshot of the QR code can also be pasted into the text box."
+            "</small><small class='owQrMsg'></small><button "
             "type='submit'>Connect</button></form></div>"
         )
 
@@ -1934,12 +1904,12 @@ function owQrText(input, text) {
 function owQrServer(input, dev, file) {
   // the browser can't read QR codes: fhempy reads a smaller copy of the photo
   createImageBitmap(file).then(function(img) {
-    var scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+    var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
     var canvas = document.createElement("canvas");
     canvas.width = Math.round(img.width * scale);
     canvas.height = Math.round(img.height * scale);
     canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-    var b64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1].replace(/=+$/, "");
+    var b64 = canvas.toDataURL("image/jpeg", 0.92).split(",")[1].replace(/=+$/, "");
     var body = new URLSearchParams();
     body.append("cmd", "set " + dev + " tunnel_qr " + b64);
     body.append("XHR", "1");
@@ -1953,16 +1923,35 @@ function owQrServer(input, dev, file) {
     else owQrMsg(input, answer.replace(/^ERROR: /, "") || "QR code not readable.");
   }).catch(function(e) { owQrMsg(input, "QR code not readable: " + e); });
 }
-function owQr(input, dev) {
-  var file = input.files && input.files[0];
-  if (!file) return;
-  if (!("BarcodeDetector" in window)) { owQrServer(input, dev, file); return; }
+function owQrImage(el, dev, file) {
+  // the browser reads it itself where it can, otherwise or if it finds
+  // nothing fhempy reads it
+  if (!("BarcodeDetector" in window)) { owQrServer(el, dev, file); return; }
   createImageBitmap(file).then(function(img) {
     return new BarcodeDetector({formats: ["qr_code"]}).detect(img);
   }).then(function(codes) {
-    if (codes.length) owQrText(input, codes[0].rawValue);
-    else owQrServer(input, dev, file);
-  }).catch(function() { owQrServer(input, dev, file); });
+    var text = codes.length ? codes[0].rawValue : "";
+    if (text.indexOf("[Interface]") >= 0) owQrText(el, text);
+    else owQrServer(el, dev, file);
+  }).catch(function() { owQrServer(el, dev, file); });
+}
+function owQr(input, dev) {
+  var file = input.files && input.files[0];
+  if (file) owQrImage(input, dev, file);
+  input.value = "";
+}
+if (!window.owPasteHooked) {
+window.owPasteHooked = true;
+document.addEventListener("paste", function(ev) {
+  // a pasted screenshot of the QR code
+  var form = ev.target.closest && ev.target.closest("form.owImportForm");
+  if (!form || !ev.clipboardData) return;
+  var items = Array.prototype.slice.call(ev.clipboardData.items || []);
+  var item = items.find(function(i) { return i.type.indexOf("image/") === 0; });
+  if (!item) return;
+  ev.preventDefault();
+  owQrImage(form.elements.namedItem("config"), form.dataset.dev, item.getAsFile());
+});
 }
 function owImport(form, dev) {
   var text = form.elements.namedItem("config").value;
