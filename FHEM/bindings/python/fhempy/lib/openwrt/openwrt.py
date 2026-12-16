@@ -31,6 +31,7 @@ from ..wireguard_client import services as wgservices
 from . import clients as cl
 from .basics import SetupMixin
 from .guest import GuestMixin
+from .hosts import HostsMixin, static_hosts
 from . import uci, vpn
 from .router import Router, RouterError
 
@@ -131,7 +132,7 @@ def read_qr(raw):
     return None
 
 
-class openwrt(SetupMixin, GuestMixin, generic.FhemModule):
+class openwrt(SetupMixin, GuestMixin, HostsMixin, generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.config = {}
@@ -354,7 +355,8 @@ class openwrt(SetupMixin, GuestMixin, generic.FhemModule):
 
     # --- extensions: every part of the module (basic setup, guest Wi-Fi, ...)
     # is a mixin class which names its attributes (ATTRS), set commands
-    # (SETS), page sections (HTML) and hooks (AFTER_UPDATE, ON_WIFI_CONNECT)
+    # (SETS), page sections (HTML) and hooks (AFTER_UPDATE, ON_WIFI_CONNECT,
+    # CLIENT_BUTTONS: html for a row of the device list)
 
     def js_name(self):
         return js(self.hash["NAME"])
@@ -1617,6 +1619,10 @@ class openwrt(SetupMixin, GuestMixin, generic.FhemModule):
                     f'"presence_add {mac}")\'>Presence</button>'
                 )
                 status = "online" if client.get("online") else "offline"
+            for hook in self.extension_hooks("CLIENT_BUTTONS"):
+                button += " " + hook(client)
+            fixed = static_hosts(self.uci).get(mac)
+            ip = (client.get("ip") or "-") + (" (fixed)" if fixed else "")
             signal = (
                 f" ({client['signal']} dBm)" if client.get("signal") is not None else ""
             )
@@ -1625,7 +1631,7 @@ class openwrt(SetupMixin, GuestMixin, generic.FhemModule):
                 "<td>{}</td><td>{}</td></tr>".format(
                     html.escape(client.get("name") or "-"),
                     html.escape(mac),
-                    html.escape(client.get("ip") or "-"),
+                    html.escape(ip),
                     html.escape(client.get("connection") or "-"),
                     html.escape(signal),
                     status,

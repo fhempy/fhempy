@@ -95,6 +95,20 @@ sign: not in the Wi-Fi, no answer in the neighbour table and no answer to a ping
 Phones which leave the Wi-Fi for a moment while sleeping stay present. The watched devices are in the attribute
 `presence` (`MAC=name, ...`), `set router presence_remove Phone` stops watching.
 
+### Fixed addresses
+
+*Fixed IP* in the device list: the device always gets its current address from the router. Or with a command:
+
+```
+set router static_ip phone-anna
+set router static_ip aa:bb:cc:dd:ee:ff ip=192.168.1.50 name=printer
+set router static_ip_remove phone-anna
+```
+
+A static lease in the DHCP settings (LuCI: Network > DHCP and DNS > Static Leases). With another address the device
+gets it when it connects again (e.g. Wi-Fi off and on). Fixed addresses made in LuCI are shown, but fhempy leaves
+them alone.
+
 ## VPN server
 
 ```

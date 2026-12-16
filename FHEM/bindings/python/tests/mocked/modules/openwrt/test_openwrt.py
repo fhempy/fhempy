@@ -915,3 +915,58 @@ async def test_network_setup(module, mocker):
     assert "main router gives out" in await module.set_network_setup(
         module.hash, {"dhcp_limit": "20"}
     )
+
+
+@pytest.mark.asyncio
+async def test_static_ip(module):
+    from fhempy.lib.openwrt import hosts
+
+    uci = module.router.uci
+    del uci["dhcp"]["cfg04"]  # the TV's lease from LuCI, back below
+    await module.update()
+    assert "Fixed IP" in module.detail_html()
+    # keeps its current address
+    assert await module.set_static_ip(module.hash, {"device": "phone-anna"}) is None
+    section = uci["dhcp"][hosts.host_section(PHONE)]
+    assert section["ip"] == "192.168.1.50" and section["name"] == "phone-anna"
+    assert section["mac"] == PHONE
+    page = module.detail_html()
+    assert "192.168.1.50 (fixed)" in page and "Release IP" in page
+    # address already used / outside the network / router
+    assert "fixed address of phone-anna" in await module.set_static_ip(
+        module.hash, {"device": TV, "ip": "192.168.1.50"}
+    )
+    assert "not in the home network" in await module.set_static_ip(
+        module.hash, {"device": TV, "ip": "10.0.0.5"}
+    )
+    assert "address of the router" in await module.set_static_ip(
+        module.hash, {"device": TV, "ip": "192.168.1.1"}
+    )
+    uci["dhcp"][hosts.host_section(PHONE)]["ip"] = "192.168.1.51"
+    await module.update()
+    assert "used by phone-anna right now" in await module.set_static_ip(
+        module.hash, {"device": TV, "ip": "192.168.1.50"}
+    )
+    # another address: device gets it on reconnect
+    answer = await module.set_static_ip(
+        module.hash, {"device": TV, "ip": "192.168.1.70", "name": "Living room TV"}
+    )
+    assert "gets 192.168.1.70 when it connects again" in answer
+    assert uci["dhcp"][hosts.host_section(TV)]["name"] == "Living-room-TV"
+    # a static lease made in LuCI is left alone
+    uci["dhcp"]["luci_tv"] = {".type": "host", "mac": TV, "ip": "192.168.1.61"}
+    del uci["dhcp"][hosts.host_section(TV)]
+    await module.update()
+    assert "set in LuCI" in await module.set_static_ip(module.hash, {"device": TV})
+    assert "remove it there" in await module.set_static_ip_remove(
+        module.hash, {"device": TV}
+    )
+    assert "fixed IP (LuCI)" in module.detail_html()
+    # release
+    assert (
+        await module.set_static_ip_remove(module.hash, {"device": "phone-anna"}) is None
+    )
+    assert hosts.host_section(PHONE) not in uci["dhcp"]
+    assert "has no fixed address" in await module.set_static_ip_remove(
+        module.hash, {"device": PHONE}
+    )
