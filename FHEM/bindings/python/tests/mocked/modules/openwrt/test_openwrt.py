@@ -698,3 +698,27 @@ async def test_tunnel_import_without_padding(module):
     assert "a-z" in await module.set_tunnel_import(
         module.hash, {"name": "Bad-Name", "config": config}
     )
+
+
+@pytest.mark.asyncio
+async def test_tunnel_from_qr_photo(module):
+    import io
+
+    import segno
+
+    text = base64.b64decode(tunnel_conf()).decode()
+    buffer = io.BytesIO()
+    segno.make(text, error="l").save(buffer, kind="png", scale=6)
+    image = base64.b64encode(buffer.getvalue()).decode().rstrip("=")
+    answer = await module.set_tunnel_qr(module.hash, {"image": image})
+    assert answer == "CONF:" + text
+    buffer = io.BytesIO()
+    segno.make("hello", error="l").save(buffer, kind="png", scale=6)
+    image = base64.b64encode(buffer.getvalue()).decode()
+    assert "no WireGuard QR code" in await module.set_tunnel_qr(
+        module.hash, {"image": image}
+    )
+    assert (await module.set_tunnel_qr(module.hash, {"image": "bm9wZQ"})).startswith(
+        "ERROR"
+    )
+    assert "owQr(this" in module.detail_html()

@@ -9,6 +9,7 @@ router, it only adds or deletes its own sections when one of its commands
 runs."""
 
 import asyncio
+import base64
 import functools
 import html
 import ipaddress
@@ -47,6 +48,8 @@ TUNNEL_NAME = re.compile(vpn.TUNNEL_NAME)
 LOG_LINES = 60
 DEFAULT_FHEM_PORT = 8083
 EVENT_RETRY = 30
+# photo of a QR code sent by the device page (downscaled there)
+MAX_QR_IMAGE = 2 * 1024 * 1024
 MAX_PING = 20
 WIFI_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
@@ -108,6 +111,22 @@ def parse_ips(value):
         if ip not in result:
             result.append(ip)
     return result
+
+
+def read_qr(raw):
+    """text of the first QR code in an image (blocking)"""
+    import io
+
+    import zxingcpp
+    from PIL import Image
+
+    with Image.open(io.BytesIO(raw)) as image:
+        image.load()
+        codes = zxingcpp.read_barcodes(image.convert("L"))
+    for code in codes:
+        if code.text:
+            return code.text
+    return None
 
 
 class openwrt(generic.FhemModule):
@@ -247,6 +266,12 @@ class openwrt(generic.FhemModule):
                     "help": "Connect the router to a VPN server elsewhere: "
                     "name (a-z, 0-9, up to 8) and the WireGuard configuration "
                     "(base64). Easier: the form on the device page.",
+                },
+                "tunnel_qr": {
+                    "args": ["image"],
+                    "help": "Reads the WireGuard QR code of a photo (base64 "
+                    "image), used by the device page when the browser can't "
+                    "read QR codes itself.",
                 },
                 "tunnel_traffic": {
                     "args": ["tunnel", "traffic"],
@@ -1264,6 +1289,34 @@ class openwrt(generic.FhemModule):
             )
         return None
 
+    async def set_tunnel_qr(self, hash, params):
+        """the text of the WireGuard QR code in a photo, for browsers
+        without BarcodeDetector (iPhone, Firefox, desktop)"""
+        from ..pkg_installer import check_and_install_dependencies
+
+        try:
+            raw = base64.b64decode(
+                str(params.get("image") or "")
+                + "=" * (-len(params.get("image") or "") % 4)
+            )
+        except ValueError:
+            return "ERROR: not an image"
+        if not raw or len(raw) > MAX_QR_IMAGE:
+            return "ERROR: the photo is empty or too big"
+        await check_and_install_dependencies("openwrt/qr")
+        try:
+            text = await utils.run_blocking(functools.partial(read_qr, raw))
+        except Exception as err:  # broken image or missing library
+            self.logger.debug("QR code not readable", exc_info=True)
+            return f"ERROR: QR code not readable ({err})"
+        if not text or "[Interface]" not in text:
+            return "ERROR: no WireGuard QR code found in the photo"
+        try:
+            wgconf.parse(text)
+        except wgconf.ConfError as err:
+            return f"ERROR: {err}"
+        return "CONF:" + text
+
     async def tunnel_command(self, params, change):
         await self.ensure_state()
         try:
@@ -1715,7 +1768,10 @@ class openwrt(generic.FhemModule):
             "pattern='[a-z0-9]{1,8}' placeholder='holiday'></label><label>"
             "WireGuard configuration<textarea name='config' rows='6' required "
             "placeholder='[Interface] ...'></textarea></label><input type='file' "
-            "accept='.conf,text/plain' onchange='owFile(this)'><button "
+            "accept='.conf,text/plain' onchange='owFile(this)'><label>QR code "
+            "(photo)<input type='file' accept='image/*' capture='environment' "
+            "onchange='owQr(this," + name + ")'></label><small class='owQrMsg'>"
+            "</small><button "
             "type='submit'>Connect</button></form></div>"
         )
 
@@ -1805,6 +1861,50 @@ function owFile(input) {
   var reader = new FileReader();
   reader.onload = function() { input.form.elements.namedItem("config").value = reader.result; };
   reader.readAsText(file);
+}
+function owQrMsg(input, text) {
+  input.form.querySelector(".owQrMsg").textContent = text;
+}
+function owQrText(input, text) {
+  if (!text || text.indexOf("[Interface]") < 0) {
+    owQrMsg(input, "No WireGuard QR code found in the photo.");
+    return;
+  }
+  input.form.elements.namedItem("config").value = text;
+  owQrMsg(input, "QR code read, press Connect.");
+}
+function owQrServer(input, dev, file) {
+  // the browser can't read QR codes: fhempy reads a smaller copy of the photo
+  createImageBitmap(file).then(function(img) {
+    var scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    var b64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1].replace(/=+$/, "");
+    var body = new URLSearchParams();
+    body.append("cmd", "set " + dev + " tunnel_qr " + b64);
+    body.append("XHR", "1");
+    var csrf = document.body.getAttribute("fwcsrf");
+    if (csrf) body.append("fwcsrf", csrf);
+    owQrMsg(input, "Reading the QR code ...");
+    return fetch(FW_root, {method: "POST", body: body}).then(function(r) { return r.text(); });
+  }).then(function(answer) {
+    answer = (answer || "").trim();
+    if (answer.indexOf("CONF:") === 0) owQrText(input, answer.substring(5));
+    else owQrMsg(input, answer.replace(/^ERROR: /, "") || "QR code not readable.");
+  }).catch(function(e) { owQrMsg(input, "QR code not readable: " + e); });
+}
+function owQr(input, dev) {
+  var file = input.files && input.files[0];
+  if (!file) return;
+  if (!("BarcodeDetector" in window)) { owQrServer(input, dev, file); return; }
+  createImageBitmap(file).then(function(img) {
+    return new BarcodeDetector({formats: ["qr_code"]}).detect(img);
+  }).then(function(codes) {
+    if (codes.length) owQrText(input, codes[0].rawValue);
+    else owQrServer(input, dev, file);
+  }).catch(function() { owQrServer(input, dev, file); });
 }
 function owImport(form, dev) {
   var text = form.elements.namedItem("config").value;

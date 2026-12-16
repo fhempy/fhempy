@@ -116,8 +116,9 @@ device page on the Pi as `/etc/wireguard/wgfhempy.conf`.
 
 ## VPN connections of the router
 
-Paste the WireGuard configuration of the other side (or choose the `.conf` file) in *New VPN connection* on the device
-page. As command (the configuration base64 encoded):
+Paste the WireGuard configuration of the other side, choose the `.conf` file or take a photo of its **QR code** in
+*New VPN connection* on the device page. The browser reads the QR code itself where it can (Chrome on Android),
+otherwise it sends a smaller copy of the photo to fhempy, which reads it (`zxing-cpp`, installed on first use). As command (the configuration base64 encoded):
 
 ```
 set router tunnel_import holiday <base64>

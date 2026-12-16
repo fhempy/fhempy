@@ -1,0 +1,6 @@
+{
+  "requirements": [
+    "pillow==13.0.0",
+    "zxing-cpp==3.2.2"
+  ]
+}

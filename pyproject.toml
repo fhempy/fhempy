@@ -154,6 +154,7 @@ volvocarsapi = "==0.6.0"
 warema-wms-controller = "==0.2.4"
 xmodem = "==0.5.0"
 yt-dlp = "==2026.11.23"
+zxing-cpp = "==3.2.2"
 
 [tool.poetry.group.dev.dependencies]
 tox = "4.67.17"
