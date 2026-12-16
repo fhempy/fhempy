@@ -783,3 +783,40 @@ async def test_router_setup(module, tmp_path):
         module.hash, {"hostname": "my router"}
     )
     assert basics.posix_tz("../etc/passwd") is None
+
+
+@pytest.mark.asyncio
+async def test_guest_wifi(module):
+    from fhempy.lib.openwrt import guest
+
+    assert "Schedule" in await module.set_guest_wifi_on(
+        module.hash, {"schedule": "8-22"}
+    )
+    assert (
+        await module.set_guest_wifi_on(
+            module.hash, {"ssid": "Guests", "schedule": "08:00-22:30"}
+        )
+        is None
+    )
+    uci = module.router.uci
+    assert uci["wireless"]["fhguest_radio0"]["ssid"] == "Guests"
+    assert uci["wireless"]["fhguest_radio1"]["isolate"] == "1"
+    assert uci["wireless"]["fhguest_radio1"]["network"] == "fhguest"
+    assert uci["network"]["fhguest"]["ipaddr"] == "10.45.0.1"
+    assert uci["firewall"]["fhguest"]["input"] == "REJECT"
+    assert uci["firewall"]["fhguest_wan"]["dest"] == "wan"
+    cron = [c for c in module.router.commands if guest.CRON_MARK in c][-1]
+    assert "0 8 * * * uci set wireless.fhguest_radio0.disabled=0" in cron
+    assert "30 22 * * *" in cron
+    assert readings()["guest_wifi"] == "on"
+    lines = guest.cron_lines(["fhguest_radio0"], ((8, 0), (22, 30)))
+    assert guest.schedule_of("\n".join(lines)) == "08:00-22:30"
+    assert "Guest Wi-Fi" in module.detail_html()
+    await module.set_guest_wifi_off(module.hash, {})
+    assert uci["wireless"]["fhguest_radio0"]["disabled"] == "1"
+    assert readings()["guest_wifi"] == "off"
+    await module.set_guest_wifi_on(module.hash, {})
+    assert uci["wireless"]["fhguest_radio0"]["disabled"] == "0"
+    await module.set_guest_wifi_remove(module.hash, {})
+    assert not [n for c in uci.values() for n in c if n.startswith("fhguest")]
+    assert readings()["guest_wifi"] == "none"
