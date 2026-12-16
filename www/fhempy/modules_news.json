@@ -1,5 +1,125 @@
 [
  {
+  "id": "google_translate_tts",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Google Translate speech as own text to speech module"
+  ],
+  "added": {
+   "version": "2.32.0",
+   "date": "2026-12-16"
+  },
+  "new": true
+ },
+ {
+  "id": "openwrt",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Fixed IP address per device",
+   "Guest Wi-Fi with QR code and schedule",
+   "New module to manage OpenWrt routers",
+   "Notify about new devices and block them"
+  ],
+  "added": {
+   "version": "2.32.0",
+   "date": "2026-12-16"
+  },
+  "new": true
+ },
+ {
+  "id": "esphome",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Zeroconf 0.153.0 and aioesphomeapi 46.25.1 so esphome needs no own environment",
+   "Esphome 2026.11.3 and esphome-device-builder 1.30.2",
+   "Install filelock 4.3 or newer instead of vulnerable 4.2.6"
+  ],
+  "new": false
+ },
+ {
+  "id": "gree_climate",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Greeclimate 4.3.6, clear message while temperature unit is unknown"
+  ],
+  "added": {
+   "version": "0.1.301",
+   "date": "2022-05-01"
+  },
+  "new": false
+ },
+ {
+  "id": "matter",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Update matter-server to 1.6.1",
+   "Device reports mark an offline node available again"
+  ],
+  "added": {
+   "version": "2.0.0",
+   "date": "2026-10-16"
+  },
+  "new": false
+ },
+ {
+  "id": "ring",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Ring_doorbell 0.11.2 (push listener retries failed registration)"
+  ],
+  "new": false
+ },
+ {
+  "id": "skodaconnect",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Lxml 6.2.1 (completes security fix of 6.2.0)"
+  ],
+  "new": false
+ },
+ {
+  "id": "smlight_ble_proxy",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Pysmlight 0.6.3"
+  ],
+  "new": false
+ },
+ {
+  "id": "doctor",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Missing device references, outdated forecasts, unused Python environments"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "doif_editor",
+  "version": "2.32.0",
+  "date": "2026-12-16",
+  "changes": [
+   "Pause a rule for a while, it comes back on by itself"
+  ],
+  "added": {
+   "version": "2.26.0",
+   "date": "2026-11-30"
+  },
+  "new": false
+ },
+ {
   "id": "piper",
   "version": "2.31.0",
   "date": "2026-12-14",
@@ -78,15 +198,6 @@
   "new": false
  },
  {
-  "id": "esphome",
-  "version": "2.30.5",
-  "date": "2026-12-13",
-  "changes": [
-   "Build firmware and install packages with lowest priority"
-  ],
-  "new": false
- },
- {
   "id": "tuya_smartlife",
   "version": "2.29.1",
   "date": "2026-12-12",
@@ -132,15 +243,6 @@
    "version": "0.1.704",
    "date": "2024-01-19"
   },
-  "new": false
- },
- {
-  "id": "ring",
-  "version": "2.28.4",
-  "date": "2026-12-10",
-  "changes": [
-   "Update ring_doorbell to 0.11.0 for oauthlib 4 (security fixes)"
-  ],
   "new": false
  },
  {
@@ -205,19 +307,6 @@
   "new": false
  },
  {
-  "id": "doif_editor",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Device box answers without waiting for the rule index"
-  ],
-  "added": {
-   "version": "2.26.0",
-   "date": "2026-11-30"
-  },
-  "new": false
- },
- {
   "id": "energie_gv_at",
   "version": "2.28.3",
   "date": "2026-12-09",
@@ -276,20 +365,6 @@
   "added": {
    "version": "0.1.629",
    "date": "2023-03-12"
-  },
-  "new": false
- },
- {
-  "id": "gree_climate",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off on the key of the state request",
-   "Back off while the air conditioner isn't found"
-  ],
-  "added": {
-   "version": "0.1.301",
-   "date": "2022-05-01"
   },
   "new": false
  },
@@ -406,78 +481,6 @@
   "added": {
    "version": "0.1.686",
    "date": "2023-12-16"
-  },
-  "new": false
- },
- {
-  "id": "rct_power",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the inverter doesn't answer",
-   "Drop unused import, keep api.py untouched"
-  ],
-  "added": {
-   "version": "0.1.226",
-   "date": "2022-02-11"
-  },
-  "new": false
- },
- {
-  "id": "seatconnect",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while login or updates fail"
-  ],
-  "new": false
- },
- {
-  "id": "skodaconnect",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while login or updates fail"
-  ],
-  "new": false
- },
- {
-  "id": "tibber",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the Tibber API isn't reachable"
-  ],
-  "added": {
-   "version": "0.1.691",
-   "date": "2023-12-25"
-  },
-  "new": false
- },
- {
-  "id": "tuya",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Broadcast listener without global statement and empty method",
-   "Reconnect when an offline device broadcasts again, back off instead of retrying every minute"
-  ],
-  "added": {
-   "version": "0.1.38",
-   "date": "2021-01-28"
-  },
-  "new": false
- },
- {
-  "id": "volvo_software_update",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the update page can't be fetched"
-  ],
-  "added": {
-   "version": "0.1.369",
-   "date": "2022-07-09"
   },
   "new": false
  }

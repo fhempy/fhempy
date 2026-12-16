@@ -2,6 +2,89 @@
 
 <!-- version list -->
 
+## v2.32.0 (2026-12-16)
+
+### Bug Fixes
+
+- **ci**: Tox installs everything from poetry.lock, no pip upgrade + downgrade
+  ([#1340](https://github.com/fhempy/fhempy/pull/1340),
+  [`2b8b772`](https://github.com/fhempy/fhempy/commit/2b8b772289ee06224ce323cc743d3042f2710946))
+
+- **core**: Async-upnp-client 0.49.2 (security fixes, no redirects)
+  ([#1334](https://github.com/fhempy/fhempy/pull/1334),
+  [`70496e6`](https://github.com/fhempy/fhempy/commit/70496e6c979f1b7adb81eea4558587121acdc296))
+
+- **esphome**: Esphome 2026.11.3 and esphome-device-builder 1.30.2
+  ([#1339](https://github.com/fhempy/fhempy/pull/1339),
+  [`a85ae13`](https://github.com/fhempy/fhempy/commit/a85ae1379a07906692b04c96ac6705f7247cf7a3))
+
+- **esphome**: Install filelock 4.3 or newer instead of vulnerable 4.2.6
+  ([#1332](https://github.com/fhempy/fhempy/pull/1332),
+  [`069d0f8`](https://github.com/fhempy/fhempy/commit/069d0f805df4fa81744a748b09a68da1bcfe0a67))
+
+- **gree_climate**: Greeclimate 4.3.6, clear message while temperature unit is unknown
+  ([#1336](https://github.com/fhempy/fhempy/pull/1336),
+  [`096300f`](https://github.com/fhempy/fhempy/commit/096300fdcf9ca7cca68cb9fc38558654e960bb24))
+
+- **matter**: Device reports mark an offline node available again
+  ([#1328](https://github.com/fhempy/fhempy/pull/1328),
+  [`009b3a0`](https://github.com/fhempy/fhempy/commit/009b3a0dbbf734b0cc250188ac57bdab45109fef))
+
+- **ring**: Ring_doorbell 0.11.2 (push listener retries failed registration)
+  ([#1335](https://github.com/fhempy/fhempy/pull/1335),
+  [`ac5109f`](https://github.com/fhempy/fhempy/commit/ac5109f0b2a12daa32d8a25cfd9eba5138acfb91))
+
+- **skodaconnect**: Lxml 6.2.1 (completes security fix of 6.2.0)
+  ([#1337](https://github.com/fhempy/fhempy/pull/1337),
+  [`979988f`](https://github.com/fhempy/fhempy/commit/979988fddbbafd63c9b55c0ebc0372ba9067e890))
+
+- **smlight_ble_proxy**: Pysmlight 0.6.3 ([#1338](https://github.com/fhempy/fhempy/pull/1338),
+  [`88c97ef`](https://github.com/fhempy/fhempy/commit/88c97ef40c0f2a0b43a769a4f3d59970707f9ac6))
+
+### Features
+
+- **doctor**: Missing device references, outdated forecasts, unused Python environments
+  ([#1331](https://github.com/fhempy/fhempy/pull/1331),
+  [`1740f89`](https://github.com/fhempy/fhempy/commit/1740f892ad0cab987e2bf9b97ab52a017dae2a8b))
+
+- **doif_editor**: Pause a rule for a while, it comes back on by itself
+  ([#1329](https://github.com/fhempy/fhempy/pull/1329),
+  [`0b4e293`](https://github.com/fhempy/fhempy/commit/0b4e293d48660fc7ca8b3667c834e37e8fa1ce30))
+
+- **esphome**: Zeroconf 0.153.0 and aioesphomeapi 46.25.1 so esphome needs no own environment
+  ([#1333](https://github.com/fhempy/fhempy/pull/1333),
+  [`cef6b8b`](https://github.com/fhempy/fhempy/commit/cef6b8b2666a6c58708e74c6e6c2afdf4188e965))
+
+- **google_translate_tts**: Google Translate speech as own text to speech module
+  ([#1326](https://github.com/fhempy/fhempy/pull/1326),
+  [`4c81851`](https://github.com/fhempy/fhempy/commit/4c81851f289af0fc9ef2f6406e94a468a4939701))
+
+- **matter**: Update matter-server to 1.6.1 ([#1330](https://github.com/fhempy/fhempy/pull/1330),
+  [`44b4cdc`](https://github.com/fhempy/fhempy/commit/44b4cdc18915bbbc5077ea81580ad9992903cc80))
+
+- **openwrt**: Fixed IP address per device ([#1347](https://github.com/fhempy/fhempy/pull/1347),
+  [`37572d8`](https://github.com/fhempy/fhempy/commit/37572d8f441efd91ea3a59b13b18bf75cfa63597))
+
+- **openwrt**: Guest Wi-Fi with QR code and schedule
+  ([#1346](https://github.com/fhempy/fhempy/pull/1346),
+  [`483bdbe`](https://github.com/fhempy/fhempy/commit/483bdbefe9e4a5063c1e4736740054dd2c3fe479))
+
+- **openwrt**: New module to manage OpenWrt routers
+  ([#1344](https://github.com/fhempy/fhempy/pull/1344),
+  [`3d91e9a`](https://github.com/fhempy/fhempy/commit/3d91e9af7c39486500bc21c209c6de2c985800cc))
+
+- **openwrt**: Notify about new devices and block them
+  ([#1349](https://github.com/fhempy/fhempy/pull/1349),
+  [`be0efbe`](https://github.com/fhempy/fhempy/commit/be0efbe69ec436c4809536941c3ec41d2b0c8976))
+
+- **openwrt**: Port forwards ([#1348](https://github.com/fhempy/fhempy/pull/1348),
+  [`27d6968`](https://github.com/fhempy/fhempy/commit/27d696873b62086f3d3f8567aa1f0343c8361093))
+
+- **openwrt**: Setup assistant and network setup
+  ([#1345](https://github.com/fhempy/fhempy/pull/1345),
+  [`82551a8`](https://github.com/fhempy/fhempy/commit/82551a8c7b097cd995443913e43f3d78ae51e057))
+
+
 ## v2.31.0 (2026-12-14)
 
 ### Bug Fixes
