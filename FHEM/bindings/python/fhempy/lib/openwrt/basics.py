@@ -2,12 +2,16 @@
 flashing): root password, name, time zone, Wi-Fi name and password, Wi-Fi
 country. Everything as normal UCI settings."""
 
+import asyncio
 import html
+import ipaddress
 import os
 import re
+import socket
 
 from . import uci
 from .router import RouterError
+from .uci import as_list
 
 
 HOSTNAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
@@ -143,7 +147,35 @@ class SetupMixin:
             "(ssid_5g: other name for 5 GHz). Switches the Wi-Fi on.",
         },
     }
-    HTML = ["basics_html"]
+    SETS["network_setup"] = {
+        "argsh": [
+            "mode",
+            "lan_proto",
+            "lan_ip",
+            "lan_netmask",
+            "lan_gateway",
+            "wan_proto",
+            "wan_user",
+            "wan_password",
+            "wan_ip",
+            "wan_netmask",
+            "wan_gateway",
+            "wan_dns",
+            "dhcp",
+            "dhcp_start",
+            "dhcp_limit",
+            "dhcp_leasetime",
+        ],
+        "help": "Network of the router. mode=router: it provides the internet "
+        "(WAN dhcp, pppoe with wan_user/wan_password or static), firewall and "
+        "DHCP for the home network. mode=ap: access point / client behind a "
+        "main router, which gives out addresses and the internet (own DHCP "
+        "off). lan_ip: address of the router (lan_proto=dhcp: from the main "
+        "router). dhcp=on|off, dhcp_start, dhcp_limit, dhcp_leasetime. The "
+        "router restores the old settings after 3 minutes if fhempy can't "
+        "reach it anymore.",
+    }
+    HTML = ["basics_html", "network_html"]
 
     async def set_router_setup(self, hash, params):
         await self.ensure_state()
@@ -185,6 +217,165 @@ class SetupMixin:
             return f"Failed: {err}"
         await self.refresh()
         return None
+
+    async def set_network_setup(self, hash, params):
+        await self.ensure_state()
+        params = {k: str(v) for k, v in params.items() if v not in (None, "")}
+        try:
+            batch = network_batch(self.uci, params)
+        except (ValueError, uci.UciError) as err:
+            return str(err)
+        if not batch:
+            return None
+        old_host = self.config.get("host")
+        new_host = old_host
+        lan_ip = lan_address(self.uci)
+        if (
+            params.get("lan_ip")
+            and params.get("lan_proto") != "dhcp"
+            and old_host == lan_ip
+        ):
+            new_host = params["lan_ip"]
+        mac = None
+        if params.get("lan_proto") == "dhcp" and old_host == lan_ip:
+            # the main router gives it an address: found again by its MAC
+            mac = await asyncio.to_thread(arp_mac, old_host)
+            if not mac:
+                return (
+                    "fhempy doesn't know the MAC address of the router, give it "
+                    "a fixed address (lan_ip=...)"
+                )
+        try:
+            await self.router.check(
+                "sh -c " + shlex_quote(NETWORK_APPLY_SCRIPT), stdin=batch.text()
+            )
+        except RouterError as err:
+            return f"Failed: {err}"
+        self.create_async_task(self.reconnect_after_network(old_host, new_host, mac))
+        return (
+            "Saved, the router applies it now. fhempy connects again"
+            + (f" at {new_host}" if new_host != old_host else "")
+            + ", otherwise the router restores the old settings after 3 minutes."
+        )
+
+    async def reconnect_after_network(self, old_host, new_host, mac):
+        await self.set_readings(setup="network changed, connecting again")
+        await asyncio.sleep(RECONNECT_FIRST_WAIT)
+        deadline = asyncio.get_running_loop().time() + RECONNECT_SECONDS
+        while asyncio.get_running_loop().time() < deadline:
+            host = new_host
+            if mac:
+                host = await asyncio.to_thread(find_by_mac, mac, old_host) or old_host
+            self.router.configure(
+                host,
+                int(self.config.get("port") or 22),
+                self.config.get("user") or "root",
+            )
+            try:
+                await self.router.check(CONFIRM_COMMAND)
+            except RouterError:
+                await asyncio.sleep(RECONNECT_RETRY_WAIT)
+                continue
+            self.config["host"] = host
+            await self.save_config()
+            await self.set_readings(setup=f"network changed, connected at {host}")
+            self.reconnect_now()
+            return
+        self.router.configure(
+            old_host,
+            int(self.config.get("port") or 22),
+            self.config.get("user") or "root",
+        )
+        await self.set_readings(
+            setup="router not reachable after the change, it restores the old "
+            "network settings"
+        )
+
+    def network_html(self):
+        name = self.js_name()
+        mode = network_mode(self.uci)
+        lan = lan_interface(self.uci)
+        wan = self.uci.get("network", {}).get("wan", {})
+        dhcp = self.uci.get("dhcp", {}).get("lan", {})
+
+        def option(value, label, current):
+            selected = " selected" if value == current else ""
+            return f"<option value='{value}'{selected}>{label}</option>"
+
+        def field(label, key, value="", kind="text", extra=""):
+            return (
+                f"<label>{label}<input name='{key}' type='{kind}' value='"
+                f"{html.escape(str(value or ''))}'{extra}></label>"
+            )
+
+        dhcp_on = dhcp.get("ignore") != "1"
+        return (
+            "<details class='owCard'><summary><b>Network</b> ("
+            + ("router" if mode == MODE_ROUTER else "access point / client")
+            + f", {html.escape(lan_address(self.uci) or 'address from DHCP')})"
+            "</summary><form class='owNet' onsubmit='return owForm(this,"
+            + name
+            + ',"network_setup")\'>'
+            "<label>The router ...<select name='mode' onchange='owNetMode(this)'>"
+            + option(MODE_ROUTER, "provides the internet (WAN, firewall, DHCP)", mode)
+            + option(
+                MODE_AP,
+                "is behind a main router (access point / client, gets the internet)",
+                mode,
+            )
+            + "</select></label><fieldset><legend>Home network (LAN)</legend>"
+            "<label>Address of the router<select name='lan_proto' "
+            "onchange='owNetMode(this)'>"
+            + option("static", "fixed", lan.get("proto", "static"))
+            + option("dhcp", "from the main router (DHCP)", lan.get("proto"))
+            + "</select></label>"
+            + field("Address", "lan_ip", lan_address(self.uci))
+            + field("Netmask", "lan_netmask", lan.get("netmask") or "255.255.255.0")
+            + "<div class='owAp'>"
+            + field("Main router (gateway)", "lan_gateway", lan.get("gateway"))
+            + "</div></fieldset><fieldset class='owRouter'><legend>Internet (WAN)"
+            "</legend><label>Connection<select name='wan_proto' "
+            "onchange='owNetMode(this)'>"
+            + option("dhcp", "automatic (DHCP, e.g. behind a modem)", wan.get("proto"))
+            + option(
+                "pppoe", "PPPoE (user and password of the provider)", wan.get("proto")
+            )
+            + option("static", "fixed address", wan.get("proto"))
+            + "</select></label><div class='owPppoe'>"
+            + field("User", "wan_user", wan.get("username"))
+            + field(
+                "Password",
+                "wan_password",
+                "",
+                "password",
+                " autocomplete='new-password'",
+            )
+            + "</div><div class='owWanStatic'>"
+            + field("Address", "wan_ip", wan.get("ipaddr"))
+            + field("Netmask", "wan_netmask", wan.get("netmask") or "255.255.255.0")
+            + field("Gateway", "wan_gateway", wan.get("gateway"))
+            + field("DNS servers", "wan_dns", " ".join(as_list(wan.get("dns"))))
+            + "</div></fieldset><fieldset class='owRouter'><legend>DHCP (addresses "
+            "for the devices)</legend><label>DHCP server<select name='dhcp'>"
+            + option("on", "on", "on" if dhcp_on else "off")
+            + option("off", "off", "on" if dhcp_on else "off")
+            + "</select></label>"
+            + field(
+                "First address (e.g. 100 = .100)",
+                "dhcp_start",
+                dhcp.get("start") or 100,
+                "number",
+            )
+            + field(
+                "Number of addresses", "dhcp_limit", dhcp.get("limit") or 150, "number"
+            )
+            + field("Lease time", "dhcp_leasetime", dhcp.get("leasetime") or "12h")
+            + "</fieldset><p>A wrong setting can cut the router off: if fhempy "
+            "can't reach it afterwards, the router restores the old settings "
+            "after 3 minutes.</p><button type='submit'>Save</button></form>"
+            "<script>document.querySelectorAll('form.owNet select').forEach("
+            "function(s){owNetMode(s);});</script></details>"
+        )
 
     def router_country(self):
         for section in self.uci.get("wireless", {}).values():
@@ -249,3 +440,238 @@ class SetupMixin:
             "autocomplete='new-password'></label><button type='submit'>Save</button>"
             "</form></details>"
         )
+
+
+# --- network: router or access point, LAN address, internet, DHCP ---
+
+MODE_ROUTER = "router"
+MODE_AP = "ap"
+WAN_PROTOS = ("dhcp", "pppoe", "static")
+ROLLBACK_SECONDS = 180
+RECONNECT_SECONDS = 150
+DHCP_KEYS = ("dhcp_start", "dhcp_limit", "dhcp_leasetime")
+RECONNECT_FIRST_WAIT = 8
+RECONNECT_RETRY_WAIT = 5
+# the network settings change: the router restores the old ones after
+# ROLLBACK_SECONDS unless fhempy reaches it at its new address (like LuCI)
+NETWORK_APPLY_SCRIPT = f"""set -e
+rm -rf /tmp/fhempy-rollback; mkdir -p /tmp/fhempy-rollback
+cp /etc/config/network /etc/config/dhcp /etc/config/firewall /tmp/fhempy-rollback/
+uci batch
+uci commit
+( sleep 2; reload_config; sleep {ROLLBACK_SECONDS}
+  if [ -d /tmp/fhempy-rollback ]; then
+    cp /tmp/fhempy-rollback/* /etc/config/; rm -rf /tmp/fhempy-rollback; reload_config
+  fi ) >/dev/null 2>&1 </dev/null &
+"""
+CONFIRM_COMMAND = "rm -rf /tmp/fhempy-rollback"
+
+
+def ipv4(value, what):
+    try:
+        return str(ipaddress.IPv4Address(str(value).strip()))
+    except ValueError:
+        raise ValueError(f"{what}: invalid address {value}") from None
+
+
+def lan_interface(state):
+    return state.get("network", {}).get("lan", {})
+
+
+def network_mode(state):
+    lan = lan_interface(state)
+    dhcp = state.get("dhcp", {}).get("lan", {})
+    if lan.get("proto") == "dhcp" or (
+        dhcp.get("ignore") == "1"
+        and state.get("network", {}).get("wan", {}).get("auto") == "0"
+    ):
+        return MODE_AP
+    return MODE_ROUTER
+
+
+def lan_address(state):
+    lan = lan_interface(state)
+    ip = as_list(lan.get("ipaddr"))
+    return ip[0].split("/")[0] if ip else ""
+
+
+def network_batch(state, params):
+    """UCI changes of the network form, ValueError with a readable reason"""
+    batch = uci.Batch()
+    network = state.get("network", {})
+    mode = params.get("mode") or network_mode(state)
+    if mode not in (MODE_ROUTER, MODE_AP):
+        raise ValueError("mode: router or ap")
+    lan_proto = params.get("lan_proto") or (
+        "static" if params.get("lan_ip") or mode == MODE_ROUTER else None
+    )
+    if mode == MODE_ROUTER and lan_proto == "dhcp":
+        raise ValueError("A router needs a fixed address in its own network")
+    if lan_proto == "static":
+        ip = ipv4(params.get("lan_ip") or lan_address(state), "Address of the router")
+        if not ipaddress.IPv4Address(ip).is_private:
+            raise ValueError(f"{ip} is not an address of a home network")
+        batch.option("network", "lan", "proto", "static")
+        batch.option("network", "lan", "ipaddr", ip)
+        batch.option(
+            "network", "lan", "netmask", params.get("lan_netmask") or "255.255.255.0"
+        )
+        if mode == MODE_AP:
+            gateway = ipv4(params.get("lan_gateway") or "", "Gateway (main router)")
+            batch.option("network", "lan", "gateway", gateway)
+            batch.option("network", "lan", "dns", [gateway])
+        else:
+            for option in ("gateway", "dns"):
+                if option in network.get("lan", {}):
+                    batch.delete("network", "lan", option)
+    elif lan_proto == "dhcp":
+        batch.option("network", "lan", "proto", "dhcp")
+        for option in ("ipaddr", "netmask", "gateway", "dns"):
+            if option in network.get("lan", {}):
+                batch.delete("network", "lan", option)
+    elif lan_proto:
+        raise ValueError("lan_proto: static or dhcp")
+    if mode == MODE_AP:
+        if any(params.get(key) for key in DHCP_KEYS) and params.get("dhcp") != "off":
+            raise ValueError(
+                "In access point mode the main router gives out the addresses"
+            )
+        # the main router gives out addresses and the internet
+        if "lan" in state.get("dhcp", {}):
+            batch.option("dhcp", "lan", "ignore", True)
+            batch.option("dhcp", "lan", "dhcpv6", "disabled")
+            batch.option("dhcp", "lan", "ra", "disabled")
+        for wan in ("wan", "wan6"):
+            if wan in network:
+                batch.option("network", wan, "auto", False)
+        return batch
+    for wan in ("wan", "wan6"):
+        if network.get(wan, {}).get("auto") == "0":
+            batch.delete("network", wan, "auto")
+    wan_batch(batch, network, params)
+    dhcp_batch(batch, state, params)
+    return batch
+
+
+def wan_batch(batch, network, params):
+    proto = params.get("wan_proto")
+    if not proto:
+        return
+    if proto not in WAN_PROTOS:
+        raise ValueError("wan_proto: dhcp, pppoe or static")
+    if "wan" not in network:
+        raise ValueError("The router has no WAN interface")
+    old = network["wan"]
+    batch.option("network", "wan", "proto", proto)
+    for option in ("username", "password", "ipaddr", "netmask", "gateway", "dns"):
+        if option in old:
+            batch.delete("network", "wan", option)
+    if proto == "pppoe":
+        if not params.get("wan_user") or not params.get("wan_password"):
+            raise ValueError("PPPoE needs user and password of your provider")
+        batch.option("network", "wan", "username", params["wan_user"])
+        batch.option("network", "wan", "password", params["wan_password"])
+    elif proto == "static":
+        batch.option(
+            "network", "wan", "ipaddr", ipv4(params.get("wan_ip") or "", "WAN address")
+        )
+        batch.option(
+            "network", "wan", "netmask", params.get("wan_netmask") or "255.255.255.0"
+        )
+        gateway = ipv4(params.get("wan_gateway") or "", "WAN gateway")
+        batch.option("network", "wan", "gateway", gateway)
+        dns = [
+            ipv4(d, "DNS")
+            for d in re.split(r"[\s,;]+", params.get("wan_dns") or "")
+            if d
+        ]
+        batch.option("network", "wan", "dns", dns or [gateway])
+
+
+def dhcp_batch(batch, state, params):
+    current = state.get("dhcp", {}).get("lan")
+    dhcp = params.get("dhcp")
+    if dhcp not in (None, "", "on", "off"):
+        raise ValueError("dhcp: on or off")
+    if current is None:
+        if dhcp != "on":
+            return
+        batch.section("dhcp", "lan", "dhcp", interface="lan")
+        current = {}
+    if dhcp == "off":
+        batch.option("dhcp", "lan", "ignore", True)
+        return
+    switch_on = dhcp == "on" or (
+        params.get("mode") == MODE_ROUTER and current.get("ignore") == "1"
+    )
+    if switch_on:
+        if "ignore" in current:
+            batch.delete("dhcp", "lan", "ignore")
+        for option in ("dhcpv6", "ra"):
+            if current.get(option) == "disabled":
+                batch.option("dhcp", "lan", option, "server")
+    for key, option in (("dhcp_start", "start"), ("dhcp_limit", "limit")):
+        if params.get(key):
+            try:
+                value = int(params[key])
+            except ValueError:
+                raise ValueError(f"{key}: a number") from None
+            if not 1 <= value <= 250:
+                raise ValueError(f"{key}: 1 to 250")
+            batch.option("dhcp", "lan", option, value)
+    if params.get("dhcp_leasetime"):
+        lease = str(params["dhcp_leasetime"]).strip().lower()
+        if not re.match(r"^\d{1,4}[mhd]$", lease):
+            raise ValueError("dhcp_leasetime: e.g. 12h, 30m or 1d")
+        batch.option("dhcp", "lan", "leasetime", lease)
+
+
+def shlex_quote(text):
+    import shlex
+
+    return shlex.quote(text)
+
+
+def arp_mac(ip, path="/proc/net/arp"):
+    """MAC address of ip in the ARP table of this computer"""
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f.readlines()[1:]:
+                fields = line.split()
+                if (
+                    len(fields) >= 4
+                    and fields[0] == ip
+                    and fields[3] != "00:00:00:00:00:00"
+                ):
+                    return fields[3].lower()
+    except OSError:
+        pass
+    return None
+
+
+def find_by_mac(mac, near, path="/proc/net/arp"):
+    """address of a MAC in the /24 network around near: a UDP packet to
+    every address makes this computer ask for their MAC (ARP), no root
+    needed"""
+    try:
+        net = ipaddress.IPv4Network(f"{near}/24", strict=False)
+    except ValueError:
+        return None
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        for host in net.hosts():
+            try:
+                sock.sendto(b"", (str(host), 9))
+            except OSError:
+                continue
+    import time
+
+    time.sleep(2)
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f.readlines()[1:]:
+                fields = line.split()
+                if len(fields) >= 4 and fields[3].lower() == mac:
+                    return fields[0]
+    except OSError:
+        pass
+    return None
