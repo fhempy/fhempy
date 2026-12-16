@@ -41,6 +41,20 @@ fhempy logs in via SSH as `root` (`host=`, `user=`, `port=` for other values), a
 key is in `.fhempy/openwrt/<name>_ssh_key` (only readable for the fhempy user). To take the access away, delete the
 line `... fhempy` in *System > Administration > SSH-Keys* in LuCI.
 
+## Basic setup
+
+What you do in LuCI right after flashing, in one form on the device page (*Basic setup*, open while the Wi-Fi is
+still off):
+
+```
+set router router_setup hostname=home-router timezone=Europe/Vienna ssid=Home wifi_password=secret123 root_password=...
+```
+
+Everything is optional, empty values stay as they are: name of the router, time zone (default: the one of this
+computer, OpenWrt gets the zone name and its POSIX rule), Wi-Fi country (default: from the time zone), Wi-Fi name
+(`ssid_5g=` for another name on 5 GHz) and password (WPA2) of the normal Wi-Fi of every radio (LuCI's
+`default_radioN`), switches the Wi-Fi on, and a new root password for SSH and LuCI (fhempy keeps using its key).
+
 ## Devices and presence
 
 The device page lists all devices: online first, with name (static lease or DHCP name), IP and MAC address,

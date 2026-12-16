@@ -29,6 +29,7 @@ from ..wireguard.wireguard import FHEM_PORTS_COMMAND, qr_image
 from ..wireguard_client import conf as wgconf
 from ..wireguard_client import services as wgservices
 from . import clients as cl
+from .basics import SetupMixin
 from . import uci, vpn
 from .router import Router, RouterError
 
@@ -129,7 +130,7 @@ def read_qr(raw):
     return None
 
 
-class openwrt(generic.FhemModule):
+class openwrt(SetupMixin, generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.config = {}
@@ -204,6 +205,7 @@ class openwrt(generic.FhemModule):
                     "help": "Notification when a VPN connection of the router "
                     "is down for 5 minutes.",
                 },
+                **self.extension_config("ATTRS"),
             }
         )
         await self.set_set_config(
@@ -333,6 +335,7 @@ class openwrt(generic.FhemModule):
                 },
                 "hotspot_off": {"help": "Delete the own Wi-Fi."},
                 "reboot": {"help": "Restart the router."},
+                **self.extension_config("SETS"),
             }
         )
         await self.set_get_config(
@@ -347,6 +350,27 @@ class openwrt(generic.FhemModule):
         await self.set_icon(ICON)
         self.router = Router(self.logger, hash["NAME"])
         self.create_async_task(self.start(args))
+
+    # --- extensions: every part of the module (basic setup, guest Wi-Fi, ...)
+    # is a mixin class which names its attributes (ATTRS), set commands
+    # (SETS), page sections (HTML) and hooks (AFTER_UPDATE, ON_WIFI_CONNECT)
+
+    def js_name(self):
+        return js(self.hash["NAME"])
+
+    def extension_config(self, kind):
+        config = {}
+        for cls in reversed(type(self).__mro__):
+            config.update(cls.__dict__.get(kind, {}))
+        return config
+
+    def extension_hooks(self, kind):
+        hooks = []
+        for cls in reversed(type(self).__mro__):
+            for name in cls.__dict__.get(kind, ()):
+                if name not in hooks:
+                    hooks.append(name)
+        return [getattr(self, name) for name in hooks]
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
@@ -423,6 +447,9 @@ class openwrt(generic.FhemModule):
         self.presence.wifi_event(mac, connected)
         if mac in self.clients:
             self.clients[mac]["online"] = connected
+        if connected:
+            for hook in self.extension_hooks("ON_WIFI_CONNECT"):
+                self.create_async_task(hook(mac))
         watched = cl.parse_presence_attr(self._attr_presence)
         if mac not in watched:
             return
@@ -445,6 +472,8 @@ class openwrt(generic.FhemModule):
         await self.ping_watched()
         await self.update_readings()
         await self.watch_tunnels()
+        for hook in self.extension_hooks("AFTER_UPDATE"):
+            await hook()
 
     async def read_status(self, out):
         sections = cl.split_sections(out)
@@ -1538,6 +1567,8 @@ class openwrt(generic.FhemModule):
         parts.append(self.server_html())
         parts.append(self.tunnels_html())
         parts.append(self.hotspot_html())
+        for section in self.extension_hooks("HTML"):
+            parts.append(section())
         parts.append(
             "<p class='owNote'>Everything fhempy sets up is a normal setting of "
             "the router: you find it in LuCI (Network &gt; Interfaces, "

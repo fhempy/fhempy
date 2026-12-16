@@ -53,9 +53,26 @@ def base_uci():
             }
         },
         "wireless": {
-            "radio0": {".type": "wifi-device", "band": "2g"},
-            "radio1": {".type": "wifi-device", "band": "5g"},
+            "radio0": {".type": "wifi-device", "band": "2g", "disabled": "1"},
+            "radio1": {".type": "wifi-device", "band": "5g", "disabled": "1"},
+            "default_radio0": {
+                ".type": "wifi-iface",
+                "device": "radio0",
+                "mode": "ap",
+                "ssid": "OpenWrt",
+                "encryption": "none",
+                "network": "lan",
+            },
+            "default_radio1": {
+                ".type": "wifi-iface",
+                "device": "radio1",
+                "mode": "ap",
+                "ssid": "OpenWrt",
+                "encryption": "none",
+                "network": "lan",
+            },
         },
+        "system": {"cfg01e48a": {".type": "system", "hostname": "OpenWrt"}},
         "ddns": {},
     }
 
@@ -722,3 +739,47 @@ async def test_tunnel_from_qr_photo(module):
         "ERROR"
     )
     assert "owQr(this" in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_router_setup(module, tmp_path):
+    from fhempy.lib.openwrt import basics
+
+    page = module.detail_html()
+    # Wi-Fi of a fresh OpenWrt is off: the card is open
+    assert "<details class='owCard' open><summary><b>Basic setup</b>" in page
+    assert "Failed" not in str(
+        await module.set_router_setup(
+            module.hash,
+            {
+                "hostname": "home-router",
+                "timezone": "Europe/Vienna",
+                "ssid": "Home",
+                "ssid_5g": "Home5",
+                "wifi_password": "secret123",
+                "root_password": "newpassword",
+            },
+        )
+    )
+    uci = module.router.uci
+    system = uci["system"]["cfg01e48a"]
+    assert system["hostname"] == "home-router"
+    assert system["zonename"] == "Europe/Vienna"
+    assert system["timezone"].startswith("CET-1CEST")
+    assert uci["wireless"]["radio0"]["disabled"] == "0"
+    assert uci["wireless"]["radio0"]["country"] == "AT"
+    assert uci["wireless"]["default_radio0"]["ssid"] == "Home"
+    assert uci["wireless"]["default_radio1"]["ssid"] == "Home5"
+    assert uci["wireless"]["default_radio1"]["key"] == "secret123"
+    assert uci["wireless"]["default_radio1"]["encryption"] == "psk2"
+    assert "passwd root >/dev/null" in module.router.commands
+    assert "Unknown time zone" in await module.set_router_setup(
+        module.hash, {"timezone": "Mars/Base"}
+    )
+    assert "8 to 63" in await module.set_router_setup(
+        module.hash, {"wifi_password": "short"}
+    )
+    assert "letters" in await module.set_router_setup(
+        module.hash, {"hostname": "my router"}
+    )
+    assert basics.posix_tz("../etc/passwd") is None
