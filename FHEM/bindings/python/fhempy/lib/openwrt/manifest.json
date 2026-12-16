@@ -1,0 +1,14 @@
+{
+  "requirements": [
+    "asyncssh==2.24.2",
+    "segno==1.6.6"
+  ],
+  "installer": {
+    "title": "OpenWrt router",
+    "description": "Manage an OpenWrt router: devices and presence, WireGuard VPN server with QR codes, VPN connections with devices, services or an own Wi-Fi through them, all editable in LuCI",
+    "category": "tools",
+    "order": 8,
+    "name": "router",
+    "icon": "📶"
+  }
+}

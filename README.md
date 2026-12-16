@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>90 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>91 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -336,6 +336,7 @@ For Bluetooth and Matter (both ways):
 |[notifications](FHEM/bindings/python/fhempy/lib/notifications/README.md)|Notification center in FHEMWEB: updates and problems of all modules with a button, e.g. a new Zigbee2MQTT version with Update button, optional on the phone|
 |[object_detection](FHEM/bindings/python/fhempy/lib/object_detection/README.md)|TensorFlow Lite object detection|
 |[openmeteo_weather](FHEM/bindings/python/fhempy/lib/openmeteo_weather/README.md)|Weather and forecast from Open-Meteo (replaces google_weather)|
+|[openwrt](FHEM/bindings/python/fhempy/lib/openwrt/README.md)|Manage an OpenWrt router: devices and presence, WireGuard VPN server with QR codes, VPN connections with devices, services or an own Wi-Fi through them, everything editable in LuCI|
 |[piclock](FHEM/bindings/python/fhempy/lib/piclock/README.md)|Create a LED clock with MAX7219|
 |[prusalink](FHEM/bindings/python/fhempy/lib/prusalink/README.md)|Prusa 3D printer|
 |[push](FHEM/bindings/python/fhempy/lib/push/README.md)|Push notifications to phones and tablets (Android, iPhone), no app and no account, replaces Pushbullet|
