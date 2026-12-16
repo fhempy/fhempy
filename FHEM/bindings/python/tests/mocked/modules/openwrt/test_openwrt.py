@@ -758,7 +758,8 @@ async def test_tunnel_from_qr_photo(module):
     assert (await module.set_tunnel_qr(module.hash, {"image": "bm9wZQ"})).startswith(
         "ERROR"
     )
-    assert "owQr(this" in module.detail_html()
+    page = module.detail_html()
+    assert "owQr(this" in page and "owImportForm" in page and "owPasteHooked" in page
 
 
 @pytest.mark.asyncio

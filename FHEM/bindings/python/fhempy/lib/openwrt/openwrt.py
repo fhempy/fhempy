@@ -1775,7 +1775,9 @@ class openwrt(
             "fhempy wireguard, a VPN provider). Connections set up in LuCI are "
             "listed too: fhempy watches and reconnects them.</p>"
             + "".join(rows)
-            + "<form onsubmit='return owImport(this,"
+            + "<form class='owImportForm' data-dev='"
+            + html.escape(self.hash["NAME"])
+            + "' onsubmit='return owImport(this,"
             + name
             + ")'><b>New VPN "
             "connection</b><label>Name (a-z, 0-9)<input name='name' required "
@@ -1784,8 +1786,9 @@ class openwrt(
             "placeholder='[Interface] ...'></textarea></label><input type='file' "
             "accept='.conf,text/plain' onchange='owFile(this)'><label>QR code "
             "(photo)<input type='file' accept='image/*' capture='environment' "
-            "onchange='owQr(this," + name + ")'></label><small class='owQrMsg'>"
-            "</small><button "
+            "onchange='owQr(this," + name + ")'></label><small>Tip: a "
+            "screenshot of the QR code can also be pasted into the text box."
+            "</small><small class='owQrMsg'></small><button "
             "type='submit'>Connect</button></form></div>"
         )
 
@@ -1920,16 +1923,35 @@ function owQrServer(input, dev, file) {
     else owQrMsg(input, answer.replace(/^ERROR: /, "") || "QR code not readable.");
   }).catch(function(e) { owQrMsg(input, "QR code not readable: " + e); });
 }
-function owQr(input, dev) {
-  var file = input.files && input.files[0];
-  if (!file) return;
-  if (!("BarcodeDetector" in window)) { owQrServer(input, dev, file); return; }
+function owQrImage(el, dev, file) {
+  // the browser reads it itself where it can, otherwise or if it finds
+  // nothing fhempy reads it
+  if (!("BarcodeDetector" in window)) { owQrServer(el, dev, file); return; }
   createImageBitmap(file).then(function(img) {
     return new BarcodeDetector({formats: ["qr_code"]}).detect(img);
   }).then(function(codes) {
-    if (codes.length) owQrText(input, codes[0].rawValue);
-    else owQrServer(input, dev, file);
-  }).catch(function() { owQrServer(input, dev, file); });
+    var text = codes.length ? codes[0].rawValue : "";
+    if (text.indexOf("[Interface]") >= 0) owQrText(el, text);
+    else owQrServer(el, dev, file);
+  }).catch(function() { owQrServer(el, dev, file); });
+}
+function owQr(input, dev) {
+  var file = input.files && input.files[0];
+  if (file) owQrImage(input, dev, file);
+  input.value = "";
+}
+if (!window.owPasteHooked) {
+window.owPasteHooked = true;
+document.addEventListener("paste", function(ev) {
+  // a pasted screenshot of the QR code
+  var form = ev.target.closest && ev.target.closest("form.owImportForm");
+  if (!form || !ev.clipboardData) return;
+  var items = Array.prototype.slice.call(ev.clipboardData.items || []);
+  var item = items.find(function(i) { return i.type.indexOf("image/") === 0; });
+  if (!item) return;
+  ev.preventDefault();
+  owQrImage(form.elements.namedItem("config"), form.dataset.dev, item.getAsFile());
+});
 }
 function owImport(form, dev) {
   var text = form.elements.namedItem("config").value;
