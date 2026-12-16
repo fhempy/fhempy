@@ -36,8 +36,14 @@ async def wait_for(condition, timeout=5):
 def base_uci():
     return {
         "network": {
-            "lan": {".type": "interface", "proto": "static", "ipaddr": "192.168.1.1"},
+            "lan": {
+                ".type": "interface",
+                "proto": "static",
+                "ipaddr": "192.168.1.1",
+                "netmask": "255.255.255.0",
+            },
             "wan": {".type": "interface", "proto": "dhcp"},
+            "wan6": {".type": "interface", "proto": "dhcpv6"},
         },
         "firewall": {
             "cfg01": {".type": "zone", "name": "lan", "network": ["lan"]},
@@ -45,12 +51,21 @@ def base_uci():
             "cfg03": {".type": "forwarding", "src": "lan", "dest": "wan"},
         },
         "dhcp": {
+            "lan": {
+                ".type": "dhcp",
+                "interface": "lan",
+                "start": "100",
+                "limit": "150",
+                "leasetime": "12h",
+                "dhcpv6": "server",
+                "ra": "server",
+            },
             "cfg04": {
                 ".type": "host",
                 "name": "Living_TV",
                 "mac": TV,
                 "ip": "192.168.1.60",
-            }
+            },
         },
         "wireless": {
             "radio0": {".type": "wifi-device", "band": "2g", "disabled": "1"},
@@ -214,6 +229,10 @@ class FakeRouter:
         self.commands.append(command)
         if command == clients.STATUS_SCRIPT:
             return 0, self.status()
+        if "fhempy-rollback" in command and stdin:
+            self.batches.append(stdin)
+            apply_batch(self.uci, stdin)
+            return 0, ""
         if command == vpn.APPLY_COMMAND:
             self.batches.append(stdin)
             apply_batch(self.uci, stdin)
@@ -820,3 +839,79 @@ async def test_guest_wifi(module):
     await module.set_guest_wifi_remove(module.hash, {})
     assert not [n for c in uci.values() for n in c if n.startswith("fhguest")]
     assert readings()["guest_wifi"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_network_setup(module, mocker):
+    from fhempy.lib.openwrt import basics
+
+    mocker.patch.object(basics, "RECONNECT_FIRST_WAIT", 0)
+    mocker.patch.object(basics, "RECONNECT_RETRY_WAIT", 0)
+    uci = module.router.uci
+    # router with PPPoE and DHCP range
+    assert "PPPoE needs" in await module.set_network_setup(
+        module.hash, {"mode": "router", "wan_proto": "pppoe"}
+    )
+    answer = await module.set_network_setup(
+        module.hash,
+        {
+            "mode": "router",
+            "wan_proto": "pppoe",
+            "wan_user": "user@isp",
+            "wan_password": "pw",
+            "dhcp_start": "50",
+            "dhcp_limit": "100",
+            "dhcp_leasetime": "1d",
+        },
+    )
+    assert answer.startswith("Saved")
+    assert uci["network"]["wan"]["proto"] == "pppoe"
+    assert uci["network"]["wan"]["username"] == "user@isp"
+    assert uci["dhcp"]["lan"]["start"] == "50"
+    assert uci["dhcp"]["lan"]["leasetime"] == "1d"
+    await wait_for(lambda: "connected at 192.168.1.1" in readings().get("setup", ""))
+    assert "rm -rf /tmp/fhempy-rollback" in module.router.commands
+    # new address: fhempy follows it
+    await module.set_network_setup(module.hash, {"lan_ip": "192.168.8.1"})
+    assert uci["network"]["lan"]["ipaddr"] == "192.168.8.1"
+    await wait_for(lambda: module.config["host"] == "192.168.8.1")
+    # access point behind a main router: no own DHCP, no WAN
+    assert "Gateway" in await module.set_network_setup(
+        module.hash, {"mode": "ap", "lan_ip": "192.168.8.2"}
+    )
+    await module.set_network_setup(
+        module.hash,
+        {"mode": "ap", "lan_ip": "192.168.8.2", "lan_gateway": "192.168.8.254"},
+    )
+    assert uci["network"]["lan"]["gateway"] == "192.168.8.254"
+    assert uci["dhcp"]["lan"]["ignore"] == "1"
+    assert uci["dhcp"]["lan"]["ra"] == "disabled"
+    assert uci["network"]["wan"]["auto"] == "0"
+    await module.update()
+    assert basics.network_mode(uci) == "ap"
+    assert "access point / client" in module.detail_html()
+    # back to router: DHCP and WAN on again
+    await module.set_network_setup(
+        module.hash, {"mode": "router", "lan_ip": "192.168.8.1"}
+    )
+    assert "ignore" not in uci["dhcp"]["lan"]
+    assert uci["dhcp"]["lan"]["ra"] == "server"
+    assert "auto" not in uci["network"]["wan"]
+    assert "gateway" not in uci["network"]["lan"]
+    await module.update()
+    assert "fixed address" in await module.set_network_setup(
+        module.hash, {"mode": "router", "lan_proto": "dhcp"}
+    )
+    assert "1 to 250" in await module.set_network_setup(
+        module.hash, {"dhcp_start": "999"}
+    )
+    assert "on or off" in await module.set_network_setup(module.hash, {"dhcp": "x"})
+    # DHCP options make no sense for an access point
+    await module.set_network_setup(
+        module.hash,
+        {"mode": "ap", "lan_ip": "192.168.8.2", "lan_gateway": "192.168.8.254"},
+    )
+    await module.update()
+    assert "main router gives out" in await module.set_network_setup(
+        module.hash, {"dhcp_limit": "20"}
+    )

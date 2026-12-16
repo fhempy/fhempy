@@ -1872,6 +1872,17 @@ function owCmd(dev, cmd, ask) {
   FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + dev + " " + cmd) +
     "&XHR=1", owAnswer);
 }
+function owNetMode(el) {
+  var form = el.form, mode = form.elements.namedItem("mode").value;
+  var lan = form.elements.namedItem("lan_proto").value;
+  var wan = form.elements.namedItem("wan_proto").value;
+  form.querySelectorAll(".owRouter").forEach(function(e) { e.hidden = mode != "router"; e.disabled = mode != "router"; });
+  form.querySelectorAll(".owAp").forEach(function(e) { e.hidden = mode != "ap" || lan != "static"; });
+  form.elements.namedItem("lan_ip").parentNode.hidden = lan != "static";
+  form.elements.namedItem("lan_netmask").parentNode.hidden = lan != "static";
+  form.querySelectorAll(".owPppoe").forEach(function(e) { e.hidden = wan != "pppoe"; });
+  form.querySelectorAll(".owWanStatic").forEach(function(e) { e.hidden = wan != "static"; });
+}
 function owQuote(v) {
   v = v.replace(/;/g, ";;");
   if (/[\\s"]/.test(v)) v = '"' + v.replace(/"/g, '\\\\"') + '"';
@@ -1881,7 +1892,7 @@ function owForm(form, dev, cmd) {
   var parts = [cmd];
   for (var i = 0; i < form.elements.length; i++) {
     var e = form.elements[i];
-    if (!e.name || !e.value) continue;
+    if (!e.name || !e.value || e.disabled || e.closest("[hidden]")) continue;
     parts.push(e.name + "=" + owQuote(e.value));
   }
   owCmd(dev, parts.join(" "));
