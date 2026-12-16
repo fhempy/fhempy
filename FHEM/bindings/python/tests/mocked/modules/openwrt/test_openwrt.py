@@ -970,3 +970,73 @@ async def test_static_ip(module):
     assert "has no fixed address" in await module.set_static_ip_remove(
         module.hash, {"device": PHONE}
     )
+
+
+@pytest.mark.asyncio
+async def test_port_forward(module):
+    from fhempy.lib.openwrt import forwards, hosts
+
+    uci = module.router.uci
+    await module.update()
+    assert "Port forwards" in module.detail_html()
+    answer = await module.set_port_forward(
+        module.hash, {"device": "phone-anna", "port": "8443", "to_port": "443"}
+    )
+    assert answer == "Reachable from the internet at port 8443 (203.0.113.9)"
+    fwd = uci["firewall"]["fh_fwd_phone_anna_8443"]
+    assert fwd["target"] == "DNAT" and fwd["src"] == "wan" and fwd["dest"] == "lan"
+    assert fwd["src_dport"] == "8443" and fwd["dest_port"] == "443"
+    assert fwd["dest_ip"] == "192.168.1.50" and fwd["proto"] == ["tcp", "udp"]
+    # the device got a fixed address for it
+    assert uci["dhcp"][hosts.host_section(PHONE)]["ip"] == "192.168.1.50"
+    assert readings()["port_forwards"] == 1
+    assert "phone-anna:443" in module.detail_html()
+    # port taken, VPN port, wrong values
+    assert "forwarded to 192.168.1.50 already" in await module.set_port_forward(
+        module.hash, {"device": TV, "port": "8440-8450", "proto": "tcp"}
+    )
+    uci["firewall"]["luci_game"] = {
+        ".type": "redirect",
+        "name": "Game",
+        "src": "wan",
+        "dest": "lan",
+        "proto": ["udp"],
+        "src_dport": "3074",
+        "dest_ip": "192.168.1.60",
+    }
+    await module.set_vpn_server_on(module.hash, {})
+    await module.update()
+    port = module.server()["port"]
+    assert f"used by the VPN" in await module.set_port_forward(
+        module.hash, {"device": TV, "port": str(port), "proto": "udp"}
+    )
+    assert "a port" in await module.set_port_forward(
+        module.hash, {"device": TV, "port": "abc"}
+    )
+    assert "same size" in await module.set_port_forward(
+        module.hash, {"device": TV, "port": "100-110", "to_port": "200"}
+    )
+    assert "Game" in await module.set_port_forward(
+        module.hash, {"device": TV, "port": "3074", "proto": "udp"}
+    )
+    # TCP on the same port is fine, LuCI forwards are left alone
+    assert "Reachable" in await module.set_port_forward(
+        module.hash, {"device": TV, "port": "3074", "proto": "tcp", "name": "web"}
+    )
+    assert uci["firewall"]["fh_fwd_web"]["proto"] == ["tcp"]
+    assert "remove it there" in await module.set_port_forward_remove(
+        module.hash, {"name": "luci_game"}
+    )
+    assert len(forwards.forwards(uci)) == 3
+    assert await module.set_port_forward_remove(module.hash, {"name": "web"}) is None
+    assert "fh_fwd_web" not in uci["firewall"] and "luci_game" in uci["firewall"]
+    # access point: forwards belong on the main router
+    await module.set_network_setup(
+        module.hash,
+        {"mode": "ap", "lan_ip": "192.168.1.2", "lan_gateway": "192.168.1.254"},
+    )
+    await module.update()
+    assert "main router" in await module.set_port_forward(
+        module.hash, {"device": TV, "port": "80"}
+    )
+    assert "Port forwards" not in module.detail_html()
