@@ -62,6 +62,14 @@
   "icon": "🔗"
  },
  {
+  "id": "openwrt",
+  "title": "OpenWrt router",
+  "description": "Manage an OpenWrt router: devices and presence, WireGuard VPN server with QR codes, VPN connections with devices, services or an own Wi-Fi through them, all editable in LuCI",
+  "category": "tools",
+  "name": "router",
+  "icon": "📶"
+ },
+ {
   "id": "timeline",
   "title": "Timeline",
   "description": "See what happened at home, e.g. during your holidays, without technical noise",

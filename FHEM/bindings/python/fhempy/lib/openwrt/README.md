@@ -1,0 +1,192 @@
+# OpenWrt router
+
+Manage an [OpenWrt](https://openwrt.org) router from FHEM:
+
+- **Devices in the network**: every device with name, IP address, connection (Wi-Fi 2.4/5/6 GHz or cable) and
+  signal. Any of them can be watched for **presence**.
+- **VPN server**: the router becomes a WireGuard VPN server. Phones and laptops get a QR code, guests can get internet
+  only, other sites (a Raspberry Pi in a holiday home) are set up automatically.
+- **VPN connections of the router**: connect the router to a VPN server elsewhere (FRITZ!Box, fhempy
+  [wireguard](../wireguard/README.md), a VPN provider). Choose what goes through: the networks of the other side,
+  everything, single devices, single services (e.g. ORF, Netflix) or an own Wi-Fi.
+- **Monitoring**: which VPN device is connected, since when, from where, how much traffic. VPN connections of the
+  router are restarted when they have no connection and the [notification center](../notifications/README.md) tells
+  you after 5 minutes.
+
+**Everything stays editable in LuCI.** fhempy writes normal OpenWrt settings (UCI): interfaces, peers, firewall
+zones and rules, static routes, IP rules, IP sets and Wi-Fi networks. You find them in LuCI (*Network > Interfaces*,
+*Network > Firewall*, *Network > Wireless*, *Network > Routing*) and can change them there. fhempy reads the settings
+back from the router on every update, it only adds or deletes its own sections when you run one of its commands and
+never rewrites the rest. VPN interfaces, peers and Wi-Fi networks set up in LuCI show up in fhempy too.
+
+Works with OpenWrt 22.03 and newer (firewall4). WireGuard is installed on the router by itself when needed.
+
+## Set up
+
+```
+define router fhempy openwrt
+```
+
+Or use the *OpenWrt router* tile in *Install modules* of the fhempy device. The address of the router is the gateway
+of this computer, another one: `define router fhempy openwrt 192.168.1.1`.
+
+The device page asks once for the password of the router (the one you log in to LuCI with):
+
+```
+set router setup password=secret
+```
+
+fhempy logs in via SSH as `root` (`host=`, `user=`, `port=` for other values), adds its own SSH key to the router
+(`/etc/dropbear/authorized_keys`) and uses only this key from then on. The password is neither stored nor logged. The
+key is in `.fhempy/openwrt/<name>_ssh_key` (only readable for the fhempy user). To take the access away, delete the
+line `... fhempy` in *System > Administration > SSH-Keys* in LuCI.
+
+## Devices and presence
+
+The device page lists all devices: online first, with name (static lease or DHCP name), IP and MAC address,
+connection and Wi-Fi signal. *Presence* next to a device watches it, or:
+
+```
+set router presence_add aa:bb:cc:dd:ee:ff name=Phone
+set router presence_add phone-anna
+```
+
+(MAC, IP address or name from the list). The reading `presence_Phone` is `present` or `absent`,
+`presence_Phone_via` the connection and `presence_Phone_ip` the address. Connecting to the Wi-Fi counts right away
+(event from the router, no waiting for the next update). Absent only after `absent_after` seconds (120) without any
+sign: not in the Wi-Fi, no answer in the neighbour table and no answer to a ping of the router (devices on the cable).
+Phones which leave the Wi-Fi for a moment while sleeping stay present. The watched devices are in the attribute
+`presence` (`MAC=name, ...`), `set router presence_remove Phone` stops watching.
+
+## VPN server
+
+```
+set router vpn_server_on
+```
+
+creates the WireGuard interface `fhempyvpn` (port 51820, a VPN network which doesn't collide with yours, e.g.
+`10.99.7.0/24`), its firewall zone (with forwarding to LAN and WAN) and a rule which opens the UDP port on WAN. No
+port forwarding needed, the router is the one the internet reaches. If WireGuard isn't installed, fhempy installs
+`kmod-wireguard`, `wireguard-tools` and `luci-proto-wireguard` (opkg or apk), the network of the router restarts once.
+
+Another WireGuard server interface set up in LuCI can be used instead: `attr router server_interface wg0`.
+
+The reading `problem` tells if the router can't be reached from the internet: no public IPv4 address (carrier grade
+NAT / DS-Lite) or the router itself is behind another router (then that one must forward the UDP port).
+
+Address for the devices: attribute `endpoint`, otherwise the DynDNS name the router keeps up to date
+(*Services > Dynamic DNS*), otherwise its internet address.
+
+### Add a device
+
+```
+set router vpn_add_client Phone
+```
+
+shows the QR code for the WireGuard app (+ > *Scan from QR code*). The peer is a normal peer of the interface in LuCI,
+with its private key, so LuCI can show its configuration and QR code too. The QR codes are also on the device page
+(*QR code and configuration*). `set router vpn_remove_client Phone` removes it.
+
+### What a device may reach at home
+
+| Access | The device can reach |
+|---|---|
+| `all` (default) | everything at home |
+| `fhem` | the internet of your home plus FHEM and the dashboards on this computer |
+| `internet` | only the internet of your home, nothing at home (guests) |
+
+`set router vpn_add_client Guest access=internet` or later `set router vpn_access Guest fhem` (also the dropdown in the
+list). The router blocks it with firewall traffic rules named *fhempy VPN Guest ...* (DNS allowed, the router and
+all private networks rejected, for `fhem` the FHEM ports of this computer allowed). Works right away, no new QR code.
+
+`attr router client_traffic all` sends also the internet of new devices through home (safe in public Wi-Fi).
+Devices with `fhem`/`internet` always send everything through home.
+
+### Another site
+
+```
+set router vpn_add_site Holiday host=192.168.1.77 user=pi password=secret
+```
+
+fhempy logs in to the Raspberry Pi (Debian / Raspberry Pi OS) via SSH, finds its network, installs WireGuard there
+and connects both networks (`network=192.168.2.0/24` sets it by hand). The router routes the network of the site
+through the VPN, so every device at home reaches the devices there. The password is not stored. Every site needs its
+own network. By hand: `set router vpn_add_client Holiday network=192.168.2.0/24` and put the configuration of the
+device page on the Pi as `/etc/wireguard/wgfhempy.conf`.
+
+## VPN connections of the router
+
+Paste the WireGuard configuration of the other side (or choose the `.conf` file) in *New VPN connection* on the device
+page. As command (the configuration base64 encoded):
+
+```
+set router tunnel_import holiday <base64>
+```
+
+creates the interface `wg_holiday` with its peer and the firewall zone `wg_holiday` (masquerading, LAN may go there),
+like LuCI does it. The networks of the other side are routed through it (static routes *fh_wg_holiday_net...*),
+networks which are the same as here are left out (it would cut the router off its own network).
+
+| Command | |
+|---|---|
+| `tunnel_traffic wg_holiday remote\|all` | `remote`: only the networks of the other side, `all`: the internet of all devices too (two routes `0.0.0.0/1` and `128.0.0.0/1`) |
+| `tunnel_devices wg_holiday devices=192.168.1.50,192.168.1.51` | the internet of only these devices goes through (own routing table and IP rules) |
+| `tunnel_services wg_holiday services=orf,netflix domains=example.com` | only these services: dnsmasq puts their addresses into a firewall IP set, the router marks that traffic and sends it through. Needs `dnsmasq-full` on the router: `set router install_dnsmasq_full` (DNS pauses for a few seconds, your DHCP/DNS settings stay) |
+| `tunnel_share wg_holiday on` | the other side may reach the devices here too |
+| `tunnel_connect` / `tunnel_disconnect` / `tunnel_reconnect wg_holiday` | switch on (also after a reboot), off, restart now |
+| `tunnel_remove wg_holiday` | delete it |
+
+Connections set up in LuCI are listed too (every WireGuard interface whose peer has an endpoint). fhempy watches and
+restarts them; devices, services and the own Wi-Fi work with them as well, fhempy adds only its own sections
+(prefix `fh_<interface>`) and leaves theirs as they are. `tunnel_remove` then removes only fhempy's additions.
+
+A connection without handshake for 3 minutes is restarted (`ifup`, a DynDNS name is resolved again), then again with
+growing pauses up to 15 minutes. After 5 minutes a warning goes to the notification center with a *Reconnect* button
+(`attr router notifications off` to switch it off).
+
+## Own Wi-Fi
+
+```
+set router hotspot_on ssid=HolidayTV via=wg_holiday
+```
+
+creates an extra Wi-Fi with its own network (`10.43.0.0/24`, DHCP, firewall zone `fhhs`), e.g. for a TV whose internet
+should come from the other side. `via=`: through this VPN connection (no internet if it is down), without: directly to
+the internet. Its devices can't reach the rest of the network and each other. The password is generated if not given,
+the device page shows it with a QR code to join. Name and password can be changed in LuCI (*Network > Wireless*).
+`set router hotspot_via via=` changes where it goes, `set router hotspot_off` deletes it. `radio=radio1` chooses the
+Wi-Fi chip (default: the 2.4 GHz one).
+
+## Attributes
+
+| Attribute | Default | |
+|---|---|---|
+| `interval` | `30` | seconds between the updates (Wi-Fi connects and disconnects come right away) |
+| `presence` | empty | watched devices, `MAC=name, ...` |
+| `absent_after` | `120` | seconds without sign until absent |
+| `server_interface` | `fhempyvpn` | WireGuard interface of the VPN server |
+| `client_traffic` | `home` | `home` or `all`, for new QR codes |
+| `endpoint` | empty | internet address for the VPN devices |
+| `notifications` | `on` | notification when a VPN connection is down for 5 minutes |
+
+## Readings
+
+- `state`: e.g. `14 devices online, VPN 1 of 3, tunnels 1 of 1`
+- `model`, `firmware`, `wan_ip`, `clients`, `clients_wifi`, `clients_lan`, `problem`
+- `presence_<name>`, `presence_<name>_via`, `presence_<name>_ip`
+- `vpn_server` (`off`, `running`, `stopped`), `vpn_endpoint`, `vpn_clients`, `vpn_connected`
+- `vpn_<device>_state`, `_last_seen`, `_from`, `_received_mb`, `_sent_mb` (other server interfaces of the router:
+  `<interface>_<device>_...`)
+- `tunnel_<interface>_state` (`connected`, `disconnected`, `off`), `_last_handshake`, `_received_mb`, `_sent_mb`
+- `setup`, `setup_log`, `<site>_setup`: progress of the setup via SSH
+
+## How it works
+
+One SSH command per update reads everything at once: DHCP leases, the neighbour table, the Wi-Fi stations of every
+access point (hostapd via ubus), `wg show all dump`, the addresses, WAN status, board information and the UCI
+configuration. Wi-Fi connects and disconnects come from `logread -f` (hostapd `AP-STA-CONNECTED` /
+`AP-STA-DISCONNECTED`). Changes go through `uci batch`, `uci commit` and `reload_config`: OpenWrt reloads only what
+changed. If the router doesn't accept a change, nothing is committed.
+
+`.fhempy/openwrt/<name>.json` keeps the address of the router and fhempy's settings of the VPN connections (devices,
+services). Everything else is on the router.

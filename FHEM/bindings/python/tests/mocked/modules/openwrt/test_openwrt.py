@@ -1,0 +1,700 @@
+import asyncio
+import base64
+import json
+import logging
+import shlex
+import time
+
+import pytest
+import pytest_asyncio
+from tests.utils import mock_fhem
+
+from fhempy.lib import fhem_pythonbinding
+from fhempy.lib.pkg_installer import check_and_install_dependencies
+from fhempy.lib.wireguard import keys
+
+logger = logging.getLogger(__name__)
+
+NAME = "router"
+PHONE = "aa:bb:cc:dd:ee:01"
+TV = "aa:bb:cc:dd:ee:02"
+SERVER_KEY = keys.private_key()
+
+
+def readings():
+    return mock_fhem.readings.get(NAME, {})
+
+
+async def wait_for(condition, timeout=5):
+    for _ in range(int(timeout * 50)):
+        if condition():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"condition not reached, readings: {readings()}")
+
+
+def base_uci():
+    return {
+        "network": {
+            "lan": {".type": "interface", "proto": "static", "ipaddr": "192.168.1.1"},
+            "wan": {".type": "interface", "proto": "dhcp"},
+        },
+        "firewall": {
+            "cfg01": {".type": "zone", "name": "lan", "network": ["lan"]},
+            "cfg02": {".type": "zone", "name": "wan", "network": ["wan", "wan6"]},
+            "cfg03": {".type": "forwarding", "src": "lan", "dest": "wan"},
+        },
+        "dhcp": {
+            "cfg04": {
+                ".type": "host",
+                "name": "Living_TV",
+                "mac": TV,
+                "ip": "192.168.1.60",
+            }
+        },
+        "wireless": {
+            "radio0": {".type": "wifi-device", "band": "2g"},
+            "radio1": {".type": "wifi-device", "band": "5g"},
+        },
+        "ddns": {},
+    }
+
+
+def render_uci(state):
+    lines = []
+    for config, sections in state.items():
+        for name, section in sections.items():
+            lines.append(f"{config}.{name}={section['.type']}")
+            for option, value in section.items():
+                if option == ".type":
+                    continue
+                values = value if isinstance(value, list) else [value]
+                quoted = " ".join("'" + v.replace("'", "'\\''") + "'" for v in values)
+                lines.append(f"{config}.{name}.{option}={quoted}")
+    return "\n".join(lines)
+
+
+def apply_batch(state, text):
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        verb, rest = line.split(" ", 1)
+        path, _, raw = rest.partition("=")
+        parts = path.split(".")
+        value = shlex.split(raw)[0] if raw else None
+        config = state.setdefault(parts[0], {})
+        if verb == "delete":
+            if len(parts) == 2:
+                config.pop(parts[1], None)
+            else:
+                config.get(parts[1], {}).pop(parts[2], None)
+        elif verb == "set" and len(parts) == 2:
+            config[parts[1]] = {".type": value}
+        elif verb == "set":
+            config[parts[1]][parts[2]] = value
+        elif verb == "add_list":
+            old = config[parts[1]].get(parts[2])
+            old = [] if old is None else old if isinstance(old, list) else [old]
+            config[parts[1]][parts[2]] = old + [value]
+        else:
+            raise AssertionError(f"unknown uci line {line}")
+
+
+class FakeRouter:
+    def __init__(self, logger, name):
+        self.uci = base_uci()
+        self.commands = []
+        self.batches = []
+        self.handshakes = {}
+        self.stations = {PHONE: -55}
+        self.neigh_state = "STALE"
+        self.pinged = set()
+        self.nftset = True
+        self.events = asyncio.Queue()
+        self.has_wg = True
+
+    def configure(self, host, port=22, user="root"):
+        self.host = host
+
+    def has_key(self):
+        return True
+
+    def drop(self):
+        pass
+
+    async def close(self):
+        pass
+
+    async def install_key(self, password, log=None):
+        return True
+
+    def wg_dump(self):
+        lines = []
+        for iface, section in self.uci["network"].items():
+            if section.get("proto") != "wireguard" or section.get("disabled") == "1":
+                continue
+            lines.append(f"{iface}\tPRIV\tPUB\t{section.get('listen_port', '0')}\toff")
+            for peer in self.uci["network"].values():
+                if peer[".type"] != f"wireguard_{iface}":
+                    continue
+                key = peer["public_key"]
+                hs = self.handshakes.get(key, 0)
+                lines.append(
+                    f"{iface}\t{key}\t(none)\t198.51.100.7:4500\t10.0.0.2/32\t"
+                    f"{hs}\t2500000\t900000\t25"
+                )
+        return "\n".join(lines)
+
+    def status(self):
+        wifi = json.dumps(
+            {
+                "freq": 5180,
+                "clients": {
+                    mac: {"signal": signal, "connected_time": 60}
+                    for mac, signal in self.stations.items()
+                },
+            }
+        )
+        return "\n".join(
+            [
+                "##fhempy leases",
+                f"1700000000 {PHONE} 192.168.1.50 phone-anna 01:aa",
+                f"1700000000 {TV} 192.168.1.60 * 01:bb",
+                "##fhempy neigh",
+                f"192.168.1.50 dev br-lan lladdr {PHONE} REACHABLE",
+                f"192.168.1.60 dev br-lan lladdr {TV} {self.neigh_state}",
+                "100.70.0.1 dev wan lladdr 11:22:33:44:55:66 REACHABLE",
+                "##fhempy wifi hostapd.phy1-ap0",
+                wifi,
+                "##fhempy wg",
+                self.wg_dump(),
+                "##fhempy addr",
+                "1: lo    inet 127.0.0.1/8 scope host lo",
+                "4: br-lan    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan",
+                "5: wan    inet 203.0.113.9/24 brd 203.0.113.255 scope global wan",
+                "##fhempy wan",
+                json.dumps(
+                    {"l3_device": "wan", "ipv4-address": [{"address": "203.0.113.9"}]}
+                ),
+                "##fhempy board",
+                json.dumps(
+                    {
+                        "model": "Test Router",
+                        "release": {"description": "OpenWrt 24.10.4"},
+                    }
+                ),
+                "##fhempy uptime",
+                "1000.0 900.0",
+                "##fhempy uci",
+                render_uci(self.uci),
+                "##fhempy end",
+            ]
+        )
+
+    async def run(self, command, stdin=None, limit=60):
+        from fhempy.lib.openwrt import clients, vpn
+
+        self.commands.append(command)
+        if command == clients.STATUS_SCRIPT:
+            return 0, self.status()
+        if command == vpn.APPLY_COMMAND:
+            self.batches.append(stdin)
+            apply_batch(self.uci, stdin)
+            return 0, ""
+        if command == vpn.HAS_WG_COMMAND:
+            return (0 if self.has_wg else 1), ""
+        if command == vpn.HAS_NFTSET_COMMAND:
+            return (0 if self.nftset else 1), ""
+        if command.startswith("for ip in"):
+            return 0, "\n".join(ip for ip in self.pinged if ip in command)
+        return 0, ""
+
+    async def check(self, command, stdin=None, limit=60):
+        status, out = await self.run(command, stdin, limit)
+        assert status == 0
+        return out
+
+    async def follow(self, command, on_line):
+        while True:
+            on_line(await self.events.get())
+
+
+@pytest_asyncio.fixture
+async def module(mocker, tmp_path, monkeypatch):
+    await check_and_install_dependencies("openwrt")
+    from fhempy.lib.openwrt import openwrt
+
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop(NAME, None)
+    mock_fhem.attributes.pop(NAME, None)
+    monkeypatch.chdir(tmp_path)
+    mocker.patch.object(openwrt, "Router", FakeRouter)
+    mocker.patch.object(openwrt.wgnetwork, "local_ip", lambda: "192.168.1.20")
+
+    async def delete_attr(hash, deldef):
+        return ""
+
+    mocker.patch("fhempy.lib.fhem.CommandDeleteAttr", delete_attr)
+
+    async def fhem_command(hash, cmd):
+        return "8083,8095"
+
+    mocker.patch("fhempy.lib.fhem.sendCommandHash", fhem_command)
+
+    published = []
+
+    async def publish(hash, key, title, message="", **fields):
+        published.append(key)
+
+    async def withdraw(hash, key):
+        published.remove(key)
+
+    mocker.patch.object(openwrt.notify, "publish", publish)
+    mocker.patch.object(openwrt.notify, "withdraw", withdraw)
+    mocker.patch.dict(fhem_pythonbinding.loadedModuleInstances, {}, clear=True)
+    mod = openwrt.openwrt(logger)
+    mod.published = published
+    await mod.Define(
+        {"NAME": NAME, "FHEMPYTYPE": "openwrt"},
+        ["router", "fhempy", "openwrt", "192.168.1.1"],
+        {},
+    )
+    await wait_for(lambda: readings().get("model") == "Test Router")
+    yield mod
+    await mod.Undefine(mod.hash)
+
+
+@pytest.mark.asyncio
+async def test_clients_and_status(module):
+    assert readings()["firmware"] == "OpenWrt 24.10.4"
+    assert readings()["wan_ip"] == "203.0.113.9"
+    assert readings()["clients"] == 1
+    assert readings()["clients_wifi"] == 1
+    assert readings()["vpn_server"] == "off"
+    phone = module.clients[PHONE]
+    assert phone["name"] == "phone-anna" and phone["connection"] == "Wi-Fi 5 GHz"
+    assert module.clients[TV]["name"] == "Living_TV"
+    # the upstream router on the WAN side is no client
+    assert "11:22:33:44:55:66" not in module.clients
+    page = module.detail_html()
+    assert "Devices in the network" in page and "Switch VPN server on" in page
+    assert json.loads(await module.get_clients(module.hash, {}))
+
+
+@pytest.mark.asyncio
+async def test_presence_events(module):
+    module._attr_absent_after = 0.2
+    assert await module.set_presence_add(module.hash, {"device": "phone-anna"}) is None
+    assert (
+        await module.set_presence_add(
+            module.hash, {"device": "192.168.1.60", "name": "TV"}
+        )
+        is None
+    )
+    assert module._attr_presence == f"{PHONE}=phone_anna,{TV}=TV"
+    assert readings()["presence_phone_anna"] == "present"
+    assert readings()["presence_phone_anna_via"] == "Wi-Fi 5 GHz"
+    # the TV is stale and doesn't answer the ping: absent
+    module.presence.last_seen.pop(TV, None)
+    await module.update()
+    assert readings()["presence_TV"] == "absent"
+    module.router.pinged = {"192.168.1.60"}
+    await module.update()
+    assert readings()["presence_TV"] == "present"
+    # Wi-Fi disconnect as event: absent after absent_after
+    module.router.stations = {}
+    module.router.events.put_nowait(
+        f"Mon Dec 16 daemon.info hostapd: phy1-ap0: AP-STA-DISCONNECTED {PHONE}"
+    )
+    module.router.neigh_state = "STALE"
+    module.presence.last_seen[PHONE] = time.time()
+    await wait_for(lambda: PHONE not in module.presence.wifi)
+    await wait_for(lambda: readings()["presence_phone_anna"] == "absent")
+    module.router.events.put_nowait(
+        f"daemon.info hostapd: phy1-ap0: AP-STA-CONNECTED {PHONE} auth_alg=open"
+    )
+    await wait_for(lambda: readings()["presence_phone_anna"] == "present")
+    assert await module.set_presence_remove(module.hash, {"name": "TV"}) is None
+    assert module._attr_presence == f"{PHONE}=phone_anna"
+
+
+@pytest.mark.asyncio
+async def test_vpn_server_and_clients(module):
+    assert await module.set_vpn_server_on(module.hash, {}) is None
+    net = module.router.uci["network"]
+    assert net["fhempyvpn"]["proto"] == "wireguard"
+    assert net["fhempyvpn"]["listen_port"] == "51820"
+    assert net["fhempyvpn"]["addresses"] == ["10.99.7.1/24"]
+    fw = module.router.uci["firewall"]
+    assert fw["fhempyvpn"]["name"] == "fhempyvpn"
+    assert fw["fhempyvpn_port"]["dest_port"] == "51820"
+    assert fw["fhempyvpn_port"]["src"] == "wan"
+    assert readings()["vpn_server"] == "running"
+
+    page = await module.set_vpn_add_client(module.hash, {"name": "Phone"})
+    assert page.startswith("<html>") and "data:image/png;base64" in page
+    peer = net["fhempyvpn_p_Phone"]
+    assert peer[".type"] == "wireguard_fhempyvpn"
+    assert peer["description"] == "Phone"
+    assert peer["allowed_ips"] == ["10.99.7.2/32"]
+    # LuCI shows QR code and configuration with the private key of the peer
+    assert keys.public_key(peer["private_key"]) == peer["public_key"]
+    conf = await module.get_client_config(module.hash, {"name": "Phone"})
+    assert "Address = 10.99.7.2/32" in conf
+    assert "Endpoint = 203.0.113.9:51820" in conf
+    assert "AllowedIPs = 10.99.7.0/24, 192.168.1.0/24" in conf
+    assert "DNS =" not in conf
+
+    module.router.handshakes[peer["public_key"]] = int(time.time())
+    await module.update()
+    assert readings()["vpn_Phone_state"] == "connected"
+    assert readings()["vpn_Phone_received_mb"] == 2.5
+    assert readings()["vpn_connected"] == "Phone"
+    assert "VPN 1 of 1" in readings()["state"]
+
+    assert "exists already" in await module.set_vpn_add_client(
+        module.hash, {"name": "Phone"}
+    )
+    assert "Name:" in await module.set_vpn_add_client(module.hash, {"name": "a b"})
+
+    # internet only, then internet + FHEM, then everything again
+    await module.set_vpn_add_client(
+        module.hash, {"name": "Guest", "access": "internet"}
+    )
+    assert fw["fh_fhempyvpn_Guest_home"]["dest_ip"] == [
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "169.254.0.0/16",
+    ]
+    assert fw["fh_fhempyvpn_Guest_home"]["src_ip"] == "10.99.7.3"
+    assert fw["fh_fhempyvpn_Guest_dns"]["dest_port"] == "53"
+    conf = await module.get_client_config(module.hash, {"name": "Guest"})
+    assert "AllowedIPs = 0.0.0.0/0, ::/0" in conf and "DNS = 192.168.1.1" in conf
+    assert module.server()["peers"]["Guest"]["access"] == "internet"
+    await module.set_vpn_access(module.hash, {"name": "Guest", "access": "fhem"})
+    assert fw["fh_fhempyvpn_Guest_fhem"]["dest_ip"] == "192.168.1.20"
+    assert fw["fh_fhempyvpn_Guest_fhem"]["dest_port"] == "8083 8095"
+    assert module.server()["peers"]["Guest"]["access"] == "fhem"
+    await module.set_vpn_access(module.hash, {"name": "Guest", "access": "all"})
+    assert not [n for n in fw if n.startswith("fh_fhempyvpn_Guest")]
+
+    # a peer added in LuCI (anonymous section, no private key) is listed too
+    module.router.uci["network"]["cfg99"] = {
+        ".type": "wireguard_fhempyvpn",
+        "description": "Laptop",
+        "public_key": keys.public_key(keys.private_key()),
+        "allowed_ips": "10.99.7.9/32",
+    }
+    await module.update()
+    assert readings()["vpn_Laptop_state"] == "disconnected"
+    assert "Set up elsewhere" in module.detail_html()
+    await module.set_vpn_add_client(module.hash, {"name": "Tablet"})
+    assert net["fhempyvpn_p_Tablet"]["allowed_ips"] == ["10.99.7.4/32"]
+
+    await module.set_vpn_remove_client(module.hash, {"name": "Phone"})
+    assert "fhempyvpn_p_Phone" not in net
+    assert "vpn_Phone_state" not in readings()
+    await module.set_vpn_server_off(module.hash, {})
+    assert net["fhempyvpn"]["disabled"] == "1"
+    assert readings()["vpn_server"] == "stopped"
+    # switching on again keeps everything set up in LuCI
+    net["fhempyvpn"]["listen_port"] = "51999"
+    await module.set_vpn_server_on(module.hash, {})
+    assert "disabled" not in net["fhempyvpn"]
+    assert net["fhempyvpn"]["listen_port"] == "51999"
+
+
+@pytest.mark.asyncio
+async def test_site(module, mocker):
+    await module.set_vpn_server_on(module.hash, {})
+    assert "overlaps" in await module.set_vpn_add_client(
+        module.hash, {"name": "Holiday", "network": "192.168.1.0/24"}
+    )
+    await module.set_vpn_add_client(
+        module.hash, {"name": "Holiday", "network": "192.168.2.34"}
+    )
+    peer = module.router.uci["network"]["fhempyvpn_p_Holiday"]
+    assert peer["allowed_ips"] == ["10.99.7.2/32", "192.168.2.0/24"]
+    assert peer["route_allowed_ips"] == "1"
+    conf = await module.get_client_config(module.hash, {"name": "Holiday"})
+    assert "AllowedIPs = 10.99.7.0/24, 192.168.1.0/24" in conf
+    assert "MASQUERADE" in conf
+    await module.set_vpn_add_client(module.hash, {"name": "Phone"})
+    conf = await module.get_client_config(module.hash, {"name": "Phone"})
+    assert "AllowedIPs = 10.99.7.0/24, 192.168.1.0/24, 192.168.2.0/24" in conf
+
+
+@pytest.mark.asyncio
+async def test_add_site_via_ssh(module, mocker):
+    from fhempy.lib.openwrt import openwrt
+
+    await module.set_vpn_server_on(module.hash, {})
+
+    class Conn:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+    async def connect(host, user, password, port, log):
+        assert (host, user, password, port) == ("192.168.1.77", "pi", "pw", 22)
+        return Conn()
+
+    async def site_info(conn, log):
+        return {"network": "192.168.5.0/24", "ip": "192.168.5.10", "dev": "eth0"}
+
+    configs = []
+
+    async def setup_site(conn, user, password, config, log):
+        configs.append(config)
+        return "started"
+
+    mocker.patch.object(openwrt.remote, "connect", connect)
+    mocker.patch.object(openwrt.remote, "site_info", site_info)
+    mocker.patch.object(openwrt.remote, "setup_site", setup_site)
+    await module.set_vpn_add_site(
+        module.hash,
+        {"name": "Holiday", "host": "192.168.1.77", "user": "pi", "password": "pw"},
+    )
+    await wait_for(lambda: readings().get("Holiday_setup") == "done")
+    assert "PrivateKey" in configs[0] and "pw" not in readings()["setup_log"]
+    peer = module.router.uci["network"]["fhempyvpn_p_Holiday"]
+    assert peer["allowed_ips"] == ["10.99.7.2/32", "192.168.5.0/24"]
+
+
+def tunnel_conf(allowed="0.0.0.0/0, ::/0"):
+    text = (
+        "[Interface]\n"
+        f"PrivateKey = {keys.private_key()}\n"
+        "Address = 10.8.0.5/24\n"
+        "DNS = 10.8.0.1\n\n[Peer]\n"
+        f"PublicKey = {keys.public_key(SERVER_KEY)}\n"
+        "Endpoint = holiday.example.com:51820\n"
+        f"AllowedIPs = {allowed}\n"
+    )
+    return base64.b64encode(text.encode()).decode()
+
+
+@pytest.mark.asyncio
+async def test_tunnel_import_and_policy(module):
+    error = await module.set_tunnel_import(
+        module.hash,
+        {
+            "name": "holiday",
+            "config": tunnel_conf("10.8.0.0/24, 192.168.2.0/24, 192.168.1.0/24"),
+        },
+    )
+    assert "Left out" in error and "192.168.1.0/24" in error
+    net = module.router.uci["network"]
+    fw = module.router.uci["firewall"]
+    assert net["wg_holiday"]["proto"] == "wireguard"
+    assert net["wg_holiday"]["addresses"] == ["10.8.0.5/24"]
+    assert net["wg_holiday_server"]["endpoint_host"] == "holiday.example.com"
+    assert net["wg_holiday_server"]["route_allowed_ips"] == "0"
+    assert fw["wg_holiday"]["masq"] == "1"
+    assert fw["wg_holiday_lan"]["dest"] == "wg_holiday"
+    assert net["fh_wg_holiday_net1"]["target"] == "10.8.0.0/24"
+    assert net["fh_wg_holiday_net2"]["target"] == "192.168.2.0/24"
+    assert "fh_wg_holiday_net3" not in net
+    assert readings()["tunnel_wg_holiday_state"] == "disconnected"
+
+    key = net["wg_holiday_server"]["public_key"]
+    module.router.handshakes[key] = int(time.time())
+    await module.update()
+    assert readings()["tunnel_wg_holiday_state"] == "connected"
+    assert "tunnels 1 of 1" in readings()["state"]
+
+    await module.set_tunnel_traffic(
+        module.hash, {"tunnel": "wg_holiday", "traffic": "all"}
+    )
+    assert net["fh_wg_holiday_all1"]["target"] == "0.0.0.0/1"
+    assert net["fh_wg_holiday_all2"]["target"] == "128.0.0.0/1"
+
+    await module.set_tunnel_devices(
+        module.hash, {"tunnel": "wg_holiday", "devices": "192.168.1.60"}
+    )
+    assert net["fh_wg_holiday_default"]["table"] == "51901"
+    assert net["fh_wg_holiday_local"]["suppress_prefixlength"] == "0"
+    assert net["fh_wg_holiday_dev1"]["src"] == "192.168.1.60/32"
+    assert net["fh_wg_holiday_dev1"]["lookup"] == "51901"
+    assert "Invalid" in await module.set_tunnel_devices(
+        module.hash, {"tunnel": "wg_holiday", "devices": "x"}
+    )
+
+    await module.set_tunnel_services(
+        module.hash,
+        {"tunnel": "wg_holiday", "services": "orf,netflix", "domains": "example.com"},
+    )
+    dhcp = module.router.uci["dhcp"]
+    assert "orf.at" in dhcp["fh_wg_holiday_set"]["domain"]
+    assert "example.com" in dhcp["fh_wg_holiday_set"]["domain"]
+    assert fw["fh_wg_holiday_set"]["entry"][0] == "23.246.0.0/18"
+    assert fw["fh_wg_holiday_mark"]["set_mark"] == "0xf10000/0xff0000"
+    assert net["fh_wg_holiday_mark"]["mark"] == "0xf10000/0xff0000"
+    module.router.nftset = False
+    assert "dnsmasq-full" in await module.set_tunnel_services(
+        module.hash, {"tunnel": "wg_holiday", "services": "orf"}
+    )
+    await module.set_tunnel_services(
+        module.hash, {"tunnel": "wg_holiday", "services": "none", "domains": "none"}
+    )
+    assert "fh_wg_holiday_set" not in dhcp and "fh_wg_holiday_mark" not in net
+
+    await module.set_tunnel_share(module.hash, {"tunnel": "wg_holiday", "share": "on"})
+    assert fw["fh_wg_holiday_in"]["src"] == "wg_holiday"
+
+    await module.set_tunnel_disconnect(module.hash, {"tunnel": "wg_holiday"})
+    assert net["wg_holiday"]["disabled"] == "1"
+    assert readings()["tunnel_wg_holiday_state"] == "off"
+    await module.set_tunnel_connect(module.hash, {"tunnel": "wg_holiday"})
+    assert "disabled" not in net["wg_holiday"]
+    assert "ifup wg_holiday" in module.router.commands
+
+    await module.set_tunnel_remove(module.hash, {"tunnel": "wg_holiday"})
+    assert not [n for n in net if "holiday" in n]
+    assert not [n for n in fw if "holiday" in n]
+    assert "tunnel_wg_holiday_state" not in readings()
+
+
+@pytest.mark.asyncio
+async def test_existing_tunnel_watchdog(module, mocker):
+    from fhempy.lib.openwrt import openwrt
+
+    # a tunnel set up in LuCI
+    module.router.uci["network"]["wg0"] = {
+        ".type": "interface",
+        "proto": "wireguard",
+        "private_key": keys.private_key(),
+        "addresses": "10.6.0.2/24",
+    }
+    module.router.uci["network"]["cfg50"] = {
+        ".type": "wireguard_wg0",
+        "description": "Office",
+        "public_key": keys.public_key(SERVER_KEY),
+        "endpoint_host": "office.example.com",
+        "allowed_ips": "10.6.0.0/24",
+        "route_allowed_ips": "1",
+    }
+    module.router.uci["firewall"]["cfg51"] = {
+        ".type": "zone",
+        "name": "vpn",
+        "network": ["wg0"],
+    }
+    mocker.patch.object(openwrt, "TUNNEL_DEAD", 0)
+    mocker.patch.object(openwrt, "NOTIFY_AFTER", 0)
+    await module.update()
+    assert module.tunnels()["wg0"]["name"] == "Office"
+    await module.update()
+    assert "ifup wg0" in module.router.commands
+    assert module.published == ["tunnel_wg0"]
+    module.router.handshakes[keys.public_key(SERVER_KEY)] = int(time.time())
+    mocker.patch.object(openwrt, "TUNNEL_DEAD", 180)
+    await module.update()
+    assert module.published == []
+
+    # devices through it: only fhempy's own sections, LuCI's stay as they are
+    await module.set_tunnel_devices(
+        module.hash, {"tunnel": "wg0", "devices": "192.168.1.60"}
+    )
+    net = module.router.uci["network"]
+    assert net["fh_wg0_dev1"]["src"] == "192.168.1.60/32"
+    assert net["cfg50"]["route_allowed_ips"] == "1"
+    assert module.router.uci["firewall"]["fh_wg0_lan"]["dest"] == "vpn"
+    assert "Only for tunnels fhempy set up" in await module.set_tunnel_traffic(
+        module.hash, {"tunnel": "wg0", "traffic": "all"}
+    )
+    await module.set_tunnel_remove(module.hash, {"tunnel": "wg0"})
+    assert "wg0" in net and "cfg50" in net and "fh_wg0_dev1" not in net
+
+
+@pytest.mark.asyncio
+async def test_hotspot_through_tunnel(module):
+    await module.set_tunnel_import(
+        module.hash, {"name": "holiday", "config": tunnel_conf()}
+    )
+    result = await module.set_hotspot_on(
+        module.hash, {"ssid": "Holiday TV", "via": "wg_holiday"}
+    )
+    assert result is None
+    uci = module.router.uci
+    assert uci["wireless"]["fhhs"]["ssid"] == "Holiday TV"
+    assert uci["wireless"]["fhhs"]["device"] == "radio0"
+    assert len(uci["wireless"]["fhhs"]["key"]) == 12
+    assert uci["network"]["fhhs"]["ipaddr"] == "10.43.0.1"
+    assert uci["dhcp"]["fhhs"]["interface"] == "fhhs"
+    assert uci["firewall"]["fhhs_out"]["dest"] == "wg_holiday"
+    assert uci["network"]["fh_wg_holiday_wifi"]["in"] == "fhhs"
+    assert uci["network"]["fh_wg_holiday_default"]["table"] == "51901"
+    page = module.detail_html()
+    assert "Holiday TV" in page and "Delete Wi-Fi" in page
+    assert "change it first" in await module.set_tunnel_remove(
+        module.hash, {"tunnel": "wg_holiday"}
+    )
+    # the password changed in LuCI is shown
+    uci["wireless"]["fhhs"]["key"] = "changed-in-luci"
+    await module.update()
+    assert "changed-in-luci" in module.detail_html()
+
+    await module.set_hotspot_via(module.hash, {"via": ""})
+    assert uci["firewall"]["fhhs_out"]["dest"] == "wan"
+    assert "fh_wg_holiday_wifi" not in uci["network"]
+    await module.set_hotspot_off(module.hash, {})
+    assert not [n for c in uci.values() for n in c if n.startswith("fhhs")]
+
+
+@pytest.mark.asyncio
+async def test_install_wireguard_when_missing(module):
+    from fhempy.lib.openwrt import vpn
+
+    module.router.has_wg = False
+    await module.ensure_wireguard()
+    assert any("kmod-wireguard" in c for c in module.router.commands)
+    assert vpn.INSTALL_WG_SCRIPT.count("network restart") == 1
+
+
+def test_uci_parse_and_quote():
+    from fhempy.lib.openwrt import uci
+
+    state = uci.parse_show(
+        "network.lan=interface\nnetwork.lan.ipaddr='192.168.1.1'\n"
+        "network.lan.dns='1.1.1.1' '9.9.9.9'\n"
+        "wireless.fhhs.key='it'\\''s'\n"
+    )
+    assert state["network"]["lan"]["dns"] == ["1.1.1.1", "9.9.9.9"]
+    assert state["wireless"]["fhhs"]["key"] == "it's"
+    batch = uci.Batch().section("wireless", "fhhs", "wifi-iface", key="it's")
+    assert "set wireless.fhhs.key='it'\\''s'" in batch.text()
+    with pytest.raises(uci.UciError):
+        uci.Batch().option("network", "bad name", "x", "1")
+    with pytest.raises(uci.UciError):
+        uci.quote("a\nb")
+
+
+def test_wifi_qr_and_events():
+    from fhempy.lib.openwrt import clients, openwrt
+
+    assert openwrt.wifi_qr_text("My;Net", "pa:ss") == r"WIFI:T:WPA;S:My\;Net;P:pa\:ss;;"
+    match = clients.EVENT.search(
+        "Tue Dec 16 07:00:00 2026 daemon.info hostapd: phy0-ap0: "
+        "AP-STA-CONNECTED AA:BB:CC:DD:EE:01 auth_alg=open"
+    )
+    assert match.group(2) == "CONNECTED" and match.group(3) == "AA:BB:CC:DD:EE:01"
+    assert clients.parse_presence_attr("aa-bb-cc-dd-ee-01=My Phone,bad=x") == {
+        "aa:bb:cc:dd:ee:01": "My_Phone"
+    }
+
+
+@pytest.mark.asyncio
+async def test_tunnel_import_without_padding(module):
+    config = tunnel_conf().rstrip("=")
+    assert (
+        await module.set_tunnel_import(module.hash, {"name": "x1", "config": config})
+        is None
+    )
+    assert "wg_x1" in module.router.uci["network"]
+    assert "a-z" in await module.set_tunnel_import(
+        module.hash, {"name": "Bad-Name", "config": config}
+    )
