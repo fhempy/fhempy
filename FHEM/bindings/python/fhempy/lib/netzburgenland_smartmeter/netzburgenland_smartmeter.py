@@ -321,10 +321,10 @@ class netzburgenland_smartmeter(generic.FhemModule):
             await fhem.CommandAttr(hash, f"{hash['NAME']} metering_point {value}")
         return ""
 
-    async def set_attr_metering_point(self, hash):
+    def set_attr_metering_point(self, hash):
         if self._points:
             self._start_poll()
 
-    async def set_attr_interval(self, hash):
+    def set_attr_interval(self, hash):
         if self._poll_task is not None:
             self._start_poll()

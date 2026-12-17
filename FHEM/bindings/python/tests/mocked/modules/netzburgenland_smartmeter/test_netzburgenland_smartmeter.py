@@ -1,6 +1,7 @@
 import json
 import logging
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlunsplit
 
 import pytest
 import pytest_asyncio
@@ -277,7 +278,10 @@ async def test_must_change_password(mocker, portal):
 async def test_portal_down_raises_for_retry(mocker):
     from fhempy.lib.netzburgenland_smartmeter import api
 
-    mocker.patch.object(api, "API_BASE", "http://127.0.0.1:9/")
+    # closed local port: connection refused
+    mocker.patch.object(
+        api, "API_BASE", urlunsplit(("http", "127.0.0.1:9", "/", "", ""))
+    )
     device, _ = await define(mocker)
     with pytest.raises(api.NetzBurgenlandError):
         await device.update()
