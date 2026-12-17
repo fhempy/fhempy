@@ -773,6 +773,10 @@ BindingsIo_Ready($)
   return DevIo_OpenDev($hash, 1, "BindingsIo_doInit", "BindingsIo_Callback") if (!DevIo_IsOpen($hash));
 }
 
+# functions of 10_fhempy.pm which are events for fhempy: sent with their own
+# msgtype, FHEM doesn't wait for a reply
+our %BindingsIo_eventMsgtypes = map { $_ => 1 } qw(event events eventlist recorded);
+
 sub
 BindingsIo_Write($$$$$) {
   my ($hash, $devhash, $function, $a, $h) = @_;
@@ -809,7 +813,11 @@ BindingsIo_Write($$$$$) {
     $devhash->{".defineSent"} = time;
   }
 
-  if($function ne "event" && $function ne "events" && $function ne "eventlist" && ($hash->{STATE} eq "disconnected" || !DevIo_IsOpen($hash))) {
+  # events (also the shared event record of timeline/habits, "recorded") are
+  # sent without waiting for a reply
+  my $isEvent = $BindingsIo_eventMsgtypes{$function} ? 1 : 0;
+
+  if(!$isEvent && ($hash->{STATE} eq "disconnected" || !DevIo_IsOpen($hash))) {
     if ($init_done == 1 && $hash->{NAME} ne $devhash->{NAME}) {
       readingsSingleUpdate($devhash, "state", $hash->{BindingType}." server offline", 1);
 
@@ -826,7 +834,7 @@ BindingsIo_Write($$$$$) {
     return undef;
   }
 
-  if ($function ne "event" && $function ne "events" && $function ne "eventlist"
+  if (!$isEvent
       && $function ne "update" && $function ne "restart" && $function ne "version"
       && $function ne "checkUpdate" && $function ne "installPeer"
       && BindingsIo_peerStopping($hash)) {
@@ -882,14 +890,8 @@ BindingsIo_Write($$$$$) {
   } elsif ($function eq "restart") {
     $msg{"msgtype"} = "restart";
     $waitforresponse = 0;
-  } elsif ($function eq "event") {
-    $msg{"msgtype"} = "event";
-    $waitforresponse = 0;
-  } elsif ($function eq "events") {
-    $msg{"msgtype"} = "events";
-    $waitforresponse = 0;
-  } elsif ($function eq "eventlist") {
-    $msg{"msgtype"} = "eventlist";
+  } elsif ($isEvent) {
+    $msg{"msgtype"} = $function;
     $waitforresponse = 0;
   } elsif ($function eq "version") {
     $msg{"msgtype"} = "version";
