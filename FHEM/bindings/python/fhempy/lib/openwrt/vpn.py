@@ -647,6 +647,79 @@ def tunnel_policy_batch(state, tunnel, zones, hotspot, networks_of_services):
         if zone and not has_forwarding(state, lan, zone):
             batch.section("firewall", f"{prefix}_lan", "forwarding", src=lan, dest=zone)
         policy_sections(batch, tunnel, prefix, lan, hotspot, networks_of_services)
+    dns_sections(batch, tunnel, prefix, lan)
+    return batch
+
+
+def dns_sections(batch, tunnel, prefix, lan):
+    """all DNS lookups through the tunnel: the router asks only the DNS
+    servers of the VPN (dnsmasq, see dnsmasq_servers_batch), routes to them
+    go through the tunnel, and devices which ask another DNS server
+    directly (port 53) are sent to the router"""
+    servers = tunnel.get("dns_servers") or []
+    if not tunnel.get("dns") or not servers:
+        return
+    iface = tunnel["interface"]
+    for number, ip in enumerate(servers, 1):
+        batch.section(
+            "network", f"{prefix}_dns{number}", "route", interface=iface, target=ip
+        )
+    batch.section(
+        "firewall",
+        f"{prefix}_dns",
+        "redirect",
+        name=f"fhempy DNS through VPN {tunnel.get('name') or iface}",
+        src=lan,
+        proto=["tcp", "udp"],
+        src_dport="53",
+        dest_port="53",
+        target="DNAT",
+        family="ipv4",
+    )
+
+
+def dnsmasq_section(state):
+    """(name, section) of the first dnsmasq instance"""
+    for name, section in state.get("dhcp", {}).items():
+        if section.get(".type") == "dnsmasq":
+            return name, section
+    return None, {}
+
+
+def dnsmasq_saved(state):
+    """what fhempy changes at dnsmasq for DNS through a tunnel, to restore
+    it afterwards"""
+    _, section = dnsmasq_section(state)
+    return {
+        "noresolv": section.get("noresolv"),
+        "server": as_list(section.get("server")),
+    }
+
+
+def dnsmasq_servers_batch(state, servers):
+    name, _ = dnsmasq_section(state)
+    batch = Batch()
+    if name is None:
+        return batch
+    batch.option("dhcp", name, "noresolv", True)
+    batch.option("dhcp", name, "server", list(servers))
+    return batch
+
+
+def dnsmasq_restore_batch(state, saved):
+    name, section = dnsmasq_section(state)
+    batch = Batch()
+    if name is None:
+        return batch
+    if saved.get("noresolv") is None:
+        if "noresolv" in section:
+            batch.delete("dhcp", name, "noresolv")
+    else:
+        batch.option("dhcp", name, "noresolv", saved["noresolv"])
+    if saved.get("server"):
+        batch.option("dhcp", name, "server", saved["server"])
+    elif "server" in section:
+        batch.delete("dhcp", name, "server")
     return batch
 
 

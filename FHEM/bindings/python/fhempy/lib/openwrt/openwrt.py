@@ -384,6 +384,15 @@ class openwrt(
                     "help": "on: the other side may reach the devices of this "
                     "network too.",
                 },
+                "tunnel_dns": {
+                    "args": ["tunnel", "state"],
+                    "argsh": ["tunnel", "state", "dns"],
+                    "help": "on: every DNS lookup of the home network goes through "
+                    "this tunnel to the DNS servers of the VPN (dns=, default from "
+                    "the imported configuration). Devices asking another DNS "
+                    "server are sent to the router. Without VPN connection no "
+                    "names are resolved. off: back to the DNS servers before.",
+                },
                 "tunnel_connect": {"args": ["tunnel"], "help": "Connect a tunnel."},
                 "tunnel_disconnect": {
                     "args": ["tunnel"],
@@ -1125,6 +1134,16 @@ class openwrt(
             hotspot,
             self.services_networks(settings),
         )
+        if settings.get("dns") and settings.get("dns_servers"):
+            if "dns_saved" not in settings:
+                settings["dns_saved"] = vpn.dnsmasq_saved(self.uci)
+            batch.lines += vpn.dnsmasq_servers_batch(
+                self.uci, settings["dns_servers"]
+            ).lines
+        elif "dns_saved" in settings:
+            batch.lines += vpn.dnsmasq_restore_batch(
+                self.uci, settings.pop("dns_saved")
+            ).lines
         await self.apply(batch)
         await self.save_config()
         await self.refresh()
@@ -1545,6 +1564,9 @@ class openwrt(
                 else vpn.TRAFFIC_REMOTE
             ),
             "remote_networks": remote_nets,
+            "dns_servers": [
+                d for d in conf.get("dns") or [] if ipaddress.ip_address(d).version == 4
+            ],
         }
         try:
             await self.ensure_wireguard()
@@ -1635,6 +1657,39 @@ class openwrt(
 
         return await self.tunnel_command(params, change)
 
+    async def set_tunnel_dns(self, hash, params):
+        state = str(params.get("state") or "").lower()
+        if state not in ("on", "off"):
+            return "state: on or off"
+        try:
+            servers = parse_ips(params.get("dns")) if params.get("dns") else None
+        except ValueError as err:
+            return f"Invalid DNS server: {err}"
+        iface = str(params.get("tunnel"))
+
+        def change(settings):
+            if servers:
+                settings["dns_servers"] = servers
+            if state == "off":
+                settings["dns"] = False
+                return None
+            if not settings.get("dns_servers"):
+                return (
+                    "No DNS server of this VPN known: add dns=, e.g. dns=10.2.0.1 "
+                    "(the DNS line of the WireGuard configuration)"
+                )
+            others = [
+                i
+                for i, t in self.config["tunnels"].items()
+                if i != iface and t.get("dns")
+            ]
+            if others:
+                return f"DNS goes through {others[0]} already, switch it off there"
+            settings["dns"] = True
+            return None
+
+        return await self.tunnel_command(params, change)
+
     async def nftset_supported(self):
         status, _ = await self.router.run(vpn.HAS_NFTSET_COMMAND)
         self.has_nftset = status == 0
@@ -1688,8 +1743,13 @@ class openwrt(
         settings = settings or {"interface": iface, "own": False}
         if self.config.get("hotspot_via") == iface:
             return "The own Wi-Fi goes through this tunnel, change it first"
+        batch = vpn.tunnel_remove_batch(self.uci, settings)
+        if settings.get("dns_saved"):
+            batch.lines += vpn.dnsmasq_restore_batch(
+                self.uci, settings["dns_saved"]
+            ).lines
         try:
-            await self.apply(vpn.tunnel_remove_batch(self.uci, settings))
+            await self.apply(batch)
         except RouterError as err:
             return f"Failed: {err}"
         self.config["tunnels"].pop(iface, None)
@@ -2262,6 +2322,23 @@ class openwrt(
             )
             + "<span>The other side may reach the devices here</span></label>"
         )
+        dns = html.escape(",".join(settings.get("dns_servers") or []))
+        parts.append(
+            "<div class='owField owFieldWide owDnsVpn'><span>DNS</span>"
+            "<div class='owGrid'><label class='owField owToggle'>"
+            + ui.switch(
+                settings.get("dns"),
+                f"owDnsVpn(this,{name},{js(iface)})",
+            )
+            + "<span>All DNS lookups of the home network through this "
+            "connection</span></label>"
+            + ui.field(
+                "DNS servers of the VPN",
+                f"<input class='owDnsIp' value='{dns}' placeholder='10.2.0.1'>",
+                "from the configuration, comma separated",
+            )
+            + "</div></div>"
+        )
         services = settings.get("services") or []
         choices = "".join(
             f"<label><input type='checkbox' value='{sid}'"
@@ -2310,6 +2387,7 @@ class openwrt(
                 tunnel["state"],
                 "handshake " + ui.ago(tunnel["handshake"]),
                 f"↓ {megabytes(tunnel['rx'])} MB ↑ {megabytes(tunnel['tx'])} MB",
+                "all DNS through it" if tunnel["settings"].get("dns") else "",
             )
             rows.append(
                 ui.row(
