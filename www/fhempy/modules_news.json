@@ -1,10 +1,26 @@
 [
  {
-  "id": "openwrt",
-  "version": "2.32.4",
+  "id": "timeline",
+  "version": "2.32.5",
   "date": "2026-12-17",
   "changes": [
-   "Name the real cause when the router has no public address"
+   "Events are recorded again"
+  ],
+  "added": {
+   "version": "2.11.0",
+   "date": "2026-10-27"
+  },
+  "new": false
+ },
+ {
+  "id": "openwrt",
+  "version": "2.32.5",
+  "date": "2026-12-17",
+  "changes": [
+   "Device page in areas (tabs)",
+   "Open LuCI and SSH on the WAN side for chosen addresses",
+   "Send every DNS lookup through a VPN connection",
+   "Switch DHCP and DNS for the home network on"
   ],
   "added": {
    "version": "2.32.0",
@@ -465,19 +481,6 @@
   "added": {
    "version": "0.1.771",
    "date": "2026-10-10"
-  },
-  "new": false
- },
- {
-  "id": "prusalink",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the printer is off instead of asking every 30s"
-  ],
-  "added": {
-   "version": "0.1.686",
-   "date": "2023-12-16"
   },
   "new": false
  }

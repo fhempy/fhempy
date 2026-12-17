@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v2.32.5 (2026-12-17)
+
+### Bug Fixes
+
+- **timeline**: Events are recorded again ([#1362](https://github.com/fhempy/fhempy/pull/1362),
+  [`f3b5c8a`](https://github.com/fhempy/fhempy/commit/f3b5c8a16d8d0b0670883bcbca89e8048c4cb80b))
+
+### Features
+
+- **openwrt**: Device page in areas (tabs) ([#1359](https://github.com/fhempy/fhempy/pull/1359),
+  [`e158b8c`](https://github.com/fhempy/fhempy/commit/e158b8cbb6c39d3435fb344bbbf33039d0a33297))
+
+- **openwrt**: Open LuCI and SSH on the WAN side for chosen addresses
+  ([#1360](https://github.com/fhempy/fhempy/pull/1360),
+  [`9b330ad`](https://github.com/fhempy/fhempy/commit/9b330adcdc9840f44dc590192c05520a78808f31))
+
+- **openwrt**: Send every DNS lookup through a VPN connection
+  ([#1363](https://github.com/fhempy/fhempy/pull/1363),
+  [`0a2694c`](https://github.com/fhempy/fhempy/commit/0a2694c419218acc19a8fb31e7b5141cb49a9ebc))
+
+- **openwrt**: Switch DHCP and DNS for the home network on
+  ([#1361](https://github.com/fhempy/fhempy/pull/1361),
+  [`f7afff5`](https://github.com/fhempy/fhempy/commit/f7afff5eda3d90bc5f1012fae8048ed7c1e518e3))
+
+
 ## v2.32.4 (2026-12-17)
 
 ### Bug Fixes
