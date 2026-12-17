@@ -1121,7 +1121,8 @@ async def test_new_devices(module, mocker):
         f"Mon Dec 16 10:00:00 2026 daemon.info hostapd: phy1-ap0: AP-STA-CONNECTED {new}"
     )
     await wait_for(lambda: "new_aabbccddee99" in module.published)
-    assert readings()["new_devices"] == 1
+    # the count follows the notification (after the state file is saved)
+    await wait_for(lambda: readings().get("new_devices") == 1)
     assert readings()["last_new_device"] == f"? {new}"
     page = module.detail_html()
     assert "<b>new</b>" in page and f"device_known {new}" in page
