@@ -20,6 +20,8 @@ import secrets
 import shlex
 import time
 
+import aiohttp
+
 from .. import fhem, generic, utils
 from ..core import notify
 from ..wireguard import keys
@@ -54,6 +56,9 @@ MB = 1000 * 1000
 # one wg show within TRAFFIC_CACHE seconds
 TRAFFIC_POLL = 2
 TRAFFIC_CACHE = 1
+# how often the public address is looked up when the router has none itself
+PUBLIC_IP_EVERY = 3600
+CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 CLIENT_NAME = re.compile(r"^[A-Za-z0-9_]{1,20}$")
 TUNNEL_NAME = re.compile(vpn.TUNNEL_NAME)
 LOG_LINES = 60
@@ -193,6 +198,9 @@ class openwrt(
         self.wan = {}
         self.addresses = []
         self.status_time = 0
+        self.public_address = None
+        self.public_time = 0
+        self.public_wan = None
         self.fhem_ports = [DEFAULT_FHEM_PORT]
         self.log_lines = []
         self.setup_task = None
@@ -557,6 +565,7 @@ class openwrt(
         )
         self.presence.update(self.clients)
         self.status_time = time.time()
+        await self.refresh_public_address()
 
     def set_dump(self, dump, now=None, measure=False):
         """new WireGuard counters. measure (every update): the speed of every
@@ -587,6 +596,33 @@ class openwrt(
         out = await self.router.check(cl.STATUS_SCRIPT)
         await self.read_status(out)
         await self.update_readings()
+
+    def wan_is_public(self):
+        try:
+            address = ipaddress.IPv4Address(self.wan_ip() or "")
+        except ValueError:
+            return False
+        return not any(address in net for net in wgnetwork.NOT_PUBLIC)
+
+    async def refresh_public_address(self):
+        """the address the internet sees, only needed (and looked up once
+        an hour) when the router's own internet address is not public:
+        behind another router or carrier grade NAT"""
+        if self.wan_is_public() or not self.wan_ip():
+            self.public_address = None
+            return
+        if (
+            self.public_wan == self.wan_ip()
+            and time.time() - self.public_time < PUBLIC_IP_EVERY
+        ):
+            return
+        self.public_time = time.time()
+        self.public_wan = self.wan_ip()
+        try:
+            async with aiohttp.ClientSession() as session:
+                self.public_address = await wgnetwork.public_ip(session)
+        except aiohttp.ClientError:
+            self.logger.debug("public address unknown", exc_info=True)
 
     def wan_device(self):
         return self.wan.get("l3_device") or self.wan.get("device")
@@ -718,19 +754,23 @@ class openwrt(
         ip = self.wan_ip()
         if not ip:
             return None
-        return wgnetwork.public_address_problem(ip) or self.double_nat(ip)
-
-    def double_nat(self, ip):
         try:
             address = ipaddress.IPv4Address(ip)
         except ValueError:
             return None
-        if address.is_private:
-            port = self.server()["port"]
+        port = server["port"]
+        public = self.public_address
+        if address in CGNAT:
             return (
-                f"the router has the private internet address {ip}: it is "
-                "behind another router, which must forward UDP port "
-                f"{port} to it"
+                f"the router has the address {ip} from the internet provider "
+                "(carrier grade NAT): it can't be reached from the internet, "
+                "ask the provider for a public IPv4 address"
+            )
+        if not self.wan_is_public():
+            seen = f" (seen from the internet as {public})" if public else ""
+            return (
+                f"the router is behind another router{seen}: forward UDP port "
+                f"{port} on that router to {ip}"
             )
         return None
 
@@ -849,6 +889,7 @@ class openwrt(
         return (
             str(self._attr_endpoint or "").strip()
             or vpn.ddns_hostname(self.uci)
+            or (None if self.wan_is_public() else self.public_address)
             or self.wan_ip()
         )
 

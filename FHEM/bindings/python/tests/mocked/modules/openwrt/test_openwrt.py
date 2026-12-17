@@ -135,6 +135,7 @@ def apply_batch(state, text):
 class FakeRouter:
     def __init__(self, logger, name):
         self.uci = base_uci()
+        self.wan_address = "203.0.113.9"
         self.commands = []
         self.batches = []
         self.handshakes = {}
@@ -218,10 +219,13 @@ class FakeRouter:
                 "##fhempy addr",
                 "1: lo    inet 127.0.0.1/8 scope host lo",
                 "4: br-lan    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan",
-                "5: wan    inet 203.0.113.9/24 brd 203.0.113.255 scope global wan",
+                f"5: wan    inet {self.wan_address}/24 scope global wan",
                 "##fhempy wan",
                 json.dumps(
-                    {"l3_device": "wan", "ipv4-address": [{"address": "203.0.113.9"}]}
+                    {
+                        "l3_device": "wan",
+                        "ipv4-address": [{"address": self.wan_address}],
+                    }
                 ),
                 "##fhempy board",
                 json.dumps(
@@ -283,6 +287,11 @@ async def module(mocker, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     mocker.patch.object(openwrt, "Router", FakeRouter)
     mocker.patch.object(openwrt.wgnetwork, "local_ip", lambda: "192.168.1.20")
+
+    async def public_ip(session):
+        return "198.51.100.20"
+
+    mocker.patch.object(openwrt.wgnetwork, "public_ip", public_ip)
 
     async def delete_attr(hash, deldef):
         return ""
@@ -1369,3 +1378,26 @@ async def test_no_wifi_without_radio(module):
         await module.set_router_setup(module.hash, {"ssid": "Home"})
         == "The router has no Wi-Fi"
     )
+
+
+@pytest.mark.asyncio
+async def test_wan_problem_names_the_real_cause(module):
+    """a private WAN address means another router in front, not carrier
+    grade NAT; only 100.64.0.0/10 is carrier grade NAT"""
+    await module.set_vpn_server_on(module.hash, {})
+    assert module.problem() is None
+    assert module.endpoint() == "203.0.113.9"
+
+    module.router.wan_address = "192.168.86.23"
+    await module.update()
+    problem = module.problem()
+    assert "behind another router" in problem and "198.51.100.20" in problem
+    assert "UDP port 51820" in problem and "192.168.86.23" in problem
+    assert "carrier grade" not in problem
+    # QR codes get the address the internet sees
+    assert module.endpoint() == "198.51.100.20"
+    assert readings()["problem"] == problem
+
+    module.router.wan_address = "100.70.1.2"
+    await module.update()
+    assert "carrier grade NAT" in module.problem()
