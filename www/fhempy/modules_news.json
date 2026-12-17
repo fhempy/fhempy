@@ -1,5 +1,19 @@
 [
  {
+  "id": "openwrt",
+  "version": "2.32.2",
+  "date": "2026-12-17",
+  "changes": [
+   "Read existing router settings",
+   "Delete removes key and data, new device starts with setup"
+  ],
+  "added": {
+   "version": "2.32.0",
+   "date": "2026-12-16"
+  },
+  "new": false
+ },
+ {
   "id": "wireguard_client",
   "version": "2.32.1",
   "date": "2026-12-17",
@@ -9,20 +23,6 @@
   "added": {
    "version": "2.30.0",
    "date": "2026-12-12"
-  },
-  "new": false
- },
- {
-  "id": "openwrt",
-  "version": "2.32.1",
-  "date": "2026-12-17",
-  "changes": [
-   "Live traffic per VPN device",
-   "Simpler, modern device page"
-  ],
-  "added": {
-   "version": "2.32.0",
-   "date": "2026-12-16"
   },
   "new": false
  },

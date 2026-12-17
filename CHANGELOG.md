@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v2.32.2 (2026-12-17)
+
+### Bug Fixes
+
+- **openwrt**: Delete removes key and data, new device starts with setup
+  ([#1354](https://github.com/fhempy/fhempy/pull/1354),
+  [`f84daba`](https://github.com/fhempy/fhempy/commit/f84dabad8d51027f871c996fb975bb115be1efae))
+
+### Features
+
+- **openwrt**: Read existing router settings ([#1353](https://github.com/fhempy/fhempy/pull/1353),
+  [`5a0a24c`](https://github.com/fhempy/fhempy/commit/5a0a24cac4d848fbbbd9a56ed569feaf9dcb7b1f))
+
+
 ## v2.32.1 (2026-12-17)
 
 ### Bug Fixes
