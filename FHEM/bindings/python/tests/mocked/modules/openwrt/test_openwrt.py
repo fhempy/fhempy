@@ -182,7 +182,7 @@ class FakeRouter:
                 continue
             lines.append(f"{iface}\tPRIV\tPUB\t51820\toff")
             for peer in self.uci.get("wireguard_server", {}).values():
-                if peer[".type"] != "peers":
+                if peer[".type"] != "peers" or peer.get("enabled") == "0":
                     continue
                 key = peer["public_key"]
                 hs = self.handshakes.get(key, 0)
@@ -1302,8 +1302,16 @@ async def test_firmware_vpn_server_is_shown(module):
         "peer_2002": {
             ".type": "peers",
             "name": "Phone",
-            "client_ip": "10.1.0.3/32",
+            "client_ip": "10.1.0.3/24",
             "public_key": keys.public_key(keys.private_key()),
+            "deprecated": "0",
+        },
+        "peer_2003": {
+            ".type": "peers",
+            "name": "Old",
+            "client_ip": "10.1.0.4/24",
+            "public_key": keys.public_key(keys.private_key()),
+            "enabled": "0",
         },
     }
     module.router.handshakes[keys.public_key(laptop)] = int(time.time())

@@ -250,7 +250,11 @@ def vendor_server_info(state, iface):
             public = ""
     peers = {}
     for name, peer in config.items():
-        if peer.get(".type") != "peers" or peer.get("deprecated") == "1":
+        if (
+            peer.get(".type") != "peers"
+            or peer.get("deprecated") == "1"
+            or peer.get("enabled") == "0"
+        ):
             continue
         if not peer.get("public_key"):
             continue
