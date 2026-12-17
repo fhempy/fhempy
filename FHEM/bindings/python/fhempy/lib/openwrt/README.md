@@ -23,7 +23,7 @@ never rewrites the rest. VPN interfaces, peers and Wi-Fi networks set up in LuCI
 encryption, password, QR code, a guest Wi-Fi is recognised by its firewall: internet only, no access to LAN), a VPN
 server made in LuCI with its devices, VPN connections, fixed addresses and port forwards. The forms are filled with
 the current values (Wi-Fi name and password, PPPoE login, LAN, DHCP), an unchanged Wi-Fi password is not written
-again (WPA3 stays WPA3).
+again (WPA3 stays WPA3). A router without Wi-Fi chip (e.g. x86) gets no Wi-Fi cards or fields at all.
 
 Works with OpenWrt 22.03 and newer (firewall4). WireGuard is installed on the router by itself when needed.
 
