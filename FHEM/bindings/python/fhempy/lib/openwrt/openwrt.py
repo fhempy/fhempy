@@ -32,6 +32,7 @@ from ..wireguard.wireguard import FHEM_PORTS_COMMAND, qr_image
 from ..wireguard_client import conf as wgconf
 from ..wireguard_client import services as wgservices
 from . import clients as cl
+from .access import AccessMixin
 from .basics import SetupMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
@@ -73,6 +74,7 @@ TAB_OF = {
     "network_html": "network",
     "forwards_html": "network",
     "basics_html": "system",
+    "access_html": "system",
 }
 TAB_ORDER = list(TAB_OF)
 # how often the public address is looked up when the router has none itself
@@ -196,6 +198,7 @@ class openwrt(
     HostsMixin,
     ForwardsMixin,
     NewDevicesMixin,
+    AccessMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):
