@@ -1343,3 +1343,29 @@ async def test_firmware_vpn_server_is_shown(module):
     await module.update()
     page = module.detail_html()
     assert "switched off" in page and "Switch VPN server on" not in page
+
+
+@pytest.mark.asyncio
+async def test_no_wifi_without_radio(module):
+    """a router without Wi-Fi chip (e.g. x86) shows no Wi-Fi settings"""
+    page = module.detail_html()
+    assert "Own Wi-Fi" in page and "Guest Wi-Fi" in page
+    assert "Wi-Fi networks" in page and "name='wifi_password'" in page
+    module.router.uci["wireless"] = {}
+    await module.update()
+    page = module.detail_html()
+    for text in (
+        "Own Wi-Fi",
+        "Guest Wi-Fi",
+        "Wi-Fi networks",
+        "name='ssid'",
+        "name='wifi_password'",
+        "name='country'",
+        "Wi-Fi off",
+    ):
+        assert text not in page, text
+    assert "Basic setup" in page and "name='hostname'" in page
+    assert (
+        await module.set_router_setup(module.hash, {"ssid": "Home"})
+        == "The router has no Wi-Fi"
+    )

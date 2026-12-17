@@ -1734,6 +1734,10 @@ class openwrt(
             order = ["wifi_html", "guest_html", "hotspot_html", "forwards_html"]
             cards = [self.clients_html(), self.server_html(), self.tunnels_html()]
             hooks = dict(sections, hotspot_html=self.hotspot_html)
+            if not vpn.radios(self.uci):
+                # no Wi-Fi chip (e.g. x86 router): no Wi-Fi cards at all
+                for key in ("wifi_html", "guest_html", "hotspot_html"):
+                    hooks.pop(key, None)
             for key in order + [k for k in hooks if k not in order]:
                 if key in hooks:
                     cards.append(hooks[key]())

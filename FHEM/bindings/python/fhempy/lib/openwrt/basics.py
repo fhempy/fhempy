@@ -9,7 +9,7 @@ import os
 import re
 import socket
 
-from . import ui, uci
+from . import ui, uci, vpn
 from .router import RouterError
 from .uci import as_list
 
@@ -264,6 +264,8 @@ class SetupMixin:
                 return "The Wi-Fi name needs 1 to 32 characters"
         if key and not 8 <= len(key) <= 63:
             return "The Wi-Fi password needs 8 to 63 characters"
+        if (ssid or ssid_5g or key) and not vpn.radios(self.uci):
+            return "The router has no Wi-Fi"
         if (ssid or key) and not country:
             country = self.router_country() or zone_country(zone or local_zone() or "")
         password = str(params.get("root_password") or "")
@@ -566,35 +568,43 @@ class SetupMixin:
             s.get("disabled") == "1" or radios.get(r, {}).get("disabled") == "1"
             for r, (_, s) in wifi.items()
         )
-        fields = (
-            ui.field(
-                "Name of the router",
-                ui.text_input("hostname", system.get("hostname") or ""),
-            )
-            + ui.field("Time zone", ui.text_input("timezone", zone, "Europe/Vienna"))
-            + ui.field(
-                "Country (Wi-Fi rules)",
-                ui.text_input("country", country, extra=" maxlength='2'"),
-            )
-            + ui.field(
+        wifi_fields = ""
+        if radios:
+            wifi_fields = ui.field(
                 "Wi-Fi name", ui.text_input("ssid", ssid, extra=" maxlength='32'")
             )
-            + ui.field(
-                "Wi-Fi name 5 GHz",
-                ui.text_input(
-                    "ssid_5g",
-                    ssid_5g if ssid_5g != ssid else "",
-                    "empty: the same",
-                    " maxlength='32'",
-                ),
-            )
-            + ui.field(
+            if any(r.get("band") in ("5g", "6g") for r in radios.values()):
+                wifi_fields += ui.field(
+                    "Wi-Fi name 5 GHz",
+                    ui.text_input(
+                        "ssid_5g",
+                        ssid_5g if ssid_5g != ssid else "",
+                        "empty: the same",
+                        " maxlength='32'",
+                    ),
+                )
+            wifi_fields += ui.field(
                 "Wi-Fi password",
                 "<input name='wifi_password' type='password' minlength='8' "
                 "maxlength='63' autocomplete='new-password' "
                 f"value='{html.escape(main_key(self.uci) or '')}' "
                 "placeholder='empty: unchanged'>",
             )
+        fields = (
+            ui.field(
+                "Name of the router",
+                ui.text_input("hostname", system.get("hostname") or ""),
+            )
+            + ui.field("Time zone", ui.text_input("timezone", zone, "Europe/Vienna"))
+            + (
+                ui.field(
+                    "Country (Wi-Fi rules)",
+                    ui.text_input("country", country, extra=" maxlength='2'"),
+                )
+                if radios
+                else ""
+            )
+            + wifi_fields
             + ui.field(
                 "New root password (router and LuCI)",
                 "<input name='root_password' type='password' minlength='8' "
@@ -607,7 +617,12 @@ class SetupMixin:
             fields,
             "Save",
             note="What you set in LuCI after flashing. Empty fields stay as "
-            "they are. Changing the Wi-Fi disconnects its devices for a moment.",
+            "they are."
+            + (
+                " Changing the Wi-Fi disconnects its devices for a moment."
+                if radios
+                else ""
+            ),
         )
         return ui.fold(
             "gear",
@@ -615,7 +630,7 @@ class SetupMixin:
             ui.meta(
                 html.escape(system.get("hostname") or "OpenWrt"),
                 html.escape(system.get("zonename") or "no time zone"),
-                "Wi-Fi off" if wifi_off else "",
+                "Wi-Fi off" if radios and wifi_off else "",
             ),
             body,
             opened=wifi_off,
