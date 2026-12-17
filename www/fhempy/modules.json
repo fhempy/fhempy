@@ -1089,6 +1089,24 @@
   ]
  },
  {
+  "id": "netzburgenland_smartmeter",
+  "title": "Netz Burgenland Smart Meter",
+  "description": "Consumption and feed-in of your Netz Burgenland smart meter: yesterday, today, month, year, meter reading and highest quarter hour power",
+  "category": "energy",
+  "name": "smartmeter",
+  "icon": "⚡",
+  "params": [
+   {
+    "label": "Username / e-mail",
+    "placeholder": "me@example.com"
+   },
+   {
+    "label": "Password",
+    "secret": true
+   }
+  ]
+ },
+ {
   "id": "blue_connect",
   "title": "Blue Connect",
   "description": "Blue Connect pool sensor",

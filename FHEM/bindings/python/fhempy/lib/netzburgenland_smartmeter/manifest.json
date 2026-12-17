@@ -1,0 +1,19 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Netz Burgenland Smart Meter",
+    "description": "Consumption and feed-in of your Netz Burgenland smart meter: yesterday, today, month, year, meter reading and highest quarter hour power",
+    "category": "energy",
+    "order": 81,
+    "name": "smartmeter",
+    "icon": "⚡",
+    "params": [
+      {
+        "type": "username"
+      },
+      {
+        "type": "password"
+      }
+    ]
+  }
+}
