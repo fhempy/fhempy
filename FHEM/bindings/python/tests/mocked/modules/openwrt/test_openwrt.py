@@ -1159,6 +1159,32 @@ async def test_new_devices(module, mocker):
 
 
 @pytest.mark.asyncio
+async def test_delete_starts_fresh(module, tmp_path, monkeypatch):
+    """FHEM delete: key off the router, key and state file gone, a new
+    device asks for the setup again (restart/defmod keep everything)"""
+    from fhempy.lib.openwrt import openwrt, router
+
+    await module.save_config()
+    key = tmp_path / router.key_path(NAME)
+    key.write_text("KEY")
+    state = tmp_path / module.state_file()
+    assert state.exists()
+    await module.Undefine(module.hash)
+    assert state.exists() and key.exists()
+
+    removed = []
+
+    async def remove_key(self):
+        removed.append(self.host)
+
+    monkeypatch.setattr(FakeRouter, "remove_key", remove_key, raising=False)
+    monkeypatch.setattr(FakeRouter, "has_key", lambda self: key.exists())
+    await openwrt.openwrt.Delete(module.hash)
+    await wait_for(lambda: not state.exists() and not key.exists())
+    assert removed == ["192.168.1.1"]
+
+
+@pytest.mark.asyncio
 async def test_existing_settings_are_read(module):
     """what was set up before (LuCI) shows up: VPN server, guest Wi-Fi,
     Wi-Fi passwords, PPPoE login"""

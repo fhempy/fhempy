@@ -84,6 +84,43 @@ def write_private_json(path, data):
     os.replace(tmp, path)
 
 
+# running clean-ups of deleted devices (keeps a reference to the tasks)
+_cleanup_tasks = set()
+FORGET_TIMEOUT = 20
+
+
+async def forget_router(name, logger=None):
+    """removes fhempy's key from the router (if it is reachable) and the key
+    and state file of the device here"""
+    import logging
+    from .router import key_path
+
+    logger = logger or logging.getLogger(name)
+    state = os.path.join(data_directory(), name + ".json")
+    config = await utils.run_blocking(functools.partial(read_json, state))
+    router = Router(logger, name)
+    if config.get("host") and router.has_key():
+        router.configure(
+            config["host"],
+            int(config.get("port") or remote.DEFAULT_SSH_PORT),
+            config.get("user") or "root",
+        )
+        try:
+            await asyncio.wait_for(router.remove_key(), FORGET_TIMEOUT)
+            logger.info("Removed the SSH key of fhempy from the router")
+        except Exception as err:  # router offline: the key just stays there
+            logger.info(f"Could not remove the SSH key from the router: {err}")
+        finally:
+            await router.close()
+    for path in (state, state + ".tmp", key_path(name)):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as err:
+            logger.warning(f"Could not delete {path}: {err}")
+
+
 def megabytes(value):
     return round(int(value or 0) / MB, 1)
 
@@ -397,6 +434,16 @@ class openwrt(
             timer.cancel()
         if self.router:
             await self.router.close()
+
+    # FHEM FUNCTION
+    @classmethod
+    async def Delete(cls, hash):
+        """the device was deleted in FHEM: fhempy's key comes off the router
+        and its data here is removed, a new device starts with the setup
+        again. The settings on the router stay (they are LuCI settings)."""
+        task = asyncio.create_task(forget_router(hash["NAME"]))
+        _cleanup_tasks.add(task)
+        task.add_done_callback(_cleanup_tasks.discard)
 
     # FHEM FUNCTION
     async def FW_detailFn(self, hash, args, argsh):

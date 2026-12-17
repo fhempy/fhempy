@@ -578,6 +578,9 @@ class fhempy:
         if self.router is not None and await self.router.route_function(hash, msg):
             # a worker process handles this device
             return 0
+        if hash.get("function") == "Delete":
+            await self.delete_device(hash)
+            return 0
         # this is needed to avoid 2 replies on dep installation
         fhem_reply_done = False
         fhem.setFunctionActive(hash)
@@ -1116,6 +1119,21 @@ class fhempy:
                     f"Undefine of {tasks[task]} failed: {exc!r}", exc_info=exc
                 )
         logger.info("All modules undefined")
+
+    async def delete_device(self, hash):
+        """FHEM deleted the device (after Undefine): the module removes its
+        data on disk. Never loads or defines the device again."""
+        await self.sendBackReturn(hash, "")
+        name = hash.get("NAME")
+        loadedModuleInstances.pop(name, None)
+        try:
+            module_object = await self.import_module(hash)
+            cls = getattr(module_object, hash["FHEMPYTYPE"], None)
+            delete = getattr(cls, "Delete", None)
+            if delete is not None:
+                await delete(hash)
+        except Exception:
+            logging.getLogger(name).exception("Delete failed")
 
     async def import_module(self, hash):
         # import module

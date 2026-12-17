@@ -212,6 +212,39 @@ async def test_disable_toggle_calls_define_and_undefine_once(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_delete_cleans_up_without_defining_again(monkeypatch):
+    deleted = []
+
+    class DeletingModule(CountingModule):
+        @classmethod
+        async def Delete(cls, hash):
+            deleted.append(hash["NAME"])
+
+    pb = counting_binding(monkeypatch, {"value": "0"})
+    module = type("module", (), {"counting": DeletingModule})
+
+    async def import_module(hash):
+        return module
+
+    monkeypatch.setattr(pb, "import_module", import_module)
+    replies = []
+
+    async def send_back(hash, ret):
+        replies.append(ret)
+
+    monkeypatch.setattr(pb, "sendBackReturn", send_back)
+
+    await pb.handle_function(function_hash("Define"), "")
+    await pb.handle_function(function_hash("Undefine"), "")
+    await pb.handle_function(function_hash("Delete"), "")
+
+    assert CountingModule.calls == ["Define", "Undefine"]
+    assert deleted == ["counting_dev"]
+    assert fhem_pythonbinding.loadedModuleInstances == {}
+    assert replies[-1] == ""
+
+
+@pytest.mark.asyncio
 async def test_disabled_device_is_not_undefined(monkeypatch):
     pb = counting_binding(monkeypatch, {"value": "1"})
 
@@ -572,7 +605,9 @@ def validating_binding(monkeypatch):
 
 
 def finished_returns(pb):
-    messages = [json.loads(call.args[0]) for call in pb.wsconnection.send.call_args_list]
+    messages = [
+        json.loads(call.args[0]) for call in pb.wsconnection.send.call_args_list
+    ]
     return [msg["returnval"] for msg in messages if msg.get("finished")]
 
 

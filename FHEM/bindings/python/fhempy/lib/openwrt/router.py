@@ -34,6 +34,17 @@ grep -qxF "$key" "$file" || echo "$key" >> "$file"
 """
 
 
+# removes the key again (the FHEM device was deleted)
+REMOVE_KEY_SCRIPT = r"""key="$(cat)"
+for file in /etc/dropbear/authorized_keys "$HOME/.ssh/authorized_keys"; do
+  [ -f "$file" ] || continue
+  grep -vxF "$key" "$file" > "$file.fhempy"
+  cat "$file.fhempy" > "$file"
+  rm -f "$file.fhempy"
+done
+"""
+
+
 class RouterError(Exception):
     pass
 
@@ -110,6 +121,13 @@ class Router:
                 )
         self.drop()
         return "OPENWRT" in str(result.stdout)
+
+    async def remove_key(self):
+        """takes fhempy's key off the router, it can't log in afterwards"""
+        key = await asyncio.to_thread(load_or_create_key, key_path(self.name))
+        await self.check(
+            "sh -c " + shlex.quote(REMOVE_KEY_SCRIPT), stdin=public_line(key) + "\n"
+        )
 
     def has_key(self):
         return os.path.exists(key_path(self.name))
