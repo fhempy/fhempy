@@ -90,6 +90,14 @@ def base_uci():
         },
         "system": {"cfg01e48a": {".type": "system", "hostname": "OpenWrt"}},
         "ddns": {},
+        "dropbear": {"main": {".type": "dropbear", "Port": "22", "Interface": "lan"}},
+        "uhttpd": {
+            "main": {
+                ".type": "uhttpd",
+                "listen_http": ["0.0.0.0:80", "[::]:80"],
+                "listen_https": ["0.0.0.0:443", "[::]:443"],
+            }
+        },
     }
 
 
@@ -1432,3 +1440,45 @@ async def test_page_has_areas(module):
     await module.update()
     page = module.detail_html()
     assert "data-tab='wifi'" not in page
+
+
+@pytest.mark.asyncio
+async def test_wan_access(module):
+    """LuCI and SSH from the network in front of the router and from
+    single addresses: one firewall rule, dropbear answers on WAN"""
+    page = module.detail_html()
+    assert "Access from the WAN side" in page
+    # public internet address: no "home" network in front
+    assert "home: the router is not behind" in await module.set_wan_access(
+        module.hash, {"sources": "home"}
+    )
+    module.router.wan_address = "192.168.86.23"
+    await module.update()
+    assert module.home_network() == "192.168.86.0/24"
+    assert "not an IPv4" in await module.set_wan_access(
+        module.hash, {"sources": "home,nonsense"}
+    )
+    module.router.batches.clear()
+    assert (
+        await module.set_wan_access(module.hash, {"sources": "home, 203.0.113.7"})
+        is None
+    )
+    batch = "\n".join(module.router.batches)
+    assert "set firewall.fh_wan_access=rule" in batch
+    assert "add_list firewall.fh_wan_access.src_ip='192.168.86.0/24'" in batch
+    assert "add_list firewall.fh_wan_access.src_ip='203.0.113.7'" in batch
+    assert "dest_port='80 443 22'" in batch
+    assert "delete dropbear.main.Interface" in batch
+    rule = module.router.uci["firewall"]["fh_wan_access"]
+    assert rule["src"] == "wan" and rule["target"] == "ACCEPT"
+    page = module.detail_html()
+    assert "LuCI and SSH" in page and "home network (192.168.86.0/24)" in page
+    assert "value='home, 203.0.113.7'" in page
+
+    module.router.batches.clear()
+    await module.set_wan_access(module.hash, {"sources": "home", "services": "luci"})
+    assert "dest_port='80 443'" in "\n".join(module.router.batches)
+    assert "LuCI only" in module.detail_html()
+
+    assert await module.set_wan_access_off(module.hash, {}) is None
+    assert "fh_wan_access" not in module.router.uci["firewall"]

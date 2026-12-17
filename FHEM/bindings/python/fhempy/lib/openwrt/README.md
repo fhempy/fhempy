@@ -57,6 +57,23 @@ fhempy logs in via SSH as `root` (`host=`, `user=`, `port=` for other values), a
 key is in `.fhempy/openwrt/<name>_ssh_key` (only readable for the fhempy user). To take the access away, delete the
 line `... fhempy` in *System > Administration > SSH-Keys* in LuCI.
 
+## Access from the WAN side
+
+*System > Access from the WAN side* opens LuCI and SSH on the WAN side, only for the addresses you name:
+
+```
+set router wan_access home,203.0.113.7
+set router wan_access 203.0.113.7 services=ssh
+set router wan_access_off
+```
+
+`home` is the network in front of the router when it is behind another router (its WAN address is a private one,
+e.g. 192.168.86.0/24), useful for a travel router or a second router at home. Further addresses or networks (e.g.
+the office) can be added. `services=luci,ssh` (default), `luci` or `ssh`. fhempy writes one firewall rule
+`fh_wan_access` (*Network > Firewall > Traffic Rules*, ports of uhttpd and dropbear, 80/443 if the router uses another
+web server) and, for SSH, removes a dropbear `Interface` limit so SSH answers on WAN too. The router's login stays as
+it is.
+
 ## Basic setup
 
 What you do in LuCI right after flashing, on the device page in two forms: *System > Router* (name, time zone,
