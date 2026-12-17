@@ -56,6 +56,25 @@ MB = 1000 * 1000
 # one wg show within TRAFFIC_CACHE seconds
 TRAFFIC_POLL = 2
 TRAFFIC_CACHE = 1
+# areas of the device page: (key, icon, label)
+TABS = [
+    ("devices", "devices", "Devices"),
+    ("vpn", "shield", "VPN"),
+    ("wifi", "wifi", "Wi-Fi"),
+    ("network", "network", "Network"),
+    ("system", "gear", "System"),
+]
+# which area the parts of the extensions go to, in this order
+TAB_OF = {
+    "wifi_html": "wifi",
+    "wifi_setup_html": "wifi",
+    "guest_html": "wifi",
+    "hotspot_html": "wifi",
+    "network_html": "network",
+    "forwards_html": "network",
+    "basics_html": "system",
+}
+TAB_ORDER = list(TAB_OF)
 # how often the public address is looked up when the router has none itself
 PUBLIC_IP_EVERY = 3600
 CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
@@ -1771,18 +1790,7 @@ class openwrt(
                 parts.append(
                     f"<div class='owProblem'><b>Problem:</b> {ui.esc(problem)}</div>"
                 )
-            sections = {hook.__name__: hook for hook in self.extension_hooks("HTML")}
-            order = ["wifi_html", "guest_html", "hotspot_html", "forwards_html"]
-            cards = [self.clients_html(), self.server_html(), self.tunnels_html()]
-            hooks = dict(sections, hotspot_html=self.hotspot_html)
-            if not vpn.radios(self.uci):
-                # no Wi-Fi chip (e.g. x86 router): no Wi-Fi cards at all
-                for key in ("wifi_html", "guest_html", "hotspot_html"):
-                    hooks.pop(key, None)
-            for key in order + [k for k in hooks if k not in order]:
-                if key in hooks:
-                    cards.append(hooks[key]())
-            parts.append("<div class='owGrid2'>" + "".join(cards) + "</div>")
+            parts.append(self.tabs_html())
             parts.append(
                 "<p class='owNote'>Everything fhempy sets up is a normal setting "
                 "of the router: you find it in LuCI (Network &gt; Interfaces, "
@@ -1790,6 +1798,46 @@ class openwrt(
             )
         parts.append("</div>")
         return "".join(parts)
+
+    def tabs_html(self):
+        """the page in areas: devices, VPN, Wi-Fi, network, system. Parts
+        of the extensions go to the area named in TAB_OF, else system."""
+        hooks = {hook.__name__: hook for hook in self.extension_hooks("HTML")}
+        hooks["hotspot_html"] = self.hotspot_html
+        wifi = bool(vpn.radios(self.uci))
+        content = {
+            "devices": [self.clients_html()],
+            "vpn": [self.server_html(), self.tunnels_html()],
+        }
+        for key in TAB_ORDER + sorted(k for k in hooks if k not in TAB_ORDER):
+            if key not in hooks:
+                continue
+            tab = TAB_OF.get(key, "system")
+            if tab == "wifi" and not wifi:
+                # no Wi-Fi chip (e.g. x86 router): no Wi-Fi settings at all
+                continue
+            content.setdefault(tab, []).append(hooks[key]())
+        counts = self.tab_counts()
+        return ui.tabs(
+            self.hash["NAME"],
+            [
+                (key, icon, label, counts.get(key, ""), "".join(content[key]))
+                for key, icon, label in TABS
+                if content.get(key)
+            ],
+        )
+
+    def tab_counts(self):
+        counts = {
+            "devices": str(sum(1 for c in self.clients.values() if c.get("online")))
+        }
+        server = self.server()
+        if server and not server["disabled"]:
+            connected = sum(
+                1 for p in server["peers"].values() if self.peer_connected(server, p)
+            )
+            counts["vpn"] = f"{connected}/{len(server['peers'])}"
+        return counts
 
     def router_title(self):
         return ui.esc(self.config.get("host") or "")
@@ -1806,9 +1854,12 @@ class openwrt(
         release = self.board.get("release") or {}
         online = sum(1 for c in self.clients.values() if c.get("online"))
         chips = [
-            ui.dot("on" if self.wan_ip() else "off")
-            + f"Internet <b>{ui.esc(self.wan_ip() or 'offline')}</b>",
-            f"<b>{online}</b> devices online",
+            (
+                "network",
+                ui.dot("on" if self.wan_ip() else "off")
+                + f"Internet <b>{ui.esc(self.wan_ip() or 'offline')}</b>",
+            ),
+            ("devices", f"<b>{online}</b> devices online"),
         ]
         server = self.server()
         if server and not server["disabled"]:
@@ -1816,15 +1867,21 @@ class openwrt(
                 1 for p in server["peers"].values() if self.peer_connected(server, p)
             )
             chips.append(
-                ui.dot("on" if connected else "off")
-                + f"VPN <b>{connected} of {len(server['peers'])}</b> connected"
+                (
+                    "vpn",
+                    ui.dot("on" if connected else "off")
+                    + f"VPN <b>{connected} of {len(server['peers'])}</b> connected",
+                )
             )
         tunnels = self.tunnels()
         if tunnels:
             up = sum(1 for t in tunnels.values() if t["state"] == "connected")
             chips.append(
-                ui.dot("on" if up == len(tunnels) else "warn")
-                + f"Connections <b>{up} of {len(tunnels)}</b>"
+                (
+                    "vpn",
+                    ui.dot("on" if up == len(tunnels) else "warn")
+                    + f"Connections <b>{up} of {len(tunnels)}</b>",
+                )
             )
         sub = ui.meta(
             ui.esc(self.board.get("model") or ""),
@@ -1837,7 +1894,11 @@ class openwrt(
             + "</span><div><div class='owHeroName'>"
             + ui.esc(system.get("hostname") or "OpenWrt")
             + f"</div><small>{sub}</small></div><div class='owChips'>"
-            + "".join(f"<span class='owChip'>{c}</span>" for c in chips)
+            + "".join(
+                f"<a class='owChip' href='#' onclick='return owTab(this.closest("
+                f'".owRoot"),"{tab}")\'>{c}</a>'
+                for tab, c in chips
+            )
             + "</div></div>"
         )
 

@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import shlex
 import time
 
@@ -855,7 +856,7 @@ async def test_router_setup(module, tmp_path):
     page = module.detail_html()
     # Wi-Fi of a fresh OpenWrt is off: the card is open
     assert "<details class='owCard owWide owFold' open><summary>" in page
-    assert "Basic setup" in page
+    assert "<h4>Router</h4>" in page
     assert "Failed" not in str(
         await module.set_router_setup(
             module.hash,
@@ -1373,7 +1374,7 @@ async def test_no_wifi_without_radio(module):
         "Wi-Fi off",
     ):
         assert text not in page, text
-    assert "Basic setup" in page and "name='hostname'" in page
+    assert "<h4>Router</h4>" in page and "name='hostname'" in page
     assert (
         await module.set_router_setup(module.hash, {"ssid": "Home"})
         == "The router has no Wi-Fi"
@@ -1401,3 +1402,33 @@ async def test_wan_problem_names_the_real_cause(module):
     module.router.wan_address = "100.70.1.2"
     await module.update()
     assert "carrier grade NAT" in module.problem()
+
+
+@pytest.mark.asyncio
+async def test_page_has_areas(module):
+    """the page is split in tabs: devices, VPN, Wi-Fi, network, system;
+    every part sits in its area"""
+    page = module.detail_html()
+    tabs = re.findall(r"data-tab='(\w+)'", page)
+    assert tabs == ["devices", "vpn", "wifi", "network", "system"]
+
+    def panel(key):
+        start = page.index(f"data-panel='{key}'")
+        end = page.find("data-panel=", start + 1)
+        return page[start : end if end > 0 else None]
+
+    assert "Devices in the network" in panel("devices")
+    assert "VPN server" in panel("vpn") and "VPN connections" in panel("vpn")
+    assert "Guest Wi-Fi" in panel("wifi") and "Own Wi-Fi" in panel("wifi")
+    assert "Port forwards" in panel("network")
+    assert "Internet and home network" in panel("network")
+    assert "<h4>Router</h4>" in panel("system") and "Wi-Fi name and password" in panel(
+        "wifi"
+    )
+    # the hero chips open their area
+    assert 'owTab(this.closest(".owRoot"),"devices")' in page
+
+    module.router.uci["wireless"] = {}
+    await module.update()
+    page = module.detail_html()
+    assert "data-tab='wifi'" not in page

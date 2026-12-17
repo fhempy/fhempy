@@ -66,6 +66,32 @@ def fold(icon_name, title, sub="", body="", opened=False):
     )
 
 
+def tabs(device, panels):
+    """tab bar with one panel per area of the router: panels =
+    [(key, icon, label, count, html)]. The browser remembers the open tab
+    of every device (the page reloads after each change)."""
+    store = esc(f"owTab:{device}")
+    bar = "".join(
+        f"<button type='button' role='tab' class='owTab' data-tab='{key}' "
+        f"aria-selected='{'true' if i == 0 else 'false'}' "
+        f'onclick=\'owTab(this.closest(".owRoot"),"{key}")\'>{icon(icon_name)}'
+        f"<span>{label}</span>" + (f"<em>{count}</em>" if count else "") + "</button>"
+        for i, (key, icon_name, label, count, _) in enumerate(panels)
+    )
+    body = "".join(
+        f"<div class='owPanel' role='tabpanel' data-panel='{key}'"
+        f"{'' if i == 0 else ' hidden'}><div class='owGrid2'>{content}</div></div>"
+        for i, (key, _, _, _, content) in enumerate(panels)
+    )
+    return (
+        f"<div class='owTabbed' data-store='{store}'><nav class='owTabs' "
+        f"role='tablist'>{bar}</nav>{body}</div>"
+        "<script>(function(){var s=document.currentScript.previousElementSibling;"
+        "var k=null;try{k=localStorage.getItem(s.dataset.store)}catch(e){}"
+        "if(k)owTab(s.closest('.owRoot'),k,true);})();</script>"
+    )
+
+
 def dot(state):
     """state: on (green), off (grey), warn (amber)"""
     return f"<span class='owDot owDot-{state}'></span>"
@@ -210,6 +236,21 @@ border:1px solid var(--ow-line);white-space:nowrap}
 .owProblem{margin:12px 0 0;padding:10px 14px;border-radius:12px;
 border:1px solid color-mix(in srgb,var(--ow-bad) 45%,transparent);
 background:color-mix(in srgb,var(--ow-bad) 8%,transparent)}
+.owTabs{display:flex;gap:4px;margin-top:14px;padding:4px;border-radius:14px;overflow-x:auto;
+border:1px solid var(--ow-line);background:var(--ow-soft);scrollbar-width:none}
+.owTabs::-webkit-scrollbar{display:none}
+.owRoot .owTab{flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+font:inherit;font-size:14px;color:inherit;padding:8px 14px;border:0;border-radius:10px;
+background:transparent;cursor:pointer;white-space:nowrap;opacity:.75}
+.owRoot .owTab:hover{opacity:1;background:color-mix(in srgb,currentColor 6%,transparent)}
+.owRoot .owTab[aria-selected=true]{opacity:1;font-weight:600;color:var(--ow-accent);
+background:color-mix(in srgb,var(--ow-accent) 13%,transparent)}
+.owTab .owIcon{width:18px;height:18px}
+.owTab em{font-style:normal;font-size:11.5px;font-weight:600;padding:0 7px;border-radius:999px;
+background:color-mix(in srgb,currentColor 10%,transparent)}
+.owPanel[hidden]{display:none}
+.owRoot a.owChip{color:inherit;text-decoration:none;cursor:pointer}
+.owRoot a.owChip:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
 .owGrid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,470px),1fr));
 gap:14px;margin-top:14px;align-items:start}
 .owCard{border:1px solid var(--ow-line);border-radius:16px;background:var(--ow-soft);min-width:0}
@@ -328,6 +369,8 @@ border-color:var(--ow-accent);color:var(--ow-accent);font-weight:600}
 .owRoot legend{font-weight:600;margin-bottom:8px;padding:0}
 @media (max-width:640px){
 .owHero{padding:14px}.owChips{margin-left:0}
+.owRoot .owTab{flex:1 0 auto;padding:8px 10px;gap:5px}
+.owTab[aria-selected=false] span,.owTab[aria-selected=false] em{display:none}
 .owHead{padding:12px}.owBody{padding:0 12px 12px}
 .owRate span{min-width:0}
 .owMac{display:none}
@@ -345,6 +388,16 @@ function owCmd(dev, cmd, ask) {
   FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + dev + " " + cmd) +
     "&XHR=1", owAnswer);
   return true;
+}
+function owTab(root, key, quiet) {
+  var box = root.querySelector(".owTabbed");
+  if (!box || !box.querySelector('[data-panel="' + key + '"]')) return false;
+  box.querySelectorAll(".owTab").forEach(function(t) {
+    t.setAttribute("aria-selected", t.dataset.tab == key ? "true" : "false");
+  });
+  box.querySelectorAll(".owPanel").forEach(function(p) { p.hidden = p.dataset.panel != key; });
+  if (!quiet) try { localStorage.setItem(box.dataset.store, key); } catch (e) {}
+  return false;
 }
 function owSwitch(input, dev, on, off, askOff) {
   var ok = input.checked ? owCmd(dev, on) : owCmd(dev, off, askOff);
