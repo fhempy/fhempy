@@ -9,6 +9,7 @@ import shlex
 
 from ..wireguard.wireguard import qr_image
 from . import ui, uci, vpn
+from .basics import wifi_networks
 from .router import RouterError
 
 GUEST = "fhguest"
@@ -290,6 +291,16 @@ class GuestMixin:
 
         name = self.js_name()
         info = self.guest_info()
+        existing = [w for w in wifi_networks(self.uci) if w["guest"] and not w["own"]]
+        if not info and existing:
+            # a guest Wi-Fi set up in LuCI: shown, changed there
+            return ui.card(
+                "guest",
+                "Guest Wi-Fi",
+                f"{sum(1 for w in existing if w['on'])} of {len(existing)} on · "
+                "set up in LuCI, change it there",
+                body="<div class='owList'>" + self.wifi_rows(existing) + "</div>",
+            )
         if not info:
             form = ui.form(
                 name,

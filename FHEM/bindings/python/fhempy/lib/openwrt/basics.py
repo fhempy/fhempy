@@ -93,6 +93,68 @@ def main_wifi(state):
     return result
 
 
+def main_key(state):
+    """the password of the normal Wi-Fi if all radios share one, else None"""
+    keys_ = {s.get("key") or "" for _, s in main_wifi(state).values()}
+    return keys_.pop() if len(keys_) == 1 else None
+
+
+def is_guest_network(state, network):
+    """a network whose devices can't reach the home network but the
+    internet: a guest Wi-Fi, whatever it is called"""
+    from .vpn import has_forwarding, zone_of
+
+    zone = zone_of(state, network)
+    lan = zone_of(state, "lan") or "lan"
+    wan = zone_of(state, "wan") or "wan"
+    if not zone or zone in (lan, wan):
+        return False
+    return has_forwarding(state, zone, wan) and not has_forwarding(state, zone, lan)
+
+
+def wifi_networks(state):
+    """every Wi-Fi of the router as it is set up (LuCI and fhempy)"""
+    radios = {
+        name: section
+        for name, section in state.get("wireless", {}).items()
+        if section.get(".type") == "wifi-device"
+    }
+    result = []
+    for name, section in state.get("wireless", {}).items():
+        if section.get(".type") != "wifi-iface":
+            continue
+        radio = radios.get(section.get("device"), {})
+        networks = as_list(section.get("network"))
+        result.append(
+            {
+                "section": name,
+                "ssid": section.get("ssid", ""),
+                "key": section.get("key") or "",
+                "encryption": section.get("encryption") or "none",
+                "mode": section.get("mode", "ap"),
+                "radio": section.get("device", ""),
+                "band": radio.get("band") or radio.get("hwmode") or "",
+                "network": networks[0] if networks else "",
+                "on": section.get("disabled") != "1" and radio.get("disabled") != "1",
+                "own": name.startswith("fh"),
+                "guest": any(is_guest_network(state, n) for n in networks),
+            }
+        )
+    return result
+
+
+BANDS = {"2g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz", "60g": "60 GHz"}
+ENCRYPTIONS = {
+    "none": "open",
+    "owe": "open (encrypted)",
+    "psk": "WPA",
+    "psk2": "WPA2",
+    "psk-mixed": "WPA/WPA2",
+    "sae": "WPA3",
+    "sae-mixed": "WPA2/WPA3",
+}
+
+
 def setup_batch(state, hostname, zone, tz, country, ssid, ssid_5g, key):
     batch = uci.Batch()
     system, _ = system_section(state)
@@ -175,7 +237,7 @@ class SetupMixin:
         "router restores the old settings after 3 minutes if fhempy can't "
         "reach it anymore.",
     }
-    HTML = ["basics_html", "network_html"]
+    HTML = ["wifi_html", "basics_html", "network_html"]
 
     async def set_router_setup(self, hash, params):
         await self.ensure_state()
@@ -194,6 +256,9 @@ class SetupMixin:
         ssid = str(params.get("ssid") or "")
         ssid_5g = str(params.get("ssid_5g") or "")
         key = str(params.get("wifi_password") or "")
+        if key and key == main_key(self.uci):
+            # the form shows the current password: unchanged, nothing to do
+            key = ""
         for name in (ssid, ssid_5g):
             if name and not 1 <= len(name.encode()) <= 32:
                 return "The Wi-Fi name needs 1 to 32 characters"
@@ -359,7 +424,7 @@ class SetupMixin:
             + field(
                 "Password",
                 "wan_password",
-                "",
+                wan.get("password"),
                 "password",
                 " autocomplete='new-password'",
             )
@@ -423,6 +488,60 @@ class SetupMixin:
                 return section["country"]
         return None
 
+    def wifi_rows(self, networks):
+        from .openwrt import qr_image, wifi_qr_text
+
+        rows = []
+        for wifi in networks:
+            badges = []
+            if wifi["guest"]:
+                badges.append(ui.badge("guest", "accent"))
+            if wifi["mode"] != "ap":
+                badges.append(ui.badge(html.escape(wifi["mode"])))
+            encryption = ENCRYPTIONS.get(wifi["encryption"], wifi["encryption"])
+            sub = ui.meta(
+                html.escape(BANDS.get(wifi["band"], wifi["band"])),
+                html.escape(encryption),
+                "network " + html.escape(wifi["network"]) if wifi["network"] else "",
+                ("Password " + ui.secret(wifi["key"])) if wifi["key"] else "",
+            )
+            key = "wifi-" + wifi["section"]
+            side = extra = ""
+            if wifi["mode"] == "ap" and wifi["ssid"]:
+                side = ui.reveal(key, "QR code")
+                extra = ui.hidden(
+                    key,
+                    "<div class='owQr'>"
+                    + qr_image(wifi_qr_text(wifi["ssid"], wifi["key"]))
+                    + "</div>",
+                )
+            rows.append(
+                ui.row(
+                    "on" if wifi["on"] else "off",
+                    html.escape(wifi["ssid"] or wifi["section"]) + "".join(badges),
+                    sub,
+                    side,
+                    extra=extra,
+                )
+            )
+        return "".join(rows)
+
+    def wifi_html(self):
+        networks = wifi_networks(self.uci)
+        on = sum(1 for w in networks if w["on"])
+        body = (
+            "<div class='owList'>" + self.wifi_rows(networks) + "</div>"
+            if networks
+            else "<div class='owEmpty'>No Wi-Fi set up</div>"
+        )
+        return ui.card(
+            "wifi",
+            "Wi-Fi networks",
+            f"{on} of {len(networks)} on · as set up on the router",
+            body=body,
+            wide=True,
+        )
+
     def basics_html(self):
         name = self.js_name()
         _, system = system_section(self.uci)
@@ -446,24 +565,6 @@ class SetupMixin:
         wifi_off = not wifi or all(
             s.get("disabled") == "1" or radios.get(r, {}).get("disabled") == "1"
             for r, (_, s) in wifi.items()
-        )
-        rows = "".join(
-            ui.row(
-                "off"
-                if s.get("disabled") == "1"
-                or radios.get(radio, {}).get("disabled") == "1"
-                else "on",
-                html.escape(s.get("ssid", "")),
-                ui.meta(
-                    html.escape(radio),
-                    html.escape(radios[radio].get("band", "")),
-                    "off"
-                    if s.get("disabled") == "1"
-                    or radios.get(radio, {}).get("disabled") == "1"
-                    else "on",
-                ),
-            )
-            for radio, (_, s) in wifi.items()
         )
         fields = (
             ui.field(
@@ -491,6 +592,7 @@ class SetupMixin:
                 "Wi-Fi password",
                 "<input name='wifi_password' type='password' minlength='8' "
                 "maxlength='63' autocomplete='new-password' "
+                f"value='{html.escape(main_key(self.uci) or '')}' "
                 "placeholder='empty: unchanged'>",
             )
             + ui.field(
@@ -499,18 +601,13 @@ class SetupMixin:
                 "autocomplete='new-password' placeholder='empty: unchanged'>",
             )
         )
-        body = (
-            "<div class='owList'>"
-            + (rows or "<div class='owEmpty'>No Wi-Fi set up</div>")
-            + "</div>"
-            + ui.form(
-                name,
-                "router_setup",
-                fields,
-                "Save",
-                note="What you set in LuCI after flashing. Empty fields stay as "
-                "they are. Changing the Wi-Fi disconnects its devices for a moment.",
-            )
+        body = ui.form(
+            name,
+            "router_setup",
+            fields,
+            "Save",
+            note="What you set in LuCI after flashing. Empty fields stay as "
+            "they are. Changing the Wi-Fi disconnects its devices for a moment.",
         )
         return ui.fold(
             "gear",
