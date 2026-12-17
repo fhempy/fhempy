@@ -6,7 +6,7 @@ import ipaddress
 import re
 
 from . import clients as cl
-from . import uci
+from . import ui, uci
 from .router import RouterError
 
 HOST_PREFIX = "fh_host"
@@ -166,16 +166,24 @@ class HostsMixin:
         mac = client["mac"]
         host = static_hosts(self.uci).get(mac)
         if host and not host["own"]:
-            return "<small>fixed IP (LuCI)</small>"
+            return {"badge": ui.badge("fixed IP (LuCI)")}
         if host:
-            return (
-                f"<button type='button' title='Always {html.escape(host['ip'])}' "
-                f"onclick='owCmd({name},\"static_ip_remove {mac}\")'>"
-                "Release IP</button>"
-            )
+            return {
+                "badge": ui.badge("fixed IP", "accent"),
+                "menu": [
+                    ui.item(
+                        f"Release IP ({html.escape(host['ip'])})",
+                        f'owCmd({name},"static_ip_remove {mac}")',
+                    )
+                ],
+            }
         if not client.get("ip"):
-            return ""
-        return (
-            f"<button type='button' title='Always give it this address' "
-            f"onclick='owCmd({name},\"static_ip {mac}\")'>Fixed IP</button>"
-        )
+            return {}
+        return {
+            "menu": [
+                ui.item(
+                    "Fixed IP (always this address)",
+                    f'owCmd({name},"static_ip {mac}")',
+                )
+            ]
+        }

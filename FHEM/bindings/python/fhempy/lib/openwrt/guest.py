@@ -8,7 +8,7 @@ import re
 import shlex
 
 from ..wireguard.wireguard import qr_image
-from . import uci, vpn
+from . import ui, uci, vpn
 from .router import RouterError
 
 GUEST = "fhguest"
@@ -291,37 +291,72 @@ class GuestMixin:
         name = self.js_name()
         info = self.guest_info()
         if not info:
-            return (
-                "<form class='owCard' onsubmit='return owForm(this," + name + ","
-                '"guest_wifi_on")\'><h4>Guest Wi-Fi</h4><p>Internet for guests, '
-                "without access to your devices at home and to the other guests."
-                "</p><label>Wi-Fi name<input name='ssid' value='Guests' "
-                "maxlength='32'></label><label>Password (empty: generated)<input "
-                "name='password' minlength='8' maxlength='63'></label><label>Only "
-                "at these times (optional)<input name='schedule' "
-                "placeholder='08:00-22:00'></label><button type='submit'>Switch on"
-                "</button></form>"
+            form = ui.form(
+                name,
+                "guest_wifi_on",
+                ui.field("Wi-Fi name", ui.text_input("ssid", "Guests"))
+                + ui.field(
+                    "Password",
+                    "<input name='password' minlength='8' maxlength='63' "
+                    "placeholder='empty: generated'>",
+                )
+                + ui.field(
+                    "Only at these times",
+                    ui.text_input("schedule", placeholder="08:00-22:00"),
+                    "optional",
+                ),
+                "Switch on",
+            )
+            return ui.card(
+                "guest",
+                "Guest Wi-Fi",
+                "Internet for guests, without access to your devices and to the "
+                "other guests.",
+                body=ui.add("Set up", form),
             )
         guests = self.guest_clients(info)
-        switch = (
-            f"<button type='button' onclick='owCmd({name},\"guest_wifi_off\")'>"
-            "Switch off</button>"
-            if info["on"]
-            else f"<button type='button' onclick='owCmd({name},\"guest_wifi_on\")'>"
-            "Switch on</button>"
-        )
         schedule = html.escape(info["schedule"] or "")
-        return (
-            "<div class='owCard'><h4>Guest Wi-Fi</h4><p><b>"
-            f"{html.escape(info['ssid'])}</b>, password <code>"
-            f"{html.escape(info['password'])}</code>, "
-            f"{'on' if info['on'] else 'off'}, {len(guests)} guests online</p>"
-            f"{qr_image(wifi_qr_text(info['ssid'], info['password']))}"
-            "<p>Print the QR code for your guests: the phone camera joins the "
-            "Wi-Fi with it.</p>"
-            f"<label>Only at these times (empty: always)<input value='{schedule}' "
-            "placeholder='08:00-22:00' onchange='owCmd("
-            f'{name},"guest_wifi_schedule schedule="+(this.value||"none"))\'>'
-            f"</label>{switch} <button type='button' onclick='owCmd({name},"
-            '"guest_wifi_remove",true)\'>Delete</button></div>'
+        text = wifi_qr_text(info["ssid"], info["password"])
+        body = (
+            "<div class='owList'>"
+            + ui.row(
+                "on" if info["on"] else "off",
+                html.escape(info["ssid"]),
+                "Password " + ui.secret(info["password"]),
+                ui.reveal("guest-qr", "QR code")
+                + ui.menu(
+                    [
+                        ui.item(
+                            "Delete",
+                            f'owCmd({name},"guest_wifi_remove",true)',
+                            danger=True,
+                        )
+                    ]
+                ),
+                extra=ui.hidden(
+                    "guest-qr",
+                    f"<div class='owQr'>{qr_image(text)}<small>Print it for your "
+                    "guests: the phone camera joins the Wi-Fi with it.</small></div>",
+                ),
+            )
+            + "</div><div class='owGrid' style='margin-top:12px'>"
+            + ui.field(
+                "Only at these times",
+                f"<input value='{schedule}' placeholder='empty: always' "
+                f'onchange=\'owCmd({name},"guest_wifi_schedule schedule="+'
+                '(this.value||"none"))\'>',
+                "e.g. 08:00-22:00",
+            )
+            + "</div>"
+        )
+        return ui.card(
+            "guest",
+            "Guest Wi-Fi",
+            f"{'on' if info['on'] else 'off'} · {len(guests)} guests online",
+            side=ui.switch(
+                info["on"],
+                f'owSwitch(this,{name},"guest_wifi_on","guest_wifi_off")',
+                "Guest Wi-Fi on/off",
+            ),
+            body=body,
         )

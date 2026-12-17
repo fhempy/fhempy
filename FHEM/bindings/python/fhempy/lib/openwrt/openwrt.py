@@ -35,7 +35,7 @@ from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
 from .newdevices import NewDevicesMixin
-from . import uci, vpn
+from . import ui, uci, vpn
 from .router import Router, RouterError
 
 ICON = "it_router"
@@ -370,7 +370,8 @@ class openwrt(
     # --- extensions: every part of the module (basic setup, guest Wi-Fi, ...)
     # is a mixin class which names its attributes (ATTRS), set commands
     # (SETS), page sections (HTML) and hooks (AFTER_UPDATE, ON_WIFI_CONNECT,
-    # CLIENT_BUTTONS: html for a row of the device list)
+    # CLIENT_BUTTONS: {"badge", "action", "menu": [items]} for a row of the
+    # device list)
 
     def js_name(self):
         return js(self.hash["NAME"])
@@ -1201,7 +1202,7 @@ class openwrt(
             return f"Failed: {err}"
         if error:
             return error
-        return "<html>" + self.client_html(name, open_qr=True) + "</html>"
+        return "<html>" + self.client_html(name) + "</html>"
 
     async def set_vpn_remove_client(self, hash, params):
         await self.ensure_state()
@@ -1620,281 +1621,523 @@ class openwrt(
     def detail_html(self):
         if self.router is None:
             return ""
-        parts = [STYLE, SCRIPT]
+        parts = ["<div class='owRoot'>", ui.STYLE, ui.SCRIPT]
         if not self.router.has_key():
             parts.append(self.setup_html())
-            return "".join(parts)
-        if not self.status_time:
-            parts.append("<div class='owCard'>Connecting to the router ...</div>")
-            return "".join(parts)
-        problem = self.problem()
-        if problem:
+        elif not self.status_time:
             parts.append(
-                f"<div class='owProblem'><b>Problem:</b> {html.escape(problem)}</div>"
+                ui.card("router", "Connecting to the router ...", self.router_title())
             )
-        parts.append(self.clients_html())
-        parts.append(self.server_html())
-        parts.append(self.tunnels_html())
-        parts.append(self.hotspot_html())
-        for section in self.extension_hooks("HTML"):
-            parts.append(section())
-        parts.append(
-            "<p class='owNote'>Everything fhempy sets up is a normal setting of "
-            "the router: you find it in LuCI (Network &gt; Interfaces, "
-            "Firewall, Wireless) and can change it there.</p>"
-        )
+        else:
+            parts.append(self.hero_html())
+            problem = self.problem()
+            if problem:
+                parts.append(
+                    f"<div class='owProblem'><b>Problem:</b> {ui.esc(problem)}</div>"
+                )
+            sections = {hook.__name__: hook for hook in self.extension_hooks("HTML")}
+            order = ["guest_html", "hotspot_html", "forwards_html"]
+            cards = [self.clients_html(), self.server_html(), self.tunnels_html()]
+            hooks = dict(sections, hotspot_html=self.hotspot_html)
+            for key in order + [k for k in hooks if k not in order]:
+                if key in hooks:
+                    cards.append(hooks[key]())
+            parts.append("<div class='owGrid2'>" + "".join(cards) + "</div>")
+            parts.append(
+                "<p class='owNote'>Everything fhempy sets up is a normal setting "
+                "of the router: you find it in LuCI (Network &gt; Interfaces, "
+                "Firewall, Wireless) and can change it there.</p>"
+            )
+        parts.append("</div>")
         return "".join(parts)
+
+    def router_title(self):
+        return ui.esc(self.config.get("host") or "")
+
+    def hero_html(self):
+        system = next(
+            (
+                s
+                for s in self.uci.get("system", {}).values()
+                if s.get(".type") == "system"
+            ),
+            {},
+        )
+        release = self.board.get("release") or {}
+        online = sum(1 for c in self.clients.values() if c.get("online"))
+        chips = [
+            ui.dot("on" if self.wan_ip() else "off")
+            + f"Internet <b>{ui.esc(self.wan_ip() or 'offline')}</b>",
+            f"<b>{online}</b> devices online",
+        ]
+        server = self.server()
+        if server and not server["disabled"]:
+            connected = sum(
+                1 for p in server["peers"].values() if self.peer_connected(server, p)
+            )
+            chips.append(
+                ui.dot("on" if connected else "off")
+                + f"VPN <b>{connected} of {len(server['peers'])}</b> connected"
+            )
+        tunnels = self.tunnels()
+        if tunnels:
+            up = sum(1 for t in tunnels.values() if t["state"] == "connected")
+            chips.append(
+                ui.dot("on" if up == len(tunnels) else "warn")
+                + f"Connections <b>{up} of {len(tunnels)}</b>"
+            )
+        sub = ui.meta(
+            ui.esc(self.board.get("model") or ""),
+            ui.esc(release.get("description") or ""),
+            ui.esc(self.lan_ip() or ""),
+        )
+        return (
+            "<div class='owHero'><span class='owHeroIcon'>"
+            + ui.icon("router")
+            + "</span><div><div class='owHeroName'>"
+            + ui.esc(system.get("hostname") or "OpenWrt")
+            + f"</div><small>{sub}</small></div><div class='owChips'>"
+            + "".join(f"<span class='owChip'>{c}</span>" for c in chips)
+            + "</div></div>"
+        )
 
     def setup_html(self):
         name = js(self.hash["NAME"])
-        host = html.escape(self.config.get("host") or "")
         log = html.escape("\n".join(self.log_lines))
+        fields = (
+            ui.field(
+                "Address of the router",
+                ui.text_input("host", self.config.get("host"), "192.168.1.1"),
+            )
+            + ui.field("User", ui.text_input("user", "root"))
+            + ui.field(
+                "Password (the one of LuCI)",
+                "<input name='password' type='password' required "
+                "autocomplete='new-password'>",
+            )
+        )
+        body = ui.form(
+            name,
+            "setup",
+            fields,
+            "Connect",
+            note="fhempy logs in once and adds its own key. The password is not "
+            "stored.",
+        ) + (f"<pre class='owLog'>{log}</pre>" if log else "")
         return (
-            "<form class='owCard' onsubmit='return owForm(this," + name + ","
-            '"setup")\'><h4>Connect the router</h4><p>fhempy logs in once with '
-            "the password of the router (the one of LuCI) and adds its own key. "
-            "The password is not stored.</p>"
-            f"<label>Address of the router<input name='host' value='{host}'>"
-            "</label><label>User<input name='user' value='root'></label>"
-            "<label>Password<input name='password' type='password' required "
-            "autocomplete='new-password'></label><button type='submit'>Connect"
-            "</button></form>" + (f"<pre class='owLog'>{log}</pre>" if log else "")
+            "<div class='owGrid2'>"
+            + ui.card(
+                "router",
+                "Connect the router",
+                "One step: then fhempy shows the devices, VPN and Wi-Fi of the router.",
+                body=body,
+                wide=True,
+            )
+            + "</div>"
         )
 
     def clients_html(self):
         name = js(self.hash["NAME"])
         watched = cl.parse_presence_attr(self._attr_presence)
-        rows = []
         ordered = sorted(
             self.clients.values(),
             key=lambda c: (not c.get("online"), (c.get("name") or "~").lower()),
         )
+        online_rows, offline_rows = [], []
         for client in ordered:
             mac = client["mac"]
             alias = watched.get(mac)
+            badges, actions, items = [], [], []
             if alias:
-                button = (
-                    f"<button type='button' onclick='owCmd({name},"
-                    f'"presence_remove {alias}")\'>Stop watching</button>'
-                )
                 present = self.presence.present(mac, self._attr_absent_after)
-                status = "present" if present else "absent"
+                badges.append(
+                    ui.badge("present", "ok") if present else ui.badge("absent")
+                )
+                items.append(
+                    ui.item(
+                        "Stop watching presence",
+                        f'owCmd({name},"presence_remove {alias}")',
+                    )
+                )
+                online = present
             else:
-                button = (
-                    f"<button type='button' onclick='owCmd({name},"
-                    f'"presence_add {mac}")\'>Presence</button>'
+                items.append(
+                    ui.item(
+                        "Watch presence (reading)",
+                        f'owCmd({name},"presence_add {mac}")',
+                    )
                 )
-                status = "online" if client.get("online") else "offline"
+                online = client.get("online")
             for hook in self.extension_hooks("CLIENT_BUTTONS"):
-                button += " " + hook(client)
-            fixed = static_hosts(self.uci).get(mac)
-            ip = (client.get("ip") or "-") + (" (fixed)" if fixed else "")
+                extra = hook(client) or {}
+                if extra.get("badge"):
+                    badges.append(extra["badge"])
+                if extra.get("action"):
+                    actions.append(extra["action"])
+                items.extend(extra.get("menu") or [])
             signal = (
-                f" ({client['signal']} dBm)" if client.get("signal") is not None else ""
+                f"{client['signal']} dBm" if client.get("signal") is not None else ""
             )
-            rows.append(
-                "<tr><td><b>{}</b><small>{}</small></td><td>{}</td><td>{}{}</td>"
-                "<td>{}</td><td>{}</td></tr>".format(
-                    html.escape(client.get("name") or "-"),
-                    html.escape(mac),
-                    html.escape(ip),
-                    html.escape(client.get("connection") or "-"),
-                    html.escape(signal),
-                    status,
-                    button,
-                )
+            label = client.get("name") or "Unknown device"
+            sub = ui.meta(
+                ui.esc(client.get("ip") or ""),
+                ui.esc(client.get("connection") or ""),
+                ui.esc(signal),
+                f"<span class='owMac'>{ui.esc(mac)}</span>",
             )
-        return (
-            "<details class='owCard' open><summary><b>Devices in the network</b> "
-            f"({sum(1 for c in self.clients.values() if c.get('online'))} online)"
-            "</summary><p>Presence: a watched device gets the reading "
-            "presence_&lt;name&gt; (present right away, absent after "
-            f"{self._attr_absent_after} s without any sign).</p>"
-            "<table class='owTable'><thead><tr><th>Device</th><th>IP</th>"
-            "<th>Connection</th><th>Status</th><th></th></tr></thead><tbody>"
-            + "".join(rows)
-            + "</tbody></table></details>"
+            search = " ".join(
+                str(client.get(k) or "") for k in ("name", "ip", "connection")
+            )
+            line = ui.row(
+                "on" if online else "off",
+                ui.esc(label) + "".join(badges),
+                sub,
+                "".join(actions) + ui.menu(items),
+                attrs=f" data-search='{ui.esc((search + ' ' + mac).lower())}'",
+            )
+            (online_rows if client.get("online") else offline_rows).append(line)
+        count = len(online_rows)
+        search = (
+            "<input class='owSearch' type='search' placeholder='Search devices' "
+            "oninput='owFilter(this)'>"
+            if len(ordered) > 8
+            else ""
+        )
+        offline = (
+            f"<details class='owMore'><summary>Show {len(offline_rows)} offline "
+            "devices</summary>" + "".join(offline_rows) + "</details>"
+            if offline_rows
+            else ""
+        )
+        body = (
+            search
+            + "<div class='owList'>"
+            + ("".join(online_rows) or "<div class='owEmpty'>No device online</div>")
+            + offline
+            + "</div>"
+        )
+        return ui.card(
+            "devices",
+            "Devices in the network",
+            f"{count} online · presence: absent after {self._attr_absent_after} s "
+            "without any sign",
+            body=body,
+            wide=True,
         )
 
     def server_html(self):
         name = js(self.hash["NAME"])
         server = self.server()
         if not server or server["disabled"]:
-            return (
-                "<div class='owCard'><h4>VPN server</h4><p>Reach your home from "
-                "anywhere: the router becomes a WireGuard VPN server, phones and "
-                "laptops get a QR code. No port forwarding needed, the router "
-                "opens the port itself.</p><button type='button' "
-                f"onclick='owCmd({name},\"vpn_server_on\")'>Switch VPN server on"
-                "</button></div>"
+            return ui.card(
+                "shield",
+                "VPN server",
+                "Reach your home from anywhere: phones and laptops get a QR code. "
+                "No port forwarding needed.",
+                side=ui.button(
+                    "Switch VPN server on",
+                    f'owCmd({name},"vpn_server_on")',
+                    "primary",
+                ),
+                wide=True,
             )
         rows = []
         iface = server["interface"]
         live = self.dump.get(iface, {}).get("peers", {})
+        connected = 0
         for peer_name, peer in server["peers"].items():
             key = html.escape(f"{iface}/{peer_name}")
             state = live.get(peer["public_key"]) or {}
             online = self.peer_connected(server, peer)
-            options = "".join(
-                f"<option value='{a}'{' selected' if peer['access'] == a else ''}>"
-                f"{html.escape(vpn.ACCESS_NAMES[a])}</option>"
-                for a in vpn.ACCESS_OPTIONS
+            connected += 1 if online else 0
+            access = ui.select(
+                "",
+                [(a, vpn.ACCESS_NAMES[a]) for a in vpn.ACCESS_OPTIONS],
+                peer["access"],
+                f" title='What may it reach at home?' onchange='owCmd({name},"
+                f'"vpn_access {peer_name} "+this.value)\'',
             )
             kind = (
                 "Site " + ", ".join(peer["networks"]) if peer["networks"] else "Device"
             )
+            sub = ui.meta(
+                ui.esc(kind),
+                ui.esc(peer["ip"]),
+                "seen " + ui.ago(state.get("handshake")),
+                f"total ↓ {megabytes(state.get('tx'))} MB ↑ "
+                f"{megabytes(state.get('rx'))} MB",
+            )
+            reveal_key = f"qr-{peer_name}"
+            items = [
+                ui.item(
+                    "QR code and configuration", f"owReveal(this,{js(reveal_key)})"
+                ),
+                ui.item(
+                    "Remove",
+                    f'owCmd({name},"vpn_remove_client {peer_name}",true)',
+                    danger=True,
+                ),
+            ]
             rows.append(
-                f"<tbody><tr><td><b>{html.escape(peer_name)}</b><small>"
-                f"{html.escape(kind)}, {html.escape(peer['ip'])}</small></td>"
-                f"<td>{'connected' if online else 'disconnected'}<small>last seen "
-                f"{format_time(state.get('handshake'))}</small></td>"
-                f"<td class='owNum owDown' data-client='{key}'>\u2013</td>"
-                f"<td class='owNum owUp' data-client='{key}'>\u2013</td>"
-                f"<td class='owNum'>↓ {megabytes(state.get('tx'))} MB<br>↑ "
-                f"{megabytes(state.get('rx'))} MB</td>"
-                f'<td><select onchange=\'owCmd({name},"vpn_access {peer_name} "+'
-                f"this.value)'>{options}</select></td>"
-                f"<td><button type='button' onclick='owCmd({name},"
-                f'"vpn_remove_client {peer_name}",true)\'>Remove</button></td></tr>'
-                f"<tr><td colspan='7'>{self.client_html(peer_name)}</td></tr></tbody>"
+                ui.row(
+                    "on" if online else "off",
+                    ui.esc(peer_name),
+                    sub,
+                    f"<span class='owRate'><span class='owDown' data-client='{key}'>"
+                    f"\u2013</span><span class='owUp' data-client='{key}'>\u2013"
+                    f"</span></span>{access}{ui.menu(items)}",
+                    extra=ui.hidden(reveal_key, self.client_html(peer_name)),
+                )
             )
+        total = (
+            "<span class='owRate' title='All devices now'><span class='owDown "
+            "owTotalDown'>\u2013</span><span class='owUp owTotalUp'>\u2013</span>"
+            "</span>"
+            if rows
+            else ""
+        )
         endpoint = html.escape(f"{self.endpoint() or '?'}:{server['port']}")
-        return (
-            "<div class='owCard'><h4>VPN server</h4><p>Address for the devices: "
-            f"<b>{endpoint}</b> (interface {html.escape(server['interface'])})"
-            " <button type='button' onclick='owCmd("
-            f'{name},"vpn_server_off",true)\'>Switch off</button></p>'
-            "<table class='owTable owVpn'><thead><tr><th>Device</th><th>Status"
-            "</th><th class='owNum'>↓ Download now</th><th class='owNum'>↑ "
-            "Upload now</th><th class='owNum'>Total</th><th>May reach at home"
-            "</th><th></th></tr></thead>"
-            + "".join(rows)
-            + f"<tfoot><tr><td colspan='2'><b>All devices ({len(rows)})</b></td>"
-            "<td class='owNum owDown owTotalDown'>\u2013</td>"
-            "<td class='owNum owUp owTotalUp'>\u2013</td><td colspan='3'></td>"
-            "</tr></tfoot></table>" + self.speed_script() + "<div class='owForms'>"
-            "<form onsubmit='return owForm(this," + name + ","
-            '"vpn_add_client")\'><b>Add a device</b><label>Name<input '
-            "name='name' required pattern='[A-Za-z0-9_]{1,20}' placeholder='Phone'>"
-            "</label><label>What may it reach at home?<select name='access'>"
-            + "".join(
-                f"<option value='{a}'>{html.escape(vpn.ACCESS_NAMES[a])}</option>"
-                for a in vpn.ACCESS_OPTIONS
-            )
-            + "</select></label><button type='submit'>Add device</button></form>"
-            "<form onsubmit='return owForm(this," + name + ","
-            '"vpn_add_site")\'><b>Add a site</b><small>A Raspberry Pi at another '
-            "place: fhempy logs in via SSH, installs WireGuard and connects both "
-            "networks. The password is not stored.</small><label>Name<input "
-            "name='name' required pattern='[A-Za-z0-9_]{1,20}' "
-            "placeholder='Holiday'></label><label>Address of the Pi<input "
-            "name='host' required placeholder='192.168.1.77'></label><label>User"
-            "<input name='user' value='pi'></label><label>Password<input "
-            "name='password' type='password' required autocomplete='new-password'>"
-            "</label><label>Network there (optional)<input name='network' "
-            "placeholder='192.168.2.0/24'></label><button type='submit'>Set up "
-            "site</button></form></div></div>"
+        access_options = [(a, vpn.ACCESS_NAMES[a]) for a in vpn.ACCESS_OPTIONS]
+        add_device = ui.add(
+            "Add device",
+            ui.form(
+                name,
+                "vpn_add_client",
+                ui.field(
+                    "Name",
+                    ui.text_input(
+                        "name",
+                        placeholder="Phone",
+                        extra=" required pattern='[A-Za-z0-9_]{1,20}'",
+                    ),
+                )
+                + ui.field(
+                    "What may it reach at home?",
+                    ui.select("access", access_options),
+                ),
+                "Add device",
+                note="Afterwards you get a QR code for the WireGuard app.",
+            ),
+        )
+        add_site = ui.add(
+            "Add site",
+            ui.form(
+                name,
+                "vpn_add_site",
+                ui.field(
+                    "Name",
+                    ui.text_input(
+                        "name",
+                        placeholder="Holiday",
+                        extra=" required pattern='[A-Za-z0-9_]{1,20}'",
+                    ),
+                )
+                + ui.field(
+                    "Address of the Pi",
+                    ui.text_input(
+                        "host", placeholder="192.168.1.77", extra=" required"
+                    ),
+                )
+                + ui.field("User", ui.text_input("user", "pi"))
+                + ui.field(
+                    "Password",
+                    "<input name='password' type='password' required "
+                    "autocomplete='new-password'>",
+                )
+                + ui.field(
+                    "Network there (optional)",
+                    ui.text_input("network", placeholder="192.168.2.0/24"),
+                ),
+                "Set up site",
+                note="A Raspberry Pi at another place: fhempy logs in via SSH, "
+                "installs WireGuard and connects both networks. The password is "
+                "not stored.",
+            ),
+        )
+        body = (
+            "<div class='owList owVpn'>"
+            + ("".join(rows) or "<div class='owEmpty'>No devices yet</div>")
+            + "</div>"
+            + self.speed_script()
+            + f"<div class='owAdds'>{add_device}{add_site}</div>"
+        )
+        return ui.card(
+            "shield",
+            "VPN server",
+            f"{connected} of {len(rows)} connected · address for the devices "
+            f"<b>{endpoint}</b>",
+            side=total
+            + ui.switch(
+                True,
+                f'owSwitch(this,{name},"vpn_server_on","vpn_server_off",true)',
+                "VPN server on/off",
+            ),
+            body=body,
+            wide=True,
         )
 
     def speed_script(self):
         device = json.dumps(self.hash["NAME"]).replace("<", "\\u003c")
-        return SPEED_SCRIPT.replace("DEVICE", device).replace(
+        return ui.SPEED_SCRIPT.replace("DEVICE", device).replace(
             "POLL", str(TRAFFIC_POLL * 1000)
         )
 
-    def client_html(self, peer_name, open_qr=False):
+    def client_html(self, peer_name):
         config = self.client_config(peer_name)
         if not config:
             return "<small>Set up elsewhere, no QR code here.</small>"
         return (
-            f"<details{' open' if open_qr else ''}><summary>QR code and "
-            "configuration</summary><p>WireGuard app: + &gt; Scan from QR code."
-            f"</p>{qr_image(config)}<pre class='owConf'>{html.escape(config)}"
-            "</pre></details>"
+            "<div class='owQr'>"
+            f"{qr_image(config)}<div><small>WireGuard app: + &gt; Scan from QR "
+            f"code.</small><pre class='owConf'>{html.escape(config)}</pre></div>"
+            "</div>"
+        )
+
+    def tunnel_settings_html(self, iface, tunnel):
+        name = js(self.hash["NAME"])
+        settings = tunnel["settings"]
+        parts = []
+        if tunnel["own"]:
+            parts.append(
+                ui.field(
+                    "What goes through",
+                    ui.select(
+                        "",
+                        [
+                            ("remote", "networks of the other side"),
+                            ("all", "internet of all devices too"),
+                        ],
+                        settings.get("traffic"),
+                        f' onchange=\'owCmd({name},"tunnel_traffic {iface} "+'
+                        "this.value)'",
+                    ),
+                )
+            )
+        devices = html.escape(",".join(settings.get("devices") or []))
+        parts.append(
+            ui.field(
+                "Devices whose internet goes through",
+                f"<input value='{devices}' placeholder='192.168.1.60' onchange='owCmd("
+                f'{name},"tunnel_devices {iface} devices="+(this.value.replace('
+                '/\\s+/g,"")||"none"))\'>',
+                "IP addresses, comma separated",
+            )
+        )
+        parts.append(
+            "<label class='owField owToggle'>"
+            + ui.switch(
+                settings.get("share_network"),
+                f'owCmd({name},"tunnel_share {iface} "+(this.checked?"on":"off"))',
+            )
+            + "<span>The other side may reach the devices here</span></label>"
+        )
+        services = settings.get("services") or []
+        choices = "".join(
+            f"<label><input type='checkbox' value='{sid}'"
+            f"{' checked' if sid in services else ''}><span>"
+            f"{html.escape(wgservices.SERVICES[sid]['name'])}</span></label>"
+            for sid in wgservices.ordered(None)[:12]
+        )
+        domains = html.escape(",".join(settings.get("custom_domains") or []))
+        services_html = (
+            f"<div class='owServices owFieldWide' data-tunnel='{html.escape(iface)}'>"
+            "<div class='owField'><span>Services through the tunnel</span>"
+            f"<div class='owChips2'>{choices}</div></div>"
+            "<div class='owGrid' style='margin-top:10px'>"
+            + ui.field(
+                "Own domains",
+                f"<input class='owDomains' value='{domains}' "
+                "placeholder='example.com'>",
+            )
+            + "</div><div class='owActions'><button type='button' class='owBtn' "
+            f"onclick='owServices(this,{name})'>Save services</button></div></div>"
+        )
+        return (
+            "<div class='owForm'><div class='owGrid'>"
+            + "".join(parts)
+            + services_html
+            + "</div></div>"
         )
 
     def tunnels_html(self):
         name = js(self.hash["NAME"])
         rows = []
         tunnels = self.tunnels()
-        country = None
         for iface, tunnel in tunnels.items():
-            settings = tunnel["settings"]
             esc = html.escape(iface)
-            connect = (
-                f"<button type='button' onclick='owCmd({name},\"tunnel_connect "
-                f"{iface}\")'>Connect</button>"
-                if tunnel["state"] == "off"
-                else f"<button type='button' onclick='owCmd({name},"
-                f'"tunnel_disconnect {iface}")\'>Disconnect</button>'
+            state = {"connected": "on", "off": "off"}.get(tunnel["state"], "warn")
+            settings_key = f"tunnel-{iface}"
+            items = [
+                ui.item("Settings", f"owReveal(this,{js(settings_key)})"),
+                ui.item("Reconnect", f'owCmd({name},"tunnel_reconnect {iface}")'),
+                ui.item(
+                    "Remove", f'owCmd({name},"tunnel_remove {iface}",true)', danger=True
+                ),
+            ]
+            sub = ui.meta(
+                f"{esc} → {html.escape(tunnel['server'] or '')}",
+                tunnel["state"],
+                "handshake " + ui.ago(tunnel["handshake"]),
+                f"↓ {megabytes(tunnel['rx'])} MB ↑ {megabytes(tunnel['tx'])} MB",
             )
-            traffic = ""
-            if tunnel["own"]:
-                traffic = (
-                    "<label>What goes through<select onchange='owCmd("
-                    f'{name},"tunnel_traffic {iface} "+this.value)\'>'
-                    + "".join(
-                        f"<option value='{t}'"
-                        f"{' selected' if settings.get('traffic') == t else ''}>"
-                        f"{'networks of the other side' if t == 'remote' else 'internet of all devices too'}"
-                        "</option>"
-                        for t in vpn.TRAFFIC_OPTIONS
-                    )
-                    + "</select></label>"
-                )
-            devices = html.escape(",".join(settings.get("devices") or []))
-            services = ",".join(settings.get("services") or [])
-            choices = "".join(
-                f"<label class='owCheck'><input type='checkbox' value='{sid}'"
-                f"{' checked' if sid in services.split(',') else ''}> "
-                f"{html.escape(wgservices.SERVICES[sid]['name'])}</label>"
-                for sid in wgservices.ordered(country)[:12]
-            )
-            domains = html.escape(",".join(settings.get("custom_domains") or []))
             rows.append(
-                f"<div class='owTunnel'><b>{html.escape(tunnel['name'])}</b> "
-                f"<small>{esc} → {html.escape(tunnel['server'] or '')}</small>"
-                f"<p>{tunnel['state']}, last handshake "
-                f"{format_time(tunnel['handshake'])}, ↓ "
-                f"{megabytes(tunnel['rx'])} MB ↑ {megabytes(tunnel['tx'])} MB "
-                f"{connect} <button type='button' onclick='owCmd({name},"
-                f'"tunnel_reconnect {iface}")\'>Reconnect</button> '
-                f"<button type='button' onclick='owCmd({name},\"tunnel_remove "
-                f"{iface}\",true)'>Remove</button></p>{traffic}"
-                "<label>Devices whose internet goes through (IP addresses)<input "
-                f"value='{devices}' onchange='owCmd({name},\"tunnel_devices "
-                f'{iface} devices="+(this.value.replace(/\\s+/g,"")||"none"))\'></label>'
-                f"<div class='owServices' data-tunnel='{esc}'><b>Services through "
-                f"the tunnel</b><div>{choices}</div><label>Own domains<input "
-                f"class='owDomains' value='{domains}'></label><button type='button' "
-                f"onclick='owServices(this,{name})'>Save services</button></div>"
-                "<label class='owCheck'><input type='checkbox'"
-                f"{' checked' if settings.get('share_network') else ''} "
-                f'onchange=\'owCmd({name},"tunnel_share {iface} "+(this.checked?'
-                '"on":"off"))\'> The other side may reach the devices here</label>'
-                "</div>"
+                ui.row(
+                    state,
+                    html.escape(tunnel["name"]),
+                    sub,
+                    ui.button("Settings", f"owReveal(this,{js(settings_key)})")
+                    + ui.switch(
+                        tunnel["state"] != "off",
+                        f'owSwitch(this,{name},"tunnel_connect {iface}",'
+                        f'"tunnel_disconnect {iface}")',
+                        "Connect / disconnect",
+                    )
+                    + ui.menu(items),
+                    extra=ui.hidden(
+                        settings_key, self.tunnel_settings_html(iface, tunnel)
+                    ),
+                )
             )
-        return (
-            "<div class='owCard'><h4>VPN connections of the router</h4>"
-            "<p>The router connects to a VPN server elsewhere (FRITZ!Box, "
-            "fhempy wireguard, a VPN provider). Connections set up in LuCI are "
-            "listed too: fhempy watches and reconnects them.</p>"
-            + "".join(rows)
-            + "<form class='owImportForm' data-dev='"
-            + html.escape(self.hash["NAME"])
-            + "' onsubmit='return owImport(this,"
+        dev = html.escape(self.hash["NAME"])
+        import_form = (
+            f"<form class='owForm owImportForm' data-dev='{dev}' "
+            f"onsubmit='return owImport(this,{name})'><div class='owGrid'>"
+            + ui.field(
+                "Name (a-z, 0-9)",
+                ui.text_input(
+                    "name",
+                    placeholder="holiday",
+                    extra=" required pattern='[a-z0-9]{1,8}'",
+                ),
+            )
+            + ui.field(
+                "WireGuard configuration",
+                "<textarea name='config' rows='5' required placeholder='[Interface]"
+                " ...&#10;&#10;Paste the configuration here, or a screenshot of "
+                "its QR code.'></textarea>",
+                wide=True,
+            )
+            + "</div><div class='owLinks'><label class='owBtn'>Open .conf file"
+            "<input type='file' accept='.conf,text/plain' onchange='owFile(this)'>"
+            "</label><label class='owBtn'>Photo of the QR code<input type='file' "
+            "accept='image/*' capture='environment' onchange='owQr(this,"
             + name
-            + ")'><b>New VPN "
-            "connection</b><label>Name (a-z, 0-9)<input name='name' required "
-            "pattern='[a-z0-9]{1,8}' placeholder='holiday'></label><label>"
-            "WireGuard configuration<textarea name='config' rows='6' required "
-            "placeholder='[Interface] ...'></textarea></label><input type='file' "
-            "accept='.conf,text/plain' onchange='owFile(this)'><label>QR code "
-            "(photo)<input type='file' accept='image/*' capture='environment' "
-            "onchange='owQr(this," + name + ")'></label><small>Tip: a "
-            "screenshot of the QR code can also be pasted into the text box."
-            "</small><small class='owQrMsg'></small><button "
-            "type='submit'>Connect</button></form></div>"
+            + ")'></label></div><small class='owQrMsg'></small><div "
+            "class='owActions'><button type='submit' class='owBtn owBtn-primary'>"
+            "Connect</button></div></form>"
+        )
+        up = sum(1 for t in tunnels.values() if t["state"] == "connected")
+        sub = (
+            f"{up} of {len(tunnels)} connected · fhempy watches and reconnects them"
+            if tunnels
+            else "The router connects to a VPN elsewhere (FRITZ!Box, fhempy "
+            "wireguard, a VPN provider)."
+        )
+        body = (
+            "<div class='owList'>" + "".join(rows) + "</div>" if rows else ""
+        ) + ui.add("New VPN connection", import_form)
+        return ui.card(
+            "link", "VPN connections of the router", sub, body=body, wide=True
         )
 
     def hotspot_html(self):
@@ -1902,221 +2145,65 @@ class openwrt(
         info = vpn.hotspot_info(self.uci)
         tunnels = self.tunnels()
         via = self.config.get("hotspot_via") or ""
-        options = "<option value=''>directly to the internet</option>" + "".join(
-            f"<option value='{html.escape(i)}'{' selected' if i == via else ''}>"
-            f"through {html.escape(t['name'])}</option>"
-            for i, t in tunnels.items()
-        )
+        options = [("", "directly to the internet")] + [
+            (i, f"through {t['name']}") for i, t in tunnels.items()
+        ]
         if not info:
-            return (
-                "<form class='owCard' onsubmit='return owForm(this," + name + ","
-                '"hotspot_on")\'><h4>Own Wi-Fi</h4><p>An extra Wi-Fi with its '
-                "own network, e.g. for a TV whose internet goes through a VPN "
-                "connection. Its devices can't reach the rest of the network."
-                "</p><label>Wi-Fi name<input name='ssid' value='fhempy' "
-                "maxlength='32'></label><label>Password (empty: generated)<input "
-                "name='password' minlength='8' maxlength='63'></label><label>"
-                f"Internet<select name='via'>{options}</select></label><button "
-                "type='submit'>Switch on</button></form>"
+            form = ui.form(
+                name,
+                "hotspot_on",
+                ui.field("Wi-Fi name", ui.text_input("ssid", "fhempy"))
+                + ui.field(
+                    "Password",
+                    "<input name='password' minlength='8' maxlength='63' "
+                    "placeholder='empty: generated'>",
+                )
+                + ui.field("Internet", ui.select("via", options)),
+                "Switch on",
+            )
+            return ui.card(
+                "wifi",
+                "Own Wi-Fi",
+                "An extra Wi-Fi with its own network, e.g. for a TV whose "
+                "internet goes through a VPN connection.",
+                body=ui.add("Set up", form),
             )
         text = wifi_qr_text(info["ssid"], info["password"])
-        return (
-            "<div class='owCard'><h4>Own Wi-Fi</h4><p><b>"
-            f"{html.escape(info['ssid'])}</b>, password "
-            f"<code>{html.escape(info['password'])}</code></p>{qr_image(text)}"
-            f'<label>Internet<select onchange=\'owCmd({name},"hotspot_via via="+'
-            f"this.value)'>{options}</select></label><button type='button' "
-            f"onclick='owCmd({name},\"hotspot_off\",true)'>Delete Wi-Fi</button>"
-            "</div>"
+        body = (
+            "<div class='owList'>"
+            + ui.row(
+                "off" if info["disabled"] else "on",
+                html.escape(info["ssid"]),
+                "Password " + ui.secret(info["password"]),
+                ui.reveal("hotspot-qr", "QR code")
+                + ui.menu(
+                    [
+                        ui.item(
+                            "Delete Wi-Fi",
+                            f'owCmd({name},"hotspot_off",true)',
+                            danger=True,
+                        )
+                    ]
+                ),
+                extra=ui.hidden(
+                    "hotspot-qr", f"<div class='owQr'>{qr_image(text)}</div>"
+                ),
+            )
+            + "</div><div class='owGrid' style='margin-top:12px'>"
+            + ui.field(
+                "Internet",
+                ui.select(
+                    "",
+                    options,
+                    via,
+                    f" onchange='owCmd({name},\"hotspot_via via=\"+this.value)'",
+                ),
+            )
+            + "</div>"
         )
-
-
-STYLE = """<style>
-.owCard{border:1px solid #ccc;border-radius:8px;padding:10px 14px;margin:10px 0;max-width:980px}
-.owCard h4{margin:0 0 6px}
-.owCard label{display:block;margin:6px 0 2px;font-weight:bold}
-.owCard input:not([type=checkbox]),.owCard select,.owCard textarea{display:block;width:100%;
-max-width:420px;box-sizing:border-box;margin-top:3px;padding:5px 7px;font-weight:normal}
-.owCard label.owCheck{font-weight:normal;display:inline-block;margin-right:10px}
-.owCard small{display:block;opacity:.7}
-.owTable{border-collapse:collapse;margin:6px 0;min-width:min(100%,600px)}
-.owTable th,.owTable td{padding:4px 8px;text-align:left;vertical-align:top}
-.owTable thead th{border-bottom:1px solid #ccc}
-.owTable tbody tr{border-bottom:1px solid #eee}
-.owForms{display:flex;flex-wrap:wrap;gap:16px;margin-top:8px}
-.owForms form{flex:1 1 280px}
-.owTunnel{border-top:1px solid #ccc;padding:8px 0}
-.owProblem{border:1px solid #c00;padding:8px;margin:8px 0}
-.owConf,.owLog{white-space:pre-wrap;font-size:12px}
-.owNote{opacity:.7}
-.owTable .owNum{text-align:right;white-space:nowrap}
-.owTable tfoot td{border-top:1px solid #ccc}
-</style>"""
-# live speed of the VPN devices while the page is open and visible
-SPEED_SCRIPT = """<script>
-(function() {
-  var last = null;
-  function rate(bytes, seconds) {
-    var bit = bytes * 8 / seconds;
-    if (bit >= 1e6) return (bit / 1e6).toFixed(1) + " Mbit/s";
-    return Math.round(bit / 1e3) + " kbit/s";
-  }
-  function set(selector, text) {
-    var e = document.querySelector(selector);
-    if (e) e.textContent = text;
-  }
-  function show(data) {
-    var seconds = last ? data.time - last.time : 0;
-    var down = 0, up = 0;
-    document.querySelectorAll(".owVpn td.owDown[data-client]").forEach(function(e) {
-      var name = e.dataset.client, upCell = e.nextElementSibling;
-      var now = data.clients[name], before = last && last.clients[name];
-      if (!now) { e.textContent = "\u2013"; upCell.textContent = "\u2013"; return; }
-      if (!before || seconds <= 0) return;
-      var d = Math.max(0, now.down - before.down), u = Math.max(0, now.up - before.up);
-      down += d; up += u;
-      e.textContent = rate(d, seconds);
-      upCell.textContent = rate(u, seconds);
-    });
-    if (seconds > 0) {
-      set(".owVpn .owTotalDown", rate(down, seconds));
-      set(".owVpn .owTotalUp", rate(up, seconds));
-    }
-    if (!last || data.time > last.time) last = data;
-  }
-  function poll() {
-    if (!document.querySelector(".owVpn")) return;
-    if (document.visibilityState == "visible") {
-      FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + DEVICE + " traffic")
-        + "&XHR=1", function(r) {
-          try { show(JSON.parse(r)); } catch (err) {}
-        });
-    }
-    setTimeout(poll, POLL);
-  }
-  poll();
-})();
-</script>"""
-
-SCRIPT = """<script>
-function owAnswer(r) {
-  if (r && r.indexOf("<html>") === 0) FW_okDialog(r.replace(/<\\/?html>/g, ""));
-  else if (r) FW_okDialog("<pre>" + FW_htmlQuote(r) + "</pre>");
-  else location.reload();
-}
-function owCmd(dev, cmd, ask) {
-  if (ask && !confirm(cmd.split(" ")[0].replace(/_/g, " ") + "?")) return;
-  FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + dev + " " + cmd) +
-    "&XHR=1", owAnswer);
-}
-function owNetMode(el) {
-  var form = el.form, mode = form.elements.namedItem("mode").value;
-  var lan = form.elements.namedItem("lan_proto").value;
-  var wan = form.elements.namedItem("wan_proto").value;
-  form.querySelectorAll(".owRouter").forEach(function(e) { e.hidden = mode != "router"; e.disabled = mode != "router"; });
-  form.querySelectorAll(".owAp").forEach(function(e) { e.hidden = mode != "ap" || lan != "static"; });
-  form.elements.namedItem("lan_ip").parentNode.hidden = lan != "static";
-  form.elements.namedItem("lan_netmask").parentNode.hidden = lan != "static";
-  form.querySelectorAll(".owPppoe").forEach(function(e) { e.hidden = wan != "pppoe"; });
-  form.querySelectorAll(".owWanStatic").forEach(function(e) { e.hidden = wan != "static"; });
-}
-function owQuote(v) {
-  v = v.replace(/;/g, ";;");
-  if (/[\\s"]/.test(v)) v = '"' + v.replace(/"/g, '\\\\"') + '"';
-  return v;
-}
-function owForm(form, dev, cmd) {
-  var parts = [cmd];
-  for (var i = 0; i < form.elements.length; i++) {
-    var e = form.elements[i];
-    if (!e.name || !e.value || e.disabled || e.closest("[hidden]")) continue;
-    parts.push(e.name + "=" + owQuote(e.value));
-  }
-  owCmd(dev, parts.join(" "));
-  return false;
-}
-function owFile(input) {
-  var file = input.files[0];
-  if (!file) return;
-  var reader = new FileReader();
-  reader.onload = function() { input.form.elements.namedItem("config").value = reader.result; };
-  reader.readAsText(file);
-}
-function owQrMsg(input, text) {
-  input.form.querySelector(".owQrMsg").textContent = text;
-}
-function owQrText(input, text) {
-  if (!text || text.indexOf("[Interface]") < 0) {
-    owQrMsg(input, "No WireGuard QR code found in the photo.");
-    return;
-  }
-  input.form.elements.namedItem("config").value = text;
-  owQrMsg(input, "QR code read, press Connect.");
-}
-function owQrServer(input, dev, file) {
-  // the browser can't read QR codes: fhempy reads a smaller copy of the photo
-  createImageBitmap(file).then(function(img) {
-    var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
-    var canvas = document.createElement("canvas");
-    canvas.width = Math.round(img.width * scale);
-    canvas.height = Math.round(img.height * scale);
-    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-    var b64 = canvas.toDataURL("image/jpeg", 0.92).split(",")[1].replace(/=+$/, "");
-    var body = new URLSearchParams();
-    body.append("cmd", "set " + dev + " tunnel_qr " + b64);
-    body.append("XHR", "1");
-    var csrf = document.body.getAttribute("fwcsrf");
-    if (csrf) body.append("fwcsrf", csrf);
-    owQrMsg(input, "Reading the QR code ...");
-    return fetch(FW_root, {method: "POST", body: body}).then(function(r) { return r.text(); });
-  }).then(function(answer) {
-    answer = (answer || "").trim();
-    if (answer.indexOf("CONF:") === 0) owQrText(input, answer.substring(5));
-    else owQrMsg(input, answer.replace(/^ERROR: /, "") || "QR code not readable.");
-  }).catch(function(e) { owQrMsg(input, "QR code not readable: " + e); });
-}
-function owQrImage(el, dev, file) {
-  // the browser reads it itself where it can, otherwise or if it finds
-  // nothing fhempy reads it
-  if (!("BarcodeDetector" in window)) { owQrServer(el, dev, file); return; }
-  createImageBitmap(file).then(function(img) {
-    return new BarcodeDetector({formats: ["qr_code"]}).detect(img);
-  }).then(function(codes) {
-    var text = codes.length ? codes[0].rawValue : "";
-    if (text.indexOf("[Interface]") >= 0) owQrText(el, text);
-    else owQrServer(el, dev, file);
-  }).catch(function() { owQrServer(el, dev, file); });
-}
-function owQr(input, dev) {
-  var file = input.files && input.files[0];
-  if (file) owQrImage(input, dev, file);
-  input.value = "";
-}
-if (!window.owPasteHooked) {
-window.owPasteHooked = true;
-document.addEventListener("paste", function(ev) {
-  // a pasted screenshot of the QR code
-  var form = ev.target.closest && ev.target.closest("form.owImportForm");
-  if (!form || !ev.clipboardData) return;
-  var items = Array.prototype.slice.call(ev.clipboardData.items || []);
-  var item = items.find(function(i) { return i.type.indexOf("image/") === 0; });
-  if (!item) return;
-  ev.preventDefault();
-  owQrImage(form.elements.namedItem("config"), form.dataset.dev, item.getAsFile());
-});
-}
-function owImport(form, dev) {
-  var text = form.elements.namedItem("config").value;
-  // without "=" padding: FHEM would read "x=" as a named argument
-  var b64 = btoa(unescape(encodeURIComponent(text))).replace(/=+$/, "");
-  owCmd(dev, "tunnel_import " + form.elements.namedItem("name").value + " " + b64);
-  return false;
-}
-function owServices(button, dev) {
-  var box = button.parentNode, ids = [];
-  box.querySelectorAll("input[type=checkbox]:checked").forEach(function(c) { ids.push(c.value); });
-  var domains = box.querySelector(".owDomains").value.replace(/\\s+/g, "");
-  owCmd(dev, "tunnel_services " + box.getAttribute("data-tunnel") +
-    " services=" + (ids.join(",") || "none") + " domains=" + (domains || "none"));
-}
-</script>"""
+        return ui.card(
+            "wifi",
+            "Own Wi-Fi",
+            "Its devices can't reach the rest of the network.",
+            body=body,
+        )

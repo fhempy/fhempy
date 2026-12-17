@@ -9,7 +9,7 @@ import os
 import re
 import socket
 
-from . import uci
+from . import ui, uci
 from .router import RouterError
 from .uci import as_list
 
@@ -298,51 +298,64 @@ class SetupMixin:
         wan = self.uci.get("network", {}).get("wan", {})
         dhcp = self.uci.get("dhcp", {}).get("lan", {})
 
-        def option(value, label, current):
-            selected = " selected" if value == current else ""
-            return f"<option value='{value}'{selected}>{label}</option>"
-
         def field(label, key, value="", kind="text", extra=""):
-            return (
-                f"<label>{label}<input name='{key}' type='{kind}' value='"
-                f"{html.escape(str(value or ''))}'{extra}></label>"
+            return ui.field(
+                label,
+                f"<input name='{key}' type='{kind}' value='"
+                f"{html.escape(str(value or ''))}'{extra}>",
+            )
+
+        def choose(key, options, current, change=True):
+            return ui.select(
+                key, options, current, " onchange='owNetMode(this)'" if change else ""
             )
 
         dhcp_on = dhcp.get("ignore") != "1"
-        return (
-            "<details class='owCard'><summary><b>Network</b> ("
-            + ("router" if mode == MODE_ROUTER else "access point / client")
-            + f", {html.escape(lan_address(self.uci) or 'address from DHCP')})"
-            "</summary><form class='owNet' onsubmit='return owForm(this,"
-            + name
-            + ',"network_setup")\'>'
-            "<label>The router ...<select name='mode' onchange='owNetMode(this)'>"
-            + option(MODE_ROUTER, "provides the internet (WAN, firewall, DHCP)", mode)
-            + option(
-                MODE_AP,
-                "is behind a main router (access point / client, gets the internet)",
-                mode,
+        fields = (
+            "<fieldset><div class='owGrid'>"
+            + ui.field(
+                "The router ...",
+                choose(
+                    "mode",
+                    [
+                        (MODE_ROUTER, "provides the internet (WAN, firewall, DHCP)"),
+                        (MODE_AP, "is behind a main router (access point / client)"),
+                    ],
+                    mode,
+                ),
+                wide=True,
             )
-            + "</select></label><fieldset><legend>Home network (LAN)</legend>"
-            "<label>Address of the router<select name='lan_proto' "
-            "onchange='owNetMode(this)'>"
-            + option("static", "fixed", lan.get("proto", "static"))
-            + option("dhcp", "from the main router (DHCP)", lan.get("proto"))
-            + "</select></label>"
+            + "</div></fieldset><fieldset><legend>Home network (LAN)</legend>"
+            "<div class='owGrid'>"
+            + ui.field(
+                "Address of the router",
+                choose(
+                    "lan_proto",
+                    [("static", "fixed"), ("dhcp", "from the main router (DHCP)")],
+                    lan.get("proto", "static"),
+                ),
+            )
             + field("Address", "lan_ip", lan_address(self.uci))
             + field("Netmask", "lan_netmask", lan.get("netmask") or "255.255.255.0")
             + "<div class='owAp'>"
             + field("Main router (gateway)", "lan_gateway", lan.get("gateway"))
-            + "</div></fieldset><fieldset class='owRouter'><legend>Internet (WAN)"
-            "</legend><label>Connection<select name='wan_proto' "
-            "onchange='owNetMode(this)'>"
-            + option("dhcp", "automatic (DHCP, e.g. behind a modem)", wan.get("proto"))
-            + option(
-                "pppoe", "PPPoE (user and password of the provider)", wan.get("proto")
+            + "</div></div></fieldset><fieldset class='owRouter'><legend>Internet "
+            "(WAN)</legend><div class='owGrid'>"
+            + ui.field(
+                "Connection",
+                choose(
+                    "wan_proto",
+                    [
+                        ("dhcp", "automatic (DHCP, e.g. behind a modem)"),
+                        ("pppoe", "PPPoE (user and password of the provider)"),
+                        ("static", "fixed address"),
+                    ],
+                    wan.get("proto"),
+                ),
             )
-            + option("static", "fixed address", wan.get("proto"))
-            + "</select></label><div class='owPppoe'>"
+            + "<div class='owPppoe'>"
             + field("User", "wan_user", wan.get("username"))
+            + "</div><div class='owPppoe'>"
             + field(
                 "Password",
                 "wan_password",
@@ -352,16 +365,25 @@ class SetupMixin:
             )
             + "</div><div class='owWanStatic'>"
             + field("Address", "wan_ip", wan.get("ipaddr"))
+            + "</div><div class='owWanStatic'>"
             + field("Netmask", "wan_netmask", wan.get("netmask") or "255.255.255.0")
+            + "</div><div class='owWanStatic'>"
             + field("Gateway", "wan_gateway", wan.get("gateway"))
+            + "</div><div class='owWanStatic'>"
             + field("DNS servers", "wan_dns", " ".join(as_list(wan.get("dns"))))
-            + "</div></fieldset><fieldset class='owRouter'><legend>DHCP (addresses "
-            "for the devices)</legend><label>DHCP server<select name='dhcp'>"
-            + option("on", "on", "on" if dhcp_on else "off")
-            + option("off", "off", "on" if dhcp_on else "off")
-            + "</select></label>"
+            + "</div></div></fieldset><fieldset class='owRouter'><legend>DHCP "
+            "(addresses for the devices)</legend><div class='owGrid'>"
+            + ui.field(
+                "DHCP server",
+                choose(
+                    "dhcp",
+                    [("on", "on"), ("off", "off")],
+                    "on" if dhcp_on else "off",
+                    False,
+                ),
+            )
             + field(
-                "First address (e.g. 100 = .100)",
+                "First address (100 = .100)",
                 "dhcp_start",
                 dhcp.get("start") or 100,
                 "number",
@@ -370,11 +392,29 @@ class SetupMixin:
                 "Number of addresses", "dhcp_limit", dhcp.get("limit") or 150, "number"
             )
             + field("Lease time", "dhcp_leasetime", dhcp.get("leasetime") or "12h")
-            + "</fieldset><p>A wrong setting can cut the router off: if fhempy "
-            "can't reach it afterwards, the router restores the old settings "
-            "after 3 minutes.</p><button type='submit'>Save</button></form>"
-            "<script>document.querySelectorAll('form.owNet select').forEach("
-            "function(s){owNetMode(s);});</script></details>"
+            + "</div></fieldset>"
+        )
+        body = (
+            ui.form(
+                name,
+                "network_setup",
+                fields,
+                "Save",
+                note="A wrong setting can cut the router off: if fhempy can't "
+                "reach it afterwards, the router restores the old settings after "
+                "3 minutes.",
+                cls="owNet",
+            ).replace("<div class='owGrid'><fieldset>", "<div><fieldset>", 1)
+            + "<script>document.querySelectorAll('form.owNet select').forEach("
+            "function(s){owNetMode(s);});</script>"
+        )
+        return ui.fold(
+            "network",
+            "Network",
+            ("Router" if mode == MODE_ROUTER else "Access point / client")
+            + " · "
+            + html.escape(lan_address(self.uci) or "address from DHCP"),
+            body,
         )
 
     def router_country(self):
@@ -408,37 +448,80 @@ class SetupMixin:
             for r, (_, s) in wifi.items()
         )
         rows = "".join(
-            f"<li>{html.escape(radio)} ({html.escape(radios[radio].get('band', ''))}): "
-            f"<b>{html.escape(s.get('ssid', ''))}</b>"
-            f"{' (off)' if s.get('disabled') == '1' or radios.get(radio, {}).get('disabled') == '1' else ''}"
-            "</li>"
+            ui.row(
+                "off"
+                if s.get("disabled") == "1"
+                or radios.get(radio, {}).get("disabled") == "1"
+                else "on",
+                html.escape(s.get("ssid", "")),
+                ui.meta(
+                    html.escape(radio),
+                    html.escape(radios[radio].get("band", "")),
+                    "off"
+                    if s.get("disabled") == "1"
+                    or radios.get(radio, {}).get("disabled") == "1"
+                    else "on",
+                ),
+            )
             for radio, (_, s) in wifi.items()
         )
-        return (
-            "<details class='owCard'" + (" open" if wifi_off else "") + ">"
-            "<summary><b>Basic setup</b> ("
-            f"{html.escape(system.get('hostname') or 'OpenWrt')}, "
-            f"{html.escape(system.get('zonename') or 'no time zone')})</summary>"
-            "<p>What you set in LuCI after flashing. Empty fields stay as they are. "
-            "Changing the Wi-Fi disconnects the devices in it for a moment.</p>"
-            f"<ul>{rows or '<li>No Wi-Fi set up</li>'}</ul>"
-            "<form onsubmit='return owForm(this," + name + ',"router_setup")\'>'
-            f"<label>Name of the router<input name='hostname' value='"
-            f"{html.escape(system.get('hostname') or '')}'></label>"
-            f"<label>Time zone<input name='timezone' value='{html.escape(zone)}' "
-            "placeholder='Europe/Vienna'></label>"
-            f"<label>Country (Wi-Fi rules)<input name='country' value='"
-            f"{html.escape(country)}' maxlength='2'></label>"
-            f"<label>Wi-Fi name<input name='ssid' value='{html.escape(ssid)}' "
-            "maxlength='32'></label>"
-            f"<label>Wi-Fi name 5 GHz (empty: the same)<input name='ssid_5g' value='"
-            f"{html.escape(ssid_5g if ssid_5g != ssid else '')}' maxlength='32'></label>"
-            "<label>Wi-Fi password (empty: unchanged)<input name='wifi_password' "
-            "type='password' minlength='8' maxlength='63' autocomplete='new-password'>"
-            "</label><label>New root password for the router and LuCI (empty: "
-            "unchanged)<input name='root_password' type='password' minlength='8' "
-            "autocomplete='new-password'></label><button type='submit'>Save</button>"
-            "</form></details>"
+        fields = (
+            ui.field(
+                "Name of the router",
+                ui.text_input("hostname", system.get("hostname") or ""),
+            )
+            + ui.field("Time zone", ui.text_input("timezone", zone, "Europe/Vienna"))
+            + ui.field(
+                "Country (Wi-Fi rules)",
+                ui.text_input("country", country, extra=" maxlength='2'"),
+            )
+            + ui.field(
+                "Wi-Fi name", ui.text_input("ssid", ssid, extra=" maxlength='32'")
+            )
+            + ui.field(
+                "Wi-Fi name 5 GHz",
+                ui.text_input(
+                    "ssid_5g",
+                    ssid_5g if ssid_5g != ssid else "",
+                    "empty: the same",
+                    " maxlength='32'",
+                ),
+            )
+            + ui.field(
+                "Wi-Fi password",
+                "<input name='wifi_password' type='password' minlength='8' "
+                "maxlength='63' autocomplete='new-password' "
+                "placeholder='empty: unchanged'>",
+            )
+            + ui.field(
+                "New root password (router and LuCI)",
+                "<input name='root_password' type='password' minlength='8' "
+                "autocomplete='new-password' placeholder='empty: unchanged'>",
+            )
+        )
+        body = (
+            "<div class='owList'>"
+            + (rows or "<div class='owEmpty'>No Wi-Fi set up</div>")
+            + "</div>"
+            + ui.form(
+                name,
+                "router_setup",
+                fields,
+                "Save",
+                note="What you set in LuCI after flashing. Empty fields stay as "
+                "they are. Changing the Wi-Fi disconnects its devices for a moment.",
+            )
+        )
+        return ui.fold(
+            "gear",
+            "Basic setup",
+            ui.meta(
+                html.escape(system.get("hostname") or "OpenWrt"),
+                html.escape(system.get("zonename") or "no time zone"),
+                "Wi-Fi off" if wifi_off else "",
+            ),
+            body,
+            opened=wifi_off,
         )
 
 
