@@ -49,6 +49,11 @@ RESTART_MAX = 900
 NOTIFY_AFTER = 300
 # readings get the traffic in MB
 MB = 1000 * 1000
+# live speed of the VPN devices on the device page: it asks every
+# TRAFFIC_POLL seconds while it is open, more pages at the same time share
+# one wg show within TRAFFIC_CACHE seconds
+TRAFFIC_POLL = 2
+TRAFFIC_CACHE = 1
 CLIENT_NAME = re.compile(r"^[A-Za-z0-9_]{1,20}$")
 TUNNEL_NAME = re.compile(vpn.TUNNEL_NAME)
 LOG_LINES = 60
@@ -81,6 +86,13 @@ def write_private_json(path, data):
 
 def megabytes(value):
     return round(int(value or 0) / MB, 1)
+
+
+def kbit(byte_count, seconds):
+    """speed in kbit/s of byte_count bytes in seconds"""
+    if seconds <= 0:
+        return 0
+    return round(max(0, byte_count) * 8 / seconds / 1000)
 
 
 def format_time(timestamp):
@@ -134,6 +146,12 @@ class openwrt(
         self.clients = {}
         self.presence = cl.Presence()
         self.dump = {}
+        self.dump_time = 0
+        # {interface: {public key: (down kbit/s, up kbit/s)}} since the last
+        # update, counters of that update
+        self.speeds = {}
+        self.speed_dump = {}
+        self.speed_time = 0
         self.board = {}
         self.wan = {}
         self.addresses = []
@@ -339,6 +357,10 @@ class openwrt(
                     "help": "WireGuard configuration of a VPN device as text.",
                 },
                 "clients": {"help": "All devices in the network as JSON."},
+                "traffic": {
+                    "help": "Byte counters of the connected VPN devices as JSON "
+                    "(for the live speed on the device page)."
+                },
             }
         )
         await self.set_icon(ICON)
@@ -477,7 +499,7 @@ class openwrt(
         self.board = cl.parse_json(sections.get("board"))
         self.wan = cl.parse_json(sections.get("wan"))
         self.addresses = cl.parse_addresses(sections.get("addr", ""))
-        self.dump = vpn.parse_dump(sections.get("wg", ""))
+        self.set_dump(vpn.parse_dump(sections.get("wg", "")), measure=True)
         self.clients = cl.merge(
             cl.parse_leases(sections.get("leases", "")),
             cl.parse_neigh(sections.get("neigh", "")),
@@ -487,6 +509,31 @@ class openwrt(
         )
         self.presence.update(self.clients)
         self.status_time = time.time()
+
+    def set_dump(self, dump, now=None, measure=False):
+        """new WireGuard counters. measure (every update): the speed of every
+        peer is the difference to the counters of the update before"""
+        now = now or time.time()
+        self.dump = dump
+        self.dump_time = now
+        if not measure:
+            return
+        seconds = now - self.speed_time if self.speed_time else 0
+        speeds = {}
+        for iface, info in dump.items():
+            before = self.speed_dump.get(iface, {}).get("peers", {})
+            for key, peer in info.get("peers", {}).items():
+                old = before.get(key)
+                if not old or seconds <= 0:
+                    continue
+                # tx: sent by the router = download of the device
+                speeds.setdefault(iface, {})[key] = (
+                    kbit(peer["tx"] - old["tx"], seconds),
+                    kbit(peer["rx"] - old["rx"], seconds),
+                )
+        self.speeds = speeds
+        self.speed_dump = dump
+        self.speed_time = now
 
     async def refresh(self):
         out = await self.router.check(cl.STATUS_SCRIPT)
@@ -689,7 +736,9 @@ class openwrt(
                 continue
             prefix = "vpn" if iface == primary else iface
             live = self.dump.get(iface, {}).get("peers", {})
+            speeds = self.speeds.get(iface, {})
             connected = []
+            total_down, total_up = 0, 0
             for name, peer in info["peers"].items():
                 state = live.get(peer["public_key"]) or {}
                 online = self.peer_connected(info, peer)
@@ -698,6 +747,11 @@ class openwrt(
                 readings[f"{prefix}_{name}_state"] = (
                     "connected" if online else "disconnected"
                 )
+                down, up = speeds.get(peer["public_key"], (0, 0)) if online else (0, 0)
+                total_down += down
+                total_up += up
+                readings[f"{prefix}_{name}_down_kbit"] = down
+                readings[f"{prefix}_{name}_up_kbit"] = up
                 if state.get("handshake"):
                     readings[f"{prefix}_{name}_last_seen"] = format_time(
                         state["handshake"]
@@ -708,6 +762,8 @@ class openwrt(
                 readings[f"{prefix}_{name}_received_mb"] = megabytes(state.get("rx"))
                 readings[f"{prefix}_{name}_sent_mb"] = megabytes(state.get("tx"))
             readings[f"{prefix}_connected"] = ", ".join(connected) or "-"
+            readings[f"{prefix}_down_kbit"] = total_down
+            readings[f"{prefix}_up_kbit"] = total_up
             readings[f"{prefix}_clients"] = len(info["peers"])
         return readings
 
@@ -1160,7 +1216,15 @@ class openwrt(
             self.uci, server["interface"], name, server["peers"][name]["section"]
         )
         await self.apply(batch)
-        for suffix in ("state", "last_seen", "from", "received_mb", "sent_mb"):
+        for suffix in (
+            "state",
+            "last_seen",
+            "from",
+            "received_mb",
+            "sent_mb",
+            "down_kbit",
+            "up_kbit",
+        ):
             await fhem.CommandDeleteReading(
                 self.hash, f"{self.hash['NAME']} vpn_{name}_{suffix}"
             )
@@ -1256,6 +1320,30 @@ class openwrt(
         config = self.client_config(str(params.get("name")))
         return config or f"No configuration for {params.get('name')}"
 
+    async def get_traffic(self, hash, params):
+        """byte counters of the connected VPN devices for the live speed on
+        the device page: the page asks every TRAFFIC_POLL seconds while it
+        is open, the speed is the difference between two answers"""
+        now = time.time()
+        if now - self.dump_time >= TRAFFIC_CACHE:
+            out = await self.router.check(vpn.DUMP_COMMAND, limit=10)
+            self.set_dump(vpn.parse_dump(out), now)
+        clients = {}
+        for iface in self.server_interfaces():
+            info = vpn.server_info(self.uci, iface)
+            if not info:
+                continue
+            live = self.dump.get(iface, {}).get("peers", {})
+            for name, peer in info["peers"].items():
+                state = live.get(peer["public_key"])
+                if state and self.peer_connected(info, peer):
+                    # rx: received by the router = upload of the device
+                    clients[f"{iface}/{name}"] = {
+                        "down": state["tx"],
+                        "up": state["rx"],
+                    }
+        return json.dumps({"time": self.dump_time, "clients": clients})
+
     async def get_clients(self, hash, params):
         await self.ensure_state()
         return json.dumps(list(self.clients.values()), indent=1)
@@ -1289,9 +1377,11 @@ class openwrt(
             "name": name,
             "index": index,
             "own": True,
-            "traffic": vpn.TRAFFIC_ALL
-            if wgconf.wants_all_traffic(conf) and not remote_nets
-            else vpn.TRAFFIC_REMOTE,
+            "traffic": (
+                vpn.TRAFFIC_ALL
+                if wgconf.wants_all_traffic(conf) and not remote_nets
+                else vpn.TRAFFIC_REMOTE
+            ),
             "remote_networks": remote_nets,
         }
         try:
@@ -1639,8 +1729,10 @@ class openwrt(
                 "</button></div>"
             )
         rows = []
-        live = self.dump.get(server["interface"], {}).get("peers", {})
+        iface = server["interface"]
+        live = self.dump.get(iface, {}).get("peers", {})
         for peer_name, peer in server["peers"].items():
+            key = html.escape(f"{iface}/{peer_name}")
             state = live.get(peer["public_key"]) or {}
             online = self.peer_connected(server, peer)
             options = "".join(
@@ -1656,13 +1748,15 @@ class openwrt(
                 f"{html.escape(kind)}, {html.escape(peer['ip'])}</small></td>"
                 f"<td>{'connected' if online else 'disconnected'}<small>last seen "
                 f"{format_time(state.get('handshake'))}</small></td>"
-                f"<td>↓ {megabytes(state.get('tx'))} MB<br>↑ "
+                f"<td class='owNum owDown' data-client='{key}'>\u2013</td>"
+                f"<td class='owNum owUp' data-client='{key}'>\u2013</td>"
+                f"<td class='owNum'>↓ {megabytes(state.get('tx'))} MB<br>↑ "
                 f"{megabytes(state.get('rx'))} MB</td>"
                 f'<td><select onchange=\'owCmd({name},"vpn_access {peer_name} "+'
                 f"this.value)'>{options}</select></td>"
                 f"<td><button type='button' onclick='owCmd({name},"
                 f'"vpn_remove_client {peer_name}",true)\'>Remove</button></td></tr>'
-                f"<tr><td colspan='5'>{self.client_html(peer_name)}</td></tr></tbody>"
+                f"<tr><td colspan='7'>{self.client_html(peer_name)}</td></tr></tbody>"
             )
         endpoint = html.escape(f"{self.endpoint() or '?'}:{server['port']}")
         return (
@@ -1670,10 +1764,15 @@ class openwrt(
             f"<b>{endpoint}</b> (interface {html.escape(server['interface'])})"
             " <button type='button' onclick='owCmd("
             f'{name},"vpn_server_off",true)\'>Switch off</button></p>'
-            "<table class='owTable'><thead><tr><th>Device</th><th>Status</th>"
-            "<th>Traffic</th><th>May reach at home</th><th></th></tr></thead>"
+            "<table class='owTable owVpn'><thead><tr><th>Device</th><th>Status"
+            "</th><th class='owNum'>↓ Download now</th><th class='owNum'>↑ "
+            "Upload now</th><th class='owNum'>Total</th><th>May reach at home"
+            "</th><th></th></tr></thead>"
             + "".join(rows)
-            + "</table><div class='owForms'>"
+            + f"<tfoot><tr><td colspan='2'><b>All devices ({len(rows)})</b></td>"
+            "<td class='owNum owDown owTotalDown'>\u2013</td>"
+            "<td class='owNum owUp owTotalUp'>\u2013</td><td colspan='3'></td>"
+            "</tr></tfoot></table>" + self.speed_script() + "<div class='owForms'>"
             "<form onsubmit='return owForm(this," + name + ","
             '"vpn_add_client")\'><b>Add a device</b><label>Name<input '
             "name='name' required pattern='[A-Za-z0-9_]{1,20}' placeholder='Phone'>"
@@ -1695,6 +1794,12 @@ class openwrt(
             "</label><label>Network there (optional)<input name='network' "
             "placeholder='192.168.2.0/24'></label><button type='submit'>Set up "
             "site</button></form></div></div>"
+        )
+
+    def speed_script(self):
+        device = json.dumps(self.hash["NAME"]).replace("<", "\\u003c")
+        return SPEED_SCRIPT.replace("DEVICE", device).replace(
+            "POLL", str(TRAFFIC_POLL * 1000)
         )
 
     def client_html(self, peer_name, open_qr=False):
@@ -1844,7 +1949,54 @@ max-width:420px;box-sizing:border-box;margin-top:3px;padding:5px 7px;font-weight
 .owProblem{border:1px solid #c00;padding:8px;margin:8px 0}
 .owConf,.owLog{white-space:pre-wrap;font-size:12px}
 .owNote{opacity:.7}
+.owTable .owNum{text-align:right;white-space:nowrap}
+.owTable tfoot td{border-top:1px solid #ccc}
 </style>"""
+# live speed of the VPN devices while the page is open and visible
+SPEED_SCRIPT = """<script>
+(function() {
+  var last = null;
+  function rate(bytes, seconds) {
+    var bit = bytes * 8 / seconds;
+    if (bit >= 1e6) return (bit / 1e6).toFixed(1) + " Mbit/s";
+    return Math.round(bit / 1e3) + " kbit/s";
+  }
+  function set(selector, text) {
+    var e = document.querySelector(selector);
+    if (e) e.textContent = text;
+  }
+  function show(data) {
+    var seconds = last ? data.time - last.time : 0;
+    var down = 0, up = 0;
+    document.querySelectorAll(".owVpn td.owDown[data-client]").forEach(function(e) {
+      var name = e.dataset.client, upCell = e.nextElementSibling;
+      var now = data.clients[name], before = last && last.clients[name];
+      if (!now) { e.textContent = "\u2013"; upCell.textContent = "\u2013"; return; }
+      if (!before || seconds <= 0) return;
+      var d = Math.max(0, now.down - before.down), u = Math.max(0, now.up - before.up);
+      down += d; up += u;
+      e.textContent = rate(d, seconds);
+      upCell.textContent = rate(u, seconds);
+    });
+    if (seconds > 0) {
+      set(".owVpn .owTotalDown", rate(down, seconds));
+      set(".owVpn .owTotalUp", rate(up, seconds));
+    }
+    if (!last || data.time > last.time) last = data;
+  }
+  function poll() {
+    if (!document.querySelector(".owVpn")) return;
+    if (document.visibilityState == "visible") {
+      FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + DEVICE + " traffic")
+        + "&XHR=1", function(r) {
+          try { show(JSON.parse(r)); } catch (err) {}
+        });
+    }
+    setTimeout(poll, POLL);
+  }
+  poll();
+})();
+</script>"""
 
 SCRIPT = """<script>
 function owAnswer(r) {

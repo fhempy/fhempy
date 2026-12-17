@@ -138,6 +138,7 @@ class FakeRouter:
         self.commands = []
         self.batches = []
         self.handshakes = {}
+        self.counters = {}
         self.stations = {PHONE: -55}
         self.neigh_state = "STALE"
         self.pinged = set()
@@ -171,9 +172,10 @@ class FakeRouter:
                     continue
                 key = peer["public_key"]
                 hs = self.handshakes.get(key, 0)
+                rx, tx = self.counters.get(key, (2500000, 900000))
                 lines.append(
                     f"{iface}\t{key}\t(none)\t198.51.100.7:4500\t10.0.0.2/32\t"
-                    f"{hs}\t2500000\t900000\t25"
+                    f"{hs}\t{rx}\t{tx}\t25"
                 )
         return "\n".join(lines)
 
@@ -237,6 +239,8 @@ class FakeRouter:
             self.batches.append(stdin)
             apply_batch(self.uci, stdin)
             return 0, ""
+        if command == vpn.DUMP_COMMAND:
+            return 0, self.wg_dump()
         if command == vpn.HAS_WG_COMMAND:
             return (0 if self.has_wg else 1), ""
         if command == vpn.HAS_NFTSET_COMMAND:
@@ -441,6 +445,64 @@ async def test_vpn_server_and_clients(module):
     await module.set_vpn_server_on(module.hash, {})
     assert "disabled" not in net["fhempyvpn"]
     assert net["fhempyvpn"]["listen_port"] == "51999"
+
+
+@pytest.mark.asyncio
+async def test_vpn_live_traffic(module):
+    await module.set_vpn_server_on(module.hash, {})
+    await module.set_vpn_add_client(module.hash, {"name": "Phone"})
+    await module.set_vpn_add_client(module.hash, {"name": "Tablet"})
+    net = module.router.uci["network"]
+    phone = net["fhempyvpn_p_Phone"]["public_key"]
+    tablet = net["fhempyvpn_p_Tablet"]["public_key"]
+    module.router.handshakes[phone] = int(time.time())
+    module.router.counters[phone] = (1000000, 2000000)
+    await module.update()
+
+    # live counters for the page: only connected devices
+    module.dump_time -= 10
+    first = json.loads(await module.get_traffic(module.hash, {}))
+    assert first["clients"] == {"fhempyvpn/Phone": {"down": 2000000, "up": 1000000}}
+    # within TRAFFIC_CACHE the router is not asked again
+    commands = len(module.router.commands)
+    await module.get_traffic(module.hash, {})
+    assert len(module.router.commands) == commands
+
+    # readings: speed since the last update, download = sent by the router,
+    # the live counters of the page don't change it
+    module.speed_time -= 10
+    module.router.counters[phone] = (1125000, 3250000)
+    await module.update()
+    # about 10 s since the last answer (a slow test machine adds a bit)
+    assert 900 <= readings()["vpn_Phone_down_kbit"] <= 1000
+    assert 90 <= readings()["vpn_Phone_up_kbit"] <= 100
+    assert readings()["vpn_Tablet_down_kbit"] == 0
+    assert readings()["vpn_down_kbit"] == readings()["vpn_Phone_down_kbit"]
+    assert readings()["vpn_up_kbit"] == readings()["vpn_Phone_up_kbit"]
+
+    # counters start again (interface restarted): no negative speed
+    module.speed_time -= 10
+    module.router.counters[phone] = (0, 0)
+    await module.update()
+    assert readings()["vpn_Phone_down_kbit"] == 0
+
+    # disconnected: speed 0, not in the live counters
+    module.router.handshakes[phone] = int(time.time()) - 1000
+    module.router.counters[tablet] = (5, 5)
+    module.speed_time -= 10
+    module.router.counters[phone] = (9000000, 9000000)
+    await module.update()
+    assert readings()["vpn_Phone_down_kbit"] == 0
+    assert readings()["vpn_down_kbit"] == 0
+    module.dump_time -= 10
+    assert json.loads(await module.get_traffic(module.hash, {}))["clients"] == {}
+
+    page = module.detail_html()
+    assert "data-client='fhempyvpn/Phone'" in page and "owTotalDown" in page
+    assert '"get " + "router" + " traffic"' in page
+
+    await module.set_vpn_remove_client(module.hash, {"name": "Phone"})
+    assert "vpn_Phone_down_kbit" not in readings()
 
 
 @pytest.mark.asyncio
@@ -1059,7 +1121,8 @@ async def test_new_devices(module, mocker):
         f"Mon Dec 16 10:00:00 2026 daemon.info hostapd: phy1-ap0: AP-STA-CONNECTED {new}"
     )
     await wait_for(lambda: "new_aabbccddee99" in module.published)
-    assert readings()["new_devices"] == 1
+    # the count follows the notification (after the state file is saved)
+    await wait_for(lambda: readings().get("new_devices") == 1)
     assert readings()["last_new_device"] == f"? {new}"
     page = module.detail_html()
     assert "<b>new</b>" in page and f"device_known {new}" in page
