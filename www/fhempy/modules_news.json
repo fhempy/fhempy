@@ -1,26 +1,37 @@
 [
  {
-  "id": "google_translate_tts",
-  "version": "2.32.0",
-  "date": "2026-12-16",
+  "id": "wireguard_client",
+  "version": "2.32.1",
+  "date": "2026-12-17",
   "changes": [
-   "Google Translate speech as own text to speech module"
+   "Read QR code photos in fhempy when the browser can't"
+  ],
+  "added": {
+   "version": "2.30.0",
+   "date": "2026-12-12"
+  },
+  "new": false
+ },
+ {
+  "id": "openwrt",
+  "version": "2.32.1",
+  "date": "2026-12-17",
+  "changes": [
+   "Live traffic per VPN device",
+   "Simpler, modern device page"
   ],
   "added": {
    "version": "2.32.0",
    "date": "2026-12-16"
   },
-  "new": true
+  "new": false
  },
  {
-  "id": "openwrt",
+  "id": "google_translate_tts",
   "version": "2.32.0",
   "date": "2026-12-16",
   "changes": [
-   "Fixed IP address per device",
-   "Guest Wi-Fi with QR code and schedule",
-   "New module to manage OpenWrt routers",
-   "Notify about new devices and block them"
+   "Google Translate speech as own text to speech module"
   ],
   "added": {
    "version": "2.32.0",
@@ -131,19 +142,6 @@
    "date": "2026-12-14"
   },
   "new": true
- },
- {
-  "id": "wireguard_client",
-  "version": "2.31.0",
-  "date": "2026-12-14",
-  "changes": [
-   "Notes of the device page can be closed"
-  ],
-  "added": {
-   "version": "2.30.0",
-   "date": "2026-12-12"
-  },
-  "new": false
  },
  {
   "id": "bose_soundtouch",

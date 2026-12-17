@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v2.32.1 (2026-12-17)
+
+### Bug Fixes
+
+- **wireguard_client**: Read QR code photos in fhempy when the browser can't
+  ([#1350](https://github.com/fhempy/fhempy/pull/1350),
+  [`5d86f64`](https://github.com/fhempy/fhempy/commit/5d86f64208759d7ddabe50add7fecf68ae203440))
+
+### Features
+
+- **openwrt**: Live traffic per VPN device ([#1351](https://github.com/fhempy/fhempy/pull/1351),
+  [`1ccb6e5`](https://github.com/fhempy/fhempy/commit/1ccb6e5520c5ad22d6fd6fbdfd70ec999c878b38))
+
+- **openwrt**: Simpler, modern device page ([#1352](https://github.com/fhempy/fhempy/pull/1352),
+  [`25b4555`](https://github.com/fhempy/fhempy/commit/25b455555efefb22a00f4192f9df2069ec53149f))
+
+
 ## v2.32.0 (2026-12-16)
 
 ### Bug Fixes
