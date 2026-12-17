@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.33.0 (2026-12-17)
+
+### Features
+
+- **netzburgenland_smartmeter**: New module for the Netz Burgenland smart meter
+  ([#1364](https://github.com/fhempy/fhempy/pull/1364),
+  [`4d2f86f`](https://github.com/fhempy/fhempy/commit/4d2f86fcdc95e3180ec3eae385aebae5dfa2c627))
+
+
 ## v2.32.5 (2026-12-17)
 
 ### Bug Fixes

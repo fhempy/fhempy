@@ -1,5 +1,18 @@
 [
  {
+  "id": "netzburgenland_smartmeter",
+  "version": "2.33.0",
+  "date": "2026-12-17",
+  "changes": [
+   "New module for the Netz Burgenland smart meter"
+  ],
+  "added": {
+   "version": "2.33.0",
+   "date": "2026-12-17"
+  },
+  "new": true
+ },
+ {
   "id": "timeline",
   "version": "2.32.5",
   "date": "2026-12-17",
@@ -469,19 +482,6 @@
   "changes": [
    "Reconnect when the machine advertises, back off instead of a connect every 5 minutes"
   ],
-  "new": false
- },
- {
-  "id": "openmeteo_weather",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Use the core poll loop, back off while Open-Meteo is unreachable"
-  ],
-  "added": {
-   "version": "0.1.771",
-   "date": "2026-10-10"
-  },
   "new": false
  }
 ]
