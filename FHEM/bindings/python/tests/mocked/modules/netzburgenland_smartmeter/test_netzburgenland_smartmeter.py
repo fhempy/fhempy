@@ -260,7 +260,7 @@ async def test_wrong_password_stops_polling(mocker, portal):
     interval = polls[0][0][1]
     assert interval() == 0
     portal.password = PASSWORD
-    await device.set_update(device.hash, {})
+    device.set_update(device.hash, {})
     assert interval() == 3600
     await device.update()
     assert mock_fhem.readings[NAME]["energy_yesterday"] == "10"

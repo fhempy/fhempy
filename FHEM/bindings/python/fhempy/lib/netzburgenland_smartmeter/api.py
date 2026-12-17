@@ -67,6 +67,18 @@ def number(value):
         return None
 
 
+def _inner_message(body):
+    """the portal puts a JSON object as string into message"""
+    message = body.get("message") if isinstance(body, dict) else None
+    if not isinstance(message, str):
+        return {}
+    try:
+        inner = json.loads(message)
+    except ValueError:
+        return {"message": message}
+    return inner if isinstance(inner, dict) else {"message": message}
+
+
 def login_error(status, body):
     """LoginError or NetzBurgenlandError from a failed login answer."""
     if isinstance(body, dict) and body.get("mustChangePassword"):
@@ -74,55 +86,59 @@ def login_error(status, body):
             "Netz Burgenland asks for a new password, change it in the portal "
             + PORTAL_URL
         )
-    inner = {}
-    message = body.get("message") if isinstance(body, dict) else None
-    if isinstance(message, str):
-        try:
-            inner = json.loads(message)
-        except ValueError:
-            inner = {"message": message}
-        if not isinstance(inner, dict):
-            inner = {"message": message}
-    if inner.get("errorCode") == "ErrCodeUserPasswordInvalid" or inner.get(
-        "status"
-    ) in (401, "401"):
+    inner = _inner_message(body)
+    wrong = (
+        inner.get("errorCode") == "ErrCodeUserPasswordInvalid"
+        or str(inner.get("status")) == "401"
+    )
+    if wrong or status in (401, 403):
         return LoginError("wrong username or password")
     if status >= 500:
         return NetzBurgenlandError(f"portal not available (HTTP {status})")
-    if status in (401, 403):
-        return LoginError("wrong username or password")
     return NetzBurgenlandError(
         f"login failed (HTTP {status}): {inner.get('message') or 'no details'}"
     )
+
+
+def _flow_of(identifier):
+    return next((f for f, obis in FLOWS.items() if identifier.startswith(obis)), None)
+
+
+def _add_value_id(flows, value):
+    """sorts one valueIdentifier into the 15 minute or daily series"""
+    ident = str(value.get("identifier") or "")
+    flow = _flow_of(ident)
+    if flow is None:
+        return
+    interval = value.get("measuringIntervalSeconds")
+    if ident.endswith("*H15") or interval == 900:
+        kind = "q15"
+    elif ident.endswith("*H24") or interval == 86400:
+        kind = "daily"
+    else:
+        return
+    entry = flows.setdefault(flow, {"q15": None, "daily": [], "type": None})
+    if kind == "daily":
+        entry["daily"].append(ident)
+    elif entry["q15"] is None:
+        entry["q15"] = ident
+    entry["type"] = entry["type"] or value.get("type") or DEFAULT_TYPE
 
 
 def metering_points(accounts):
     """[{id, account, address, category, flows: {flow: {q15, daily: [...],
     type}}}] of all linked accounts"""
     points = []
+    seen = set()
     for account in accounts or []:
         for mode in account.get("operModesAtMeterPts") or []:
             mp_id = mode.get("meteringPointIdentifier")
-            if not mp_id or any(p["id"] == mp_id for p in points):
+            if not mp_id or mp_id in seen:
                 continue
+            seen.add(mp_id)
             flows = {}
             for value in mode.get("valueIdentifiers") or []:
-                ident = str(value.get("identifier") or "")
-                flow = next(
-                    (f for f, obis in FLOWS.items() if ident.startswith(obis)), None
-                )
-                if flow is None:
-                    continue
-                entry = flows.setdefault(flow, {"q15": None, "daily": [], "type": None})
-                interval = value.get("measuringIntervalSeconds")
-                if ident.endswith("*H15") or interval == 900:
-                    if entry["q15"] is None:
-                        entry["q15"] = ident
-                elif ident.endswith("*H24") or interval == 86400:
-                    entry["daily"].append(ident)
-                else:
-                    continue
-                entry["type"] = entry["type"] or value.get("type") or DEFAULT_TYPE
+                _add_value_id(flows, value)
             points.append(
                 {
                     "id": mp_id,

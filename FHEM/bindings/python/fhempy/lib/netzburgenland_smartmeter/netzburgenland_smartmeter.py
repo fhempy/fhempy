@@ -180,34 +180,49 @@ class netzburgenland_smartmeter(generic.FhemModule):
             )
         return usable[0] if usable else None
 
+    @staticmethod
+    def _add_days(daily, values):
+        for start, value, _ in values:
+            if value is not None:
+                day = start.astimezone(api.TZ).date()
+                daily[day] = daily.get(day, 0.0) + value
+
+    async def _load_daily(self, client, point, info, first, end):
+        """{day: kWh} of all daily series, latest meter readings"""
+        daily = {}
+        latest_readings = []
+        for value_id in info["daily"]:
+            values = await client.values(
+                point, value_id, info["type"], first, end, "daily"
+            )
+            self._add_days(daily, values)
+            readings = [v for v in values if v[2] is not None]
+            if readings:
+                latest_readings.append(max(readings, key=lambda v: v[0])[2])
+        if not daily and info["q15"]:
+            # no daily series: days from the 15 minute series
+            self._add_days(
+                daily,
+                await client.values(
+                    point, info["q15"], info["type"], first, end, "daily"
+                ),
+            )
+        return daily, latest_readings
+
     async def _load_flow(self, client, point, info, now):
         today = now.date()
         yesterday = today - timedelta(days=1)
         last_month_start = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
         first = min(today.replace(month=1, day=1), last_month_start)
-        tomorrow = api.local_midnight(today + timedelta(days=1))
-
-        daily = {}
-        daily_readings = []
-        for value_id in info["daily"]:
-            values = await client.values(
-                point,
-                value_id,
-                info["type"],
-                api.local_midnight(first),
-                tomorrow,
-                "daily",
-            )
-            for start, value, reading in values:
-                if value is None:
-                    continue
-                day = start.astimezone(api.TZ).date()
-                daily[day] = daily.get(day, 0.0) + value
-            readings = [v for v in values if v[2] is not None]
-            if readings:
-                daily_readings.append(max(readings, key=lambda v: v[0])[2])
-
+        daily, latest_readings = await self._load_daily(
+            client,
+            point,
+            info,
+            api.local_midnight(first),
+            api.local_midnight(today + timedelta(days=1)),
+        )
         quarter = []
+        max_power = None
         if info["q15"]:
             quarter = await client.values(
                 point,
@@ -217,32 +232,17 @@ class netzburgenland_smartmeter(generic.FhemModule):
                 now,
                 "original",
             )
-            if not daily:
-                # no daily series: days of the year from the 15 minute series
-                for start, value, _ in await client.values(
-                    point,
-                    info["q15"],
-                    info["type"],
-                    api.local_midnight(first),
-                    tomorrow,
-                    "daily",
-                ):
-                    if value is not None:
-                        day = start.astimezone(api.TZ).date()
-                        daily[day] = daily.get(day, 0.0) + value
-
-        result = api.summarize(daily, quarter, now)
-        if result["reading"] is None and daily_readings:
-            result["reading"] = round(sum(daily_readings), 3)
-        result["max_power"] = None
-        if info["q15"]:
-            result["max_power"] = await client.max_power(
+            max_power = await client.max_power(
                 point,
                 info["q15"],
                 info["type"],
                 api.local_midnight(today.replace(day=1)),
                 now,
             )
+        result = api.summarize(daily, quarter, now)
+        if result["reading"] is None and latest_readings:
+            result["reading"] = round(sum(latest_readings), 3)
+        result["max_power"] = max_power
         return result
 
     async def _write_readings(self, point, results):
@@ -306,7 +306,7 @@ class netzburgenland_smartmeter(generic.FhemModule):
 
     # --- set / attr ---
 
-    async def set_update(self, hash, params):
+    def set_update(self, hash, params):
         self._login_error = None
         if self._client is not None and not self._client.logged_in:
             self._client = None
