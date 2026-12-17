@@ -751,7 +751,20 @@ class openwrt(
                 p.get("endpoint_host") for p in peers.values()
             ):
                 return iface
+        vendor = vpn.vendor_server_interfaces(self.uci)
+        if vendor:
+            return vendor[0]
         return vpn.SERVER
+
+    def vendor_server(self):
+        """reason why fhempy doesn't change the VPN server, None if it may"""
+        server = self.server()
+        if server and server.get("vendor"):
+            return (
+                "This VPN server belongs to the router's own firmware, change "
+                "it in the router's web interface"
+            )
+        return None
 
     def server(self):
         return vpn.server_info(self.uci, self.server_interface())
@@ -774,6 +787,9 @@ class openwrt(
                 and peers
                 and not any(p.get("endpoint_host") for p in peers.values())
             ):
+                result.append(iface)
+        for iface in vpn.vendor_server_interfaces(self.uci):
+            if iface not in result:
                 result.append(iface)
         return result
 
@@ -1149,6 +1165,9 @@ class openwrt(
     # --- set: VPN server ---
 
     async def set_vpn_server_on(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         try:
             port = int(params.get("port") or vpn.DEFAULT_PORT)
         except ValueError:
@@ -1176,6 +1195,9 @@ class openwrt(
         return None
 
     async def set_vpn_server_off(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         if not self.server():
             return "The VPN server is not set up"
         batch = uci.Batch().option("network", self.server_interface(), "disabled", True)
@@ -1246,6 +1268,9 @@ class openwrt(
         return None
 
     async def set_vpn_add_client(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         name = str(params.get("name") or "")
         networks = []
         if params.get("network"):
@@ -1266,6 +1291,9 @@ class openwrt(
         return "<html>" + self.client_html(name) + "</html>"
 
     async def set_vpn_remove_client(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         await self.ensure_state()
         server = self.server()
         name = str(params.get("name"))
@@ -1295,6 +1323,9 @@ class openwrt(
 
     async def set_vpn_access(self, hash, params):
         await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
+        await self.ensure_state()
         server = self.server()
         name = str(params.get("name"))
         access = str(params.get("access"))
@@ -1316,6 +1347,9 @@ class openwrt(
         return None
 
     async def set_vpn_add_site(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         name = str(params.get("name") or "")
         if (
             not params.get("host")
@@ -1893,6 +1927,15 @@ class openwrt(
     def server_html(self):
         name = js(self.hash["NAME"])
         server = self.server()
+        vendor = bool(server and server.get("vendor"))
+        if vendor and server["disabled"]:
+            return ui.card(
+                "shield",
+                "VPN server",
+                "The router's own WireGuard server is switched off. Switch it on "
+                "in the router's web interface.",
+                wide=True,
+            )
         if not server or server["disabled"]:
             return ui.card(
                 "shield",
@@ -1937,12 +1980,17 @@ class openwrt(
                 ui.item(
                     "QR code and configuration", f"owReveal(this,{js(reveal_key)})"
                 ),
-                ui.item(
-                    "Remove",
-                    f'owCmd({name},"vpn_remove_client {peer_name}",true)',
-                    danger=True,
-                ),
             ]
+            if vendor:
+                access = ""
+            else:
+                items.append(
+                    ui.item(
+                        "Remove",
+                        f'owCmd({name},"vpn_remove_client {peer_name}",true)',
+                        danger=True,
+                    )
+                )
             rows.append(
                 ui.row(
                     "on" if online else "off",
@@ -2019,24 +2067,34 @@ class openwrt(
                 "not stored.",
             ),
         )
+        adds = (
+            "<small>Set up by the router's own firmware: add, remove or switch "
+            "off devices in the router's web interface.</small>"
+            if vendor
+            else f"<div class='owAdds'>{add_device}{add_site}</div>"
+        )
         body = (
             "<div class='owList owVpn'>"
             + ("".join(rows) or "<div class='owEmpty'>No devices yet</div>")
             + "</div>"
             + self.speed_script()
-            + f"<div class='owAdds'>{add_device}{add_site}</div>"
+            + adds
+        )
+        switch = (
+            ui.badge("on", "ok")
+            if vendor
+            else ui.switch(
+                True,
+                f'owSwitch(this,{name},"vpn_server_on","vpn_server_off",true)',
+                "VPN server on/off",
+            )
         )
         return ui.card(
             "shield",
             "VPN server",
             f"{connected} of {len(rows)} connected · address for the devices "
             f"<b>{endpoint}</b>",
-            side=total
-            + ui.switch(
-                True,
-                f'owSwitch(this,{name},"vpn_server_on","vpn_server_off",true)',
-                "VPN server on/off",
-            ),
+            side=total + switch,
             body=body,
             wide=True,
         )
