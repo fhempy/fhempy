@@ -1524,3 +1524,62 @@ async def test_lan_dhcp_dns(module):
     assert "limit: 1 to 250" in await module.set_lan_dhcp_dns(
         module.hash, {"state": "on", "limit": "999"}
     )
+
+
+@pytest.mark.asyncio
+async def test_dns_through_tunnel(module):
+    """every DNS lookup through the VPN: dnsmasq asks only the VPN's DNS
+    server, routed through the tunnel, port 53 of the LAN goes to the
+    router; off restores what dnsmasq had before"""
+    uci = module.router.uci
+    dnsmasq = uci["dhcp"]["cfg01411c"]
+    dnsmasq["server"] = ["/fritz.box/192.168.178.1"]
+    await module.update()
+    assert (
+        await module.set_tunnel_import(
+            module.hash, {"name": "holiday", "config": tunnel_conf()}
+        )
+        is None
+    )
+    assert module.config["tunnels"]["wg_holiday"]["dns_servers"] == ["10.8.0.1"]
+    assert "All DNS lookups of the home network" in module.detail_html()
+    assert (
+        await module.set_tunnel_dns(
+            module.hash, {"tunnel": "wg_holiday", "state": "on"}
+        )
+        is None
+    )
+    net, fw = uci["network"], uci["firewall"]
+    assert net["fh_wg_holiday_dns1"] == {
+        ".type": "route",
+        "interface": "wg_holiday",
+        "target": "10.8.0.1",
+    }
+    redirect = fw["fh_wg_holiday_dns"]
+    assert redirect["src"] == "lan" and redirect["src_dport"] == "53"
+    assert redirect["target"] == "DNAT" and "dest_ip" not in redirect
+    assert dnsmasq["noresolv"] == "1" and dnsmasq["server"] == ["10.8.0.1"]
+    assert "all DNS through it" in module.detail_html()
+
+    # changing another setting keeps it
+    await module.set_tunnel_share(module.hash, {"tunnel": "wg_holiday", "share": "on"})
+    assert "fh_wg_holiday_dns1" in net and dnsmasq["server"] == ["10.8.0.1"]
+
+    assert (
+        await module.set_tunnel_dns(
+            module.hash, {"tunnel": "wg_holiday", "state": "off"}
+        )
+        is None
+    )
+    assert "fh_wg_holiday_dns1" not in net and "fh_wg_holiday_dns" not in fw
+    assert "noresolv" not in dnsmasq
+    assert dnsmasq["server"] == ["/fritz.box/192.168.178.1"]
+
+    # removing the tunnel restores dnsmasq too
+    await module.set_tunnel_dns(
+        module.hash, {"tunnel": "wg_holiday", "state": "on", "dns": "10.8.0.53"}
+    )
+    assert dnsmasq["server"] == ["10.8.0.53"]
+    assert await module.set_tunnel_remove(module.hash, {"tunnel": "wg_holiday"}) is None
+    assert dnsmasq["server"] == ["/fritz.box/192.168.178.1"]
+    assert "noresolv" not in dnsmasq
