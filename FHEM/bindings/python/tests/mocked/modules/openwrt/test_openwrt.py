@@ -1184,6 +1184,7 @@ async def test_delete_starts_fresh(module, tmp_path, monkeypatch):
     assert removed == ["192.168.1.1"]
 
 
+@pytest.mark.asyncio
 async def test_existing_settings_are_read(module):
     """what was set up before (LuCI) shows up: VPN server, guest Wi-Fi,
     Wi-Fi passwords, PPPoE login"""
