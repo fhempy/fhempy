@@ -237,7 +237,7 @@ class SetupMixin:
         "router restores the old settings after 3 minutes if fhempy can't "
         "reach it anymore.",
     }
-    HTML = ["wifi_html", "basics_html", "network_html"]
+    HTML = ["wifi_html", "wifi_setup_html", "basics_html", "network_html"]
 
     async def set_router_setup(self, hash, params):
         await self.ensure_state()
@@ -477,7 +477,7 @@ class SetupMixin:
         )
         return ui.fold(
             "network",
-            "Network",
+            "Internet and home network",
             ("Router" if mode == MODE_ROUTER else "Access point / client")
             + " · "
             + html.escape(lan_address(self.uci) or "address from DHCP"),
@@ -590,51 +590,65 @@ class SetupMixin:
                 f"value='{html.escape(main_key(self.uci) or '')}' "
                 "placeholder='empty: unchanged'>",
             )
-        fields = (
+        system_fields = (
             ui.field(
                 "Name of the router",
                 ui.text_input("hostname", system.get("hostname") or ""),
             )
             + ui.field("Time zone", ui.text_input("timezone", zone, "Europe/Vienna"))
-            + (
-                ui.field(
-                    "Country (Wi-Fi rules)",
-                    ui.text_input("country", country, extra=" maxlength='2'"),
-                )
-                if radios
-                else ""
-            )
-            + wifi_fields
             + ui.field(
                 "New root password (router and LuCI)",
                 "<input name='root_password' type='password' minlength='8' "
                 "autocomplete='new-password' placeholder='empty: unchanged'>",
             )
         )
-        body = ui.form(
-            name,
-            "router_setup",
-            fields,
-            "Save",
-            note="What you set in LuCI after flashing. Empty fields stay as "
-            "they are."
-            + (
-                " Changing the Wi-Fi disconnects its devices for a moment."
-                if radios
-                else ""
-            ),
+        self._wifi_setup = (
+            ui.fold(
+                "wifi",
+                "Wi-Fi name and password",
+                ui.meta(
+                    html.escape(ssid or ""),
+                    "Wi-Fi off" if wifi_off else "",
+                ),
+                ui.form(
+                    name,
+                    "router_setup",
+                    ui.field(
+                        "Country (Wi-Fi rules)",
+                        ui.text_input("country", country, extra=" maxlength='2'"),
+                    )
+                    + wifi_fields,
+                    "Save",
+                    note="The normal Wi-Fi of every radio. Empty fields stay as "
+                    "they are. Changing the Wi-Fi disconnects its devices for a "
+                    "moment.",
+                ),
+                opened=wifi_off,
+            )
+            if radios
+            else ""
         )
         return ui.fold(
             "gear",
-            "Basic setup",
+            "Router",
             ui.meta(
                 html.escape(system.get("hostname") or "OpenWrt"),
                 html.escape(system.get("zonename") or "no time zone"),
-                "Wi-Fi off" if radios and wifi_off else "",
             ),
-            body,
-            opened=wifi_off,
+            ui.form(
+                name,
+                "router_setup",
+                system_fields,
+                "Save",
+                note="Name, time zone and password, as in LuCI after flashing. "
+                "Empty fields stay as they are.",
+            ),
         )
+
+    def wifi_setup_html(self):
+        """the Wi-Fi part of the basic setup, shown in the Wi-Fi area"""
+        self.basics_html()
+        return self._wifi_setup
 
 
 # --- network: router or access point, LAN address, internet, DHCP ---

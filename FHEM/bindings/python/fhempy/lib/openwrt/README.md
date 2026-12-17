@@ -30,6 +30,11 @@ in `/etc/config/wireguard_server`) are recognised too: fhempy shows the server, 
 speed and the QR code of devices with a stored key. Switching it on or off and adding or removing devices stays in the
 router's own web interface, fhempy refuses these commands for such a server.
 
+**The device page has five areas** (tabs, the browser remembers the last one): *Devices* (who is at home),
+*VPN* (VPN server and VPN connections of the router), *Wi-Fi* (Wi-Fi networks, Wi-Fi name and password, guest Wi-Fi,
+own Wi-Fi; missing on routers without Wi-Fi), *Network* (internet and home network, port forwards) and *System*
+(name, time zone, root password). The chips at the top (internet, devices, VPN) open their area.
+
 Works with OpenWrt 22.03 and newer (firewall4). WireGuard is installed on the router by itself when needed.
 
 ## Set up
@@ -54,8 +59,8 @@ line `... fhempy` in *System > Administration > SSH-Keys* in LuCI.
 
 ## Basic setup
 
-What you do in LuCI right after flashing, in one form on the device page (*Basic setup*, open while the Wi-Fi is
-still off):
+What you do in LuCI right after flashing, on the device page in two forms: *System > Router* (name, time zone,
+root password) and *Wi-Fi > Wi-Fi name and password* (open while the Wi-Fi is still off). Both use one command:
 
 ```
 set router router_setup hostname=home-router timezone=Europe/Vienna ssid=Home wifi_password=secret123 root_password=...
