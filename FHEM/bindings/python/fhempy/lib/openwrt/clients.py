@@ -26,7 +26,7 @@ echo '##fhempy board'; ubus call system board 2>/dev/null
 echo '##fhempy uptime'; cat /proc/uptime
 echo '##fhempy uci'; uci -X show network 2>/dev/null; uci -X show firewall 2>/dev/null
 uci -X show dhcp 2>/dev/null; uci -X show wireless 2>/dev/null; uci -X show ddns 2>/dev/null
-uci -X show system 2>/dev/null
+uci -X show system 2>/dev/null; uci -X show wireguard_server 2>/dev/null
 echo '##fhempy cron'; cat /etc/crontabs/root 2>/dev/null
 echo '##fhempy end'
 """

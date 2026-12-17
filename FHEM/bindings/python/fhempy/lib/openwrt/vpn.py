@@ -216,9 +216,77 @@ def server_create_batch(state, iface, private_key, port, network, zones):
     return batch
 
 
+# vendor firmware (e.g. GL.iNet) runs its WireGuard server as interface with
+# proto wgserver and keeps it in its own config wireguard_server
+VENDOR_PROTO = "wgserver"
+VENDOR_CONFIG = "wireguard_server"
+
+
+def vendor_server_interfaces(state):
+    return [
+        name
+        for name, section in state.get("network", {}).items()
+        if section.get(".type") == "interface" and section.get("proto") == VENDOR_PROTO
+    ]
+
+
+def vendor_server_info(state, iface):
+    """a WireGuard server of the router's own firmware: shown and watched,
+    changed in the router's web interface"""
+    section = state.get("network", {}).get(iface) or {}
+    config = state.get(VENDOR_CONFIG, {})
+    servers = {n: s for n, s in config.items() if s.get(".type") == "servers"}
+    server = servers.get(section.get("config")) or next(iter(servers.values()), {})
+    network = None
+    try:
+        network = ipaddress.ip_interface(server.get("address_v4") or "")
+    except ValueError:
+        pass
+    public = server.get("public_key") or ""
+    if not public and server.get("private_key"):
+        try:
+            public = keys.public_key(server["private_key"])
+        except (ValueError, TypeError):
+            public = ""
+    peers = {}
+    for name, peer in config.items():
+        if peer.get(".type") != "peers" or peer.get("deprecated") == "1":
+            continue
+        if not peer.get("public_key"):
+            continue
+        ips = [
+            ip.strip() for ip in as_list(peer.get("client_ip")) for ip in ip.split(",")
+        ]
+        ips = [ip for ip in ips if ip]
+        peers[peer_name(name, {"description": peer.get("name")})] = {
+            "section": name,
+            "public_key": peer["public_key"],
+            "private_key": peer.get("private_key"),
+            "preshared_key": peer.get("presharedkey")
+            if peer.get("presharedkey_enable") == "1"
+            else None,
+            "ip": ips[0].split("/")[0] if ips else "",
+            "networks": [],
+            "disabled": False,
+            "access": ACCESS_ALL,
+        }
+    return {
+        "interface": iface,
+        "port": server.get("port") or "",
+        "network": str(network.network) if network else None,
+        "address": str(network.ip) if network else None,
+        "public_key": public,
+        "disabled": section.get("disabled") == "1" or server.get("enable") == "0",
+        "peers": peers,
+        "vendor": True,
+    }
+
+
 def server_info(state, iface):
     """the VPN server as UCI has it: port, network, keys and devices"""
     section = state.get("network", {}).get(iface)
+    if section and section.get("proto") == VENDOR_PROTO:
+        return vendor_server_info(state, iface)
     if not section or section.get("proto") != "wireguard":
         return None
     network = None
