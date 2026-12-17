@@ -319,6 +319,8 @@ async def test_clients_and_status(module):
     assert "11:22:33:44:55:66" not in module.clients
     page = module.detail_html()
     assert "Devices in the network" in page and "Switch VPN server on" in page
+    # offline devices folded away, actions in the "..." menu
+    assert "Show 1 offline devices" in page and "class='owMenu'" in page
     assert json.loads(await module.get_clients(module.hash, {}))
 
 
@@ -830,7 +832,8 @@ async def test_router_setup(module, tmp_path):
 
     page = module.detail_html()
     # Wi-Fi of a fresh OpenWrt is off: the card is open
-    assert "<details class='owCard' open><summary><b>Basic setup</b>" in page
+    assert "<details class='owCard owWide owFold' open><summary>" in page
+    assert "Basic setup" in page
     assert "Failed" not in str(
         await module.set_router_setup(
             module.hash,
@@ -995,7 +998,7 @@ async def test_static_ip(module):
     assert section["ip"] == "192.168.1.50" and section["name"] == "phone-anna"
     assert section["mac"] == PHONE
     page = module.detail_html()
-    assert "192.168.1.50 (fixed)" in page and "Release IP" in page
+    assert "owBadge-accent'>fixed IP<" in page and "Release IP (192.168.1.50)" in page
     # address already used / outside the network / router
     assert "fixed address of phone-anna" in await module.set_static_ip(
         module.hash, {"device": TV, "ip": "192.168.1.50"}
@@ -1125,7 +1128,7 @@ async def test_new_devices(module, mocker):
     await wait_for(lambda: readings().get("new_devices") == 1)
     assert readings()["last_new_device"] == f"? {new}"
     page = module.detail_html()
-    assert "<b>new</b>" in page and f"device_known {new}" in page
+    assert ">new</span>" in page and f"device_known {new}" in page
     # only once
     await module.update()
     assert module.published.count("new_aabbccddee99") == 1
@@ -1140,7 +1143,7 @@ async def test_new_devices(module, mocker):
     assert rule["src_mac"] == [new] and rule["target"] == "REJECT"
     assert rule["dest"] == "*" and rule["src"] == "lan"
     assert "dest" not in uci["firewall"][newdevices.block_section(new) + "_in"]
-    assert "<b>blocked</b>" in module.detail_html()
+    assert ">blocked</span>" in module.detail_html()
     assert await module.set_device_unblock(module.hash, {"device": new}) is None
     assert not [n for n in uci["firewall"] if n.startswith("fh_block")]
     assert "not blocked" in await module.set_device_unblock(
