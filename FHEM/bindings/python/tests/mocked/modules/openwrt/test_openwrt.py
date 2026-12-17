@@ -177,6 +177,19 @@ class FakeRouter:
                     f"{iface}\t{key}\t(none)\t198.51.100.7:4500\t10.0.0.2/32\t"
                     f"{hs}\t{rx}\t{tx}\t25"
                 )
+        for iface, section in self.uci["network"].items():
+            if section.get("proto") != "wgserver":
+                continue
+            lines.append(f"{iface}\tPRIV\tPUB\t51820\toff")
+            for peer in self.uci.get("wireguard_server", {}).values():
+                if peer[".type"] != "peers" or peer.get("enabled") == "0":
+                    continue
+                key = peer["public_key"]
+                hs = self.handshakes.get(key, 0)
+                lines.append(
+                    f"{iface}\t{key}\t(none)\t198.51.100.7:4500\t10.1.0.2/32\t"
+                    f"{hs}\t2500000\t900000\t25"
+                )
         return "\n".join(lines)
 
     def status(self):
@@ -1257,3 +1270,76 @@ async def test_existing_settings_are_read(module):
     batch = "\n".join(module.router.batches)
     assert "hostname='Gateway'" in batch and "key=" not in batch
     assert uci["wireless"]["default_radio0"]["encryption"] == "sae"
+
+
+@pytest.mark.asyncio
+async def test_firmware_vpn_server_is_shown(module):
+    """routers whose own firmware runs a WireGuard server (proto wgserver,
+    config wireguard_server): shown as running with its devices, changed
+    only in the router's web interface"""
+    uci = module.router.uci
+    uci["network"]["wgserver"] = {
+        ".type": "interface",
+        "proto": "wgserver",
+        "config": "main_server",
+    }
+    laptop = keys.private_key()
+    uci["wireguard_server"] = {
+        "main_server": {
+            ".type": "servers",
+            "address_v4": "10.1.0.1/24",
+            "port": "51820",
+            "private_key": keys.private_key(),
+            "enable": "1",
+        },
+        "peer_2001": {
+            ".type": "peers",
+            "name": "Laptop",
+            "client_ip": "10.1.0.2/32",
+            "private_key": laptop,
+            "public_key": keys.public_key(laptop),
+        },
+        "peer_2002": {
+            ".type": "peers",
+            "name": "Phone",
+            "client_ip": "10.1.0.3/24",
+            "public_key": keys.public_key(keys.private_key()),
+            "deprecated": "0",
+        },
+        "peer_2003": {
+            ".type": "peers",
+            "name": "Old",
+            "client_ip": "10.1.0.4/24",
+            "public_key": keys.public_key(keys.private_key()),
+            "enabled": "0",
+        },
+    }
+    module.router.handshakes[keys.public_key(laptop)] = int(time.time())
+    await module.update()
+
+    assert module.server_interface() == "wgserver"
+    server = module.server()
+    assert server["port"] == "51820" and server["network"] == "10.1.0.0/24"
+    assert set(server["peers"]) == {"Laptop", "Phone"}
+    page = module.detail_html()
+    assert "Switch VPN server on" not in page
+    assert "Laptop" in page and "Phone" in page
+    assert "1 of 2 connected" in page
+    assert "router's web interface" in page
+    assert "vpn_add_client" not in page and "vpn_remove_client" not in page
+    # the QR code of a device with a known key works
+    assert "[Peer]" in module.client_config("Laptop")
+    # fhempy does not change it
+    module.router.batches.clear()
+    for command, params in (
+        (module.set_vpn_server_off, {}),
+        (module.set_vpn_add_client, {"name": "Tablet"}),
+        (module.set_vpn_remove_client, {"name": "Laptop"}),
+    ):
+        assert "web interface" in await command(module.hash, params)
+    assert not module.router.batches
+
+    uci["wireguard_server"]["main_server"]["enable"] = "0"
+    await module.update()
+    page = module.detail_html()
+    assert "switched off" in page and "Switch VPN server on" not in page

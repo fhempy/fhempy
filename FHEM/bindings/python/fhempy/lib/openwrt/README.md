@@ -25,6 +25,11 @@ server made in LuCI with its devices, VPN connections, fixed addresses and port 
 the current values (Wi-Fi name and password, PPPoE login, LAN, DHCP), an unchanged Wi-Fi password is not written
 again (WPA3 stays WPA3).
 
+Routers whose own firmware brings a WireGuard server (e.g. GL.iNet: network interface with `proto wgserver`, settings
+in `/etc/config/wireguard_server`) are recognised too: fhempy shows the server, its devices, who is connected, the live
+speed and the QR code of devices with a stored key. Switching it on or off and adding or removing devices stays in the
+router's own web interface, fhempy refuses these commands for such a server.
+
 Works with OpenWrt 22.03 and newer (firewall4). WireGuard is installed on the router by itself when needed.
 
 ## Set up
