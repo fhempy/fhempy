@@ -363,7 +363,6 @@ class SetupMixin:
         mode = network_mode(self.uci)
         lan = lan_interface(self.uci)
         wan = self.uci.get("network", {}).get("wan", {})
-        dhcp = self.uci.get("dhcp", {}).get("lan", {})
 
         def field(label, key, value="", kind="text", extra=""):
             return ui.field(
@@ -377,7 +376,6 @@ class SetupMixin:
                 key, options, current, " onchange='owNetMode(this)'" if change else ""
             )
 
-        dhcp_on = dhcp.get("ignore") != "1"
         fields = (
             "<fieldset><div class='owGrid'>"
             + ui.field(
@@ -438,28 +436,7 @@ class SetupMixin:
             + field("Gateway", "wan_gateway", wan.get("gateway"))
             + "</div><div class='owWanStatic'>"
             + field("DNS servers", "wan_dns", " ".join(as_list(wan.get("dns"))))
-            + "</div></div></fieldset><fieldset class='owRouter'><legend>DHCP "
-            "(addresses for the devices)</legend><div class='owGrid'>"
-            + ui.field(
-                "DHCP server",
-                choose(
-                    "dhcp",
-                    [("on", "on"), ("off", "off")],
-                    "on" if dhcp_on else "off",
-                    False,
-                ),
-            )
-            + field(
-                "First address (100 = .100)",
-                "dhcp_start",
-                dhcp.get("start") or 100,
-                "number",
-            )
-            + field(
-                "Number of addresses", "dhcp_limit", dhcp.get("limit") or 150, "number"
-            )
-            + field("Lease time", "dhcp_leasetime", dhcp.get("leasetime") or "12h")
-            + "</div></fieldset>"
+            + "</div></div></fieldset>"
         )
         body = (
             ui.form(

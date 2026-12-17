@@ -52,6 +52,7 @@ def base_uci():
             "cfg03": {".type": "forwarding", "src": "lan", "dest": "wan"},
         },
         "dhcp": {
+            "cfg01411c": {".type": "dnsmasq", "domainneeded": "1"},
             "lan": {
                 ".type": "dhcp",
                 "interface": "lan",
@@ -145,6 +146,7 @@ class FakeRouter:
     def __init__(self, logger, name):
         self.uci = base_uci()
         self.wan_address = "203.0.113.9"
+        self.dnsmasq = True
         self.commands = []
         self.batches = []
         self.handshakes = {}
@@ -245,6 +247,8 @@ class FakeRouter:
                 ),
                 "##fhempy uptime",
                 "1000.0 900.0",
+                "##fhempy dnsmasq",
+                "running" if self.dnsmasq else "",
                 "##fhempy uci",
                 render_uci(self.uci),
                 "##fhempy end",
@@ -1482,3 +1486,41 @@ async def test_wan_access(module):
 
     assert await module.set_wan_access_off(module.hash, {}) is None
     assert "fh_wan_access" not in module.router.uci["firewall"]
+
+
+@pytest.mark.asyncio
+async def test_lan_dhcp_dns(module):
+    """DHCP and DNS for the home network: card in the network area, one
+    switch, address range form; dnsmasq is started when it doesn't run"""
+    page = module.detail_html()
+    assert "DHCP and DNS" in page and "192.168.1.100 to 192.168.1.249" in page
+    uci = module.router.uci
+    uci["dhcp"]["lan"]["ignore"] = "1"
+    uci["dhcp"]["cfg01411c"]["port"] = "0"
+    module.router.dnsmasq = False
+    await module.update()
+    module.router.batches.clear()
+    module.router.commands.clear()
+    assert (
+        await module.set_lan_dhcp_dns(
+            module.hash, {"state": "on", "start": "50", "limit": "100"}
+        )
+        is None
+    )
+    batch = "\n".join(module.router.batches)
+    assert "delete dhcp.lan.ignore" in batch
+    assert "delete dhcp.cfg01411c.port" in batch
+    assert "set dhcp.lan.start='50'" in batch
+    assert any("dnsmasq restart" in c for c in module.router.commands)
+    module.router.dnsmasq = True
+    await module.update()
+    page = module.detail_html()
+    assert "192.168.1.50 to 192.168.1.149" in page
+    assert "the devices ask the router 192.168.1.1" in page
+
+    assert await module.set_lan_dhcp_dns(module.hash, {"state": "off"}) is None
+    assert uci["dhcp"]["lan"]["ignore"] == "1"
+    assert uci["dhcp"]["cfg01411c"].get("port") != "0"
+    assert "limit: 1 to 250" in await module.set_lan_dhcp_dns(
+        module.hash, {"state": "on", "limit": "999"}
+    )

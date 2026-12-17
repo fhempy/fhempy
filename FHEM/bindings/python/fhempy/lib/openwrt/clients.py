@@ -28,6 +28,7 @@ echo '##fhempy uci'; uci -X show network 2>/dev/null; uci -X show firewall 2>/de
 uci -X show dhcp 2>/dev/null; uci -X show wireless 2>/dev/null; uci -X show ddns 2>/dev/null
 uci -X show system 2>/dev/null; uci -X show wireguard_server 2>/dev/null
 uci -X show dropbear 2>/dev/null; uci -X show uhttpd 2>/dev/null
+echo '##fhempy dnsmasq'; pidof dnsmasq >/dev/null && echo running
 echo '##fhempy cron'; cat /etc/crontabs/root 2>/dev/null
 echo '##fhempy end'
 """

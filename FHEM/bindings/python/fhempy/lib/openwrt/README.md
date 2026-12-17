@@ -111,6 +111,21 @@ network, DHCP and firewall settings and restores them after 3 minutes, unless fh
 the address changes, fhempy connects to the new one; with an address from the main router it finds the router by
 its MAC address. The WAN password is not stored by fhempy.
 
+### DHCP and DNS
+
+*Network > DHCP and DNS* (router mode only) switches both on with one switch: the router gives the devices at home
+their addresses (DHCP) and answers their name lookups (DNS), both by dnsmasq. The card shows the address range,
+lease time and the upstream DNS servers; *Address range* changes first address, number and lease time.
+
+```
+set router lan_dhcp_dns on start=100 limit=150 leasetime=12h
+set router lan_dhcp_dns off
+```
+
+`on` removes `ignore` from `dhcp.lan` (creates it if missing), removes a `port 0` from dnsmasq (DNS off) and starts
+dnsmasq if it doesn't run. `off` only switches DHCP off (another device gives out the addresses), DNS stays because
+the router itself uses it. In access point mode `on` is refused: the main router gives out the addresses.
+
 ## Devices and presence
 
 The device page lists all devices: online first, with name (static lease or DHCP name), IP and MAC address,

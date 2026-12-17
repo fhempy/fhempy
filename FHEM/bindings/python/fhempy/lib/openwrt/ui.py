@@ -21,6 +21,8 @@ ICONS = {
     "port": "<path d='M4 12h12M12 7l5 5-5 5'/><path d='M20 4v16'/>",
     "gear": "<circle cx='12' cy='12' r='3'/><path d='M12 2v3M12 19v3M2 12h3M19 12h3"
     "M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1'/>",
+    "globe": "<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3a14 14 0 0 1 0 18"
+    "M12 3a14 14 0 0 0 0 18'/>",
     "lock": "<rect x='5' y='11' width='14' height='10' rx='2'/><path d='M8 11V8a4 4 0 0 1 8 0v3'/>",
     "network": "<rect x='9' y='2.5' width='6' height='5' rx='1'/><rect x='2.5' "
     "y='16.5' width='6' height='5' rx='1'/><rect x='15.5' y='16.5' width='6' "
