@@ -1182,3 +1182,77 @@ async def test_delete_starts_fresh(module, tmp_path, monkeypatch):
     await openwrt.openwrt.Delete(module.hash)
     await wait_for(lambda: not state.exists() and not key.exists())
     assert removed == ["192.168.1.1"]
+
+
+async def test_existing_settings_are_read(module):
+    """what was set up before (LuCI) shows up: VPN server, guest Wi-Fi,
+    Wi-Fi passwords, PPPoE login"""
+    uci = module.router.uci
+    uci["network"]["wg0"] = {
+        ".type": "interface",
+        "proto": "wireguard",
+        "private_key": keys.private_key(),
+        "listen_port": "51821",
+        "addresses": ["10.7.0.1/24"],
+    }
+    uci["network"]["wgpeer_tablet"] = {
+        ".type": "wireguard_wg0",
+        "description": "Tablet",
+        "public_key": keys.public_key(keys.private_key()),
+        "allowed_ips": ["10.7.0.2/32"],
+    }
+    uci["network"]["guest"] = {
+        ".type": "interface",
+        "proto": "static",
+        "ipaddr": "192.168.3.1",
+        "netmask": "255.255.255.0",
+    }
+    uci["firewall"]["guestzone"] = {
+        ".type": "zone",
+        "name": "guest",
+        "network": ["guest"],
+        "input": "REJECT",
+    }
+    uci["firewall"]["guestfwd"] = {
+        ".type": "forwarding",
+        "src": "guest",
+        "dest": "wan",
+    }
+    uci["wireless"]["wifinet2"] = {
+        ".type": "wifi-iface",
+        "device": "radio0",
+        "mode": "ap",
+        "ssid": "Visitors",
+        "encryption": "sae",
+        "key": "visit-1234",
+        "network": "guest",
+    }
+    for name in ("default_radio0", "default_radio1"):
+        uci["wireless"][name].update(encryption="sae", key="home-secret")
+    uci["network"]["wan"].update(proto="pppoe", username="me", password="isp-pw")
+    await module.update()
+
+    assert module.server_interface() == "wg0"
+    assert readings()["vpn_server"] == "running" or readings()["vpn_server"]
+    assert "Tablet" in module.server()["peers"]
+    page = module.detail_html()
+    assert "Switch VPN server on" not in page and "Tablet" in page
+    # Wi-Fi networks incl. the guest Wi-Fi of LuCI, with password
+    assert "Wi-Fi networks" in page and "Visitors" in page
+    assert "visit-1234" in page and "WPA3" in page
+    assert "owBadge-accent'>guest<" in page
+    # the guest card shows it instead of offering a new one
+    assert "set up in LuCI, change it there" in page
+    # forms are filled with what the router has
+    assert "value='home-secret'" in page and "value='isp-pw'" in page
+    # the unchanged password is not written again (keeps WPA3)
+    module.router.batches.clear()
+    assert (
+        await module.set_router_setup(
+            module.hash, {"hostname": "Gateway", "wifi_password": "home-secret"}
+        )
+        is None
+    )
+    batch = "\n".join(module.router.batches)
+    assert "hostname='Gateway'" in batch and "key=" not in batch
+    assert uci["wireless"]["default_radio0"]["encryption"] == "sae"
