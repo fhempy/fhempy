@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.32.4 (2026-12-17)
+
+### Bug Fixes
+
+- **openwrt**: Name the real cause when the router has no public address
+  ([#1357](https://github.com/fhempy/fhempy/pull/1357),
+  [`0fc93e3`](https://github.com/fhempy/fhempy/commit/0fc93e394097af8e2e0c97eb18267e115c80ec8f))
+
+
 ## v2.32.3 (2026-12-17)
 
 ### Bug Fixes

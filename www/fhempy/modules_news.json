@@ -1,12 +1,10 @@
 [
  {
   "id": "openwrt",
-  "version": "2.32.3",
+  "version": "2.32.4",
   "date": "2026-12-17",
   "changes": [
-   "Hide switched off devices of the firmware VPN server",
-   "Hide Wi-Fi settings on routers without Wi-Fi",
-   "Show the router firmware's own WireGuard server"
+   "Name the real cause when the router has no public address"
   ],
   "added": {
    "version": "2.32.0",
