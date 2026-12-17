@@ -165,11 +165,13 @@ port forwarding needed, the router is the one the internet reaches. If WireGuard
 
 A WireGuard server set up before in LuCI (e.g. `wg0`) is found and used automatically, with its devices. To pick another one: `attr router server_interface wg0`.
 
-The reading `problem` tells if the router can't be reached from the internet: no public IPv4 address (carrier grade
-NAT / DS-Lite) or the router itself is behind another router (then that one must forward the UDP port).
+The reading `problem` tells if the router can't be reached from the internet: its internet address is from the
+carrier grade NAT range (100.64.0.0/10, no public IPv4 address), or it is a private address (10.x, 172.16-31.x,
+192.168.x): the router is behind another router, which must forward the UDP port to it. In that case fhempy looks up
+the public address once an hour and names it.
 
 Address for the devices: attribute `endpoint`, otherwise the DynDNS name the router keeps up to date
-(*Services > Dynamic DNS*), otherwise its internet address.
+(*Services > Dynamic DNS*), otherwise its internet address (behind another router: the public address).
 
 ### Live traffic per device
 
