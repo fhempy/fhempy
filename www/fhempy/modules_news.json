@@ -1,11 +1,12 @@
 [
  {
   "id": "openwrt",
-  "version": "2.32.2",
+  "version": "2.32.3",
   "date": "2026-12-17",
   "changes": [
-   "Read existing router settings",
-   "Delete removes key and data, new device starts with setup"
+   "Hide switched off devices of the firmware VPN server",
+   "Hide Wi-Fi settings on routers without Wi-Fi",
+   "Show the router firmware's own WireGuard server"
   ],
   "added": {
    "version": "2.32.0",

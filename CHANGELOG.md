@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v2.32.3 (2026-12-17)
+
+### Bug Fixes
+
+- **openwrt**: Hide switched off devices of the firmware VPN server
+  ([#1355](https://github.com/fhempy/fhempy/pull/1355),
+  [`7a9bcdb`](https://github.com/fhempy/fhempy/commit/7a9bcdb213629697175220de79f86a16b9d27c25))
+
+- **openwrt**: Hide Wi-Fi settings on routers without Wi-Fi
+  ([#1356](https://github.com/fhempy/fhempy/pull/1356),
+  [`771514f`](https://github.com/fhempy/fhempy/commit/771514f29de071f3ef226c9883a6c2308dc30989))
+
+- **openwrt**: Show the router firmware's own WireGuard server
+  ([#1355](https://github.com/fhempy/fhempy/pull/1355),
+  [`7a9bcdb`](https://github.com/fhempy/fhempy/commit/7a9bcdb213629697175220de79f86a16b9d27c25))
+
+
 ## v2.32.2 (2026-12-17)
 
 ### Bug Fixes
