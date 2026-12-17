@@ -192,10 +192,10 @@ class openwrt(
                     "moments while sleeping).",
                 },
                 "server_interface": {
-                    "default": vpn.SERVER,
+                    "default": "",
                     "help": "WireGuard interface of the router which is the "
-                    "VPN server of fhempy, default fhempyvpn. Another one "
-                    "set up in LuCI (e.g. wg0) can be used instead.",
+                    "VPN server of fhempy. Empty: fhempyvpn, or a server set "
+                    "up before in LuCI (e.g. wg0), which fhempy finds itself.",
                 },
                 "client_traffic": {
                     "default": "home",
@@ -690,7 +690,21 @@ class openwrt(
     # --- VPN server ---
 
     def server_interface(self):
-        return str(self._attr_server_interface or vpn.SERVER)
+        """the VPN server fhempy shows and manages: the attribute, else
+        fhempy's own, else one set up before in LuCI (WireGuard interface
+        with a listen port whose peers dial in)"""
+        if self._attr_server_interface:
+            return str(self._attr_server_interface)
+        interfaces = vpn.wireguard_interfaces(self.uci)
+        if vpn.SERVER in interfaces:
+            return vpn.SERVER
+        for iface, section in interfaces.items():
+            peers = vpn.peers_of(self.uci, iface)
+            if section.get("listen_port") and not any(
+                p.get("endpoint_host") for p in peers.values()
+            ):
+                return iface
+        return vpn.SERVER
 
     def server(self):
         return vpn.server_info(self.uci, self.server_interface())
@@ -1636,7 +1650,7 @@ class openwrt(
                     f"<div class='owProblem'><b>Problem:</b> {ui.esc(problem)}</div>"
                 )
             sections = {hook.__name__: hook for hook in self.extension_hooks("HTML")}
-            order = ["guest_html", "hotspot_html", "forwards_html"]
+            order = ["wifi_html", "guest_html", "hotspot_html", "forwards_html"]
             cards = [self.clients_html(), self.server_html(), self.tunnels_html()]
             hooks = dict(sections, hotspot_html=self.hotspot_html)
             for key in order + [k for k in hooks if k not in order]:

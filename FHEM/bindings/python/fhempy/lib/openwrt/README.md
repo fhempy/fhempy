@@ -19,6 +19,12 @@ zones and rules, static routes, IP rules, IP sets and Wi-Fi networks. You find t
 back from the router on every update, it only adds or deletes its own sections when you run one of its commands and
 never rewrites the rest. VPN interfaces, peers and Wi-Fi networks set up in LuCI show up in fhempy too.
 
+**What is set up already is read.** The device page shows the router as it is: all Wi-Fi networks (name, band,
+encryption, password, QR code, a guest Wi-Fi is recognised by its firewall: internet only, no access to LAN), a VPN
+server made in LuCI with its devices, VPN connections, fixed addresses and port forwards. The forms are filled with
+the current values (Wi-Fi name and password, PPPoE login, LAN, DHCP), an unchanged Wi-Fi password is not written
+again (WPA3 stays WPA3).
+
 Works with OpenWrt 22.03 and newer (firewall4). WireGuard is installed on the router by itself when needed.
 
 ## Set up
@@ -152,7 +158,7 @@ creates the WireGuard interface `fhempyvpn` (port 51820, a VPN network which doe
 port forwarding needed, the router is the one the internet reaches. If WireGuard isn't installed, fhempy installs
 `kmod-wireguard`, `wireguard-tools` and `luci-proto-wireguard` (opkg or apk), the network of the router restarts once.
 
-Another WireGuard server interface set up in LuCI can be used instead: `attr router server_interface wg0`.
+A WireGuard server set up before in LuCI (e.g. `wg0`) is found and used automatically, with its devices. To pick another one: `attr router server_interface wg0`.
 
 The reading `problem` tells if the router can't be reached from the internet: no public IPv4 address (carrier grade
 NAT / DS-Lite) or the router itself is behind another router (then that one must forward the UDP port).
@@ -241,6 +247,8 @@ growing pauses up to 15 minutes. After 5 minutes a warning goes to the notificat
 
 ## Guest Wi-Fi
 
+A guest Wi-Fi set up in LuCI is shown (with password and QR code) and fhempy doesn't offer a second one.
+
 ```
 set router guest_wifi_on ssid=Guests schedule=08:00-22:00
 ```
@@ -273,7 +281,7 @@ Wi-Fi chip (default: the 2.4 GHz one).
 | `interval` | `30` | seconds between the updates (Wi-Fi connects and disconnects come right away) |
 | `presence` | empty | watched devices, `MAC=name, ...` |
 | `absent_after` | `120` | seconds without sign until absent |
-| `server_interface` | `fhempyvpn` | WireGuard interface of the VPN server |
+| `server_interface` | (found) | WireGuard interface of the VPN server: empty = `fhempyvpn` or the server set up in LuCI |
 | `client_traffic` | `home` | `home` or `all`, for new QR codes |
 | `endpoint` | empty | internet address for the VPN devices |
 | `notifications` | `on` | notification when a VPN connection is down for 5 minutes |
