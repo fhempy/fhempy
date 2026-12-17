@@ -160,6 +160,16 @@ NAT / DS-Lite) or the router itself is behind another router (then that one must
 Address for the devices: attribute `endpoint`, otherwise the DynDNS name the router keeps up to date
 (*Services > Dynamic DNS*), otherwise its internet address.
 
+### Live traffic per device
+
+The VPN table on the device page shows for every connected device how fast data goes right now (↓ download to the
+device, ↑ upload from it, in kbit/s or Mbit/s) and the total of all devices. While the page is open and visible it
+asks the router every 2 seconds (`get router traffic`, the byte counters of `wg show all dump`), nothing is stored.
+
+For notifies and plots there are the readings `vpn_<device>_down_kbit` / `_up_kbit` and the total `vpn_down_kbit` /
+`vpn_up_kbit`: the average speed since the last update (attribute `interval`), 0 while the device is disconnected.
+They only change (and make events) when something is transferred.
+
 ### Add a device
 
 ```
@@ -274,8 +284,9 @@ Wi-Fi chip (default: the 2.4 GHz one).
 - `model`, `firmware`, `wan_ip`, `clients`, `clients_wifi`, `clients_lan`, `problem`
 - `presence_<name>`, `presence_<name>_via`, `presence_<name>_ip`
 - `vpn_server` (`off`, `running`, `stopped`), `vpn_endpoint`, `vpn_clients`, `vpn_connected`
-- `vpn_<device>_state`, `_last_seen`, `_from`, `_received_mb`, `_sent_mb` (other server interfaces of the router:
-  `<interface>_<device>_...`)
+- `vpn_<device>_state`, `_last_seen`, `_from`, `_received_mb`, `_sent_mb`, `_down_kbit`, `_up_kbit` (other server
+  interfaces of the router: `<interface>_<device>_...`)
+- `vpn_down_kbit`, `vpn_up_kbit`: speed of all VPN devices together since the last update
 - `tunnel_<interface>_state` (`connected`, `disconnected`, `off`), `_last_handshake`, `_received_mb`, `_sent_mb`
 - `setup`, `setup_log`, `<site>_setup`: progress of the setup via SSH
 

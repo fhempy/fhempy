@@ -122,6 +122,10 @@ def peers_of(state, interface):
     }
 
 
+# counters of all WireGuard interfaces (live speed on the device page)
+DUMP_COMMAND = "wg show all dump"
+
+
 def parse_dump(text):
     """{interface: {"listen_port", "public_key", "peers": {key: peer}}} of
     wg show all dump"""
