@@ -2,6 +2,58 @@
 
 <!-- version list -->
 
+## v2.33.1 (2026-12-18)
+
+### Features
+
+- **openwrt**: Back up the router settings into FHEM and restore them
+  ([#1371](https://github.com/fhempy/fhempy/pull/1371),
+  [`91c768a`](https://github.com/fhempy/fhempy/commit/91c768ad18804950f25dc12545f069a1b4c325be))
+
+- **openwrt**: Data usage per device today and this month
+  ([#1367](https://github.com/fhempy/fhempy/pull/1367),
+  [`2c5fb25`](https://github.com/fhempy/fhempy/commit/2c5fb253b38582cb10c0726e6a9c43fae7eefdc0))
+
+- **openwrt**: Package and firmware updates of the router
+  ([#1370](https://github.com/fhempy/fhempy/pull/1370),
+  [`4e19f4c`](https://github.com/fhempy/fhempy/commit/4e19f4c0b496f1a7921a3ba534c2e5aa35785b70))
+
+- **openwrt**: Pause the internet of a device and block it at times
+  ([#1366](https://github.com/fhempy/fhempy/pull/1366),
+  [`fde64f4`](https://github.com/fhempy/fhempy/commit/fde64f4215711a5a7c7c2675c15599d29986b42d))
+
+- **openwrt**: Planned restarts and internet connection readings
+  ([#1372](https://github.com/fhempy/fhempy/pull/1372),
+  [`89eef3b`](https://github.com/fhempy/fhempy/commit/89eef3bc8c52e97b1849fd8a423940a7ce2a0b4f))
+
+- **openwrt**: Show only available functions, missing packages in one card, Security tab
+  ([#1376](https://github.com/fhempy/fhempy/pull/1376),
+  [`c1c6c9f`](https://github.com/fhempy/fhempy/commit/c1c6c9f9ec8b3c0bd93d584a65e73f6bab962830))
+
+- **openwrt**: Show, switch and add dynamic DNS names
+  ([#1369](https://github.com/fhempy/fhempy/pull/1369),
+  [`4624597`](https://github.com/fhempy/fhempy/commit/462459773374c1c1afc6603ca157cc28b90479ae))
+
+- **openwrt**: Show, switch and add traffic rules
+  ([#1365](https://github.com/fhempy/fhempy/pull/1365),
+  [`2af5637`](https://github.com/fhempy/fhempy/commit/2af5637eff615a05f06f136d7bba3fee73f331f1))
+
+- **openwrt**: Smart queue management (SQM) against lag
+  ([#1373](https://github.com/fhempy/fhempy/pull/1373),
+  [`9127be3`](https://github.com/fhempy/fhempy/commit/9127be320f5f4ea641a3c14750c2c34d9bfea164))
+
+- **openwrt**: Switch the ad blocker of the router and show its numbers
+  ([#1368](https://github.com/fhempy/fhempy/pull/1368),
+  [`e95ec4d`](https://github.com/fhempy/fhempy/commit/e95ec4d513d6110a7eeac42916c7c1907c3cd85e))
+
+- **openwrt**: Times for the normal Wi-Fi ([#1375](https://github.com/fhempy/fhempy/pull/1375),
+  [`30c8fd4`](https://github.com/fhempy/fhempy/commit/30c8fd411d76435268cc6ebe362829c62171111e))
+
+- **openwrt**: Wake devices of the network with Wake-on-LAN
+  ([#1374](https://github.com/fhempy/fhempy/pull/1374),
+  [`7e75e23`](https://github.com/fhempy/fhempy/commit/7e75e23a8e72bf9e5f3f023c94f2485d8bb5bf09))
+
+
 ## v2.33.0 (2026-12-17)
 
 ### Features

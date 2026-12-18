@@ -1,5 +1,21 @@
 [
  {
+  "id": "openwrt",
+  "version": "2.33.1",
+  "date": "2026-12-18",
+  "changes": [
+   "Back up the router settings into FHEM and restore them",
+   "Data usage per device today and this month",
+   "Package and firmware updates of the router",
+   "Pause the internet of a device and block it at times"
+  ],
+  "added": {
+   "version": "2.32.0",
+   "date": "2026-12-16"
+  },
+  "new": false
+ },
+ {
   "id": "netzburgenland_smartmeter",
   "version": "2.33.0",
   "date": "2026-12-17",
@@ -22,22 +38,6 @@
   "added": {
    "version": "2.11.0",
    "date": "2026-10-27"
-  },
-  "new": false
- },
- {
-  "id": "openwrt",
-  "version": "2.32.5",
-  "date": "2026-12-17",
-  "changes": [
-   "Device page in areas (tabs)",
-   "Open LuCI and SSH on the WAN side for chosen addresses",
-   "Send every DNS lookup through a VPN connection",
-   "Switch DHCP and DNS for the home network on"
-  ],
-  "added": {
-   "version": "2.32.0",
-   "date": "2026-12-16"
   },
   "new": false
  },
