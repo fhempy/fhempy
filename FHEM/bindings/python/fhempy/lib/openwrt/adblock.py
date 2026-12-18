@@ -81,6 +81,27 @@ def stats_of(service, raw):
     return stats
 
 
+# the option the web interface switches; the init script stays enabled for
+# boot (GL.iNet AdGuard Home), so the option is what counts when it is there
+OPTIONS = {
+    "adguardhome": ("adguardhome", "enabled"),
+    "AdGuardHome": ("adguardhome", "enabled"),
+    "adblock": ("adblock", "adb_enabled"),
+    "simple-adblock": ("simple-adblock", "enabled"),
+}
+
+
+def apply_options(found, state):
+    """enabled as LuCI / the GL.iNet interface shows it"""
+    for name, entry in found.items():
+        config, option = OPTIONS.get(name, (None, None))
+        for section in state.get(config, {}).values() if config else ():
+            if option in section:
+                entry["enabled"] = str(section[option]) in ("1", "on", "true", "yes")
+                break
+    return found
+
+
 def pick(found):
     """the blocker in use: the one which is on, else the first found"""
     for name, entry in found.items():
@@ -137,7 +158,7 @@ class AdblockMixin:
     AFTER_UPDATE = ["adblock_readings"]
 
     def adblock_found(self):
-        return parse_status(self.sections.get("adblock"))
+        return apply_options(parse_status(self.sections.get("adblock")), self.uci)
 
     async def adblock_readings(self):
         found = self.adblock_found()
@@ -225,4 +246,5 @@ class AdblockMixin:
                 f'owSwitch(this,{name},"adblock on","adblock off",true)',
                 "Ad blocker on/off",
             ),
+            wide=True,
         )

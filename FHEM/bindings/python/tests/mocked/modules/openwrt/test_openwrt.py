@@ -1854,6 +1854,12 @@ async def test_adblock(module):
     assert await module.set_adblock(module.hash, {"state": "off"}) is None
     assert module.router.uci["adguardhome"]["config"]["enabled"] == "0"
     assert "/etc/init.d/adguardhome stop" in module.router.commands
+    # GL.iNet switched off in its interface: init script stays enabled
+    module.router.adblock = "@@ adguardhome 1 0\n\n"
+    await module.update()
+    assert readings()["adblock"] == "off"
+    page = module.detail_html()
+    assert "not running" not in page and "owCard owWide" in page
 
 
 @pytest.mark.asyncio
