@@ -135,10 +135,12 @@ class BackupMixin:
         return None
 
     def backup_file(self, params):
-        file = os.path.basename(str(params.get("file") or ""))
-        if not FILE.match(file) or file not in [b[0] for b in self.backups()]:
-            raise ValueError(f"Unknown backup {file}")
-        return os.path.join(self.backup_folder(), file)
+        wanted = str(params.get("file") or "")
+        # the path is built from the folder listing, never from the input
+        for file, _, _ in self.backups():
+            if file == wanted:
+                return os.path.join(self.backup_folder(), file)
+        raise ValueError("Unknown backup: see the list on the device page")
 
     async def set_backup_restore(self, hash, params):
         try:

@@ -177,10 +177,12 @@ class UpdatesMixin:
         if wanted == "all":
             names = [n for n in available if not held_back(n)]
         else:
-            names = [n.strip() for n in wanted.split(",") if n.strip()]
-            bad = [n for n in names if not PACKAGE.match(n)]
-            if bad:
-                return f"Unknown package name {bad[0]}"
+            asked = {n.strip() for n in wanted.split(",") if n.strip()}
+            unknown = sorted(asked - set(available))
+            if unknown:
+                return f"No update for {unknown[0]} (set updates_check looks again)"
+            # only names of the router's own list go into the command
+            names = [n for n in available if n in asked]
         if not names:
             return "No package updates (set updates_check looks again)"
         quoted = " ".join(shlex.quote(n) for n in names)
