@@ -4,7 +4,7 @@ month, last month, year, meter reading and the highest quarter hour power
 of the month, for consumption and (with a PV system) feed-in.
 """
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import aiohttp
 
@@ -15,6 +15,8 @@ DEFAULT_INTERVAL = 3600
 MIN_INTERVAL = 900
 # quarter hours of today and the days before for the chart
 CHART_DAYS = 7
+# years in the year view
+YEARS = 3
 
 
 class netzburgenland_smartmeter(generic.FhemModule):
@@ -27,6 +29,8 @@ class netzburgenland_smartmeter(generic.FhemModule):
         self._login_error = None
         self._lang = "en"
         self._quarters = {}
+        self._daily = {}
+        self._monthly = {}
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -160,12 +164,13 @@ class netzburgenland_smartmeter(generic.FhemModule):
             return
         now = datetime.now(api.TZ)
         results = {}
-        quarters = {}
+        quarters, daily, monthly = {}, {}, {}
         for flow, info in point["flows"].items():
-            results[flow], quarters[flow] = await self._load_flow(
+            result, quarters[flow], daily[flow], monthly[flow] = await self._load_flow(
                 client, point, info, now
             )
-        self._quarters = quarters
+            results[flow] = result
+        self._quarters, self._daily, self._monthly = quarters, daily, monthly
         await self._write_readings(point, results)
 
     async def _update_points(self, points):
@@ -227,10 +232,33 @@ class netzburgenland_smartmeter(generic.FhemModule):
             )
         return daily, latest_readings
 
+    async def _load_monthly(self, client, point, info, first, end):
+        """{(year, month): kWh} for the year view, {} if the portal
+        doesn't deliver monthly values (the chart then sums the days)"""
+        ids = info["daily"] or ([info["q15"]] if info["q15"] else [])
+        monthly = {}
+        try:
+            for value_id in ids:
+                for start, value, _ in await client.values(
+                    point, value_id, info["type"], first, end, "monthly"
+                ):
+                    if value is not None:
+                        local = start.astimezone(api.TZ)
+                        key = (local.year, local.month)
+                        monthly[key] = monthly.get(key, 0.0) + value
+        except api.LoginError:
+            raise
+        except api.NetzBurgenlandError as exc:
+            self.logger.debug(f"No monthly values: {exc}")
+            return {}
+        return monthly
+
     async def _load_flow(self, client, point, info, now):
         today = now.date()
-        last_month_start = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
-        first = min(today.replace(month=1, day=1), last_month_start)
+        # days of the last 12 months (week and month view, readings)
+        first = today.replace(day=1)
+        for _ in range(12):
+            first = (first - timedelta(days=1)).replace(day=1)
         daily, latest_readings = await self._load_daily(
             client,
             point,
@@ -260,7 +288,14 @@ class netzburgenland_smartmeter(generic.FhemModule):
         if result["reading"] is None and latest_readings:
             result["reading"] = round(sum(latest_readings), 3)
         result["max_power"] = max_power
-        return result, quarter
+        monthly = await self._load_monthly(
+            client,
+            point,
+            info,
+            api.local_midnight(date(today.year - YEARS + 1, 1, 1)),
+            api.local_midnight(today + timedelta(days=1)),
+        )
+        return result, quarter, daily, monthly
 
     async def _write_readings(self, point, results):
         await fhem.readingsBeginUpdate(self.hash)
@@ -332,7 +367,12 @@ class netzburgenland_smartmeter(generic.FhemModule):
     def chart_html(self):
         today = datetime.now(api.TZ).date()
         return chart.render(
-            self.hash["NAME"], self._quarters, today, self._lang, CHART_DAYS
+            self.hash["NAME"],
+            self._quarters,
+            today,
+            self._lang,
+            daily=self._daily,
+            monthly=self._monthly,
         )
 
     def get_quarter_hours(self, hash, params):
