@@ -371,6 +371,11 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `set <name> backup_restore <file>` puts a backup back on the router, which restarts. `backup_delete <file>` deletes one.
 - Backups stay when the FHEM device is deleted, so a new device can restore them.
 
+## Restart and internet connection
+
+- `set <name> reboot` restarts the router. `set <name> reboot_schedule time=04:30 weekdays=Sun` restarts it regularly (every day without `weekdays`, `time=off` removes it); restarts planned in LuCI's Scheduled Tasks or the GL.iNet interface are shown.
+- Readings: `internet` (ok/down, the router pings 1.1.1.1, 8.8.8.8 or 9.9.9.9), `wan_state` (up/down), `wan_uptime`, `router_uptime`, `reboot_schedule`.
+
 ## Attributes
 
 | Attribute | Default | |
@@ -401,6 +406,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `ddns_<entry>`: registered address of a DDNS entry, `waiting` or `off`
 - `updates_packages`, `firmware_version`, `firmware_update` (newer release, none or installing)
 - `backup_last`, `backup_count`: newest backup of the router settings in FHEM
+- `internet`, `wan_state`, `wan_uptime`, `router_uptime`, `reboot_schedule`: connection state and planned restart
 
 ## How it works
 

@@ -42,6 +42,7 @@ from .adblock import AdblockMixin
 from .ddns import DdnsMixin
 from .updates import UpdatesMixin
 from .backup import BackupMixin
+from .power import PowerMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
@@ -91,6 +92,7 @@ TAB_OF = {
     "access_html": "system",
     "updates_html": "system",
     "backup_html": "system",
+    "power_html": "system",
 }
 TAB_ORDER = list(TAB_OF)
 # how often the public address is looked up when the router has none itself
@@ -223,6 +225,7 @@ class openwrt(
     DdnsMixin,
     UpdatesMixin,
     BackupMixin,
+    PowerMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):
@@ -446,7 +449,6 @@ class openwrt(
                     "directly to the internet.",
                 },
                 "hotspot_off": {"help": "Delete the own Wi-Fi."},
-                "reboot": {"help": "Restart the router."},
                 **self.extension_config("SETS"),
             }
         )
@@ -1851,11 +1853,6 @@ class openwrt(
         except RouterError as err:
             return f"Failed: {err}"
         await self.save_config()
-        return None
-
-    async def set_reboot(self, hash, params):
-        await self.router.run("(sleep 1; reboot) >/dev/null 2>&1 &")
-        self.router.drop()
         return None
 
     # --- device page ---
