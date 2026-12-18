@@ -1882,7 +1882,7 @@ async def test_updates(module):
     module.router.check_out = OPKG_CHECK
     module._updates_running = False
     await module.update()
-    await wait_for(lambda: module.config.get("updates"))
+    await wait_for(lambda: "updates_packages" in readings())
     r = readings()
     assert r["updates_packages"] == 2 and r["firmware_update"] == "24.10.5"
     page = module.detail_html()
