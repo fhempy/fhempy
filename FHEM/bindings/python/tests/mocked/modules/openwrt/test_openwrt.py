@@ -165,6 +165,7 @@ class FakeRouter:
         self.cron = ""
         self.internet = True
         self.sqm = False
+        self.etherwake = False
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -307,6 +308,13 @@ class FakeRouter:
             return (0 if self.has_wg else 1), ""
         if command == vpn.HAS_NFTSET_COMMAND:
             return (0 if self.nftset else 1), ""
+        from fhempy.lib.openwrt import wol
+
+        if "etherwake -D" in command and not self.etherwake:
+            return wol.MISSING, ""
+        if command == wol.INSTALL:
+            self.etherwake = True
+            return 0, ""
         if command.startswith("f=/etc/crontabs/root"):
             import shlex
 
@@ -2061,3 +2069,27 @@ async def test_sqm(module):
     assert "fh_sqm" not in module.router.uci["sqm"]
     assert await module.set_sqm(module.hash, {"state": "off"}) is None
     assert module.router.uci["sqm"]["eth1"]["enabled"] == "0"
+
+
+@pytest.mark.asyncio
+async def test_wake_on_lan(module):
+    """offline devices get Wake up in their menu, etherwake is installed when
+    missing, targets of LuCI's Wake on LAN are shown"""
+    from fhempy.lib.openwrt import wol
+
+    await module.update()
+    assert not module.clients[TV].get("online")
+    page = module.detail_html()
+    assert f"wake {TV}" in page and f"wake {PHONE}" not in page
+    assert await module.set_wake(module.hash, {"device": TV}) is None
+    assert wol.INSTALL in module.router.commands
+    assert wol.wake_command("br-lan", TV) in module.router.commands
+    assert readings()["wake_last"]
+    module.router.uci["etherwake"] = {
+        "cfg01": {".type": "target", "name": "NAS", "mac": "AA:BB:CC:DD:EE:09"}
+    }
+    await module.update()
+    assert "Wake-on-LAN" in module.detail_html()
+    assert await module.set_wake(module.hash, {"device": "nas"}) is None
+    assert wol.wake_command("br-lan", "aa:bb:cc:dd:ee:09") in module.router.commands
+    assert "Unknown device" in await module.set_wake(module.hash, {"device": "x"})
