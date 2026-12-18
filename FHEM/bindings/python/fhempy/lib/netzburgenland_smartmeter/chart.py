@@ -412,6 +412,9 @@ border:1px solid color-mix(in srgb,currentColor 18%,transparent)}
 .nbsm-nav button:disabled{opacity:.3;cursor:default}
 .nbsm-label{font-weight:bold;min-width:10em;text-align:center}
 .nbsm-sum{margin:6px 0 8px}
+.nbsm-tip{min-height:1.4em;margin:2px 0;font-weight:bold}
+.nbsm rect{cursor:pointer}
+.nbsm rect.sel{stroke:currentColor;stroke-width:2}
 .nbsm-dot{display:inline-block;width:10px;height:10px;border-radius:3px;
 margin-right:5px}
 </style>"""
@@ -433,7 +436,19 @@ function show(){
  r.querySelector(".nbsm-label").textContent=list[i]?list[i].dataset.label:"";
  r.querySelector(".nbsm-prev").disabled=i>=list.length-1;
  r.querySelector(".nbsm-next").disabled=i<=0;
+ tip("");
 }
+function tip(t,rect){
+ r.querySelector(".nbsm-tip").textContent=t;
+ r.querySelectorAll("rect.sel").forEach(function(e){e.classList.remove("sel");});
+ if(rect)rect.classList.add("sel");
+}
+r.addEventListener("click",function(e){
+ var rect=e.target.closest?e.target.closest("rect"):null;
+ if(!rect||!r.contains(rect))return;
+ var t=rect.querySelector("title");
+ if(rect.classList.contains("sel"))tip("");else tip(t?t.textContent:"",rect);
+});
 r.querySelectorAll(".nbsm-seg button").forEach(function(b){
  b.addEventListener("click",function(){view=b.dataset.v;show();});});
 r.querySelector(".nbsm-prev").addEventListener("click",function(){
@@ -466,6 +481,7 @@ def render(name, quarters, today, lang="en", daily=None, monthly=None):
         '<span class="nbsm-label"></span>'
         f'<button type="button" class="nbsm-next" title="{text["next"]}">'
         "&#8250;</button></div>"
+        '<div class="nbsm-tip"></div>'
     )
     for view in VIEWS:
         for label, summary, svg in data[view]:

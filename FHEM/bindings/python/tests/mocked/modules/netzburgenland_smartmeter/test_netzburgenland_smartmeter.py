@@ -345,6 +345,7 @@ async def test_chart_views_and_get(mocker, portal):
     assert page.count('data-view="year"') == 3
     assert 'data-label="2024"' in page
     assert 'type="button"' in page and "<script>" in page
+    assert 'class="nbsm-tip"' in page
     assert "Verbrauch <b>19.50 kWh</b>" in page and "bis 19:30" in page
     assert "Verbrauch 19:15-19:30: 0.25 kWh (1 kW)" in page
     # year view: monthly values of the portal (250 + 50)
