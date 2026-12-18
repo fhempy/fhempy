@@ -11,7 +11,7 @@ import json
 import re
 import time
 
-from . import adblock
+from . import adblock, ddns
 
 MAC = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 MARK = "##fhempy "
@@ -38,6 +38,8 @@ echo '##fhempy nlbw'; if command -v nlbw >/dev/null; then
 echo '##fhempy cron'; cat /etc/crontabs/root 2>/dev/null
 """ + (
     adblock.STATUS
+    + "\n"
+    + ddns.STATUS
     + """
 echo '##fhempy end'
 """
