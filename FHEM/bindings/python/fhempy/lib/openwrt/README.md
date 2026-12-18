@@ -336,6 +336,12 @@ set router rule_remove nogames
 of the device list (`src_mac`), `time` uses the firewall's own time plan (`start_time`/`stop_time`/`weekdays`, also
 across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic Rules*).
 
+## Parental control
+
+- `set <name> internet_pause <device>` blocks the internet of a device at once (MAC, IP or name), running connections are cut. `internet_resume <device>` lifts it. In the device list: ⋯ → Pause internet.
+- `set <name> internet_times <device> blocked=20:00-07:00 weekdays=Mon,Tue` blocks it at times (every day if `weekdays` is empty), `blocked=none` removes it.
+- Both are normal firewall rules (`fh_pause_<mac>`, `fh_times_<mac>`) and can be changed or switched off in LuCI. The parental control of the GL.iNet interface is read and shown (badge "router"), fhempy does not change it.
+
 ## Attributes
 
 | Attribute | Default | |
@@ -360,6 +366,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `tunnel_<interface>_state` (`connected`, `disconnected`, `off`), `_last_handshake`, `_received_mb`, `_sent_mb`
 - `setup`, `setup_log`, `<site>_setup`: progress of the setup via SSH
 - `traffic_rules`: number of active traffic rules
+- `internet_<mac without colons>`: paused, times … or free per device with limits (`internet_<mac>_name` holds its name)
 
 ## How it works
 

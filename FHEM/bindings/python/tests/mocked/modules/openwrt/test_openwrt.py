@@ -1641,3 +1641,50 @@ async def test_traffic_rules(module):
     )
     assert await module.set_rule_remove(module.hash, {"name": "nogames"}) is None
     assert "fh_rule_nogames" not in fw
+
+
+@pytest.mark.asyncio
+async def test_parental_control(module):
+    """pause a device, block it at times, show the router's own parental
+    control groups (GL.iNet)"""
+    module.router.uci["parental_control"] = {
+        "kids": {".type": "group", "name": "Kinder", "macs": [TV], "enable": "1"}
+    }
+    await module.update()
+    fw = module.router.uci["firewall"]
+    page = module.detail_html()
+    assert "Parental control" in page and "Kinder" in page
+    assert "parental control (router)" in page
+    assert (
+        await module.set_internet_pause(module.hash, {"device": "phone-anna"}) is None
+    )
+    rule = fw["fh_pause_aabbccddee01"]
+    assert rule["src_mac"] == [PHONE] and rule["target"] == "REJECT"
+    assert rule["dest"] == "wan"
+    assert readings()["internet_aabbccddee01"] == "paused"
+    page = module.detail_html()
+    assert "internet paused" in page and "Resume internet" in page
+    assert await module.set_internet_resume(module.hash, {"device": PHONE}) is None
+    assert "fh_pause_aabbccddee01" not in fw
+    assert (
+        await module.set_internet_times(
+            module.hash,
+            {"device": "phone-anna", "blocked": "20:00-07:00", "weekdays": "sun,mon"},
+        )
+        is None
+    )
+    rule = fw["fh_times_aabbccddee01"]
+    assert rule["start_time"] == "20:00:00" and rule["stop_time"] == "07:00:00"
+    assert rule["weekdays"] == "Sun Mon"
+    assert readings()["internet_aabbccddee01"] == "times Sun Mon 20:00-07:00"
+    assert "Unknown device" in await module.set_internet_pause(
+        module.hash, {"device": "nobody"}
+    )
+    assert (
+        await module.set_internet_times(
+            module.hash, {"device": "phone-anna", "blocked": "none"}
+        )
+        is None
+    )
+    assert "fh_times_aabbccddee01" not in fw
+    assert readings()["internet_aabbccddee01"] == "free"
