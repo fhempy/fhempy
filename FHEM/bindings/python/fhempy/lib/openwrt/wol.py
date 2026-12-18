@@ -1,5 +1,6 @@
 """Wake-on-LAN: the router sends the magic packet into the home network
-(etherwake, the tool of LuCI's Wake on LAN page; installed when missing).
+(etherwake, the tool of LuCI's Wake on LAN page; without it the function
+is offered in "More functions").
 Devices of the list get "Wake up" in their menu while they are offline;
 targets saved in /etc/config/etherwake are shown too."""
 
@@ -67,8 +68,7 @@ class WolMixin:
         try:
             status, out = await self.router.run(command)
             if status == MISSING:
-                await self.router.check(INSTALL, limit=600)
-                status, out = await self.router.run(command)
+                return "etherwake is not installed: set wol_install (More functions)"
             if status != 0:
                 lines = [x for x in out.splitlines() if x.strip()]
                 raise RouterError(lines[-1] if lines else f"exit code {status}")
@@ -78,7 +78,7 @@ class WolMixin:
         return None
 
     def wol_buttons(self, client):
-        if client.get("online") or client.get("band"):
+        if client.get("online") or client.get("band") or not self.has_wol():
             # phones and laptops in the Wi-Fi don't wake up this way
             return {}
         name = self.js_name()

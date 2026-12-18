@@ -11,7 +11,7 @@ import json
 import re
 import time
 
-from . import adblock, ddns, power, sqm
+from . import adblock, ddns, extras, power, sqm
 
 MAC = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 MARK = "##fhempy "
@@ -46,6 +46,8 @@ echo '##fhempy cron'; cat /etc/crontabs/root 2>/dev/null
     + power.STATUS
     + "\n"
     + sqm.STATUS
+    + "\n"
+    + extras.STATUS
     + """
 echo '##fhempy end'
 """

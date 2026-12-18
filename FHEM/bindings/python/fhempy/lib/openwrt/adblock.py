@@ -188,16 +188,8 @@ class AdblockMixin:
         found = self.adblock_found()
         service = pick(found)
         if not service:
-            return ui.card(
-                "shield",
-                "Ad blocker",
-                "Blocks ads and trackers for all devices (DNS based).",
-                body=ui.button(
-                    "Install adblock", f'owCmd({name},"adblock_install")', "primary"
-                )
-                + "<p class='owNote'>Lists and settings afterwards in LuCI → "
-                "Services → Adblock.</p>",
-            )
+            # offered in "More functions" (System)
+            return ""
         entry = found[service]
         stats = entry["stats"]
         parts = []

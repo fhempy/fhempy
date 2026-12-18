@@ -30,10 +30,17 @@ in `/etc/config/wireguard_server`) are recognised too: fhempy shows the server, 
 speed and the QR code of devices with a stored key. Switching it on or off and adding or removing devices stays in the
 router's own web interface, fhempy refuses these commands for such a server.
 
-**The device page has five areas** (tabs, the browser remembers the last one): *Devices* (who is at home),
-*VPN* (VPN server and VPN connections of the router), *Wi-Fi* (Wi-Fi networks, Wi-Fi name and password, guest Wi-Fi,
-own Wi-Fi; missing on routers without Wi-Fi), *Network* (internet and home network, port forwards) and *System*
-(name, time zone, root password). The chips at the top (internet, devices, VPN) open their area.
+**The device page has six areas** (tabs, the browser remembers the last one): *Devices* (who is at home, data
+usage, Wake-on-LAN), *VPN* (VPN server and VPN connections of the router), *Wi-Fi* (Wi-Fi networks, Wi-Fi name and
+password, Wi-Fi times, guest Wi-Fi, own Wi-Fi; missing on routers without Wi-Fi), *Security* (traffic rules,
+parental control, ad blocker, access from the WAN side), *Network* (internet and home network, DHCP/DNS, port
+forwards, dynamic DNS, SQM) and *System* (name, time zone, root password, updates, backup, restart, more
+functions). The chips at the top (internet, devices, VPN) open their area.
+
+**Only what the router can do is shown.** A function that needs a package the router doesn't have (data usage:
+nlbwmon, ad blocker: adblock, dynamic DNS: ddns-scripts, SQM: sqm-scripts, Wake-on-LAN: etherwake, firmware upgrade:
+owut) has no card of its own; it is listed in *System > More functions* with the package and the free flash space,
+and installed only with a click there (or the `*_install` set command).
 
 Works with OpenWrt 22.03 and newer (firewall4). WireGuard is installed on the router by itself when needed.
 
