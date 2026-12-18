@@ -106,6 +106,10 @@ TAB_OF = {
     "extras_html": "system",
 }
 TAB_ORDER = list(TAB_OF)
+END = "</div>"
+END2 = "</div></div>"
+LIST = "<div class='owList'>"
+VPN_SERVER = "VPN server"
 # how often the public address is looked up when the router has none itself
 PUBLIC_IP_EVERY = 3600
 CLIENT_NAME = re.compile(r"^[A-Za-z0-9_]{1,20}$")
@@ -926,15 +930,12 @@ class openwrt(
         readings = {}
         primary = self.server_interface()
         server = self.server()
-        readings["vpn_server"] = (
-            "off"
-            if not server
-            else "stopped"
-            if server["disabled"]
-            else "running"
-            if primary in self.dump
-            else "starting"
-        )
+        if not server:
+            readings["vpn_server"] = "off"
+        elif server["disabled"]:
+            readings["vpn_server"] = "stopped"
+        else:
+            readings["vpn_server"] = "running" if primary in self.dump else "starting"
         if server:
             readings["vpn_endpoint"] = f"{self.endpoint() or '-'}:{server['port']}"
         for iface in self.server_interfaces():
@@ -1912,7 +1913,7 @@ class openwrt(
                 "of the router: you find it in LuCI (Network &gt; Interfaces, "
                 "Firewall, Wireless) and can change it there.</p>"
             )
-        parts.append("</div>")
+        parts.append(END)
         return "".join(parts)
 
     def tabs_html(self):
@@ -2015,7 +2016,7 @@ class openwrt(
                 f'".owRoot"),"{tab}")\'>{c}</a>'
                 for tab, c in chips
             )
-            + "</div></div>"
+            + END2
         )
 
     def setup_html(self):
@@ -2050,7 +2051,7 @@ class openwrt(
                 body=body,
                 wide=True,
             )
-            + "</div>"
+            + END
         )
 
     def clients_html(self):
@@ -2128,10 +2129,10 @@ class openwrt(
         )
         body = (
             search
-            + "<div class='owList'>"
+            + LIST
             + ("".join(online_rows) or "<div class='owEmpty'>No device online</div>")
             + offline
-            + "</div>"
+            + END
         )
         return ui.card(
             "devices",
@@ -2149,7 +2150,7 @@ class openwrt(
         if vendor and server["disabled"]:
             return ui.card(
                 "shield",
-                "VPN server",
+                VPN_SERVER,
                 "The router's own WireGuard server is switched off. Switch it on "
                 "in the router's web interface.",
                 wide=True,
@@ -2157,7 +2158,7 @@ class openwrt(
         if not server or server["disabled"]:
             return ui.card(
                 "shield",
-                "VPN server",
+                VPN_SERVER,
                 "Reach your home from anywhere: phones and laptops get a QR code. "
                 "No port forwarding needed.",
                 side=ui.button(
@@ -2294,7 +2295,7 @@ class openwrt(
         body = (
             "<div class='owList owVpn'>"
             + ("".join(rows) or "<div class='owEmpty'>No devices yet</div>")
-            + "</div>"
+            + END
             + self.speed_script()
             + adds
         )
@@ -2309,7 +2310,7 @@ class openwrt(
         )
         return ui.card(
             "shield",
-            "VPN server",
+            VPN_SERVER,
             f"{connected} of {len(rows)} connected · address for the devices "
             f"<b>{endpoint}</b>",
             side=total + switch,
@@ -2387,7 +2388,7 @@ class openwrt(
                 f"<input class='owDnsIp' value='{dns}' placeholder='10.2.0.1'>",
                 "from the configuration, comma separated",
             )
-            + "</div></div>"
+            + END2
         )
         services = settings.get("services") or []
         choices = "".join(
@@ -2414,7 +2415,7 @@ class openwrt(
             "<div class='owForm'><div class='owGrid'>"
             + "".join(parts)
             + services_html
-            + "</div></div>"
+            + END2
         )
 
     def tunnels_html(self):
@@ -2492,9 +2493,9 @@ class openwrt(
             else "The router connects to a VPN elsewhere (FRITZ!Box, fhempy "
             "wireguard, a VPN provider)."
         )
-        body = (
-            "<div class='owList'>" + "".join(rows) + "</div>" if rows else ""
-        ) + ui.add("New VPN connection", import_form)
+        body = (LIST + "".join(rows) + END if rows else "") + ui.add(
+            "New VPN connection", import_form
+        )
         return ui.card(
             "link", "VPN connections of the router", sub, body=body, wide=True
         )
@@ -2529,7 +2530,7 @@ class openwrt(
             )
         text = wifi_qr_text(info["ssid"], info["password"])
         body = (
-            "<div class='owList'>"
+            LIST
             + ui.row(
                 "off" if info["disabled"] else "on",
                 html.escape(info["ssid"]),
@@ -2558,7 +2559,7 @@ class openwrt(
                     f" onchange='owCmd({name},\"hotspot_via via=\"+this.value)'",
                 ),
             )
-            + "</div>"
+            + END
         )
         return ui.card(
             "wifi",

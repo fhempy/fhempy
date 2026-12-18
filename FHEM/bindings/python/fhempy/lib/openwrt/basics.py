@@ -17,6 +17,7 @@ from .uci import as_list
 HOSTNAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 ZONE = re.compile(r"^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$")
 COUNTRY = re.compile(r"^[A-Z]{2}$")
+STATIC_NEXT = "</div><div class='owWanStatic'>"
 ZONEINFO = "/usr/share/zoneinfo"
 
 
@@ -428,13 +429,13 @@ class SetupMixin:
                 "password",
                 " autocomplete='new-password'",
             )
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("Address", "wan_ip", wan.get("ipaddr"))
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("Netmask", "wan_netmask", wan.get("netmask") or "255.255.255.0")
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("Gateway", "wan_gateway", wan.get("gateway"))
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("DNS servers", "wan_dns", " ".join(as_list(wan.get("dns"))))
             + "</div></div></fieldset>"
         )

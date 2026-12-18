@@ -12,11 +12,22 @@ from .router import RouterError
 
 ACCESS_RULE = "fh_wan_access"
 HOME = "home"
+BOTH = "luci,ssh"
+TYPE = ".type"
 SERVICES = {
-    "luci,ssh": "LuCI and SSH",
+    BOTH: "LuCI and SSH",
     "luci": "LuCI only",
     "ssh": "SSH only",
 }
+
+
+def services_of(luci, ssh):
+    """ "luci", "ssh" or both of the open ports"""
+    if luci and not ssh:
+        return "luci"
+    if ssh and not luci:
+        return "ssh"
+    return BOTH
 
 
 def port_of(listen):
@@ -30,7 +41,7 @@ def luci_ports(state):
     settings (e.g. nginx on GL.iNet)"""
     ports = []
     for section in state.get("uhttpd", {}).values():
-        if section.get(".type") != "uhttpd":
+        if section.get(TYPE) != "uhttpd":
             continue
         for option in ("listen_http", "listen_https"):
             for listen in uci.as_list(section.get(option)):
@@ -43,7 +54,7 @@ def luci_ports(state):
 def ssh_ports(state):
     ports = []
     for section in state.get("dropbear", {}).values():
-        if section.get(".type") != "dropbear" or section.get("enable") == "0":
+        if section.get(TYPE) != "dropbear" or section.get("enable") == "0":
             continue
         port = int(section.get("Port") or 22)
         if port not in ports:
@@ -61,11 +72,7 @@ def access_info(state):
     ssh = bool(ports & set(ssh_ports(state)))
     return {
         "sources": uci.as_list(rule.get("src_ip")),
-        "services": "luci"
-        if luci and not ssh
-        else "ssh"
-        if ssh and not luci
-        else "luci,ssh",
+        "services": services_of(luci, ssh),
         "ports": str(rule.get("dest_port") or ""),
         "enabled": rule.get("enabled") != "0",
     }
@@ -124,7 +131,7 @@ def access_batch(state, sources, services, wan_zone):
     if "ssh" in services:
         # dropbear limited to an interface (e.g. lan) doesn't answer on WAN
         for name, section in state.get("dropbear", {}).items():
-            if section.get(".type") == "dropbear" and section.get("Interface"):
+            if section.get(TYPE) == "dropbear" and section.get("Interface"):
                 batch.delete("dropbear", name, "Interface")
     return batch
 
@@ -156,9 +163,9 @@ class AccessMixin:
 
     async def set_wan_access(self, hash, params):
         await self.ensure_state()
-        services = str(params.get("services") or "luci,ssh").replace(" ", "").lower()
+        services = str(params.get("services") or BOTH).replace(" ", "").lower()
         if services == "ssh,luci":
-            services = "luci,ssh"
+            services = BOTH
         if services not in SERVICES:
             return "services: luci,ssh, luci or ssh"
         try:
@@ -219,7 +226,7 @@ class AccessMixin:
                 ui.select(
                     "services",
                     list(SERVICES.items()),
-                    info["services"] if info else "luci,ssh",
+                    info["services"] if info else BOTH,
                 ),
             ),
             "Save" if info else "Open",

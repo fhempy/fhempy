@@ -78,6 +78,15 @@ def block_rule(state, section, label, mac, lan, wan, **times):
     return batch
 
 
+def kid_state(entry):
+    """reading of a device: paused, times ... or free"""
+    if entry["pause"]:
+        return "paused"
+    if entry.get("times"):
+        return "times " + entry["times"]
+    return "free"
+
+
 class KidsMixin:
     SETS = {
         "internet_pause": {
@@ -111,13 +120,7 @@ class KidsMixin:
         for mac, entry in entries.items():
             client = self.clients.get(mac) or {}
             alias = mac_key(mac)
-            readings[f"internet_{alias}"] = (
-                "paused"
-                if entry["pause"]
-                else ("times " + entry["times"])
-                if entry.get("times")
-                else "free"
-            )
+            readings[f"internet_{alias}"] = kid_state(entry)
             if client.get("name"):
                 readings[f"internet_{alias}_name"] = client["name"]
         if readings:

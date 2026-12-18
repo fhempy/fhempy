@@ -15,6 +15,7 @@ from .router import RouterError
 GUEST = "fhguest"
 GUEST_NETWORKS = ["10.45.0.0/24", "10.46.0.0/24", "172.31.45.0/24"]
 CRON_MARK = "# fhempy guest wifi"
+TITLE = "Guest Wi-Fi"
 SCHEDULE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)-([01]?\d|2[0-3]):([0-5]\d)$")
 
 
@@ -147,6 +148,13 @@ def schedule_of(cron):
     return "-".join(times[:2]) if len(times) >= 2 else None
 
 
+def guest_state(info):
+    """reading guest_wifi: none, on or off"""
+    if not info:
+        return "none"
+    return "on" if info["on"] else "off"
+
+
 class GuestMixin:
     SETS = {
         "guest_wifi_on": {
@@ -208,7 +216,7 @@ class GuestMixin:
     async def guest_readings(self):
         info = self.guest_info()
         await self.set_readings(
-            guest_wifi="none" if not info else "on" if info["on"] else "off",
+            guest_wifi=guest_state(info),
             guest_clients=len(self.guest_clients(info)),
         )
 
@@ -296,7 +304,7 @@ class GuestMixin:
             # a guest Wi-Fi set up in LuCI: shown, changed there
             return ui.card(
                 "guest",
-                "Guest Wi-Fi",
+                TITLE,
                 f"{sum(1 for w in existing if w['on'])} of {len(existing)} on · "
                 "set up in LuCI, change it there",
                 body="<div class='owList'>" + self.wifi_rows(existing) + "</div>",
@@ -320,7 +328,7 @@ class GuestMixin:
             )
             return ui.card(
                 "guest",
-                "Guest Wi-Fi",
+                TITLE,
                 "Internet for guests, without access to your devices and to the "
                 "other guests.",
                 body=ui.add("Set up", form),
@@ -362,7 +370,7 @@ class GuestMixin:
         )
         return ui.card(
             "guest",
-            "Guest Wi-Fi",
+            TITLE,
             f"{'on' if info['on'] else 'off'} · {len(guests)} guests online",
             side=ui.switch(
                 info["on"],

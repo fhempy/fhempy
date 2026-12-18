@@ -14,11 +14,12 @@ from .router import RouterError
 RULE_PREFIX = "fh_rule"
 RULE_NAME = re.compile(r"^[A-Za-z0-9_]{1,20}$")
 TARGETS = ("ACCEPT", "REJECT", "DROP")
+TCP_UDP = "tcp udp"
 PROTOS = {
     "tcp": ["tcp"],
     "udp": ["udp"],
     "both": ["tcp", "udp"],
-    "tcp udp": ["tcp", "udp"],
+    TCP_UDP: ["tcp", "udp"],
     "icmp": ["icmp"],
     "any": ["all"],
     "all": ["all"],
@@ -69,7 +70,7 @@ def rules(state):
                 "enabled": rule.get("enabled") != "0",
                 "src": rule.get("src") or "",
                 "dest": rule.get("dest") or "",
-                "proto": " ".join(protos) or "tcp udp",
+                "proto": " ".join(protos) or TCP_UDP,
                 "ports": str(rule.get("dest_port") or ""),
                 "from": ", ".join(sources),
                 "to": ", ".join(uci.as_list(rule.get("dest_ip"))),
@@ -261,7 +262,7 @@ class RulesMixin:
 
     def rule_row(self, rule, name):
         key = js_text(rule["section"])
-        what = rule["proto"].replace("tcp udp", "TCP+UDP").upper()
+        what = rule["proto"].replace(TCP_UDP, "TCP+UDP").upper()
         if rule["ports"]:
             what += " " + rule["ports"]
         sub = ui.meta(
