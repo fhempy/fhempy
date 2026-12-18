@@ -8,7 +8,7 @@ import shlex
 
 SECTION_NAME = re.compile(r"^[A-Za-z0-9_]{1,40}$")
 OPTION_NAME = re.compile(r"^[A-Za-z0-9_]{1,40}$")
-CONFIG_NAME = re.compile(r"^[a-z_]{1,20}$")
+CONFIG_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
 TYPE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 

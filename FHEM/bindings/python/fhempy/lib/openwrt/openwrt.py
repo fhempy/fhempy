@@ -38,6 +38,7 @@ from .dhcpdns import DhcpDnsMixin
 from .rules import RulesMixin
 from .kids import KidsMixin
 from .usage import UsageMixin
+from .adblock import AdblockMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
@@ -81,6 +82,7 @@ TAB_OF = {
     "dhcp_dns_html": "network",
     "forwards_html": "network",
     "rules_html": "network",
+    "adblock_html": "network",
     "basics_html": "system",
     "access_html": "system",
 }
@@ -211,6 +213,7 @@ class openwrt(
     RulesMixin,
     KidsMixin,
     UsageMixin,
+    AdblockMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):

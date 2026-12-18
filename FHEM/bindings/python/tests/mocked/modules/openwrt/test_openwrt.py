@@ -158,6 +158,7 @@ class FakeRouter:
         self.events = asyncio.Queue()
         self.has_wg = True
         self.nlbw = None
+        self.adblock = ""
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -252,6 +253,8 @@ class FakeRouter:
                 "running" if self.dnsmasq else "",
                 "##fhempy nlbw",
                 "missing" if self.nlbw is None else self.nlbw_json(),
+                "##fhempy adblock",
+                self.adblock,
                 "##fhempy uci",
                 render_uci(self.uci),
                 "##fhempy end",
@@ -1741,3 +1744,50 @@ def test_usage_new_day():
     assert store["day"][PHONE] == [100, 0] and store["month"][PHONE] == [300, 0]
     assert usage.parse_nlbw("missing") == ("missing", {})
     assert usage.human(1500000000) == "1.5 GB"
+
+
+@pytest.mark.asyncio
+async def test_adblock(module):
+    """the blocker that is there is shown and switched, GL.iNet's AdGuard Home
+    first; without one adblock is offered"""
+    from fhempy.lib.openwrt import adblock
+
+    await module.update()
+    assert "Install adblock" in module.detail_html()
+    assert readings()["adblock"] == "none"
+    assert "adblock_install" in await module.set_adblock(module.hash, {"state": "on"})
+    assert await module.set_adblock_install(module.hash, {}) is None
+    assert adblock.INSTALL in module.router.commands
+    # adblock package, switched off in LuCI
+    module.router.uci["adblock"] = {"global": {".type": "adblock", "adb_enabled": "0"}}
+    module.router.adblock = "@@ adblock 0 0\n" + json.dumps(
+        {"data": {"adblock_status": "disabled", "blocked_domains": "152 340"}}
+    )
+    await module.update()
+    r = readings()
+    assert r["adblock"] == "off" and r["adblock_blocked_domains"] == 152340
+    assert "152.340 domains blocked" in module.detail_html()
+    assert await module.set_adblock(module.hash, {"state": "on"}) is None
+    assert module.router.uci["adblock"]["global"]["adb_enabled"] == "1"
+    assert "/etc/init.d/adblock enable; /etc/init.d/adblock restart" in (
+        module.router.commands
+    )
+    # GL.iNet: AdGuard Home is on and has numbers
+    module.router.uci["adguardhome"] = {
+        "config": {".type": "adguardhome", "enabled": "1", "port": "3000"}
+    }
+    module.router.adblock = (
+        "@@ adguardhome 1 1\n"
+        + json.dumps({"num_dns_queries": 2000, "num_blocked_filtering": 300})
+        + "\n@@ adblock 0 0\n"
+    )
+    await module.update()
+    r = readings()
+    assert r["adblock"] == "on" and r["adblock_service"] == "AdGuard Home"
+    assert r["adblock_blocked"] == 300 and r["adblock_queries"] == 2000
+    page = module.detail_html()
+    assert "300 of 2.000 requests blocked (15 %)" in page
+    assert "also installed: adblock" in page
+    assert await module.set_adblock(module.hash, {"state": "off"}) is None
+    assert module.router.uci["adguardhome"]["config"]["enabled"] == "0"
+    assert "/etc/init.d/adguardhome stop" in module.router.commands
