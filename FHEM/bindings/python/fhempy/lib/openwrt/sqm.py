@@ -143,14 +143,8 @@ class SqmMixin:
     def sqm_html(self):
         name = self.js_name()
         if not self.sqm_installed() and not queues(self.uci):
-            return ui.card(
-                "network",
-                "Smart queue (SQM)",
-                "No lag in video calls and games while someone downloads.",
-                body=ui.button(
-                    "Install SQM", f'owCmd({name},"sqm_install")', "primary"
-                ),
-            )
+            # offered in "More functions" (System)
+            return ""
         section, opts = self.sqm_queue()
         enabled = opts.get("enabled") == "1"
         sub = (

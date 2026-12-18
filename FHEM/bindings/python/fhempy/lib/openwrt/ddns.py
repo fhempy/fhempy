@@ -211,14 +211,8 @@ class DdnsMixin:
         name = self.js_name()
         state, ips = self.ddns_run()
         if state == "missing" and not self.uci.get("ddns"):
-            return ui.card(
-                "globe",
-                "Dynamic DNS",
-                "A name for your internet address that stays the same.",
-                body=ui.button(
-                    "Install DDNS", f'owCmd({name},"ddns_install")', "primary"
-                ),
-            )
+            # offered in "More functions" (System)
+            return ""
         rows = []
         for entry in entries(self.uci):
             key = js_text(entry["section"])

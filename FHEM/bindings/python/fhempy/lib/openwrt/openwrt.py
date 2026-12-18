@@ -46,6 +46,7 @@ from .power import PowerMixin
 from .sqm import SqmMixin
 from .wol import WolMixin
 from .wifitime import WifiTimeMixin
+from .extras import ExtrasMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
@@ -74,12 +75,12 @@ TABS = [
     ("devices", "devices", "Devices"),
     ("vpn", "shield", "VPN"),
     ("wifi", "wifi", "Wi-Fi"),
+    ("security", "lock", "Security"),
     ("network", "network", "Network"),
     ("system", "gear", "System"),
 ]
 # which area the parts of the extensions go to, in this order
 TAB_OF = {
-    "kids_html": "devices",
     "usage_html": "devices",
     "wol_html": "devices",
     "wifi_html": "wifi",
@@ -87,18 +88,21 @@ TAB_OF = {
     "wifitime_html": "wifi",
     "guest_html": "wifi",
     "hotspot_html": "wifi",
+    # what may reach what: rules, children's times, ads, access from outside
+    "rules_html": "security",
+    "kids_html": "security",
+    "adblock_html": "security",
+    "access_html": "security",
     "network_html": "network",
     "dhcp_dns_html": "network",
     "forwards_html": "network",
-    "rules_html": "network",
-    "adblock_html": "network",
     "ddns_html": "network",
     "sqm_html": "network",
     "basics_html": "system",
-    "access_html": "system",
     "updates_html": "system",
     "backup_html": "system",
     "power_html": "system",
+    "extras_html": "system",
 }
 TAB_ORDER = list(TAB_OF)
 # how often the public address is looked up when the router has none itself
@@ -235,6 +239,7 @@ class openwrt(
     SqmMixin,
     WolMixin,
     WifiTimeMixin,
+    ExtrasMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):

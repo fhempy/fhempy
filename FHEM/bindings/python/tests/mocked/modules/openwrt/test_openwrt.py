@@ -166,6 +166,7 @@ class FakeRouter:
         self.internet = True
         self.sqm = False
         self.etherwake = False
+        self.tools = set()
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -270,6 +271,11 @@ class FakeRouter:
                 "ok" if self.internet else "",
                 "##fhempy sqm",
                 "installed" if self.sqm else "",
+                "##fhempy tools",
+                "\n".join(
+                    sorted(self.tools | ({"etherwake"} if self.etherwake else set()))
+                ),
+                "/dev/ubi0_1   20000   5000   14336  26% /overlay",
                 "##fhempy uci",
                 render_uci(self.uci),
                 "##fhempy end",
@@ -1480,11 +1486,11 @@ async def test_wan_problem_names_the_real_cause(module):
 
 @pytest.mark.asyncio
 async def test_page_has_areas(module):
-    """the page is split in tabs: devices, VPN, Wi-Fi, network, system;
+    """the page is split in tabs: devices, VPN, Wi-Fi, security, network, system;
     every part sits in its area"""
     page = module.detail_html()
     tabs = re.findall(r"data-tab='(\w+)'", page)
-    assert tabs == ["devices", "vpn", "wifi", "network", "system"]
+    assert tabs == ["devices", "vpn", "wifi", "security", "network", "system"]
 
     def panel(key):
         start = page.index(f"data-panel='{key}'")
@@ -1495,6 +1501,10 @@ async def test_page_has_areas(module):
     assert "VPN server" in panel("vpn") and "VPN connections" in panel("vpn")
     assert "Guest Wi-Fi" in panel("wifi") and "Own Wi-Fi" in panel("wifi")
     assert "Port forwards" in panel("network")
+    assert "Traffic rules" in panel("security") and "Parental control" in panel(
+        "security"
+    )
+    assert "Access from the WAN side" in panel("security")
     assert "Internet and home network" in panel("network")
     assert "<h4>Router</h4>" in panel("system") and "Wi-Fi name and password" in panel(
         "wifi"
@@ -1760,7 +1770,7 @@ async def test_data_usage(module, mocker):
 
     await module.update()
     page = module.detail_html()
-    assert "Install nlbwmon" in page
+    assert ">Data usage<" not in page and "usage_install" in page
     assert await module.set_usage_install(module.hash, {}) is None
     assert usage.INSTALL in module.router.commands
     # nlbwmon has history: it is not counted as today
@@ -1801,7 +1811,12 @@ async def test_adblock(module):
     from fhempy.lib.openwrt import adblock
 
     await module.update()
-    assert "Install adblock" in module.detail_html()
+    page = module.detail_html()
+    assert (
+        "Ad blocker" in page
+        and "adblock_install" in page
+        and "owSwitch" not in (page.split("Ad blocker")[0][-300:])
+    )
     assert readings()["adblock"] == "none"
     assert "adblock_install" in await module.set_adblock(module.hash, {"state": "on"})
     assert await module.set_adblock_install(module.hash, {}) is None
@@ -1850,7 +1865,7 @@ async def test_ddns(module):
     token = "".join(["duck", "dns", "-", "key"])
 
     await module.update()
-    assert "Install DDNS" in module.detail_html()
+    assert "ddns_install" in module.detail_html()
     assert "ddns_install" in await module.set_ddns_add(
         module.hash,
         {"name": "home", "domain": "x.duckdns.org", "service": "duckdns.org"},
@@ -1931,6 +1946,13 @@ async def test_updates(module):
     assert "No update for a;reboot" in await module.set_updates_install(
         module.hash, {"packages": "a;reboot"}
     )
+    assert "owut_install" in module.detail_html()
+    assert "owut is not installed" in await module.set_firmware_upgrade(module.hash, {})
+    assert await module.set_owut_install(module.hash, {}) is None
+    assert updates.INSTALL_OWUT in module.router.commands
+    module.router.tools.add("owut")
+    await module.update()
+    assert "Upgrade firmware" in module.detail_html()
     assert await module.set_firmware_upgrade(module.hash, {}) is None
     assert updates.OWUT_UPGRADE in module.router.commands
     assert readings()["firmware_update"] == "installing"
@@ -2027,7 +2049,7 @@ async def test_sqm(module):
     from fhempy.lib.openwrt import sqm
 
     await module.update()
-    assert "Install SQM" in module.detail_html()
+    assert "sqm_install" in module.detail_html()
     assert readings()["sqm"] == "missing"
     assert "sqm_install" in await module.set_sqm(module.hash, {"state": "on"})
     assert await module.set_sqm_install(module.hash, {}) is None
@@ -2080,9 +2102,15 @@ async def test_wake_on_lan(module):
     await module.update()
     assert not module.clients[TV].get("online")
     page = module.detail_html()
-    assert f"wake {TV}" in page and f"wake {PHONE}" not in page
-    assert await module.set_wake(module.hash, {"device": TV}) is None
+    # without etherwake: no menu item, offered in More functions
+    assert f"wake {TV}" not in page and "wol_install" in page
+    assert "wol_install" in await module.set_wake(module.hash, {"device": TV})
+    assert await module.set_wol_install(module.hash, {}) is None
     assert wol.INSTALL in module.router.commands
+    page = module.detail_html()
+    assert f"wake {TV}" in page and f"wake {PHONE}" not in page
+    assert "wol_install" not in page
+    assert await module.set_wake(module.hash, {"device": TV}) is None
     assert wol.wake_command("br-lan", TV) in module.router.commands
     assert readings()["wake_last"]
     module.router.uci["etherwake"] = {
@@ -2141,3 +2169,24 @@ async def test_wifi_schedule(module):
         c.startswith(f"uci set wireless.{ifaces[0]}.disabled=0")
         for c in module.router.commands
     )
+
+
+@pytest.mark.asyncio
+async def test_more_functions(module):
+    """functions without their package are not shown as cards, only listed
+    in More functions with package and free flash; nothing is installed
+    without a click"""
+    await module.update()
+    page = module.detail_html()
+    assert "More functions" in page and "free flash 14.0 MB" in page
+    for command in ("usage_install", "adblock_install", "ddns_install", "sqm_install"):
+        assert command in page
+    assert "sqm on" not in page
+    assert not any("install" in c for c in module.router.commands if "opkg" in c)
+    # all there: the card is gone
+    r = module.router
+    r.nlbw, r.sqm, r.ddnsrun, r.etherwake = {}, True, "", True
+    r.tools.add("owut")
+    r.adblock = "@@ adblock 1 1\n"
+    await module.update()
+    assert "More functions" not in module.detail_html()

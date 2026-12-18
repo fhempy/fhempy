@@ -127,15 +127,8 @@ class UsageMixin:
         name = self.js_name()
         state, _ = self.usage_state()
         if state == "missing":
-            return ui.card(
-                "devices",
-                "Data usage",
-                "Needs nlbwmon on the router (traffic accounting, also shown in LuCI).",
-                body=ui.button(
-                    "Install nlbwmon", f'owCmd({name},"usage_install")', "primary"
-                ),
-                wide=True,
-            )
+            # offered in "More functions" (System)
+            return ""
         if state == "stopped":
             return ui.card(
                 "devices",

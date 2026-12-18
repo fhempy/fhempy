@@ -28,7 +28,7 @@ if command -v apk >/dev/null; then
 else
   opkg update >/dev/null 2>&1; opkg list-upgradable 2>/dev/null
 fi"""
-INSTALL_OWUT = install_script("owut")
+INSTALL_OWUT = install_script("owut", optional=("luci-app-attendedsysupgrade",))
 # runs on after fhempy's connection is gone (the router restarts); the
 # output goes to the system log (logread -e fhempy-owut)
 OWUT_UPGRADE = (
@@ -215,10 +215,9 @@ class UpdatesMixin:
                 "GL.iNet firmware: update it in the GL.iNet interface "
                 "(System → Upgrade)"
             )
+        if not self.has_tool("owut"):
+            return "owut is not installed: set owut_install (More functions)"
         try:
-            status, _ = await self.router.run("command -v owut")
-            if status != 0:
-                await self.router.check(INSTALL_OWUT, limit=600)
             await self.router.check(OWUT_UPGRADE)
         except RouterError as err:
             return f"Failed: {err}"
@@ -246,13 +245,22 @@ class UpdatesMixin:
                 ui.row(
                     "warn" if newer else "on",
                     f"OpenWrt {ui.esc(version)}",
-                    f"OpenWrt {ui.esc(newer)} is available" if newer else "newest",
+                    (
+                        f"OpenWrt {ui.esc(newer)} is available"
+                        + (
+                            ""
+                            if self.has_tool("owut")
+                            else " · needs owut (More functions)"
+                        )
+                    )
+                    if newer
+                    else "newest",
                     ui.button(
                         "Upgrade firmware",
                         f'owCmd({name},"firmware_upgrade",true)',
                         "primary",
                     )
-                    if newer
+                    if newer and self.has_tool("owut")
                     else "",
                 )
             )
