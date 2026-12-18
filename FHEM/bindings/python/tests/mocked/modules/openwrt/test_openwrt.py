@@ -1583,3 +1583,61 @@ async def test_dns_through_tunnel(module):
     assert await module.set_tunnel_remove(module.hash, {"tunnel": "wg_holiday"}) is None
     assert dnsmasq["server"] == ["/fritz.box/192.168.178.1"]
     assert "noresolv" not in dnsmasq
+
+
+@pytest.mark.asyncio
+async def test_traffic_rules(module):
+    """all rules of the router are shown and can be switched, own rules
+    with device and time plan are added and removed"""
+    fw = module.router.uci["firewall"]
+    fw["cfg0c"] = {
+        ".type": "rule",
+        "name": "Allow-Ping",
+        "src": "wan",
+        "proto": ["icmp"],
+        "target": "ACCEPT",
+    }
+    await module.update()
+    page = module.detail_html()
+    assert "Traffic rules" in page and "Allow-Ping" in page
+    assert readings()["traffic_rules"] == 1
+    # a rule of the router can be switched off and on again
+    assert await module.set_rule_off(module.hash, {"name": "Allow-Ping"}) is None
+    assert fw["cfg0c"]["enabled"] == "0"
+    assert await module.set_rule_on(module.hash, {"name": "cfg0c"}) is None
+    assert "enabled" not in fw["cfg0c"]
+    assert "not made by fhempy" in await module.set_rule_remove(
+        module.hash, {"name": "Allow-Ping"}
+    )
+    # own rule: device, ports, time plan
+    assert (
+        await module.set_rule_add(
+            module.hash,
+            {
+                "name": "nogames",
+                "device": "phone-anna",
+                "dest": "wan",
+                "proto": "both",
+                "port": "3074",
+                "time": "22:00-06:00",
+                "weekdays": "mon,tue",
+            },
+        )
+        is None
+    )
+    rule = fw["fh_rule_nogames"]
+    assert rule["src"] == "lan" and rule["dest"] == "wan"
+    assert rule["src_mac"] == [PHONE] and rule["proto"] == ["tcp", "udp"]
+    assert rule["dest_port"] == "3074" and rule["target"] == "REJECT"
+    assert rule["start_time"] == "22:00:00" and rule["stop_time"] == "06:00:00"
+    assert rule["weekdays"] == "Mon Tue"
+    page = module.detail_html()
+    assert "fhempy nogames" in page and "Mon Tue 22:00-06:00" in page
+    assert "Unknown zone" in await module.set_rule_add(
+        module.hash, {"name": "x", "src": "nowhere"}
+    )
+    assert "time:" in await module.set_rule_add(
+        module.hash, {"name": "x", "time": "late"}
+    )
+    assert await module.set_rule_remove(module.hash, {"name": "nogames"}) is None
+    assert "fh_rule_nogames" not in fw

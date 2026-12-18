@@ -35,6 +35,7 @@ from . import clients as cl
 from .access import AccessMixin
 from .basics import SetupMixin
 from .dhcpdns import DhcpDnsMixin
+from .rules import RulesMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
@@ -75,6 +76,7 @@ TAB_OF = {
     "network_html": "network",
     "dhcp_dns_html": "network",
     "forwards_html": "network",
+    "rules_html": "network",
     "basics_html": "system",
     "access_html": "system",
 }
@@ -202,6 +204,7 @@ class openwrt(
     NewDevicesMixin,
     AccessMixin,
     DhcpDnsMixin,
+    RulesMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):
