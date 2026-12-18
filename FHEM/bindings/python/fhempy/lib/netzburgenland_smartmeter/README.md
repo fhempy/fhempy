@@ -11,6 +11,11 @@ All metering points (Zählpunkte) of the account are found on their own. The fir
 
 Netz Burgenland publishes the values with a delay: a day is complete on the next day, quarter hours usually a few hours later. The values are loaded once an hour (`attr interval`, at least 900 seconds).
 
+## Quarter hour chart
+The device page shows the quarter hour values as a bar chart: consumption upwards, feed-in downwards, in kW. One tab per day for today and the 6 days before; hover over a bar for time, kWh and kW. Today's values appear as soon as Netz Burgenland publishes them (usually a few hours later).
+
+`get strom quarter_hours [YYYY-MM-DD]` returns the values of a day (default today) as text.
+
 ## Readings
 All energy values in kWh, power in kW. With a PV system the same readings exist for the feed-in with the prefix `feedin_`.
 
@@ -28,6 +33,9 @@ All energy values in kWh, power in kW. With a PV system the same readings exist 
 |metering_points|All metering points of the account|
 
 `state` shows the consumption (and feed-in) of yesterday, or `login failed: ...`. After a failed login fhempy doesn't try again on its own, so the account isn't locked. Fix the password (`defmod`) or run `set strom update`.
+
+## Get
+- `quarter_hours [YYYY-MM-DD]`: quarter hour values (kWh) of a day.
 
 ## Set
 - `update`: load the values now.
