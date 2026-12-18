@@ -376,6 +376,11 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `set <name> reboot` restarts the router. `set <name> reboot_schedule time=04:30 weekdays=Sun` restarts it regularly (every day without `weekdays`, `time=off` removes it); restarts planned in LuCI's Scheduled Tasks or the GL.iNet interface are shown.
 - Readings: `internet` (ok/down, the router pings 1.1.1.1, 8.8.8.8 or 9.9.9.9), `wan_state` (up/down), `wan_uptime`, `router_uptime`, `reboot_schedule`.
 
+## Smart queue (SQM)
+
+- SQM (sqm-scripts with cake) keeps video calls and games smooth while someone downloads or uploads a lot. `set <name> sqm on download=90 upload=36` (Mbit/s, about 90 % of a speed test), `sqm off`.
+- A queue set up in LuCI (or GL.iNet) is read and used; only without one fhempy makes `fh_sqm` for the WAN port. Without sqm-scripts the card offers `set <name> sqm_install`.
+
 ## Attributes
 
 | Attribute | Default | |
@@ -407,6 +412,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `updates_packages`, `firmware_version`, `firmware_update` (newer release, none or installing)
 - `backup_last`, `backup_count`: newest backup of the router settings in FHEM
 - `internet`, `wan_state`, `wan_uptime`, `router_uptime`, `reboot_schedule`: connection state and planned restart
+- `sqm` (on, off, missing), `sqm_download_mbit`, `sqm_upload_mbit`
 
 ## How it works
 

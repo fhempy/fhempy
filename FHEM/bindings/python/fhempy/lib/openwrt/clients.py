@@ -11,7 +11,7 @@ import json
 import re
 import time
 
-from . import adblock, ddns, power
+from . import adblock, ddns, power, sqm
 
 MAC = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 MARK = "##fhempy "
@@ -32,6 +32,7 @@ uci -X show system 2>/dev/null; uci -X show wireguard_server 2>/dev/null
 uci -X show dropbear 2>/dev/null; uci -X show uhttpd 2>/dev/null
 uci -X show parental_control 2>/dev/null; uci -X show adblock 2>/dev/null
 uci -X show simple-adblock 2>/dev/null; uci -X show adguardhome 2>/dev/null
+uci -X show sqm 2>/dev/null
 echo '##fhempy dnsmasq'; pidof dnsmasq >/dev/null && echo running
 echo '##fhempy nlbw'; if command -v nlbw >/dev/null; then
   nlbw -c json -g mac 2>/dev/null || echo stopped; else echo missing; fi
@@ -42,6 +43,8 @@ echo '##fhempy cron'; cat /etc/crontabs/root 2>/dev/null
     + ddns.STATUS
     + "\n"
     + power.STATUS
+    + "\n"
+    + sqm.STATUS
     + """
 echo '##fhempy end'
 """

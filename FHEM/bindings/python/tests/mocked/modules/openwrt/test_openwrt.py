@@ -164,6 +164,7 @@ class FakeRouter:
         self.uploaded = None
         self.cron = ""
         self.internet = True
+        self.sqm = False
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -266,6 +267,8 @@ class FakeRouter:
                 self.cron,
                 "##fhempy internet",
                 "ok" if self.internet else "",
+                "##fhempy sqm",
+                "installed" if self.sqm else "",
                 "##fhempy uci",
                 render_uci(self.uci),
                 "##fhempy end",
@@ -2007,3 +2010,54 @@ async def test_reboot_and_internet(module):
     assert power.CRON_MARK not in module.router.cron
     assert await module.set_reboot(module.hash, {}) is None
     assert power.REBOOT in module.router.commands
+
+
+@pytest.mark.asyncio
+async def test_sqm(module):
+    """SQM queues of LuCI are read and switched; without one fhempy makes one
+    for the WAN port"""
+    from fhempy.lib.openwrt import sqm
+
+    await module.update()
+    assert "Install SQM" in module.detail_html()
+    assert readings()["sqm"] == "missing"
+    assert "sqm_install" in await module.set_sqm(module.hash, {"state": "on"})
+    assert await module.set_sqm_install(module.hash, {}) is None
+    assert sqm.INSTALL in module.router.commands
+    module.router.sqm = True
+    await module.update()
+    assert "download=" in await module.set_sqm(module.hash, {"state": "on"})
+    assert "Mbit" in await module.set_sqm(
+        module.hash, {"state": "on", "download": "fast", "upload": "1"}
+    )
+    assert (
+        await module.set_sqm(
+            module.hash, {"state": "on", "download": "90", "upload": "36,5"}
+        )
+        is None
+    )
+    own = module.router.uci["sqm"]["fh_sqm"]
+    assert own["interface"] == "wan" and own["qdisc"] == "cake"
+    assert own["download"] == "90000" and own["upload"] == "36500"
+    assert sqm.RESTART in module.router.commands
+    r = readings()
+    assert r["sqm"] == "on" and r["sqm_upload_mbit"] == 36.5
+    # a queue from LuCI is used instead
+    module.router.uci["sqm"] = {
+        "eth1": {
+            ".type": "queue",
+            "enabled": "0",
+            "interface": "eth1",
+            "download": "50000",
+            "upload": "10000",
+            "qdisc": "cake",
+        }
+    }
+    await module.update()
+    page = module.detail_html()
+    assert "↓ 50 Mbit/s" in page and readings()["sqm"] == "off"
+    assert await module.set_sqm(module.hash, {"state": "on"}) is None
+    assert module.router.uci["sqm"]["eth1"]["enabled"] == "1"
+    assert "fh_sqm" not in module.router.uci["sqm"]
+    assert await module.set_sqm(module.hash, {"state": "off"}) is None
+    assert module.router.uci["sqm"]["eth1"]["enabled"] == "0"
