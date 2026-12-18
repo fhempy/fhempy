@@ -29,9 +29,12 @@ else
   opkg update >/dev/null 2>&1; opkg list-upgradable 2>/dev/null
 fi"""
 INSTALL_OWUT = install_script("owut")
-OWUT_LOG = "/tmp/fhempy-owut.log"
-# runs on after fhempy's connection is gone (the router restarts)
-OWUT_UPGRADE = f"nohup sh -c 'owut upgrade' </dev/null >{OWUT_LOG} 2>&1 & echo started"
+# runs on after fhempy's connection is gone (the router restarts); the
+# output goes to the system log (logread -e fhempy-owut)
+OWUT_UPGRADE = (
+    "nohup sh -c 'owut upgrade 2>&1 | logger -t fhempy-owut' </dev/null "
+    ">/dev/null 2>&1 & echo started"
+)
 PACKAGE = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,60}$")
 # apk: name-1.2-r3 arch {origin} (license) [upgradable from: name-1.1-r1]
 APK_LINE = re.compile(r"^(\S+?)-(\d\S*)\s.*\[upgradable from: \S+?-(\d\S*)\]")
