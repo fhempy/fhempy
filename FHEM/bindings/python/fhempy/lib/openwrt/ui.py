@@ -370,6 +370,31 @@ border-color:var(--ow-accent);color:var(--ow-accent);font-weight:600}
 .owNote{color:var(--ow-muted);font-size:12.5px;margin:12px 4px}
 .owRoot fieldset{border:0;padding:0;margin:0 0 14px}
 .owRoot legend{font-weight:600;margin-bottom:8px;padding:0}
+.owRules{display:grid;grid-template-columns:14px 22px minmax(130px,1.3fr) minmax(100px,.9fr)
+minmax(110px,1.1fr) minmax(90px,1fr) minmax(64px,.6fr) minmax(56px,.5fr) minmax(130px,1fr) 64px auto;
+column-gap:12px;font-size:13.5px}
+.owRuleHead,.owRule{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center}
+.owRuleHead{font-size:12px;font-weight:600;color:var(--ow-muted);padding:0 0 6px}
+.owRule{padding:9px 0;border-top:1px solid var(--ow-line)}
+.owRuleOff>.owCell,.owRuleOff>.owPlace{opacity:.5}
+.owRuleName{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.owCell{min-width:0;overflow-wrap:anywhere}
+.owAny{color:var(--ow-muted)}
+.owPlace{color:var(--ow-muted);font-variant-numeric:tabular-nums;text-align:right}
+.owRuleSide{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+.owGrip{width:10px;height:18px;cursor:grab;touch-action:none;opacity:.45;
+background:radial-gradient(currentColor 1.2px,transparent 1.6px) 0 0/5px 6px}
+.owGrip:hover{opacity:.9}
+.owDragging{background:color-mix(in srgb,var(--ow-accent) 10%,transparent);border-radius:8px}
+.owDragging .owGrip{cursor:grabbing}
+@media (max-width:900px){
+.owRules{display:block}
+.owRuleHead{display:none}
+.owRule{grid-template-columns:14px 22px 1fr auto;gap:4px 10px}
+.owRule .owRuleSide{grid-column:4;grid-row:1}
+.owRule .owCell[data-label]{grid-column:3/-1;display:flex;gap:10px}
+.owRule .owCell[data-label]:before{content:attr(data-label);flex:none;width:92px;font-size:12px;color:var(--ow-muted)}
+}
 @media (max-width:640px){
 .owHero{padding:14px}.owChips{margin-left:0}
 .owRoot .owTab{flex:1 0 auto;padding:8px 10px;gap:5px}
@@ -410,6 +435,34 @@ function owDnsVpn(input, dev, iface) {
 function owSwitch(input, dev, on, off, askOff) {
   var ok = input.checked ? owCmd(dev, on) : owCmd(dev, off, askOff);
   if (!ok) input.checked = !input.checked;
+}
+function owRuleDrag(ev, dev) {
+  // drag a traffic rule by its handle (mouse and touch), the place is sent
+  // to fhempy when it is let go
+  var row = ev.target.closest(".owRule"), list = row.parentNode;
+  var rows = function() { return Array.prototype.slice.call(list.querySelectorAll(".owRule")); };
+  var start = rows().indexOf(row);
+  ev.preventDefault();
+  row.classList.add("owDragging");
+  function move(e) {
+    var others = rows().filter(function(r) { return r !== row; });
+    for (var i = 0; i < others.length; i++) {
+      var box = others[i].getBoundingClientRect();
+      if (e.clientY < box.top + box.height / 2) { list.insertBefore(row, others[i]); return; }
+    }
+    list.appendChild(row);
+  }
+  function up() {
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", up);
+    document.removeEventListener("pointercancel", up);
+    row.classList.remove("owDragging");
+    var end = rows().indexOf(row);
+    if (end != start) owCmd(dev, "rule_move " + row.dataset.rule + " " + (end + 1));
+  }
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", up);
+  document.addEventListener("pointercancel", up);
 }
 function owReveal(button, key) {
   var root = button.closest(".owCard") || document;
