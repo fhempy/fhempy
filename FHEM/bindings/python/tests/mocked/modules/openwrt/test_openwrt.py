@@ -145,7 +145,7 @@ def apply_batch(state, text):
 class FakeRouter:
     def __init__(self, logger, name):
         self.uci = base_uci()
-        self.wan_address = "203.0.113.9"
+        self.wan_address = "81.200.10.9"
         self.dnsmasq = True
         self.commands = []
         self.batches = []
@@ -411,7 +411,7 @@ async def module(mocker, tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_clients_and_status(module):
     assert readings()["firmware"] == "OpenWrt 24.10.4"
-    assert readings()["wan_ip"] == "203.0.113.9"
+    assert readings()["wan_ip"] == "81.200.10.9"
     assert readings()["clients"] == 1
     assert readings()["clients_wifi"] == 1
     assert readings()["vpn_server"] == "off"
@@ -487,7 +487,7 @@ async def test_vpn_server_and_clients(module):
     assert keys.public_key(peer["private_key"]) == peer["public_key"]
     conf = await module.get_client_config(module.hash, {"name": "Phone"})
     assert "Address = 10.99.7.2/32" in conf
-    assert "Endpoint = 203.0.113.9:51820" in conf
+    assert "Endpoint = 81.200.10.9:51820" in conf
     assert "AllowedIPs = 10.99.7.0/24, 192.168.1.0/24" in conf
     assert "DNS =" not in conf
 
@@ -1152,7 +1152,7 @@ async def test_port_forward(module):
     answer = await module.set_port_forward(
         module.hash, {"device": "phone-anna", "port": "8443", "to_port": "443"}
     )
-    assert answer == "Reachable from the internet at port 8443 (203.0.113.9)"
+    assert answer == "Reachable from the internet at port 8443 (81.200.10.9)"
     fwd = uci["firewall"]["fh_fwd_phone_anna_8443"]
     assert fwd["target"] == "DNAT" and fwd["src"] == "wan" and fwd["dest"] == "lan"
     assert fwd["src_dport"] == "8443" and fwd["dest_port"] == "443"
@@ -1467,7 +1467,7 @@ async def test_wan_problem_names_the_real_cause(module):
     grade NAT; only 100.64.0.0/10 is carrier grade NAT"""
     await module.set_vpn_server_on(module.hash, {})
     assert module.problem() is None
-    assert module.endpoint() == "203.0.113.9"
+    assert module.endpoint() == "81.200.10.9"
 
     module.router.wan_address = "192.168.86.23"
     await module.update()
@@ -1536,20 +1536,20 @@ async def test_wan_access(module):
     )
     module.router.batches.clear()
     assert (
-        await module.set_wan_access(module.hash, {"sources": "home, 203.0.113.7"})
+        await module.set_wan_access(module.hash, {"sources": "home, 81.200.10.7"})
         is None
     )
     batch = "\n".join(module.router.batches)
     assert "set firewall.fh_wan_access=rule" in batch
     assert "add_list firewall.fh_wan_access.src_ip='192.168.86.0/24'" in batch
-    assert "add_list firewall.fh_wan_access.src_ip='203.0.113.7'" in batch
+    assert "add_list firewall.fh_wan_access.src_ip='81.200.10.7'" in batch
     assert "dest_port='80 443 22'" in batch
     assert "delete dropbear.main.Interface" in batch
     rule = module.router.uci["firewall"]["fh_wan_access"]
     assert rule["src"] == "wan" and rule["target"] == "ACCEPT"
     page = module.detail_html()
     assert "LuCI and SSH" in page and "home network (192.168.86.0/24)" in page
-    assert "value='home, 203.0.113.7'" in page
+    assert "value='home, 81.200.10.7'" in page
 
     module.router.batches.clear()
     await module.set_wan_access(module.hash, {"sources": "home", "services": "luci"})
@@ -1886,12 +1886,12 @@ async def test_ddns(module):
             "domain": "abc123.glddns.com",
         }
     }
-    module.router.ddnsrun = "glddns 203.0.113.9"
+    module.router.ddnsrun = "glddns 81.200.10.9"
     await module.update()
     page = module.detail_html()
-    assert "abc123.glddns.com" in page and "registered 203.0.113.9" in page
+    assert "abc123.glddns.com" in page and "registered 81.200.10.9" in page
     assert "GL.iNet" in page
-    assert readings()["ddns_glddns"] == "203.0.113.9"
+    assert readings()["ddns_glddns"] == "81.200.10.9"
     assert module.endpoint() == "abc123.glddns.com"
     assert "not made by fhempy" in await module.set_ddns_remove(
         module.hash, {"name": "glddns"}

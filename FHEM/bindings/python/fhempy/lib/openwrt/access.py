@@ -11,9 +11,6 @@ from . import ui, uci
 from .router import RouterError
 
 ACCESS_RULE = "fh_wan_access"
-HOME_NETS = [
-    ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-]
 HOME = "home"
 SERVICES = {
     "luci,ssh": "LuCI and SSH",
@@ -151,7 +148,8 @@ class AccessMixin:
         private one (behind another router), else None"""
         wan = self.wan_device()
         for dev, iface in self.addresses:
-            home = any(iface.ip in net for net in HOME_NETS)
+            # private (RFC 1918) address, not carrier grade NAT
+            home = iface.ip.is_private and not iface.ip.is_loopback
             if dev == wan and home and iface.network.prefixlen < 32:
                 return str(iface.network)
         return None

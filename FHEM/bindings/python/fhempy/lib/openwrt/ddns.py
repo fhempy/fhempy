@@ -94,7 +94,8 @@ class DdnsMixin:
                 "password": {"default": "", "optional": True},
             },
             "help": "Keep a DynDNS name up to date, e.g. <code>ddns_add home "
-            "service=duckdns.org domain=myhome.duckdns.org password=TOKEN</code>.",
+            "service=duckdns.org domain=myhome.duckdns.org</code>, the token "
+            "of the provider goes into the password field.",
         },
         "ddns_on": {"args": ["name"], "help": "Switch a DynDNS entry on."},
         "ddns_off": {"args": ["name"], "help": "Switch a DynDNS entry off."},

@@ -12,6 +12,7 @@ import asyncio
 import base64
 import functools
 import html
+import inspect
 import ipaddress
 import json
 import os
@@ -107,9 +108,24 @@ TAB_OF = {
 TAB_ORDER = list(TAB_OF)
 # how often the public address is looked up when the router has none itself
 PUBLIC_IP_EVERY = 3600
-CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 CLIENT_NAME = re.compile(r"^[A-Za-z0-9_]{1,20}$")
 TUNNEL_NAME = re.compile(vpn.TUNNEL_NAME)
+
+
+def is_cgnat(address):
+    """carrier grade NAT (RFC 6598 shared address space): neither private
+    nor reachable from the internet"""
+    return not (
+        address.is_private
+        or address.is_global
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+    )
+
+
 LOG_LINES = 60
 DEFAULT_FHEM_PORT = 8083
 EVENT_RETRY = 30
@@ -617,7 +633,9 @@ class openwrt(
         await self.update_readings()
         await self.watch_tunnels()
         for hook in self.extension_hooks("AFTER_UPDATE"):
-            await hook()
+            result = hook()
+            if inspect.isawaitable(result):
+                await result
 
     async def read_status(self, out):
         sections = cl.split_sections(out)
@@ -831,7 +849,7 @@ class openwrt(
             return None
         port = server["port"]
         public = self.public_address
-        if address in CGNAT:
+        if is_cgnat(address):
             return (
                 f"the router has the address {ip} from the internet provider "
                 "(carrier grade NAT): it can't be reached from the internet, "
@@ -2006,7 +2024,7 @@ class openwrt(
         fields = (
             ui.field(
                 "Address of the router",
-                ui.text_input("host", self.config.get("host"), "192.168.1.1"),
+                ui.text_input("host", self.config.get("host"), "IP address or name"),
             )
             + ui.field("User", ui.text_input("user", "root"))
             + ui.field(
@@ -2248,7 +2266,7 @@ class openwrt(
                 + ui.field(
                     "Address of the Pi",
                     ui.text_input(
-                        "host", placeholder="192.168.1.77", extra=" required"
+                        "host", placeholder="IP address or name", extra=" required"
                     ),
                 )
                 + ui.field("User", ui.text_input("user", "pi"))
@@ -2259,7 +2277,7 @@ class openwrt(
                 )
                 + ui.field(
                     "Network there (optional)",
-                    ui.text_input("network", placeholder="192.168.2.0/24"),
+                    ui.text_input("network", placeholder="its LAN as address/prefix"),
                 ),
                 "Set up site",
                 note="A Raspberry Pi at another place: fhempy logs in via SSH, "
