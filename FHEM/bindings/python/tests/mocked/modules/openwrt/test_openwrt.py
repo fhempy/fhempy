@@ -157,6 +157,7 @@ class FakeRouter:
         self.nftset = True
         self.events = asyncio.Queue()
         self.has_wg = True
+        self.nlbw = None
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -249,10 +250,20 @@ class FakeRouter:
                 "1000.0 900.0",
                 "##fhempy dnsmasq",
                 "running" if self.dnsmasq else "",
+                "##fhempy nlbw",
+                "missing" if self.nlbw is None else self.nlbw_json(),
                 "##fhempy uci",
                 render_uci(self.uci),
                 "##fhempy end",
             ]
+        )
+
+    def nlbw_json(self):
+        return json.dumps(
+            {
+                "columns": ["mac", "conns", "rx_bytes", "rx_pkts", "tx_bytes"],
+                "data": [[m, 1, rx, 1, tx] for m, (rx, tx) in self.nlbw.items()],
+            }
         )
 
     async def run(self, command, stdin=None, limit=60):
@@ -1688,3 +1699,45 @@ async def test_parental_control(module):
     )
     assert "fh_times_aabbccddee01" not in fw
     assert readings()["internet_aabbccddee01"] == "free"
+
+
+@pytest.mark.asyncio
+async def test_data_usage(module, mocker):
+    """nlbwmon is offered when missing, usage per device is counted into
+    today and this month from the counters of nlbwmon"""
+    from fhempy.lib.openwrt import usage
+
+    await module.update()
+    page = module.detail_html()
+    assert "Install nlbwmon" in page
+    assert await module.set_usage_install(module.hash, {}) is None
+    assert usage.INSTALL in module.router.commands
+    # nlbwmon has history: it is not counted as today
+    module.router.nlbw = {PHONE: (5 * usage.MB, 1 * usage.MB)}
+    await module.update()
+    assert readings()["usage_day_mb"] == 0
+    module.router.nlbw = {PHONE: (25 * usage.MB, 3 * usage.MB), TV: (2 * usage.MB, 0)}
+    await module.update()
+    r = readings()
+    assert r["usage_aabbccddee01_day_mb"] == 22.0
+    assert r["usage_aabbccddee02_month_mb"] == 2.0
+    assert r["usage_day_mb"] == 24.0
+    # a new period of nlbwmon starts again at 0
+    module.router.nlbw = {PHONE: (1 * usage.MB, 0), TV: (2 * usage.MB, 0)}
+    await module.update()
+    assert readings()["usage_aabbccddee01_month_mb"] == 23.0
+    page = module.detail_html()
+    assert "Data usage" in page and "phone-anna" in page and "23.0 MB" in page
+    assert module.config["usage"]["since"]
+
+
+def test_usage_new_day():
+    from fhempy.lib.openwrt import usage
+
+    store = {"last": {PHONE: [100, 0]}}
+    usage.add_usage(store, {PHONE: (300, 0)}, now=1766000000)
+    assert store["day"][PHONE] == [200, 0]
+    assert usage.add_usage(store, {PHONE: (400, 0)}, now=1766000000 + 86400)
+    assert store["day"][PHONE] == [100, 0] and store["month"][PHONE] == [300, 0]
+    assert usage.parse_nlbw("missing") == ("missing", {})
+    assert usage.human(1500000000) == "1.5 GB"
