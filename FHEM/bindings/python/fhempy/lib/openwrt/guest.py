@@ -125,12 +125,12 @@ def cron_lines(ifaces, schedule):
     ]
 
 
-def cron_command(lines):
-    """replaces fhempy's guest lines in the crontab of root"""
+def cron_command(lines, mark=CRON_MARK):
+    """replaces fhempy's lines with this mark in the crontab of root"""
     text = "".join(line + "\n" for line in lines)
     return (
         "f=/etc/crontabs/root; mkdir -p /etc/crontabs; touch $f; "
-        f"{{ grep -vF {shlex.quote(CRON_MARK)} $f; printf %s {shlex.quote(text)}; }} "
+        f"{{ grep -vF {shlex.quote(mark)} $f; printf %s {shlex.quote(text)}; }} "
         "> $f.fhempy && mv $f.fhempy $f && /etc/init.d/cron enable && "
         "/etc/init.d/cron restart"
     )

@@ -162,6 +162,8 @@ class FakeRouter:
         self.ddnsrun = "missing"
         self.check_out = ""
         self.uploaded = None
+        self.cron = ""
+        self.internet = True
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -260,6 +262,10 @@ class FakeRouter:
                 self.adblock,
                 "##fhempy ddnsrun",
                 self.ddnsrun,
+                "##fhempy cron",
+                self.cron,
+                "##fhempy internet",
+                "ok" if self.internet else "",
                 "##fhempy uci",
                 render_uci(self.uci),
                 "##fhempy end",
@@ -298,6 +304,15 @@ class FakeRouter:
             return (0 if self.has_wg else 1), ""
         if command == vpn.HAS_NFTSET_COMMAND:
             return (0 if self.nftset else 1), ""
+        if command.startswith("f=/etc/crontabs/root"):
+            import shlex
+
+            words = shlex.split(command)
+            mark = words[words.index("-vF") + 1]
+            text = words[words.index("%s") + 1]
+            kept = [x for x in self.cron.splitlines() if mark not in x]
+            self.cron = "\n".join(kept + text.splitlines())
+            return 0, ""
         if command.startswith("for ip in"):
             return 0, "\n".join(ip for ip in self.pinged if ip in command)
         return 0, ""
@@ -1956,3 +1971,37 @@ async def test_backup(module, mocker):
         is None
     )
     assert len(module.backups()) == 1
+
+
+@pytest.mark.asyncio
+async def test_reboot_and_internet(module):
+    """internet/WAN readings, restart now and on a schedule, restarts planned
+    elsewhere are shown"""
+    from fhempy.lib.openwrt import power
+
+    module.router.cron = "0 5 * * 0 reboot\n# 0 3 * * * reboot"
+    await module.update()
+    r = readings()
+    assert r["internet"] == "ok" and r["wan_state"] == "up"
+    assert r["router_uptime"] == "0h 16min" and r["reboot_schedule"] == "none"
+    page = module.detail_html()
+    assert "Internet reachable" in page and "Restart Sun 05:00" in page
+    module.router.internet = False
+    await module.update()
+    assert readings()["internet"] == "down"
+    assert "not reachable" in module.detail_html()
+    assert (
+        await module.set_reboot_schedule(
+            module.hash, {"time": "4:30", "weekdays": "sat,sun"}
+        )
+        is None
+    )
+    assert "30 4 * * 6,0 sleep 70" in module.router.cron
+    assert "0 5 * * 0 reboot" in module.router.cron
+    await module.update()
+    assert readings()["reboot_schedule"] == "Sat Sun 04:30"
+    assert "time:" in await module.set_reboot_schedule(module.hash, {"time": "late"})
+    assert await module.set_reboot_schedule(module.hash, {"time": "off"}) is None
+    assert power.CRON_MARK not in module.router.cron
+    assert await module.set_reboot(module.hash, {}) is None
+    assert power.REBOOT in module.router.commands
