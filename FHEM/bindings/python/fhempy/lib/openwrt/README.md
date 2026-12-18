@@ -381,6 +381,11 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - SQM (sqm-scripts with cake) keeps video calls and games smooth while someone downloads or uploads a lot. `set <name> sqm on download=90 upload=36` (Mbit/s, about 90 % of a speed test), `sqm off`.
 - A queue set up in LuCI (or GL.iNet) is read and used; only without one fhempy makes `fh_sqm` for the WAN port. Without sqm-scripts the card offers `set <name> sqm_install`.
 
+## Wake-on-LAN
+
+- `set <name> wake <device>` lets the router wake a device (MAC, IP or name; the device must allow Wake-on-LAN). Offline devices have "Wake up" in their ⋯ menu.
+- The router sends the packet with etherwake (the tool of LuCI's Wake on LAN page), installed on first use. Devices saved in `/etc/config/etherwake` are shown with a button.
+
 ## Attributes
 
 | Attribute | Default | |
@@ -413,6 +418,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `backup_last`, `backup_count`: newest backup of the router settings in FHEM
 - `internet`, `wan_state`, `wan_uptime`, `router_uptime`, `reboot_schedule`: connection state and planned restart
 - `sqm` (on, off, missing), `sqm_download_mbit`, `sqm_upload_mbit`
+- `wake_last`: device last woken with Wake-on-LAN
 
 ## How it works
 
