@@ -308,7 +308,7 @@ class FakeRouter:
         self.commands.append(command)
         if command == backup.CREATE:
             return 0, b"\x1f\x8b" + b"archive"
-        if command == backup.UPLOAD:
+        if command == backup.RESTORE:
             self.uploaded = stdin
         return 0, b""
 

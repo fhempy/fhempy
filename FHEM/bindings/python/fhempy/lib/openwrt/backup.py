@@ -13,13 +13,15 @@ from .. import utils
 from . import ui
 from .router import RouterError
 
-TMP = "/tmp/fhempy-backup.tar.gz"
-CREATE = f"sysupgrade -b {TMP} >/dev/null 2>&1 && cat {TMP}; s=$?; rm -f {TMP}; exit $s"
-RESTORE_FILE = "/tmp/fhempy-restore.tar.gz"
-UPLOAD = f"cat > {RESTORE_FILE}"
+# a fresh private temp file of the router (mktemp), removed afterwards
+CREATE = (
+    'f=$(mktemp) || exit 1; sysupgrade -b "$f" >/dev/null 2>&1 && cat "$f"; '
+    's=$?; rm -f "$f"; exit $s'
+)
+# the archive comes on stdin
 RESTORE = (
-    f"sysupgrade -r {RESTORE_FILE} && rm -f {RESTORE_FILE} && "
-    "(sleep 3; reboot) >/dev/null 2>&1 &"
+    'f=$(mktemp) || exit 1; cat > "$f" && sysupgrade -r "$f"; s=$?; rm -f "$f"; '
+    "[ $s = 0 ] && { (sleep 3; reboot) >/dev/null 2>&1 & }; exit $s"
 )
 FILE = re.compile(r"^[A-Za-z0-9_.-]+-\d{8}-\d{6}\.tar\.gz$")
 DAY = 24 * 3600
@@ -146,10 +148,9 @@ class BackupMixin:
         try:
             path = self.backup_file(params)
             data = await utils.run_blocking(functools.partial(read_file, path))
-            status, out = await self.router.run_bytes(UPLOAD, stdin=data, limit=120)
+            status, _ = await self.router.run_bytes(RESTORE, stdin=data, limit=120)
             if status != 0:
-                raise RouterError("upload failed")
-            await self.router.check(RESTORE, limit=120)
+                raise RouterError("the router did not take the backup")
         except ValueError as err:
             return str(err)
         except (RouterError, OSError) as err:
