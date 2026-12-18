@@ -40,6 +40,7 @@ from .kids import KidsMixin
 from .usage import UsageMixin
 from .adblock import AdblockMixin
 from .ddns import DdnsMixin
+from .updates import UpdatesMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
@@ -87,6 +88,7 @@ TAB_OF = {
     "ddns_html": "network",
     "basics_html": "system",
     "access_html": "system",
+    "updates_html": "system",
 }
 TAB_ORDER = list(TAB_OF)
 # how often the public address is looked up when the router has none itself
@@ -217,6 +219,7 @@ class openwrt(
     UsageMixin,
     AdblockMixin,
     DdnsMixin,
+    UpdatesMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):

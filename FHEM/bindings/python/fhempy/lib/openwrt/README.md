@@ -359,6 +359,12 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `set <name> ddns_add home service=duckdns.org domain=myhome.duckdns.org password=TOKEN` adds an own entry (`fh_ddns_home`), `ddns_remove home` removes it. Behind another router the address is taken from the web instead of the WAN port.
 - The VPN server uses the name of an active entry as its address. Without ddns-scripts the card offers `set <name> ddns_install`.
 
+## Updates
+
+- Once a day (and with `set <name> updates_check`) fhempy looks for package updates (opkg or apk) and a newer OpenWrt release.
+- `set <name> updates_install all` updates the packages, except kernel modules and GL.iNet packages (they only come with a firmware update); `updates_install name1,name2` updates single packages.
+- `set <name> firmware_upgrade` installs the newest release with owut (attended sysupgrade, OpenWrt 24.10+): settings and installed packages are kept, the router restarts. Make a backup first. GL.iNet firmware is only shown and updated in the GL.iNet interface.
+
 ## Attributes
 
 | Attribute | Default | |
@@ -387,6 +393,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `usage_<mac without colons>_day_mb`, `..._month_mb`, `usage_day_mb`, `usage_month_mb`: data usage (download + upload) today and this month
 - `adblock` (on, off, none), `adblock_service`, `adblock_blocked_domains` or `adblock_queries` / `adblock_blocked`: ad blocker
 - `ddns_<entry>`: registered address of a DDNS entry, `waiting` or `off`
+- `updates_packages`, `firmware_version`, `firmware_update` (newer release, none or installing)
 
 ## How it works
 

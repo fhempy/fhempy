@@ -160,6 +160,7 @@ class FakeRouter:
         self.nlbw = None
         self.adblock = ""
         self.ddnsrun = "missing"
+        self.check_out = ""
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -282,6 +283,10 @@ class FakeRouter:
             self.batches.append(stdin)
             apply_batch(self.uci, stdin)
             return 0, ""
+        from fhempy.lib.openwrt import updates
+
+        if command == updates.CHECK:
+            return 0, self.check_out
         if command == vpn.APPLY_COMMAND:
             self.batches.append(stdin)
             apply_batch(self.uci, stdin)
@@ -347,6 +352,8 @@ async def module(mocker, tmp_path, monkeypatch):
     mocker.patch.dict(fhem_pythonbinding.loadedModuleInstances, {}, clear=True)
     mod = openwrt.openwrt(logger)
     mod.published = published
+    # no daily update check in the background (test_updates starts it)
+    mod._updates_running = True
     await mod.Define(
         {"NAME": NAME, "FHEMPYTYPE": "openwrt"},
         ["router", "fhempy", "openwrt", "192.168.1.1"],
@@ -1851,3 +1858,49 @@ async def test_ddns(module):
     assert "name:" in await module.set_ddns_add(module.hash, {"name": "Bad Name"})
     assert await module.set_ddns_remove(module.hash, {"name": "home"}) is None
     assert "fh_ddns_home" not in module.router.uci["ddns"]
+
+
+OPKG_CHECK = """@@glversion
+@@latest
+{"stable_version": "24.10.5", "oldstable_version": "23.05.6"}
+@@owut
+yes
+@@packages
+luci-app-adblock - 1.0-r1 - 1.1-r1
+kmod-wireguard - 6.6.1-1 - 6.6.2-1
+"""
+
+
+@pytest.mark.asyncio
+async def test_updates(module):
+    """package and firmware updates are found, packages updated without kernel
+    modules, firmware with owut; GL.iNet firmware only in its interface"""
+    from fhempy.lib.openwrt import updates
+
+    module.router.check_out = OPKG_CHECK
+    module._updates_running = False
+    await module.update()
+    await wait_for(lambda: module.config.get("updates"))
+    r = readings()
+    assert r["updates_packages"] == 2 and r["firmware_update"] == "24.10.5"
+    page = module.detail_html()
+    assert "OpenWrt 24.10.5 is available" in page and "Update 1 packages" in page
+    assert "comes with a firmware update" in page
+    assert await module.set_updates_install(module.hash, {"packages": "all"}) is None
+    assert any("opkg upgrade luci-app-adblock;" in c for c in module.router.commands)
+    assert "Unknown package" in await module.set_updates_install(
+        module.hash, {"packages": "a;reboot"}
+    )
+    assert await module.set_firmware_upgrade(module.hash, {}) is None
+    assert updates.OWUT_UPGRADE in module.router.commands
+    assert readings()["firmware_update"] == "installing"
+    # GL.iNet
+    module.router.check_out = (
+        "@@glversion\n4.7.4\n@@latest\n{}\n@@owut\n@@packages\n"
+        "apk-tools-2.14-r1 x86 {apk} (GPL) [upgradable from: apk-tools-2.12-r1]\n"
+    )
+    assert await module.set_updates_check(module.hash, {}) is None
+    assert module.config["updates"]["packages"] == [("apk-tools", "2.12-r1", "2.14-r1")]
+    assert readings()["firmware_version"] == "4.7.4"
+    assert "GL.iNet interface" in await module.set_firmware_upgrade(module.hash, {})
+    assert "GL.iNet firmware 4.7.4" in module.detail_html()
