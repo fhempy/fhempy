@@ -365,6 +365,12 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `set <name> updates_install all` updates the packages, except kernel modules and GL.iNet packages (they only come with a firmware update); `updates_install name1,name2` updates single packages.
 - `set <name> firmware_upgrade` installs the newest release with owut (attended sysupgrade, OpenWrt 24.10+): settings and installed packages are kept, the router restarts. Make a backup first. GL.iNet firmware is only shown and updated in the GL.iNet interface.
 
+## Backup
+
+- fhempy saves the router's settings into FHEM every `backup_interval` days (default 7, 0 = only by hand) and with `set <name> backup`. It is the same archive as LuCI's backup (`sysupgrade -b`), also on GL.iNet. The newest `backup_keep` (default 10) are kept in `.fhempy/openwrt/<name>_backups`.
+- `set <name> backup_restore <file>` puts a backup back on the router, which restarts. `backup_delete <file>` deletes one.
+- Backups stay when the FHEM device is deleted, so a new device can restore them.
+
 ## Attributes
 
 | Attribute | Default | |
@@ -394,6 +400,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `adblock` (on, off, none), `adblock_service`, `adblock_blocked_domains` or `adblock_queries` / `adblock_blocked`: ad blocker
 - `ddns_<entry>`: registered address of a DDNS entry, `waiting` or `off`
 - `updates_packages`, `firmware_version`, `firmware_update` (newer release, none or installing)
+- `backup_last`, `backup_count`: newest backup of the router settings in FHEM
 
 ## How it works
 

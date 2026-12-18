@@ -161,6 +161,7 @@ class FakeRouter:
         self.adblock = ""
         self.ddnsrun = "missing"
         self.check_out = ""
+        self.uploaded = None
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -301,6 +302,16 @@ class FakeRouter:
             return 0, "\n".join(ip for ip in self.pinged if ip in command)
         return 0, ""
 
+    async def run_bytes(self, command, stdin=None, limit=60):
+        from fhempy.lib.openwrt import backup
+
+        self.commands.append(command)
+        if command == backup.CREATE:
+            return 0, b"\x1f\x8b" + b"archive"
+        if command == backup.UPLOAD:
+            self.uploaded = stdin
+        return 0, b""
+
     async def check(self, command, stdin=None, limit=60):
         status, out = await self.run(command, stdin, limit)
         assert status == 0
@@ -354,6 +365,7 @@ async def module(mocker, tmp_path, monkeypatch):
     mod.published = published
     # no daily update check in the background (test_updates starts it)
     mod._updates_running = True
+    mod._backup_running = True
     await mod.Define(
         {"NAME": NAME, "FHEMPYTYPE": "openwrt"},
         ["router", "fhempy", "openwrt", "192.168.1.1"],
@@ -1904,3 +1916,43 @@ async def test_updates(module):
     assert readings()["firmware_version"] == "4.7.4"
     assert "GL.iNet interface" in await module.set_firmware_upgrade(module.hash, {})
     assert "GL.iNet firmware 4.7.4" in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_backup(module, mocker):
+    """backups are made automatically and by hand, kept, restored, deleted"""
+    from fhempy.lib.openwrt import backup
+
+    module._backup_running = False
+    await module.update()
+    await wait_for(lambda: module.config.get("backup_time"))
+    files = module.backups()
+    assert len(files) == 1 and readings()["backup_count"] == 1
+    # the next one comes after backup_interval days
+    await module.update()
+    await asyncio.sleep(0.05)
+    assert len(module.backups()) == 1
+    mocker.patch.object(backup.time, "strftime", lambda f, *a: "20261218-120000")
+    assert await module.set_backup(module.hash, {}) is None
+    files = module.backups()
+    assert len(files) == 2 and files[0][0] == "router-20261218-120000.tar.gz"
+    page = module.detail_html()
+    assert "Backup now" in page and "router-20261218-120000.tar.gz" in page
+    assert "Unknown backup" in await module.set_backup_restore(
+        module.hash, {"file": "../../etc/passwd"}
+    )
+    assert (
+        await module.set_backup_restore(
+            module.hash, {"file": "router-20261218-120000.tar.gz"}
+        )
+        is None
+    )
+    assert module.router.uploaded == b"\x1f\x8barchive"
+    assert backup.RESTORE in module.router.commands
+    assert (
+        await module.set_backup_delete(
+            module.hash, {"file": "router-20261218-120000.tar.gz"}
+        )
+        is None
+    )
+    assert len(module.backups()) == 1
