@@ -134,6 +134,14 @@ def apply_batch(state, text):
             config[parts[1]] = {".type": value}
         elif verb == "set":
             config[parts[1]][parts[2]] = value
+        elif verb == "reorder":
+            # like uci: take the section out, insert it at this index
+            items = list(config.items())
+            entry = next(i for i in items if i[0] == parts[1])
+            items.remove(entry)
+            items.insert(int(raw), entry)
+            config.clear()
+            config.update(items)
         elif verb == "add_list":
             old = config[parts[1]].get(parts[2])
             old = [] if old is None else old if isinstance(old, list) else [old]
@@ -1715,6 +1723,63 @@ async def test_traffic_rules(module):
     assert "fh_rule_nogames" not in fw
 
 
+def rule_order(fw):
+    return [name for name, s in fw.items() if s.get(".type") == "rule"]
+
+
+@pytest.mark.asyncio
+async def test_traffic_rules_order(module):
+    """rules are shown in the order of the router as a table and can be
+    moved, zones and forwardings in between keep their place"""
+    fw = module.router.uci["firewall"]
+    fw["cfg0c"] = {".type": "rule", "name": "Allow-Ping", "src": "wan"}
+    fw["cfg0d"] = {".type": "forwarding", "src": "lan", "dest": "wan"}
+    fw["cfg0e"] = {".type": "rule", "name": "Allow-DHCP", "src": "wan"}
+    for name in ("a", "b"):
+        assert await module.set_rule_add(module.hash, {"name": name}) is None
+    assert (
+        await module.set_rule_add(
+            module.hash, {"name": "c", "device": "phone-anna", "dest_ip": "1.2.3.4"}
+        )
+        is None
+    )
+    start = rule_order(fw)
+    assert start[-3:] == ["fh_rule_a", "fh_rule_b", "fh_rule_c"]
+    page = module.detail_html()
+    assert "owRuleHead" in page and "data-label='Source'" in page
+    assert "phone-anna" in page and "1.2.3.4" in page
+    assert page.index("Allow-Ping") < page.index("Allow-DHCP") < page.index("fhempy a")
+    assert "rule_move" in page and "owRuleDrag" in page
+
+    move = module.set_rule_move
+    assert await move(module.hash, {"name": "c", "position": "top"}) is None
+    assert rule_order(fw)[0] == "fh_rule_c"
+    assert await move(module.hash, {"name": "c", "position": "down"}) is None
+    assert rule_order(fw)[:2] == [start[0], "fh_rule_c"]
+    assert await move(module.hash, {"name": "Allow-Ping", "position": "bottom"}) is None
+    assert rule_order(fw)[-1] == "cfg0c"
+    assert await move(module.hash, {"name": "a", "position": "up"}) is None
+    order = rule_order(fw)
+    assert order.index("fh_rule_a") < order.index("cfg0e")
+    # place as a number (drag and drop)
+    assert await move(module.hash, {"name": "cfg0c", "position": "2"}) is None
+    assert rule_order(fw)[1] == "cfg0c"
+    # already there: nothing is sent
+    module.router.batches.clear()
+    assert await move(module.hash, {"name": "cfg0c", "position": "2"}) is None
+    assert not module.router.batches
+    assert "position:" in await move(module.hash, {"name": "a", "position": "99"})
+    assert "Unknown" in await move(module.hash, {"name": "zz", "position": "up"})
+    # forwarding and zones are not touched by the moves
+    assert fw["cfg0d"][".type"] == "forwarding"
+    # changing a rule again keeps its place
+    before = rule_order(fw)
+    assert (
+        await module.set_rule_add(module.hash, {"name": "c", "target": "DROP"}) is None
+    )
+    assert rule_order(fw) == before and fw["fh_rule_c"]["target"] == "DROP"
+
+
 @pytest.mark.asyncio
 async def test_parental_control(module):
     """pause a device, block it at times, show the router's own parental
@@ -1988,18 +2053,18 @@ async def test_backup(module, mocker):
     await module.update()
     await asyncio.sleep(0.05)
     assert len(module.backups()) == 1
-    mocker.patch.object(backup.time, "strftime", lambda f, *a: "20261218-120000")
+    mocker.patch.object(backup.time, "strftime", lambda f, *a: "20991231-120000")
     assert await module.set_backup(module.hash, {}) is None
     files = module.backups()
-    assert len(files) == 2 and files[0][0] == "router-20261218-120000.tar.gz"
+    assert len(files) == 2 and files[0][0] == "router-20991231-120000.tar.gz"
     page = module.detail_html()
-    assert "Backup now" in page and "router-20261218-120000.tar.gz" in page
+    assert "Backup now" in page and "router-20991231-120000.tar.gz" in page
     assert "Unknown backup" in await module.set_backup_restore(
         module.hash, {"file": "../../etc/passwd"}
     )
     assert (
         await module.set_backup_restore(
-            module.hash, {"file": "router-20261218-120000.tar.gz"}
+            module.hash, {"file": "router-20991231-120000.tar.gz"}
         )
         is None
     )
@@ -2007,7 +2072,7 @@ async def test_backup(module, mocker):
     assert backup.RESTORE in module.router.commands
     assert (
         await module.set_backup_delete(
-            module.hash, {"file": "router-20261218-120000.tar.gz"}
+            module.hash, {"file": "router-20991231-120000.tar.gz"}
         )
         is None
     )

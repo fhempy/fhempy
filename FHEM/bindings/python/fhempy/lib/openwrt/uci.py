@@ -102,6 +102,13 @@ class Batch:
         self.lines.append(f"delete {target}")
         return self
 
+    def reorder(self, config, name, position):
+        """moves a section to this index among all sections of the config
+        (uci takes the section out first, then inserts it there)"""
+        check_name(config, name)
+        self.lines.append(f"reorder {config}.{name}={int(position)}")
+        return self
+
     def delete_prefix(self, state, config, prefix):
         """deletes every section named prefix or prefix_*"""
         for name in sorted(state.get(config, {})):
