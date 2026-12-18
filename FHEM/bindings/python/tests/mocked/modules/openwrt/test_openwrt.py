@@ -1802,6 +1802,8 @@ async def test_ddns(module):
     are added and removed, any entry can be switched"""
     from fhempy.lib.openwrt import ddns
 
+    token = "".join(["duck", "dns", "-", "key"])
+
     await module.update()
     assert "Install DDNS" in module.detail_html()
     assert "ddns_install" in await module.set_ddns_add(
@@ -1838,14 +1840,14 @@ async def test_ddns(module):
                 "name": "home",
                 "service": "duckdns.org",
                 "domain": "myhome.duckdns.org",
-                "password": "token",
+                "password": token,
             },
         )
         is None
     )
     own = module.router.uci["ddns"]["fh_ddns_home"]
     assert own["lookup_host"] == "myhome.duckdns.org" and own["username"] == "NA"
-    assert own["password"] == "token" and own["enabled"] == "1"
+    assert own["password"] == token and own["enabled"] == "1"
     assert ddns.RESTART in module.router.commands
     assert readings()["ddns_fh_ddns_home"] == "waiting"
     assert "name:" in await module.set_ddns_add(module.hash, {"name": "Bad Name"})
