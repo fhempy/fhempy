@@ -2091,3 +2091,51 @@ async def test_wake_on_lan(module):
     assert await module.set_wake(module.hash, {"device": "nas"}) is None
     assert wol.wake_command("br-lan", "aa:bb:cc:dd:ee:09") in module.router.commands
     assert "Unknown device" in await module.set_wake(module.hash, {"device": "x"})
+
+
+@pytest.mark.asyncio
+async def test_wifi_schedule(module):
+    """times for the normal Wi-Fi by cron, guest Wi-Fis untouched, schedules
+    of the wifischedule package and the crontab are shown"""
+    from fhempy.lib.openwrt import wifitime
+
+    module.router.uci["wifi_schedule"] = {
+        "global": {".type": "global", "enabled": "1"},
+        "Kids": {
+            ".type": "entry",
+            "enabled": "1",
+            "daysofweek": "Monday Friday",
+            "starttime": "07:00",
+            "stoptime": "21:00",
+        },
+    }
+    module.router.cron = "0 1 * * * wifi down"
+    await module.update()
+    page = module.detail_html()
+    assert (
+        "Wi-Fi times" in page and "Wifi Schedule Kids: Mon Fri on 07:00-21:00" in page
+    )
+    assert "0 1 * * * wifi down" in page
+    assert readings()["wifi_schedule"] == "none"
+    ifaces = wifitime.main_ifaces(module.uci)
+    assert ifaces and not any(i.startswith("fh") for i in ifaces)
+    assert (
+        await module.set_wifi_schedule(
+            module.hash, {"on": "06:30-23:00", "weekdays": "mon,tue"}
+        )
+        is None
+    )
+    assert "30 6 * * 1,2 uci set wireless." in module.router.cron
+    assert "0 23 * * 1,2" in module.router.cron
+    assert "0 1 * * * wifi down" in module.router.cron
+    assert readings()["wifi_schedule"] == "Mon Tue 06:30-23:00"
+    assert "on:" in await module.set_wifi_schedule(module.hash, {"on": "late"})
+    # removed while the Wi-Fi is off: it comes back on
+    module.router.uci["wireless"][ifaces[0]]["disabled"] = "1"
+    await module.update()
+    assert await module.set_wifi_schedule(module.hash, {"on": "none"}) is None
+    assert wifitime.CRON_MARK not in module.router.cron
+    assert any(
+        c.startswith(f"uci set wireless.{ifaces[0]}.disabled=0")
+        for c in module.router.commands
+    )

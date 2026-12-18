@@ -386,6 +386,11 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `set <name> wake <device>` lets the router wake a device (MAC, IP or name; the device must allow Wake-on-LAN). Offline devices have "Wake up" in their ⋯ menu.
 - The router sends the packet with etherwake (the tool of LuCI's Wake on LAN page), installed on first use. Devices saved in `/etc/config/etherwake` are shown with a button.
 
+## Wi-Fi times
+
+- `set <name> wifi_schedule on=06:30-23:00` switches the normal Wi-Fi off outside these times (`weekdays=Mon,Tue` for some days only, `on=none` removes it and switches the Wi-Fi on again). Guest Wi-Fis are not touched, they have their own schedule.
+- Schedules made elsewhere are shown: the wifischedule package (LuCI → Services → Wifi Schedule) and Wi-Fi lines in the crontab (LuCI Scheduled Tasks, GL.iNet).
+
 ## Attributes
 
 | Attribute | Default | |
@@ -419,6 +424,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `internet`, `wan_state`, `wan_uptime`, `router_uptime`, `reboot_schedule`: connection state and planned restart
 - `sqm` (on, off, missing), `sqm_download_mbit`, `sqm_upload_mbit`
 - `wake_last`: device last woken with Wake-on-LAN
+- `wifi_schedule`: times of the normal Wi-Fi set by fhempy, or none
 
 ## How it works
 
