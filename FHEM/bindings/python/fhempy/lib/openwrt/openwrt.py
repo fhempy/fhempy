@@ -43,6 +43,7 @@ from .ddns import DdnsMixin
 from .updates import UpdatesMixin
 from .backup import BackupMixin
 from .power import PowerMixin
+from .sqm import SqmMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
@@ -88,6 +89,7 @@ TAB_OF = {
     "rules_html": "network",
     "adblock_html": "network",
     "ddns_html": "network",
+    "sqm_html": "network",
     "basics_html": "system",
     "access_html": "system",
     "updates_html": "system",
@@ -226,6 +228,7 @@ class openwrt(
     UpdatesMixin,
     BackupMixin,
     PowerMixin,
+    SqmMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):
