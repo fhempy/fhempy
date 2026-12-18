@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v2.33.2 (2026-12-18)
+
+### Bug Fixes
+
+- **openwrt**: Ad blocker on/off as LuCI and GL.iNet show it, full-width card
+  ([#1378](https://github.com/fhempy/fhempy/pull/1378),
+  [`0c63298`](https://github.com/fhempy/fhempy/commit/0c632981c2893204d7ea4bdd5e3aa1f6ac0087b5))
+
+- **openwrt**: SonarCloud findings (password literal, regexes, IP literals, complexity)
+  ([#1380](https://github.com/fhempy/fhempy/pull/1380),
+  [`d1c18b8`](https://github.com/fhempy/fhempy/commit/d1c18b85740eead3ee639153ef4340d66b587675))
+
+### Features
+
+- **netzburgenland_smartmeter**: Energy chart with day/week/month/year views
+  ([#1379](https://github.com/fhempy/fhempy/pull/1379),
+  [`49e810f`](https://github.com/fhempy/fhempy/commit/49e810f2816861ccc4b9b87b573efc882a36f73e))
+
+
 ## v2.33.1 (2026-12-18)
 
 ### Features

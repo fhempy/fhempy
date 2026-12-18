@@ -1,13 +1,11 @@
 [
  {
   "id": "openwrt",
-  "version": "2.33.1",
+  "version": "2.33.2",
   "date": "2026-12-18",
   "changes": [
-   "Back up the router settings into FHEM and restore them",
-   "Data usage per device today and this month",
-   "Package and firmware updates of the router",
-   "Pause the internet of a device and block it at times"
+   "Ad blocker on/off as LuCI and GL.iNet show it, full-width card",
+   "SonarCloud findings (password literal, regexes, IP literals, complexity)"
   ],
   "added": {
    "version": "2.32.0",
@@ -17,16 +15,16 @@
  },
  {
   "id": "netzburgenland_smartmeter",
-  "version": "2.33.0",
-  "date": "2026-12-17",
+  "version": "2.33.2",
+  "date": "2026-12-18",
   "changes": [
-   "New module for the Netz Burgenland smart meter"
+   "Energy chart with day/week/month/year views"
   ],
   "added": {
    "version": "2.33.0",
    "date": "2026-12-17"
   },
-  "new": true
+  "new": false
  },
  {
   "id": "timeline",
