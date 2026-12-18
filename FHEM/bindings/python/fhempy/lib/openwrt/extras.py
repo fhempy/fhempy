@@ -75,7 +75,7 @@ class ExtrasMixin:
                 (
                     "Data usage per device",
                     "today and this month for every device, as readings",
-                    "nlbwmon",
+                    "nlbwmon + luci-app-nlbwmon",
                     "usage_install",
                 )
             )
@@ -84,7 +84,7 @@ class ExtrasMixin:
                 (
                     "Ad blocker",
                     "blocks ads and trackers for all devices; lists in LuCI",
-                    "adblock",
+                    "adblock + luci-app-adblock",
                     "adblock_install",
                 )
             )
@@ -93,7 +93,7 @@ class ExtrasMixin:
                 (
                     "Dynamic DNS",
                     "a name for your internet address that stays the same",
-                    "ddns-scripts",
+                    "ddns-scripts + luci-app-ddns",
                     "ddns_install",
                 )
             )
@@ -102,7 +102,7 @@ class ExtrasMixin:
                 (
                     "Smart queue (SQM)",
                     "no lag in video calls and games while someone downloads",
-                    "sqm-scripts",
+                    "sqm-scripts + luci-app-sqm",
                     "sqm_install",
                 )
             )
@@ -111,7 +111,7 @@ class ExtrasMixin:
                 (
                     "Wake-on-LAN",
                     "wake computers of the network from the device list",
-                    "etherwake",
+                    "etherwake + luci-app-wol",
                     "wol_install",
                 )
             )
@@ -120,7 +120,7 @@ class ExtrasMixin:
                 (
                     "Firmware upgrade",
                     "new OpenWrt versions with your packages and settings",
-                    "owut",
+                    "owut + luci-app-attendedsysupgrade",
                     "owut_install",
                 )
             )
@@ -136,7 +136,7 @@ class ExtrasMixin:
             ui.row(
                 "off",
                 ui.esc(title),
-                ui.meta(ui.esc(what), "package " + f"<code>{ui.esc(package)}</code>"),
+                ui.meta(ui.esc(what), "packages " + f"<code>{ui.esc(package)}</code>"),
                 ui.button(
                     "Install",
                     f'owCmd({name},"{command}",true)',
@@ -146,7 +146,8 @@ class ExtrasMixin:
             for title, what, package, command in missing
         ]
         note = (
-            "Installing needs internet on the router"
+            "The LuCI page of each function is installed too, so everything stays "
+            "editable in LuCI. Installing needs internet on the router"
             + (f" · free flash {free / 1024:.1f} MB" if free is not None else "")
             + ". Nothing is installed without a click here."
         )

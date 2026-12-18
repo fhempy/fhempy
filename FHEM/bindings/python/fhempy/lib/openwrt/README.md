@@ -40,7 +40,9 @@ functions). The chips at the top (internet, devices, VPN) open their area.
 **Only what the router can do is shown.** A function that needs a package the router doesn't have (data usage:
 nlbwmon, ad blocker: adblock, dynamic DNS: ddns-scripts, SQM: sqm-scripts, Wake-on-LAN: etherwake, firmware upgrade:
 owut) has no card of its own; it is listed in *System > More functions* with the package and the free flash space,
-and installed only with a click there (or the `*_install` set command).
+and installed only with a click there (or the `*_install` set command). The matching LuCI app (luci-app-nlbwmon,
+luci-app-adblock, luci-app-ddns, luci-app-sqm, luci-app-wol, luci-app-attendedsysupgrade) is installed with it, so
+everything stays editable in LuCI.
 
 Works with OpenWrt 22.03 and newer (firewall4). WireGuard is installed on the router by itself when needed.
 

@@ -28,7 +28,7 @@ if command -v apk >/dev/null; then
 else
   opkg update >/dev/null 2>&1; opkg list-upgradable 2>/dev/null
 fi"""
-INSTALL_OWUT = install_script("owut")
+INSTALL_OWUT = install_script("owut", optional=("luci-app-attendedsysupgrade",))
 OWUT_LOG = "/tmp/fhempy-owut.log"
 # runs on after fhempy's connection is gone (the router restarts)
 OWUT_UPGRADE = f"nohup sh -c 'owut upgrade' </dev/null >{OWUT_LOG} 2>&1 & echo started"
