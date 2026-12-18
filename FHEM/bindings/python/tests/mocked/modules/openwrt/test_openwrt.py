@@ -1900,7 +1900,7 @@ async def test_updates(module):
     assert "comes with a firmware update" in page
     assert await module.set_updates_install(module.hash, {"packages": "all"}) is None
     assert any("opkg upgrade luci-app-adblock;" in c for c in module.router.commands)
-    assert "Unknown package" in await module.set_updates_install(
+    assert "No update for a;reboot" in await module.set_updates_install(
         module.hash, {"packages": "a;reboot"}
     )
     assert await module.set_firmware_upgrade(module.hash, {}) is None
