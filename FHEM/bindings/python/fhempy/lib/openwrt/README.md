@@ -347,6 +347,12 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - Data usage per device comes from nlbwmon, the traffic accounting of OpenWrt (also shown in LuCI). Without it the card offers `set <name> usage_install` (works on GL.iNet too).
 - fhempy adds up the bytes since the last poll into today and this month, whatever accounting period nlbwmon is set to. Counting starts when fhempy first sees nlbwmon; the counters are kept in the state file.
 
+## Ad blocker
+
+- fhempy uses the blocker that is already on the router: AdGuard Home (built into GL.iNet firmware), adblock, simple-adblock or adblock-lean. `set <name> adblock on|off` switches it the same way LuCI or the GL.iNet interface does (option `enabled`/`adb_enabled` plus the service).
+- Numbers: blocked domains (adblock) or blocked requests (AdGuard Home, via its local API when it needs no login).
+- Without a blocker the card offers `set <name> adblock_install` (adblock package, lists in LuCI → Services → Adblock).
+
 ## Attributes
 
 | Attribute | Default | |
@@ -373,6 +379,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `traffic_rules`: number of active traffic rules
 - `internet_<mac without colons>`: paused, times … or free per device with limits (`internet_<mac>_name` holds its name)
 - `usage_<mac without colons>_day_mb`, `..._month_mb`, `usage_day_mb`, `usage_month_mb`: data usage (download + upload) today and this month
+- `adblock` (on, off, none), `adblock_service`, `adblock_blocked_domains` or `adblock_queries` / `adblock_blocked`: ad blocker
 
 ## How it works
 
