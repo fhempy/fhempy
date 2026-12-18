@@ -218,7 +218,7 @@ async def test_readings(mocker, portal):
     assert r["energy_year"] == "3519.5"
     assert r["power_last"] == "1"
     assert r["last_value"] == "2026-12-17 19:30"
-    assert r["meter_reading"] == "50043.5"
+    assert r["meter_reading"] == str(50000 + 0.25 * (6 * 96 + 78))
     assert r["power_max_month"] == "7.25"
     assert r["power_max_month_time"] == "2026-12-03 18:00"
     assert r["feedin_energy_yesterday"] == "5"
@@ -309,3 +309,38 @@ def test_login_error_messages():
         {"errorCode": "ErrCodeUserPasswordInvalid"})}), api.LoginError)
     err = api.login_error(503, "")
     assert not isinstance(err, api.LoginError) and "503" in str(err)
+
+
+@pytest.mark.asyncio
+async def test_quarter_hour_chart_and_get(mocker, portal):
+    device, _ = await define(mocker)
+    # before the first update: hint instead of a chart
+    assert "Noch keine Viertelstundenwerte" in device.chart_html()
+    await device.update()
+    page = device.chart_html()
+    # tabs: today first, then the 6 days before
+    assert page.count("data-chart=") == 7
+    assert ">Heute</button>" in page and ">Gestern</button>" in page
+    assert 'type="button"' in page
+    assert "<svg" in page and "Verbrauch 19.50 kWh" in page
+    assert "Einspeisung 7.80 kWh" in page and "bis 19:30" in page
+    assert "Verbrauch 19:15-19:30: 0.25 kWh (1 kW)" in page
+    text = device.get_quarter_hours(device.hash, {"date": ""})
+    lines = text.splitlines()
+    assert lines[0] == "time  consumption  feedin"
+    assert lines[1] == "00:00  0.25  0.1"
+    assert lines[-1] == "19:15  0.25  0.1"
+    assert "No quarter hour values" in device.get_quarter_hours(
+        device.hash, {"date": "2020-01-01"}
+    )
+    assert "Usage" in device.get_quarter_hours(device.hash, {"date": "17.12."})
+
+
+def test_chart_axis_without_feedin():
+    from fhempy.lib.netzburgenland_smartmeter import chart
+
+    assert chart._nice_max(0) == 1.0
+    assert chart._nice_max(3.2) == 4
+    assert chart._nice_max(0.7) == 0.8
+    svg = chart.day_svg({"consumption": {0: 0.5, 95: 1.0}}, "en")
+    assert "4 kW" in svg and "Consumption 23:45-24:00" in svg
