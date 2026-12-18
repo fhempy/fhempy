@@ -78,32 +78,34 @@ def access_info(state):
     }
 
 
+def parse_source(part, home):
+    """one source: "home" or an address / network"""
+    if part.lower() == HOME:
+        if not home:
+            raise ValueError(
+                "home: the router is not behind another router, name the "
+                "addresses instead"
+            )
+        return home
+    try:
+        net = ipaddress.IPv4Network(part, strict=False)
+    except ValueError:
+        raise ValueError(f"{part}: not an IPv4 address or network") from None
+    if net.prefixlen < 8:
+        raise ValueError(f"{part}: too big, at most /8")
+    return str(net.network_address) if net.prefixlen == 32 else str(net)
+
+
 def parse_sources(text, home):
     """[network or address]; home: the network in front of the router
     (None if the router has a public internet address)"""
     result = []
     for part in re.split(r"[\s,;]+", str(text or "")):
-        if not part:
-            continue
-        if part.lower() == HOME:
-            if not home:
-                raise ValueError(
-                    "home: the router is not behind another router, name the "
-                    "addresses instead"
-                )
-            value = home
-        else:
-            try:
-                net = ipaddress.IPv4Network(part, strict=False)
-            except ValueError:
-                raise ValueError(f"{part}: not an IPv4 address or network") from None
-            if net.prefixlen < 8:
-                raise ValueError(f"{part}: too big, at most /8")
-            value = str(net.network_address) if net.prefixlen == 32 else str(net)
-        if value not in result:
+        value = parse_source(part, home) if part else None
+        if value and value not in result:
             result.append(value)
     if not result:
-        raise ValueError("sources: home and/or addresses, e.g. home,203.0.113.7")
+        raise ValueError("sources: home and/or addresses, e.g. home,IP address")
     return result
 
 

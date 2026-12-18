@@ -249,46 +249,36 @@ class UpdatesMixin:
         await self.set_readings(firmware_update="installing")
         return None
 
+    def firmware_row(self, name, info, version):
+        if info.get("gl"):
+            return ui.row(
+                "on",
+                f"GL.iNet firmware {ui.esc(info['gl'])}",
+                f"OpenWrt {ui.esc(version)} · updates in the GL.iNet interface "
+                "(System → Upgrade)",
+            )
+        newer = self.firmware_newer()
+        owut = self.has_tool("owut")
+        if not newer:
+            return ui.row("on", f"OpenWrt {ui.esc(version)}", "newest")
+        text = f"OpenWrt {ui.esc(newer)} is available"
+        if not owut:
+            text += " · needs owut (More functions)"
+        button = (
+            ui.button(
+                "Upgrade firmware", f'owCmd({name},"firmware_upgrade",true)', "primary"
+            )
+            if owut
+            else ""
+        )
+        return ui.row("warn", f"OpenWrt {ui.esc(version)}", text, button)
+
     def updates_html(self):
         name = self.js_name()
         info = self.updates_info()
         packages = info.get("packages") or []
         version = self.firmware_version() or "-"
-        rows = []
-        if info.get("gl"):
-            rows.append(
-                ui.row(
-                    "on",
-                    f"GL.iNet firmware {ui.esc(info['gl'])}",
-                    f"OpenWrt {ui.esc(version)} · updates in the GL.iNet interface "
-                    "(System → Upgrade)",
-                )
-            )
-        else:
-            newer = self.firmware_newer()
-            rows.append(
-                ui.row(
-                    "warn" if newer else "on",
-                    f"OpenWrt {ui.esc(version)}",
-                    (
-                        f"OpenWrt {ui.esc(newer)} is available"
-                        + (
-                            ""
-                            if self.has_tool("owut")
-                            else " · needs owut (More functions)"
-                        )
-                    )
-                    if newer
-                    else "newest",
-                    ui.button(
-                        "Upgrade firmware",
-                        f'owCmd({name},"firmware_upgrade",true)',
-                        "primary",
-                    )
-                    if newer and self.has_tool("owut")
-                    else "",
-                )
-            )
+        rows = [self.firmware_row(name, info, version)]
         updatable = [p for p in packages if not held_back(p[0])]
         held = [p for p in packages if held_back(p[0])]
         lines = "".join(

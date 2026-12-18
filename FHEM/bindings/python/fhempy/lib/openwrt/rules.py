@@ -130,6 +130,30 @@ def time_options(start, stop, days):
     }
 
 
+def check_zones(names, zones):
+    for zone in names:
+        if zone and zone != "*" and zone not in zones:
+            raise ValueError(f"Unknown zone {zone}, known: {', '.join(zones)}")
+
+
+def parse_proto_port(params):
+    """(["tcp", ...], "443") of proto= and port="""
+    proto = PROTOS.get(str(params.get("proto") or "any").lower())
+    if not proto:
+        raise ValueError("proto: tcp, udp, both, icmp or any")
+    port = str(params.get("port") or "").strip()
+    if port and (not PORTS.match(port) or proto in (["all"], ["icmp"])):
+        raise ValueError("port: e.g. 443 or 5000-5010 with proto tcp/udp/both")
+    return proto, port
+
+
+def parse_target(params):
+    target = str(params.get("target") or "REJECT").upper()
+    if target not in TARGETS:
+        raise ValueError("target: ACCEPT, REJECT or DROP")
+    return target
+
+
 class RulesMixin:
     SETS = {
         "rule_add": {
@@ -168,6 +192,15 @@ class RulesMixin:
             traffic_rules=sum(1 for r in rules(self.uci) if r["enabled"])
         )
 
+    def rule_mac(self, device):
+        """MAC of device= (MAC, IP or name), None without"""
+        if not device:
+            return None
+        mac, _ = self.find_client(device)
+        if not mac:
+            raise ValueError(f"Unknown device {device}: MAC, IP or name")
+        return mac
+
     async def set_rule_add(self, hash, params):
         await self.ensure_state()
         name = re.sub(r"[^A-Za-z0-9_]+", "_", str(params.get("name") or "")).strip("_")
@@ -177,25 +210,10 @@ class RulesMixin:
                 raise ValueError("name: letters, digits and _, at most 20")
             src = str(params.get("src") or self.zones()["lan"])
             dest = str(params.get("dest") or "")
-            for zone in (src, dest):
-                if zone and zone != "*" and zone not in zones:
-                    raise ValueError(f"Unknown zone {zone}, known: {', '.join(zones)}")
-            proto = PROTOS.get(str(params.get("proto") or "any").lower())
-            if not proto:
-                raise ValueError("proto: tcp, udp, both, icmp or any")
-            port = str(params.get("port") or "").strip()
-            if port and (not PORTS.match(port) or proto in (["all"], ["icmp"])):
-                raise ValueError("port: e.g. 443 or 5000-5010 with proto tcp/udp/both")
-            target = str(params.get("target") or "REJECT").upper()
-            if target not in TARGETS:
-                raise ValueError("target: ACCEPT, REJECT or DROP")
-            mac = None
-            if params.get("device"):
-                mac, _ = self.find_client(params.get("device"))
-                if not mac:
-                    raise ValueError(
-                        f"Unknown device {params.get('device')}: MAC, IP or name"
-                    )
+            check_zones((src, dest), zones)
+            proto, port = parse_proto_port(params)
+            target = parse_target(params)
+            mac = self.rule_mac(params.get("device"))
             start, stop = parse_time(params.get("time"))
             days = parse_weekdays(params.get("weekdays"))
         except ValueError as err:

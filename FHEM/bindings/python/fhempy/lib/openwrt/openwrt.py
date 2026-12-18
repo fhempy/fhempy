@@ -2143,6 +2143,51 @@ class openwrt(
             wide=True,
         )
 
+    def server_peer_row(self, name, server, live, peer_name, peer):
+        iface = server["interface"]
+        vendor = bool(server.get("vendor"))
+        key = html.escape(f"{iface}/{peer_name}")
+        state = live.get(peer["public_key"]) or {}
+        online = self.peer_connected(server, peer)
+        access = ui.select(
+            "",
+            [(a, vpn.ACCESS_NAMES[a]) for a in vpn.ACCESS_OPTIONS],
+            peer["access"],
+            f" title='What may it reach at home?' onchange='owCmd({name},"
+            f'"vpn_access {peer_name} "+this.value)\'',
+        )
+        kind = "Site " + ", ".join(peer["networks"]) if peer["networks"] else "Device"
+        sub = ui.meta(
+            ui.esc(kind),
+            ui.esc(peer["ip"]),
+            "seen " + ui.ago(state.get("handshake")),
+            f"total ↓ {megabytes(state.get('tx'))} MB ↑ "
+            f"{megabytes(state.get('rx'))} MB",
+        )
+        reveal_key = f"qr-{peer_name}"
+        items = [
+            ui.item("QR code and configuration", f"owReveal(this,{js(reveal_key)})"),
+        ]
+        if vendor:
+            access = ""
+        else:
+            items.append(
+                ui.item(
+                    "Remove",
+                    f'owCmd({name},"vpn_remove_client {peer_name}",true)',
+                    danger=True,
+                )
+            )
+        return ui.row(
+            "on" if online else "off",
+            ui.esc(peer_name),
+            sub,
+            f"<span class='owRate'><span class='owDown' data-client='{key}'>"
+            f"\u2013</span><span class='owUp' data-client='{key}'>\u2013"
+            f"</span></span>{access}{ui.menu(items)}",
+            extra=ui.hidden(reveal_key, self.client_html(peer_name)),
+        )
+
     def server_html(self):
         name = js(self.hash["NAME"])
         server = self.server()
@@ -2168,59 +2213,15 @@ class openwrt(
                 ),
                 wide=True,
             )
-        rows = []
         iface = server["interface"]
         live = self.dump.get(iface, {}).get("peers", {})
-        connected = 0
-        for peer_name, peer in server["peers"].items():
-            key = html.escape(f"{iface}/{peer_name}")
-            state = live.get(peer["public_key"]) or {}
-            online = self.peer_connected(server, peer)
-            connected += 1 if online else 0
-            access = ui.select(
-                "",
-                [(a, vpn.ACCESS_NAMES[a]) for a in vpn.ACCESS_OPTIONS],
-                peer["access"],
-                f" title='What may it reach at home?' onchange='owCmd({name},"
-                f'"vpn_access {peer_name} "+this.value)\'',
-            )
-            kind = (
-                "Site " + ", ".join(peer["networks"]) if peer["networks"] else "Device"
-            )
-            sub = ui.meta(
-                ui.esc(kind),
-                ui.esc(peer["ip"]),
-                "seen " + ui.ago(state.get("handshake")),
-                f"total ↓ {megabytes(state.get('tx'))} MB ↑ "
-                f"{megabytes(state.get('rx'))} MB",
-            )
-            reveal_key = f"qr-{peer_name}"
-            items = [
-                ui.item(
-                    "QR code and configuration", f"owReveal(this,{js(reveal_key)})"
-                ),
-            ]
-            if vendor:
-                access = ""
-            else:
-                items.append(
-                    ui.item(
-                        "Remove",
-                        f'owCmd({name},"vpn_remove_client {peer_name}",true)',
-                        danger=True,
-                    )
-                )
-            rows.append(
-                ui.row(
-                    "on" if online else "off",
-                    ui.esc(peer_name),
-                    sub,
-                    f"<span class='owRate'><span class='owDown' data-client='{key}'>"
-                    f"\u2013</span><span class='owUp' data-client='{key}'>\u2013"
-                    f"</span></span>{access}{ui.menu(items)}",
-                    extra=ui.hidden(reveal_key, self.client_html(peer_name)),
-                )
-            )
+        rows = [
+            self.server_peer_row(name, server, live, peer_name, peer)
+            for peer_name, peer in server["peers"].items()
+        ]
+        connected = sum(
+            1 for peer in server["peers"].values() if self.peer_connected(server, peer)
+        )
         total = (
             "<span class='owRate' title='All devices now'><span class='owDown "
             "owTotalDown'>\u2013</span><span class='owUp owTotalUp'>\u2013</span>"

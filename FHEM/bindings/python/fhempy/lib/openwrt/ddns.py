@@ -209,48 +209,47 @@ class DdnsMixin:
         batch.delete("ddns", entry["section"])
         return await self.ddns_apply(batch)
 
+    def ddns_row(self, name, entry, ips):
+        key = js_text(entry["section"])
+        ip = ips.get(entry["section"])
+        if not entry["enabled"]:
+            status = "off"
+        elif ip:
+            status = f"registered {html.escape(ip)}"
+        else:
+            status = "waiting for the first update"
+        title = html.escape(entry["domain"] or entry["label"])
+        if entry["vendor"]:
+            title += " " + ui.badge("GL.iNet")
+        elif not entry["own"]:
+            title += " " + ui.badge("LuCI")
+        items = []
+        if entry["own"]:
+            items.append(
+                ui.item(
+                    "Remove",
+                    f'owCmd({name},"ddns_remove {entry["section"]}",true)',
+                    danger=True,
+                )
+            )
+        return ui.row(
+            "on" if entry["enabled"] and ip else "off",
+            title,
+            ui.meta(html.escape(entry["service"]), status),
+            ui.switch(
+                entry["enabled"],
+                f'owSwitch(this,{name},"ddns_on "+{key},"ddns_off "+{key})',
+            )
+            + ui.menu(items),
+        )
+
     def ddns_html(self):
         name = self.js_name()
         state, ips = self.ddns_run()
         if state == "missing" and not self.uci.get("ddns"):
             # offered in "More functions" (System)
             return ""
-        rows = []
-        for entry in entries(self.uci):
-            key = js_text(entry["section"])
-            ip = ips.get(entry["section"])
-            if not entry["enabled"]:
-                status = "off"
-            elif ip:
-                status = f"registered {html.escape(ip)}"
-            else:
-                status = "waiting for the first update"
-            title = html.escape(entry["domain"] or entry["label"])
-            if entry["vendor"]:
-                title += " " + ui.badge("GL.iNet")
-            elif not entry["own"]:
-                title += " " + ui.badge("LuCI")
-            items = []
-            if entry["own"]:
-                items.append(
-                    ui.item(
-                        "Remove",
-                        f'owCmd({name},"ddns_remove {entry["section"]}",true)',
-                        danger=True,
-                    )
-                )
-            rows.append(
-                ui.row(
-                    "on" if entry["enabled"] and ip else "off",
-                    title,
-                    ui.meta(html.escape(entry["service"]), status),
-                    ui.switch(
-                        entry["enabled"],
-                        f'owSwitch(this,{name},"ddns_on "+{key},"ddns_off "+{key})',
-                    )
-                    + ui.menu(items),
-                )
-            )
+        rows = [self.ddns_row(name, entry, ips) for entry in entries(self.uci)]
         form = ui.form(
             name,
             "ddns_add",
