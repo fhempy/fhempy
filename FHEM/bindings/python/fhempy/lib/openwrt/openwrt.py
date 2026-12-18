@@ -45,6 +45,7 @@ from .backup import BackupMixin
 from .power import PowerMixin
 from .sqm import SqmMixin
 from .wol import WolMixin
+from .wifitime import WifiTimeMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
@@ -83,6 +84,7 @@ TAB_OF = {
     "wol_html": "devices",
     "wifi_html": "wifi",
     "wifi_setup_html": "wifi",
+    "wifitime_html": "wifi",
     "guest_html": "wifi",
     "hotspot_html": "wifi",
     "network_html": "network",
@@ -232,6 +234,7 @@ class openwrt(
     PowerMixin,
     SqmMixin,
     WolMixin,
+    WifiTimeMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):

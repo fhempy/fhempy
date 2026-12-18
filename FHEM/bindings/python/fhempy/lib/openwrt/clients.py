@@ -33,6 +33,7 @@ uci -X show dropbear 2>/dev/null; uci -X show uhttpd 2>/dev/null
 uci -X show parental_control 2>/dev/null; uci -X show adblock 2>/dev/null
 uci -X show simple-adblock 2>/dev/null; uci -X show adguardhome 2>/dev/null
 uci -X show sqm 2>/dev/null; uci -X show etherwake 2>/dev/null
+uci -X show wifi_schedule 2>/dev/null
 echo '##fhempy dnsmasq'; pidof dnsmasq >/dev/null && echo running
 echo '##fhempy nlbw'; if command -v nlbw >/dev/null; then
   nlbw -c json -g mac 2>/dev/null || echo stopped; else echo missing; fi
