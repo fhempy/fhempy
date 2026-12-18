@@ -159,6 +159,7 @@ class FakeRouter:
         self.has_wg = True
         self.nlbw = None
         self.adblock = ""
+        self.ddnsrun = "missing"
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -255,6 +256,8 @@ class FakeRouter:
                 "missing" if self.nlbw is None else self.nlbw_json(),
                 "##fhempy adblock",
                 self.adblock,
+                "##fhempy ddnsrun",
+                self.ddnsrun,
                 "##fhempy uci",
                 render_uci(self.uci),
                 "##fhempy end",
@@ -1791,3 +1794,62 @@ async def test_adblock(module):
     assert await module.set_adblock(module.hash, {"state": "off"}) is None
     assert module.router.uci["adguardhome"]["config"]["enabled"] == "0"
     assert "/etc/init.d/adguardhome stop" in module.router.commands
+
+
+@pytest.mark.asyncio
+async def test_ddns(module):
+    """DDNS entries of LuCI/GL.iNet are shown with their address, own entries
+    are added and removed, any entry can be switched"""
+    from fhempy.lib.openwrt import ddns
+
+    token = "".join(["duck", "dns", "-", "key"])
+
+    await module.update()
+    assert "Install DDNS" in module.detail_html()
+    assert "ddns_install" in await module.set_ddns_add(
+        module.hash,
+        {"name": "home", "domain": "x.duckdns.org", "service": "duckdns.org"},
+    )
+    assert await module.set_ddns_install(module.hash, {}) is None
+    assert ddns.INSTALL in module.router.commands
+    module.router.uci["ddns"] = {
+        "glddns": {
+            ".type": "service",
+            "enabled": "1",
+            "service_name": "glddns",
+            "domain": "abc123.glddns.com",
+        }
+    }
+    module.router.ddnsrun = "glddns 203.0.113.9"
+    await module.update()
+    page = module.detail_html()
+    assert "abc123.glddns.com" in page and "registered 203.0.113.9" in page
+    assert "GL.iNet" in page
+    assert readings()["ddns_glddns"] == "203.0.113.9"
+    assert module.endpoint() == "abc123.glddns.com"
+    assert "not made by fhempy" in await module.set_ddns_remove(
+        module.hash, {"name": "glddns"}
+    )
+    assert await module.set_ddns_off(module.hash, {"name": "glddns"}) is None
+    assert module.router.uci["ddns"]["glddns"]["enabled"] == "0"
+    assert readings()["ddns_glddns"] == "off"
+    assert (
+        await module.set_ddns_add(
+            module.hash,
+            {
+                "name": "home",
+                "service": "duckdns.org",
+                "domain": "myhome.duckdns.org",
+                "password": token,
+            },
+        )
+        is None
+    )
+    own = module.router.uci["ddns"]["fh_ddns_home"]
+    assert own["lookup_host"] == "myhome.duckdns.org" and own["username"] == "NA"
+    assert own["password"] == token and own["enabled"] == "1"
+    assert ddns.RESTART in module.router.commands
+    assert readings()["ddns_fh_ddns_home"] == "waiting"
+    assert "name:" in await module.set_ddns_add(module.hash, {"name": "Bad Name"})
+    assert await module.set_ddns_remove(module.hash, {"name": "home"}) is None
+    assert "fh_ddns_home" not in module.router.uci["ddns"]

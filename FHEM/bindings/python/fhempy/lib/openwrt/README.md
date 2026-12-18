@@ -353,6 +353,12 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - Numbers: blocked domains (adblock) or blocked requests (AdGuard Home, via its local API when it needs no login).
 - Without a blocker the card offers `set <name> adblock_install` (adblock package, lists in LuCI → Services → Adblock).
 
+## Dynamic DNS
+
+- All DDNS entries of the router (ddns-scripts) are shown with the address they registered, also those made in LuCI or GL.iNet's own DDNS. Any entry can be switched with `set <name> ddns_on|ddns_off <entry>`.
+- `set <name> ddns_add home service=duckdns.org domain=myhome.duckdns.org password=TOKEN` adds an own entry (`fh_ddns_home`), `ddns_remove home` removes it. Behind another router the address is taken from the web instead of the WAN port.
+- The VPN server uses the name of an active entry as its address. Without ddns-scripts the card offers `set <name> ddns_install`.
+
 ## Attributes
 
 | Attribute | Default | |
@@ -380,6 +386,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `internet_<mac without colons>`: paused, times … or free per device with limits (`internet_<mac>_name` holds its name)
 - `usage_<mac without colons>_day_mb`, `..._month_mb`, `usage_day_mb`, `usage_month_mb`: data usage (download + upload) today and this month
 - `adblock` (on, off, none), `adblock_service`, `adblock_blocked_domains` or `adblock_queries` / `adblock_blocked`: ad blocker
+- `ddns_<entry>`: registered address of a DDNS entry, `waiting` or `off`
 
 ## How it works
 
