@@ -24,22 +24,26 @@ def kid_rules(state):
     for name, rule in state.get("firewall", {}).items():
         if rule.get(".type") != "rule":
             continue
-        for prefix, key in ((PAUSE, "pause"), (TIMES, "times")):
-            if not name.startswith(prefix + "_"):
-                continue
-            for mac in uci.as_list(rule.get("src_mac")):
-                entry = result.setdefault(mac.lower(), {"pause": False, "times": None})
-                if key == "pause":
-                    entry["pause"] = rule.get("enabled") != "0"
-                else:
-                    days = rule.get("weekdays") or ""
-                    span = (
-                        f"{(rule.get('start_time') or '00:00')[:5]}-"
-                        f"{(rule.get('stop_time') or '23:59')[:5]}"
-                    )
-                    entry["times"] = f"{days} {span}".strip()
-                    entry["times_on"] = rule.get("enabled") != "0"
+        if name.startswith(PAUSE + "_"):
+            change = {"pause": rule.get("enabled") != "0"}
+        elif name.startswith(TIMES + "_"):
+            change = {"times": rule_times(rule), "times_on": rule.get("enabled") != "0"}
+        else:
+            continue
+        for mac in uci.as_list(rule.get("src_mac")):
+            entry = result.setdefault(mac.lower(), {"pause": False, "times": None})
+            entry.update(change)
     return result
+
+
+def rule_times(rule):
+    """ "Mon Tue 22:00-06:00" of a firewall time rule"""
+    days = rule.get("weekdays") or ""
+    span = (
+        f"{(rule.get('start_time') or '00:00')[:5]}-"
+        f"{(rule.get('stop_time') or '23:59')[:5]}"
+    )
+    return f"{days} {span}".strip()
 
 
 def vendor_groups(state):
@@ -78,6 +82,15 @@ def block_rule(state, section, label, mac, lan, wan, **times):
     return batch
 
 
+def kid_state(entry):
+    """reading of a device: paused, times ... or free"""
+    if entry["pause"]:
+        return "paused"
+    if entry.get("times"):
+        return "times " + entry["times"]
+    return "free"
+
+
 class KidsMixin:
     SETS = {
         "internet_pause": {
@@ -111,13 +124,7 @@ class KidsMixin:
         for mac, entry in entries.items():
             client = self.clients.get(mac) or {}
             alias = mac_key(mac)
-            readings[f"internet_{alias}"] = (
-                "paused"
-                if entry["pause"]
-                else ("times " + entry["times"])
-                if entry.get("times")
-                else "free"
-            )
+            readings[f"internet_{alias}"] = kid_state(entry)
             if client.get("name"):
                 readings[f"internet_{alias}_name"] = client["name"]
         if readings:
@@ -229,55 +236,50 @@ class KidsMixin:
             ],
         }
 
+    def kid_row(self, name, mac, entry):
+        client = self.clients.get(mac) or {}
+        label = html.escape(client.get("name") or mac)
+        parts = []
+        items = []
+        if entry["pause"]:
+            parts.append("internet paused")
+            items.append(
+                ui.item("Resume internet", f'owCmd({name},"internet_resume {mac}")')
+            )
+        if entry.get("times"):
+            parts.append(
+                "no internet "
+                + html.escape(entry["times"])
+                + ("" if entry.get("times_on", True) else " (off in LuCI)")
+            )
+            items.append(
+                ui.item(
+                    "Remove times",
+                    f'owCmd({name},"internet_times {mac} blocked=none")',
+                    danger=True,
+                )
+            )
+        return ui.row(
+            "off" if entry["pause"] else "on",
+            label,
+            ui.meta(*parts),
+            ui.menu(items),
+        )
+
+    def vendor_group_row(self, group):
+        names = [(self.clients.get(m) or {}).get("name") or m for m in group["macs"]]
+        return ui.row(
+            "on" if group["enabled"] else "off",
+            html.escape(group["name"]) + " " + ui.badge("router"),
+            "parental control of the router's web interface · "
+            + html.escape(", ".join(names) or "no devices"),
+        )
+
     def kids_html(self):
         name = self.js_name()
         entries = kid_rules(self.uci)
-        rows = []
-        for mac, entry in entries.items():
-            client = self.clients.get(mac) or {}
-            label = html.escape(client.get("name") or mac)
-            parts = []
-            if entry["pause"]:
-                parts.append("internet paused")
-            if entry.get("times"):
-                parts.append(
-                    "no internet "
-                    + html.escape(entry["times"])
-                    + ("" if entry.get("times_on", True) else " (off in LuCI)")
-                )
-            items = []
-            if entry["pause"]:
-                items.append(
-                    ui.item("Resume internet", f'owCmd({name},"internet_resume {mac}")')
-                )
-            if entry.get("times"):
-                items.append(
-                    ui.item(
-                        "Remove times",
-                        f'owCmd({name},"internet_times {mac} blocked=none")',
-                        danger=True,
-                    )
-                )
-            rows.append(
-                ui.row(
-                    "off" if entry["pause"] else "on",
-                    label,
-                    ui.meta(*parts),
-                    ui.menu(items),
-                )
-            )
-        for group in vendor_groups(self.uci):
-            names = [
-                (self.clients.get(m) or {}).get("name") or m for m in group["macs"]
-            ]
-            rows.append(
-                ui.row(
-                    "on" if group["enabled"] else "off",
-                    html.escape(group["name"]) + " " + ui.badge("router"),
-                    "parental control of the router's web interface · "
-                    + html.escape(", ".join(names) or "no devices"),
-                )
-            )
+        rows = [self.kid_row(name, mac, entry) for mac, entry in entries.items()]
+        rows += [self.vendor_group_row(group) for group in vendor_groups(self.uci)]
         devices = [
             (c["mac"], f"{c.get('name') or c['mac']} ({c.get('ip') or '-'})")
             for c in sorted(

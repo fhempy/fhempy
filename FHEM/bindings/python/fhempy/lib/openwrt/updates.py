@@ -37,7 +37,8 @@ OWUT_UPGRADE = (
 )
 PACKAGE = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,60}$")
 # apk: name-1.2-r3 arch {origin} (license) [upgradable from: name-1.1-r1]
-APK_LINE = re.compile(r"^(\S+?)-(\d\S*)\s.*\[upgradable from: \S+?-(\d\S*)\]")
+UPGRADABLE = "[upgradable from: "
+VERSION = re.compile(r"\d+(?:\.\d+)+(?:-[\w.]+)?")
 
 
 def split_check(text):
@@ -56,14 +57,36 @@ def parse_packages(text):
     result = []
     for line in (text or "").splitlines():
         line = line.strip()
-        match = APK_LINE.match(line)
-        if match:
-            result.append((match.group(1), match.group(3), match.group(2)))
+        apk = parse_apk_line(line)
+        if apk:
+            result.append(apk)
             continue
         words = [w.strip() for w in line.split(" - ")]
         if len(words) == 3 and PACKAGE.match(words[0]):
             result.append((words[0], words[1], words[2]))
     return result
+
+
+def split_version(text):
+    """("name", "1.2-r3") of "name-1.2-r3": the version starts at the first
+    '-' followed by a digit"""
+    for i in range(len(text) - 1):
+        if text[i] == "-" and text[i + 1].isdigit():
+            return text[:i], text[i + 1 :]
+    return None
+
+
+def parse_apk_line(line):
+    """(name, old, new) of an apk line: name-1.2-r3 arch {origin} (license)
+    [upgradable from: name-1.1-r1]"""
+    start = line.find(UPGRADABLE)
+    if start < 0 or not line.endswith("]"):
+        return None
+    new = split_version(line.split(" ", 1)[0])
+    old = split_version(line[start + len(UPGRADABLE) : -1].strip())
+    if not new or not old:
+        return None
+    return new[0], old[1], new[1]
 
 
 def held_back(name):
@@ -117,8 +140,10 @@ class UpdatesMixin:
         release = self.board.get("release") or {}
         if release.get("version"):
             return release["version"]
-        match = re.search(r"\d+\.\d+(\.\d+)?(-\S+)?", release.get("description") or "")
-        return match.group(0) if match else ""
+        for word in (release.get("description") or "").split():
+            if VERSION.fullmatch(word):
+                return word
+        return ""
 
     def is_glinet(self):
         # /etc/glversion; GL.iNet configs as a hint before the first check
@@ -126,7 +151,7 @@ class UpdatesMixin:
             c in self.uci for c in ("wireguard_server", "parental_control")
         )
 
-    async def updates_daily(self):
+    def updates_daily(self):
         info = self.updates_info()
         if time.time() - info.get("time", 0) > DAY and not getattr(
             self, "_updates_running", False
@@ -224,46 +249,36 @@ class UpdatesMixin:
         await self.set_readings(firmware_update="installing")
         return None
 
+    def firmware_row(self, name, info, version):
+        if info.get("gl"):
+            return ui.row(
+                "on",
+                f"GL.iNet firmware {ui.esc(info['gl'])}",
+                f"OpenWrt {ui.esc(version)} · updates in the GL.iNet interface "
+                "(System → Upgrade)",
+            )
+        newer = self.firmware_newer()
+        owut = self.has_tool("owut")
+        if not newer:
+            return ui.row("on", f"OpenWrt {ui.esc(version)}", "newest")
+        text = f"OpenWrt {ui.esc(newer)} is available"
+        if not owut:
+            text += " · needs owut (More functions)"
+        button = (
+            ui.button(
+                "Upgrade firmware", f'owCmd({name},"firmware_upgrade",true)', "primary"
+            )
+            if owut
+            else ""
+        )
+        return ui.row("warn", f"OpenWrt {ui.esc(version)}", text, button)
+
     def updates_html(self):
         name = self.js_name()
         info = self.updates_info()
         packages = info.get("packages") or []
         version = self.firmware_version() or "-"
-        rows = []
-        if info.get("gl"):
-            rows.append(
-                ui.row(
-                    "on",
-                    f"GL.iNet firmware {ui.esc(info['gl'])}",
-                    f"OpenWrt {ui.esc(version)} · updates in the GL.iNet interface "
-                    "(System → Upgrade)",
-                )
-            )
-        else:
-            newer = self.firmware_newer()
-            rows.append(
-                ui.row(
-                    "warn" if newer else "on",
-                    f"OpenWrt {ui.esc(version)}",
-                    (
-                        f"OpenWrt {ui.esc(newer)} is available"
-                        + (
-                            ""
-                            if self.has_tool("owut")
-                            else " · needs owut (More functions)"
-                        )
-                    )
-                    if newer
-                    else "newest",
-                    ui.button(
-                        "Upgrade firmware",
-                        f'owCmd({name},"firmware_upgrade",true)',
-                        "primary",
-                    )
-                    if newer and self.has_tool("owut")
-                    else "",
-                )
-            )
+        rows = [self.firmware_row(name, info, version)]
         updatable = [p for p in packages if not held_back(p[0])]
         held = [p for p in packages if held_back(p[0])]
         lines = "".join(

@@ -230,6 +230,48 @@ def vendor_server_interfaces(state):
     ]
 
 
+def vendor_network(server):
+    try:
+        return ipaddress.ip_interface(server.get("address_v4") or "")
+    except ValueError:
+        return None
+
+
+def vendor_public_key(server):
+    public = server.get("public_key") or ""
+    if not public and server.get("private_key"):
+        try:
+            public = keys.public_key(server["private_key"])
+        except (ValueError, TypeError):
+            public = ""
+    return public
+
+
+def vendor_peer_active(peer):
+    return (
+        peer.get(".type") == "peers"
+        and peer.get("deprecated") != "1"
+        and peer.get("enabled") != "0"
+        and bool(peer.get("public_key"))
+    )
+
+
+def vendor_peer(name, peer):
+    ips = [ip.strip() for ip in as_list(peer.get("client_ip")) for ip in ip.split(",")]
+    ips = [ip for ip in ips if ip]
+    psk = peer.get("presharedkey") if peer.get("presharedkey_enable") == "1" else None
+    return {
+        "section": name,
+        "public_key": peer["public_key"],
+        "private_key": peer.get("private_key"),
+        "preshared_key": psk,
+        "ip": ips[0].split("/")[0] if ips else "",
+        "networks": [],
+        "disabled": False,
+        "access": ACCESS_ALL,
+    }
+
+
 def vendor_server_info(state, iface):
     """a WireGuard server of the router's own firmware: shown and watched,
     changed in the router's web interface"""
@@ -237,43 +279,14 @@ def vendor_server_info(state, iface):
     config = state.get(VENDOR_CONFIG, {})
     servers = {n: s for n, s in config.items() if s.get(".type") == "servers"}
     server = servers.get(section.get("config")) or next(iter(servers.values()), {})
-    network = None
-    try:
-        network = ipaddress.ip_interface(server.get("address_v4") or "")
-    except ValueError:
-        pass
-    public = server.get("public_key") or ""
-    if not public and server.get("private_key"):
-        try:
-            public = keys.public_key(server["private_key"])
-        except (ValueError, TypeError):
-            public = ""
+    network = vendor_network(server)
+    public = vendor_public_key(server)
     peers = {}
     for name, peer in config.items():
-        if (
-            peer.get(".type") != "peers"
-            or peer.get("deprecated") == "1"
-            or peer.get("enabled") == "0"
-        ):
-            continue
-        if not peer.get("public_key"):
-            continue
-        ips = [
-            ip.strip() for ip in as_list(peer.get("client_ip")) for ip in ip.split(",")
-        ]
-        ips = [ip for ip in ips if ip]
-        peers[peer_name(name, {"description": peer.get("name")})] = {
-            "section": name,
-            "public_key": peer["public_key"],
-            "private_key": peer.get("private_key"),
-            "preshared_key": peer.get("presharedkey")
-            if peer.get("presharedkey_enable") == "1"
-            else None,
-            "ip": ips[0].split("/")[0] if ips else "",
-            "networks": [],
-            "disabled": False,
-            "access": ACCESS_ALL,
-        }
+        if vendor_peer_active(peer):
+            peers[peer_name(name, {"description": peer.get("name")})] = vendor_peer(
+                name, peer
+            )
     return {
         "interface": iface,
         "port": server.get("port") or "",

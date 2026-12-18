@@ -93,7 +93,7 @@ class BackupMixin:
     def backups(self):
         return list_backups(self.backup_folder())
 
-    async def backup_auto(self):
+    def backup_auto(self):
         days = self._attr_backup_interval or 0
         if days <= 0 or getattr(self, "_backup_running", False):
             return

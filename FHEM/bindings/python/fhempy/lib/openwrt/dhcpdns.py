@@ -44,6 +44,27 @@ def dns_on_batch(batch, state):
         batch.delete("dhcp", name, "port")
 
 
+def dhcp_text(info, prefix):
+    if not info["dhcp"]:
+        return "off: the devices need another DHCP server"
+    last = info["start"] + info["limit"] - 1
+    return (
+        "addresses "
+        + html.escape(f"{prefix}{info['start']} to {prefix}{last}")
+        + f" · lease {html.escape(info['leasetime'])}"
+    )
+
+
+def dns_text(info, lan):
+    if not info["dns"]:
+        return "off (port 0 in LuCI)"
+    if info["servers"]:
+        upstream = "upstream " + html.escape(", ".join(info["servers"]))
+    else:
+        upstream = "upstream from the internet provider"
+    return ui.meta("the devices ask the router " + html.escape(lan), upstream)
+
+
 class DhcpDnsMixin:
     SETS = {
         "lan_dhcp_dns": {
@@ -107,28 +128,16 @@ class DhcpDnsMixin:
         on = info["dhcp"] and info["dns"]
         lan = self.lan_ip() or ""
         prefix = re.sub(r"\.\d+$", ".", lan) if lan else "."
-        last = info["start"] + info["limit"] - 1
         rows = [
             ui.row(
                 "on" if info["dhcp"] and running else "off",
                 "DHCP",
-                "addresses "
-                + html.escape(f"{prefix}{info['start']} to {prefix}{last}")
-                + f" · lease {html.escape(info['leasetime'])}"
-                if info["dhcp"]
-                else "off: the devices need another DHCP server",
+                dhcp_text(info, prefix),
             ),
             ui.row(
                 "on" if info["dns"] and running else "off",
                 "DNS",
-                ui.meta(
-                    "the devices ask the router " + html.escape(lan),
-                    "upstream " + html.escape(", ".join(info["servers"]))
-                    if info["servers"]
-                    else "upstream from the internet provider",
-                )
-                if info["dns"]
-                else "off (port 0 in LuCI)",
+                dns_text(info, lan),
             ),
         ]
         if (info["dhcp"] or info["dns"]) and not running:

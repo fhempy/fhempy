@@ -17,6 +17,7 @@ from .uci import as_list
 HOSTNAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 ZONE = re.compile(r"^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$")
 COUNTRY = re.compile(r"^[A-Z]{2}$")
+STATIC_NEXT = "</div><div class='owWanStatic'>"
 ZONEINFO = "/usr/share/zoneinfo"
 
 
@@ -188,6 +189,14 @@ def setup_batch(state, hostname, zone, tz, country, ssid, ssid_5g, key):
             batch.option("wireless", iface, "encryption", "psk2")
             batch.option("wireless", iface, "key", key)
     return batch
+
+
+def wifi_is_off(wifi, radios):
+    """no normal Wi-Fi or every one of them (or its radio) disabled"""
+    return not wifi or all(
+        s.get("disabled") == "1" or radios.get(r, {}).get("disabled") == "1"
+        for r, (_, s) in wifi.items()
+    )
 
 
 class SetupMixin:
@@ -428,13 +437,13 @@ class SetupMixin:
                 "password",
                 " autocomplete='new-password'",
             )
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("Address", "wan_ip", wan.get("ipaddr"))
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("Netmask", "wan_netmask", wan.get("netmask") or "255.255.255.0")
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("Gateway", "wan_gateway", wan.get("gateway"))
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("DNS servers", "wan_dns", " ".join(as_list(wan.get("dns"))))
             + "</div></div></fieldset>"
         )
@@ -521,6 +530,30 @@ class SetupMixin:
             wide=True,
         )
 
+    def wifi_fields(self, radios, ssid, ssid_5g):
+        """Wi-Fi name (2.4 / 5 GHz) and password fields"""
+        fields = ui.field(
+            "Wi-Fi name", ui.text_input("ssid", ssid, extra=" maxlength='32'")
+        )
+        if any(r.get("band") in ("5g", "6g") for r in radios.values()):
+            fields += ui.field(
+                "Wi-Fi name 5 GHz",
+                ui.text_input(
+                    "ssid_5g",
+                    ssid_5g if ssid_5g != ssid else "",
+                    "empty: the same",
+                    " maxlength='32'",
+                ),
+            )
+        fields += ui.field(
+            "Wi-Fi password",
+            "<input name='wifi_password' type='password' minlength='8' "
+            "maxlength='63' autocomplete='new-password' "
+            f"value='{html.escape(main_key(self.uci) or '')}' "
+            "placeholder='empty: unchanged'>",
+        )
+        return fields
+
     def basics_html(self):
         name = self.js_name()
         _, system = system_section(self.uci)
@@ -541,32 +574,8 @@ class SetupMixin:
         )
         zone = system.get("zonename") or local_zone() or ""
         country = self.router_country() or zone_country(zone) or ""
-        wifi_off = not wifi or all(
-            s.get("disabled") == "1" or radios.get(r, {}).get("disabled") == "1"
-            for r, (_, s) in wifi.items()
-        )
-        wifi_fields = ""
-        if radios:
-            wifi_fields = ui.field(
-                "Wi-Fi name", ui.text_input("ssid", ssid, extra=" maxlength='32'")
-            )
-            if any(r.get("band") in ("5g", "6g") for r in radios.values()):
-                wifi_fields += ui.field(
-                    "Wi-Fi name 5 GHz",
-                    ui.text_input(
-                        "ssid_5g",
-                        ssid_5g if ssid_5g != ssid else "",
-                        "empty: the same",
-                        " maxlength='32'",
-                    ),
-                )
-            wifi_fields += ui.field(
-                "Wi-Fi password",
-                "<input name='wifi_password' type='password' minlength='8' "
-                "maxlength='63' autocomplete='new-password' "
-                f"value='{html.escape(main_key(self.uci) or '')}' "
-                "placeholder='empty: unchanged'>",
-            )
+        wifi_off = wifi_is_off(wifi, radios)
+        wifi_fields = self.wifi_fields(radios, ssid, ssid_5g) if radios else ""
         system_fields = (
             ui.field(
                 "Name of the router",

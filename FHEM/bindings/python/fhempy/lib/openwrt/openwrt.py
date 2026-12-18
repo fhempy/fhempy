@@ -12,6 +12,7 @@ import asyncio
 import base64
 import functools
 import html
+import inspect
 import ipaddress
 import json
 import os
@@ -105,11 +106,30 @@ TAB_OF = {
     "extras_html": "system",
 }
 TAB_ORDER = list(TAB_OF)
+END = "</div>"
+END2 = "</div></div>"
+LIST = "<div class='owList'>"
+VPN_SERVER = "VPN server"
 # how often the public address is looked up when the router has none itself
 PUBLIC_IP_EVERY = 3600
-CGNAT = ipaddress.IPv4Network("100.64.0.0/10")
 CLIENT_NAME = re.compile(r"^[A-Za-z0-9_]{1,20}$")
 TUNNEL_NAME = re.compile(vpn.TUNNEL_NAME)
+
+
+def is_cgnat(address):
+    """carrier grade NAT (RFC 6598 shared address space): neither private
+    nor reachable from the internet"""
+    return not (
+        address.is_private
+        or address.is_global
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+    )
+
+
 LOG_LINES = 60
 DEFAULT_FHEM_PORT = 8083
 EVENT_RETRY = 30
@@ -617,7 +637,9 @@ class openwrt(
         await self.update_readings()
         await self.watch_tunnels()
         for hook in self.extension_hooks("AFTER_UPDATE"):
-            await hook()
+            result = hook()
+            if inspect.isawaitable(result):
+                await result
 
     async def read_status(self, out):
         sections = cl.split_sections(out)
@@ -831,7 +853,7 @@ class openwrt(
             return None
         port = server["port"]
         public = self.public_address
-        if address in CGNAT:
+        if is_cgnat(address):
             return (
                 f"the router has the address {ip} from the internet provider "
                 "(carrier grade NAT): it can't be reached from the internet, "
@@ -908,15 +930,12 @@ class openwrt(
         readings = {}
         primary = self.server_interface()
         server = self.server()
-        readings["vpn_server"] = (
-            "off"
-            if not server
-            else "stopped"
-            if server["disabled"]
-            else "running"
-            if primary in self.dump
-            else "starting"
-        )
+        if not server:
+            readings["vpn_server"] = "off"
+        elif server["disabled"]:
+            readings["vpn_server"] = "stopped"
+        else:
+            readings["vpn_server"] = "running" if primary in self.dump else "starting"
         if server:
             readings["vpn_endpoint"] = f"{self.endpoint() or '-'}:{server['port']}"
         for iface in self.server_interfaces():
@@ -1894,7 +1913,7 @@ class openwrt(
                 "of the router: you find it in LuCI (Network &gt; Interfaces, "
                 "Firewall, Wireless) and can change it there.</p>"
             )
-        parts.append("</div>")
+        parts.append(END)
         return "".join(parts)
 
     def tabs_html(self):
@@ -1997,7 +2016,7 @@ class openwrt(
                 f'".owRoot"),"{tab}")\'>{c}</a>'
                 for tab, c in chips
             )
-            + "</div></div>"
+            + END2
         )
 
     def setup_html(self):
@@ -2006,7 +2025,7 @@ class openwrt(
         fields = (
             ui.field(
                 "Address of the router",
-                ui.text_input("host", self.config.get("host"), "192.168.1.1"),
+                ui.text_input("host", self.config.get("host"), "IP address or name"),
             )
             + ui.field("User", ui.text_input("user", "root"))
             + ui.field(
@@ -2032,7 +2051,7 @@ class openwrt(
                 body=body,
                 wide=True,
             )
-            + "</div>"
+            + END
         )
 
     def clients_html(self):
@@ -2110,10 +2129,10 @@ class openwrt(
         )
         body = (
             search
-            + "<div class='owList'>"
+            + LIST
             + ("".join(online_rows) or "<div class='owEmpty'>No device online</div>")
             + offline
-            + "</div>"
+            + END
         )
         return ui.card(
             "devices",
@@ -2124,6 +2143,51 @@ class openwrt(
             wide=True,
         )
 
+    def server_peer_row(self, name, server, live, peer_name, peer):
+        iface = server["interface"]
+        vendor = bool(server.get("vendor"))
+        key = html.escape(f"{iface}/{peer_name}")
+        state = live.get(peer["public_key"]) or {}
+        online = self.peer_connected(server, peer)
+        access = ui.select(
+            "",
+            [(a, vpn.ACCESS_NAMES[a]) for a in vpn.ACCESS_OPTIONS],
+            peer["access"],
+            f" title='What may it reach at home?' onchange='owCmd({name},"
+            f'"vpn_access {peer_name} "+this.value)\'',
+        )
+        kind = "Site " + ", ".join(peer["networks"]) if peer["networks"] else "Device"
+        sub = ui.meta(
+            ui.esc(kind),
+            ui.esc(peer["ip"]),
+            "seen " + ui.ago(state.get("handshake")),
+            f"total ↓ {megabytes(state.get('tx'))} MB ↑ "
+            f"{megabytes(state.get('rx'))} MB",
+        )
+        reveal_key = f"qr-{peer_name}"
+        items = [
+            ui.item("QR code and configuration", f"owReveal(this,{js(reveal_key)})"),
+        ]
+        if vendor:
+            access = ""
+        else:
+            items.append(
+                ui.item(
+                    "Remove",
+                    f'owCmd({name},"vpn_remove_client {peer_name}",true)',
+                    danger=True,
+                )
+            )
+        return ui.row(
+            "on" if online else "off",
+            ui.esc(peer_name),
+            sub,
+            f"<span class='owRate'><span class='owDown' data-client='{key}'>"
+            f"\u2013</span><span class='owUp' data-client='{key}'>\u2013"
+            f"</span></span>{access}{ui.menu(items)}",
+            extra=ui.hidden(reveal_key, self.client_html(peer_name)),
+        )
+
     def server_html(self):
         name = js(self.hash["NAME"])
         server = self.server()
@@ -2131,7 +2195,7 @@ class openwrt(
         if vendor and server["disabled"]:
             return ui.card(
                 "shield",
-                "VPN server",
+                VPN_SERVER,
                 "The router's own WireGuard server is switched off. Switch it on "
                 "in the router's web interface.",
                 wide=True,
@@ -2139,7 +2203,7 @@ class openwrt(
         if not server or server["disabled"]:
             return ui.card(
                 "shield",
-                "VPN server",
+                VPN_SERVER,
                 "Reach your home from anywhere: phones and laptops get a QR code. "
                 "No port forwarding needed.",
                 side=ui.button(
@@ -2149,59 +2213,15 @@ class openwrt(
                 ),
                 wide=True,
             )
-        rows = []
         iface = server["interface"]
         live = self.dump.get(iface, {}).get("peers", {})
-        connected = 0
-        for peer_name, peer in server["peers"].items():
-            key = html.escape(f"{iface}/{peer_name}")
-            state = live.get(peer["public_key"]) or {}
-            online = self.peer_connected(server, peer)
-            connected += 1 if online else 0
-            access = ui.select(
-                "",
-                [(a, vpn.ACCESS_NAMES[a]) for a in vpn.ACCESS_OPTIONS],
-                peer["access"],
-                f" title='What may it reach at home?' onchange='owCmd({name},"
-                f'"vpn_access {peer_name} "+this.value)\'',
-            )
-            kind = (
-                "Site " + ", ".join(peer["networks"]) if peer["networks"] else "Device"
-            )
-            sub = ui.meta(
-                ui.esc(kind),
-                ui.esc(peer["ip"]),
-                "seen " + ui.ago(state.get("handshake")),
-                f"total ↓ {megabytes(state.get('tx'))} MB ↑ "
-                f"{megabytes(state.get('rx'))} MB",
-            )
-            reveal_key = f"qr-{peer_name}"
-            items = [
-                ui.item(
-                    "QR code and configuration", f"owReveal(this,{js(reveal_key)})"
-                ),
-            ]
-            if vendor:
-                access = ""
-            else:
-                items.append(
-                    ui.item(
-                        "Remove",
-                        f'owCmd({name},"vpn_remove_client {peer_name}",true)',
-                        danger=True,
-                    )
-                )
-            rows.append(
-                ui.row(
-                    "on" if online else "off",
-                    ui.esc(peer_name),
-                    sub,
-                    f"<span class='owRate'><span class='owDown' data-client='{key}'>"
-                    f"\u2013</span><span class='owUp' data-client='{key}'>\u2013"
-                    f"</span></span>{access}{ui.menu(items)}",
-                    extra=ui.hidden(reveal_key, self.client_html(peer_name)),
-                )
-            )
+        rows = [
+            self.server_peer_row(name, server, live, peer_name, peer)
+            for peer_name, peer in server["peers"].items()
+        ]
+        connected = sum(
+            1 for peer in server["peers"].values() if self.peer_connected(server, peer)
+        )
         total = (
             "<span class='owRate' title='All devices now'><span class='owDown "
             "owTotalDown'>\u2013</span><span class='owUp owTotalUp'>\u2013</span>"
@@ -2248,7 +2268,7 @@ class openwrt(
                 + ui.field(
                     "Address of the Pi",
                     ui.text_input(
-                        "host", placeholder="192.168.1.77", extra=" required"
+                        "host", placeholder="IP address or name", extra=" required"
                     ),
                 )
                 + ui.field("User", ui.text_input("user", "pi"))
@@ -2259,7 +2279,7 @@ class openwrt(
                 )
                 + ui.field(
                     "Network there (optional)",
-                    ui.text_input("network", placeholder="192.168.2.0/24"),
+                    ui.text_input("network", placeholder="its LAN as address/prefix"),
                 ),
                 "Set up site",
                 note="A Raspberry Pi at another place: fhempy logs in via SSH, "
@@ -2276,7 +2296,7 @@ class openwrt(
         body = (
             "<div class='owList owVpn'>"
             + ("".join(rows) or "<div class='owEmpty'>No devices yet</div>")
-            + "</div>"
+            + END
             + self.speed_script()
             + adds
         )
@@ -2291,7 +2311,7 @@ class openwrt(
         )
         return ui.card(
             "shield",
-            "VPN server",
+            VPN_SERVER,
             f"{connected} of {len(rows)} connected · address for the devices "
             f"<b>{endpoint}</b>",
             side=total + switch,
@@ -2369,7 +2389,7 @@ class openwrt(
                 f"<input class='owDnsIp' value='{dns}' placeholder='10.2.0.1'>",
                 "from the configuration, comma separated",
             )
-            + "</div></div>"
+            + END2
         )
         services = settings.get("services") or []
         choices = "".join(
@@ -2396,7 +2416,7 @@ class openwrt(
             "<div class='owForm'><div class='owGrid'>"
             + "".join(parts)
             + services_html
-            + "</div></div>"
+            + END2
         )
 
     def tunnels_html(self):
@@ -2474,9 +2494,9 @@ class openwrt(
             else "The router connects to a VPN elsewhere (FRITZ!Box, fhempy "
             "wireguard, a VPN provider)."
         )
-        body = (
-            "<div class='owList'>" + "".join(rows) + "</div>" if rows else ""
-        ) + ui.add("New VPN connection", import_form)
+        body = (LIST + "".join(rows) + END if rows else "") + ui.add(
+            "New VPN connection", import_form
+        )
         return ui.card(
             "link", "VPN connections of the router", sub, body=body, wide=True
         )
@@ -2511,7 +2531,7 @@ class openwrt(
             )
         text = wifi_qr_text(info["ssid"], info["password"])
         body = (
-            "<div class='owList'>"
+            LIST
             + ui.row(
                 "off" if info["disabled"] else "on",
                 html.escape(info["ssid"]),
@@ -2540,7 +2560,7 @@ class openwrt(
                     f" onchange='owCmd({name},\"hotspot_via via=\"+this.value)'",
                 ),
             )
-            + "</div>"
+            + END
         )
         return ui.card(
             "wifi",
