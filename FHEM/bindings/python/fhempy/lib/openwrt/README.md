@@ -319,6 +319,23 @@ the device page shows it with a QR code to join. Name and password can be change
 `set router hotspot_via via=` changes where it goes, `set router hotspot_off` deletes it. `radio=radio1` chooses the
 Wi-Fi chip (default: the 2.4 GHz one).
 
+## Traffic rules
+
+*Network > Traffic rules* lists every traffic rule of the router (OpenWrt defaults, LuCI, GL.iNet interface): zones,
+protocol, ports, sources (IP/MAC), action and time plan. Every rule can be switched on and off (`enabled`), fhempy's
+own rules (`fh_rule_<name>`) can be added and removed:
+
+```
+set router rule_add nogames device=tv dest=wan proto=both port=3074 target=REJECT time=22:00-06:00 weekdays=Mon,Tue
+set router rule_off Allow-Ping
+set router rule_on Allow-Ping
+set router rule_remove nogames
+```
+
+`src`/`dest` are firewall zones (default `lan` → `wan`, empty `dest`: the router itself), `device` a MAC, IP or name
+of the device list (`src_mac`), `time` uses the firewall's own time plan (`start_time`/`stop_time`/`weekdays`, also
+across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic Rules*).
+
 ## Attributes
 
 | Attribute | Default | |
@@ -342,6 +359,7 @@ Wi-Fi chip (default: the 2.4 GHz one).
 - `vpn_down_kbit`, `vpn_up_kbit`: speed of all VPN devices together since the last update
 - `tunnel_<interface>_state` (`connected`, `disconnected`, `off`), `_last_handshake`, `_received_mb`, `_sent_mb`
 - `setup`, `setup_log`, `<site>_setup`: progress of the setup via SSH
+- `traffic_rules`: number of active traffic rules
 
 ## How it works
 
