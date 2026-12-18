@@ -342,6 +342,11 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `set <name> internet_times <device> blocked=20:00-07:00 weekdays=Mon,Tue` blocks it at times (every day if `weekdays` is empty), `blocked=none` removes it.
 - Both are normal firewall rules (`fh_pause_<mac>`, `fh_times_<mac>`) and can be changed or switched off in LuCI. The parental control of the GL.iNet interface is read and shown (badge "router"), fhempy does not change it.
 
+## Data usage
+
+- Data usage per device comes from nlbwmon, the traffic accounting of OpenWrt (also shown in LuCI). Without it the card offers `set <name> usage_install` (works on GL.iNet too).
+- fhempy adds up the bytes since the last poll into today and this month, whatever accounting period nlbwmon is set to. Counting starts when fhempy first sees nlbwmon; the counters are kept in the state file.
+
 ## Attributes
 
 | Attribute | Default | |
@@ -367,6 +372,7 @@ across midnight). Changes stay editable in LuCI (*Network > Firewall > Traffic R
 - `setup`, `setup_log`, `<site>_setup`: progress of the setup via SSH
 - `traffic_rules`: number of active traffic rules
 - `internet_<mac without colons>`: paused, times … or free per device with limits (`internet_<mac>_name` holds its name)
+- `usage_<mac without colons>_day_mb`, `..._month_mb`, `usage_day_mb`, `usage_month_mb`: data usage (download + upload) today and this month
 
 ## How it works
 

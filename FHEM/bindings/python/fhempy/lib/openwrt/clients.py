@@ -30,6 +30,8 @@ uci -X show system 2>/dev/null; uci -X show wireguard_server 2>/dev/null
 uci -X show dropbear 2>/dev/null; uci -X show uhttpd 2>/dev/null
 uci -X show parental_control 2>/dev/null
 echo '##fhempy dnsmasq'; pidof dnsmasq >/dev/null && echo running
+echo '##fhempy nlbw'; if command -v nlbw >/dev/null; then
+  nlbw -c json -g mac 2>/dev/null || echo stopped; else echo missing; fi
 echo '##fhempy cron'; cat /etc/crontabs/root 2>/dev/null
 echo '##fhempy end'
 """

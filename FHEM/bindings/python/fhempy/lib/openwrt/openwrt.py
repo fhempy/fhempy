@@ -37,6 +37,7 @@ from .basics import SetupMixin
 from .dhcpdns import DhcpDnsMixin
 from .rules import RulesMixin
 from .kids import KidsMixin
+from .usage import UsageMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
@@ -71,6 +72,7 @@ TABS = [
 # which area the parts of the extensions go to, in this order
 TAB_OF = {
     "kids_html": "devices",
+    "usage_html": "devices",
     "wifi_html": "wifi",
     "wifi_setup_html": "wifi",
     "guest_html": "wifi",
@@ -208,6 +210,7 @@ class openwrt(
     DhcpDnsMixin,
     RulesMixin,
     KidsMixin,
+    UsageMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):
