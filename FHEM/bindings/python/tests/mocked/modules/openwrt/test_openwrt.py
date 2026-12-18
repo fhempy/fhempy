@@ -1973,7 +1973,7 @@ async def test_backup(module, mocker):
 
     module._backup_running = False
     await module.update()
-    await wait_for(lambda: module.config.get("backup_time"))
+    await wait_for(lambda: readings().get("backup_count"))
     files = module.backups()
     assert len(files) == 1 and readings()["backup_count"] == 1
     # the next one comes after backup_interval days
