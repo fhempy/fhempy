@@ -48,6 +48,7 @@ class FakePortal:
         self.expire_next = False
         self.calls = []
         self.must_change = False
+        self.no_monthly = False
 
     def app(self):
         from aiohttp import web
@@ -109,7 +110,22 @@ class FakePortal:
         vid = q["valueIdentifier"]
         feed = ":2.8." in vid
         data = []
-        if q["timeParameter"] == "daily":
+        if q["timeParameter"] == "monthly":
+            if self.no_monthly:
+                return web.json_response({"message": "not supported"}, status=500)
+            from fhempy.lib.netzburgenland_smartmeter import api
+
+            local = start.astimezone(api.TZ)
+            year, month = local.year, local.month
+            value = {"1.8.1*H24": 250.0, "1.8.2*H24": 50.0, "2.8.1*H24": 100.0}
+            while (year, month) <= (2026, 12):
+                begin = api.local_midnight(datetime(year, month, 1)).astimezone(
+                    timezone.utc
+                )
+                data.append({"startTimestamp": begin.isoformat().replace("+00:00", "Z"),
+                             "value": value.get(vid[-9:], 1.0), "status": "W"})
+                year, month = (year, month + 1) if month < 12 else (year + 1, 1)
+        elif q["timeParameter"] == "daily":
             from fhempy.lib.netzburgenland_smartmeter import api
 
             day = start.astimezone(api.TZ).date()
@@ -218,7 +234,7 @@ async def test_readings(mocker, portal):
     assert r["energy_year"] == "3519.5"
     assert r["power_last"] == "1"
     assert r["last_value"] == "2026-12-17 19:30"
-    assert r["meter_reading"] == "50043.5"
+    assert r["meter_reading"] == str(50000 + 0.25 * (6 * 96 + 78))
     assert r["power_max_month"] == "7.25"
     assert r["power_max_month_time"] == "2026-12-03 18:00"
     assert r["feedin_energy_yesterday"] == "5"
@@ -309,3 +325,61 @@ def test_login_error_messages():
         {"errorCode": "ErrCodeUserPasswordInvalid"})}), api.LoginError)
     err = api.login_error(503, "")
     assert not isinstance(err, api.LoginError) and "503" in str(err)
+
+
+@pytest.mark.asyncio
+async def test_chart_views_and_get(mocker, portal):
+    device, _ = await define(mocker)
+    # before the first update: hint instead of a chart
+    assert "Noch keine Werte" in device.chart_html()
+    await device.update()
+    page = device.chart_html()
+    for view in ("day", "week", "month", "year"):
+        assert f'data-v="{view}"' in page
+    assert page.count('data-view="day"') == 7
+    assert 'data-label="Heute"' in page and 'data-label="Gestern"' in page
+    # weeks and months of the last 12 months, 3 years
+    assert page.count('data-view="month"') == 13
+    assert 'data-label="Dezember 2026"' in page and 'data-label="Dezember 2025"' in page
+    assert 'data-label="KW 51 · 14.12.–20.12."' in page
+    assert page.count('data-view="year"') == 3
+    assert 'data-label="2024"' in page
+    assert 'type="button"' in page and "<script>" in page
+    assert 'class="nbsm-tip"' in page
+    assert "Verbrauch <b>19.50 kWh</b>" in page and "bis 19:30" in page
+    assert "Verbrauch 19:15-19:30: 0.25 kWh (1 kW)" in page
+    # year view: monthly values of the portal (250 + 50)
+    assert "Verbrauch Jänner 2026: 300 kWh" in page
+    assert "Verbrauch Dezember 2026: 300 kWh" in page
+    assert "Einspeisung Februar 2025: 100 kWh" in page
+    text = device.get_quarter_hours(device.hash, {"date": ""})
+    lines = text.splitlines()
+    assert lines[0] == "time  consumption  feedin"
+    assert lines[1] == "00:00  0.25  0.1"
+    assert lines[-1] == "19:15  0.25  0.1"
+    assert "No quarter hour values" in device.get_quarter_hours(
+        device.hash, {"date": "2020-01-01"}
+    )
+    assert "Usage" in device.get_quarter_hours(device.hash, {"date": "17.12."})
+
+
+@pytest.mark.asyncio
+async def test_year_view_without_monthly_values(mocker, portal):
+    portal.no_monthly = True
+    device, _ = await define(mocker)
+    await device.update()
+    assert mock_fhem.readings[NAME]["energy_yesterday"] == "10"
+    page = device.chart_html()
+    # months summed from the days of the last 12 months (31 days x 10 kWh)
+    assert "Verbrauch Jänner 2026: 310 kWh" in page
+    assert page.count('data-view="year"') == 2
+
+
+def test_chart_axis_without_feedin():
+    from fhempy.lib.netzburgenland_smartmeter import chart
+
+    assert chart._nice_max(0) == 1.0
+    assert chart._nice_max(3.2) == 4
+    assert chart._nice_max(0.7) == 0.8
+    svg = chart.day_svg({"consumption": {0: 0.5, 95: 1.0}}, "en")
+    assert "4 kW" in svg and "Consumption 23:45-24:00" in svg
