@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.34.3 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: Rooms missing on start page and sidebar with extension links in the menu
+  ([#1387](https://github.com/fhempy/fhempy/pull/1387),
+  [`84350dc`](https://github.com/fhempy/fhempy/commit/84350dcd29d874cbd9592486750eda568bd40271))
+
+
 ## v2.34.2 (2026-12-19)
 
 ### Bug Fixes
