@@ -84,6 +84,47 @@ def test_log_command_limits_lines():
     assert "ResolveDateWildcards" in theme.log_command(10)
 
 
+def test_save_preview_diff():
+    data = {
+        "file": "fhem.cfg",
+        "configdb": 0,
+        "changes": ["attr lamp room Hall", "deleteattr lamp alias"],
+        "saved": [
+            "# the comments stay",
+            "",
+            "include ./extra.cfg",
+            "define lamp dummy",
+            "setuuid lamp 123",
+            "attr lamp alias Old",
+            "define other dummy",
+        ],
+        "current": [
+            "define lamp dummy\nsetuuid lamp 123",
+            "attr lamp room Hall",
+            "define other dummy",
+        ],
+    }
+    result = theme.save_preview(data)
+    assert result["file"] == "fhem.cfg" and not result["configdb"]
+    assert result["changes"] == ["attr lamp room Hall", "deleteattr lamp alias"]
+    assert "-attr lamp alias Old" in result["diff"]
+    assert "+attr lamp room Hall" in result["diff"]
+    assert not any("comments" in line or "setuuid" in line for line in result["diff"])
+    assert result["more"] == 0
+
+
+def test_save_preview_nothing_changed_and_limits():
+    same = ["define a dummy", "attr a room x"]
+    result = theme.save_preview({"saved": same, "current": same, "changes": []})
+    assert result["diff"] == [] and result["changes"] == []
+    many = [f"define d{i} dummy" for i in range(600)]
+    result = theme.save_preview({"saved": [], "current": many})
+    assert len(result["diff"]) == theme.SAVE_DIFF_LINES
+    assert result["more"] == 600 + 1 - theme.SAVE_DIFF_LINES
+    assert theme.save_preview({"configdb": 1, "changes": ["x"]})["diff"] == []
+    assert theme.save_preview(None) == {"error": "no answer from FHEM"}
+
+
 class FakeFhem:
     def __init__(self):
         self.commands = []
@@ -100,6 +141,16 @@ class FakeFhem:
             return "dummy,DOIF,bad;name,FHEMWEB"
         if "ResolveDateWildcards" in cmd:
             return json.dumps({"file": "fhem.log", "lines": ["a", "b"]})
+        if "structChangeHist" in cmd:
+            return json.dumps(
+                {
+                    "file": "fhem.cfg",
+                    "configdb": 0,
+                    "changes": ["attr lamp alias Lamp"],
+                    "saved": ["# comment", "define lamp dummy", "setuuid lamp 1"],
+                    "current": ["define lamp dummy", "attr lamp alias Lamp"],
+                }
+            )
         return "ok"
 
 
@@ -202,4 +253,8 @@ async def test_query_log_modules(mocker):
         "DOIF",
         "FHEMWEB",
     ]
+
+    preview = json.loads(await module.get_savepreview(hash, {}))
+    assert preview["changes"] == ["attr lamp alias Lamp"]
+    assert "+attr lamp alias Lamp" in preview["diff"]
     await module.Undefine(hash)
