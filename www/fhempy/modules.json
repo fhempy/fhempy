@@ -97,6 +97,15 @@
   "icon": "🧠"
  },
  {
+  "id": "fhemweb_theme",
+  "title": "Modern FHEMWEB",
+  "description": "Modern look for FHEMWEB: sidebar, rooms as cards, clear device pages, Ctrl+K command bar, light and dark mode, works on phones",
+  "category": "tools",
+  "name": "modern_ui",
+  "single": true,
+  "icon": "✨"
+ },
+ {
   "id": "voice_assistant",
   "title": "Voice assistant",
   "description": "Talk to FHEM: ask questions, switch devices and create automations by voice or text, with Gemini, Claude or Ollama",
