@@ -17,6 +17,7 @@ sortRooms, hiddenroom and defaultRoom of the instance.
 
 import asyncio
 import base64
+import difflib
 import functools
 import json
 import re
@@ -126,6 +127,68 @@ def log_command(lines):
     )
 
 
+# Perl code: what "save" would write to the config file (devices of the main
+# file, without the comments: fhem.pl keeps them in a lexical) next to the file
+# as it is now, plus the "save ?" list. configDB has no file to compare.
+SAVE_PREVIEW_COMMAND = (
+    "my $f = main::AttrVal('global', 'configfile', '');"
+    " my %r = (file => $f, configdb => (main::configDBUsed() ? 1 : 0),"
+    " changes => [@main::structChangeHist]);"
+    " if (!$r{configdb}) {"
+    " my %nr; foreach my $d (keys %main::defs) { $nr{$main::defs{$d}{NR}} = $d }"
+    " my $uuid = (main::AttrVal('global', 'disableFeatures', '') !~ m/\\bsaveuuid\\b/i);"
+    " my @cur; foreach my $i (sort { $a <=> $b } keys %nr) { my $d = $nr{$i};"
+    " my $h = $main::defs{$d};"
+    " next if ($h->{TEMPORARY} || $h->{VOLATILE} || $h->{CFGFN});"
+    " push @cur, main::GetDefAndAttr($d, $uuid) }"
+    " my @old; if ($f ne '' && open(my $fh, '<', $f)) {"
+    " binmode($fh, ':encoding(UTF-8)') if ($main::unicodeEncoding);"
+    " @old = <$fh>; close($fh); chomp(@old) }"
+    " $r{current} = \\@cur; $r{saved} = \\@old }"
+    " to_json(\\%r)"
+)
+SAVE_DIFF_LINES = 400
+SAVE_SKIP = re.compile(r"^\s*(#|$|include\s|setuuid\s)")
+
+
+def config_lines(lines):
+    """lines to compare: multi line definitions split, comments, empty lines,
+    includes (they stay as they are when saving) and the uuids left out"""
+    result = []
+    for line in lines or []:
+        for part in str(line).split("\n"):
+            part = part.rstrip("\r")
+            if not SAVE_SKIP.match(part):
+                result.append(part)
+    return result
+
+
+def save_preview(data):
+    """unified diff between the config file and what "save" would write"""
+    if not isinstance(data, dict):
+        return {"error": "no answer from FHEM"}
+    result = {
+        "file": str(data.get("file") or ""),
+        "configdb": bool(data.get("configdb")),
+        "changes": [str(c) for c in data.get("changes") or []],
+        "diff": [],
+        "more": 0,
+    }
+    if result["configdb"]:
+        return result
+    diff = list(
+        difflib.unified_diff(
+            config_lines(data.get("saved")),
+            config_lines(data.get("current")),
+            lineterm="",
+            n=1,
+        )
+    )[2:]
+    result["diff"] = diff[:SAVE_DIFF_LINES]
+    result["more"] = max(0, len(diff) - SAVE_DIFF_LINES)
+    return result
+
+
 MODULES_COMMAND = "join(',', sort { lc($a) cmp lc($b) } keys %modules)"
 
 
@@ -175,6 +238,10 @@ class fresh_ui(generic.FhemModule):
                     "help": "Last lines of the FHEM log as JSON.",
                 },
                 "modules": {"help": "FHEM modules for define."},
+                "savepreview": {
+                    "help": "Unsaved changes as JSON: difference between the "
+                    "config file and what save would write."
+                },
                 "settings": {"help": "Settings as JSON."},
             }
         )
@@ -411,3 +478,11 @@ class fresh_ui(generic.FhemModule):
     async def get_modules(self, hash, params):
         answer = str(await fhem.sendCommandHash(self.hash, MODULES_COMMAND) or "")
         return dumps([m for m in answer.split(",") if NAME_RE.match(m)])
+
+    async def get_savepreview(self, hash, params):
+        answer = await fhem.sendCommandHash(self.hash, SAVE_PREVIEW_COMMAND)
+        try:
+            data = json.loads(answer)
+        except (TypeError, ValueError):
+            return dumps({"error": str(answer)[:200]})
+        return dumps(await utils.run_blocking(functools.partial(save_preview, data)))
