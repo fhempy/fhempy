@@ -17,7 +17,6 @@ sortRooms, hiddenroom and defaultRoom of the instance.
 
 import asyncio
 import base64
-import binascii
 import functools
 import json
 import re
@@ -60,7 +59,7 @@ def decode(token):
     try:
         raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
         return json.loads(raw.decode("utf-8"))
-    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+    except ValueError as exc:  # binascii.Error, UnicodeDecodeError
         raise ValueError(f"invalid data: {exc}") from exc
 
 
@@ -291,22 +290,22 @@ class fhemweb_theme(generic.FhemModule):
         await self.save_settings()
         return ""
 
-    async def get_settings(self, hash, params):
+    def get_settings(self, hash, params):
         return dumps(self._settings)
 
     # --- command bar: same results as the search module -------------------
 
     async def handle_global(self, device, reading, value):
-        words = str(value).split(" ")
-        if words[0] in GLOBAL_CHANGES:
+        action, first, second = (str(value).split(" ") + ["", ""])[:3]
+        if action in GLOBAL_CHANGES:
             self.schedule_rebuild()
-            if words[0] == "RENAMED" and len(words) >= 3:
-                await self.renamed(words[1], words[2])
-            elif words[0] == "DELETED" and len(words) >= 2:
-                await self.deleted(words[1])
-        if words[:3] in (
-            ["ATTR", "global", "language"],
-            ["DELETEATTR", "global", "language"],
+            if action == "RENAMED" and first and second:
+                await self.renamed(first, second)
+            elif action == "DELETED" and first:
+                await self.deleted(first)
+        if (action, first, second) in (
+            ("ATTR", "global", "language"),
+            ("DELETEATTR", "global", "language"),
         ):
             await self.publish()
 

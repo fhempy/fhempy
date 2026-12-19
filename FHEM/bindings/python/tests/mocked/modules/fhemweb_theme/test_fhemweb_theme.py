@@ -144,7 +144,7 @@ async def test_settings_and_favorites(mocker):
 
     data = theme.encode({"instance": "WEB", "theme": "dark", "accent": "teal"})
     assert await module.set_settings(hash, {"data": data}) == ""
-    web = json.loads(await module.get_settings(hash, {}))["instances"]["WEB"]
+    web = json.loads(module.get_settings(hash, {}))["instances"]["WEB"]
     assert (web["theme"], web["accent"], web["enabled"]) == ("dark", "teal", False)
     assert await module.set_settings(hash, {"data": "a=b"}) != ""
     bad = theme.encode({"instance": "../x"})
