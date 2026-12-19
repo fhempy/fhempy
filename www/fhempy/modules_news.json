@@ -1,16 +1,16 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.34.0",
+  "version": "2.34.1",
   "date": "2026-12-19",
   "changes": [
-   "Rename fhemweb_theme to fresh_ui, fixes from a full click test"
+   "Device page, plots, room names, arrange and save preview"
   ],
   "added": {
    "version": "2.34.0",
    "date": "2026-12-19"
   },
-  "new": true
+  "new": false
  },
  {
   "id": "openwrt",

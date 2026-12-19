@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.34.1 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: Device page, plots, room names, arrange and save preview
+  ([#1385](https://github.com/fhempy/fhempy/pull/1385),
+  [`50cab50`](https://github.com/fhempy/fhempy/commit/50cab504fd6fb19297f663313737b79dcd748236))
+
+
 ## v2.34.0 (2026-12-19)
 
 ### Bug Fixes
