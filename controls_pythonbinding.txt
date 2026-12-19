@@ -19,8 +19,8 @@ UPD 2026-12-05_22:42:49 19952 www/fhempy/doif_editor_pro.js
 UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png
 UPD 2026-10-22_23:42:33 2360 www/fhempy/esphome.png
-UPD 2026-12-19_11:43:55 41997 www/fhempy/fresh_ui.css
-UPD 2026-12-19_11:43:55 159847 www/fhempy/fresh_ui.js
+UPD 2026-12-19_18:55:57 47031 www/fhempy/fresh_ui.css
+UPD 2026-12-19_18:55:57 180398 www/fhempy/fresh_ui.js
 UPD 2026-10-22_23:42:33 4990 www/fhempy/fusionsolar.png
 UPD 2026-12-08_19:10:35 6668 www/fhempy/getting_started.js
 UPD 2026-10-22_23:42:33 4514 www/fhempy/github.png
