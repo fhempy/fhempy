@@ -19,8 +19,8 @@ UPD 2026-12-05_22:42:49 19952 www/fhempy/doif_editor_pro.js
 UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png
 UPD 2026-10-22_23:42:33 2360 www/fhempy/esphome.png
-UPD 2026-12-19_08:16:37 42013 www/fhempy/fhemweb_theme.css
-UPD 2026-12-19_08:16:37 159260 www/fhempy/fhemweb_theme.js
+UPD 2026-12-19_11:43:55 41997 www/fhempy/fresh_ui.css
+UPD 2026-12-19_11:43:55 159847 www/fhempy/fresh_ui.js
 UPD 2026-10-22_23:42:33 4990 www/fhempy/fusionsolar.png
 UPD 2026-12-08_19:10:35 6668 www/fhempy/getting_started.js
 UPD 2026-10-22_23:42:33 4514 www/fhempy/github.png
@@ -40,7 +40,7 @@ UPD 2026-10-22_23:42:33 1882 www/fhempy/mcp_server.png
 UPD 2026-10-22_23:42:33 1869 www/fhempy/meross.png
 UPD 2026-10-22_23:42:33 3849 www/fhempy/miio.png
 UPD 2026-12-06_09:44:01 27183 www/fhempy/modules.js
-UPD 2026-12-19_08:16:37 37213 www/fhempy/modules.json
+UPD 2026-12-19_11:43:55 37201 www/fhempy/modules.json
 UPD 2026-12-18_10:28:10 8873 www/fhempy/modules_news.json
 UPD 2026-10-22_23:42:33 6803 www/fhempy/mqtt_ha_discovery.png
 UPD 2026-10-22_23:42:33 3910 www/fhempy/nefit.png
