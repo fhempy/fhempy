@@ -633,19 +633,39 @@
 
   /* ---------- the shell ---------- */
   function classicData() {
+    // FHEMWEB numbers its menu blocks by position: "Save config" (unless hidden) and
+    // extension links (if any) come before the rooms, so the rooms are not always roomBlock2.
+    // Rooms are the links with a room parameter (except "Everything"), wherever they are;
+    // with a smallscreen style the menu is a <select>.
     var menu = q("#menu");
     S.rooms = [];
     S.extraLinks = [];
-    qa(".roomBlock2 a", menu).forEach(function (a) {
-      var href = a.getAttribute("href") || "";
-      var m = href.match(/[?&]room=([^&]*)/);
-      if (!m) return;
-      var room = decodeURIComponent(m[1].replace(/\+/g, " "));
-      if (room === "all") return;
-      S.rooms.push({ name: room, label: linkText(a) || room, href: href });
+    var roomOf = function (href) {
+      var m = String(href || "").match(/[?&]room=([^&]*)/);
+      return m ? decodeURIComponent(m[1].replace(/\+/g, " ")) : null;
+    };
+    var seen = {};
+    var addRoom = function (room, label, href) {
+      if (room === null || room === "all" || seen[room]) return;
+      seen[room] = true;
+      S.rooms.push({ name: room, label: label || room, href: href });
+    };
+    var roomsBlock = -1;
+    qa("table.room", menu).forEach(function (tbl, i) {
+      qa("a", tbl).forEach(function (a) {
+        var href = a.getAttribute("href") || "";
+        var room = roomOf(href);
+        if (room !== null && room !== "all") {
+          if (roomsBlock < 0) roomsBlock = i;
+          addRoom(room, linkText(a), href);
+        } else if (roomsBlock >= 0 && i > roomsBlock) {
+          S.extraLinks.push({ label: linkText(a), href: href, target: a.getAttribute("target") || "" });
+        }
+      });
     });
-    qa(".roomBlock3 a, .roomBlock4 a", menu).forEach(function (a) {
-      S.extraLinks.push({ label: linkText(a), href: a.getAttribute("href"), target: a.getAttribute("target") || "" });
+    qa("select option", menu).forEach(function (o) {
+      var href = o.getAttribute("value") || "";
+      addRoom(roomOf(href), o.textContent.trim(), href);
     });
   }
   var TECHNICAL = /^(system|logs?|unsorted|everything|hidden|plots|mqtt2?_device|mqtt2?|zigbee2mqtt|fhempy|dashboard|notify|doif|at|filelog|svg|cul|interfaces?|config|server|technik)$/i;
