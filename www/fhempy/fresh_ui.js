@@ -21,6 +21,10 @@
   var DEV = param("dev");
   var LANG = param("lang") === "DE" ? "DE" : "EN";
   var VERSION = param("v");
+  // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
+  // new stylesheet gets a new url, the browser never mixes a new script with
+  // an old cached stylesheet
+  var CSS_HASH = "b314765ea1";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -55,7 +59,7 @@
   var root = (document.head && document.head.getAttribute("root")) || "/fhem";
   var cssLink = document.createElement("link");
   cssLink.rel = "stylesheet";
-  cssLink.href = root + "/fhempy/fresh_ui.css?v=" + encodeURIComponent(VERSION);
+  cssLink.href = root + "/fhempy/fresh_ui.css?v=" + encodeURIComponent(VERSION) + "&h=" + CSS_HASH;
   document.head.appendChild(cssLink);
   var bootTimer = setTimeout(function () { html.classList.remove("fhth-boot"); }, 4000);
 
