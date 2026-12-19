@@ -1,12 +1,12 @@
-# Modern FHEMWEB
+# Fresh UI
 
 A modern look for FHEMWEB, for beginners and pros: a sidebar with your rooms, rooms as cards, clear device pages with everything a pro needs, a command bar on **Ctrl+K**, light and dark mode and a layout for phones.
 
 ```
-define modern_ui fhempy fhemweb_theme
+define fresh_ui fhempy fresh_ui
 ```
 
-Reload the FHEMWEB page, that's it. Nothing in FHEM is changed for it: all your devices, rooms, attributes and the pages of other modules (plots, readingsGroup, DOIF, fhempy pages) stay as they are and keep working inside the new layout. `set modern_ui disable WEB` or the switch in the settings bring back the classic look of an instance, deleting the device removes the look completely. `?fhth=off` in the address shows a single page in the classic look.
+Reload the FHEMWEB page, that's it. Nothing in FHEM is changed for it: all your devices, rooms, attributes and the pages of other modules (plots, readingsGroup, DOIF, fhempy pages) stay as they are and keep working inside the new layout. `set fresh_ui disable WEB` or the switch in the settings bring back the classic look of an instance, deleting the device removes the look completely. `?fhth=off` in the address shows a single page in the classic look.
 
 <img src="screenshot.png" width="720" alt="Room page with cards">
 
@@ -31,7 +31,7 @@ Order and hiding of rooms and the start page are the FHEMWEB attributes `sortRoo
 | Command | Description |
 |---|---|
 | `enable <instance>` | Modern look for a FHEMWEB instance (default for all instances) |
-| `disable <instance>` | Classic look for a FHEMWEB instance, e.g. `set modern_ui disable WEBtablet` |
+| `disable <instance>` | Classic look for a FHEMWEB instance, e.g. `set fresh_ui disable WEBtablet` |
 | `favorite <device>` | Adds a device to the favourites on the start page or removes it |
 
 ## Attributes
@@ -42,4 +42,4 @@ Order and hiding of rooms and the start page are the FHEMWEB attributes `sortRoo
 
 ## How it works
 
-FHEMWEB loads `www/fhempy/fhemweb_theme.js` on every page as extension (like the search module). The script loads `fhemweb_theme.css`, reads the devices of the page from FHEMWEB (`jsonlist2`) and draws the new layout. Changes arrive over the normal FHEMWEB update channel, so switches and values update live. The original FHEMWEB widgets of embedded devices stay in the page, which is why plots, readingsGroups and module pages keep working.
+FHEMWEB loads `www/fhempy/fresh_ui.js` on every page as extension (like the search module). The script loads `fresh_ui.css`, reads the devices of the page from FHEMWEB (`jsonlist2`) and draws the new layout. Changes arrive over the normal FHEMWEB update channel, so switches and values update live. The original FHEMWEB widgets of embedded devices stay in the page, which is why plots, readingsGroups and module pages keep working.

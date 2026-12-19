@@ -1,7 +1,7 @@
-"""Modern FHEMWEB: a new look for all FHEMWEB pages.
+"""Fresh UI: a new look for all FHEMWEB pages.
 
-FHEMWEB loads www/fhempy/fhemweb_theme.js on every page as extension
-(FWEXT), the script loads fhemweb_theme.css and draws the sidebar, the rooms
+FHEMWEB loads www/fhempy/fresh_ui.js on every page as extension
+(FWEXT), the script loads fresh_ui.css and draws the sidebar, the rooms
 as cards, the device pages, the command bar (Ctrl+K), the event monitor and
 the settings. Pages of other modules (plots, readingsGroup, DOIF, fhempy
 pages) are shown inside the new layout and keep working. Deleting the device
@@ -28,8 +28,8 @@ from ..search import engine
 from ..search.search import HIDDEN_ROOMS, build_catalog, search_fields
 from ..version import __version__
 
-FWEXT_KEY = "/fhempy_theme"
-SCRIPT = "/fhempy/fhemweb_theme.js"
+FWEXT_KEY = "/fresh_ui"
+SCRIPT = "/fhempy/fresh_ui.js"
 THEMES = ("auto", "light", "dark")
 ACCENTS = ("blue", "violet", "teal", "green", "orange", "pink")
 DENSITIES = ("comfortable", "compact")
@@ -129,7 +129,7 @@ def log_command(lines):
 MODULES_COMMAND = "join(',', sort { lc($a) cmp lc($b) } keys %modules)"
 
 
-class fhemweb_theme(generic.FhemModule):
+class fresh_ui(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self._settings = clean_settings({})

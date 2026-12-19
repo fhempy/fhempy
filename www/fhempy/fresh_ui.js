@@ -1,11 +1,11 @@
-/* Modern FHEMWEB (fhempy module fhemweb_theme).
+/* Fresh UI (fhempy module fresh_ui).
    FHEMWEB loads this script on every page as extension (FWEXT). It draws a
    new layout around the page FHEMWEB delivered: sidebar, rooms as cards,
    device pages with tabs, command bar (Ctrl+K), event monitor and settings.
    Data comes from FHEMWEB itself (jsonlist2, set/attr commands, its
    longpoll), so the module only gives the settings in the script url and
    answers the command bar. Pages this script does not know are shown as
-   FHEMWEB made them, inside the new layout. ?fhth=off shows a page classic.
+   FHEMWEB made them, inside the new layout. ?fresh_ui=off shows a page classic.
    Icons: Lucide (ISC license, https://lucide.dev). */
 /* global FW_widgets, FW_longpoll, FW_replaceWidgets */
 (function () {
@@ -32,7 +32,7 @@
   var DEFAULTS = { enabled: true, theme: "auto", accent: "blue", density: "comfortable" };
   var html = document.documentElement;
   var urlParams = new URLSearchParams(location.search);
-  if (urlParams.get("fhth") === "off" || !DEV) return;
+  if (urlParams.get("fresh_ui") === "off" || !DEV) return;
   var CACHE_KEY = "fhthInstance:" + location.port + location.pathname;
 
   /* ---------- early: colours before the first paint ---------- */
@@ -55,7 +55,7 @@
   var root = (document.head && document.head.getAttribute("root")) || "/fhem";
   var cssLink = document.createElement("link");
   cssLink.rel = "stylesheet";
-  cssLink.href = root + "/fhempy/fhemweb_theme.css?v=" + encodeURIComponent(VERSION);
+  cssLink.href = root + "/fhempy/fresh_ui.css?v=" + encodeURIComponent(VERSION);
   document.head.appendChild(cssLink);
   var bootTimer = setTimeout(function () { html.classList.remove("fhth-boot"); }, 4000);
 
@@ -166,7 +166,7 @@
       home: "Zuhause", devices: "Geräte", device: "Gerät", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
       favorites: "Favoriten", rooms: "Räume", system: "System", allDevices: "Alle Geräte", automations: "Automationen",
       events: "Ereignisse & Log", charts: "Diagramme", settings: "Einstellungen", more: "Mehr", log: "Log",
-      addDevice: "Gerät hinzufügen", save: "Änderungen speichern", moreRooms: "Weitere", connected: "fhempy verbunden",
+      addDevice: "Gerät hinzufügen", save: "Änderungen speichern", copied: "Kopiert", copyFailed: "Kopieren nicht möglich, bitte markieren und Strg+C drücken", moreRooms: "Weitere", connected: "fhempy verbunden",
       updated: "zuletzt aktualisiert vor {n} s", arrange: "Anordnen", lightsOn: "Lichter an", window: "Fenster",
       open: "offen", closed: "zu", allOff: "Alles aus", on: "Ein", off: "Aus", heating: "Heizt", target: "Soll",
       sections: { light: "Licht", "switch": "Schalter & Steckdosen", blind: "Beschattung", thermostat: "Klima",
@@ -193,7 +193,7 @@
       didYouMean: "Meintest du {w}?", look: "Darstellung", lookDesc: "Gilt für diese FHEMWEB-Instanz. Andere Instanzen (z. B. für Tablets) können eigene Einstellungen haben.",
       light: "Hell", dark: "Dunkel", auto: "Auto", accent: "Akzentfarbe", density: "Dichte", densityHint: "Kompakt zeigt mehr Geräte pro Zeile",
       comfortable: "Bequem", compact: "Kompakt", navigation: "Navigation", navDesc: "Reihenfolge per Ziehen, Auge blendet einen Raum aus.",
-      theme: "Theme", themeOn: "Modernes Theme aktiv", themeOnHint: "Aus = klassisches FHEMWEB, nichts geht verloren",
+      theme: "Theme", themeOn: "Fresh UI aktiv", themeOnHint: "Aus = klassisches FHEMWEB, nichts geht verloren",
       themeInfo: "Wird von fhempy (Gerät {d}) als FHEMWEB-Erweiterung geladen, an FHEMWEB selbst ändert sich nichts. Seiten anderer Module (Plots, readingsGroup, DOIF …) funktionieren weiter.",
       surface: "Oberfläche", access: "Zugriff & Passwort", notifications: "Benachrichtigungen", fhempyModules: "fhempy & Module",
       updates: "Updates", backup: "Sicherung", shortcuts: "Tastenkürzel", surfaceFor: "Oberfläche für Instanz {w}",
@@ -208,7 +208,7 @@
       noCharts: "Keine Diagramme (SVG) gefunden.", connectedPill: "verbunden", disconnectedPill: "getrennt",
       shortcutsList: [["Strg K", "Befehlsleiste öffnen"], ["/", "Befehlsleiste öffnen"], [">", "FHEM-Befehl in der Befehlsleiste"],
         ["Tab", "Befehl vervollständigen"], ["Esc", "schließen"], ["g dann r", "Räume"], ["g dann l", "Ereignisse & Log"]],
-      classicBack: "Moderne Ansicht", moreMenu: "Mehr", deviceCount: "{n} Geräte · {m} Räume",
+      classicBack: "Fresh UI", moreMenu: "Mehr", deviceCount: "{n} Geräte · {m} Räume",
       greetingMorning: "Guten Morgen", greetingDay: "Hallo", greetingEvening: "Guten Abend", saveDone: "Gespeichert.",
       error: "Fehler", copyName: "Name der Kopie", hidden: "ausgeblendet"
     },
@@ -216,7 +216,7 @@
       home: "Home", devices: "devices", device: "Device", search: "Search, command …", start: "Start", overview: "Overview",
       favorites: "Favorites", rooms: "Rooms", system: "System", allDevices: "All devices", automations: "Automations",
       events: "Events & log", charts: "Charts", settings: "Settings", more: "More", log: "Log",
-      addDevice: "Add device", save: "Save changes", moreRooms: "More", connected: "fhempy connected",
+      addDevice: "Add device", save: "Save changes", copied: "Copied", copyFailed: "Copying is not possible, please select the text and press Ctrl+C", moreRooms: "More", connected: "fhempy connected",
       updated: "updated {n} s ago", arrange: "Arrange", lightsOn: "lights on", window: "Windows",
       open: "open", closed: "closed", allOff: "All off", on: "On", off: "Off", heating: "Heating", target: "Target",
       sections: { light: "Lights", "switch": "Switches & plugs", blind: "Blinds", thermostat: "Climate",
@@ -243,7 +243,7 @@
       didYouMean: "Did you mean {w}?", look: "Appearance", lookDesc: "Applies to this FHEMWEB instance. Other instances (e.g. for tablets) can have their own settings.",
       light: "Light", dark: "Dark", auto: "Auto", accent: "Accent colour", density: "Density", densityHint: "Compact shows more devices per row",
       comfortable: "Comfortable", compact: "Compact", navigation: "Navigation", navDesc: "Drag to sort, the eye hides a room.",
-      theme: "Theme", themeOn: "Modern theme on", themeOnHint: "Off = classic FHEMWEB, nothing is lost",
+      theme: "Theme", themeOn: "Fresh UI on", themeOnHint: "Off = classic FHEMWEB, nothing is lost",
       themeInfo: "Loaded by fhempy (device {d}) as FHEMWEB extension, FHEMWEB itself is not changed. Pages of other modules (plots, readingsGroup, DOIF …) keep working.",
       surface: "Interface", access: "Access & password", notifications: "Notifications", fhempyModules: "fhempy & modules",
       updates: "Updates", backup: "Backup", shortcuts: "Shortcuts", surfaceFor: "Interface of instance {w}",
@@ -258,7 +258,7 @@
       noCharts: "No charts (SVG) found.", connectedPill: "connected", disconnectedPill: "disconnected",
       shortcutsList: [["Ctrl K", "Open the command bar"], ["/", "Open the command bar"], [">", "FHEM command in the command bar"],
         ["Tab", "Complete a command"], ["Esc", "Close"], ["g then r", "Rooms"], ["g then l", "Events & log"]],
-      classicBack: "Modern view", moreMenu: "More", deviceCount: "{n} devices · {m} rooms",
+      classicBack: "Fresh UI", moreMenu: "More", deviceCount: "{n} devices · {m} rooms",
       greetingMorning: "Good morning", greetingDay: "Hello", greetingEvening: "Good evening", saveDone: "Saved.",
       error: "Error", copyName: "Name of the copy", hidden: "hidden"
     }
@@ -631,11 +631,11 @@
     var roomActive = function (r) { return S.view === "room" && S.room === r.name; };
     var anyTechActive = tech.some(roomActive);
     return '<aside class="fhth-side">' +
-      '<a class="fhth-brand" href="' + esc(fhemUrl("#fhth-start")) + '"><div class="fhth-logo">F</div><div><b>FHEM</b><small>' + esc(t("home")) +
+      '<a class="fhth-brand" href="' + esc(fhemUrl("#fresh-start")) + '"><div class="fhth-logo">F</div><div><b>FHEM</b><small>' + esc(t("home")) +
       (total ? " · " + total + " " + esc(t("devices")) : "") + "</small></div></a>" +
       '<button class="fhth-searchbtn" data-act="palette">' + ic("search", "sm") + " " + esc(t("search")) + ' <span class="fhth-kbd">' + (/Mac/.test(navigator.platform) ? "⌘ K" : "Strg K".replace("Strg", LANG === "DE" ? "Strg" : "Ctrl")) + "</span></button>" +
-      navLink(fhemUrl("#fhth-start"), "house", t("start"), S.view === "start") +
-      navLink(fhemUrl("#fhth-favorites"), "star", t("favorites"), S.view === "favorites", S.favorites.length || "") +
+      navLink(fhemUrl("#fresh-start"), "house", t("start"), S.view === "start") +
+      navLink(fhemUrl("#fresh-favorites"), "star", t("favorites"), S.view === "favorites", S.favorites.length || "") +
       '<div class="fhth-navlabel">' + esc(t("rooms")) + "</div>" +
       home.map(function (r) { return navLink(fhemUrl(r.href.replace(/^[^?]*/, "")), roomIcon(r.name), r.label, roomActive(r), roomCount(r.name)); }).join("") +
       (tech.length ? '<button class="fhth-nav" data-act="morerooms">' + ic(anyTechActive ? "chevron-down" : "chevron-right") + ' <span class="t">' + esc(t("moreRooms")) + '</span><span class="cnt">' + tech.length + "</span></button>" +
@@ -643,10 +643,10 @@
         tech.map(function (r) { return navLink(fhemUrl(r.href.replace(/^[^?]*/, "")), "layers", r.label, roomActive(r), roomCount(r.name)); }).join("") + "</div>" : "") +
       '<div class="fhth-navlabel">' + esc(t("system")) + "</div>" +
       navLink(fhemUrl("?room=all"), "layout-grid", t("allDevices"), S.view === "all", total) +
-      navLink(fhemUrl("#fhth-automations"), "workflow", t("automations"), S.view === "automations", automationCount()) +
-      navLink(fhemUrl("#fhth-log"), "activity", t("events"), S.view === "log") +
-      navLink(fhemUrl("#fhth-charts"), "chart-line", t("charts"), S.view === "charts") +
-      navLink(fhemUrl("#fhth-settings"), "settings", t("settings"), S.view === "settings") +
+      navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount()) +
+      navLink(fhemUrl("#fresh-log"), "activity", t("events"), S.view === "log") +
+      navLink(fhemUrl("#fresh-charts"), "chart-line", t("charts"), S.view === "charts") +
+      navLink(fhemUrl("#fresh-settings"), "settings", t("settings"), S.view === "settings") +
       '<div class="grow"></div>' +
       '<button class="fhth-save fhth-keep-hidden" data-act="save">' + ic("save", "sm") + " " + esc(t("save")) + "</button>" +
       '<div class="fhth-status"><span class="fhth-dot"></span> FHEM · ' + esc(t("connected")) + "</div>" +
@@ -670,10 +670,10 @@
     var item = function (href, icon, label, key) {
       return '<a href="' + esc(href) + '" class="' + (active === key ? "on" : "") + '">' + ic(icon) + esc(label) + "</a>";
     };
-    return '<nav class="fhth-tabbar">' + item(fhemUrl("#fhth-start"), "house", t("start"), "start") +
-      item(fhemUrl("#fhth-rooms"), "layout-grid", t("rooms"), "rooms") +
+    return '<nav class="fhth-tabbar">' + item(fhemUrl("#fresh-start"), "house", t("start"), "start") +
+      item(fhemUrl("#fresh-rooms"), "layout-grid", t("rooms"), "rooms") +
       '<button data-act="palette"><span class="fab">' + ic("search") + "</span></button>" +
-      item(fhemUrl("#fhth-log"), "activity", t("log"), "log") + item(fhemUrl("#fhth-more"), "settings", t("more"), "more") + "</nav>";
+      item(fhemUrl("#fresh-log"), "activity", t("log"), "log") + item(fhemUrl("#fresh-more"), "settings", t("more"), "more") + "</nav>";
   }
   function crumbRoom(room) {
     var r = S.rooms.filter(function (x) { return x.name === room; })[0];
@@ -968,7 +968,7 @@
     var loaded = Date.now();
     box.innerHTML = '<div class="fhth-pagehead room"><div><h1>' + esc(label) + '</h1><div class="sub">' + esc(t("devicesN", { n: names.length })) +
       ' · <span class="fhth-upd">' + esc(t("updated", { n: 0 })) + '</span></div></div><div class="sp"></div>' +
-      '<a class="fhth-btn sm" href="' + esc(fhemUrl("?room=" + encodeURIComponent(room) + "&fhth=off")) + '">' + ic("pencil", "sm") + " " + esc(t("arrange")) + "</a></div>" +
+      '<a class="fhth-btn sm" href="' + esc(fhemUrl("?room=" + encodeURIComponent(room) + "&fresh_ui=off")) + '">' + ic("pencil", "sm") + " " + esc(t("arrange")) + "</a></div>" +
       '<div class="fhth-chips summary"></div><div class="fhth-scenes-slot"></div><div class="fhth-sections"></div>';
     if (!names.length) {
       q(".fhth-sections", box).innerHTML = '<div class="fhth-card fhth-classic"></div>';
@@ -1067,7 +1067,7 @@
       var mainRoom = rooms.filter(function (r) { return !isTechnical(r); })[0] || rooms[0];
       if (mainRoom) S.room = mainRoom;
       var box = mount({ crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
-        phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fhth-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + '</a><button class="fhth-iconbtn" data-dact="fav">' + ic("star") + '</button><button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
+        phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + '</a><button class="fhth-iconbtn" data-dact="fav">' + ic("star") + '</button><button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
       var fav = function () { return S.favorites.indexOf(name) >= 0; };
       var tab = "values", attrEdit = null, devEvents = [];
       function headHtml() {
@@ -1120,7 +1120,7 @@
           return '<a class="fhth-ctlrow" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(u.Name))) + '"><span class="ic">' + ic(k[0], "sm") + '</span><div class="fhth-lbl" style="min-width:0">' + esc((u.Attributes || {}).alias || u.Name) +
             '<small style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(k[1]) + " · " + esc(def.slice(0, 60)) + '</small></div><span class="sp"></span><span class="faint">' + ic("chevron-right", "sm") + "</span></a>";
         });
-        if (fav()) items.push('<a class="fhth-ctlrow" href="' + esc(fhemUrl("#fhth-favorites")) + '"><span class="ic">' + ic("star", "sm") + '</span><div class="fhth-lbl">' + esc(t("favorites")) + "<small>" + esc(t("start")) + '</small></div><span class="sp"></span><span class="faint">' + ic("chevron-right", "sm") + "</span></a>");
+        if (fav()) items.push('<a class="fhth-ctlrow" href="' + esc(fhemUrl("#fresh-favorites")) + '"><span class="ic">' + ic("star", "sm") + '</span><div class="fhth-lbl">' + esc(t("favorites")) + "<small>" + esc(t("start")) + '</small></div><span class="sp"></span><span class="faint">' + ic("chevron-right", "sm") + "</span></a>");
         if (!items.length) return "";
         return '<div class="fhth-card fhth-panel fhth-uses" style="margin-top:16px"><h2>' + ic("workflow", "sm") + " " + esc(t("usedIn")) + "</h2>" + items.join("") + "</div>";
       }
@@ -1269,7 +1269,7 @@
           });
         } else if (act === "rename") renameDialog(dev);
         else if (act === "copy") copyDialog(dev);
-        else if (act === "copydef") { copyText(rawDef); toast(t("copy") + " ✓"); }
+        else if (act === "copydef") { copyText(rawDef); }
         else if (act === "editdef") editDefDialog(dev, rawDef, reloadDev);
         else if (act === "menu") deviceMenu(a, dev);
       });
@@ -1284,14 +1284,27 @@
       position: "Position", volume: "Volume", "desired-temp": "Target temperature", level: "Level" };
     return (LANG === "DE" ? de : en)[s] || s;
   }
-  function copyText(text) {
-    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text); return; }
+  function copyFallback(text) {
     var ta = el("textarea");
     ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand("copy"); } catch (e) { /* none */ }
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
     ta.remove();
+    return ok;
+  }
+  // FHEMWEB mostly runs on plain http, where the clipboard API is missing or refused
+  function copyText(text) {
+    var done = function (ok) { toast(ok ? t("copied") : t("copyFailed"), !ok); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(copyFallback(text)); });
+      return;
+    }
+    done(copyFallback(text));
   }
 
   /* ---------- dialogs ---------- */
@@ -1376,17 +1389,17 @@
   }
   function deviceMenu(anchor, dev) {
     popMenu(anchor, [
-      { icon: "activity", label: t("eventMonitor"), href: fhemUrl("#fhth-log/" + encodeURIComponent(dev.name)) },
-      { icon: "palette", label: t("selectIcon"), href: fhemUrl("?cmd=" + encodeURIComponent("style iconFor " + dev.name) + "&fhth=off") },
+      { icon: "activity", label: t("eventMonitor"), href: fhemUrl("#fresh-log/" + encodeURIComponent(dev.name)) },
+      { icon: "palette", label: t("selectIcon"), href: fhemUrl("?cmd=" + encodeURIComponent("style iconFor " + dev.name) + "&fresh_ui=off") },
       { icon: "circle-help", label: t("helpFor", { t: dev.type }), href: fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type), target: "_blank" },
-      { icon: "monitor", label: t("classic"), href: fhemUrl("?detail=" + encodeURIComponent(dev.name) + "&fhth=off") },
+      { icon: "monitor", label: t("classic"), href: fhemUrl("?detail=" + encodeURIComponent(dev.name) + "&fresh_ui=off") },
       { icon: "trash-2", label: t("delete"), danger: true, fn: function () {
         confirmBox(t("confirmDelete", { d: dev.name }), t("delete"), true).then(function (ok) {
           if (!ok) return;
           run("delete " + dev.name, true).then(function (out) {
             if (isError(out)) { toast(out, true); return; }
             toast(t("deleted", { d: dev.name }));
-            location.href = S.room ? fhemUrl("?room=" + encodeURIComponent(S.room)) : fhemUrl("#fhth-start");
+            location.href = S.room ? fhemUrl("?room=" + encodeURIComponent(S.room)) : fhemUrl("#fresh-start");
           });
         });
       } }
@@ -1612,11 +1625,11 @@
     S.view = "more";
     var box = mount({ crumbs: crumbs({ icon: "settings", items: [esc(t("more"))] }), phoneTitle: t("more"), tab: "more" });
     var link = function (href, icon, label) { return '<a class="fhth-ctlrow" href="' + esc(href) + '" style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
-    box.innerHTML = '<div class="fhth-card fhth-panel">' + link(fhemUrl("#fhth-favorites"), "star", t("favorites")) + link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
-      link(fhemUrl("#fhth-automations"), "workflow", t("automations")) + link(fhemUrl("#fhth-charts"), "chart-line", t("charts")) + link(fhemUrl("#fhth-settings"), "settings", t("settings")) +
+    box.innerHTML = '<div class="fhth-card fhth-panel">' + link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
+      link(fhemUrl("#fresh-automations"), "workflow", t("automations")) + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
       '<button class="fhth-ctlrow" data-act="add" style="width:100%;justify-content:flex-start;gap:12px">' + ic("plus") + '<span class="fhth-lbl">' + esc(t("addDevice")) + "</span></button>" +
       '<button class="fhth-ctlrow fhth-save fhth-keep-hidden" data-act="save" style="width:100%">' + ic("save") + " " + esc(t("save")) + "</button>" +
-      link(location.pathname + "?fhth=off", "monitor", t("classic")) + "</div>";
+      link(location.pathname + "?fresh_ui=off", "monitor", t("classic")) + "</div>";
     watchSave();
   }
   function renderAll(content) {
@@ -1776,7 +1789,7 @@
     setLongpollFilter(".*");
     draw();
     loadLog();
-    cmd("attr global verbose").then(function () { return cmd("{AttrVal('global','verbose',3)}"); }).then(function (v) { q(".fhth-verbose", box).textContent = /^\d$/.test(String(v).trim()) ? String(v).trim() : "3"; });
+    cmd("{AttrVal('global','verbose',3)}").then(function (v) { q(".fhth-verbose", box).textContent = /^\d$/.test(String(v).trim()) ? String(v).trim() : "3"; });
     box.addEventListener("input", function (e) { if (e.target.matches("[data-lf]")) draw(); });
     box.addEventListener("click", function (e) {
       var tb = e.target.closest("[data-ltab]");
@@ -1878,9 +1891,9 @@
       var notif = findType("fhempy", "notifications"), bindings = findType("BindingsIo"), backup = findType("fhempy", "github_backup");
       box.innerHTML = pageHead(t("settings"), esc(t("surfaceFor", { w: "" })) + '<span class="mono">' + esc(editing) + "</span>",
         webs.length > 1 ? '<label class="fhth-input" style="flex:none;min-width:180px">' + ic("monitor", "sm") + '<select class="fhth-field" data-s="web" style="border:0!important;background:transparent!important;padding:7px 0!important">' + webs.map(function (w) { return '<option value="' + esc(w.name) + '"' + (w.name === editing ? " selected" : "") + ">" + esc(w.name) + (w.port ? " (Port " + esc(w.port) + ")" : "") + "</option>"; }).join("") + "</select></label>" : "") +
-        '<div class="fhth-setwrap"><div class="fhth-subnav">' + navLink(fhemUrl("#fhth-settings"), "palette", t("surface"), true) +
+        '<div class="fhth-setwrap"><div class="fhth-subnav">' + navLink(fhemUrl("#fresh-settings"), "palette", t("surface"), true) +
         link(fhemUrl("?detail=" + encodeURIComponent(editing)), "lock", t("access")) + link(notif && fhemUrl("?detail=" + encodeURIComponent(notif.name)), "bell", t("notifications")) +
-        link(bindings && fhemUrl("?detail=" + encodeURIComponent(bindings.name)), "house-plug", t("fhempyModules")) + link(fhemUrl("?cmd=" + encodeURIComponent("update check") + "&fhth=off"), "download", t("updates")) +
+        link(bindings && fhemUrl("?detail=" + encodeURIComponent(bindings.name)), "house-plug", t("fhempyModules")) + link(fhemUrl("?cmd=" + encodeURIComponent("update check") + "&fresh_ui=off"), "download", t("updates")) +
         link(backup && fhemUrl("?detail=" + encodeURIComponent(backup.name)), "shield-check", t("backup")) + link(fhemUrl("?detail=global"), "cpu", t("system")) +
         '<button class="fhth-nav" data-s="keys" style="width:100%">' + ic("keyboard") + ' <span class="t">' + esc(t("shortcuts")) + "</span></button></div><div>" +
         '<div class="fhth-card fhth-setsec"><h2>' + esc(t("look")) + '</h2><div class="desc">' + esc(t("lookDesc")) + '</div><div class="fhth-themes">' +
@@ -1987,9 +2000,9 @@
     if (e.key === ">") { e.preventDefault(); e.stopImmediatePropagation(); openPalette(">"); return; }
     if (e.key === "g") { gPressed = Date.now(); return; }
     if (Date.now() - gPressed < 1200) {
-      if (e.key === "r") location.href = fhemUrl("#fhth-rooms");
-      if (e.key === "l") location.href = fhemUrl("#fhth-log");
-      if (e.key === "s") location.href = fhemUrl("#fhth-start");
+      if (e.key === "r") location.href = fhemUrl("#fresh-rooms");
+      if (e.key === "l") location.href = fhemUrl("#fresh-log");
+      if (e.key === "s") location.href = fhemUrl("#fresh-start");
       gPressed = 0;
     }
   }
@@ -2017,7 +2030,7 @@
     S.listeners = [];
     S.eventListeners = S.eventListeners.filter(function () { return false; });
     var hash = location.hash.replace(/^#/, "");
-    var page = hash.indexOf("fhth-") === 0 ? hash.slice(5).split("/")[0] : "";
+    var page = hash.indexOf("fresh-") === 0 ? hash.slice(6).split("/")[0] : "";
     var pages = { start: renderStart, favorites: renderFavorites, rooms: renderRoomsPhone, more: renderMorePhone, log: renderLog, settings: renderSettings, automations: renderAutomations, charts: renderCharts };
     if (pages[page]) { pages[page](); return; }
     if (S.cmd) { renderClassic(content); return; }
@@ -2055,7 +2068,7 @@
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("click", onClick);
     window.addEventListener("hashchange", function () {
-      if (/^#fhth-/.test(location.hash) || !location.hash) { route(content); window.scrollTo(0, 0); }
+      if (/^#fresh-/.test(location.hash) || !location.hash) { route(content); window.scrollTo(0, 0); }
     });
     // the f18 colour sheet (links, svg fill with !important) would override the theme
     var muteF18 = function () { qa("style#f18_css").forEach(function (st) { st.media = "not all"; }); };
@@ -2067,7 +2080,7 @@
       html.classList.remove("fhth-boot");
     };
     var go = function () {
-      try { route(content); } catch (e) { if (window.console) console.error("fhemweb_theme", e); }
+      try { route(content); } catch (e) { if (window.console) console.error("fresh_ui", e); }
       ready();
     };
     var listReady = deviceList(false).then(function () {
