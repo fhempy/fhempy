@@ -263,6 +263,7 @@
       error: "Error", copyName: "Name of the copy", hidden: "hidden"
     }
   };
+  function byName(a, b) { return a.localeCompare(b, undefined, { sensitivity: "base" }); }
   function t(key, vars) {
     if (key === "devicesN" && vars && Number(vars.n) === 1) key = "devices1";
     var text = T[LANG][key] !== undefined ? T[LANG][key] : (T.EN[key] !== undefined ? T.EN[key] : key);
@@ -1148,14 +1149,14 @@
             : '<div class="muted" style="font-size:13px">' + stateLines.length + " " + esc(t("eventsTab")) + " · " + esc(stateLines[stateLines.length - 1].ev) + "</div>") + "</div>";
       }
       function readingsTable(filter) {
-        var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || String(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); }).sort();
+        var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || String(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); }).sort(byName);
         if (!keys.length) return '<div class="fhth-empty">–</div>';
         return '<table class="fhth-table"><tr><th>' + esc(t("reading")) + "</th><th>" + esc(t("value")) + '</th><th class="t">' + esc(t("changed")) + "</th></tr>" +
           keys.map(function (k) { return '<tr class="' + (ago(dev.R[k].t) < 60 ? "fresh" : "") + '"><td class="k">' + esc(k) + '</td><td class="v">' + esc(dev.R[k].v) + '</td><td class="t">' + esc(timeOf(dev.R[k].t)) + "</td></tr>"; }).join("") + "</table>";
       }
       function attrRows() {
         var help = ATTR_HELP[LANG];
-        var rowsHtml = Object.keys(dev.A).sort().map(function (a) {
+        var rowsHtml = Object.keys(dev.A).sort(byName).map(function (a) {
           if (attrEdit === a) return '<div class="fhth-attrrow"><div class="mono">' + esc(a) + '</div><input class="fhth-field" data-dact="attrval" value="' + esc(dev.A[a]) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave" data-attr="' + esc(a) + '">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
           return '<div class="fhth-attrrow"><div class="mono">' + esc(a) + '</div><div><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
             '</div><div class="tools"><button title="' + esc(t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
@@ -1177,7 +1178,7 @@
       function tabContent() {
         if (tab === "values") return '<div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label><button class="fhth-btn sm" data-dact="refresh">' + ic("refresh-cw", "sm") + '</button><a class="fhth-btn sm ghost" target="_blank" href="' + esc(fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type)) + '">' + ic("circle-help", "sm") + " " + esc(t("helpFor", { t: dev.type })) + '</a></div><div class="fhth-rtable">' + readingsTable("") + "</div>";
         if (tab === "attrs") return attrRows();
-        if (tab === "internals") return '<table class="fhth-table">' + Object.keys(dev.I).sort().map(function (k) { return '<tr><td class="k">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
+        if (tab === "internals") return '<table class="fhth-table">' + Object.keys(dev.I).sort(byName).map(function (k) { return '<tr><td class="k">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<pre class="fhth-code" style="border-top:0">' + rawHtml() + "</pre>";
         if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(ev.value) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
@@ -1334,7 +1335,7 @@
       if (v.alias !== (dev.A.alias || dev.name)) steps.push("attr " + dev.name + " alias " + v.alias);
       var newName = v.name.trim();
       return steps.reduce(function (p, c) { return p.then(function () { return run(c, true); }); }, Promise.resolve()).then(function () {
-        if (newName && newName !== dev.name) return run("rename " + dev.name + " " + newName).then(function (out) { if (!isError(out)) location.href = fhemUrl("?detail=" + encodeURIComponent(newName)); return isError(out); });
+        if (newName && newName !== dev.name) return run("rename " + dev.name + " " + newName).then(function (out) { if (!isError(out)) { location.href = fhemUrl("?detail=" + encodeURIComponent(newName)); } return isError(out); });
         location.reload();
       });
     });
@@ -1350,7 +1351,7 @@
   function editDefDialog(dev, raw, after) {
     var defLine = (String(raw).match(/^(?:defmod|define)\s+\S+\s+\S+\s*(.*)$/m) || [])[1] || dev.I.DEF || "";
     formDialog(t("definition") + " · " + dev.name, [{ name: "def", label: "DEF (" + dev.type + ")", value: defLine, textarea: true }], t("ok"), function (v) {
-      return run("modify " + dev.name + " " + v.def.replace(/\n/g, " ").trim()).then(function (out) { if (isError(out)) return true; after(); });
+      return run("modify " + dev.name + " " + v.def.replace(/\n/g, " ").trim()).then(function (out) { if (isError(out)) { return true; } after(); });
     });
   }
   function popMenu(anchor, items) {
@@ -1779,7 +1780,7 @@
     box.addEventListener("input", function (e) { if (e.target.matches("[data-lf]")) draw(); });
     box.addEventListener("click", function (e) {
       var tb = e.target.closest("[data-ltab]");
-      if (tb) { ltab = tb.getAttribute("data-ltab"); qa("[data-ltab]", box).forEach(function (b) { b.classList.toggle("on", b === tb); }); if (ltab !== "live") loadLog(); draw(); return; }
+      if (tb) { ltab = tb.getAttribute("data-ltab"); qa("[data-ltab]", box).forEach(function (b) { b.classList.toggle("on", b === tb); }); if (ltab !== "live") { loadLog(); } draw(); return; }
       var c = e.target.closest("[data-lchip]");
       if (c) { chip = c.getAttribute("data-lchip"); qa("[data-lchip]", box).forEach(function (b) { b.classList.toggle("active", b === c); }); draw(); return; }
       var p = e.target.closest("[data-lpause]");
