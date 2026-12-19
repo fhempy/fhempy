@@ -2,6 +2,28 @@
 
 <!-- version list -->
 
+## v2.34.0 (2026-12-19)
+
+### Bug Fixes
+
+- **openwrt**: Parallel state saves no longer fail
+  ([#1383](https://github.com/fhempy/fhempy/pull/1383),
+  [`b8a5e8b`](https://github.com/fhempy/fhempy/commit/b8a5e8b37f5592f119a349f5447120e0df13b929))
+
+### Features
+
+- **fhemweb_theme**: Modern look for FHEMWEB ([#1382](https://github.com/fhempy/fhempy/pull/1382),
+  [`b661bc5`](https://github.com/fhempy/fhempy/commit/b661bc5defe70053b562dfecd442026203ad6b47))
+
+- **fresh_ui**: Rename fhemweb_theme to fresh_ui, fixes from a full click test
+  ([#1384](https://github.com/fhempy/fhempy/pull/1384),
+  [`97abdcf`](https://github.com/fhempy/fhempy/commit/97abdcf23820975a38e0a435194242c47207d114))
+
+- **openwrt**: Move traffic rules and show them as a table
+  ([#1381](https://github.com/fhempy/fhempy/pull/1381),
+  [`c67c0ba`](https://github.com/fhempy/fhempy/commit/c67c0ba4cdb8dcf54d9397e076145531b8aa572f))
+
+
 ## v2.33.2 (2026-12-18)
 
 ### Bug Fixes
