@@ -216,7 +216,7 @@
       arrangeHint: "Geräte und Bereiche mit der Maus oder dem Finger an ihren Platz ziehen. Ein Gerät in einen anderen Bereich ziehen setzt seine Gruppe.",
       arrangeDone: "Fertig", arrangeSaved: "Anordnung gespeichert.", arrangeNothing: "Nichts verändert.", newSection: "Neuer Bereich",
       newSectionName: "Name des Bereichs", dropHere: "Gerät hierher ziehen", moveUp: "Nach oben", moveDown: "Nach unten",
-      quickCmds: "Schnellbefehle", command: "Befehl", sortBy: "Sortieren nach {c}",
+      quickCmds: "Schnellbefehle", stateIcons: "Status-Befehle", command: "Befehl", sortBy: "Sortieren nach {c}",
       saveTitle: "Änderungen speichern?", saveIntro: "Diese Änderungen sind noch nicht in {f} gespeichert:", saveNow: "Jetzt speichern",
       saveNoChanges: "Es gibt keine ungespeicherten Änderungen.", saveLast: "Letzte Befehle", saveDiff: "Unterschied zu {f}",
       saveDiffNone: "Die Datei {f} enthält schon alles, gespeichert wird nur der Zustand (Readings).", saveLoading: "Änderungen werden geladen …",
@@ -275,7 +275,7 @@
       arrangeHint: "Drag devices and sections to their place with the mouse or your finger. Dragging a device into another section sets its group.",
       arrangeDone: "Done", arrangeSaved: "Arrangement saved.", arrangeNothing: "Nothing changed.", newSection: "New section",
       newSectionName: "Name of the section", dropHere: "Drag a device here", moveUp: "Move up", moveDown: "Move down",
-      quickCmds: "Quick commands", command: "Command", sortBy: "Sort by {c}",
+      quickCmds: "Quick commands", stateIcons: "State commands", command: "Command", sortBy: "Sort by {c}",
       saveTitle: "Save changes?", saveIntro: "These changes are not saved in {f} yet:", saveNow: "Save now",
       saveNoChanges: "There are no unsaved changes.", saveLast: "Last commands", saveDiff: "Difference to {f}",
       saveDiffNone: "The file {f} already holds everything, only the state (readings) is saved.", saveLoading: "Loading changes …",
@@ -762,6 +762,46 @@
     saveObserver.observe(check, { attributes: true, attributeFilter: ["style", "class"] });
   }
 
+  /* ---------- devStateIcon ----------
+     Commands a user put into devStateIcon (regexp:icon:command) are shown on
+     cards and on the device page. Where FHEMWEB drew the state cell, the live
+     cell is moved over: FHEMWEB keeps updating it by its informId and its
+     icons and links stay as the user made them. Without it the simple form is
+     read and each matching command becomes a button. */
+  var DSI = {};
+  function dsiCommands(dev) {
+    var spec = String(dev.A.devStateIcon || "");
+    if (!spec || /^\{/.test(spec.trim()) || spec.toLowerCase() === "none") return [];
+    var st = String(dev.I.STATE !== undefined ? dev.I.STATE : stateOf(dev));
+    var out = [];
+    spec.split(/\s+/).forEach(function (part) {
+      var bits = part.split(":");
+      if (bits.length < 3 || !bits[2]) return;
+      var re;
+      try { re = new RegExp("^" + bits[0] + "$"); } catch (e) { return; }
+      if (re.test(st) && out.indexOf(bits[2]) < 0) out.push(bits[2]);
+    });
+    return out;
+  }
+  function dsiHtml(dev) {
+    if (!dev.A.devStateIcon) return "";
+    if (DSI[dev.name]) return '<div class="fhth-dsi" data-dsi="' + esc(dev.name) + '"></div>';
+    var cmds = dsiCommands(dev);
+    return cmds.length ? '<div class="cmds fhth-dsi">' + cmds.map(function (c) { return '<button class="fhth-mini-btn" data-act="cmd" data-cmd="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>" : "";
+  }
+  function placeDsi(root) {
+    qa("[data-dsi]", root).forEach(function (slot) {
+      var node = DSI[slot.getAttribute("data-dsi")];
+      if (node && node.parentNode !== slot) slot.appendChild(node);
+    });
+  }
+  function keepDsi(dev, cell) {
+    if (!dev.A.devStateIcon || !cell || !cell.getAttribute("informId")) return;
+    var box = el("div", { "class": "fhth-dsicell" });
+    box.appendChild(cell);
+    DSI[dev.name] = box;
+  }
+
   /* ---------- device cards ---------- */
   function cardHtml(dev) {
     var k = dev.kind, on = isOn(dev), cls = "fhth-card fhth-dev", state = stateText(dev), body = "", right = "";
@@ -823,6 +863,7 @@
       var webCmd = String(dev.A.webCmd || "").split(":").filter(Boolean).slice(0, 3);
       if (webCmd.length) body = '<div class="cmds">' + webCmd.map(function (c) { return '<button class="fhth-mini-btn" data-act="cmd" data-cmd="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>";
     }
+    body += dsiHtml(dev);
     if (!body) cls += " flat";
     return '<div class="' + cls + '" data-dev="' + esc(dev.name) + '"><div class="row"><div class="ic">' + ic(iconOf(dev)) + '</div><div class="txt"><div class="name">' + name +
       '</div><div class="state">' + esc(state) + "</div></div>" + (right ? (right.indexOf("fhth-toggle") >= 0 ? right : '<div class="right">' + right + "</div>") : "") + "</div>" + body + "</div>";
@@ -843,6 +884,8 @@
       if (!dev) return;
       var actEl = e.target.closest("[data-act]");
       if (card.classList.contains("embed")) return;
+      // devStateIcon links of FHEMWEB run their command themselves
+      if (e.target.closest(".fhth-dsi") && !actEl) return;
       if (actEl && card.contains(actEl)) {
         e.preventDefault();
         e.stopPropagation();
@@ -889,7 +932,9 @@
       if (card.classList.contains("embed")) return;
       if (card.contains(document.activeElement) && document.activeElement.matches("input")) return;
       var tmp = el("div", {}, cardHtml(dev));
-      card.replaceWith(tmp.firstChild);
+      var fresh = tmp.firstChild;
+      card.replaceWith(fresh);
+      placeDsi(fresh);
     });
   }
 
@@ -1051,6 +1096,7 @@
       devs.forEach(function (d) { byName[d.name] = d; });
       devs = names.map(function (n) { return byName[n]; }).filter(Boolean);
       devs.forEach(function (d) { if (pageEnd.parts[d.name] || needsEmbed(d, rows[d.name])) d.kind = "embed"; });
+      devs.forEach(function (d) { if (d.kind !== "embed" && rows[d.name]) keepDsi(d, rows[d.name].querySelector("td[informId]")); });
       var draw = function () {
         q(".fhth-chips.summary", box).innerHTML = summaryChips(devs);
         q(".fhth-scenes-slot", box).innerHTML = scenesRow(devs);
@@ -1076,6 +1122,7 @@
         });
         secBox.appendChild(sec);
       });
+      placeDsi(secBox);
       bindCards(secBox, function (n) { return byName[n]; });
       S.listeners.push(function (name) {
         if (!byName[name]) return;
@@ -1287,10 +1334,12 @@
   function renderDevice(content) {
     var name = S.detail;
     var modContent = detailModuleContent(content);
+    var dsiCell = q("#ddtable td[informId]", content);
     Promise.all([loadDevices(name), usesOf(name)]).then(function (res) {
       var dev = res[0][0];
       if (!dev) { renderClassic(content); return; }
       var uses = res[1];
+      keepDsi(dev, dsiCell);
       var rooms = String(dev.A.room || "").split(",").filter(Boolean);
       var mainRoom = rooms.filter(function (r) { return !isTechnical(r); })[0] || rooms[0];
       if (mainRoom) S.room = mainRoom;
@@ -1337,6 +1386,8 @@
         var quickHtml = quick.length ? '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("quickCmds")) + "</span>" + quick.map(function (c) {
           return '<button class="fhth-btn sm" data-dact="quick" data-cmd="' + esc(c) + '">' + esc(c) + "</button>";
         }).join("") + "</div>" : "";
+        var dsi = dsiHtml(dev);
+        if (dsi) quickHtml = '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("stateIcons")) + "</span>" + dsi + "</div>" + quickHtml;
         return '<div class="fhth-card fhth-panel fhth-control"><h2>' + ic("sliders-horizontal", "sm") + " " + esc(t("control")) + "</h2>" +
           (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + quickHtml + cmdFormHtml() + "</div>";
       }
@@ -1414,8 +1465,8 @@
       function attrRows() {
         var help = ATTR_HELP[LANG];
         var rowsHtml = Object.keys(dev.A).sort(byName).map(function (a) {
-          if (attrEdit === a) return '<div class="fhth-attrrow"><div class="mono">' + esc(a) + '</div><input class="fhth-field" data-dact="attrval" value="' + esc(dev.A[a]) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave" data-attr="' + esc(a) + '">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
-          return '<div class="fhth-attrrow"><div class="mono">' + esc(a) + '</div><div><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
+          if (attrEdit === a) return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><input class="fhth-field" data-dact="attrval" value="' + esc(dev.A[a]) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave" data-attr="' + esc(a) + '">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
+          return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
             '</div><div class="tools"><button title="' + esc(t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
         }).join("");
         if (attrEdit === "+") {
@@ -1435,7 +1486,8 @@
       function tabContent() {
         if (tab === "values") return '<div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label><button class="fhth-btn sm" data-dact="refresh">' + ic("refresh-cw", "sm") + '</button><a class="fhth-btn sm ghost" target="_blank" href="' + esc(fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type)) + '">' + ic("circle-help", "sm") + " " + esc(t("helpFor", { t: dev.type })) + '</a></div><div class="fhth-rtable">' + readingsTable("") + "</div>";
         if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("addAttr")) + "</button></div>" + attrRows();
-        if (tab === "internals") return '<table class="fhth-table">' + Object.keys(dev.I).sort(byName).map(function (k) { return '<tr><td class="k">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
+        if (tab === "internals") return '<table class="fhth-table fhth-readings"><colgroup><col class="ck"><col></colgroup><tr><th>' + esc(t("internals")) + "</th><th>" + esc(t("value")) + "</th></tr>" +
+          Object.keys(dev.I).sort(byName).map(function (k) { return '<tr><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("likeCfg")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre>";
         if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(ev.value) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
@@ -1458,7 +1510,7 @@
         requestAnimationFrame(function () { if (modContent.getBoundingClientRect().height < 6) modCard.remove(); });
       }
       function drawHead() { q(".fhth-devhead", box).innerHTML = headHtml(); }
-      function drawControl() { q(".fhth-ctlslot", box).innerHTML = controlHtml(); }
+      function drawControl() { var slot = q(".fhth-ctlslot", box); slot.innerHTML = controlHtml(); placeDsi(slot); }
       function drawSide() {
         var side = todayHtml() + usesHtml();
         q(".fhth-devside", box).innerHTML = side;
@@ -2384,6 +2436,17 @@
     classicData();
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("click", onClick);
+    // command links of devStateIcon run in the background instead of reloading the page
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest(".fhth-dsi a[href]");
+      if (!a) return;
+      var params = new URL(a.getAttribute("href"), location.href).searchParams, command = "";
+      params.forEach(function (v, k) { if (!command && /^cmd(\.|$)/.test(k)) command = v; });
+      if (!command) return;
+      e.preventDefault();
+      e.stopPropagation();
+      run(command, true);
+    }, true);
     window.addEventListener("hashchange", function () {
       if (/^#fresh-/.test(location.hash) || !location.hash) { route(content); window.scrollTo(0, 0); }
     });

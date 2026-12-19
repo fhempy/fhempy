@@ -262,11 +262,12 @@ html.fhth .fhth-keep-hidden { display:none !important; }
 #fhth table.fhth-table tr.fresh td { background:color-mix(in srgb,var(--accent) 6%,transparent); }
 #fhth table.fhth-table tr.link { cursor:pointer; }
 #fhth table.fhth-table tr.link:hover td { background:var(--surface-2); }
-.fhth-attrrow { display:grid; grid-template-columns:200px minmax(0,1fr) auto; gap:12px; align-items:center; padding:10px 16px; border-top:1px solid var(--border); }
+.fhth-attrrow { display:grid; grid-template-columns:calc(34% - 16px) minmax(0,1fr) auto; gap:16px; align-items:center; padding:7px 16px; border-top:1px solid var(--border); font-size:13px; line-height:1.4; }
+.fhth-attrrow > .k { font-weight:500; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .fhth-attrrow .help { font-size:12px; color:var(--faint); }
 .fhth-attrrow .tools { display:flex; gap:4px; color:var(--faint); }
 .fhth-attrrow .tools button:hover { color:var(--text); }
-.fhth-attrval { font-family:var(--mono); font-size:12.5px; background:var(--surface-2); border:1px solid var(--border); border-radius:7px; padding:3px 8px; display:inline-block; max-width:100%; overflow-wrap:anywhere; }
+.fhth-attrval { color:var(--text); overflow-wrap:anywhere; }
 .fhth-cardhead { display:flex; align-items:center; gap:8px; padding:14px 16px; flex-wrap:wrap; }
 pre.fhth-code { margin:0; background:var(--code-bg); border-top:1px solid var(--border); padding:14px 16px; font-family:var(--mono); font-size:12.5px; line-height:1.7; white-space:pre-wrap; word-break:break-all; border-radius:0 0 var(--r-lg) var(--r-lg); color:var(--text); max-height:420px; overflow:auto; }
 pre.fhth-code .kw { color:var(--kw); } pre.fhth-code .nm { color:var(--accent-text); } pre.fhth-code .st { color:var(--ok); }
@@ -490,3 +491,11 @@ pre.fhth-diff span.add { background:color-mix(in srgb,var(--ok) 14%,transparent)
 pre.fhth-diff span.del { background:color-mix(in srgb,var(--err) 14%,transparent); text-decoration:line-through; text-decoration-color:color-mix(in srgb,var(--err) 60%,transparent); }
 pre.fhth-diff span.hunk { color:var(--faint); }
 pre.fhth-diff em { font-style:normal; font-family:var(--font); font-size:11px; font-weight:600; margin-left:10px; color:var(--muted); text-decoration:none; display:inline-block; }
+
+/* devStateIcon commands on cards and the device page */
+.fhth-dsi { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:8px; }
+.fhth-quick .fhth-dsi { margin-top:0; }
+.fhth-dsicell, .fhth-dsicell > td { display:block; padding:0 !important; border:0 !important; background:none !important; }
+.fhth-dsicell svg, .fhth-dsicell img { width:26px; height:26px; vertical-align:middle; }
+.fhth-dsicell a { margin-right:6px; }
+.fhth-dsi:not(:has(a, svg, img, button)) { display:none; }
