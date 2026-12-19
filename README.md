@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>92 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>93 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -325,6 +325,7 @@ For Bluetooth and Matter (both ways):
 |[doctor](FHEM/bindings/python/fhempy/lib/doctor/README.md)|Health check: empty batteries, quiet or unreachable devices, rule errors and FHEM log errors, grouped and explained in plain language with a fix button|
 |[ddnssde](FHEM/bindings/python/fhempy/lib/ddnssde/)|Dynamic DNS updater for the free ddnss.de service|
 |[fhem_forum](FHEM/bindings/python/fhempy/lib/fhem_forum/README.md)|Notifies about unread replies and posts in the FHEM forum, with filter for terms|
+|[fhemweb_theme](FHEM/bindings/python/fhempy/lib/fhemweb_theme/README.md)|Modern look for FHEMWEB: sidebar, rooms as cards, clear device pages, Ctrl+K command bar, light and dark mode, phone layout, switchable back to classic|
 |[geizhals](FHEM/bindings/python/fhempy/lib/geizhals/README.md)|Retrieve prices from geizhals|
 |[geosphere](FHEM/bindings/python/fhempy/lib/geosphere/README.md)|Official weather of GeoSphere Austria for your address: station values, rain in the next minutes, forecast with solar radiation for PV and weather warnings|
 |[getting_started](FHEM/bindings/python/fhempy/lib/getting_started/README.md)|Getting started: checklist for a new FHEM (language, rooms, devices, dashboard, notifications, health check, timeline, backup), each step with one button|

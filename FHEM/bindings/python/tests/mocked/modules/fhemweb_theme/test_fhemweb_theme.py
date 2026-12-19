@@ -1,0 +1,205 @@
+import json
+import logging
+
+import pytest
+from tests.utils import catalog_fake, mock_fhem
+
+from fhempy.lib import fhem
+from fhempy.lib.fhemweb_theme import fhemweb_theme as theme
+from fhempy.lib.fhemweb_theme.fhemweb_theme import fhemweb_theme as module_class
+
+logger = logging.getLogger(__name__)
+
+DEVICES = {
+    "wz_Lampe": {
+        "TYPE": "MQTT2_DEVICE",
+        "alias": "Stehlampe",
+        "room": "Wohnzimmer",
+        "readings": ["state", "brightness"],
+        "sets": "on:noArg off:noArg pct:slider,0,1,100",
+        "gets": "",
+        "attrs": "alias room",
+    },
+    "WEB": {"TYPE": "FHEMWEB"},
+}
+
+
+def test_encode_decode():
+    data = {"q": "Küche an", "n": [1, 2]}
+    token = theme.encode(data)
+    assert "=" not in token
+    assert theme.decode(token) == data
+    for bad in ("a=b", "a b", "%%%"):
+        with pytest.raises(ValueError):
+            theme.decode(bad)
+
+
+def test_decode_empty_is_error_free():
+    # an empty token is no JSON, the gets answer with defaults
+    with pytest.raises(ValueError):
+        theme.decode("")
+
+
+def test_clean_instance():
+    assert theme.clean_instance(None) == theme.DEFAULTS
+    values = theme.clean_instance(
+        {"theme": "dark", "accent": "pink", "density": "huge", "evil": 1}
+    )
+    assert values == {
+        "enabled": True,
+        "theme": "dark",
+        "accent": "pink",
+        "density": "comfortable",
+    }
+    # unknown values keep the old ones
+    old = dict(theme.DEFAULTS, theme="light")
+    assert theme.clean_instance({"theme": "neon", "enabled": 0}, old) == dict(
+        old, enabled=False
+    )
+
+
+def test_clean_settings():
+    data = {
+        "instances": {"WEB": {"theme": "dark"}, "bad name;": {}, "tablet": "x"},
+        "favorites": ["a", "a", "b c", 3, "d"] + [f"f{i}" for i in range(80)],
+    }
+    settings = theme.clean_settings(data)
+    assert set(settings["instances"]) == {"WEB", "tablet"}
+    assert settings["instances"]["tablet"] == theme.DEFAULTS
+    assert settings["favorites"][:2] == ["a", "d"]
+    assert len(settings["favorites"]) == theme.MAX_FAVORITES
+    assert theme.clean_settings("nonsense") == {"instances": {}, "favorites": []}
+
+
+def test_script_url():
+    url = theme.script_url("ui", "DE", {"instances": {}, "favorites": ["x"]})
+    assert url.startswith("/fhempy/fhemweb_theme.js?dev=ui&lang=DE&v=")
+    cfg = url.split("&cfg=")[1]
+    assert theme.decode(cfg) == {"instances": {}, "favorites": ["x"]}
+
+
+def test_log_command_limits_lines():
+    assert "@a - 2000" in theme.log_command(10**6)
+    assert "@a - 1 " in theme.log_command(-5)
+    assert "ResolveDateWildcards" in theme.log_command(10)
+
+
+class FakeFhem:
+    def __init__(self):
+        self.commands = []
+
+    async def send(self, hash, cmd):
+        self.commands.append(cmd)
+        if catalog_fake.is_catalog(cmd):
+            return catalog_fake.answer(cmd, DEVICES)
+        if "ReadingsVal($d, 'state'" in cmd:
+            return json.dumps({"wz_Lampe": "on"})
+        if "AttrVal('global', 'language'" in cmd:
+            return "DE"
+        if "keys %modules" in cmd:
+            return "dummy,DOIF,bad;name,FHEMWEB"
+        if "ResolveDateWildcards" in cmd:
+            return json.dumps({"file": "fhem.log", "lines": ["a", "b"]})
+        return "ok"
+
+
+async def define(mocker):
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("ui", None)
+    mock_fhem.attributes["ui"] = {}
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
+    module = module_class(logger)
+    hash = {"NAME": "ui", "FHEMPYTYPE": "fhemweb_theme"}
+    await module.Define(hash, ["ui", "fhempy", "fhemweb_theme"], {})
+    return module, hash, fake
+
+
+def published(fake):
+    """settings in the url of the last published script"""
+    cmd = [c for c in fake.commands if "FWEXT" in c and "SCRIPT" in c][-1]
+    return theme.decode(cmd.split("&cfg=")[1].split("'")[0])
+
+
+@pytest.mark.asyncio
+async def test_define_publishes_script(mocker):
+    module, hash, fake = await define(mocker)
+    assert mock_fhem.readings["ui"]["state"] == "active"
+    assert any(
+        "{FWEXT}{'/fhempy_theme'}{SCRIPT}" in c
+        and "/fhempy/fhemweb_theme.js?dev=ui&lang=DE" in c
+        for c in fake.commands
+    )
+    await module.Undefine(hash)
+    assert any("delete $data{FWEXT}{'/fhempy_theme'}" in c for c in fake.commands)
+
+
+@pytest.mark.asyncio
+async def test_settings_and_favorites(mocker):
+    module, hash, fake = await define(mocker)
+    assert await module.set_disable(hash, {"instance": "WEB"}) == ""
+    assert published(fake)["instances"]["WEB"]["enabled"] is False
+    assert await module.set_enable(hash, {"instance": "x;y"}) != ""
+
+    data = theme.encode({"instance": "WEB", "theme": "dark", "accent": "teal"})
+    assert await module.set_settings(hash, {"data": data}) == ""
+    web = json.loads(await module.get_settings(hash, {}))["instances"]["WEB"]
+    assert (web["theme"], web["accent"], web["enabled"]) == ("dark", "teal", False)
+    assert await module.set_settings(hash, {"data": "a=b"}) != ""
+    bad = theme.encode({"instance": "../x"})
+    assert await module.set_settings(hash, {"data": bad}) == "invalid instance"
+
+    await module.set_favorite(hash, {"device": "wz_Lampe"})
+    assert published(fake)["favorites"] == ["wz_Lampe"]
+    # stored for the next start
+    stored = json.loads(mock_fhem.readings["ui"][".settings"])
+    assert stored["favorites"] == ["wz_Lampe"]
+    # renamed and deleted devices follow
+    await module.handle_global("global", "state", "RENAMED wz_Lampe wz_Licht")
+    assert module._settings["favorites"] == ["wz_Licht"]
+    await module.handle_global("global", "state", "DELETED wz_Licht")
+    assert module._settings["favorites"] == []
+    # toggles
+    await module.set_favorite(hash, {"device": "a"})
+    await module.set_favorite(hash, {"device": "a"})
+    assert module._settings["favorites"] == []
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_settings_survive_restart(mocker):
+    module, hash, fake = await define(mocker)
+    await module.set_disable(hash, {"instance": "tablet"})
+    await module.Undefine(hash)
+    saved = mock_fhem.readings["ui"][".settings"]
+    mock_fhem.mock_module(mocker)
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
+    mock_fhem.readings["ui"] = {".settings": saved}
+    again = module_class(logger)
+    await again.Define(hash, ["ui", "fhempy", "fhemweb_theme"], {})
+    assert again._settings["instances"]["tablet"]["enabled"] is False
+    await again.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_query_log_modules(mocker):
+    module, hash, fake = await define(mocker)
+    answer = json.loads(
+        await module.get_query(hash, {"data": theme.encode({"q": "stehlampe"})})
+    )
+    first = answer["results"][0]
+    assert first["device"] == "wz_Lampe" and first["state"] == "on"
+    assert "error" in json.loads(await module.get_query(hash, {"data": "a=b"}))
+
+    log = json.loads(await module.get_log(hash, {"data": theme.encode({"lines": 5})}))
+    assert log == {"file": "fhem.log", "lines": ["a", "b"]}
+    assert any("@a - 5 " in c for c in fake.commands)
+
+    assert json.loads(await module.get_modules(hash, {})) == [
+        "dummy",
+        "DOIF",
+        "FHEMWEB",
+    ]
+    await module.Undefine(hash)

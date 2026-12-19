@@ -1,0 +1,414 @@
+"""Modern FHEMWEB: a new look for all FHEMWEB pages.
+
+FHEMWEB loads www/fhempy/fhemweb_theme.js on every page as extension
+(FWEXT), the script loads fhemweb_theme.css and draws the sidebar, the rooms
+as cards, the device pages, the command bar (Ctrl+K), the event monitor and
+the settings. Pages of other modules (plots, readingsGroup, DOIF, fhempy
+pages) are shown inside the new layout and keep working. Deleting the device
+or switching it off for a FHEMWEB instance brings back the classic look,
+nothing in FHEM is changed for it.
+
+The settings of each FHEMWEB instance (on/off, light/dark, accent colour,
+density) and the favourites are kept in the reading .settings and given to
+the script in its url, so the page is drawn right away without asking.
+Order and hiding of rooms and the start page are the FHEMWEB attributes
+sortRooms, hiddenroom and defaultRoom of the instance.
+"""
+
+import asyncio
+import base64
+import binascii
+import functools
+import json
+import re
+import time
+
+from .. import fhem, generic, utils
+from ..core import catalog
+from ..search import engine
+from ..search.search import HIDDEN_ROOMS, build_catalog, search_fields
+from ..version import __version__
+
+FWEXT_KEY = "/fhempy_theme"
+SCRIPT = "/fhempy/fhemweb_theme.js"
+THEMES = ("auto", "light", "dark")
+ACCENTS = ("blue", "violet", "teal", "green", "orange", "pink")
+DENSITIES = ("comfortable", "compact")
+DEFAULTS = {
+    "enabled": True,
+    "theme": "auto",
+    "accent": "blue",
+    "density": "comfortable",
+}
+MAX_FAVORITES = 60
+# FHEMWEB instance names are FHEM device names
+NAME_RE = re.compile(r"^[A-Za-z0-9._]{1,64}$")
+GLOBAL_CHANGES = ("DEFINED", "DELETED", "RENAMED", "MODIFIED", "ATTR", "DELETEATTR")
+REBUILD_DELAY = 2
+CATALOG_MAX_AGE = 3600
+FIRST_WAIT = 2
+STATE_RESULTS = 12
+LOG_LINES = 300
+
+
+def decode(token):
+    """data of the page: base64url JSON without padding, FHEM would take a
+    "=" as named argument"""
+    text = str(token or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
+        raise ValueError("invalid data")
+    try:
+        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        return json.loads(raw.decode("utf-8"))
+    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"invalid data: {exc}") from exc
+
+
+def encode(data):
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def dumps(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def clean_instance(values, old=None):
+    """settings of one FHEMWEB instance, only known keys and values"""
+    result = dict(DEFAULTS)
+    result.update(old or {})
+    if not isinstance(values, dict):
+        return result
+    if "enabled" in values:
+        result["enabled"] = bool(values["enabled"])
+    for key, allowed in (
+        ("theme", THEMES),
+        ("accent", ACCENTS),
+        ("density", DENSITIES),
+    ):
+        if values.get(key) in allowed:
+            result[key] = values[key]
+    return result
+
+
+def clean_settings(data):
+    """whole settings as stored in the reading .settings"""
+    if not isinstance(data, dict):
+        data = {}
+    instances = {}
+    for name, values in (data.get("instances") or {}).items():
+        if isinstance(name, str) and NAME_RE.match(name):
+            instances[name] = clean_instance(values)
+    favorites = []
+    for name in data.get("favorites") or []:
+        if isinstance(name, str) and NAME_RE.match(name) and name not in favorites:
+            favorites.append(name)
+    return {"instances": instances, "favorites": favorites[:MAX_FAVORITES]}
+
+
+def script_url(name, lang, settings):
+    return (
+        f"{SCRIPT}?dev={name}&lang={lang}&v={__version__}&cfg={encode(settings)}"
+    )
+
+
+def log_command(lines):
+    """Perl code: the last lines of the FHEM log file as JSON"""
+    lines = max(1, min(int(lines), 2000))
+    return (
+        "my $f = main::ResolveDateWildcards(main::AttrVal('global', 'logfile', ''),"
+        " localtime()); my @l;"
+        " if ($f ne '' && $f ne '-' && open(my $fh, '<', $f)) {"
+        " my $s = -s $f; my $from = $s > 131072 ? $s - 131072 : 0;"
+        " seek($fh, $from, 0); my @a = <$fh>; close($fh);"
+        " shift @a if ($from > 0);"
+        f" @l = @a > {lines} ? @a[@a - {lines} .. $#a] : @a; chomp(@l) }}"
+        " to_json({ file => $f, lines => \\@l })"
+    )
+
+
+MODULES_COMMAND = "join(',', sort { lc($a) cmp lc($b) } keys %modules)"
+
+
+class fhemweb_theme(generic.FhemModule):
+    def __init__(self, logger):
+        super().__init__(logger)
+        self._settings = clean_settings({})
+        self._catalog = None
+        self._catalog_time = 0
+        self._build_task = None
+        self._rebuild_task = None
+        self._stopping = False
+
+    # FHEM FUNCTION
+    async def Define(self, hash, args, argsh):
+        self.hash = hash
+        await super().Define(hash, args, argsh)
+        await self.set_set_config(
+            {
+                "enable": {
+                    "args": ["instance"],
+                    "help": "Modern look for this FHEMWEB instance (e.g. WEB).",
+                },
+                "disable": {
+                    "args": ["instance"],
+                    "help": "Classic look for this FHEMWEB instance.",
+                },
+                "favorite": {
+                    "args": ["device"],
+                    "help": "Adds the device to the favourites or removes it.",
+                },
+                "settings": {
+                    "args": ["data"],
+                    "help": "Settings of an instance as base64url JSON (used by "
+                    "the settings page).",
+                },
+            }
+        )
+        await self.set_get_config(
+            {
+                "query": {
+                    "args": ["data"],
+                    "help": "Results of the command bar as JSON.",
+                },
+                "log": {
+                    "args": ["data"],
+                    "help": "Last lines of the FHEM log as JSON.",
+                },
+                "modules": {"help": "FHEM modules for define."},
+                "settings": {"help": "Settings as JSON."},
+            }
+        )
+        await self.set_attr_config(
+            {
+                "language": {
+                    "default": "",
+                    "options": ",DE,EN",
+                    "help": "Language, default from attr global language.",
+                },
+            }
+        )
+        await self.set_icon("rc_SETUP")
+        self._settings = await self.load_settings()
+        fhem.register_event_listener("global", self.handle_global)
+        await fhem.setEventDevices(self.hash, ["global"])
+        await self.publish()
+        await fhem.readingsSingleUpdate(self.hash, "state", "active", 1)
+
+    # FHEM FUNCTION
+    async def Undefine(self, hash):
+        self._stopping = True
+        fhem.unregister_event_listener("global", self.handle_global)
+        await self.unpublish()
+        await super().Undefine(hash)
+
+    async def set_attr_language(self, hash):
+        if not self._stopping and hasattr(self, "hash"):
+            await self.publish()
+
+    # --- settings ---------------------------------------------------------
+
+    async def load_settings(self):
+        raw = await fhem.ReadingsVal(self.hash["NAME"], ".settings", "")
+        try:
+            return clean_settings(json.loads(raw)) if raw else clean_settings({})
+        except (TypeError, ValueError):
+            return clean_settings({})
+
+    async def save_settings(self):
+        await fhem.readingsSingleUpdate(
+            self.hash, ".settings", dumps(self._settings), 0
+        )
+        await self.publish()
+
+    async def language(self):
+        lang = str(getattr(self, "_attr_language", "") or "")
+        if not lang:
+            lang = str(
+                await fhem.sendCommandHash(
+                    self.hash, "AttrVal('global', 'language', 'EN')"
+                )
+            )
+        return "DE" if lang.upper() == "DE" else "EN"
+
+    async def publish(self):
+        """FHEMWEB loads the script on every page as extension, the url
+        carries the settings"""
+        url = script_url(self.hash["NAME"], await self.language(), self._settings)
+        key = fhem.perlString(FWEXT_KEY)
+        cmd = f"$data{{FWEXT}}{{{key}}}{{SCRIPT}} = {fhem.perlString(url)}; 'ok'"
+        await fhem.sendCommandHash(self.hash, cmd)
+
+    async def unpublish(self):
+        key = fhem.perlString(FWEXT_KEY)
+        await fhem.sendCommandHash(self.hash, f"delete $data{{FWEXT}}{{{key}}}; 'ok'")
+
+    def instance(self, name):
+        return self._settings["instances"].get(name) or dict(DEFAULTS)
+
+    async def set_enable(self, hash, params):
+        return await self.switch(params.get("instance", ""), True)
+
+    async def set_disable(self, hash, params):
+        return await self.switch(params.get("instance", ""), False)
+
+    async def switch(self, name, enabled):
+        if not NAME_RE.match(str(name)):
+            return "Please give the name of a FHEMWEB instance, e.g. WEB"
+        self._settings["instances"][name] = clean_instance(
+            {"enabled": enabled}, self.instance(name)
+        )
+        await self.save_settings()
+        return ""
+
+    async def set_favorite(self, hash, params):
+        name = str(params.get("device", ""))
+        if not NAME_RE.match(name):
+            return "Please give the name of a device"
+        favorites = self._settings["favorites"]
+        if name in favorites:
+            favorites.remove(name)
+        elif len(favorites) < MAX_FAVORITES:
+            favorites.append(name)
+        await self.save_settings()
+        return ""
+
+    async def set_settings(self, hash, params):
+        try:
+            data = decode(params.get("data", ""))
+        except ValueError as exc:
+            return str(exc)
+        if not isinstance(data, dict):
+            return "invalid data"
+        name = str(data.get("instance", ""))
+        if not NAME_RE.match(name):
+            return "invalid instance"
+        self._settings["instances"][name] = clean_instance(data, self.instance(name))
+        if isinstance(data.get("favorites"), list):
+            self._settings = clean_settings(
+                dict(self._settings, favorites=data["favorites"])
+            )
+        await self.save_settings()
+        return ""
+
+    async def get_settings(self, hash, params):
+        return dumps(self._settings)
+
+    # --- command bar: same results as the search module -------------------
+
+    async def handle_global(self, device, reading, value):
+        words = str(value).split(" ")
+        if words[0] in GLOBAL_CHANGES:
+            self.schedule_rebuild()
+            if words[0] == "RENAMED" and len(words) >= 3:
+                await self.renamed(words[1], words[2])
+            elif words[0] == "DELETED" and len(words) >= 2:
+                await self.deleted(words[1])
+        if words[:3] in (
+            ["ATTR", "global", "language"],
+            ["DELETEATTR", "global", "language"],
+        ):
+            await self.publish()
+
+    async def renamed(self, old, new):
+        favorites = self._settings["favorites"]
+        if old in favorites:
+            favorites[favorites.index(old)] = new
+            await self.save_settings()
+
+    async def deleted(self, name):
+        if name in self._settings["favorites"]:
+            self._settings["favorites"].remove(name)
+            await self.save_settings()
+
+    def schedule_rebuild(self):
+        if self._catalog is None:
+            return
+        if self._rebuild_task is not None and not self._rebuild_task.done():
+            return
+
+        async def later():
+            await asyncio.sleep(REBUILD_DELAY)
+            await self.refresh()
+
+        self._rebuild_task = self.create_async_task(later())
+
+    def refresh(self):
+        if self._build_task is None or self._build_task.done():
+            self._build_task = self.create_async_task(self.build())
+        return self._build_task
+
+    async def build(self):
+        devices = await catalog.devices(self.hash, CATALOG_MAX_AGE)
+        if not devices:
+            return
+        fields = {name: search_fields(info) for name, info in devices.items()}
+        self._catalog = await utils.run_blocking(
+            functools.partial(build_catalog, fields)
+        )
+        self._catalog_time = time.time()
+
+    async def current_catalog(self):
+        if self._catalog is None:
+            try:
+                await asyncio.wait_for(asyncio.shield(self.refresh()), FIRST_WAIT)
+            except Exception:
+                self.logger.debug("Device list not ready yet", exc_info=True)
+        elif time.time() - self._catalog_time > CATALOG_MAX_AGE:
+            self.refresh()
+        return self._catalog
+
+    async def current_states(self, names):
+        if not names:
+            return {}
+        items = ",".join(fhem.perlString(n) for n in names)
+        cmd = (
+            "my %r; foreach my $d (" + items + ") { next if (!$defs{$d});"
+            " $r{$d} = substr(ReadingsVal($d, 'state', $defs{$d}{STATE} // ''),"
+            " 0, 60) } to_json(\\%r)"
+        )
+        try:
+            return json.loads(await fhem.sendCommandHash(self.hash, cmd))
+        except (TypeError, ValueError):
+            return {}
+
+    async def get_query(self, hash, params):
+        try:
+            data = decode(params.get("data", ""))
+        except ValueError as exc:
+            return dumps({"error": str(exc)})
+        text = str(data.get("q", "") if isinstance(data, dict) else "")[:200]
+        lang = await self.language()
+        cat = await self.current_catalog()
+        if cat is None:
+            return dumps({"pending": True, "results": []})
+        results = engine.search(cat, text, lang, HIDDEN_ROOMS)
+        names = []
+        for result in results:
+            if result.get("device") and result["device"] not in names:
+                names.append(result["device"])
+        states = await self.current_states(names[:STATE_RESULTS])
+        for result in results:
+            state = states.get(result.get("device"), "???")
+            if state != "???" and result["kind"] in ("device", "action"):
+                result["state"] = state
+        return dumps({"results": results})
+
+    # --- event monitor and define dialog ----------------------------------
+
+    async def get_log(self, hash, params):
+        try:
+            data = decode(params.get("data", ""))
+            lines = int(data.get("lines", LOG_LINES)) if isinstance(data, dict) else 0
+        except (ValueError, TypeError):
+            lines = LOG_LINES
+        answer = await fhem.sendCommandHash(self.hash, log_command(lines or LOG_LINES))
+        try:
+            json.loads(answer)
+        except (TypeError, ValueError):
+            return dumps({"file": "", "lines": [], "error": str(answer)[:200]})
+        return answer
+
+    async def get_modules(self, hash, params):
+        answer = str(await fhem.sendCommandHash(self.hash, MODULES_COMMAND) or "")
+        return dumps([m for m in answer.split(",") if NAME_RE.match(m)])
