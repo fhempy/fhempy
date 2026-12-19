@@ -1,5 +1,8 @@
+import hashlib
 import json
 import logging
+import re
+from pathlib import Path
 
 import pytest
 from tests.utils import catalog_fake, mock_fhem
@@ -82,6 +85,15 @@ def test_log_command_limits_lines():
     assert "@a - 2000" in theme.log_command(10**6)
     assert "@a - 1 " in theme.log_command(-5)
     assert "ResolveDateWildcards" in theme.log_command(10)
+
+
+def test_script_knows_hash_of_stylesheet():
+    """the script loads the stylesheet with its hash in the url, so browsers
+    never keep an old cached stylesheet next to a new script"""
+    www = Path(__file__).resolve().parents[7] / "www" / "fhempy"
+    css = hashlib.sha256((www / "fresh_ui.css").read_bytes()).hexdigest()[:10]
+    script = (www / "fresh_ui.js").read_text(encoding="utf-8")
+    assert re.search(r'var CSS_HASH = "([0-9a-f]{10})"', script).group(1) == css
 
 
 def test_save_preview_diff():
