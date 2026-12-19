@@ -5,8 +5,8 @@ import pytest
 from tests.utils import catalog_fake, mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.fhemweb_theme import fhemweb_theme as theme
-from fhempy.lib.fhemweb_theme.fhemweb_theme import fhemweb_theme as module_class
+from fhempy.lib.fresh_ui import fresh_ui as theme
+from fhempy.lib.fresh_ui.fresh_ui import fresh_ui as module_class
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +73,7 @@ def test_clean_settings():
 
 def test_script_url():
     url = theme.script_url("ui", "DE", {"instances": {}, "favorites": ["x"]})
-    assert url.startswith("/fhempy/fhemweb_theme.js?dev=ui&lang=DE&v=")
+    assert url.startswith("/fhempy/fresh_ui.js?dev=ui&lang=DE&v=")
     cfg = url.split("&cfg=")[1]
     assert theme.decode(cfg) == {"instances": {}, "favorites": ["x"]}
 
@@ -111,8 +111,8 @@ async def define(mocker):
     mocker.patch.object(fhem, "sendCommandHash", fake.send)
     mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
     module = module_class(logger)
-    hash = {"NAME": "ui", "FHEMPYTYPE": "fhemweb_theme"}
-    await module.Define(hash, ["ui", "fhempy", "fhemweb_theme"], {})
+    hash = {"NAME": "ui", "FHEMPYTYPE": "fresh_ui"}
+    await module.Define(hash, ["ui", "fhempy", "fresh_ui"], {})
     return module, hash, fake
 
 
@@ -127,12 +127,12 @@ async def test_define_publishes_script(mocker):
     module, hash, fake = await define(mocker)
     assert mock_fhem.readings["ui"]["state"] == "active"
     assert any(
-        "{FWEXT}{'/fhempy_theme'}{SCRIPT}" in c
-        and "/fhempy/fhemweb_theme.js?dev=ui&lang=DE" in c
+        "{FWEXT}{'/fresh_ui'}{SCRIPT}" in c
+        and "/fhempy/fresh_ui.js?dev=ui&lang=DE" in c
         for c in fake.commands
     )
     await module.Undefine(hash)
-    assert any("delete $data{FWEXT}{'/fhempy_theme'}" in c for c in fake.commands)
+    assert any("delete $data{FWEXT}{'/fresh_ui'}" in c for c in fake.commands)
 
 
 @pytest.mark.asyncio
@@ -178,7 +178,7 @@ async def test_settings_survive_restart(mocker):
     mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
     mock_fhem.readings["ui"] = {".settings": saved}
     again = module_class(logger)
-    await again.Define(hash, ["ui", "fhempy", "fhemweb_theme"], {})
+    await again.Define(hash, ["ui", "fhempy", "fresh_ui"], {})
     assert again._settings["instances"]["tablet"]["enabled"] is False
     await again.Undefine(hash)
 

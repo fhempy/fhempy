@@ -1,11 +1,11 @@
 {
   "requirements": [],
   "installer": {
-    "title": "Modern FHEMWEB",
+    "title": "Fresh UI",
     "description": "Modern look for FHEMWEB: sidebar, rooms as cards, clear device pages, Ctrl+K command bar, light and dark mode, works on phones",
     "category": "tools",
     "order": 9,
-    "name": "modern_ui",
+    "name": "fresh_ui",
     "single": true,
     "icon": "✨"
   }
