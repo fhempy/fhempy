@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import shlex
+import tempfile
 import time
 
 import aiohttp
@@ -150,12 +151,26 @@ def read_json(path):
 
 
 def write_private_json(path, data):
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1)
-    os.replace(tmp, path)
+    """writes data (dict or already serialized JSON text) atomically; every
+    call uses its own temporary file, so parallel saves can't take each
+    other's file away"""
+    if not isinstance(data, str):
+        data = json.dumps(data, indent=1)
+    directory = os.path.dirname(path)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(
+        dir=directory, prefix=os.path.basename(path) + ".", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 # running clean-ups of deleted devices (keeps a reference to the tasks)
@@ -265,6 +280,7 @@ class openwrt(
     def __init__(self, logger):
         super().__init__(logger)
         self.config = {}
+        self._save_lock = asyncio.Lock()
         self.router = None
         self.uci = {}
         self.sections = {}
@@ -561,9 +577,14 @@ class openwrt(
         self.config.setdefault("tunnels", {})
 
     async def save_config(self):
-        await utils.run_blocking(
-            functools.partial(write_private_json, self.state_file(), self.config)
-        )
+        # serialize on the loop (background tasks change self.config while a
+        # save runs) and write one save after the other, so an older snapshot
+        # never overwrites a newer one
+        async with self._save_lock:
+            data = json.dumps(self.config, indent=1)
+            await utils.run_blocking(
+                functools.partial(write_private_json, self.state_file(), data)
+            )
 
     async def start(self, args):
         await self.load_config()

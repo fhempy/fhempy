@@ -428,7 +428,7 @@ function owTab(root, key, quiet) {
   return false;
 }
 function owDnsVpn(input, dev, iface) {
-  var ip = input.closest(".owDnsVpn").querySelector("input.owDnsIp").value.replace(/\s+/g, "");
+  var ip = input.closest(".owDnsVpn").querySelector("input.owDnsIp").value.replace(/\\s+/g, "");
   if (!owCmd(dev, "tunnel_dns " + iface + " " + (input.checked ? "on" : "off") + (ip ? " dns=" + ip : "")))
     input.checked = !input.checked;
 }
