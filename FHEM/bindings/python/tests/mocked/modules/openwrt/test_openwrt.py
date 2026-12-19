@@ -2261,3 +2261,21 @@ async def test_more_functions(module):
     r.adblock = "@@ adblock 1 1\n"
     await module.update()
     assert "More functions" not in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_parallel_saves(module, tmp_path):
+    """background tasks (reconnect, usage, updates, ...) save the state at the
+    same time: no save may take another one's temporary file away and the
+    newest state must win"""
+    import asyncio
+    import json
+
+    async def save(i):
+        module.config["counter"] = i
+        await module.save_config()
+
+    await asyncio.gather(*(save(i) for i in range(30)))
+    state = tmp_path / module.state_file()
+    assert json.loads(state.read_text())["counter"] == 29
+    assert not list(state.parent.glob("*.tmp"))
