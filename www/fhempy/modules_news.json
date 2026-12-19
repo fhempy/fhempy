@@ -1,10 +1,10 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.34.1",
+  "version": "2.34.2",
   "date": "2026-12-19",
   "changes": [
-   "Device page, plots, room names, arrange and save preview"
+   "DevStateIcon commands on cards and device page, one font in all tabs, no stale stylesheet"
   ],
   "added": {
    "version": "2.34.0",

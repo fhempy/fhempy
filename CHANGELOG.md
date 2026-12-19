@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.34.2 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: DevStateIcon commands on cards and device page, one font in all tabs, no stale
+  stylesheet ([#1386](https://github.com/fhempy/fhempy/pull/1386),
+  [`031cb7f`](https://github.com/fhempy/fhempy/commit/031cb7f008dee506fe489c2050f1e9ef86304e2b))
+
+
 ## v2.34.1 (2026-12-19)
 
 ### Bug Fixes
