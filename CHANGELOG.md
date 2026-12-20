@@ -2,6 +2,23 @@
 
 <!-- version list -->
 
+## v2.34.4 (2026-12-20)
+
+### Bug Fixes
+
+- **core**: Valid Perl when no FHEM module file changed
+  ([#1390](https://github.com/fhempy/fhempy/pull/1390),
+  [`a7a945f`](https://github.com/fhempy/fhempy/commit/a7a945f22465ecab7150aed9b5abbe84fbbb306c))
+
+- **fresh_ui**: Rooms on start page with touchpad style, all rooms when none is real
+  ([#1392](https://github.com/fhempy/fhempy/pull/1392),
+  [`4657779`](https://github.com/fhempy/fhempy/commit/46577799441bfd8e3c24bc64e92f199fcc1d27bf))
+
+- **matter**: Failed matter_refresh sets lastError instead of task error
+  ([#1391](https://github.com/fhempy/fhempy/pull/1391),
+  [`ba63006`](https://github.com/fhempy/fhempy/commit/ba63006ecec22486a6f983b957de9497399cc86e))
+
+
 ## v2.34.3 (2026-12-19)
 
 ### Bug Fixes

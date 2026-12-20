@@ -1,14 +1,27 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.34.3",
-  "date": "2026-12-19",
+  "version": "2.34.4",
+  "date": "2026-12-20",
   "changes": [
-   "Rooms missing on start page and sidebar with extension links in the menu"
+   "Rooms on start page with touchpad style, all rooms when none is real"
   ],
   "added": {
    "version": "2.34.0",
    "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
+  "id": "matter",
+  "version": "2.34.4",
+  "date": "2026-12-20",
+  "changes": [
+   "Failed matter_refresh sets lastError instead of task error"
+  ],
+  "added": {
+   "version": "2.0.0",
+   "date": "2026-10-16"
   },
   "new": false
  },
@@ -99,20 +112,6 @@
   "added": {
    "version": "0.1.301",
    "date": "2022-05-01"
-  },
-  "new": false
- },
- {
-  "id": "matter",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Update matter-server to 1.6.1",
-   "Device reports mark an offline node available again"
-  ],
-  "added": {
-   "version": "2.0.0",
-   "date": "2026-10-16"
   },
   "new": false
  },
