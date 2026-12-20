@@ -499,3 +499,8 @@ pre.fhth-diff em { font-style:normal; font-family:var(--font); font-size:11px; f
 .fhth-dsicell svg, .fhth-dsicell img { width:26px; height:26px; vertical-align:middle; }
 .fhth-dsicell a { margin-right:6px; }
 .fhth-dsi:not(:has(a, svg, img, button)) { display:none; }
+.fhth-roomhint { display:flex; align-items:center; gap:8px; margin-bottom:12px; line-height:1.45; }
+.fhth-roomhint > span { flex:1; min-width:0; }
+.fhth-roomhint .fhth-btn { flex:none; }
+.fhth-roomhint .fhth-iconbtn { flex:none; width:32px; height:32px; }
+@media (max-width: 700px) { .fhth-roomhint { flex-wrap:wrap; } .fhth-roomhint > span { flex-basis:calc(100% - 40px); } }

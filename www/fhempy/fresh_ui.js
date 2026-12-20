@@ -24,7 +24,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "b314765ea1";
+  var CSS_HASH = "c6bc5a9227";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -208,6 +208,9 @@
       def: "Parameter (DEF)", create: "Anlegen", cancel: "Abbrechen", ok: "OK", newName: "Neuer Name",
       aliasLbl: "Anzeigename (alias)", fhemName: "FHEM-Name", confirmDelete: "{d} wirklich löschen?",
       deleted: "{d} wurde gelöscht.", favHint: "Mit dem Stern auf einer Geräteseite kommen Geräte hierher.",
+      allRoomsHint: "Kein Raum ist als echter Raum erkannt, darum stehen hier alle Räume. Das Modul home_organizer trennt echte Räume von technischen.",
+      organizerHint: "Der home_organizer führt noch keinen echten Raum, darum stehen hier alle Räume. Dort kannst du Räume als echte Räume markieren.",
+      installOrganizer: "home_organizer installieren", openOrganizer: "home_organizer öffnen", hideHint: "Hinweis ausblenden",
       room: "Raum", state: "Zustand", filterDevices: "Geräte filtern …", noAutodiscovery: "Die Autodiscovery ist nicht eingerichtet.",
       setUp: "Einrichten", active: "aktiv", openEditor: "Im Editor öffnen", noAutomations: "Keine Automationen gefunden.",
       noCharts: "Keine Diagramme (SVG) gefunden.", connectedPill: "verbunden", disconnectedPill: "getrennt",
@@ -267,6 +270,9 @@
       def: "Parameters (DEF)", create: "Create", cancel: "Cancel", ok: "OK", newName: "New name",
       aliasLbl: "Display name (alias)", fhemName: "FHEM name", confirmDelete: "Really delete {d}?",
       deleted: "{d} was deleted.", favHint: "The star on a device page brings devices here.",
+      allRoomsHint: "No room is recognised as a real room, so all rooms are listed here. The home_organizer module separates real rooms from technical ones.",
+      organizerHint: "The home_organizer lists no real room yet, so all rooms are listed here. Mark your real rooms there.",
+      installOrganizer: "Install home_organizer", openOrganizer: "Open home_organizer", hideHint: "Hide hint",
       room: "Room", state: "State", filterDevices: "Filter devices …", noAutodiscovery: "Autodiscovery is not set up.",
       setUp: "Set up", active: "active", openEditor: "Open in editor", noAutomations: "No automations found.",
       noCharts: "No charts (SVG) found.", connectedPill: "connected", disconnectedPill: "disconnected",
@@ -650,10 +656,17 @@
       seen[room] = true;
       S.rooms.push({ name: room, label: label || room, href: href });
     };
+    // touchpad/smallscreen styles write the menu links as <a onClick="location.href='...'"> without href
+    var linkHref = function (a) {
+      var href = a.getAttribute("href");
+      if (href) return href;
+      var m = String(a.getAttribute("onclick") || "").match(/location\.href\s*=\s*(['"])(.*?)\1/);
+      return m ? m[2] : "";
+    };
     var roomsBlock = -1;
     qa("table.room", menu).forEach(function (tbl, i) {
       qa("a", tbl).forEach(function (a) {
-        var href = a.getAttribute("href") || "";
+        var href = linkHref(a);
         var room = roomOf(href);
         if (room !== null && room !== "all") {
           if (roomsBlock < 0) roomsBlock = i;
@@ -1960,13 +1973,35 @@
     var h = new Date().getHours();
     var greet = h < 11 ? t("greetingMorning") : h < 18 ? t("greetingDay") : t("greetingEvening");
     var home = S.rooms.filter(function (r) { return !isTechnical(r.name); });
+    // never an empty room list: without one real room show all rooms and point to home_organizer
+    var hint = "";
+    var organizer = findType("fhempy", "home_organizer");
+    var hintHidden = false;
+    try { hintHidden = localStorage.getItem("fhthRoomHintHidden") === "1"; } catch (e) { /* private mode */ }
+    if (!home.length && S.rooms.length) {
+      home = S.rooms.slice();
+      if (!hintHidden) hint = '<div class="fhth-card fhth-empty fhth-roomhint">' + ic("info", "sm") + " <span>" + esc(t(organizer ? "organizerHint" : "allRoomsHint")) + "</span>" +
+        ' <button class="fhth-btn" data-act="organizer">' + esc(t(organizer ? "openOrganizer" : "installOrganizer")) + "</button>" +
+        '<button class="fhth-iconbtn" data-act="hidehint" title="' + esc(t("hideHint")) + '" aria-label="' + esc(t("hideHint")) + '">' + ic("x", "sm") + "</button></div>";
+    }
     box.innerHTML = pageHead(greet, esc(t("deviceCount", { n: (S.list || []).length, m: home.length }))) +
       '<div class="fhth-section"><div class="fhth-sechead">' + ic("star", "sm") + "<h2>" + esc(t("favorites")) + '</h2></div><div class="fhth-favs"></div></div>' +
-      '<div class="fhth-section"><div class="fhth-sechead">' + ic("layout-grid", "sm") + "<h2>" + esc(t("rooms")) + '</h2><span class="n">' + home.length + '</span></div><div class="fhth-grid">' +
+      '<div class="fhth-section"><div class="fhth-sechead">' + ic("layout-grid", "sm") + "<h2>" + esc(t("rooms")) + '</h2><span class="n">' + home.length + "</span></div>" + hint + '<div class="fhth-grid">' +
       home.map(function (r) {
         return '<a class="fhth-card fhth-dev flat" href="' + esc(fhemUrl("?room=" + encodeURIComponent(r.name))) + '"><div class="row"><div class="ic">' + ic(roomIcon(r.name)) + '</div><div class="txt"><div class="name">' + esc(r.label) +
           '</div><div class="state">' + esc(t("devicesN", { n: roomCount(r.name) || 0 })) + '</div></div><div class="right faint">' + ic("chevron-right", "sm") + "</div></div></a>";
       }).join("") + "</div></div>";
+    var xb = q('[data-act="hidehint"]', box);
+    if (xb) xb.addEventListener("click", function () {
+      try { localStorage.setItem("fhthRoomHintHidden", "1"); } catch (e) { /* private mode */ }
+      var el = q(".fhth-roomhint", box);
+      if (el) el.remove();
+    });
+    var hb = q('[data-act="organizer"]', box);
+    if (hb) hb.addEventListener("click", function () {
+      if (organizer) location.href = fhemUrl("?detail=" + encodeURIComponent(organizer.name));
+      else openInstaller({ id: "home_organizer" });
+    });
     loadFavorites().then(function (devs) { renderFavoritesInto(box, devs); });
   }
   function renderFavorites() {
