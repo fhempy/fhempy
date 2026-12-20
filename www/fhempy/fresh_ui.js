@@ -650,10 +650,17 @@
       seen[room] = true;
       S.rooms.push({ name: room, label: label || room, href: href });
     };
+    // touchpad/smallscreen styles write the menu links as <a onClick="location.href='...'"> without href
+    var linkHref = function (a) {
+      var href = a.getAttribute("href");
+      if (href) return href;
+      var m = String(a.getAttribute("onclick") || "").match(/location\.href\s*=\s*(['"])(.*?)\1/);
+      return m ? m[2] : "";
+    };
     var roomsBlock = -1;
     qa("table.room", menu).forEach(function (tbl, i) {
       qa("a", tbl).forEach(function (a) {
-        var href = a.getAttribute("href") || "";
+        var href = linkHref(a);
         var room = roomOf(href);
         if (room !== null && room !== "all") {
           if (roomsBlock < 0) roomsBlock = i;
