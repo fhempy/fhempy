@@ -1,6 +1,6 @@
 {
   "requirements": [
-    "tinytuya==1.21.1"
+    "tinytuya==1.21.2"
   ],
   "installer": {
     "title": "Tuya local",
