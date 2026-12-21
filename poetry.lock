@@ -639,14 +639,14 @@ colorama = {version = "*", markers = "platform_system == \"Windows\""}
 
 [[package]]
 name = "asyncssh"
-version = "2.24.2"
+version = "2.25.0"
 description = "AsyncSSH: Asynchronous SSHv2 client and server library"
 optional = false
 python-versions = ">=3.10"
 groups = ["all"]
 files = [
-    {file = "asyncssh-2.24.2-py3-none-any.whl", hash = "sha256:2e580c8a03a39f1d0e02b29b9cfd0a26ef8f0fd1c262dc5305ecd0e9a80d7db8"},
-    {file = "asyncssh-2.24.2.tar.gz", hash = "sha256:d55e313d66717a697d940f55adf5eeef7d740b4b7d177fe004212ee98e337bef"},
+    {file = "asyncssh-2.25.0-py3-none-any.whl", hash = "sha256:2626c70f7af6f1fece861d5cd00126cf438746f3df5260faf60c4a2dbc2b3cb4"},
+    {file = "asyncssh-2.25.0.tar.gz", hash = "sha256:361d3021960ad426a9fca3d2f07d3afbced6f4aa7d29f3c8148ac829a4fdb789"},
 ]
 
 [package.dependencies]
@@ -6704,4 +6704,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "860b79b1c159a413e791c6e6b6640ca45594a5c5e89e60a4705b8bff1651cb27"
+content-hash = "c39303436a29d1d00ff9eea72c53e35d03d20105ca53ec9f2badda03f015d32a"
