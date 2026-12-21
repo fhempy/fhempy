@@ -153,7 +153,7 @@ vaillant-netatmo-api = "==0.13.1"
 volvocarsapi = "==0.6.0"
 warema-wms-controller = "==0.2.4"
 xmodem = "==0.5.0"
-yt-dlp = "==2026.11.23"
+yt-dlp = "==2026.12.12"
 zxing-cpp = "==3.2.2"
 
 [tool.poetry.group.dev.dependencies]
