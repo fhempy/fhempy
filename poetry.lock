@@ -5835,14 +5835,14 @@ files = [
 
 [[package]]
 name = "volvocarsapi"
-version = "0.6.0"
+version = "0.7.0"
 description = "Python client for the Volvo Cars API."
 optional = false
 python-versions = ">=3.12"
 groups = ["all"]
 files = [
-    {file = "volvocarsapi-0.6.0-py3-none-any.whl", hash = "sha256:0d447b58e42de17c6c91b38945fffb4ebd80dde4433470bbbd28052d00975841"},
-    {file = "volvocarsapi-0.6.0.tar.gz", hash = "sha256:ca2adb799781d4249724ce649dca7be782e3ba6e320e06260cfba4e13ffaf83e"},
+    {file = "volvocarsapi-0.7.0-py3-none-any.whl", hash = "sha256:e2e13462b3b52fe998c5706d24c9e8e1126c20bd24a8799e54bc87367e1939e4"},
+    {file = "volvocarsapi-0.7.0.tar.gz", hash = "sha256:1a4a2d2b5d782c0c2434a84283115ebcd42213c3b687150d810761d4ce998386"},
 ]
 
 [package.dependencies]
@@ -6706,4 +6706,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "c5cdac9e70d71e0300b462516f0845061b546447a67174829a3d84890d73cde3"
+content-hash = "d521c5ff485a20ff2ad9a6daa0ef48af65c34348fb9cb01e888fad3680706e64"
