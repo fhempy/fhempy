@@ -457,6 +457,8 @@ class Router:
         self._isolating = set()
         # FHEMPYTYPE -> group, decided once per connection
         self._type_group = {}
+        # NAME -> group of undefined devices, FHEM's Delete follows Undefine
+        self._deleted_group = {}
         # workers in the environment of the core are forked by a zygote
         self.forks = (
             Forks()
@@ -557,7 +559,17 @@ class Router:
             device = self.devices.pop(name, None)
             if device is None:
                 return False
+            self._deleted_group[name] = device["group"]
             return await self._forward(device["group"], hash, msg)
+        if function == "Delete":
+            # after Undefine: the process which ran the device cleans up,
+            # the device is not remembered (no Define on a worker restart)
+            group = self._deleted_group.pop(name, None) or self._type_group.get(
+                fhempy_type, worker_groups.CORE
+            )
+            if group == worker_groups.CORE:
+                return False
+            return await self._forward(group, hash, msg)
 
         group = await self._target_group(hash)
         if group == worker_groups.CORE:

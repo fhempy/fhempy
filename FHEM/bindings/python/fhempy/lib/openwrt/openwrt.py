@@ -12,29 +12,48 @@ import asyncio
 import base64
 import functools
 import html
+import inspect
 import ipaddress
 import json
 import os
 import re
 import secrets
 import shlex
+import tempfile
 import time
+
+import aiohttp
 
 from .. import fhem, generic, utils
 from ..core import notify
 from ..wireguard import keys
 from ..wireguard import network as wgnetwork
 from ..wireguard import remote
+from ..wireguard.qr_reader import read_wireguard_qr
 from ..wireguard.wireguard import FHEM_PORTS_COMMAND, qr_image
 from ..wireguard_client import conf as wgconf
 from ..wireguard_client import services as wgservices
 from . import clients as cl
+from .access import AccessMixin
 from .basics import SetupMixin
+from .dhcpdns import DhcpDnsMixin
+from .rules import RulesMixin
+from .kids import KidsMixin
+from .usage import UsageMixin
+from .adblock import AdblockMixin
+from .ddns import DdnsMixin
+from .updates import UpdatesMixin
+from .backup import BackupMixin
+from .power import PowerMixin
+from .sqm import SqmMixin
+from .wol import WolMixin
+from .wifitime import WifiTimeMixin
+from .extras import ExtrasMixin
 from .guest import GuestMixin
 from .forwards import ForwardsMixin
 from .hosts import HostsMixin, static_hosts
 from .newdevices import NewDevicesMixin
-from . import uci, vpn
+from . import ui, uci, vpn
 from .router import Router, RouterError
 
 ICON = "it_router"
@@ -48,13 +67,73 @@ RESTART_MAX = 900
 NOTIFY_AFTER = 300
 # readings get the traffic in MB
 MB = 1000 * 1000
+# live speed of the VPN devices on the device page: it asks every
+# TRAFFIC_POLL seconds while it is open, more pages at the same time share
+# one wg show within TRAFFIC_CACHE seconds
+TRAFFIC_POLL = 2
+TRAFFIC_CACHE = 1
+# areas of the device page: (key, icon, label)
+TABS = [
+    ("devices", "devices", "Devices"),
+    ("vpn", "shield", "VPN"),
+    ("wifi", "wifi", "Wi-Fi"),
+    ("security", "lock", "Security"),
+    ("network", "network", "Network"),
+    ("system", "gear", "System"),
+]
+# which area the parts of the extensions go to, in this order
+TAB_OF = {
+    "usage_html": "devices",
+    "wol_html": "devices",
+    "wifi_html": "wifi",
+    "wifi_setup_html": "wifi",
+    "wifitime_html": "wifi",
+    "guest_html": "wifi",
+    "hotspot_html": "wifi",
+    # what may reach what: rules, children's times, ads, access from outside
+    "rules_html": "security",
+    "kids_html": "security",
+    "adblock_html": "security",
+    "access_html": "security",
+    "network_html": "network",
+    "dhcp_dns_html": "network",
+    "forwards_html": "network",
+    "ddns_html": "network",
+    "sqm_html": "network",
+    "basics_html": "system",
+    "updates_html": "system",
+    "backup_html": "system",
+    "power_html": "system",
+    "extras_html": "system",
+}
+TAB_ORDER = list(TAB_OF)
+END = "</div>"
+END2 = "</div></div>"
+LIST = "<div class='owList'>"
+VPN_SERVER = "VPN server"
+# how often the public address is looked up when the router has none itself
+PUBLIC_IP_EVERY = 3600
 CLIENT_NAME = re.compile(r"^[A-Za-z0-9_]{1,20}$")
 TUNNEL_NAME = re.compile(vpn.TUNNEL_NAME)
+
+
+def is_cgnat(address):
+    """carrier grade NAT (RFC 6598 shared address space): neither private
+    nor reachable from the internet"""
+    return not (
+        address.is_private
+        or address.is_global
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_multicast
+        or address.is_reserved
+        or address.is_unspecified
+    )
+
+
 LOG_LINES = 60
 DEFAULT_FHEM_PORT = 8083
 EVENT_RETRY = 30
-# photo of a QR code sent by the device page (downscaled there)
-MAX_QR_IMAGE = 2 * 1024 * 1024
 MAX_PING = 20
 WIFI_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
@@ -72,16 +151,74 @@ def read_json(path):
 
 
 def write_private_json(path, data):
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1)
-    os.replace(tmp, path)
+    """writes data (dict or already serialized JSON text) atomically; every
+    call uses its own temporary file, so parallel saves can't take each
+    other's file away"""
+    if not isinstance(data, str):
+        data = json.dumps(data, indent=1)
+    directory = os.path.dirname(path)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(
+        dir=directory, prefix=os.path.basename(path) + ".", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+# running clean-ups of deleted devices (keeps a reference to the tasks)
+_cleanup_tasks = set()
+FORGET_TIMEOUT = 20
+
+
+async def forget_router(name, logger=None):
+    """removes fhempy's key from the router (if it is reachable) and the key
+    and state file of the device here"""
+    import logging
+    from .router import key_path
+
+    logger = logger or logging.getLogger(name)
+    state = os.path.join(data_directory(), name + ".json")
+    config = await utils.run_blocking(functools.partial(read_json, state))
+    router = Router(logger, name)
+    if config.get("host") and router.has_key():
+        router.configure(
+            config["host"],
+            int(config.get("port") or remote.DEFAULT_SSH_PORT),
+            config.get("user") or "root",
+        )
+        try:
+            await asyncio.wait_for(router.remove_key(), FORGET_TIMEOUT)
+            logger.info("Removed the SSH key of fhempy from the router")
+        except Exception as err:  # router offline: the key just stays there
+            logger.info(f"Could not remove the SSH key from the router: {err}")
+        finally:
+            await router.close()
+    for path in (state, state + ".tmp", key_path(name)):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as err:
+            logger.warning(f"Could not delete {path}: {err}")
 
 
 def megabytes(value):
     return round(int(value or 0) / MB, 1)
+
+
+def kbit(byte_count, seconds):
+    """speed in kbit/s of byte_count bytes in seconds"""
+    if seconds <= 0:
+        return 0
+    return round(max(0, byte_count) * 8 / seconds / 1000)
 
 
 def format_time(timestamp):
@@ -118,43 +255,51 @@ def parse_ips(value):
     return result
 
 
-def read_qr(raw):
-    """text of the first QR code in an image (blocking)"""
-    import io
-
-    import zxingcpp
-    from PIL import Image
-
-    with Image.open(io.BytesIO(raw)) as image:
-        image.load()
-        codes = zxingcpp.read_barcodes(image.convert("L"))
-    for code in codes:
-        if code.text:
-            return code.text
-    return None
-
-
 class openwrt(
     SetupMixin,
     GuestMixin,
     HostsMixin,
     ForwardsMixin,
     NewDevicesMixin,
+    AccessMixin,
+    DhcpDnsMixin,
+    RulesMixin,
+    KidsMixin,
+    UsageMixin,
+    AdblockMixin,
+    DdnsMixin,
+    UpdatesMixin,
+    BackupMixin,
+    PowerMixin,
+    SqmMixin,
+    WolMixin,
+    WifiTimeMixin,
+    ExtrasMixin,
     generic.FhemModule,
 ):
     def __init__(self, logger):
         super().__init__(logger)
         self.config = {}
+        self._save_lock = asyncio.Lock()
         self.router = None
         self.uci = {}
         self.sections = {}
         self.clients = {}
         self.presence = cl.Presence()
         self.dump = {}
+        self.dump_time = 0
+        # {interface: {public key: (down kbit/s, up kbit/s)}} since the last
+        # update, counters of that update
+        self.speeds = {}
+        self.speed_dump = {}
+        self.speed_time = 0
         self.board = {}
         self.wan = {}
         self.addresses = []
         self.status_time = 0
+        self.public_address = None
+        self.public_time = 0
+        self.public_wan = None
         self.fhem_ports = [DEFAULT_FHEM_PORT]
         self.log_lines = []
         self.setup_task = None
@@ -191,10 +336,10 @@ class openwrt(
                     "moments while sleeping).",
                 },
                 "server_interface": {
-                    "default": vpn.SERVER,
+                    "default": "",
                     "help": "WireGuard interface of the router which is the "
-                    "VPN server of fhempy, default fhempyvpn. Another one "
-                    "set up in LuCI (e.g. wg0) can be used instead.",
+                    "VPN server of fhempy. Empty: fhempyvpn, or a server set "
+                    "up before in LuCI (e.g. wg0), which fhempy finds itself.",
                 },
                 "client_traffic": {
                     "default": "home",
@@ -313,6 +458,15 @@ class openwrt(
                     "help": "on: the other side may reach the devices of this "
                     "network too.",
                 },
+                "tunnel_dns": {
+                    "args": ["tunnel", "state"],
+                    "argsh": ["tunnel", "state", "dns"],
+                    "help": "on: every DNS lookup of the home network goes through "
+                    "this tunnel to the DNS servers of the VPN (dns=, default from "
+                    "the imported configuration). Devices asking another DNS "
+                    "server are sent to the router. Without VPN connection no "
+                    "names are resolved. off: back to the DNS servers before.",
+                },
                 "tunnel_connect": {"args": ["tunnel"], "help": "Connect a tunnel."},
                 "tunnel_disconnect": {
                     "args": ["tunnel"],
@@ -345,7 +499,6 @@ class openwrt(
                     "directly to the internet.",
                 },
                 "hotspot_off": {"help": "Delete the own Wi-Fi."},
-                "reboot": {"help": "Restart the router."},
                 **self.extension_config("SETS"),
             }
         )
@@ -356,6 +509,10 @@ class openwrt(
                     "help": "WireGuard configuration of a VPN device as text.",
                 },
                 "clients": {"help": "All devices in the network as JSON."},
+                "traffic": {
+                    "help": "Byte counters of the connected VPN devices as JSON "
+                    "(for the live speed on the device page)."
+                },
             }
         )
         await self.set_icon(ICON)
@@ -365,7 +522,8 @@ class openwrt(
     # --- extensions: every part of the module (basic setup, guest Wi-Fi, ...)
     # is a mixin class which names its attributes (ATTRS), set commands
     # (SETS), page sections (HTML) and hooks (AFTER_UPDATE, ON_WIFI_CONNECT,
-    # CLIENT_BUTTONS: html for a row of the device list)
+    # CLIENT_BUTTONS: {"badge", "action", "menu": [items]} for a row of the
+    # device list)
 
     def js_name(self):
         return js(self.hash["NAME"])
@@ -393,6 +551,16 @@ class openwrt(
             await self.router.close()
 
     # FHEM FUNCTION
+    @classmethod
+    async def Delete(cls, hash):
+        """the device was deleted in FHEM: fhempy's key comes off the router
+        and its data here is removed, a new device starts with the setup
+        again. The settings on the router stay (they are LuCI settings)."""
+        task = asyncio.create_task(forget_router(hash["NAME"]))
+        _cleanup_tasks.add(task)
+        task.add_done_callback(_cleanup_tasks.discard)
+
+    # FHEM FUNCTION
     async def FW_detailFn(self, hash, args, argsh):
         detail = await super().FW_detailFn(hash, args, argsh)
         return self.detail_html() + str(detail or "")
@@ -409,9 +577,14 @@ class openwrt(
         self.config.setdefault("tunnels", {})
 
     async def save_config(self):
-        await utils.run_blocking(
-            functools.partial(write_private_json, self.state_file(), self.config)
-        )
+        # serialize on the loop (background tasks change self.config while a
+        # save runs) and write one save after the other, so an older snapshot
+        # never overwrites a newer one
+        async with self._save_lock:
+            data = json.dumps(self.config, indent=1)
+            await utils.run_blocking(
+                functools.partial(write_private_json, self.state_file(), data)
+            )
 
     async def start(self, args):
         await self.load_config()
@@ -485,7 +658,9 @@ class openwrt(
         await self.update_readings()
         await self.watch_tunnels()
         for hook in self.extension_hooks("AFTER_UPDATE"):
-            await hook()
+            result = hook()
+            if inspect.isawaitable(result):
+                await result
 
     async def read_status(self, out):
         sections = cl.split_sections(out)
@@ -494,7 +669,7 @@ class openwrt(
         self.board = cl.parse_json(sections.get("board"))
         self.wan = cl.parse_json(sections.get("wan"))
         self.addresses = cl.parse_addresses(sections.get("addr", ""))
-        self.dump = vpn.parse_dump(sections.get("wg", ""))
+        self.set_dump(vpn.parse_dump(sections.get("wg", "")), measure=True)
         self.clients = cl.merge(
             cl.parse_leases(sections.get("leases", "")),
             cl.parse_neigh(sections.get("neigh", "")),
@@ -504,11 +679,64 @@ class openwrt(
         )
         self.presence.update(self.clients)
         self.status_time = time.time()
+        await self.refresh_public_address()
+
+    def set_dump(self, dump, now=None, measure=False):
+        """new WireGuard counters. measure (every update): the speed of every
+        peer is the difference to the counters of the update before"""
+        now = now or time.time()
+        self.dump = dump
+        self.dump_time = now
+        if not measure:
+            return
+        seconds = now - self.speed_time if self.speed_time else 0
+        speeds = {}
+        for iface, info in dump.items():
+            before = self.speed_dump.get(iface, {}).get("peers", {})
+            for key, peer in info.get("peers", {}).items():
+                old = before.get(key)
+                if not old or seconds <= 0:
+                    continue
+                # tx: sent by the router = download of the device
+                speeds.setdefault(iface, {})[key] = (
+                    kbit(peer["tx"] - old["tx"], seconds),
+                    kbit(peer["rx"] - old["rx"], seconds),
+                )
+        self.speeds = speeds
+        self.speed_dump = dump
+        self.speed_time = now
 
     async def refresh(self):
         out = await self.router.check(cl.STATUS_SCRIPT)
         await self.read_status(out)
         await self.update_readings()
+
+    def wan_is_public(self):
+        try:
+            address = ipaddress.IPv4Address(self.wan_ip() or "")
+        except ValueError:
+            return False
+        return not any(address in net for net in wgnetwork.NOT_PUBLIC)
+
+    async def refresh_public_address(self):
+        """the address the internet sees, only needed (and looked up once
+        an hour) when the router's own internet address is not public:
+        behind another router or carrier grade NAT"""
+        if self.wan_is_public() or not self.wan_ip():
+            self.public_address = None
+            return
+        if (
+            self.public_wan == self.wan_ip()
+            and time.time() - self.public_time < PUBLIC_IP_EVERY
+        ):
+            return
+        self.public_time = time.time()
+        self.public_wan = self.wan_ip()
+        try:
+            async with aiohttp.ClientSession() as session:
+                self.public_address = await wgnetwork.public_ip(session)
+        except aiohttp.ClientError:
+            self.logger.debug("public address unknown", exc_info=True)
 
     def wan_device(self):
         return self.wan.get("l3_device") or self.wan.get("device")
@@ -640,26 +868,57 @@ class openwrt(
         ip = self.wan_ip()
         if not ip:
             return None
-        return wgnetwork.public_address_problem(ip) or self.double_nat(ip)
-
-    def double_nat(self, ip):
         try:
             address = ipaddress.IPv4Address(ip)
         except ValueError:
             return None
-        if address.is_private:
-            port = self.server()["port"]
+        port = server["port"]
+        public = self.public_address
+        if is_cgnat(address):
             return (
-                f"the router has the private internet address {ip}: it is "
-                "behind another router, which must forward UDP port "
-                f"{port} to it"
+                f"the router has the address {ip} from the internet provider "
+                "(carrier grade NAT): it can't be reached from the internet, "
+                "ask the provider for a public IPv4 address"
+            )
+        if not self.wan_is_public():
+            seen = f" (seen from the internet as {public})" if public else ""
+            return (
+                f"the router is behind another router{seen}: forward UDP port "
+                f"{port} on that router to {ip}"
             )
         return None
 
     # --- VPN server ---
 
     def server_interface(self):
-        return str(self._attr_server_interface or vpn.SERVER)
+        """the VPN server fhempy shows and manages: the attribute, else
+        fhempy's own, else one set up before in LuCI (WireGuard interface
+        with a listen port whose peers dial in)"""
+        if self._attr_server_interface:
+            return str(self._attr_server_interface)
+        interfaces = vpn.wireguard_interfaces(self.uci)
+        if vpn.SERVER in interfaces:
+            return vpn.SERVER
+        for iface, section in interfaces.items():
+            peers = vpn.peers_of(self.uci, iface)
+            if section.get("listen_port") and not any(
+                p.get("endpoint_host") for p in peers.values()
+            ):
+                return iface
+        vendor = vpn.vendor_server_interfaces(self.uci)
+        if vendor:
+            return vendor[0]
+        return vpn.SERVER
+
+    def vendor_server(self):
+        """reason why fhempy doesn't change the VPN server, None if it may"""
+        server = self.server()
+        if server and server.get("vendor"):
+            return (
+                "This VPN server belongs to the router's own firmware, change "
+                "it in the router's web interface"
+            )
+        return None
 
     def server(self):
         return vpn.server_info(self.uci, self.server_interface())
@@ -683,21 +942,21 @@ class openwrt(
                 and not any(p.get("endpoint_host") for p in peers.values())
             ):
                 result.append(iface)
+        for iface in vpn.vendor_server_interfaces(self.uci):
+            if iface not in result:
+                result.append(iface)
         return result
 
     def server_readings(self):
         readings = {}
         primary = self.server_interface()
         server = self.server()
-        readings["vpn_server"] = (
-            "off"
-            if not server
-            else "stopped"
-            if server["disabled"]
-            else "running"
-            if primary in self.dump
-            else "starting"
-        )
+        if not server:
+            readings["vpn_server"] = "off"
+        elif server["disabled"]:
+            readings["vpn_server"] = "stopped"
+        else:
+            readings["vpn_server"] = "running" if primary in self.dump else "starting"
         if server:
             readings["vpn_endpoint"] = f"{self.endpoint() or '-'}:{server['port']}"
         for iface in self.server_interfaces():
@@ -706,7 +965,9 @@ class openwrt(
                 continue
             prefix = "vpn" if iface == primary else iface
             live = self.dump.get(iface, {}).get("peers", {})
+            speeds = self.speeds.get(iface, {})
             connected = []
+            total_down, total_up = 0, 0
             for name, peer in info["peers"].items():
                 state = live.get(peer["public_key"]) or {}
                 online = self.peer_connected(info, peer)
@@ -715,6 +976,11 @@ class openwrt(
                 readings[f"{prefix}_{name}_state"] = (
                     "connected" if online else "disconnected"
                 )
+                down, up = speeds.get(peer["public_key"], (0, 0)) if online else (0, 0)
+                total_down += down
+                total_up += up
+                readings[f"{prefix}_{name}_down_kbit"] = down
+                readings[f"{prefix}_{name}_up_kbit"] = up
                 if state.get("handshake"):
                     readings[f"{prefix}_{name}_last_seen"] = format_time(
                         state["handshake"]
@@ -725,6 +991,8 @@ class openwrt(
                 readings[f"{prefix}_{name}_received_mb"] = megabytes(state.get("rx"))
                 readings[f"{prefix}_{name}_sent_mb"] = megabytes(state.get("tx"))
             readings[f"{prefix}_connected"] = ", ".join(connected) or "-"
+            readings[f"{prefix}_down_kbit"] = total_down
+            readings[f"{prefix}_up_kbit"] = total_up
             readings[f"{prefix}_clients"] = len(info["peers"])
         return readings
 
@@ -732,6 +1000,7 @@ class openwrt(
         return (
             str(self._attr_endpoint or "").strip()
             or vpn.ddns_hostname(self.uci)
+            or (None if self.wan_is_public() else self.public_address)
             or self.wan_ip()
         )
 
@@ -942,6 +1211,16 @@ class openwrt(
             hotspot,
             self.services_networks(settings),
         )
+        if settings.get("dns") and settings.get("dns_servers"):
+            if "dns_saved" not in settings:
+                settings["dns_saved"] = vpn.dnsmasq_saved(self.uci)
+            batch.lines += vpn.dnsmasq_servers_batch(
+                self.uci, settings["dns_servers"]
+            ).lines
+        elif "dns_saved" in settings:
+            batch.lines += vpn.dnsmasq_restore_batch(
+                self.uci, settings.pop("dns_saved")
+            ).lines
         await self.apply(batch)
         await self.save_config()
         await self.refresh()
@@ -1048,6 +1327,9 @@ class openwrt(
     # --- set: VPN server ---
 
     async def set_vpn_server_on(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         try:
             port = int(params.get("port") or vpn.DEFAULT_PORT)
         except ValueError:
@@ -1075,6 +1357,9 @@ class openwrt(
         return None
 
     async def set_vpn_server_off(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         if not self.server():
             return "The VPN server is not set up"
         batch = uci.Batch().option("network", self.server_interface(), "disabled", True)
@@ -1145,6 +1430,9 @@ class openwrt(
         return None
 
     async def set_vpn_add_client(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         name = str(params.get("name") or "")
         networks = []
         if params.get("network"):
@@ -1162,9 +1450,12 @@ class openwrt(
             return f"Failed: {err}"
         if error:
             return error
-        return "<html>" + self.client_html(name, open_qr=True) + "</html>"
+        return "<html>" + self.client_html(name) + "</html>"
 
     async def set_vpn_remove_client(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         await self.ensure_state()
         server = self.server()
         name = str(params.get("name"))
@@ -1177,7 +1468,15 @@ class openwrt(
             self.uci, server["interface"], name, server["peers"][name]["section"]
         )
         await self.apply(batch)
-        for suffix in ("state", "last_seen", "from", "received_mb", "sent_mb"):
+        for suffix in (
+            "state",
+            "last_seen",
+            "from",
+            "received_mb",
+            "sent_mb",
+            "down_kbit",
+            "up_kbit",
+        ):
             await fhem.CommandDeleteReading(
                 self.hash, f"{self.hash['NAME']} vpn_{name}_{suffix}"
             )
@@ -1185,6 +1484,9 @@ class openwrt(
         return None
 
     async def set_vpn_access(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         await self.ensure_state()
         server = self.server()
         name = str(params.get("name"))
@@ -1207,6 +1509,9 @@ class openwrt(
         return None
 
     async def set_vpn_add_site(self, hash, params):
+        await self.ensure_state()
+        if self.vendor_server():
+            return self.vendor_server()
         name = str(params.get("name") or "")
         if (
             not params.get("host")
@@ -1273,6 +1578,30 @@ class openwrt(
         config = self.client_config(str(params.get("name")))
         return config or f"No configuration for {params.get('name')}"
 
+    async def get_traffic(self, hash, params):
+        """byte counters of the connected VPN devices for the live speed on
+        the device page: the page asks every TRAFFIC_POLL seconds while it
+        is open, the speed is the difference between two answers"""
+        now = time.time()
+        if now - self.dump_time >= TRAFFIC_CACHE:
+            out = await self.router.check(vpn.DUMP_COMMAND, limit=10)
+            self.set_dump(vpn.parse_dump(out), now)
+        clients = {}
+        for iface in self.server_interfaces():
+            info = vpn.server_info(self.uci, iface)
+            if not info:
+                continue
+            live = self.dump.get(iface, {}).get("peers", {})
+            for name, peer in info["peers"].items():
+                state = live.get(peer["public_key"])
+                if state and self.peer_connected(info, peer):
+                    # rx: received by the router = upload of the device
+                    clients[f"{iface}/{name}"] = {
+                        "down": state["tx"],
+                        "up": state["rx"],
+                    }
+        return json.dumps({"time": self.dump_time, "clients": clients})
+
     async def get_clients(self, hash, params):
         await self.ensure_state()
         return json.dumps(list(self.clients.values()), indent=1)
@@ -1306,10 +1635,15 @@ class openwrt(
             "name": name,
             "index": index,
             "own": True,
-            "traffic": vpn.TRAFFIC_ALL
-            if wgconf.wants_all_traffic(conf) and not remote_nets
-            else vpn.TRAFFIC_REMOTE,
+            "traffic": (
+                vpn.TRAFFIC_ALL
+                if wgconf.wants_all_traffic(conf) and not remote_nets
+                else vpn.TRAFFIC_REMOTE
+            ),
             "remote_networks": remote_nets,
+            "dns_servers": [
+                d for d in conf.get("dns") or [] if ipaddress.ip_address(d).version == 4
+            ],
         }
         try:
             await self.ensure_wireguard()
@@ -1333,25 +1667,9 @@ class openwrt(
     async def set_tunnel_qr(self, hash, params):
         """the text of the WireGuard QR code in a photo, for browsers
         without BarcodeDetector (iPhone, Firefox, desktop)"""
-        from ..pkg_installer import check_and_install_dependencies
-
-        try:
-            raw = base64.b64decode(
-                str(params.get("image") or "")
-                + "=" * (-len(params.get("image") or "") % 4)
-            )
-        except ValueError:
-            return "ERROR: not an image"
-        if not raw or len(raw) > MAX_QR_IMAGE:
-            return "ERROR: the photo is empty or too big"
-        await check_and_install_dependencies("openwrt/qr")
-        try:
-            text = await utils.run_blocking(functools.partial(read_qr, raw))
-        except Exception as err:  # broken image or missing library
-            self.logger.debug("QR code not readable", exc_info=True)
-            return f"ERROR: QR code not readable ({err})"
-        if not text or "[Interface]" not in text:
-            return "ERROR: no WireGuard QR code found in the photo"
+        text, error = await read_wireguard_qr(params.get("image"), self.logger)
+        if error:
+            return f"ERROR: {error}"
         try:
             wgconf.parse(text)
         except wgconf.ConfError as err:
@@ -1416,6 +1734,39 @@ class openwrt(
 
         return await self.tunnel_command(params, change)
 
+    async def set_tunnel_dns(self, hash, params):
+        state = str(params.get("state") or "").lower()
+        if state not in ("on", "off"):
+            return "state: on or off"
+        try:
+            servers = parse_ips(params.get("dns")) if params.get("dns") else None
+        except ValueError as err:
+            return f"Invalid DNS server: {err}"
+        iface = str(params.get("tunnel"))
+
+        def change(settings):
+            if servers:
+                settings["dns_servers"] = servers
+            if state == "off":
+                settings["dns"] = False
+                return None
+            if not settings.get("dns_servers"):
+                return (
+                    "No DNS server of this VPN known: add dns=, e.g. dns=10.2.0.1 "
+                    "(the DNS line of the WireGuard configuration)"
+                )
+            others = [
+                i
+                for i, t in self.config["tunnels"].items()
+                if i != iface and t.get("dns")
+            ]
+            if others:
+                return f"DNS goes through {others[0]} already, switch it off there"
+            settings["dns"] = True
+            return None
+
+        return await self.tunnel_command(params, change)
+
     async def nftset_supported(self):
         status, _ = await self.router.run(vpn.HAS_NFTSET_COMMAND)
         self.has_nftset = status == 0
@@ -1469,8 +1820,13 @@ class openwrt(
         settings = settings or {"interface": iface, "own": False}
         if self.config.get("hotspot_via") == iface:
             return "The own Wi-Fi goes through this tunnel, change it first"
+        batch = vpn.tunnel_remove_batch(self.uci, settings)
+        if settings.get("dns_saved"):
+            batch.lines += vpn.dnsmasq_restore_batch(
+                self.uci, settings["dns_saved"]
+            ).lines
         try:
-            await self.apply(vpn.tunnel_remove_batch(self.uci, settings))
+            await self.apply(batch)
         except RouterError as err:
             return f"Failed: {err}"
         self.config["tunnels"].pop(iface, None)
@@ -1553,273 +1909,617 @@ class openwrt(
         await self.save_config()
         return None
 
-    async def set_reboot(self, hash, params):
-        await self.router.run("(sleep 1; reboot) >/dev/null 2>&1 &")
-        self.router.drop()
-        return None
-
     # --- device page ---
 
     def detail_html(self):
         if self.router is None:
             return ""
-        parts = [STYLE, SCRIPT]
+        parts = ["<div class='owRoot'>", ui.STYLE, ui.SCRIPT]
         if not self.router.has_key():
             parts.append(self.setup_html())
-            return "".join(parts)
-        if not self.status_time:
-            parts.append("<div class='owCard'>Connecting to the router ...</div>")
-            return "".join(parts)
-        problem = self.problem()
-        if problem:
+        elif not self.status_time:
             parts.append(
-                f"<div class='owProblem'><b>Problem:</b> {html.escape(problem)}</div>"
+                ui.card("router", "Connecting to the router ...", self.router_title())
             )
-        parts.append(self.clients_html())
-        parts.append(self.server_html())
-        parts.append(self.tunnels_html())
-        parts.append(self.hotspot_html())
-        for section in self.extension_hooks("HTML"):
-            parts.append(section())
-        parts.append(
-            "<p class='owNote'>Everything fhempy sets up is a normal setting of "
-            "the router: you find it in LuCI (Network &gt; Interfaces, "
-            "Firewall, Wireless) and can change it there.</p>"
-        )
+        else:
+            parts.append(self.hero_html())
+            problem = self.problem()
+            if problem:
+                parts.append(
+                    f"<div class='owProblem'><b>Problem:</b> {ui.esc(problem)}</div>"
+                )
+            parts.append(self.tabs_html())
+            parts.append(
+                "<p class='owNote'>Everything fhempy sets up is a normal setting "
+                "of the router: you find it in LuCI (Network &gt; Interfaces, "
+                "Firewall, Wireless) and can change it there.</p>"
+            )
+        parts.append(END)
         return "".join(parts)
+
+    def tabs_html(self):
+        """the page in areas: devices, VPN, Wi-Fi, network, system. Parts
+        of the extensions go to the area named in TAB_OF, else system."""
+        hooks = {hook.__name__: hook for hook in self.extension_hooks("HTML")}
+        hooks["hotspot_html"] = self.hotspot_html
+        wifi = bool(vpn.radios(self.uci))
+        content = {
+            "devices": [self.clients_html()],
+            "vpn": [self.server_html(), self.tunnels_html()],
+        }
+        for key in TAB_ORDER + sorted(k for k in hooks if k not in TAB_ORDER):
+            if key not in hooks:
+                continue
+            tab = TAB_OF.get(key, "system")
+            if tab == "wifi" and not wifi:
+                # no Wi-Fi chip (e.g. x86 router): no Wi-Fi settings at all
+                continue
+            content.setdefault(tab, []).append(hooks[key]())
+        counts = self.tab_counts()
+        return ui.tabs(
+            self.hash["NAME"],
+            [
+                (key, icon, label, counts.get(key, ""), "".join(content[key]))
+                for key, icon, label in TABS
+                if content.get(key)
+            ],
+        )
+
+    def tab_counts(self):
+        counts = {
+            "devices": str(sum(1 for c in self.clients.values() if c.get("online")))
+        }
+        server = self.server()
+        if server and not server["disabled"]:
+            connected = sum(
+                1 for p in server["peers"].values() if self.peer_connected(server, p)
+            )
+            counts["vpn"] = f"{connected}/{len(server['peers'])}"
+        return counts
+
+    def router_title(self):
+        return ui.esc(self.config.get("host") or "")
+
+    def hero_html(self):
+        system = next(
+            (
+                s
+                for s in self.uci.get("system", {}).values()
+                if s.get(".type") == "system"
+            ),
+            {},
+        )
+        release = self.board.get("release") or {}
+        online = sum(1 for c in self.clients.values() if c.get("online"))
+        chips = [
+            (
+                "network",
+                ui.dot("on" if self.wan_ip() else "off")
+                + f"Internet <b>{ui.esc(self.wan_ip() or 'offline')}</b>",
+            ),
+            ("devices", f"<b>{online}</b> devices online"),
+        ]
+        server = self.server()
+        if server and not server["disabled"]:
+            connected = sum(
+                1 for p in server["peers"].values() if self.peer_connected(server, p)
+            )
+            chips.append(
+                (
+                    "vpn",
+                    ui.dot("on" if connected else "off")
+                    + f"VPN <b>{connected} of {len(server['peers'])}</b> connected",
+                )
+            )
+        tunnels = self.tunnels()
+        if tunnels:
+            up = sum(1 for t in tunnels.values() if t["state"] == "connected")
+            chips.append(
+                (
+                    "vpn",
+                    ui.dot("on" if up == len(tunnels) else "warn")
+                    + f"Connections <b>{up} of {len(tunnels)}</b>",
+                )
+            )
+        sub = ui.meta(
+            ui.esc(self.board.get("model") or ""),
+            ui.esc(release.get("description") or ""),
+            ui.esc(self.lan_ip() or ""),
+        )
+        return (
+            "<div class='owHero'><span class='owHeroIcon'>"
+            + ui.icon("router")
+            + "</span><div><div class='owHeroName'>"
+            + ui.esc(system.get("hostname") or "OpenWrt")
+            + f"</div><small>{sub}</small></div><div class='owChips'>"
+            + "".join(
+                f"<a class='owChip' href='#' onclick='return owTab(this.closest("
+                f'".owRoot"),"{tab}")\'>{c}</a>'
+                for tab, c in chips
+            )
+            + END2
+        )
 
     def setup_html(self):
         name = js(self.hash["NAME"])
-        host = html.escape(self.config.get("host") or "")
         log = html.escape("\n".join(self.log_lines))
+        fields = (
+            ui.field(
+                "Address of the router",
+                ui.text_input("host", self.config.get("host"), "IP address or name"),
+            )
+            + ui.field("User", ui.text_input("user", "root"))
+            + ui.field(
+                "Password (the one of LuCI)",
+                "<input name='password' type='password' required "
+                "autocomplete='new-password'>",
+            )
+        )
+        body = ui.form(
+            name,
+            "setup",
+            fields,
+            "Connect",
+            note="fhempy logs in once and adds its own key. The password is not "
+            "stored.",
+        ) + (f"<pre class='owLog'>{log}</pre>" if log else "")
         return (
-            "<form class='owCard' onsubmit='return owForm(this," + name + ","
-            '"setup")\'><h4>Connect the router</h4><p>fhempy logs in once with '
-            "the password of the router (the one of LuCI) and adds its own key. "
-            "The password is not stored.</p>"
-            f"<label>Address of the router<input name='host' value='{host}'>"
-            "</label><label>User<input name='user' value='root'></label>"
-            "<label>Password<input name='password' type='password' required "
-            "autocomplete='new-password'></label><button type='submit'>Connect"
-            "</button></form>" + (f"<pre class='owLog'>{log}</pre>" if log else "")
+            "<div class='owGrid2'>"
+            + ui.card(
+                "router",
+                "Connect the router",
+                "One step: then fhempy shows the devices, VPN and Wi-Fi of the router.",
+                body=body,
+                wide=True,
+            )
+            + END
         )
 
     def clients_html(self):
         name = js(self.hash["NAME"])
         watched = cl.parse_presence_attr(self._attr_presence)
-        rows = []
         ordered = sorted(
             self.clients.values(),
             key=lambda c: (not c.get("online"), (c.get("name") or "~").lower()),
         )
+        online_rows, offline_rows = [], []
         for client in ordered:
             mac = client["mac"]
             alias = watched.get(mac)
+            badges, actions, items = [], [], []
             if alias:
-                button = (
-                    f"<button type='button' onclick='owCmd({name},"
-                    f'"presence_remove {alias}")\'>Stop watching</button>'
-                )
                 present = self.presence.present(mac, self._attr_absent_after)
-                status = "present" if present else "absent"
+                badges.append(
+                    ui.badge("present", "ok") if present else ui.badge("absent")
+                )
+                items.append(
+                    ui.item(
+                        "Stop watching presence",
+                        f'owCmd({name},"presence_remove {alias}")',
+                    )
+                )
+                online = present
             else:
-                button = (
-                    f"<button type='button' onclick='owCmd({name},"
-                    f'"presence_add {mac}")\'>Presence</button>'
+                items.append(
+                    ui.item(
+                        "Watch presence (reading)",
+                        f'owCmd({name},"presence_add {mac}")',
+                    )
                 )
-                status = "online" if client.get("online") else "offline"
+                online = client.get("online")
             for hook in self.extension_hooks("CLIENT_BUTTONS"):
-                button += " " + hook(client)
-            fixed = static_hosts(self.uci).get(mac)
-            ip = (client.get("ip") or "-") + (" (fixed)" if fixed else "")
+                extra = hook(client) or {}
+                if extra.get("badge"):
+                    badges.append(extra["badge"])
+                if extra.get("action"):
+                    actions.append(extra["action"])
+                items.extend(extra.get("menu") or [])
             signal = (
-                f" ({client['signal']} dBm)" if client.get("signal") is not None else ""
+                f"{client['signal']} dBm" if client.get("signal") is not None else ""
             )
-            rows.append(
-                "<tr><td><b>{}</b><small>{}</small></td><td>{}</td><td>{}{}</td>"
-                "<td>{}</td><td>{}</td></tr>".format(
-                    html.escape(client.get("name") or "-"),
-                    html.escape(mac),
-                    html.escape(ip),
-                    html.escape(client.get("connection") or "-"),
-                    html.escape(signal),
-                    status,
-                    button,
+            label = client.get("name") or "Unknown device"
+            sub = ui.meta(
+                ui.esc(client.get("ip") or ""),
+                ui.esc(client.get("connection") or ""),
+                ui.esc(signal),
+                f"<span class='owMac'>{ui.esc(mac)}</span>",
+            )
+            search = " ".join(
+                str(client.get(k) or "") for k in ("name", "ip", "connection")
+            )
+            line = ui.row(
+                "on" if online else "off",
+                ui.esc(label) + "".join(badges),
+                sub,
+                "".join(actions) + ui.menu(items),
+                attrs=f" data-search='{ui.esc((search + ' ' + mac).lower())}'",
+            )
+            (online_rows if client.get("online") else offline_rows).append(line)
+        count = len(online_rows)
+        search = (
+            "<input class='owSearch' type='search' placeholder='Search devices' "
+            "oninput='owFilter(this)'>"
+            if len(ordered) > 8
+            else ""
+        )
+        offline = (
+            f"<details class='owMore'><summary>Show {len(offline_rows)} offline "
+            "devices</summary>" + "".join(offline_rows) + "</details>"
+            if offline_rows
+            else ""
+        )
+        body = (
+            search
+            + LIST
+            + ("".join(online_rows) or "<div class='owEmpty'>No device online</div>")
+            + offline
+            + END
+        )
+        return ui.card(
+            "devices",
+            "Devices in the network",
+            f"{count} online · presence: absent after {self._attr_absent_after} s "
+            "without any sign",
+            body=body,
+            wide=True,
+        )
+
+    def server_peer_row(self, name, server, live, peer_name, peer):
+        iface = server["interface"]
+        vendor = bool(server.get("vendor"))
+        key = html.escape(f"{iface}/{peer_name}")
+        state = live.get(peer["public_key"]) or {}
+        online = self.peer_connected(server, peer)
+        access = ui.select(
+            "",
+            [(a, vpn.ACCESS_NAMES[a]) for a in vpn.ACCESS_OPTIONS],
+            peer["access"],
+            f" title='What may it reach at home?' onchange='owCmd({name},"
+            f'"vpn_access {peer_name} "+this.value)\'',
+        )
+        kind = "Site " + ", ".join(peer["networks"]) if peer["networks"] else "Device"
+        sub = ui.meta(
+            ui.esc(kind),
+            ui.esc(peer["ip"]),
+            "seen " + ui.ago(state.get("handshake")),
+            f"total ↓ {megabytes(state.get('tx'))} MB ↑ "
+            f"{megabytes(state.get('rx'))} MB",
+        )
+        reveal_key = f"qr-{peer_name}"
+        items = [
+            ui.item("QR code and configuration", f"owReveal(this,{js(reveal_key)})"),
+        ]
+        if vendor:
+            access = ""
+        else:
+            items.append(
+                ui.item(
+                    "Remove",
+                    f'owCmd({name},"vpn_remove_client {peer_name}",true)',
+                    danger=True,
                 )
             )
-        return (
-            "<details class='owCard' open><summary><b>Devices in the network</b> "
-            f"({sum(1 for c in self.clients.values() if c.get('online'))} online)"
-            "</summary><p>Presence: a watched device gets the reading "
-            "presence_&lt;name&gt; (present right away, absent after "
-            f"{self._attr_absent_after} s without any sign).</p>"
-            "<table class='owTable'><thead><tr><th>Device</th><th>IP</th>"
-            "<th>Connection</th><th>Status</th><th></th></tr></thead><tbody>"
-            + "".join(rows)
-            + "</tbody></table></details>"
+        return ui.row(
+            "on" if online else "off",
+            ui.esc(peer_name),
+            sub,
+            f"<span class='owRate'><span class='owDown' data-client='{key}'>"
+            f"\u2013</span><span class='owUp' data-client='{key}'>\u2013"
+            f"</span></span>{access}{ui.menu(items)}",
+            extra=ui.hidden(reveal_key, self.client_html(peer_name)),
         )
 
     def server_html(self):
         name = js(self.hash["NAME"])
         server = self.server()
+        vendor = bool(server and server.get("vendor"))
+        if vendor and server["disabled"]:
+            return ui.card(
+                "shield",
+                VPN_SERVER,
+                "The router's own WireGuard server is switched off. Switch it on "
+                "in the router's web interface.",
+                wide=True,
+            )
         if not server or server["disabled"]:
-            return (
-                "<div class='owCard'><h4>VPN server</h4><p>Reach your home from "
-                "anywhere: the router becomes a WireGuard VPN server, phones and "
-                "laptops get a QR code. No port forwarding needed, the router "
-                "opens the port itself.</p><button type='button' "
-                f"onclick='owCmd({name},\"vpn_server_on\")'>Switch VPN server on"
-                "</button></div>"
+            return ui.card(
+                "shield",
+                VPN_SERVER,
+                "Reach your home from anywhere: phones and laptops get a QR code. "
+                "No port forwarding needed.",
+                side=ui.button(
+                    "Switch VPN server on",
+                    f'owCmd({name},"vpn_server_on")',
+                    "primary",
+                ),
+                wide=True,
             )
-        rows = []
-        live = self.dump.get(server["interface"], {}).get("peers", {})
-        for peer_name, peer in server["peers"].items():
-            state = live.get(peer["public_key"]) or {}
-            online = self.peer_connected(server, peer)
-            options = "".join(
-                f"<option value='{a}'{' selected' if peer['access'] == a else ''}>"
-                f"{html.escape(vpn.ACCESS_NAMES[a])}</option>"
-                for a in vpn.ACCESS_OPTIONS
-            )
-            kind = (
-                "Site " + ", ".join(peer["networks"]) if peer["networks"] else "Device"
-            )
-            rows.append(
-                f"<tbody><tr><td><b>{html.escape(peer_name)}</b><small>"
-                f"{html.escape(kind)}, {html.escape(peer['ip'])}</small></td>"
-                f"<td>{'connected' if online else 'disconnected'}<small>last seen "
-                f"{format_time(state.get('handshake'))}</small></td>"
-                f"<td>↓ {megabytes(state.get('tx'))} MB<br>↑ "
-                f"{megabytes(state.get('rx'))} MB</td>"
-                f'<td><select onchange=\'owCmd({name},"vpn_access {peer_name} "+'
-                f"this.value)'>{options}</select></td>"
-                f"<td><button type='button' onclick='owCmd({name},"
-                f'"vpn_remove_client {peer_name}",true)\'>Remove</button></td></tr>'
-                f"<tr><td colspan='5'>{self.client_html(peer_name)}</td></tr></tbody>"
-            )
+        iface = server["interface"]
+        live = self.dump.get(iface, {}).get("peers", {})
+        rows = [
+            self.server_peer_row(name, server, live, peer_name, peer)
+            for peer_name, peer in server["peers"].items()
+        ]
+        connected = sum(
+            1 for peer in server["peers"].values() if self.peer_connected(server, peer)
+        )
+        total = (
+            "<span class='owRate' title='All devices now'><span class='owDown "
+            "owTotalDown'>\u2013</span><span class='owUp owTotalUp'>\u2013</span>"
+            "</span>"
+            if rows
+            else ""
+        )
         endpoint = html.escape(f"{self.endpoint() or '?'}:{server['port']}")
-        return (
-            "<div class='owCard'><h4>VPN server</h4><p>Address for the devices: "
-            f"<b>{endpoint}</b> (interface {html.escape(server['interface'])})"
-            " <button type='button' onclick='owCmd("
-            f'{name},"vpn_server_off",true)\'>Switch off</button></p>'
-            "<table class='owTable'><thead><tr><th>Device</th><th>Status</th>"
-            "<th>Traffic</th><th>May reach at home</th><th></th></tr></thead>"
-            + "".join(rows)
-            + "</table><div class='owForms'>"
-            "<form onsubmit='return owForm(this," + name + ","
-            '"vpn_add_client")\'><b>Add a device</b><label>Name<input '
-            "name='name' required pattern='[A-Za-z0-9_]{1,20}' placeholder='Phone'>"
-            "</label><label>What may it reach at home?<select name='access'>"
-            + "".join(
-                f"<option value='{a}'>{html.escape(vpn.ACCESS_NAMES[a])}</option>"
-                for a in vpn.ACCESS_OPTIONS
+        access_options = [(a, vpn.ACCESS_NAMES[a]) for a in vpn.ACCESS_OPTIONS]
+        add_device = ui.add(
+            "Add device",
+            ui.form(
+                name,
+                "vpn_add_client",
+                ui.field(
+                    "Name",
+                    ui.text_input(
+                        "name",
+                        placeholder="Phone",
+                        extra=" required pattern='[A-Za-z0-9_]{1,20}'",
+                    ),
+                )
+                + ui.field(
+                    "What may it reach at home?",
+                    ui.select("access", access_options),
+                ),
+                "Add device",
+                note="Afterwards you get a QR code for the WireGuard app.",
+            ),
+        )
+        add_site = ui.add(
+            "Add site",
+            ui.form(
+                name,
+                "vpn_add_site",
+                ui.field(
+                    "Name",
+                    ui.text_input(
+                        "name",
+                        placeholder="Holiday",
+                        extra=" required pattern='[A-Za-z0-9_]{1,20}'",
+                    ),
+                )
+                + ui.field(
+                    "Address of the Pi",
+                    ui.text_input(
+                        "host", placeholder="IP address or name", extra=" required"
+                    ),
+                )
+                + ui.field("User", ui.text_input("user", "pi"))
+                + ui.field(
+                    "Password",
+                    "<input name='password' type='password' required "
+                    "autocomplete='new-password'>",
+                )
+                + ui.field(
+                    "Network there (optional)",
+                    ui.text_input("network", placeholder="its LAN as address/prefix"),
+                ),
+                "Set up site",
+                note="A Raspberry Pi at another place: fhempy logs in via SSH, "
+                "installs WireGuard and connects both networks. The password is "
+                "not stored.",
+            ),
+        )
+        adds = (
+            "<small>Set up by the router's own firmware: add, remove or switch "
+            "off devices in the router's web interface.</small>"
+            if vendor
+            else f"<div class='owAdds'>{add_device}{add_site}</div>"
+        )
+        body = (
+            "<div class='owList owVpn'>"
+            + ("".join(rows) or "<div class='owEmpty'>No devices yet</div>")
+            + END
+            + self.speed_script()
+            + adds
+        )
+        switch = (
+            ui.badge("on", "ok")
+            if vendor
+            else ui.switch(
+                True,
+                f'owSwitch(this,{name},"vpn_server_on","vpn_server_off",true)',
+                "VPN server on/off",
             )
-            + "</select></label><button type='submit'>Add device</button></form>"
-            "<form onsubmit='return owForm(this," + name + ","
-            '"vpn_add_site")\'><b>Add a site</b><small>A Raspberry Pi at another '
-            "place: fhempy logs in via SSH, installs WireGuard and connects both "
-            "networks. The password is not stored.</small><label>Name<input "
-            "name='name' required pattern='[A-Za-z0-9_]{1,20}' "
-            "placeholder='Holiday'></label><label>Address of the Pi<input "
-            "name='host' required placeholder='192.168.1.77'></label><label>User"
-            "<input name='user' value='pi'></label><label>Password<input "
-            "name='password' type='password' required autocomplete='new-password'>"
-            "</label><label>Network there (optional)<input name='network' "
-            "placeholder='192.168.2.0/24'></label><button type='submit'>Set up "
-            "site</button></form></div></div>"
+        )
+        return ui.card(
+            "shield",
+            VPN_SERVER,
+            f"{connected} of {len(rows)} connected · address for the devices "
+            f"<b>{endpoint}</b>",
+            side=total + switch,
+            body=body,
+            wide=True,
         )
 
-    def client_html(self, peer_name, open_qr=False):
+    def speed_script(self):
+        device = json.dumps(self.hash["NAME"]).replace("<", "\\u003c")
+        return ui.SPEED_SCRIPT.replace("DEVICE", device).replace(
+            "POLL", str(TRAFFIC_POLL * 1000)
+        )
+
+    def client_html(self, peer_name):
         config = self.client_config(peer_name)
         if not config:
             return "<small>Set up elsewhere, no QR code here.</small>"
         return (
-            f"<details{' open' if open_qr else ''}><summary>QR code and "
-            "configuration</summary><p>WireGuard app: + &gt; Scan from QR code."
-            f"</p>{qr_image(config)}<pre class='owConf'>{html.escape(config)}"
-            "</pre></details>"
+            "<div class='owQr'>"
+            f"{qr_image(config)}<div><small>WireGuard app: + &gt; Scan from QR "
+            f"code.</small><pre class='owConf'>{html.escape(config)}</pre></div>"
+            "</div>"
+        )
+
+    def tunnel_settings_html(self, iface, tunnel):
+        name = js(self.hash["NAME"])
+        settings = tunnel["settings"]
+        parts = []
+        if tunnel["own"]:
+            parts.append(
+                ui.field(
+                    "What goes through",
+                    ui.select(
+                        "",
+                        [
+                            ("remote", "networks of the other side"),
+                            ("all", "internet of all devices too"),
+                        ],
+                        settings.get("traffic"),
+                        f' onchange=\'owCmd({name},"tunnel_traffic {iface} "+'
+                        "this.value)'",
+                    ),
+                )
+            )
+        devices = html.escape(",".join(settings.get("devices") or []))
+        parts.append(
+            ui.field(
+                "Devices whose internet goes through",
+                f"<input value='{devices}' placeholder='192.168.1.60' onchange='owCmd("
+                f'{name},"tunnel_devices {iface} devices="+(this.value.replace('
+                '/\\s+/g,"")||"none"))\'>',
+                "IP addresses, comma separated",
+            )
+        )
+        parts.append(
+            "<label class='owField owToggle'>"
+            + ui.switch(
+                settings.get("share_network"),
+                f'owCmd({name},"tunnel_share {iface} "+(this.checked?"on":"off"))',
+            )
+            + "<span>The other side may reach the devices here</span></label>"
+        )
+        dns = html.escape(",".join(settings.get("dns_servers") or []))
+        parts.append(
+            "<div class='owField owFieldWide owDnsVpn'><span>DNS</span>"
+            "<div class='owGrid'><label class='owField owToggle'>"
+            + ui.switch(
+                settings.get("dns"),
+                f"owDnsVpn(this,{name},{js(iface)})",
+            )
+            + "<span>All DNS lookups of the home network through this "
+            "connection</span></label>"
+            + ui.field(
+                "DNS servers of the VPN",
+                f"<input class='owDnsIp' value='{dns}' placeholder='10.2.0.1'>",
+                "from the configuration, comma separated",
+            )
+            + END2
+        )
+        services = settings.get("services") or []
+        choices = "".join(
+            f"<label><input type='checkbox' value='{sid}'"
+            f"{' checked' if sid in services else ''}><span>"
+            f"{html.escape(wgservices.SERVICES[sid]['name'])}</span></label>"
+            for sid in wgservices.ordered(None)[:12]
+        )
+        domains = html.escape(",".join(settings.get("custom_domains") or []))
+        services_html = (
+            f"<div class='owServices owFieldWide' data-tunnel='{html.escape(iface)}'>"
+            "<div class='owField'><span>Services through the tunnel</span>"
+            f"<div class='owChips2'>{choices}</div></div>"
+            "<div class='owGrid' style='margin-top:10px'>"
+            + ui.field(
+                "Own domains",
+                f"<input class='owDomains' value='{domains}' "
+                "placeholder='example.com'>",
+            )
+            + "</div><div class='owActions'><button type='button' class='owBtn' "
+            f"onclick='owServices(this,{name})'>Save services</button></div></div>"
+        )
+        return (
+            "<div class='owForm'><div class='owGrid'>"
+            + "".join(parts)
+            + services_html
+            + END2
         )
 
     def tunnels_html(self):
         name = js(self.hash["NAME"])
         rows = []
         tunnels = self.tunnels()
-        country = None
         for iface, tunnel in tunnels.items():
-            settings = tunnel["settings"]
             esc = html.escape(iface)
-            connect = (
-                f"<button type='button' onclick='owCmd({name},\"tunnel_connect "
-                f"{iface}\")'>Connect</button>"
-                if tunnel["state"] == "off"
-                else f"<button type='button' onclick='owCmd({name},"
-                f'"tunnel_disconnect {iface}")\'>Disconnect</button>'
+            state = {"connected": "on", "off": "off"}.get(tunnel["state"], "warn")
+            settings_key = f"tunnel-{iface}"
+            items = [
+                ui.item("Settings", f"owReveal(this,{js(settings_key)})"),
+                ui.item("Reconnect", f'owCmd({name},"tunnel_reconnect {iface}")'),
+                ui.item(
+                    "Remove", f'owCmd({name},"tunnel_remove {iface}",true)', danger=True
+                ),
+            ]
+            sub = ui.meta(
+                f"{esc} → {html.escape(tunnel['server'] or '')}",
+                tunnel["state"],
+                "handshake " + ui.ago(tunnel["handshake"]),
+                f"↓ {megabytes(tunnel['rx'])} MB ↑ {megabytes(tunnel['tx'])} MB",
+                "all DNS through it" if tunnel["settings"].get("dns") else "",
             )
-            traffic = ""
-            if tunnel["own"]:
-                traffic = (
-                    "<label>What goes through<select onchange='owCmd("
-                    f'{name},"tunnel_traffic {iface} "+this.value)\'>'
-                    + "".join(
-                        f"<option value='{t}'"
-                        f"{' selected' if settings.get('traffic') == t else ''}>"
-                        f"{'networks of the other side' if t == 'remote' else 'internet of all devices too'}"
-                        "</option>"
-                        for t in vpn.TRAFFIC_OPTIONS
-                    )
-                    + "</select></label>"
-                )
-            devices = html.escape(",".join(settings.get("devices") or []))
-            services = ",".join(settings.get("services") or [])
-            choices = "".join(
-                f"<label class='owCheck'><input type='checkbox' value='{sid}'"
-                f"{' checked' if sid in services.split(',') else ''}> "
-                f"{html.escape(wgservices.SERVICES[sid]['name'])}</label>"
-                for sid in wgservices.ordered(country)[:12]
-            )
-            domains = html.escape(",".join(settings.get("custom_domains") or []))
             rows.append(
-                f"<div class='owTunnel'><b>{html.escape(tunnel['name'])}</b> "
-                f"<small>{esc} → {html.escape(tunnel['server'] or '')}</small>"
-                f"<p>{tunnel['state']}, last handshake "
-                f"{format_time(tunnel['handshake'])}, ↓ "
-                f"{megabytes(tunnel['rx'])} MB ↑ {megabytes(tunnel['tx'])} MB "
-                f"{connect} <button type='button' onclick='owCmd({name},"
-                f'"tunnel_reconnect {iface}")\'>Reconnect</button> '
-                f"<button type='button' onclick='owCmd({name},\"tunnel_remove "
-                f"{iface}\",true)'>Remove</button></p>{traffic}"
-                "<label>Devices whose internet goes through (IP addresses)<input "
-                f"value='{devices}' onchange='owCmd({name},\"tunnel_devices "
-                f'{iface} devices="+(this.value.replace(/\\s+/g,"")||"none"))\'></label>'
-                f"<div class='owServices' data-tunnel='{esc}'><b>Services through "
-                f"the tunnel</b><div>{choices}</div><label>Own domains<input "
-                f"class='owDomains' value='{domains}'></label><button type='button' "
-                f"onclick='owServices(this,{name})'>Save services</button></div>"
-                "<label class='owCheck'><input type='checkbox'"
-                f"{' checked' if settings.get('share_network') else ''} "
-                f'onchange=\'owCmd({name},"tunnel_share {iface} "+(this.checked?'
-                '"on":"off"))\'> The other side may reach the devices here</label>'
-                "</div>"
+                ui.row(
+                    state,
+                    html.escape(tunnel["name"]),
+                    sub,
+                    ui.button("Settings", f"owReveal(this,{js(settings_key)})")
+                    + ui.switch(
+                        tunnel["state"] != "off",
+                        f'owSwitch(this,{name},"tunnel_connect {iface}",'
+                        f'"tunnel_disconnect {iface}")',
+                        "Connect / disconnect",
+                    )
+                    + ui.menu(items),
+                    extra=ui.hidden(
+                        settings_key, self.tunnel_settings_html(iface, tunnel)
+                    ),
+                )
             )
-        return (
-            "<div class='owCard'><h4>VPN connections of the router</h4>"
-            "<p>The router connects to a VPN server elsewhere (FRITZ!Box, "
-            "fhempy wireguard, a VPN provider). Connections set up in LuCI are "
-            "listed too: fhempy watches and reconnects them.</p>"
-            + "".join(rows)
-            + "<form onsubmit='return owImport(this,"
+        dev = html.escape(self.hash["NAME"])
+        import_form = (
+            f"<form class='owForm owImportForm' data-dev='{dev}' "
+            f"onsubmit='return owImport(this,{name})'><div class='owGrid'>"
+            + ui.field(
+                "Name (a-z, 0-9)",
+                ui.text_input(
+                    "name",
+                    placeholder="holiday",
+                    extra=" required pattern='[a-z0-9]{1,8}'",
+                ),
+            )
+            + ui.field(
+                "WireGuard configuration",
+                "<textarea name='config' rows='5' required placeholder='[Interface]"
+                " ...&#10;&#10;Paste the configuration here, or a screenshot of "
+                "its QR code.'></textarea>",
+                wide=True,
+            )
+            + "</div><div class='owLinks'><label class='owBtn'>Open .conf file"
+            "<input type='file' accept='.conf,text/plain' onchange='owFile(this)'>"
+            "</label><label class='owBtn'>Photo of the QR code<input type='file' "
+            "accept='image/*' capture='environment' onchange='owQr(this,"
             + name
-            + ")'><b>New VPN "
-            "connection</b><label>Name (a-z, 0-9)<input name='name' required "
-            "pattern='[a-z0-9]{1,8}' placeholder='holiday'></label><label>"
-            "WireGuard configuration<textarea name='config' rows='6' required "
-            "placeholder='[Interface] ...'></textarea></label><input type='file' "
-            "accept='.conf,text/plain' onchange='owFile(this)'><label>QR code "
-            "(photo)<input type='file' accept='image/*' capture='environment' "
-            "onchange='owQr(this," + name + ")'></label><small class='owQrMsg'>"
-            "</small><button "
-            "type='submit'>Connect</button></form></div>"
+            + ")'></label></div><small class='owQrMsg'></small><div "
+            "class='owActions'><button type='submit' class='owBtn owBtn-primary'>"
+            "Connect</button></div></form>"
+        )
+        up = sum(1 for t in tunnels.values() if t["state"] == "connected")
+        sub = (
+            f"{up} of {len(tunnels)} connected · fhempy watches and reconnects them"
+            if tunnels
+            else "The router connects to a VPN elsewhere (FRITZ!Box, fhempy "
+            "wireguard, a VPN provider)."
+        )
+        body = (LIST + "".join(rows) + END if rows else "") + ui.add(
+            "New VPN connection", import_form
+        )
+        return ui.card(
+            "link", "VPN connections of the router", sub, body=body, wide=True
         )
 
     def hotspot_html(self):
@@ -1827,155 +2527,65 @@ class openwrt(
         info = vpn.hotspot_info(self.uci)
         tunnels = self.tunnels()
         via = self.config.get("hotspot_via") or ""
-        options = "<option value=''>directly to the internet</option>" + "".join(
-            f"<option value='{html.escape(i)}'{' selected' if i == via else ''}>"
-            f"through {html.escape(t['name'])}</option>"
-            for i, t in tunnels.items()
-        )
+        options = [("", "directly to the internet")] + [
+            (i, f"through {t['name']}") for i, t in tunnels.items()
+        ]
         if not info:
-            return (
-                "<form class='owCard' onsubmit='return owForm(this," + name + ","
-                '"hotspot_on")\'><h4>Own Wi-Fi</h4><p>An extra Wi-Fi with its '
-                "own network, e.g. for a TV whose internet goes through a VPN "
-                "connection. Its devices can't reach the rest of the network."
-                "</p><label>Wi-Fi name<input name='ssid' value='fhempy' "
-                "maxlength='32'></label><label>Password (empty: generated)<input "
-                "name='password' minlength='8' maxlength='63'></label><label>"
-                f"Internet<select name='via'>{options}</select></label><button "
-                "type='submit'>Switch on</button></form>"
+            form = ui.form(
+                name,
+                "hotspot_on",
+                ui.field("Wi-Fi name", ui.text_input("ssid", "fhempy"))
+                + ui.field(
+                    "Password",
+                    "<input name='password' minlength='8' maxlength='63' "
+                    "placeholder='empty: generated'>",
+                )
+                + ui.field("Internet", ui.select("via", options)),
+                "Switch on",
+            )
+            return ui.card(
+                "wifi",
+                "Own Wi-Fi",
+                "An extra Wi-Fi with its own network, e.g. for a TV whose "
+                "internet goes through a VPN connection.",
+                body=ui.add("Set up", form),
             )
         text = wifi_qr_text(info["ssid"], info["password"])
-        return (
-            "<div class='owCard'><h4>Own Wi-Fi</h4><p><b>"
-            f"{html.escape(info['ssid'])}</b>, password "
-            f"<code>{html.escape(info['password'])}</code></p>{qr_image(text)}"
-            f'<label>Internet<select onchange=\'owCmd({name},"hotspot_via via="+'
-            f"this.value)'>{options}</select></label><button type='button' "
-            f"onclick='owCmd({name},\"hotspot_off\",true)'>Delete Wi-Fi</button>"
-            "</div>"
+        body = (
+            LIST
+            + ui.row(
+                "off" if info["disabled"] else "on",
+                html.escape(info["ssid"]),
+                "Password " + ui.secret(info["password"]),
+                ui.reveal("hotspot-qr", "QR code")
+                + ui.menu(
+                    [
+                        ui.item(
+                            "Delete Wi-Fi",
+                            f'owCmd({name},"hotspot_off",true)',
+                            danger=True,
+                        )
+                    ]
+                ),
+                extra=ui.hidden(
+                    "hotspot-qr", f"<div class='owQr'>{qr_image(text)}</div>"
+                ),
+            )
+            + "</div><div class='owGrid' style='margin-top:12px'>"
+            + ui.field(
+                "Internet",
+                ui.select(
+                    "",
+                    options,
+                    via,
+                    f" onchange='owCmd({name},\"hotspot_via via=\"+this.value)'",
+                ),
+            )
+            + END
         )
-
-
-STYLE = """<style>
-.owCard{border:1px solid #ccc;border-radius:8px;padding:10px 14px;margin:10px 0;max-width:980px}
-.owCard h4{margin:0 0 6px}
-.owCard label{display:block;margin:6px 0 2px;font-weight:bold}
-.owCard input:not([type=checkbox]),.owCard select,.owCard textarea{display:block;width:100%;
-max-width:420px;box-sizing:border-box;margin-top:3px;padding:5px 7px;font-weight:normal}
-.owCard label.owCheck{font-weight:normal;display:inline-block;margin-right:10px}
-.owCard small{display:block;opacity:.7}
-.owTable{border-collapse:collapse;margin:6px 0;min-width:min(100%,600px)}
-.owTable th,.owTable td{padding:4px 8px;text-align:left;vertical-align:top}
-.owTable thead th{border-bottom:1px solid #ccc}
-.owTable tbody tr{border-bottom:1px solid #eee}
-.owForms{display:flex;flex-wrap:wrap;gap:16px;margin-top:8px}
-.owForms form{flex:1 1 280px}
-.owTunnel{border-top:1px solid #ccc;padding:8px 0}
-.owProblem{border:1px solid #c00;padding:8px;margin:8px 0}
-.owConf,.owLog{white-space:pre-wrap;font-size:12px}
-.owNote{opacity:.7}
-</style>"""
-
-SCRIPT = """<script>
-function owAnswer(r) {
-  if (r && r.indexOf("<html>") === 0) FW_okDialog(r.replace(/<\\/?html>/g, ""));
-  else if (r) FW_okDialog("<pre>" + FW_htmlQuote(r) + "</pre>");
-  else location.reload();
-}
-function owCmd(dev, cmd, ask) {
-  if (ask && !confirm(cmd.split(" ")[0].replace(/_/g, " ") + "?")) return;
-  FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + dev + " " + cmd) +
-    "&XHR=1", owAnswer);
-}
-function owNetMode(el) {
-  var form = el.form, mode = form.elements.namedItem("mode").value;
-  var lan = form.elements.namedItem("lan_proto").value;
-  var wan = form.elements.namedItem("wan_proto").value;
-  form.querySelectorAll(".owRouter").forEach(function(e) { e.hidden = mode != "router"; e.disabled = mode != "router"; });
-  form.querySelectorAll(".owAp").forEach(function(e) { e.hidden = mode != "ap" || lan != "static"; });
-  form.elements.namedItem("lan_ip").parentNode.hidden = lan != "static";
-  form.elements.namedItem("lan_netmask").parentNode.hidden = lan != "static";
-  form.querySelectorAll(".owPppoe").forEach(function(e) { e.hidden = wan != "pppoe"; });
-  form.querySelectorAll(".owWanStatic").forEach(function(e) { e.hidden = wan != "static"; });
-}
-function owQuote(v) {
-  v = v.replace(/;/g, ";;");
-  if (/[\\s"]/.test(v)) v = '"' + v.replace(/"/g, '\\\\"') + '"';
-  return v;
-}
-function owForm(form, dev, cmd) {
-  var parts = [cmd];
-  for (var i = 0; i < form.elements.length; i++) {
-    var e = form.elements[i];
-    if (!e.name || !e.value || e.disabled || e.closest("[hidden]")) continue;
-    parts.push(e.name + "=" + owQuote(e.value));
-  }
-  owCmd(dev, parts.join(" "));
-  return false;
-}
-function owFile(input) {
-  var file = input.files[0];
-  if (!file) return;
-  var reader = new FileReader();
-  reader.onload = function() { input.form.elements.namedItem("config").value = reader.result; };
-  reader.readAsText(file);
-}
-function owQrMsg(input, text) {
-  input.form.querySelector(".owQrMsg").textContent = text;
-}
-function owQrText(input, text) {
-  if (!text || text.indexOf("[Interface]") < 0) {
-    owQrMsg(input, "No WireGuard QR code found in the photo.");
-    return;
-  }
-  input.form.elements.namedItem("config").value = text;
-  owQrMsg(input, "QR code read, press Connect.");
-}
-function owQrServer(input, dev, file) {
-  // the browser can't read QR codes: fhempy reads a smaller copy of the photo
-  createImageBitmap(file).then(function(img) {
-    var scale = Math.min(1, 1200 / Math.max(img.width, img.height));
-    var canvas = document.createElement("canvas");
-    canvas.width = Math.round(img.width * scale);
-    canvas.height = Math.round(img.height * scale);
-    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-    var b64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1].replace(/=+$/, "");
-    var body = new URLSearchParams();
-    body.append("cmd", "set " + dev + " tunnel_qr " + b64);
-    body.append("XHR", "1");
-    var csrf = document.body.getAttribute("fwcsrf");
-    if (csrf) body.append("fwcsrf", csrf);
-    owQrMsg(input, "Reading the QR code ...");
-    return fetch(FW_root, {method: "POST", body: body}).then(function(r) { return r.text(); });
-  }).then(function(answer) {
-    answer = (answer || "").trim();
-    if (answer.indexOf("CONF:") === 0) owQrText(input, answer.substring(5));
-    else owQrMsg(input, answer.replace(/^ERROR: /, "") || "QR code not readable.");
-  }).catch(function(e) { owQrMsg(input, "QR code not readable: " + e); });
-}
-function owQr(input, dev) {
-  var file = input.files && input.files[0];
-  if (!file) return;
-  if (!("BarcodeDetector" in window)) { owQrServer(input, dev, file); return; }
-  createImageBitmap(file).then(function(img) {
-    return new BarcodeDetector({formats: ["qr_code"]}).detect(img);
-  }).then(function(codes) {
-    if (codes.length) owQrText(input, codes[0].rawValue);
-    else owQrServer(input, dev, file);
-  }).catch(function() { owQrServer(input, dev, file); });
-}
-function owImport(form, dev) {
-  var text = form.elements.namedItem("config").value;
-  // without "=" padding: FHEM would read "x=" as a named argument
-  var b64 = btoa(unescape(encodeURIComponent(text))).replace(/=+$/, "");
-  owCmd(dev, "tunnel_import " + form.elements.namedItem("name").value + " " + b64);
-  return false;
-}
-function owServices(button, dev) {
-  var box = button.parentNode, ids = [];
-  box.querySelectorAll("input[type=checkbox]:checked").forEach(function(c) { ids.push(c.value); });
-  var domains = box.querySelector(".owDomains").value.replace(/\\s+/g, "");
-  owCmd(dev, "tunnel_services " + box.getAttribute("data-tunnel") +
-    " services=" + (ids.join(",") || "none") + " domains=" + (domains || "none"));
-}
-</script>"""
+        return ui.card(
+            "wifi",
+            "Own Wi-Fi",
+            "Its devices can't reach the rest of the network.",
+            body=body,
+        )

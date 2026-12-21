@@ -8,7 +8,7 @@ import shlex
 
 SECTION_NAME = re.compile(r"^[A-Za-z0-9_]{1,40}$")
 OPTION_NAME = re.compile(r"^[A-Za-z0-9_]{1,40}$")
-CONFIG_NAME = re.compile(r"^[a-z_]{1,20}$")
+CONFIG_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
 TYPE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
@@ -100,6 +100,13 @@ class Batch:
         check_name(config, name, option)
         target = f"{config}.{name}" + (f".{option}" if option else "")
         self.lines.append(f"delete {target}")
+        return self
+
+    def reorder(self, config, name, position):
+        """moves a section to this index among all sections of the config
+        (uci takes the section out first, then inserts it there)"""
+        check_name(config, name)
+        self.lines.append(f"reorder {config}.{name}={int(position)}")
         return self
 
     def delete_prefix(self, state, config, prefix):

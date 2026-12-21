@@ -34,6 +34,17 @@ grep -qxF "$key" "$file" || echo "$key" >> "$file"
 """
 
 
+# removes the key again (the FHEM device was deleted)
+REMOVE_KEY_SCRIPT = r"""key="$(cat)"
+for file in /etc/dropbear/authorized_keys "$HOME/.ssh/authorized_keys"; do
+  [ -f "$file" ] || continue
+  grep -vxF "$key" "$file" > "$file.fhempy"
+  cat "$file.fhempy" > "$file"
+  rm -f "$file.fhempy"
+done
+"""
+
+
 class RouterError(Exception):
     pass
 
@@ -111,6 +122,13 @@ class Router:
         self.drop()
         return "OPENWRT" in str(result.stdout)
 
+    async def remove_key(self):
+        """takes fhempy's key off the router, it can't log in afterwards"""
+        key = await asyncio.to_thread(load_or_create_key, key_path(self.name))
+        await self.check(
+            "sh -c " + shlex.quote(REMOVE_KEY_SCRIPT), stdin=public_line(key) + "\n"
+        )
+
     def has_key(self):
         return os.path.exists(key_path(self.name))
 
@@ -176,6 +194,23 @@ class Router:
             self.drop()
             raise RouterError(f"connection to the router lost ({err})") from None
         return result.exit_status or 0, str(result.stdout or "")
+
+    async def run_bytes(self, command, stdin=None, limit=COMMAND_TIMEOUT):
+        """(exit status, stdout as bytes) of a command, stdin as bytes
+        (files like backups)"""
+        import asyncssh
+
+        conn = await self.connection()
+        try:
+            result = await asyncio.wait_for(
+                conn.run(command, input=stdin, encoding=None), limit
+            )
+        except asyncio.TimeoutError:
+            raise RouterError(f"the router took too long for: {command[:60]}") from None
+        except (OSError, asyncssh.Error) as err:
+            self.drop()
+            raise RouterError(f"connection to the router lost ({err})") from None
+        return result.exit_status or 0, bytes(result.stdout or b"")
 
     async def check(self, command, stdin=None, limit=COMMAND_TIMEOUT):
         """output, RouterError with the last line if it fails"""

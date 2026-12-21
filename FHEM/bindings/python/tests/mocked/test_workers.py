@@ -322,13 +322,18 @@ async def test_rename_and_undefine_follow_the_device(tmp_path, monkeypatch):
         undefine = function_msg("Undefine", [], 3, name="hello2")
         assert await router.route_function(undefine, json.dumps(undefine))
         assert router.devices == {}
+        # FHEM's delete follows: the worker which ran it cleans up, the
+        # device is not remembered (no Define when the worker restarts)
+        delete = function_msg("Delete", [], 5, name="hello2")
+        assert await router.route_function(delete, json.dumps(delete))
+        assert router.devices == {} and router._deleted_group == {}
         # unknown device of a core module
         router._type_group["plain"] = "core"
         other = function_msg("Define", ["x", "fhempy", "plain"], 4, name="x")
         other["FHEMPYTYPE"] = "plain"
         assert not await router.route_function(other, json.dumps(other))
         # FHEM got a reply for each function
-        assert sorted(m["id"] for m in ws.sent if m.get("finished")) == [1, 2, 3]
+        assert sorted(m["id"] for m in ws.sent if m.get("finished")) == [1, 2, 3, 5]
     finally:
         fhem_instance_cleanup(pb)
 
