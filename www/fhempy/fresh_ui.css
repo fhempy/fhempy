@@ -409,7 +409,7 @@ html.fhth #errmsg, html.fhth .errmsg { font-family:var(--font); }
 /* ---------- phone ---------- */
 .fhth-tabbar, .fhth-phtop, .fhth-roomscroll { display:none; }
 @media (max-width: 760px) {
-  .fhth-app { display:block; padding-bottom:84px; }
+  .fhth-app { display:block; padding-bottom:calc(60px + env(safe-area-inset-bottom)); }
   .fhth-side { display:none; }
   .fhth-top { display:none; }
   .fhth-phtop { display:flex; padding:14px 18px 10px; align-items:center; gap:10px; background:color-mix(in srgb,var(--bg) 90%,transparent); position:sticky; top:0; z-index:20; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
@@ -459,10 +459,11 @@ html.fhth #errmsg, html.fhth .errmsg { font-family:var(--font); }
   #fhth table.fhth-readings col.ct { width:96px; }
   #fhth table.fhth-readings td { padding:7px 12px; }
   .fhth-cmdform { flex-wrap:wrap; }
-  .fhth-tabbar { position:fixed; bottom:0; left:0; right:0; height:80px; background:color-mix(in srgb,var(--surface) 92%,transparent); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border-top:1px solid var(--border); display:flex; justify-content:space-around; padding:8px 6px 22px; z-index:30; }
-  .fhth-tabbar > a, .fhth-tabbar > button { display:flex !important; flex-direction:column; align-items:center; gap:3px; font-size:11px; font-weight:600; color:var(--faint) !important; width:64px; }
+  .fhth-tabbar { position:fixed; bottom:0; left:0; right:0; height:calc(52px + env(safe-area-inset-bottom)); background:color-mix(in srgb,var(--surface) 92%,transparent); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border-top:1px solid var(--border); display:flex; justify-content:space-around; align-items:stretch; padding:0 6px env(safe-area-inset-bottom); z-index:30; }
+  .fhth-tabbar > a, .fhth-tabbar > button { display:flex !important; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:10.5px; line-height:1.2; font-weight:600; color:var(--faint) !important; width:64px; }
   .fhth-tabbar > .on { color:var(--accent-text) !important; }
-  .fhth-tabbar .fab { width:48px; height:48px; border-radius:16px; background:var(--accent); color:var(--on-accent); display:grid; place-items:center; margin-top:-6px; box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 40%,transparent); }
+  .fhth-tabbar .fab { width:46px; height:36px; border-radius:12px; background:var(--accent); color:var(--on-accent); display:grid; place-items:center; }
+  .fhth-tabbar .i { width:20px; height:20px; }
   .fhth-content.classic-wrap .fhth-classic { padding:10px; }
 }
 
@@ -621,6 +622,7 @@ html.fhth.fhth-offline #fhth .fhth-content .s, html.fhth.fhth-offline #fhth .fht
   .fhth-chips.house { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-bottom:10px; }
   .fhth-netbar { font-size:12.5px; } html.fhth.fhth-offline .fhth-netbar b { display:block; }
   html.fhth.fhth-offline .fhth-top, html.fhth.fhth-offline .fhth-phtop { top:0; position:static; }
+  .fhth-toast { bottom:calc(62px + env(safe-area-inset-bottom)); }
   .fhth-toast button { min-height:40px; }
 }
 .fhth-zoomslot:empty { display:none; }
