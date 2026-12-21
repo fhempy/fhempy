@@ -1,0 +1,48 @@
+{
+  "requirements": [
+    "aioesphomeapi==46.25.1"
+  ],
+  "installer": {
+    "title": "ESPHome device",
+    "description": "ESPHome devices directly in FHEM without MQTT: sensors, relays, lights, blinds, thermostats",
+    "category": "home",
+    "order": 45,
+    "name": "esp",
+    "logo": "esphome.png",
+    "params": [
+      {
+        "label": "Host",
+        "placeholder": "my-esp.local",
+        "help": "Hostname or IP of the ESP, autodiscovery finds it on its own"
+      },
+      {
+        "label": "Encryption key",
+        "help": "API encryption key of the ESPHome YAML (api: encryption: key:), empty if none",
+        "optional": true
+      }
+    ]
+  },
+  "discovery": {
+    "search": true,
+    "title": "{title}",
+    "model": "ESPHome {board}",
+    "unique": "{mac}",
+    "exists": "{host}",
+    "exists_word": true,
+    "define": [
+      "{address}",
+      "{key}"
+    ],
+    "params": [
+      {
+        "label": "Encryption key",
+        "help": "API encryption key of the ESPHome YAML (api: encryption: key:)",
+        "if": "{ask_key}"
+      }
+    ],
+    "hint": "{hint}"
+  },
+  "worker": {
+    "with": ["esphome_ble_proxy"]
+  }
+}
