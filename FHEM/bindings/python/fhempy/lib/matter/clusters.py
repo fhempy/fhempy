@@ -696,6 +696,9 @@ class DeviceModel:
                     definition, endpoint=endpoint, cluster=cluster, base=set_name
                 )
 
+    def has_reading(self, name):
+        return any(entry[0] == name for entry in self.readings.values())
+
     def convert_all(self, path, value):
         """All (reading, value) pairs of an attribute, empty if not mapped"""
         if path in self.multi and value is not None:

@@ -1052,11 +1052,49 @@ async def test_refresh_of_unreachable_device_sets_last_error(mocker):
 
     await device.set_matter_refresh(device.hash, {})
     await asyncio.gather(*tasks)
-    controller.run_command.assert_called_with(
-        "interview_node", node_id=7, timeout=300
-    )
+    controller.run_command.assert_called_with("interview_node", node_id=7, timeout=300)
     assert mock_fhem.readings["testrefresh"]["lastError"] == "Operation aborted"
 
     controller.run_command.side_effect = None
     await device.refresh()
     assert mock_fhem.readings["testrefresh"]["lastError"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_reset_energy(mocker):
+    mock_fhem.mock_module(mocker)
+    from fhempy.lib.matter.device import matter_device
+
+    fhemdev = mocker.Mock(_attr_rawReadings=0, _conf_set={})
+    fhemdev.set_set_config = mocker.AsyncMock()
+    device = matter_device(logger, fhemdev)
+    device.hash = {"NAME": "testenergy"}
+    mock_fhem.readings.pop("testenergy", None)
+    attrs = {"1/6/0": True, "1/145/1": {"0": 1250000000}}
+    device.model = clusters.DeviceModel(attrs, [1])
+    await device.update_set_config()
+    assert "resetEnergy" in fhemdev.set_set_config.call_args.args[0]
+
+    assert "No energy" in await device.set_reset_energy(device.hash, {})
+    await device.attribute_updated("1/145/1", {"0": 1250000000})
+    assert mock_fhem.readings["testenergy"]["energy"] == 1250
+    assert "energy_total" not in mock_fhem.readings["testenergy"]
+
+    assert await device.set_reset_energy(device.hash, {}) == ""
+    assert mock_fhem.readings["testenergy"]["energy"] == 0
+    assert mock_fhem.readings["testenergy"]["energy_at_reset"] == 1250
+    await device.attribute_updated("1/145/1", {"0": 1251500000})
+    assert mock_fhem.readings["testenergy"]["energy"] == 1.5
+    assert mock_fhem.readings["testenergy"]["energy_total"] == 1251.5
+
+    # after a restart the offset comes from the reading (statefile)
+    device = matter_device(logger, fhemdev)
+    device.hash = {"NAME": "testenergy"}
+    device.model = clusters.DeviceModel(attrs, [1])
+    await device.attribute_updated("1/145/1", {"0": 1252000000})
+    assert mock_fhem.readings["testenergy"]["energy"] == 2
+
+    # the counter of the device starts again: offset cleared
+    await device.attribute_updated("1/145/1", {"0": 3000000})
+    assert mock_fhem.readings["testenergy"]["energy"] == 3
+    assert mock_fhem.readings["testenergy"]["energy_at_reset"] == 0
