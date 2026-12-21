@@ -154,6 +154,7 @@ Every device page gets a box *Who controls this?* and DOIF pages a button *Edit 
 | `set automations resume <rule>` / `resume_all` | end a pause now |
 | `set automations run <rule> <case>` | execute a case now |
 | `set automations restore <rule> <version>` | restore a version |
+| `set automations rename_rule <rule> <new_name>` | rename a rule (FHEM name), its versions move along. In the editor: click the name below the title |
 | `set automations recompute` | compute all values again |
 | `set automations room_value <room> <kind> [min/max/avg]` | value for a whole room, see above |
 | `set automations room_value_delete <name>` | delete a room value |

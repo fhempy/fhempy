@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.35.0 (2026-12-21)
+
+### Features
+
+- **oralb**: New module for Oral-B Bluetooth toothbrushes
+  ([#1395](https://github.com/fhempy/fhempy/pull/1395),
+  [`6ded801`](https://github.com/fhempy/fhempy/commit/6ded8016b9759fe689b987bba8913e6c38931ee7))
+
+
 ## v2.34.4 (2026-12-20)
 
 ### Bug Fixes
