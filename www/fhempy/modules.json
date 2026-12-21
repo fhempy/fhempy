@@ -1351,6 +1351,21 @@
   ]
  },
  {
+  "id": "oralb",
+  "title": "Oral-B toothbrush",
+  "description": "Oral-B iO, Genius and Smart toothbrushes: live brushing time, mode, pressure, battery, last session and settings (ring colour, brushing time, modes)",
+  "category": "bt",
+  "name": "toothbrush",
+  "icon": "🪥",
+  "params": [
+   {
+    "label": "Bluetooth address (MAC)",
+    "placeholder": "AA:BB:CC:DD:EE:FF",
+    "help": "Bluetooth address, e.g. A4:C1:38:12:34:56. Autodiscovery finds most devices on its own."
+   }
+  ]
+ },
+ {
   "id": "ddnssde",
   "title": "ddnss.de",
   "description": "Dynamic DNS updater for the free ddnss.de service",

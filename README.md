@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>93 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>94 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -295,6 +295,7 @@ For Bluetooth and Matter (both ways):
 |[mitemp](FHEM/bindings/python/fhempy/lib/mitemp/README.md)|Xiaomi BLE temperature/humidity sensor|
 |[mitemp2](FHEM/bindings/python/fhempy/lib/mitemp2/README.md)|Xiaomi BLE temperature/humidity sensor v2|
 |[nespresso_ble](FHEM/bindings/python/fhempy/lib/nespresso_ble/README.md)|Nespresso Bluetooth coffee machine|
+|[oralb](FHEM/bindings/python/fhempy/lib/oralb/README.md)|Oral-B iO, Genius and Smart toothbrushes: live brushing time, mode and pressure, battery, last session, settings (ring colour, brushing time, modes)|
 |[scooter](FHEM/bindings/python/fhempy/lib/scooter/README.md)|Xiaomi and Ninebot e-scooters (also with Scooter Hacking Utility firmware): battery, range, mileage, connects automatically when nearby|
 |[smlight_ble_proxy](FHEM/bindings/python/fhempy/lib/smlight_ble_proxy/README.md)|Bluetooth of SMLIGHT SLZB gateways (SLZB-OS) as additional receiver for the Bluetooth modules|
 
@@ -360,7 +361,7 @@ For Bluetooth and Matter (both ways):
 - **A module doesn't work**: check its README first. Questions are welcome in the [FHEM forum](https://forum.fhem.de/), bugs in the [GitHub issues](https://github.com/fhempy/fhempy/issues).
 
 ## ESPHome Bluetooth proxies
-An ESP32 with ESPHome's `bluetooth_proxy` extends the range of all Bluetooth LE modules which use the shared scan or bleak (autodiscovery, ble_fitness, ble_presence, ble_monitor, blue_connect, eq3bt, gfprobt, mitemp2, scooter). Define one [esphome_ble_proxy](FHEM/bindings/python/fhempy/lib/esphome_ble_proxy/README.md) device per ESP32, ready-made proxies are found by autodiscovery. fhempy connects each device through the adapter or proxy with the best signal.
+An ESP32 with ESPHome's `bluetooth_proxy` extends the range of all Bluetooth LE modules which use the shared scan or bleak (autodiscovery, ble_fitness, ble_presence, ble_monitor, oralb, blue_connect, eq3bt, gfprobt, mitemp2, scooter). Define one [esphome_ble_proxy](FHEM/bindings/python/fhempy/lib/esphome_ble_proxy/README.md) device per ESP32, ready-made proxies are found by autodiscovery. fhempy connects each device through the adapter or proxy with the best signal.
 
 SMLIGHT SLZB gateways (e.g. SLZB-06MU) with SLZB-OS have their own BLE proxy, which forwards advertisements without replacing the firmware (Zigbee and Thread border router keep working). Define one [smlight_ble_proxy](FHEM/bindings/python/fhempy/lib/smlight_ble_proxy/README.md) device per gateway. It only receives advertisements (autodiscovery, ble_presence, ble_monitor), connections still need a local adapter or an ESPHome proxy.
 
