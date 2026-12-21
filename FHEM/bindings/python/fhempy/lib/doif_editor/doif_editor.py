@@ -265,6 +265,10 @@ class doif_editor(generic.FhemModule):
                     "args": ["rule"],
                     "help": "Deletes a rule, it can be restored from the versions.",
                 },
+                "rename_rule": {
+                    "args": ["rule", "new_name"],
+                    "help": "Renames a rule, its versions move along.",
+                },
                 "restore": {
                     "args": ["rule", "version"],
                     "help": "Restores a saved version of a rule.",
@@ -595,6 +599,8 @@ class doif_editor(generic.FhemModule):
             return
         if words[1] in self.data["paused"] and words[0] in ("DELETED", "RENAMED"):
             self.pause_renamed(words[1], words[2] if words[0] == "RENAMED" else "")
+        if words[0] == "RENAMED" and len(words) > 2:
+            self.versions_renamed(words[1], words[2])
         if not words[1].endswith(TEMP_SUFFIX):
             self._catalog_dirty = True
         if self.data["rooms"] and (
@@ -2033,6 +2039,38 @@ class doif_editor(generic.FhemModule):
         if self.data["paused"].pop(name, None) is not None:
             await self.save_data()
             await self.pauses_changed()
+
+    def versions_renamed(self, old, new):
+        """a rule was renamed (in the editor or in FHEM): its versions move
+        along, so restore and the version list keep working"""
+        versions = self.data["versions"].pop(old, None)
+        if versions is None:
+            return
+        self.data["versions"][new] = self.data["versions"].get(new, []) + versions
+        self.create_async_task(self.save_data())
+
+    async def set_rename_rule(self, hash, params):
+        name = params.get("rule", "")
+        new_name = str(params.get("new_name", "")).strip()
+        if not RULE_NAME_RE.match(new_name) or new_name.endswith(TEMP_SUFFIX):
+            return "invalid name"
+        if new_name == name:
+            return dumps({"ok": True, "name": name})
+        infos = await self.fetch_rules([name])
+        if name not in infos:
+            return f"{name} not found"
+        result = await fhem.sendCommandHash(
+            self.hash,
+            f"defined($defs{{{fhem.perlString(new_name)}}}) ? 'exists' :"
+            f" (CommandRename(undef, {fhem.perlString(name + ' ' + new_name)})"
+            " // '')",
+        )
+        if result == "exists":
+            return f"{new_name} already exists"
+        if result:
+            return str(result)
+        self._invalidate_index()
+        return dumps({"ok": True, "name": new_name})
 
     def pause_renamed(self, old, new):
         """a paused rule was deleted (new empty) or renamed"""
