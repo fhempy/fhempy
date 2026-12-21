@@ -122,6 +122,10 @@ def peers_of(state, interface):
     }
 
 
+# counters of all WireGuard interfaces (live speed on the device page)
+DUMP_COMMAND = "wg show all dump"
+
+
 def parse_dump(text):
     """{interface: {"listen_port", "public_key", "peers": {key: peer}}} of
     wg show all dump"""
@@ -212,9 +216,94 @@ def server_create_batch(state, iface, private_key, port, network, zones):
     return batch
 
 
+# vendor firmware (e.g. GL.iNet) runs its WireGuard server as interface with
+# proto wgserver and keeps it in its own config wireguard_server
+VENDOR_PROTO = "wgserver"
+VENDOR_CONFIG = "wireguard_server"
+
+
+def vendor_server_interfaces(state):
+    return [
+        name
+        for name, section in state.get("network", {}).items()
+        if section.get(".type") == "interface" and section.get("proto") == VENDOR_PROTO
+    ]
+
+
+def vendor_network(server):
+    try:
+        return ipaddress.ip_interface(server.get("address_v4") or "")
+    except ValueError:
+        return None
+
+
+def vendor_public_key(server):
+    public = server.get("public_key") or ""
+    if not public and server.get("private_key"):
+        try:
+            public = keys.public_key(server["private_key"])
+        except (ValueError, TypeError):
+            public = ""
+    return public
+
+
+def vendor_peer_active(peer):
+    return (
+        peer.get(".type") == "peers"
+        and peer.get("deprecated") != "1"
+        and peer.get("enabled") != "0"
+        and bool(peer.get("public_key"))
+    )
+
+
+def vendor_peer(name, peer):
+    ips = [ip.strip() for ip in as_list(peer.get("client_ip")) for ip in ip.split(",")]
+    ips = [ip for ip in ips if ip]
+    psk = peer.get("presharedkey") if peer.get("presharedkey_enable") == "1" else None
+    return {
+        "section": name,
+        "public_key": peer["public_key"],
+        "private_key": peer.get("private_key"),
+        "preshared_key": psk,
+        "ip": ips[0].split("/")[0] if ips else "",
+        "networks": [],
+        "disabled": False,
+        "access": ACCESS_ALL,
+    }
+
+
+def vendor_server_info(state, iface):
+    """a WireGuard server of the router's own firmware: shown and watched,
+    changed in the router's web interface"""
+    section = state.get("network", {}).get(iface) or {}
+    config = state.get(VENDOR_CONFIG, {})
+    servers = {n: s for n, s in config.items() if s.get(".type") == "servers"}
+    server = servers.get(section.get("config")) or next(iter(servers.values()), {})
+    network = vendor_network(server)
+    public = vendor_public_key(server)
+    peers = {}
+    for name, peer in config.items():
+        if vendor_peer_active(peer):
+            peers[peer_name(name, {"description": peer.get("name")})] = vendor_peer(
+                name, peer
+            )
+    return {
+        "interface": iface,
+        "port": server.get("port") or "",
+        "network": str(network.network) if network else None,
+        "address": str(network.ip) if network else None,
+        "public_key": public,
+        "disabled": section.get("disabled") == "1" or server.get("enable") == "0",
+        "peers": peers,
+        "vendor": True,
+    }
+
+
 def server_info(state, iface):
     """the VPN server as UCI has it: port, network, keys and devices"""
     section = state.get("network", {}).get(iface)
+    if section and section.get("proto") == VENDOR_PROTO:
+        return vendor_server_info(state, iface)
     if not section or section.get("proto") != "wireguard":
         return None
     network = None
@@ -571,6 +660,79 @@ def tunnel_policy_batch(state, tunnel, zones, hotspot, networks_of_services):
         if zone and not has_forwarding(state, lan, zone):
             batch.section("firewall", f"{prefix}_lan", "forwarding", src=lan, dest=zone)
         policy_sections(batch, tunnel, prefix, lan, hotspot, networks_of_services)
+    dns_sections(batch, tunnel, prefix, lan)
+    return batch
+
+
+def dns_sections(batch, tunnel, prefix, lan):
+    """all DNS lookups through the tunnel: the router asks only the DNS
+    servers of the VPN (dnsmasq, see dnsmasq_servers_batch), routes to them
+    go through the tunnel, and devices which ask another DNS server
+    directly (port 53) are sent to the router"""
+    servers = tunnel.get("dns_servers") or []
+    if not tunnel.get("dns") or not servers:
+        return
+    iface = tunnel["interface"]
+    for number, ip in enumerate(servers, 1):
+        batch.section(
+            "network", f"{prefix}_dns{number}", "route", interface=iface, target=ip
+        )
+    batch.section(
+        "firewall",
+        f"{prefix}_dns",
+        "redirect",
+        name=f"fhempy DNS through VPN {tunnel.get('name') or iface}",
+        src=lan,
+        proto=["tcp", "udp"],
+        src_dport="53",
+        dest_port="53",
+        target="DNAT",
+        family="ipv4",
+    )
+
+
+def dnsmasq_section(state):
+    """(name, section) of the first dnsmasq instance"""
+    for name, section in state.get("dhcp", {}).items():
+        if section.get(".type") == "dnsmasq":
+            return name, section
+    return None, {}
+
+
+def dnsmasq_saved(state):
+    """what fhempy changes at dnsmasq for DNS through a tunnel, to restore
+    it afterwards"""
+    _, section = dnsmasq_section(state)
+    return {
+        "noresolv": section.get("noresolv"),
+        "server": as_list(section.get("server")),
+    }
+
+
+def dnsmasq_servers_batch(state, servers):
+    name, _ = dnsmasq_section(state)
+    batch = Batch()
+    if name is None:
+        return batch
+    batch.option("dhcp", name, "noresolv", True)
+    batch.option("dhcp", name, "server", list(servers))
+    return batch
+
+
+def dnsmasq_restore_batch(state, saved):
+    name, section = dnsmasq_section(state)
+    batch = Batch()
+    if name is None:
+        return batch
+    if saved.get("noresolv") is None:
+        if "noresolv" in section:
+            batch.delete("dhcp", name, "noresolv")
+    else:
+        batch.option("dhcp", name, "noresolv", saved["noresolv"])
+    if saved.get("server"):
+        batch.option("dhcp", name, "server", saved["server"])
+    elif "server" in section:
+        batch.delete("dhcp", name, "server")
     return batch
 
 
