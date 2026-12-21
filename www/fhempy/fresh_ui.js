@@ -24,7 +24,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "72f69d000c";
+  var CSS_HASH = "7b6431fd21";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -3060,7 +3060,7 @@
       }
       // header, page of the module (e.g. the plot of an SVG), control, then the
       // sections with "today" and "used in" beside them
-      box.innerHTML = '<div class="fhth-card fhth-devhead"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
+      box.innerHTML = '<div class="fhth-devhead"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
         '<div class="fhth-ctlslot"></div><div class="fhth-devcols"><div class="fhth-secs">' + SECS.map(function (x) { return '<section class="fhth-g" data-secbox="' + x[0] + '"></section>'; }).join("") + '</div><div class="fhth-devside"></div></div>';
       if (modContent) {
         var modCard = q(".fhth-modpage", box);

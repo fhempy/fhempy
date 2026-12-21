@@ -3,6 +3,7 @@
    theme is off. Icons: Lucide (ISC license). */
 
 html.fhth {
+  --p-blue:#257de0; --p-orange:#f47230; --p-aqua:#00b894; --p-yellow:#f2a600; --p-magenta:#ee7fac; --p-green:#008a17; --p-violet:#6a4ce2; --p-red:#ec4647;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --r-lg: 16px; --r-md: 12px; --r-sm: 8px;
@@ -21,6 +22,7 @@ html.fhth {
   color-scheme: light;
 }
 html.fhth.fhth-dark {
+  --p-blue:#338ced; --p-orange:#e76624; --p-aqua:#00a888; --p-yellow:#d28e05; --p-magenta:#e24d8b; --p-green:#0aac23; --p-violet:#9887ef; --p-red:#eb6263;
   --bg:#0d0f13; --surface:#151920; --surface-2:#1a1f27; --surface-3:#212730;
   --zebra:#1a1f27; --head:#28303c; --border:#252b35; --border-strong:#323a46;
   --text:#e9ebef; --muted:#9aa2b0; --faint:#6c7483;
@@ -205,16 +207,15 @@ html.fhth .fhth-keep-hidden { display:none !important; }
 .fhth-mini-btn:hover { color:var(--text) !important; }
 
 /* ---------- device page ---------- */
-.fhth-devhead { padding:20px; display:flex; gap:18px; align-items:center; margin-bottom:16px; flex-wrap:wrap; }
+.fhth-devhead { padding:4px 0 0; display:flex; gap:18px; align-items:center; margin-bottom:16px; }
 .fhth-bigic { width:64px; height:64px; border-radius:18px; display:grid; place-items:center; background:var(--surface-3); color:var(--muted); flex:none; }
 .fhth-bigic.on { background:var(--on-soft); color:var(--on); }
 .fhth-bigic.heat { background:color-mix(in srgb,var(--heat) 16%,transparent); color:var(--heat); }
 .fhth-bigic.okc { background:var(--ok-soft); color:var(--ok); }
 .fhth-devhead .meta { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; align-items:center; }
-.fhth-devhead .actions { display:flex; gap:8px; flex-wrap:wrap; margin-left:auto; }
+.fhth-devhead .actions { display:flex; align-items:center; gap:8px; margin-left:auto; }
 .fhth-devcols { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; align-items:start; }
 .fhth-devcols.single { grid-template-columns:minmax(0,1fr); }
-.fhth-devside { display:grid; gap:16px; min-width:0; }
 .fhth-control { margin-bottom:16px; }
 .fhth-ctlgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:4px 28px; }
 .fhth-ctl { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 0; min-width:0; }
@@ -287,7 +288,6 @@ pre.fhth-code .kw { color:var(--kw); } pre.fhth-code .nm { color:var(--accent-te
 .fhth-hist { display:flex; gap:2px; height:26px; align-items:flex-end; }
 .fhth-hist i { flex:1; border-radius:2px; background:var(--on); opacity:.85; }
 .fhth-hist i.off { background:var(--surface-3); opacity:1; height:40%; }
-.fhth-uses .fhth-ctlrow { justify-content:flex-start; gap:12px; }
 .fhth-uses .ic { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; background:var(--surface-3); color:var(--muted); flex:none; }
 .fhth-modpage { padding:16px; margin-bottom:16px; overflow:auto; }
 .fhth-modpage .SVGlabel svg, .fhth-dev.embed .embedbox .SVGlabel svg { width:22px; height:22px; fill:var(--muted) !important; filter:none; }
@@ -448,7 +448,7 @@ html.fhth #errmsg, html.fhth .errmsg { font-family:var(--font); }
   .fhth-tempctl { gap:6px; } .fhth-tempctl .pm { width:26px; height:26px; }
   .fhth-devcols, .fhth-logwrap, .fhth-setwrap { grid-template-columns:minmax(0,1fr); }
   .fhth-subnav { display:none; }
-  .fhth-devhead { padding:0; background:none; border:0; box-shadow:none; gap:14px; }
+  .fhth-devhead { gap:14px; }
   .fhth-devhead .actions { display:none; }
   .fhth-devhead .meta .fhth-pill:not(.state) { display:none; }
   .fhth-bigic { width:56px; height:56px; border-radius:16px; }
@@ -681,11 +681,10 @@ html.fhth.fhth-offline #fhth .fhth-content .s, html.fhth.fhth-offline #fhth .fht
 .fhth-row .w .fhth-webbtn, .fhth-row .w .fhth-websel { min-height:28px; font-size:12.5px !important; }
 
 /* ---------- device page: the same bars and lines as in a room ---------- */
-.fhth-devhead { padding:4px 0 0; background:none; border:0; box-shadow:none; flex-wrap:nowrap; }
 .fhth-devhead .facts { display:flex; flex-wrap:wrap; gap:2px 7px; margin-top:6px; font-size:13px; color:var(--muted); }
 .fhth-devhead .facts i { font-style:normal; color:var(--faint); }
 #fhth .fhth-devhead .facts a { color:var(--muted); } #fhth .fhth-devhead .facts a:hover { color:var(--accent-text); }
-.fhth-devhead .actions { align-items:center; flex-wrap:nowrap; } #fhth .fhth-devhead .actions .on { color:var(--on) !important; }
+#fhth .fhth-devhead .actions .on { color:var(--on) !important; }
 .fhth-g > .body { padding:12px 14px; }
 .fhth-g.fhth-control { margin-bottom:14px; }
 .fhth-allcmds, .fhth-sech { display:flex !important; align-items:center; gap:10px; width:100%; text-align:left; padding:5px 14px !important; }
@@ -699,13 +698,11 @@ html.fhth.fhth-offline #fhth .fhth-content .s, html.fhth.fhth-offline #fhth .fht
 #fhth .fhth-sech h2 { font-size:15px; font-weight:700; }
 .fhth-secs > .closed { margin-bottom:8px; }
 .fhth-secbody { overflow:hidden; border-radius:0 0 13px 13px; }
-.fhth-devside { gap:0; }
-.fhth-uses .fhth-ctlrow { padding:7px 14px; border:0; } .fhth-uses .fhth-ctlrow:nth-child(odd) { background:var(--zebra); } .fhth-uses .fhth-ctlrow:last-child { border-radius:0 0 13px 13px; }
+.fhth-devside { display:grid; min-width:0; }
+.fhth-uses .fhth-ctlrow { justify-content:flex-start; gap:12px; padding:7px 14px; border:0; } .fhth-uses .fhth-ctlrow:nth-child(odd) { background:var(--zebra); } .fhth-uses .fhth-ctlrow:last-child { border-radius:0 0 13px 13px; }
 .fhth-uses .fhth-lbl { flex:1 1 0; } .fhth-uses .sp { display:none; }
 
 /* ---------- plots ---------- */
-html.fhth { --p-blue:#257de0; --p-orange:#f47230; --p-aqua:#00b894; --p-yellow:#f2a600; --p-magenta:#ee7fac; --p-green:#008a17; --p-violet:#6a4ce2; --p-red:#ec4647; }
-html.fhth.fhth-dark { --p-blue:#338ced; --p-orange:#e76624; --p-aqua:#00a888; --p-yellow:#d28e05; --p-magenta:#e24d8b; --p-green:#0aac23; --p-violet:#9887ef; --p-red:#eb6263; }
 .c-blue { --c:var(--p-blue); } .c-orange { --c:var(--p-orange); } .c-aqua { --c:var(--p-aqua); } .c-yellow { --c:var(--p-yellow); } .c-magenta { --c:var(--p-magenta); }
 .c-green { --c:var(--p-green); } .c-violet { --c:var(--p-violet); } .c-red { --c:var(--p-red); } .c-ink { --c:var(--text); } .c-grey { --c:var(--faint); }
 .fhth-plotcard { padding:12px 14px 10px; min-width:0; }
