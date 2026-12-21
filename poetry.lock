@@ -2716,14 +2716,14 @@ files = [
 
 [[package]]
 name = "janus"
-version = "2.0.0"
+version = "2.1.1"
 description = "Mixed sync-async queue to interoperate between asyncio tasks and classic threads"
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.11"
 groups = ["all"]
 files = [
-    {file = "janus-2.0.0-py3-none-any.whl", hash = "sha256:7e6449d34eab04cd016befbd7d8c0d8acaaaab67cb59e076a69149f9031745f9"},
-    {file = "janus-2.0.0.tar.gz", hash = "sha256:0970f38e0e725400496c834a368a67ee551dc3b5ad0a257e132f5b46f2e77770"},
+    {file = "janus-2.1.1-py3-none-any.whl", hash = "sha256:911e2bbca194922540265eacdbae3ce048a47df0c7e6cfa043b7e5fb61cbdfde"},
+    {file = "janus-2.1.1.tar.gz", hash = "sha256:da6197870a8c634fed91698b5fd9725c33b83cb693baabf264320d7773e53659"},
 ]
 
 [[package]]
@@ -6706,4 +6706,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "33f189f7c66f3e1e9dd98fb0c8ecf8b092ae3c8aee897145e5824dd0d7af9c86"
+content-hash = "b1d91398b61bf6cc4aa41cc255977118bf597f4f05345a99cd5675c07485ff02"
