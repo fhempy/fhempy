@@ -15,7 +15,7 @@ import datetime
 import re
 import time
 
-from .. import fhem, generic
+from .. import fhem, generic, utils
 from ..core import ble_scanner, bluetoothle
 from . import protocol
 
@@ -27,8 +27,14 @@ CONNECT_TIMEOUT = 20
 CONNECT_RETRY = 30
 # the brush sends its final values shortly after the session
 READ_DELAY = 5
+# not running for this long: the session is over (a short stop is a pause)
+SESSION_END_DELAY = 10
+# running again within this time with the timer going on: same session
+SESSION_RESUME = 60
 # a session shorter than this doesn't count (switched on by accident)
 MIN_SESSION = 10
+# a connection rarely works below this signal strength (dBm)
+WEAK_SIGNAL = -88
 # advertisement values which become readings
 LIVE_READINGS = (
     "state",
@@ -165,7 +171,11 @@ class oralb(generic.FhemModule):
         self._protocol = None
         self._brushing = False
         self._brushing_time = 0
+        self._resumed = False
+        self._session_end = 0
+        self._end_handle = None
         self._update_lock = asyncio.Lock()
+        self._errors = utils.ErrorLogger(logger)
         self._midnight_handle = None
         self._delay_handle = None
         self._attr_read_after_brushing = "on"
@@ -220,10 +230,10 @@ class oralb(generic.FhemModule):
         if self._scanner is not None:
             self._scanner.remove_callback(self._advertisement)
             self._scanner = None
-        for handle in (self._midnight_handle, self._delay_handle):
+        for handle in (self._midnight_handle, self._delay_handle, self._end_handle):
             if handle is not None:
                 handle.cancel()
-        self._midnight_handle = self._delay_handle = None
+        self._midnight_handle = self._delay_handle = self._end_handle = None
         await super().Undefine(hash)
         if self._conn is not None:
             try:
@@ -376,19 +386,33 @@ class oralb(generic.FhemModule):
             self._connect_if_due()
 
     def _track_session(self, values):
-        state = values["state_raw"]
-        if state in (protocol.RUNNING, protocol.PAUSED):
-            self._brushing = True
-            self._brushing_time = values["brushing_time"]
+        if values["state_raw"] == protocol.RUNNING:
+            if self._end_handle is not None:
+                self._end_handle.cancel()
+                self._end_handle = None
             if self._delay_handle is not None:
                 self._delay_handle.cancel()
                 self._delay_handle = None
+            if not self._brushing:
+                self._brushing = True
+                # the timer goes on after a short stop: no new session
+                self._resumed = (
+                    time.monotonic() - self._session_end < SESSION_RESUME
+                    and values["brushing_time"] >= self._brushing_time > 0
+                )
+            self._brushing_time = values["brushing_time"]
             return
-        if not self._brushing or state not in protocol.SESSION_OVER:
-            return
+        if self._brushing and self._end_handle is None:
+            loop = asyncio.get_running_loop()
+            self._end_handle = loop.call_later(SESSION_END_DELAY, self._session_over)
+
+    def _session_over(self):
+        self._end_handle = None
         self._brushing = False
-        if self._brushing_time >= MIN_SESSION:
+        self._session_end = time.monotonic()
+        if self._brushing_time >= MIN_SESSION and not self._resumed:
             self.create_async_task(self._count_session())
+        self._resumed = False
         if self._attr_read_after_brushing == "on":
             # the brush stores the session shortly after
             loop = asyncio.get_running_loop()
@@ -478,7 +502,9 @@ class oralb(generic.FhemModule):
             self.logger.debug("Connection failed", exc_info=True)
         if not self._conn.is_connected:
             self._retry_after = time.monotonic() + CONNECT_RETRY
+            await self._not_reachable()
             return
+        self._errors.success("connect")
         client = self._conn.client
         try:
             await self._unlock(client)
@@ -496,6 +522,18 @@ class oralb(generic.FhemModule):
                 await self._conn.disconnect()
             except Exception:
                 self.logger.debug("Failed to disconnect", exc_info=True)
+
+    async def _not_reachable(self):
+        rssi = self._readings.get("rssi")
+        signal = f", signal {rssi} dBm" if rssi is not None else ""
+        if rssi is not None and rssi < WEAK_SIGNAL:
+            hint = "too weak, bring the brush closer or add an ESPHome Bluetooth proxy"
+        else:
+            hint = "the Oral-B app or the iO Sense charger may hold the connection"
+        text = f"brush not reachable{signal} ({hint}), trying again"
+        if self._pending:
+            await fhem.readingsSingleUpdate(self.hash, "last_setting", text, 1)
+        self._errors.failed(text, key="connect", exc=None, expected=True)
 
     @staticmethod
     def _characteristics(client):
