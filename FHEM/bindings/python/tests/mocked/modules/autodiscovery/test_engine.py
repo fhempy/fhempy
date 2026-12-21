@@ -599,10 +599,10 @@ async def test_ble_monitor_device_named_after_its_model(engine, fhem_mock, mocke
 
     def adv(data):
         return SimpleNamespace(
-            local_name="Some name",
+            local_name="Govee_H5075_1234",
             service_uuids=[],
             service_data={},
-            manufacturer_data={220: data},
+            manufacturer_data={0xEC88: data},
             rssi=-50,
         )
 
@@ -611,15 +611,15 @@ async def test_ble_monitor_device_named_after_its_model(engine, fhem_mock, mocke
     engine._ble_advertisement(device, adv(b"\x01\x02"))
     await asyncio.sleep(0.05)
     candidate = engine.candidates["ble_monitor:AA:BB:CC:DD:EE:01"]
-    assert candidate["name"] == "Some_name"
+    assert candidate["name"] == "Govee_H5075_1234"
     assert candidate["described"] is False
     # the model is recognized from a later advertisement
-    oralb = bytes([0x06, 0x32, 0x6B, 3, 114, 0, 10, 2, 1, 0, 6])
-    engine._ble_advertisement(device, adv(oralb))
+    govee = bytes([0x00, 0x03, 0x41, 0x2D, 0x64, 0x00])
+    engine._ble_advertisement(device, adv(govee))
     await asyncio.sleep(0.05)
-    assert candidate["name"] == "Oral_B_IO_Series_7"
-    assert candidate["title"] == "Oral-B IO Series 7"
-    assert candidate["model"] == "Toothbrush"
+    assert candidate["name"] == catalog.device_name("Govee H5072/H5075", "")
+    assert candidate["title"] == "Govee H5072/H5075"
+    assert candidate["model"] == "Thermometer"
     assert candidate["described"] is True
 
 
