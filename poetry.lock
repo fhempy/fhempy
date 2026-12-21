@@ -2,36 +2,32 @@
 
 [[package]]
 name = "ai-edge-litert"
-version = "2.4.1"
+version = "2.5.0"
 description = "LiteRT is for mobile and embedded devices."
 optional = false
-python-versions = "*"
+python-versions = ">=3.11"
 groups = ["all"]
 files = [
-    {file = "ai_edge_litert-2.4.1-cp310-cp310-macosx_12_0_arm64.whl", hash = "sha256:1827b514a3f6a39b2959057bdc969516094fff7b77036d71a3fc59517c7f2a5e"},
-    {file = "ai_edge_litert-2.4.1-cp310-cp310-manylinux_2_27_aarch64.whl", hash = "sha256:6e3eb991354f63634b97b0252571748467f5c5f973aed4f9780da5b0da600347"},
-    {file = "ai_edge_litert-2.4.1-cp310-cp310-manylinux_2_27_x86_64.whl", hash = "sha256:db2245acbbb779eca7ad7a83cf418360f7c05ecdfc2762afc0c00e4ffab06544"},
-    {file = "ai_edge_litert-2.4.1-cp310-cp310-win_amd64.whl", hash = "sha256:5b95efe7bada7e4dc011b670f340fb82eaca571f35f5822b865b50b025a9d672"},
-    {file = "ai_edge_litert-2.4.1-cp311-cp311-macosx_12_0_arm64.whl", hash = "sha256:a4616b2e04c737ee7e090a829bb5e4ab6b6f4f1a420bca2072ab5727f6f355da"},
-    {file = "ai_edge_litert-2.4.1-cp311-cp311-manylinux_2_27_aarch64.whl", hash = "sha256:7f6ee881bf23762b383303c43c87e3beafa3614be827a637b1c8e1b43c06974a"},
-    {file = "ai_edge_litert-2.4.1-cp311-cp311-manylinux_2_27_x86_64.whl", hash = "sha256:959d893e031072c6eb24bbab139c894ab942bb6c98e689232eaf580dbab868d0"},
-    {file = "ai_edge_litert-2.4.1-cp311-cp311-win_amd64.whl", hash = "sha256:c1cdc43fed13c15c7a38651771076ed1310446049e926f76c483685339645192"},
-    {file = "ai_edge_litert-2.4.1-cp311-cp311-win_arm64.whl", hash = "sha256:f0985691e076963d9a0fe4e22638fc8fdc7f4e0e10d03f93310177fbab29584d"},
-    {file = "ai_edge_litert-2.4.1-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:ab3a03ad5feff9e8a033c804db196376a4ae3b3f019043915f4ac3ed7a4ea90c"},
-    {file = "ai_edge_litert-2.4.1-cp312-cp312-manylinux_2_27_aarch64.whl", hash = "sha256:27e7758ff1f233a38f45919bd1f628f6ff34ca43b4ff9e513f31a0e7f114f2e6"},
-    {file = "ai_edge_litert-2.4.1-cp312-cp312-manylinux_2_27_x86_64.whl", hash = "sha256:45c2ca46719a26dd4ead7910362053567c29ad86ec4152efcb97eb066477a1bc"},
-    {file = "ai_edge_litert-2.4.1-cp312-cp312-win_amd64.whl", hash = "sha256:cab6c09659209de4726177f54b09c633a6c739e3f10ae881917eca703b9aac7f"},
-    {file = "ai_edge_litert-2.4.1-cp312-cp312-win_arm64.whl", hash = "sha256:14c422f3977a5da7d93dedf82c141d85f0ed828a4ec6e73834fec86e37b6d615"},
-    {file = "ai_edge_litert-2.4.1-cp313-cp313-macosx_12_0_arm64.whl", hash = "sha256:63a78c9eadfb582068f942ded69033253cb3c1ae760aa841aaf6a8f57a6b917a"},
-    {file = "ai_edge_litert-2.4.1-cp313-cp313-manylinux_2_27_aarch64.whl", hash = "sha256:ba60ba4983693f8b987dd265bc79c08c38f8212cfb79334d5ed4ca425054a7c0"},
-    {file = "ai_edge_litert-2.4.1-cp313-cp313-manylinux_2_27_x86_64.whl", hash = "sha256:2cc6f0f2bb17e45c169c074d9e20a76b2c9f537ac3c865a995ef169a711d45b8"},
-    {file = "ai_edge_litert-2.4.1-cp313-cp313-win_amd64.whl", hash = "sha256:09d047e1e7ee249cc4a02186284868f8945e6c78f5b9ffe90f029e593ab63d21"},
-    {file = "ai_edge_litert-2.4.1-cp313-cp313-win_arm64.whl", hash = "sha256:7c795bea004c0e9894d256f5022a1ef6d6f8974ce0179d919b11491fc7c9764e"},
-    {file = "ai_edge_litert-2.4.1-cp314-cp314-macosx_12_0_arm64.whl", hash = "sha256:1c3c9300efe43ad7ea27341650b209f1182471990aed32d69d85323d9467a9ba"},
-    {file = "ai_edge_litert-2.4.1-cp314-cp314-manylinux_2_27_aarch64.whl", hash = "sha256:cf7e5c9f319be60e60211107be5d91ae9a4a29f1c438030febdac232dd169caf"},
-    {file = "ai_edge_litert-2.4.1-cp314-cp314-manylinux_2_27_x86_64.whl", hash = "sha256:19716ebfd236841370fd150039d1a4e704699ce415e87f3449c4c12627edd67c"},
-    {file = "ai_edge_litert-2.4.1-cp314-cp314-win_amd64.whl", hash = "sha256:26a2c868ca96c67cde4164b4b08626a959535ce7b1989f516bff540d0e03c90c"},
-    {file = "ai_edge_litert-2.4.1-cp314-cp314-win_arm64.whl", hash = "sha256:b0e696fb7f794ccbf066dce0db126bcdebc765132f52b2ef18203a345fe35bba"},
+    {file = "ai_edge_litert-2.5.0-cp311-cp311-macosx_12_0_arm64.whl", hash = "sha256:750963ae0636f509e1748498c931d0944ed49228032d7f0f3fb4229e6debedf7"},
+    {file = "ai_edge_litert-2.5.0-cp311-cp311-manylinux_2_27_aarch64.whl", hash = "sha256:1bf97c179174b3f33dc5ab18ebd17d098dd80112fee33292767f8cc310df921d"},
+    {file = "ai_edge_litert-2.5.0-cp311-cp311-manylinux_2_27_x86_64.whl", hash = "sha256:babacf7a5c7ebbadf9c204ab4bebf48acd78941168b29a0a0aa655d76c07100a"},
+    {file = "ai_edge_litert-2.5.0-cp311-cp311-win_amd64.whl", hash = "sha256:9b1eb8ad3ed6d44f0753c5c66ab0fea70354303711c9640f861e5119e1d69b13"},
+    {file = "ai_edge_litert-2.5.0-cp311-cp311-win_arm64.whl", hash = "sha256:60fbd8aea756803f91082bab7c2df21f0cf4338e703b015425b95ea837f3018e"},
+    {file = "ai_edge_litert-2.5.0-cp312-cp312-macosx_12_0_arm64.whl", hash = "sha256:05e0a89766cb1dae332d899b5cef718821bf573f79235e5b0084d252c9ca74b4"},
+    {file = "ai_edge_litert-2.5.0-cp312-cp312-manylinux_2_27_aarch64.whl", hash = "sha256:6362eaaa423b8b6ee4dbab3ac8f0b27a939bfc683079daf8f372c3d06f5813ad"},
+    {file = "ai_edge_litert-2.5.0-cp312-cp312-manylinux_2_27_x86_64.whl", hash = "sha256:6d3ece7af6b2bb80442740f0c7f65da4947501528ff34bce819abe1ac0f8300c"},
+    {file = "ai_edge_litert-2.5.0-cp312-cp312-win_amd64.whl", hash = "sha256:e60b8fbce0cd9b9fa2751500951d14ea0a3f845a4fec8ccaf250ffbc2b66c68c"},
+    {file = "ai_edge_litert-2.5.0-cp312-cp312-win_arm64.whl", hash = "sha256:c8cd8fac85e8165b49db78535c54566e18ddebbf019dd7dbc4d6bcc8c65024fd"},
+    {file = "ai_edge_litert-2.5.0-cp313-cp313-macosx_12_0_arm64.whl", hash = "sha256:fc5e4d4061623ca6a4295b259dd5b69fbd348bbaad7c90d68c06d31ced735968"},
+    {file = "ai_edge_litert-2.5.0-cp313-cp313-manylinux_2_27_aarch64.whl", hash = "sha256:96a0773869f69a4b933d7c4b4ac8455e39e5aa1f4fd0610827130e6913cec830"},
+    {file = "ai_edge_litert-2.5.0-cp313-cp313-manylinux_2_27_x86_64.whl", hash = "sha256:87e2c6ff5b1ad062c65c2a3578d4c46b06c9322e3f5770c23409e4d101229a79"},
+    {file = "ai_edge_litert-2.5.0-cp313-cp313-win_amd64.whl", hash = "sha256:21445c4ad994c3f2010e62e12aea224daa47bea50b590b5e7e7ccaeb89511c5f"},
+    {file = "ai_edge_litert-2.5.0-cp313-cp313-win_arm64.whl", hash = "sha256:d825e9ac26e33e475135720d62f964f584b2a3cba77b667dcde502d43eee6f21"},
+    {file = "ai_edge_litert-2.5.0-cp314-cp314-macosx_12_0_arm64.whl", hash = "sha256:b50642ed899b8e2f7284ac022babe695e6be06b6c14cc2cf835b6471f1624937"},
+    {file = "ai_edge_litert-2.5.0-cp314-cp314-manylinux_2_27_aarch64.whl", hash = "sha256:3284a9a8b6936f730c1b7b803c52025660639f08e8150a8a5f1027298155647e"},
+    {file = "ai_edge_litert-2.5.0-cp314-cp314-manylinux_2_27_x86_64.whl", hash = "sha256:da58ebd084b14d9fdffc0aede7e8a8cb4dc3cf859b2a9996a7b75d89b3d34b98"},
+    {file = "ai_edge_litert-2.5.0-cp314-cp314-win_amd64.whl", hash = "sha256:5f10bf78e3f8e66bc5302e8d904e2328910c4736b07cc1e09caca884b6e31aba"},
+    {file = "ai_edge_litert-2.5.0-cp314-cp314-win_arm64.whl", hash = "sha256:a781c3b8de8518381157825a84f5b784950cecae9bb4e4a93e0ce971cd5de958"},
 ]
 
 [package.dependencies]
@@ -44,12 +40,13 @@ tqdm = "*"
 typing-extensions = "*"
 
 [package.extras]
-model-utils = ["lark", "xdsl (==0.28.0)"]
-npu-google-tensor = ["ai-edge-litert-sdk-google-tensor (==2.4.1)"]
-npu-intel = ["ai-edge-litert-sdk-intel (==2.4.1)"]
-npu-mediatek = ["ai-edge-litert-sdk-mediatek (==2.4.1)"]
-npu-qualcomm = ["ai-edge-litert-sdk-qualcomm (==2.4.1)"]
-npu-sdk = ["ai-edge-litert-sdk-google-tensor (==2.4.1) ; sys_platform == \"linux\" and platform_machine == \"x86_64\"", "ai-edge-litert-sdk-intel (==2.4.1) ; (sys_platform == \"linux\" or sys_platform == \"win32\") and (platform_machine == \"x86_64\" or platform_machine == \"AMD64\")", "ai-edge-litert-sdk-mediatek (==2.4.1) ; sys_platform == \"linux\" and platform_machine == \"x86_64\"", "ai-edge-litert-sdk-qualcomm (==2.4.1) ; sys_platform == \"linux\" and (platform_machine == \"x86_64\" or platform_machine == \"aarch64\" or platform_machine == \"arm64\") or sys_platform == \"win32\" and platform_machine == \"ARM64\""]
+model-utils = ["lark", "xdsl (>=0.28.0,<0.37.0)"]
+npu-apple-coreai = ["ai-edge-litert-sdk-apple-coreai (==2.5.0) ; (sys_platform == \"darwin\" and platform_machine == \"arm64\" or sys_platform == \"linux\" and platform_machine == \"x86_64\") and python_version >= \"3.11\""]
+npu-google-tensor = ["ai-edge-litert-sdk-google-tensor (==2.5.0)"]
+npu-intel = ["ai-edge-litert-sdk-intel (==2.5.0)"]
+npu-mediatek = ["ai-edge-litert-sdk-mediatek (==2.5.0)"]
+npu-qualcomm = ["ai-edge-litert-sdk-qualcomm (==2.5.0)"]
+npu-sdk = ["ai-edge-litert-sdk-google-tensor (==2.5.0) ; sys_platform == \"linux\" and platform_machine == \"x86_64\"", "ai-edge-litert-sdk-intel (==2.5.0) ; (sys_platform == \"linux\" or sys_platform == \"win32\") and (platform_machine == \"x86_64\" or platform_machine == \"AMD64\")", "ai-edge-litert-sdk-mediatek (==2.5.0) ; sys_platform == \"linux\" and platform_machine == \"x86_64\"", "ai-edge-litert-sdk-qualcomm (==2.5.0) ; sys_platform == \"linux\" and (platform_machine == \"x86_64\" or platform_machine == \"aarch64\" or platform_machine == \"arm64\") or sys_platform == \"win32\" and platform_machine == \"ARM64\""]
 
 [[package]]
 name = "aioblescan"
@@ -3239,8 +3236,8 @@ files = [
 
 [package.dependencies]
 numpy = [
-    {version = ">=2.0.0"},
-    {version = ">=2.1.0", markers = "python_version >= \"3.13\""},
+    {version = ">=2.0.0", markers = "python_version < \"3.13\""},
+    {version = ">=2.1.0", markers = "python_version == \"3.13\""},
     {version = ">=2.3.0", markers = "python_version >= \"3.14\""},
 ]
 
@@ -6704,4 +6701,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "860b79b1c159a413e791c6e6b6640ca45594a5c5e89e60a4705b8bff1651cb27"
+content-hash = "beb43109139dc29c9bf31da5673b8b6c3c20643d4bec247cceb7a60ff16a0971"
