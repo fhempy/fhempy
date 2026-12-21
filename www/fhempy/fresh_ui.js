@@ -24,7 +24,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "df79952c80";
+  var CSS_HASH = "8abaf705c8";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -48,7 +48,7 @@
   if (guess && guess.enabled === false) return;
   html.classList.add("fhth", "fhth-boot");
   var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  var phoneQuery = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
+  var phoneQuery = window.matchMedia ? window.matchMedia("(max-width:760px), (max-width:1000px) and (max-height:500px)") : { matches: false };
   function applyLook(inst) {
     inst = Object.assign({}, DEFAULTS, inst || {});
     var dark = inst.theme === "dark" || (inst.theme === "auto" && darkQuery && darkQuery.matches);
@@ -379,13 +379,6 @@
     return function () { var a = arguments, me = this; clearTimeout(timer); timer = setTimeout(function () { fn.apply(me, a); }, ms); };
   }
   function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
-  function timeOf(ts) {
-    if (!ts) return "";
-    var today = new Date().toISOString().slice(0, 10);
-    var local = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    var day = String(ts).slice(0, 10);
-    return day === today || day === local ? String(ts).slice(11, 19) : String(ts).slice(0, 16);
-  }
   function ago(ts) {
     var d = Date.parse(String(ts).replace(" ", "T"));
     return isNaN(d) ? Infinity : (Date.now() - d) / 1000;
@@ -1532,7 +1525,6 @@
       if (valve > 0) cls = " heat";
       ctl = setName ? '<span class="fhth-step"><button data-act="temp" data-set="' + esc(setName) + '" data-step="-1" aria-label="' + esc(dev.alias + " −") + '">−</button><b>' + (isNaN(target) ? "–" : fmtNum1(target) + "°") +
         '</b><button data-act="temp" data-set="' + esc(setName) + '" data-step="1" aria-label="' + esc(dev.alias + " +") + '">+</button></span>' : "";
-      if (valve > 0) ctl = '<span class="fhth-heats" title="' + esc(t("heats") + " " + fmtNum(valve, 0) + " %") + '">' + ic("flame", "sm") + "</span>" + ctl;
     } else if (k === "contact") {
       var o = isOpen(dev), since = o ? openSince(dev) : "";
       s = o ? (since ? t("openSince", { t: since }) : t("open")) : t("closed");
@@ -1559,8 +1551,9 @@
     if (bad) { cls = " warn"; icon = "triangle-alert"; s = k === "light" || k === "switch" ? bad : bad + (s ? " · " + s : ""); }
     if (phase === "late" || phase === "err") s = dev.P.text;
     s = String(s).replace(/\s+/g, " ").slice(0, 80);
-    return '<div class="fhth-row' + cls + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + ic(icon) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
-      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + dsiHtml(dev) + (ctl ? '<span class="c">' + ctl + "</span>" : "") + "</div>";
+    var icons = dsiHtml(dev);
+    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + ic(icon) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
+      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + "</div>";
   }
   function groupHtml(icon, title, sum, rows, extra, cls) {
     return '<section class="fhth-g' + (cls ? " " + cls : "") + '"><header>' + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
@@ -1842,8 +1835,9 @@
     devs.forEach(function (d) {
       var g = String(d.A.group || "").split(",")[0].trim();
       if (!g && hasScenes(d)) return;
-      var kind = rowKind(d), key = g ? "g:" + g : "k:" + kind;
-      if (!groups[key]) list.push(groups[key] = { key: key, title: g || t("rowSections")[kind], auto: !g, kind: g ? "" : kind, devs: [] });
+      // devices without a kind of their own are grouped by TYPE like in FHEMWEB
+      var kind = rowKind(d), type = !g && kind === "more" ? d.type : "", key = g ? "g:" + g : "k:" + kind + (type ? ":" + type : "");
+      if (!groups[key]) list.push(groups[key] = { key: key, title: g || type || t("rowSections")[kind], auto: !g, kind: g ? "" : kind, devs: [] });
       groups[key].devs.push(d);
     });
     list.forEach(function (s) {
@@ -1862,7 +1856,7 @@
     return list.sort(function (a, b) {
       if (own && a.auto !== b.auto) return a.auto ? 1 : -1;
       if (own && !a.auto) return at(a) - at(b);
-      return ROW_ORDER.indexOf(a.kind) - ROW_ORDER.indexOf(b.kind) || at(a) - at(b);
+      return ROW_ORDER.indexOf(a.kind) - ROW_ORDER.indexOf(b.kind) || at(a) - at(b) || byName(a.title, b.title);
     });
   }
   /* what the group says in one line */
@@ -2370,6 +2364,9 @@
       // sortable by name, value or time of the last change (newest first)
       var rsort = "name", rdir = 1;
       try { var saved = JSON.parse(localStorage.getItem("fhthReadingSort") || "null"); if (saved && /^(name|value|changed)$/.test(saved.c)) { rsort = saved.c; rdir = saved.d === -1 ? -1 : 1; } } catch (e) { /* defaults */ }
+      // every row is one line, a long value is cut and opens with a click
+      var opened = {};
+      function openAttrs(key, cls) { return 'class="' + (cls ? cls + " " : "") + "line" + (opened[key] ? " open" : "") + '" data-dact="open" data-k="' + esc(key) + '"'; }
       function readingsTable(filter) {
         var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || String(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); });
         keys.sort(function (a, b) {
@@ -2385,17 +2382,17 @@
           return '<th class="sortable' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-dact="rsort" data-col="' + col + '" title="' + esc(t("sortBy", { c: label })) + '">' + esc(label) +
             (on ? ic(rdir === 1 ? "chevron-up" : "chevron-down", "sm") : "") + "</th>";
         };
-        return '<table class="fhth-table fhth-readings"><colgroup><col class="ck"><col><col class="ct"></colgroup><tr>' + head("name", t("reading")) + head("value", t("value")) + head("changed", t("changed"), "t") + "</tr>" +
+        return '<table class="fhth-table fhth-readings"><tr>' + head("name", t("reading")) + head("value", t("value"), "v") + head("changed", t("changed"), "t") + "</tr>" +
           keys.map(function (k) {
-            return '<tr class="' + (ago(dev.R[k].t) < 60 ? "fresh" : "") + '"><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.R[k].v) +
-              '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(timeOf(dev.R[k].t)) + "</td></tr>";
+            return "<tr " + openAttrs("r:" + k, ago(dev.R[k].t) < 60 ? "fresh" : "") + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.R[k].v) +
+              '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(String(dev.R[k].t || "").slice(0, 19)) + "</td></tr>";
           }).join("") + "</table>";
       }
       function attrRows() {
         var help = ATTR_HELP[LANG];
         var rowsHtml = Object.keys(dev.A).sort(byName).map(function (a) {
           if (attrEdit === a) return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><input class="fhth-field" data-dact="attrval" value="' + esc(dev.A[a]) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave" data-attr="' + esc(a) + '">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
-          return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
+          return "<div " + openAttrs("a:" + a, "fhth-attrrow") + '><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div class="v"><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
             '</div><div class="tools"><button title="' + esc(t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
         }).join("");
         if (attrEdit === "+") {
@@ -2413,10 +2410,10 @@
           .replace(/^(<span class="kw">attr<\/span> <span class="nm">\S+<\/span>\s+\S+)\s+(.+)$/gm, '$1 <span class="st">$2</span>');
       }
       function tabContent() {
-        if (tab === "values") return '<div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label><button class="fhth-btn sm" data-dact="refresh">' + ic("refresh-cw", "sm") + '</button><a class="fhth-btn sm ghost" target="_blank" href="' + esc(fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type)) + '">' + ic("circle-help", "sm") + " " + esc(t("helpFor", { t: dev.type })) + '</a></div><div class="fhth-rtable">' + readingsTable("") + "</div>";
-        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("addAttr")) + "</button></div>" + attrRows();
-        if (tab === "internals") return '<table class="fhth-table fhth-readings"><colgroup><col class="ck"><col></colgroup><tr><th>' + esc(t("internals")) + "</th><th>" + esc(t("value")) + "</th></tr>" +
-          Object.keys(dev.I).sort(byName).map(function (k) { return '<tr><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
+        if (tab === "values") return '<div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label><button class="fhth-btn sm" data-dact="refresh">' + ic("refresh-cw", "sm") + '</button><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed" title="' + esc(t("sortBy", { c: t("changed") })) + '" aria-label="' + esc(t("sortBy", { c: t("changed") })) + '">' + ic("clock", "sm") + '</button><a class="fhth-btn sm ghost" title="' + esc(t("helpFor", { t: dev.type })) + '" target="_blank" href="' + esc(fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type)) + '">' + ic("circle-help", "sm") + " <span>" + esc(t("helpFor", { t: dev.type })) + '</span></a></div><div class="fhth-rtable">' + readingsTable("") + "</div>";
+        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("addAttr")) + "</button></div>" + attrRows();
+        if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
+          Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("likeCfg")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre>";
         if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(ev.value) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
@@ -2516,11 +2513,18 @@
           if (qc.indexOf(" ") > 0 || !argNeeded(qw)) setCommand(dev, qc);
           else { selected = qw; drawControl(); var v = q(".fhth-cmdform .val", box); if (v) v.focus(); }
         }
+        else if (act === "open") {
+          if (String(window.getSelection()).length) return; // copying a value
+          var rk = a.getAttribute("data-k");
+          opened[rk] = !opened[rk];
+          a.classList.toggle("open", opened[rk]);
+        }
         else if (act === "rsort") {
           var col = a.getAttribute("data-col");
           if (rsort === col) rdir = -rdir; else { rsort = col; rdir = col === "changed" ? -1 : 1; }
           try { localStorage.setItem("fhthReadingSort", JSON.stringify({ c: rsort, d: rdir })); } catch (e2) { /* full */ }
-          var rf = q("[data-dact=rfilter]", box);
+          var rf = q("[data-dact=rfilter]", box), bt = q(".fhth-bytime", box);
+          if (bt) bt.classList.toggle("on", rsort === "changed");
           q(".fhth-rtable", box).innerHTML = readingsTable(rf ? rf.value.toLowerCase() : "");
         }
         else if (act === "run") { var val = q(".fhth-cmdform .val", box); setCommand(dev, selected + (val && val.value !== "" ? " " + val.value : "")); }
