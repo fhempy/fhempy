@@ -235,7 +235,10 @@ class oralb(generic.FhemModule):
 
     async def set_refresh(self, hash, params):
         self._read_due = True
-        self._connect_if_awake()
+        if not self._connect_if_awake():
+            await fhem.readingsSingleUpdate(
+                self.hash, "last_setting", "refresh: waiting for the brush", 1
+            )
 
     async def set_sync_time(self, hash, params):
         await self._queue("sync_time", "now", self._write_clock)
@@ -582,57 +585,74 @@ class oralb(generic.FhemModule):
     async def _read_all(self, client):
         available = self._characteristics(client)
         values = {}
-        data = await self._read(client, available, protocol.MODEL_ID)
-        if data:
-            model = protocol.parse_model(data)
-            if model:
-                self._protocol = model["protocol"]
-                values["model"] = protocol.model_name(model["model"])
-                values["protocol"] = model["protocol"]
-                values["firmware"] = model["firmware"]
-        data = await self._read(client, available, protocol.BATTERY)
-        if data:
-            battery = protocol.parse_battery(data, self._protocol)
-            if "battery" in battery:
-                level = battery.pop("battery")
-                values["batteryPercent"] = level
-                values["battery"] = "low" if level <= 15 else "ok"
-            values.update(battery)
-        data = await self._read(client, available, protocol.AVAILABLE_MODES)
-        if data:
-            values["brushing_modes"] = ",".join(
+        for uuid, parse in (
+            (protocol.MODEL_ID, self._model_readings),
+            (protocol.BATTERY, self._battery_readings),
+            (protocol.AVAILABLE_MODES, self._modes_readings),
+            (protocol.PACER, self._pacer_readings),
+            (protocol.RING_COLOR, self._ring_readings),
+            (protocol.REFILL, protocol.parse_refill),
+            (protocol.CLOCK, self._clock_readings),
+            (protocol.SESSION, self._session_readings),
+        ):
+            data = await self._read(client, available, uuid)
+            if data:
+                values.update(parse(data))
+        if values:
+            await self._update_readings_if_changed(values)
+
+    def _model_readings(self, data):
+        model = protocol.parse_model(data)
+        if not model:
+            return {}
+        self._protocol = model["protocol"]
+        return {
+            "model": protocol.model_name(model["model"]),
+            "protocol": model["protocol"],
+            "firmware": model["firmware"],
+        }
+
+    def _battery_readings(self, data):
+        values = protocol.parse_battery(data, self._protocol)
+        if "battery" in values:
+            level = values.pop("battery")
+            values["batteryPercent"] = level
+            values["battery"] = "low" if level <= 15 else "ok"
+        return values
+
+    def _modes_readings(self, data):
+        return {
+            "brushing_modes": ",".join(
                 protocol.mode_name(self._protocol, mode)
                 for mode in protocol.parse_modes(data)
             )
-        data = await self._read(client, available, protocol.PACER)
-        if data:
-            times = protocol.parse_pacer(data)
-            if times:
-                values["pacer"] = ",".join(str(item) for item in times)
-                values["brushing_target"] = sum(times)
-        data = await self._read(client, available, protocol.RING_COLOR)
-        if data:
-            color = protocol.parse_ring_color(data)
-            if color:
-                values["ring_color"] = color
-        data = await self._read(client, available, protocol.REFILL)
-        if data:
-            values.update(protocol.parse_refill(data))
-        data = await self._read(client, available, protocol.CLOCK)
-        if data:
-            clock = protocol.parse_clock(data)
-            if clock is not None:
-                local = clock.astimezone()
-                values["clock"] = local.strftime("%Y-%m-%d %H:%M:%S")
-                values["clock_offset"] = round(
-                    (clock - datetime.datetime.now(datetime.timezone.utc))
-                    .total_seconds()
-                )
-        data = await self._read(client, available, protocol.SESSION)
-        if data:
-            values.update(self._session_readings(data))
-        if values:
-            await self._update_readings_if_changed(values)
+        }
+
+    @staticmethod
+    def _pacer_readings(data):
+        times = protocol.parse_pacer(data)
+        if not times:
+            return {}
+        return {
+            "pacer": ",".join(str(item) for item in times),
+            "brushing_target": sum(times),
+        }
+
+    @staticmethod
+    def _ring_readings(data):
+        color = protocol.parse_ring_color(data)
+        return {"ring_color": color} if color else {}
+
+    @staticmethod
+    def _clock_readings(data):
+        clock = protocol.parse_clock(data)
+        if clock is None:
+            return {}
+        now = datetime.datetime.now(datetime.timezone.utc)
+        return {
+            "clock": clock.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+            "clock_offset": round((clock - now).total_seconds()),
+        }
 
     def _session_readings(self, data):
         session = protocol.parse_session(data, self._protocol)
