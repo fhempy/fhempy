@@ -1,5 +1,18 @@
 [
  {
+  "id": "oralb",
+  "version": "2.35.0",
+  "date": "2026-12-21",
+  "changes": [
+   "New module for Oral-B Bluetooth toothbrushes"
+  ],
+  "added": {
+   "version": "2.35.0",
+   "date": "2026-12-21"
+  },
+  "new": true
+ },
+ {
   "id": "fresh_ui",
   "version": "2.34.4",
   "date": "2026-12-20",
@@ -470,19 +483,6 @@
    "Back off while the sensor isn't reachable",
    "Keep the library imports"
   ],
-  "new": false
- },
- {
-  "id": "mqtt_ha_discovery",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the MQTT broker isn't reachable"
-  ],
-  "added": {
-   "version": "0.1.646",
-   "date": "2023-04-11"
-  },
   "new": false
  }
 ]
