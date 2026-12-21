@@ -1,6 +1,6 @@
 {
   "requirements": [
-    "bleak==3.0.2",
+    "bleak==3.1.0",
     "bluetooth-adapters==2.4.0"
   ],
   "installer": {
