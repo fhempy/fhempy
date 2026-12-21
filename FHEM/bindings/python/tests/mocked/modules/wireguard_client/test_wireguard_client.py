@@ -1170,3 +1170,77 @@ def test_helper_takes_tunnel_over_under_its_name(tmp_path, mocker):
     own.write_text(helper.CLIENT_MARKER)
     assert helper.client_cmd_remove("wgcvpn") == 0
     assert not own.exists()
+
+
+# --- QR code photo read by fhempy ---
+
+
+def blurred_photo(text):
+    """a slightly blurred, low contrast photo of a QR code on a screen"""
+    import io
+
+    import segno
+    from PIL import Image, ImageEnhance, ImageFilter
+
+    buffer = io.BytesIO()
+    segno.make(text, error="l").save(buffer, kind="png", scale=4, border=4)
+    buffer.seek(0)
+    code = Image.open(buffer).convert("L")
+    code = code.resize((code.width * 5, code.height * 5), Image.Resampling.BILINEAR)
+    code = code.rotate(8, expand=True, fillcolor=200)
+    photo = Image.new("L", (4000, 3000), 120)
+    photo.paste(code, (1200, 600))
+    photo = photo.filter(ImageFilter.GaussianBlur(10))
+    photo = ImageEnhance.Contrast(photo).enhance(0.6)
+    out = io.BytesIO()
+    photo.convert("RGB").save(out, format="JPEG", quality=92)
+    return out.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_qr_reader_reads_blurred_photo():
+    import zxingcpp
+
+    from fhempy.lib.wireguard import qr_reader
+
+    await check_and_install_dependencies(qr_reader.DEPENDENCIES)
+    text = fritzbox_conf()
+    raw = await asyncio.to_thread(blurred_photo, text)
+    from PIL import Image
+    import io
+
+    # a plain read finds nothing, the sharpened copies do
+    plain = await asyncio.to_thread(zxingcpp.read_barcodes, Image.open(io.BytesIO(raw)))
+    assert not plain
+    assert await asyncio.to_thread(qr_reader.read_qr, raw) == text
+
+
+@pytest.mark.asyncio
+async def test_import_from_qr_photo(module):
+    raw = await asyncio.to_thread(blurred_photo, fritzbox_conf())
+    image = base64.b64encode(raw).decode().rstrip("=")
+    answer = await module.set_read_qr(module.hash, {"image": image})
+    assert answer == "CONF:" + fritzbox_conf()
+    import io
+
+    import segno
+
+    buffer = io.BytesIO()
+    segno.make("hello", error="l").save(buffer, kind="png", scale=6)
+    image = base64.b64encode(buffer.getvalue()).decode()
+    answer = await module.set_read_qr(module.hash, {"image": image})
+    assert "not a WireGuard configuration" in answer
+    buffer = io.BytesIO()
+    from PIL import Image
+
+    Image.new("RGB", (200, 200), "white").save(buffer, format="PNG")
+    image = base64.b64encode(buffer.getvalue()).decode()
+    assert "No QR code found" in await module.set_read_qr(module.hash, {"image": image})
+    assert (await module.set_read_qr(module.hash, {"image": "bm9wZQ"})).startswith(
+        "ERROR"
+    )
+    assert (await module.set_read_qr(module.hash, {"image": "!!"})) == (
+        "ERROR: not an image"
+    )
+    page = module.detail_html()
+    assert "wgcQr(this" in page and "data-dev=" in page
