@@ -1,6 +1,6 @@
 {
   "requirements": [
-    "asyncssh==2.24.2",
+    "asyncssh==2.25.0",
     "segno==1.6.6"
   ],
   "installer": {
