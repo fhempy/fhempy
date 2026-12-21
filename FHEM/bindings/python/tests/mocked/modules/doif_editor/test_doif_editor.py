@@ -484,6 +484,8 @@ class FakeFhem:
             return ""
         if "while (defined($defs{$n}))" in cmd:
             return "di_new"
+        if "CommandRename" in cmd:
+            return getattr(self, "send_answer", "")
         return ""
 
 
@@ -898,5 +900,27 @@ async def test_pause_rule(mocker, tmp_path, monkeypatch):
     assert list(module.data["paused"]) == ["di_hall"]
     module.handle_global("DELETED di_hall")
     assert module.data["paused"] == {}
+
+    # rename: FHEM renames, the RENAMED event moves the versions along
+    assert "invalid name" in await module.set_rename_rule(
+        hash, {"rule": "di_light", "new_name": "bad name"}
+    )
+    assert "not found" in await module.set_rename_rule(
+        hash, {"rule": "missing", "new_name": "di_other"}
+    )
+    fake.commands.clear()
+    module.data["versions"]["di_light"] = [{"ts": 1, "def": "x", "type": "DOIF"}]
+    result = await module.set_rename_rule(
+        hash, {"rule": "di_light", "new_name": "di_flur"}
+    )
+    assert json.loads(result) == {"ok": True, "name": "di_flur"}
+    assert any("CommandRename(undef, 'di_light di_flur')" in c for c in fake.commands)
+    module.handle_global("RENAMED di_light di_flur")
+    assert "di_light" not in module.data["versions"]
+    assert module.data["versions"]["di_flur"][0]["def"] == "x"
+    fake.send_answer = "exists"
+    assert "already exists" in await module.set_rename_rule(
+        hash, {"rule": "di_light", "new_name": "di_flur"}
+    )
     await asyncio.sleep(0.05)
     await module.Undefine(hash)

@@ -47,6 +47,7 @@
       planEmpty: "Heute ist nichts mehr geplant.", nowLine: "jetzt", planTimer: "Zeitpunkt", planWait: "Wartezeit endet",
       planDone: "ausgeführt", planAt: "at", noChanges: "Noch keine Änderungen.", c_created: "angelegt", c_saved: "gespeichert",
       c_modified: "in FHEM geändert", c_defined: "in FHEM angelegt", c_deleted: "gelöscht", c_renamed: "umbenannt",
+      rename: "Umbenennen", renameTitle: "{r} umbenennen", renameHelp: "Neuer FHEM-Name der Regel (nur Buchstaben, Ziffern, Punkt und _). Der Anzeigename oben links bleibt.", renameBad: "Nur Buchstaben, Ziffern, Punkt und _ erlaubt", renameSaveFirst: "Bitte zuerst speichern", renamedTo: "Umbenannt in {n}",
       c_restored: "wiederhergestellt", c_enabled: "eingeschaltet", c_disabled: "ausgeschaltet", c_paused: "pausiert bis", c_resumed: "Pause beendet",
       pause: "Pausieren", pausedUntil: "pausiert bis {t}", resume: "Fortsetzen", pauseTitle: "{r} pausieren",
       pauseHelp: "Die Regel wird ausgeschaltet und schaltet sich danach von selbst wieder ein.", pauseClock: "Oder bis Uhrzeit",
@@ -126,6 +127,7 @@
       planEmpty: "Nothing more planned for today.", nowLine: "now", planTimer: "Time", planWait: "Wait ends",
       planDone: "executed", planAt: "at", noChanges: "No changes yet.", c_created: "created", c_saved: "saved",
       c_modified: "changed in FHEM", c_defined: "created in FHEM", c_deleted: "deleted", c_renamed: "renamed",
+      rename: "Rename", renameTitle: "Rename {r}", renameHelp: "New FHEM name of the rule (only letters, digits, dot and _). The display name at the top left stays.", renameBad: "Only letters, digits, dot and _ are allowed", renameSaveFirst: "Please save first", renamedTo: "Renamed to {n}",
       c_restored: "restored", c_enabled: "switched on", c_disabled: "switched off", c_paused: "paused until", c_resumed: "pause ended",
       pause: "Pause", pausedUntil: "paused until {t}", resume: "Resume", pauseTitle: "Pause {r}",
       pauseHelp: "The rule is switched off and comes back on by itself afterwards.", pauseClock: "Or until a time",
@@ -1598,6 +1600,7 @@
       ".st-title input{border:0;font-size:18px;font-weight:700;color:var(--tx);background:transparent;padding:2px 6px;margin-left:-6px;border-radius:8px;min-width:0;width:100%;max-width:520px;font-family:inherit}" +
       ".st-title input:hover,.st-title input:focus{background:var(--line2);outline:0}" +
       ".st-title .sub{display:flex;gap:8px;align-items:center;color:var(--mu);font-size:12px;flex-wrap:wrap}" +
+      ".st-rn{border:0;background:transparent;color:inherit;font:inherit;padding:0 2px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;border-radius:4px}.st-rn:hover{color:var(--blue);background:var(--blue2)}.st-rn .rg-i.s{width:12px;height:12px}" +
       ".st-title .sub input{font-size:12px;font-weight:500;color:var(--mu);width:auto;padding:0 6px;height:20px;margin:0}" +
       ".st-pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:11px;font-size:12px;font-weight:600;background:var(--line2);color:var(--mu);white-space:nowrap}" +
       ".st-pill.g{background:var(--green2);color:var(--green)}.st-pill.a{background:var(--amber2);color:#9A5B00}.st-pill.r{background:var(--red2);color:var(--red)}" +
@@ -1790,7 +1793,7 @@
     var h = '<div class="st-top">' +
       '<button class="st-ib" data-s="close" title="' + attr(t("back")) + '">' + icon("back") + "</button>" +
       '<div class="st-title"><input data-meta="alias" value="' + attr(r.attrs.alias || (r.isNew ? "" : r.name)) + '" placeholder="' + attr(t("newAuto")) + '">' +
-      '<div class="sub">' + (r.isNew ? "" : '<span>' + esc(r.type + " · " + r.name) + "</span>") +
+      '<div class="sub">' + (r.isNew ? "" : '<span>' + esc(r.type) + ' · <button type="button" class="st-rn" data-s="rename" title="' + attr(t("rename")) + '">' + esc(r.name) + icon("edit", "s") + "</button></span>") +
       '<input data-meta="room" list="stRooms" size="' + Math.max(6, roomOf(r.attrs.room).length + 2) + '" value="' + attr(roomOf(r.attrs.room)) + '" placeholder="' + attr(t("room_")) + '"><datalist id="stRooms">' +
       (S.overview.rooms || []).map(function (x) { return '<option value="' + attr(x) + '">'; }).join("") + "</datalist>" +
       (S.dirty ? '<span class="st-pill a">' + esc(t("unsaved")) + "</span>" : r.isNew ? "" : '<span class="st-pill g">' + esc(t("saved")) + "</span>") + "</div></div>" +
@@ -2455,7 +2458,37 @@
     if ($b.length) $b[0].scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
+  // Ctrl+S saves while the title or room field still has the focus: their
+  // change event didn't fire yet, blur fires it
+  function readMeta() {
+    var a = document.activeElement;
+    if (a && $(a).is("#fhempyStudio [data-meta]")) a.blur();
+  }
+  function renameRule() {
+    var r = S.rule;
+    if (!r || r.isNew) return;
+    readMeta();
+    if (S.dirty) { toast(t("renameSaveFirst")); return; }
+    var body = '<p class="rg-mu" style="margin:0 0 12px">' + esc(t("renameHelp")) + '</p><input class="rg-input" data-rnname value="' + attr(r.name) + '" style="width:100%">';
+    var $dim = modal(t("renameTitle", { r: r.attrs.alias || r.name }), body, function ($b) {
+      var v = $.trim($b.find("[data-rnname]").val());
+      if (!/^[A-Za-z0-9._]+$/.test(v)) { toast(t("renameBad")); return false; }
+      if (v === r.name) return true;
+      setCmd("rename_rule " + r.name + " " + v, function (err, data) {
+        if (err) { toast(err); return; }
+        var name = (data && data.name) || v;
+        toast(t("renamedTo", { n: name }));
+        S.catalog = null;
+        loadOverview(function () { openRule(name, true); });
+      });
+      return true;
+    }, t("rename"));
+    $dim.find("[data-rnname]").trigger("focus").trigger("select");
+    $dim.on("keydown", "[data-rnname]", function (e) { if (e.key === "Enter") { e.preventDefault(); $dim.find("[data-ok]").trigger("click"); } });
+  }
+
   function saveStudio() {
+    readMeta();
     var r = S.rule;
     if (!S.pro && S.model && S.model.mode === "fhem" && !S.model.error) {
       var miss = missingList();
@@ -2547,6 +2580,7 @@
           if (S.dirty && !window.confirm(S.lang === "DE" ? "Änderungen verwerfen?" : "Discard changes?")) return;
           closeRule(); break;
         case "save": saveStudio(); break;
+        case "rename": renameRule(); break;
         case "undo": undo(true); break;
         case "redo": undo(false); break;
         case "enable":
