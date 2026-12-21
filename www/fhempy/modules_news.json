@@ -1,13 +1,37 @@
 [
  {
-  "id": "openwrt",
-  "version": "2.33.1",
-  "date": "2026-12-18",
+  "id": "fresh_ui",
+  "version": "2.34.4",
+  "date": "2026-12-20",
   "changes": [
-   "Back up the router settings into FHEM and restore them",
-   "Data usage per device today and this month",
-   "Package and firmware updates of the router",
-   "Pause the internet of a device and block it at times"
+   "Rooms on start page with touchpad style, all rooms when none is real"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
+  "id": "matter",
+  "version": "2.34.4",
+  "date": "2026-12-20",
+  "changes": [
+   "Failed matter_refresh sets lastError instead of task error"
+  ],
+  "added": {
+   "version": "2.0.0",
+   "date": "2026-10-16"
+  },
+  "new": false
+ },
+ {
+  "id": "openwrt",
+  "version": "2.34.0",
+  "date": "2026-12-19",
+  "changes": [
+   "Move traffic rules and show them as a table",
+   "Parallel state saves no longer fail"
   ],
   "added": {
    "version": "2.32.0",
@@ -17,16 +41,16 @@
  },
  {
   "id": "netzburgenland_smartmeter",
-  "version": "2.33.0",
-  "date": "2026-12-17",
+  "version": "2.33.2",
+  "date": "2026-12-18",
   "changes": [
-   "New module for the Netz Burgenland smart meter"
+   "Energy chart with day/week/month/year views"
   ],
   "added": {
    "version": "2.33.0",
    "date": "2026-12-17"
   },
-  "new": true
+  "new": false
  },
  {
   "id": "timeline",
@@ -88,20 +112,6 @@
   "added": {
    "version": "0.1.301",
    "date": "2022-05-01"
-  },
-  "new": false
- },
- {
-  "id": "matter",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Update matter-server to 1.6.1",
-   "Device reports mark an offline node available again"
-  ],
-  "added": {
-   "version": "2.0.0",
-   "date": "2026-10-16"
   },
   "new": false
  },
@@ -473,15 +483,6 @@
    "version": "0.1.646",
    "date": "2023-04-11"
   },
-  "new": false
- },
- {
-  "id": "nespresso_ble",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Reconnect when the machine advertises, back off instead of a connect every 5 minutes"
-  ],
   "new": false
  }
 ]

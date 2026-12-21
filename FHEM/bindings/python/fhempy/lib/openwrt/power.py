@@ -127,9 +127,13 @@ class PowerMixin:
         name = self.js_name()
         wan = self.wan or {}
         up = wan.get("up", bool(self.wan_ip()))
+        if self.internet_ok():
+            light = "on"
+        else:
+            light = "warn" if up else "off"
         rows = [
             ui.row(
-                "on" if self.internet_ok() else ("warn" if up else "off"),
+                light,
                 "Internet " + ("reachable" if self.internet_ok() else "not reachable"),
                 ui.meta(
                     "WAN up" if up else "WAN down",

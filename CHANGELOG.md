@@ -2,6 +2,91 @@
 
 <!-- version list -->
 
+## v2.34.4 (2026-12-20)
+
+### Bug Fixes
+
+- **core**: Valid Perl when no FHEM module file changed
+  ([#1390](https://github.com/fhempy/fhempy/pull/1390),
+  [`a7a945f`](https://github.com/fhempy/fhempy/commit/a7a945f22465ecab7150aed9b5abbe84fbbb306c))
+
+- **fresh_ui**: Rooms on start page with touchpad style, all rooms when none is real
+  ([#1392](https://github.com/fhempy/fhempy/pull/1392),
+  [`4657779`](https://github.com/fhempy/fhempy/commit/46577799441bfd8e3c24bc64e92f199fcc1d27bf))
+
+- **matter**: Failed matter_refresh sets lastError instead of task error
+  ([#1391](https://github.com/fhempy/fhempy/pull/1391),
+  [`ba63006`](https://github.com/fhempy/fhempy/commit/ba63006ecec22486a6f983b957de9497399cc86e))
+
+
+## v2.34.3 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: Rooms missing on start page and sidebar with extension links in the menu
+  ([#1387](https://github.com/fhempy/fhempy/pull/1387),
+  [`84350dc`](https://github.com/fhempy/fhempy/commit/84350dcd29d874cbd9592486750eda568bd40271))
+
+
+## v2.34.2 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: DevStateIcon commands on cards and device page, one font in all tabs, no stale
+  stylesheet ([#1386](https://github.com/fhempy/fhempy/pull/1386),
+  [`031cb7f`](https://github.com/fhempy/fhempy/commit/031cb7f008dee506fe489c2050f1e9ef86304e2b))
+
+
+## v2.34.1 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: Device page, plots, room names, arrange and save preview
+  ([#1385](https://github.com/fhempy/fhempy/pull/1385),
+  [`50cab50`](https://github.com/fhempy/fhempy/commit/50cab504fd6fb19297f663313737b79dcd748236))
+
+
+## v2.34.0 (2026-12-19)
+
+### Bug Fixes
+
+- **openwrt**: Parallel state saves no longer fail
+  ([#1383](https://github.com/fhempy/fhempy/pull/1383),
+  [`b8a5e8b`](https://github.com/fhempy/fhempy/commit/b8a5e8b37f5592f119a349f5447120e0df13b929))
+
+### Features
+
+- **fhemweb_theme**: Modern look for FHEMWEB ([#1382](https://github.com/fhempy/fhempy/pull/1382),
+  [`b661bc5`](https://github.com/fhempy/fhempy/commit/b661bc5defe70053b562dfecd442026203ad6b47))
+
+- **fresh_ui**: Rename fhemweb_theme to fresh_ui, fixes from a full click test
+  ([#1384](https://github.com/fhempy/fhempy/pull/1384),
+  [`97abdcf`](https://github.com/fhempy/fhempy/commit/97abdcf23820975a38e0a435194242c47207d114))
+
+- **openwrt**: Move traffic rules and show them as a table
+  ([#1381](https://github.com/fhempy/fhempy/pull/1381),
+  [`c67c0ba`](https://github.com/fhempy/fhempy/commit/c67c0ba4cdb8dcf54d9397e076145531b8aa572f))
+
+
+## v2.33.2 (2026-12-18)
+
+### Bug Fixes
+
+- **openwrt**: Ad blocker on/off as LuCI and GL.iNet show it, full-width card
+  ([#1378](https://github.com/fhempy/fhempy/pull/1378),
+  [`0c63298`](https://github.com/fhempy/fhempy/commit/0c632981c2893204d7ea4bdd5e3aa1f6ac0087b5))
+
+- **openwrt**: SonarCloud findings (password literal, regexes, IP literals, complexity)
+  ([#1380](https://github.com/fhempy/fhempy/pull/1380),
+  [`d1c18b8`](https://github.com/fhempy/fhempy/commit/d1c18b85740eead3ee639153ef4340d66b587675))
+
+### Features
+
+- **netzburgenland_smartmeter**: Energy chart with day/week/month/year views
+  ([#1379](https://github.com/fhempy/fhempy/pull/1379),
+  [`49e810f`](https://github.com/fhempy/fhempy/commit/49e810f2816861ccc4b9b87b573efc882a36f73e))
+
+
 ## v2.33.1 (2026-12-18)
 
 ### Features

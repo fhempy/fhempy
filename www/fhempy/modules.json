@@ -88,6 +88,15 @@
   "icon": "🧩"
  },
  {
+  "id": "fresh_ui",
+  "title": "Fresh UI",
+  "description": "Modern look for FHEMWEB: sidebar, rooms as cards, clear device pages, Ctrl+K command bar, light and dark mode, works on phones",
+  "category": "tools",
+  "name": "fresh_ui",
+  "single": true,
+  "icon": "✨"
+ },
+ {
   "id": "habits",
   "title": "Habits",
   "description": "Learns what you switch by hand (e.g. light on when the motion sensor triggers) and suggests it as automation after it would have been right 3 times in a row",
@@ -1333,6 +1342,21 @@
   "category": "bt",
   "name": "fitness",
   "icon": "❤️",
+  "params": [
+   {
+    "label": "Bluetooth address (MAC)",
+    "placeholder": "AA:BB:CC:DD:EE:FF",
+    "help": "Bluetooth address, e.g. A4:C1:38:12:34:56. Autodiscovery finds most devices on its own."
+   }
+  ]
+ },
+ {
+  "id": "oralb",
+  "title": "Oral-B toothbrush",
+  "description": "Oral-B iO, Genius and Smart toothbrushes: live brushing time, mode, pressure, battery, last session and settings (ring colour, brushing time, modes)",
+  "category": "bt",
+  "name": "toothbrush",
+  "icon": "🪥",
   "params": [
    {
     "label": "Bluetooth address (MAC)",

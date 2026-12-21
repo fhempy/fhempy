@@ -24,8 +24,9 @@ for f in /var/run/ddns/*.ip; do
   [ -e "$f" ] && echo "$(basename "$f" .ip) $(cat "$f")"
 done"""
 # providers of ddns-scripts-services, the most used first
+DUCKDNS = "duckdns.org"
 SERVICES = [
-    "duckdns.org",
+    DUCKDNS,
     "dynv6.com",
     "desec.io",
     "ipv64.net",
@@ -88,13 +89,14 @@ class DdnsMixin:
             "argsh": ["name", "service", "domain", "username", "password"],
             "params": {
                 "name": {"optional": False},
-                "service": {"default": "duckdns.org", "optional": True},
+                "service": {"default": DUCKDNS, "optional": True},
                 "domain": {"default": "", "optional": True},
                 "username": {"default": "", "optional": True},
                 "password": {"default": "", "optional": True},
             },
             "help": "Keep a DynDNS name up to date, e.g. <code>ddns_add home "
-            "service=duckdns.org domain=myhome.duckdns.org password=TOKEN</code>.",
+            "service=duckdns.org domain=myhome.duckdns.org</code>, the token "
+            "of the provider goes into the password field.",
         },
         "ddns_on": {"args": ["name"], "help": "Switch a DynDNS entry on."},
         "ddns_off": {"args": ["name"], "help": "Switch a DynDNS entry off."},
@@ -151,7 +153,7 @@ class DdnsMixin:
         if self.ddns_run()[0] == "missing":
             return "ddns-scripts are not installed: set ddns_install"
         username = str(params.get("username") or "")
-        if not username and service == "duckdns.org":
+        if not username and service == DUCKDNS:
             # duckdns needs no user, ddns-scripts wants one anyway
             username = "NA"
         section = f"{PREFIX}_{label}"
@@ -207,47 +209,47 @@ class DdnsMixin:
         batch.delete("ddns", entry["section"])
         return await self.ddns_apply(batch)
 
+    def ddns_row(self, name, entry, ips):
+        key = js_text(entry["section"])
+        ip = ips.get(entry["section"])
+        if not entry["enabled"]:
+            status = "off"
+        elif ip:
+            status = f"registered {html.escape(ip)}"
+        else:
+            status = "waiting for the first update"
+        title = html.escape(entry["domain"] or entry["label"])
+        if entry["vendor"]:
+            title += " " + ui.badge("GL.iNet")
+        elif not entry["own"]:
+            title += " " + ui.badge("LuCI")
+        items = []
+        if entry["own"]:
+            items.append(
+                ui.item(
+                    "Remove",
+                    f'owCmd({name},"ddns_remove {entry["section"]}",true)',
+                    danger=True,
+                )
+            )
+        return ui.row(
+            "on" if entry["enabled"] and ip else "off",
+            title,
+            ui.meta(html.escape(entry["service"]), status),
+            ui.switch(
+                entry["enabled"],
+                f'owSwitch(this,{name},"ddns_on "+{key},"ddns_off "+{key})',
+            )
+            + ui.menu(items),
+        )
+
     def ddns_html(self):
         name = self.js_name()
         state, ips = self.ddns_run()
         if state == "missing" and not self.uci.get("ddns"):
             # offered in "More functions" (System)
             return ""
-        rows = []
-        for entry in entries(self.uci):
-            key = js_text(entry["section"])
-            ip = ips.get(entry["section"])
-            status = (
-                f"registered {html.escape(ip)}"
-                if entry["enabled"] and ip
-                else ("waiting for the first update" if entry["enabled"] else "off")
-            )
-            title = html.escape(entry["domain"] or entry["label"])
-            if entry["vendor"]:
-                title += " " + ui.badge("GL.iNet")
-            elif not entry["own"]:
-                title += " " + ui.badge("LuCI")
-            items = []
-            if entry["own"]:
-                items.append(
-                    ui.item(
-                        "Remove",
-                        f'owCmd({name},"ddns_remove {entry["section"]}",true)',
-                        danger=True,
-                    )
-                )
-            rows.append(
-                ui.row(
-                    "on" if entry["enabled"] and ip else "off",
-                    title,
-                    ui.meta(html.escape(entry["service"]), status),
-                    ui.switch(
-                        entry["enabled"],
-                        f'owSwitch(this,{name},"ddns_on "+{key},"ddns_off "+{key})',
-                    )
-                    + ui.menu(items),
-                )
-            )
+        rows = [self.ddns_row(name, entry, ips) for entry in entries(self.uci)]
         form = ui.form(
             name,
             "ddns_add",
@@ -256,7 +258,7 @@ class DdnsMixin:
             )
             + ui.field(
                 "Provider",
-                ui.select("service", [(s, s) for s in SERVICES], "duckdns.org"),
+                ui.select("service", [(s, s) for s in SERVICES], DUCKDNS),
             )
             + ui.field(
                 "Domain",

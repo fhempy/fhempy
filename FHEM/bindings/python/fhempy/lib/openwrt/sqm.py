@@ -40,6 +40,10 @@ def parse_mbit(value, what):
     return int(number * 1000)
 
 
+def optional_mbit(params, key):
+    return parse_mbit(params[key], key) if params.get(key) else None
+
+
 class SqmMixin:
     SETS = {
         "sqm": {
@@ -85,52 +89,51 @@ class SqmMixin:
         await self.refresh()
         return None
 
+    def sqm_on_batch(self, name, opts, download, upload):
+        """batch which switches the queue on (fhempy's own one if the router
+        has none yet)"""
+        if not (download or opts.get("download")) or not (upload or opts.get("upload")):
+            raise ValueError("download= and upload= are needed (Mbit/s)")
+        batch = uci.Batch()
+        if not name:
+            device = self.wan_device()
+            if not device:
+                raise ValueError("No WAN port found")
+            name = OWN
+            batch.section(
+                "sqm",
+                OWN,
+                "queue",
+                interface=device,
+                qdisc="cake",
+                script="piece_of_cake.qos",
+                linklayer="none",
+            )
+        batch.option("sqm", name, "enabled", True)
+        if download:
+            batch.option("sqm", name, "download", str(download))
+        if upload:
+            batch.option("sqm", name, "upload", str(upload))
+        return batch
+
     async def set_sqm(self, hash, params):
         await self.ensure_state()
         if not self.sqm_installed():
             return "sqm-scripts are not installed: set sqm_install"
         on = params.get("state") != "off"
         name, opts = self.sqm_queue()
-        batch = uci.Batch()
         try:
-            download = (
-                parse_mbit(params["download"], "download")
-                if params.get("download")
-                else None
-            )
-            upload = (
-                parse_mbit(params["upload"], "upload") if params.get("upload") else None
-            )
+            download = optional_mbit(params, "download")
+            upload = optional_mbit(params, "upload")
+            if on:
+                batch = self.sqm_on_batch(name, opts, download, upload)
+            elif name:
+                batch = uci.Batch()
+                batch.option("sqm", name, "enabled", False)
+            else:
+                return None
         except ValueError as err:
             return str(err)
-        if on:
-            if not (download or opts.get("download")) or not (
-                upload or opts.get("upload")
-            ):
-                return "download= and upload= are needed (Mbit/s)"
-            if not name:
-                device = self.wan_device()
-                if not device:
-                    return "No WAN port found"
-                name = OWN
-                batch.section(
-                    "sqm",
-                    OWN,
-                    "queue",
-                    interface=device,
-                    qdisc="cake",
-                    script="piece_of_cake.qos",
-                    linklayer="none",
-                )
-            batch.option("sqm", name, "enabled", True)
-            if download:
-                batch.option("sqm", name, "download", str(download))
-            if upload:
-                batch.option("sqm", name, "upload", str(upload))
-        elif name:
-            batch.option("sqm", name, "enabled", False)
-        else:
-            return None
         try:
             await self.apply(batch)
             await self.router.check(RESTART, limit=60)

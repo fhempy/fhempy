@@ -134,6 +134,14 @@ def apply_batch(state, text):
             config[parts[1]] = {".type": value}
         elif verb == "set":
             config[parts[1]][parts[2]] = value
+        elif verb == "reorder":
+            # like uci: take the section out, insert it at this index
+            items = list(config.items())
+            entry = next(i for i in items if i[0] == parts[1])
+            items.remove(entry)
+            items.insert(int(raw), entry)
+            config.clear()
+            config.update(items)
         elif verb == "add_list":
             old = config[parts[1]].get(parts[2])
             old = [] if old is None else old if isinstance(old, list) else [old]
@@ -145,7 +153,7 @@ def apply_batch(state, text):
 class FakeRouter:
     def __init__(self, logger, name):
         self.uci = base_uci()
-        self.wan_address = "203.0.113.9"
+        self.wan_address = "81.200.10.9"
         self.dnsmasq = True
         self.commands = []
         self.batches = []
@@ -411,7 +419,7 @@ async def module(mocker, tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_clients_and_status(module):
     assert readings()["firmware"] == "OpenWrt 24.10.4"
-    assert readings()["wan_ip"] == "203.0.113.9"
+    assert readings()["wan_ip"] == "81.200.10.9"
     assert readings()["clients"] == 1
     assert readings()["clients_wifi"] == 1
     assert readings()["vpn_server"] == "off"
@@ -487,7 +495,7 @@ async def test_vpn_server_and_clients(module):
     assert keys.public_key(peer["private_key"]) == peer["public_key"]
     conf = await module.get_client_config(module.hash, {"name": "Phone"})
     assert "Address = 10.99.7.2/32" in conf
-    assert "Endpoint = 203.0.113.9:51820" in conf
+    assert "Endpoint = 81.200.10.9:51820" in conf
     assert "AllowedIPs = 10.99.7.0/24, 192.168.1.0/24" in conf
     assert "DNS =" not in conf
 
@@ -1152,7 +1160,7 @@ async def test_port_forward(module):
     answer = await module.set_port_forward(
         module.hash, {"device": "phone-anna", "port": "8443", "to_port": "443"}
     )
-    assert answer == "Reachable from the internet at port 8443 (203.0.113.9)"
+    assert answer == "Reachable from the internet at port 8443 (81.200.10.9)"
     fwd = uci["firewall"]["fh_fwd_phone_anna_8443"]
     assert fwd["target"] == "DNAT" and fwd["src"] == "wan" and fwd["dest"] == "lan"
     assert fwd["src_dport"] == "8443" and fwd["dest_port"] == "443"
@@ -1467,7 +1475,7 @@ async def test_wan_problem_names_the_real_cause(module):
     grade NAT; only 100.64.0.0/10 is carrier grade NAT"""
     await module.set_vpn_server_on(module.hash, {})
     assert module.problem() is None
-    assert module.endpoint() == "203.0.113.9"
+    assert module.endpoint() == "81.200.10.9"
 
     module.router.wan_address = "192.168.86.23"
     await module.update()
@@ -1536,20 +1544,20 @@ async def test_wan_access(module):
     )
     module.router.batches.clear()
     assert (
-        await module.set_wan_access(module.hash, {"sources": "home, 203.0.113.7"})
+        await module.set_wan_access(module.hash, {"sources": "home, 81.200.10.7"})
         is None
     )
     batch = "\n".join(module.router.batches)
     assert "set firewall.fh_wan_access=rule" in batch
     assert "add_list firewall.fh_wan_access.src_ip='192.168.86.0/24'" in batch
-    assert "add_list firewall.fh_wan_access.src_ip='203.0.113.7'" in batch
+    assert "add_list firewall.fh_wan_access.src_ip='81.200.10.7'" in batch
     assert "dest_port='80 443 22'" in batch
     assert "delete dropbear.main.Interface" in batch
     rule = module.router.uci["firewall"]["fh_wan_access"]
     assert rule["src"] == "wan" and rule["target"] == "ACCEPT"
     page = module.detail_html()
     assert "LuCI and SSH" in page and "home network (192.168.86.0/24)" in page
-    assert "value='home, 203.0.113.7'" in page
+    assert "value='home, 81.200.10.7'" in page
 
     module.router.batches.clear()
     await module.set_wan_access(module.hash, {"sources": "home", "services": "luci"})
@@ -1715,6 +1723,63 @@ async def test_traffic_rules(module):
     assert "fh_rule_nogames" not in fw
 
 
+def rule_order(fw):
+    return [name for name, s in fw.items() if s.get(".type") == "rule"]
+
+
+@pytest.mark.asyncio
+async def test_traffic_rules_order(module):
+    """rules are shown in the order of the router as a table and can be
+    moved, zones and forwardings in between keep their place"""
+    fw = module.router.uci["firewall"]
+    fw["cfg0c"] = {".type": "rule", "name": "Allow-Ping", "src": "wan"}
+    fw["cfg0d"] = {".type": "forwarding", "src": "lan", "dest": "wan"}
+    fw["cfg0e"] = {".type": "rule", "name": "Allow-DHCP", "src": "wan"}
+    for name in ("a", "b"):
+        assert await module.set_rule_add(module.hash, {"name": name}) is None
+    assert (
+        await module.set_rule_add(
+            module.hash, {"name": "c", "device": "phone-anna", "dest_ip": "1.2.3.4"}
+        )
+        is None
+    )
+    start = rule_order(fw)
+    assert start[-3:] == ["fh_rule_a", "fh_rule_b", "fh_rule_c"]
+    page = module.detail_html()
+    assert "owRuleHead" in page and "data-label='Source'" in page
+    assert "phone-anna" in page and "1.2.3.4" in page
+    assert page.index("Allow-Ping") < page.index("Allow-DHCP") < page.index("fhempy a")
+    assert "rule_move" in page and "owRuleDrag" in page
+
+    move = module.set_rule_move
+    assert await move(module.hash, {"name": "c", "position": "top"}) is None
+    assert rule_order(fw)[0] == "fh_rule_c"
+    assert await move(module.hash, {"name": "c", "position": "down"}) is None
+    assert rule_order(fw)[:2] == [start[0], "fh_rule_c"]
+    assert await move(module.hash, {"name": "Allow-Ping", "position": "bottom"}) is None
+    assert rule_order(fw)[-1] == "cfg0c"
+    assert await move(module.hash, {"name": "a", "position": "up"}) is None
+    order = rule_order(fw)
+    assert order.index("fh_rule_a") < order.index("cfg0e")
+    # place as a number (drag and drop)
+    assert await move(module.hash, {"name": "cfg0c", "position": "2"}) is None
+    assert rule_order(fw)[1] == "cfg0c"
+    # already there: nothing is sent
+    module.router.batches.clear()
+    assert await move(module.hash, {"name": "cfg0c", "position": "2"}) is None
+    assert not module.router.batches
+    assert "position:" in await move(module.hash, {"name": "a", "position": "99"})
+    assert "Unknown" in await move(module.hash, {"name": "zz", "position": "up"})
+    # forwarding and zones are not touched by the moves
+    assert fw["cfg0d"][".type"] == "forwarding"
+    # changing a rule again keeps its place
+    before = rule_order(fw)
+    assert (
+        await module.set_rule_add(module.hash, {"name": "c", "target": "DROP"}) is None
+    )
+    assert rule_order(fw) == before and fw["fh_rule_c"]["target"] == "DROP"
+
+
 @pytest.mark.asyncio
 async def test_parental_control(module):
     """pause a device, block it at times, show the router's own parental
@@ -1854,6 +1919,12 @@ async def test_adblock(module):
     assert await module.set_adblock(module.hash, {"state": "off"}) is None
     assert module.router.uci["adguardhome"]["config"]["enabled"] == "0"
     assert "/etc/init.d/adguardhome stop" in module.router.commands
+    # GL.iNet switched off in its interface: init script stays enabled
+    module.router.adblock = "@@ adguardhome 1 0\n\n"
+    await module.update()
+    assert readings()["adblock"] == "off"
+    page = module.detail_html()
+    assert "not running" not in page and "owCard owWide" in page
 
 
 @pytest.mark.asyncio
@@ -1880,12 +1951,12 @@ async def test_ddns(module):
             "domain": "abc123.glddns.com",
         }
     }
-    module.router.ddnsrun = "glddns 203.0.113.9"
+    module.router.ddnsrun = "glddns 81.200.10.9"
     await module.update()
     page = module.detail_html()
-    assert "abc123.glddns.com" in page and "registered 203.0.113.9" in page
+    assert "abc123.glddns.com" in page and "registered 81.200.10.9" in page
     assert "GL.iNet" in page
-    assert readings()["ddns_glddns"] == "203.0.113.9"
+    assert readings()["ddns_glddns"] == "81.200.10.9"
     assert module.endpoint() == "abc123.glddns.com"
     assert "not made by fhempy" in await module.set_ddns_remove(
         module.hash, {"name": "glddns"}
@@ -1982,18 +2053,18 @@ async def test_backup(module, mocker):
     await module.update()
     await asyncio.sleep(0.05)
     assert len(module.backups()) == 1
-    mocker.patch.object(backup.time, "strftime", lambda f, *a: "20261218-120000")
+    mocker.patch.object(backup.time, "strftime", lambda f, *a: "20991231-120000")
     assert await module.set_backup(module.hash, {}) is None
     files = module.backups()
-    assert len(files) == 2 and files[0][0] == "router-20261218-120000.tar.gz"
+    assert len(files) == 2 and files[0][0] == "router-20991231-120000.tar.gz"
     page = module.detail_html()
-    assert "Backup now" in page and "router-20261218-120000.tar.gz" in page
+    assert "Backup now" in page and "router-20991231-120000.tar.gz" in page
     assert "Unknown backup" in await module.set_backup_restore(
         module.hash, {"file": "../../etc/passwd"}
     )
     assert (
         await module.set_backup_restore(
-            module.hash, {"file": "router-20261218-120000.tar.gz"}
+            module.hash, {"file": "router-20991231-120000.tar.gz"}
         )
         is None
     )
@@ -2001,7 +2072,7 @@ async def test_backup(module, mocker):
     assert backup.RESTORE in module.router.commands
     assert (
         await module.set_backup_delete(
-            module.hash, {"file": "router-20261218-120000.tar.gz"}
+            module.hash, {"file": "router-20991231-120000.tar.gz"}
         )
         is None
     )
@@ -2190,3 +2261,21 @@ async def test_more_functions(module):
     r.adblock = "@@ adblock 1 1\n"
     await module.update()
     assert "More functions" not in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_parallel_saves(module, tmp_path):
+    """background tasks (reconnect, usage, updates, ...) save the state at the
+    same time: no save may take another one's temporary file away and the
+    newest state must win"""
+    import asyncio
+    import json
+
+    async def save(i):
+        module.config["counter"] = i
+        await module.save_config()
+
+    await asyncio.gather(*(save(i) for i in range(30)))
+    state = tmp_path / module.state_file()
+    assert json.loads(state.read_text())["counter"] == 29
+    assert not list(state.parent.glob("*.tmp"))

@@ -606,8 +606,18 @@ class matter_device:
         await fhem.readingsEndUpdate(self.hash, 1)
 
     async def set_matter_refresh(self, hash, params):
-        self.fhemdev.create_async_task(
-            self._require_controller().run_command(
+        self.fhemdev.create_async_task(self.refresh())
+
+    async def refresh(self):
+        """Interviews the device again. An unreachable device (e.g. "Operation
+        aborted", "Peer did not acknowledge") is a warning in lastError like
+        every other Matter command, not a background task error."""
+        try:
+            await self._require_controller().run_command(
                 "interview_node", node_id=self.node_id, timeout=300
             )
-        )
+        except Exception as exc:
+            self.logger.warning(f"Matter refresh failed: {exc}")
+            await fhem.readingsSingleUpdate(self.hash, "lastError", str(exc), 1)
+            return
+        await fhem.readingsSingleUpdateIfChanged(self.hash, "lastError", "none", 1)
