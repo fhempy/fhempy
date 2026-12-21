@@ -1,5 +1,142 @@
 [
  {
+  "id": "ble_monitor",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Update janus to 2.1.1"
+  ],
+  "added": {
+   "version": "0.1.272",
+   "date": "2022-04-10"
+  },
+  "new": false
+ },
+ {
+  "id": "doif_editor",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Rename rules and keep title changes on Ctrl+S"
+  ],
+  "added": {
+   "version": "2.26.0",
+   "date": "2026-11-30"
+  },
+  "new": false
+ },
+ {
+  "id": "esphome_ble_proxy",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Update Bluetooth stack (habluetooth 10, bleak 3.1)"
+  ],
+  "new": false
+ },
+ {
+  "id": "googlecast",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Update yt-dlp to 2026.12.12"
+  ],
+  "added": {
+   "version": "0.1.137",
+   "date": "2021-10-12"
+  },
+  "new": false
+ },
+ {
+  "id": "gree_climate",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Update greeclimate to 4.3.7"
+  ],
+  "added": {
+   "version": "0.1.301",
+   "date": "2022-05-01"
+  },
+  "new": false
+ },
+ {
+  "id": "object_detection",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Update ai-edge-litert to 2.5.0"
+  ],
+  "new": false
+ },
+ {
+  "id": "prusalink",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Update httpx to 0.29.0",
+   "Update manifest/lock for httpx-0.29.0"
+  ],
+  "added": {
+   "version": "0.1.686",
+   "date": "2023-12-16"
+  },
+  "new": false
+ },
+ {
+  "id": "tuya",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Update manifest for tinytuya 1.21.2",
+   "Update tinytuya to 1.21.2"
+  ],
+  "added": {
+   "version": "0.1.38",
+   "date": "2021-01-28"
+  },
+  "new": false
+ },
+ {
+  "id": "volvo",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Update volvocarsapi to 0.7.0"
+  ],
+  "added": {
+   "version": "0.1.607",
+   "date": "2023-02-25"
+  },
+  "new": false
+ },
+ {
+  "id": "fresh_ui",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "Rooms at a glance, pages without reload, confirmed commands"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
+  "id": "matter",
+  "version": "2.35.1",
+  "date": "2026-12-21",
+  "changes": [
+   "ResetEnergy sets the energy reading to 0"
+  ],
+  "added": {
+   "version": "2.0.0",
+   "date": "2026-10-16"
+  },
+  "new": false
+ },
+ {
   "id": "oralb",
   "version": "2.35.0",
   "date": "2026-12-21",
@@ -11,32 +148,6 @@
    "date": "2026-12-21"
   },
   "new": true
- },
- {
-  "id": "fresh_ui",
-  "version": "2.34.4",
-  "date": "2026-12-20",
-  "changes": [
-   "Rooms on start page with touchpad style, all rooms when none is real"
-  ],
-  "added": {
-   "version": "2.34.0",
-   "date": "2026-12-19"
-  },
-  "new": false
- },
- {
-  "id": "matter",
-  "version": "2.34.4",
-  "date": "2026-12-20",
-  "changes": [
-   "Failed matter_refresh sets lastError instead of task error"
-  ],
-  "added": {
-   "version": "2.0.0",
-   "date": "2026-10-16"
-  },
-  "new": false
  },
  {
   "id": "openwrt",
@@ -116,19 +227,6 @@
   "new": false
  },
  {
-  "id": "gree_climate",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Greeclimate 4.3.6, clear message while temperature unit is unknown"
-  ],
-  "added": {
-   "version": "0.1.301",
-   "date": "2022-05-01"
-  },
-  "new": false
- },
- {
   "id": "ring",
   "version": "2.32.0",
   "date": "2026-12-16",
@@ -169,19 +267,6 @@
   "new": false
  },
  {
-  "id": "doif_editor",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Pause a rule for a while, it comes back on by itself"
-  ],
-  "added": {
-   "version": "2.26.0",
-   "date": "2026-11-30"
-  },
-  "new": false
- },
- {
   "id": "piper",
   "version": "2.31.0",
   "date": "2026-12-14",
@@ -204,19 +289,6 @@
   "added": {
    "version": "2.27.0",
    "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "googlecast",
-  "version": "2.31.0",
-  "date": "2026-12-14",
-  "changes": [
-   "Speak through the shared core text to speech"
-  ],
-  "added": {
-   "version": "0.1.137",
-   "date": "2021-10-12"
   },
   "new": false
  },
@@ -415,74 +487,6 @@
    "version": "0.1.629",
    "date": "2023-03-12"
   },
-  "new": false
- },
- {
-  "id": "homekit",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the accessory doesn't answer"
-  ],
-  "added": {
-   "version": "0.1.653",
-   "date": "2023-06-11"
-  },
-  "new": false
- },
- {
-  "id": "huawei_modbus",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the inverter doesn't answer"
-  ],
-  "added": {
-   "version": "0.1.672",
-   "date": "2023-11-10"
-  },
-  "new": false
- },
- {
-  "id": "kia_hyundai",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while login or updates of the legacy API fail"
-  ],
-  "added": {
-   "version": "0.1.388",
-   "date": "2022-08-06"
-  },
-  "new": false
- },
- {
-  "id": "miflora",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the sensor isn't reachable",
-   "Keep the library imports"
-  ],
-  "new": false
- },
- {
-  "id": "miio",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the device doesn't answer instead of a retry every 30s"
-  ],
-  "new": false
- },
- {
-  "id": "mitemp",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the sensor isn't reachable",
-   "Keep the library imports"
-  ],
   "new": false
  }
 ]

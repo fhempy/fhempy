@@ -2,6 +2,107 @@
 
 <!-- version list -->
 
+## v2.35.1 (2026-12-21)
+
+### Bug Fixes
+
+- **ble_monitor**: Update janus to 2.1.1 ([#1398](https://github.com/fhempy/fhempy/pull/1398),
+  [`8a465e9`](https://github.com/fhempy/fhempy/commit/8a465e90bfa11f0de8c6a1f5344c5300c78b6f7a))
+
+- **ci**: Keep typing-extensions in tests.txt for tox 4.69.1
+  ([#1377](https://github.com/fhempy/fhempy/pull/1377),
+  [`41c801a`](https://github.com/fhempy/fhempy/commit/41c801a670ca11ec4503fdea117ed01d0182a003))
+
+- **doif_editor**: Rename rules and keep title changes on Ctrl+S
+  ([#1403](https://github.com/fhempy/fhempy/pull/1403),
+  [`eebb5fa`](https://github.com/fhempy/fhempy/commit/eebb5fa6a130bf6646e86cf6de98d512710bbb52))
+
+- **esphome_ble_proxy**: Update Bluetooth stack (habluetooth 10, bleak 3.1)
+  ([#1399](https://github.com/fhempy/fhempy/pull/1399),
+  [`6ef79e9`](https://github.com/fhempy/fhempy/commit/6ef79e98b04e1471984ef74336cf745994c091ec))
+
+- **googlecast**: Update yt-dlp to 2026.12.12 ([#1400](https://github.com/fhempy/fhempy/pull/1400),
+  [`d6823a5`](https://github.com/fhempy/fhempy/commit/d6823a5981bda3a0452722a1b9d66281eecc43c9))
+
+- **gree_climate**: Update greeclimate to 4.3.7
+  ([#1396](https://github.com/fhempy/fhempy/pull/1396),
+  [`95fd424`](https://github.com/fhempy/fhempy/commit/95fd42478ea47c4c1fa2d2e2e3c16e495874e8ff))
+
+- **object_detection**: Update ai-edge-litert to 2.5.0
+  ([#1402](https://github.com/fhempy/fhempy/pull/1402),
+  [`4a0d2bd`](https://github.com/fhempy/fhempy/commit/4a0d2bd94272ab706efff1acc338da8d9deb796d))
+
+- **peer_installer**: Update asyncssh to 2.25.0
+  ([#1397](https://github.com/fhempy/fhempy/pull/1397),
+  [`2b13b99`](https://github.com/fhempy/fhempy/commit/2b13b990c0ccf4a0189dc55fc4c21dd705c11df3))
+
+- **prusalink**: Update httpx to 0.29.0 ([#1165](https://github.com/fhempy/fhempy/pull/1165),
+  [`979ec1a`](https://github.com/fhempy/fhempy/commit/979ec1a72e540d86696e7b94eb273c7ea58f7aa0))
+
+- **prusalink**: Update manifest/lock for httpx-0.29.0
+  ([#1165](https://github.com/fhempy/fhempy/pull/1165),
+  [`979ec1a`](https://github.com/fhempy/fhempy/commit/979ec1a72e540d86696e7b94eb273c7ea58f7aa0))
+
+- **spotify_connect_player**: Update manifest/lock for playwright-1.66.0
+  ([#1343](https://github.com/fhempy/fhempy/pull/1343),
+  [`ef542d4`](https://github.com/fhempy/fhempy/commit/ef542d4257e9f2b1535d997a3278eb764b76d912))
+
+- **spotify_connect_player**: Update playwright to 1.66.0
+  ([#1343](https://github.com/fhempy/fhempy/pull/1343),
+  [`ef542d4`](https://github.com/fhempy/fhempy/commit/ef542d4257e9f2b1535d997a3278eb764b76d912))
+
+- **tuya**: Update manifest for tinytuya 1.21.2
+  ([#1304](https://github.com/fhempy/fhempy/pull/1304),
+  [`2cfde34`](https://github.com/fhempy/fhempy/commit/2cfde343adf9a3f219a33790a8215bd3250de965))
+
+- **tuya**: Update tinytuya to 1.21.2 ([#1304](https://github.com/fhempy/fhempy/pull/1304),
+  [`2cfde34`](https://github.com/fhempy/fhempy/commit/2cfde343adf9a3f219a33790a8215bd3250de965))
+
+- **volvo**: Update volvocarsapi to 0.7.0 ([#1401](https://github.com/fhempy/fhempy/pull/1401),
+  [`6a8461d`](https://github.com/fhempy/fhempy/commit/6a8461dd22e482b08b98897ebb377a075bf2b09a))
+
+### Build System
+
+- **ci**: Update actions-setup-perl to 1.44.6 ([#1303](https://github.com/fhempy/fhempy/pull/1303),
+  [`672f1e3`](https://github.com/fhempy/fhempy/commit/672f1e30b49abf71783721602171eae70e0a0214))
+
+- **ci**: Update tox to 4.69.1 in CI requirements
+  ([#1377](https://github.com/fhempy/fhempy/pull/1377),
+  [`41c801a`](https://github.com/fhempy/fhempy/commit/41c801a670ca11ec4503fdea117ed01d0182a003))
+
+- **deps**: Bump tox from 4.67.17 to 4.69.1 in /.github/requirements
+  ([#1377](https://github.com/fhempy/fhempy/pull/1377),
+  [`41c801a`](https://github.com/fhempy/fhempy/commit/41c801a670ca11ec4503fdea117ed01d0182a003))
+
+- **deps**: Update pyyaml to 6.0.4 ([#1341](https://github.com/fhempy/fhempy/pull/1341),
+  [`403ca36`](https://github.com/fhempy/fhempy/commit/403ca36eced0b5927cb7a2bca6048edda4cbcdc0))
+
+- **deps**: Update tox to 4.68.4 ([#1342](https://github.com/fhempy/fhempy/pull/1342),
+  [`91a4e6e`](https://github.com/fhempy/fhempy/commit/91a4e6e8d3e11eac200128bd67f4e7ba20ea69d5))
+
+- **deps-dev**: Bump httpx from 0.28.1 to 0.29.0
+  ([#1165](https://github.com/fhempy/fhempy/pull/1165),
+  [`979ec1a`](https://github.com/fhempy/fhempy/commit/979ec1a72e540d86696e7b94eb273c7ea58f7aa0))
+
+- **deps-dev**: Bump playwright from 1.65.2 to 1.66.0
+  ([#1343](https://github.com/fhempy/fhempy/pull/1343),
+  [`ef542d4`](https://github.com/fhempy/fhempy/commit/ef542d4257e9f2b1535d997a3278eb764b76d912))
+
+- **deps-dev**: Bump tinytuya from 1.21.1 to 1.21.2
+  ([#1304](https://github.com/fhempy/fhempy/pull/1304),
+  [`2cfde34`](https://github.com/fhempy/fhempy/commit/2cfde343adf9a3f219a33790a8215bd3250de965))
+
+### Features
+
+- **fresh_ui**: Rooms at a glance, pages without reload, confirmed commands
+  ([#1404](https://github.com/fhempy/fhempy/pull/1404),
+  [`1f14325`](https://github.com/fhempy/fhempy/commit/1f1432579a12781031700a1e1e94e0fcb430dcb5))
+
+- **matter**: ResetEnergy sets the energy reading to 0
+  ([#1405](https://github.com/fhempy/fhempy/pull/1405),
+  [`fc4d403`](https://github.com/fhempy/fhempy/commit/fc4d4034fa539abbf1d26978b7cbac0b8173932c))
+
+
 ## v2.35.0 (2026-12-21)
 
 ### Features
