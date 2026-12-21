@@ -102,7 +102,7 @@ huawei-solar = "==3.2.4"
 # hyundai_kia_connect_api 4.41 needs pycryptodome>=4, greeclimate 4.1 still pins <4,
 # fhempy installs it with an uv override (pkg_installer.UV_OVERRIDES)
 # hyundai_kia_connect_api = "==4.41.2"
-janus = "==2.0.0"
+janus = "==2.1.1"
 luma_led-matrix = "==1.9.0"
 lxml = "==6.2.1"
 # meross-iot = "==0.4.10.4"
