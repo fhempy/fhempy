@@ -220,6 +220,7 @@ def parse_advertisement(data):
         result["sector"] = "last" if sector == SECTOR_LAST else sector
     else:
         result["pressure"] = "none"
+        result["sector"] = "none"
     if len(data) > 10 and data[10] & 0x07:
         result["sectors"] = data[10] & 0x07
     return result
@@ -266,9 +267,13 @@ def parse_modes(data):
 
 
 def build_modes(modes, current):
-    """AVAILABLE_MODES with the length of the value read from the brush."""
-    length = max(len(current), len(modes))
-    return bytes(modes) + b"\xff" * (length - len(modes))
+    """AVAILABLE_MODES with the length of the value read from the brush. Its
+    entries which aren't brushing modes (off, settings) stay at the end."""
+    values = list(modes)
+    values += [mode for mode in parse_modes(current) if mode not in BRUSHING_MODES_IO]
+    if current and len(values) > len(current):
+        raise ValueError(f"too many modes, the brush has {len(current)} places")
+    return bytes(values) + b"\xff" * (len(current) - len(values))
 
 
 def parse_pacer(data):
@@ -379,6 +384,9 @@ def parse_session(data, protocol):
     if not 7 <= (protocol or 0) <= 9 or len(data) < 20:
         return None
     if all(value == 0xFF for value in data) or all(value == 0x44 for value in data):
+        return None
+    if not any(data[0:4]) and not any(data[8:10]):
+        # no session stored: neither a start nor a duration
         return None
     identity = int.from_bytes(data[4:6], "little")
     configuration = int.from_bytes(data[6:8], "little")

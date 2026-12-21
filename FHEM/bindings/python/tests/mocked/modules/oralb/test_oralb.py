@@ -44,7 +44,7 @@ def test_parse_advertisement_idle_and_legacy():
     values = protocol.parse_advertisement(adv(state=4, mode=1, protocol=3))
     assert values["state"] == "charging"
     assert values["pressure"] == "none"
-    assert "sector" not in values
+    assert values["sector"] == "none"
     assert values["mode"] == "daily_clean"
     assert protocol.parse_advertisement(b"\x00" * 11) is None
     assert protocol.parse_advertisement(b"\x01\x02") is None
@@ -74,6 +74,12 @@ def test_settings_round_trip():
     assert protocol.build_modes([4, 0], bytes([0, 1, 4, 0xFF, 0xFF])) == bytes(
         [4, 0, 0xFF, 0xFF, 0xFF]
     )
+    # off (7) isn't a brushing mode, it stays in the list of the brush
+    assert protocol.build_modes([4], bytes([0, 1, 7, 0xFF])) == bytes(
+        [4, 7, 0xFF, 0xFF]
+    )
+    with pytest.raises(ValueError):
+        protocol.build_modes([4, 0, 1], bytes([0, 1, 7]))
     current = bytes([30, 30, 30, 30, 0, 0, 0, 0])
     assert protocol.parse_pacer(current) == [30, 30, 30, 30]
     assert protocol.build_pacer([40, 40, 40], current) == bytes(
@@ -131,6 +137,7 @@ def test_clock_and_session():
     }
     assert protocol.parse_session(data, 6) is None
     assert protocol.parse_session(b"\xff" * 23, 8) is None
+    assert protocol.parse_session(bytes(23), 8) is None
 
 
 # --- module ---
@@ -167,9 +174,11 @@ def brush_values():
     from fhempy.lib.oralb import protocol
 
     return {
-        protocol.MODEL_ID: bytes([49, 8, 88]),
+        # other versions than in the advertisement (8, 88)
+        protocol.MODEL_ID: bytes([49, 7, 82]),
         protocol.BATTERY: bytes([90]) + (2400).to_bytes(2, "little"),
-        protocol.AVAILABLE_MODES: bytes([0, 1, 4, 0xFF, 0xFF, 0xFF]),
+        protocol.AVAILABLE_MODES: bytes([0, 1, 4, 7, 0xFF, 0xFF]),
+        protocol.SESSION: bytes(23),
         protocol.PACER: bytes([30, 30, 30, 30, 0, 0, 0, 0]),
         protocol.RING_COLOR: bytes.fromhex("44CF6300"),
         protocol.REFILL: bytes([0, 30, 0, 0x10, 0x0E]),
@@ -277,6 +286,9 @@ async def test_live_values_without_connection(module, mocker):
     assert readings()["state"] == "off"
     assert readings()["sessions_today"] == 1
     assert readings()["batteryPercent"] == 90
+    assert (readings()["protocol"], readings()["firmware"]) == (8, 88)
+    assert readings()["sector"] == "none"
+    assert "last_session_start" not in readings()
     assert readings()["battery_runtime"] == 40
     assert readings()["brushing_modes"] == "daily_clean,sensitive,intense"
     assert readings()["pacer"] == "30,30,30,30"
