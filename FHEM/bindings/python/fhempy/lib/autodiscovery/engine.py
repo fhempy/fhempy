@@ -63,21 +63,29 @@ STATUS_CREATED = "created"
 STATUS_IGNORED = "ignored"
 
 
-def exists_cmd(module, value):
+def exists_cmd(module, value, word=False):
     """Perl code which returns the device of the module with the value in its
     DEF or reading address (case insensitive), '' if none.
 
     Only A-Z is lowercased: lc() would change the UTF-8 bytes of umlauts
     when Perl flagged the string as UTF-8 (strings from the fhempy JSON
-    are, DEF isn't), e.g. 'Küche' wouldn't be found anymore."""
+    are, DEF isn't), e.g. 'Küche' wouldn't be found anymore.
+
+    word: the value as a whole word, plug.local isn't tv-plug.local (rule
+    "exists_word": true)."""
+    find = "index((($main::defs{$d}{DEF} // '') =~ tr/A-Z/a-z/r), $u) >= 0"
+    if word:
+        find = (
+            "(($main::defs{$d}{DEF} // '') =~ tr/A-Z/a-z/r) "
+            "=~ m/(?<![\\w.-])\\Q$u\\E(?![\\w-])/"
+        )
     return (
         f"my $m = {fhem.perlString(module)};; "
         f"my $u = ({fhem.perlString(value)} =~ tr/A-Z/a-z/r);; "
         "foreach my $d (keys %main::defs) { "
         "next if (($main::defs{$d}{FHEMPYTYPE} // '') ne $m);; "
         "return $d if ($u eq '');; "
-        "return $d if (index("
-        "(($main::defs{$d}{DEF} // '') =~ tr/A-Z/a-z/r), $u) >= 0);; "
+        f"return $d if ({find});; "
         "return $d if ((ReadingsVal($d, 'address', '') =~ tr/A-Z/a-z/r) eq $u);; "
         "} return '';;"
     )
@@ -560,7 +568,7 @@ class Engine:
     async def search_module(self, entry, rule):
         module = entry["module"]
         found = []
-        ctx = SearchContext(self.logger, found.append)
+        ctx = SearchContext(self.logger, found.append, self.hash)
         try:
             discovery = await utils.run_blocking(
                 functools.partial(
@@ -700,7 +708,8 @@ class Engine:
         value = "" if rule.get("single") else candidate["exists"]
         return str(
             await fhem.sendCommandHash(
-                self.hash, exists_cmd(candidate["module"], value)
+                self.hash,
+                exists_cmd(candidate["module"], value, bool(rule.get("exists_word"))),
             )
             or ""
         ).strip()
