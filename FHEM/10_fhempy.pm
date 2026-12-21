@@ -23,6 +23,7 @@ fhempy_Initialize($)
 
   $hash->{DefFn}    = 'fhempy_Define';
   $hash->{UndefFn}  = 'fhempy_Undefine';
+  $hash->{DeleteFn} = 'fhempy_Delete';
   $hash->{GetFn}    = 'fhempy_Get';
   $hash->{SetFn}    = 'fhempy_Set';
   $hash->{AttrFn}   = 'fhempy_Attr';
@@ -148,6 +149,18 @@ fhempy_Undefine($$)
 
   RemoveInternalTimer($hash, "fhempy_sendRecordedEvents");
   IOWrite($hash, $hash, "Undefine", [], {});
+
+  return undef;
+}
+
+# delete (not a restart or defmod): the Python module removes the data it
+# keeps for the device, a new device with the same name starts fresh
+sub
+fhempy_Delete($$)
+{
+  my ($hash, $name) = @_;
+
+  IOWrite($hash, $hash, "Delete", [], {}) if (defined($hash->{IODev}));
 
   return undef;
 }

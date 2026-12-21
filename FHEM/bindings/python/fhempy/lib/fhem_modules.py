@@ -41,13 +41,19 @@ MISSING_FILES_CMD = (
 )
 
 
+def perl_list(entries):
+    """Perl list for foreach: Perl rejects an empty "foreach my $x ()" with a
+    syntax error, an empty anonymous array is a valid empty list."""
+    return "@{[" + entries + "]}"
+
+
 def hashes_command(paths):
     """Perl code which returns "path sha256 path sha256 ..." of the readable
     files in FHEM, so only changed files are sent."""
     entries = ",".join("'" + path + "'" for path in paths if valid_path(path))
     return (
         "require Digest::SHA;; my $mp = $main::attr{global}{modpath};; my @out;; "
-        "foreach my $p (" + entries + ") { "
+        "foreach my $p (" + perl_list(entries) + ") { "
         # unreadable files (mode 000) are sent again, FHEM then fixes the mode
         "my @st = CORE::stat($mp.'/'.$p);; next if (!@st || !($st[2] & 0400));; "
         "open(my $fh, '<:raw', $mp.'/'.$p) or next;; "
@@ -145,7 +151,7 @@ def install_command(version, files):
         "my $version = " + fhem.perlString(version) + ";; "
         "my $modpath = $main::attr{global}{modpath};; "
         "my (@changed, @errors);; "
-        "foreach my $entry (" + entries + ") { "
+        "foreach my $entry (" + perl_list(entries) + ") { "
         "  my ($path, $data) = @$entry;; "
         "  last if (@errors);; "
         "  my $content = MIME::Base64::decode_base64($data);; "

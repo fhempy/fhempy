@@ -5,7 +5,7 @@ device gets a fixed address first, so the forward keeps working."""
 import html
 import re
 
-from . import uci, vpn
+from . import ui, uci, vpn
 from .basics import MODE_AP, network_mode
 from .hosts import static_hosts
 from .router import RouterError
@@ -215,52 +215,67 @@ class ForwardsMixin:
             to_port = forward["to_port"] or forward["port"]
             if forward["own"]:
                 short = forward["section"][len(FORWARD_PREFIX) + 1 :]
-                action = (
-                    f"<button type='button' onclick='owCmd({name},"
-                    f'"port_forward_remove {short}",true)\'>Remove</button>'
+                side = ui.menu(
+                    [
+                        ui.item(
+                            "Remove",
+                            f'owCmd({name},"port_forward_remove {short}",true)',
+                            danger=True,
+                        )
+                    ]
                 )
             else:
-                action = "<small>LuCI</small>"
+                side = ui.badge("LuCI")
             rows.append(
-                "<tr><td><b>{}</b><small>{}</small></td><td>{} {}</td>"
-                "<td>{}:{}</td><td>{}</td></tr>".format(
+                ui.row(
+                    "on" if forward["enabled"] else "off",
                     html.escape(forward["name"]),
-                    "" if forward["enabled"] else "off",
-                    html.escape(forward["proto"].replace("tcp udp", "TCP+UDP")),
-                    html.escape(forward["port"]),
-                    html.escape(device),
-                    html.escape(to_port),
-                    action,
+                    ui.meta(
+                        html.escape(forward["proto"].replace("tcp udp", "TCP+UDP"))
+                        + " "
+                        + html.escape(forward["port"]),
+                        f"→ {html.escape(device)}:{html.escape(to_port)}",
+                    ),
+                    side,
                 )
             )
-        options = "".join(
-            f"<option value='{html.escape(c['mac'])}'>"
-            f"{html.escape(c.get('name') or c['mac'])} ({html.escape(c['ip'])})"
-            "</option>"
+        options = [
+            (c["mac"], f"{c.get('name') or c['mac']} ({c['ip']})")
             for c in sorted(
                 self.clients.values(), key=lambda c: (c.get("name") or "~").lower()
             )
             if c.get("ip")
+        ]
+        form = ui.form(
+            name,
+            "port_forward",
+            ui.field("Device", ui.select("device", options))
+            + ui.field(
+                "Internet port",
+                ui.text_input("port", placeholder="8443", extra=" required"),
+            )
+            + ui.field(
+                "Port on the device",
+                ui.text_input("to_port", placeholder="empty: the same"),
+            )
+            + ui.field(
+                "Protocol",
+                ui.select(
+                    "proto", [("both", "TCP and UDP"), ("tcp", "TCP"), ("udp", "UDP")]
+                ),
+            ),
+            "Add",
+            note="Only forward what really needs it: the VPN is the safer way "
+            "to reach your home.",
         )
-        table = (
-            "<table class='owTable'><thead><tr><th>Name</th><th>Internet port"
-            "</th><th>Leads to</th><th></th></tr></thead><tbody>"
-            + "".join(rows)
-            + "</tbody></table>"
+        body = (
+            "<div class='owList'>" + "".join(rows) + "</div>" if rows else ""
+        ) + ui.add("Add port forward", form)
+        return ui.card(
+            "port",
+            "Port forwards",
+            f"{len(rows)} active"
             if rows
-            else ""
-        )
-        return (
-            "<div class='owCard'><h4>Port forwards</h4><p>Make a device at home "
-            "reachable from the internet (e.g. a camera or a game console). "
-            "Only forward what really needs it: the VPN is the safer way to "
-            "reach your home.</p>"
-            f"{table}<form onsubmit='return owForm(this,{name},\"port_forward\")'>"
-            f"<label>Device<select name='device'>{options}</select></label>"
-            "<label>Internet port<input name='port' required placeholder='8443'>"
-            "</label><label>Port on the device (empty: the same)<input "
-            "name='to_port' placeholder='443'></label><label>Protocol<select "
-            "name='proto'><option value='both'>TCP and UDP</option><option "
-            "value='tcp'>TCP</option><option value='udp'>UDP</option></select>"
-            "</label><button type='submit'>Add</button></form></div>"
+            else "Make a device at home reachable from the internet (e.g. a camera).",
+            body=body,
         )

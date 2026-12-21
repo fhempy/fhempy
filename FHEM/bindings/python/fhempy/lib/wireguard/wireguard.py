@@ -519,15 +519,24 @@ def resolve(host):
     return {info[4][0] for info in infos}
 
 
+# wanted width of a QR code on the page (px)
+QR_SIZE = 400
+
+
 def qr_image(text):
+    """QR code as <img>, big and with whole pixels per module: WireGuard
+    configurations give dense codes that phones read badly when shrunk"""
     import segno
 
-    uri = segno.make(text, micro=False, error="l").png_data_uri(
-        scale=4, border=4, dark="#000", light="#fff"
-    )
+    code = segno.make(text, micro=False, error="l")
+    modules = code.symbol_size(scale=1, border=4)[0]
+    scale = max(4, round(QR_SIZE / modules))
+    size = modules * scale
+    uri = code.png_data_uri(scale=scale, border=4, dark="#000", light="#fff")
     return (
-        f'<img src="{uri}" alt="QR code" '
-        'style="width:240px;height:240px;max-width:none;image-rendering:pixelated">'
+        f'<img src="{uri}" alt="QR code" width="{size}" height="{size}" '
+        'style="max-width:100%;height:auto;image-rendering:pixelated;'
+        'background:#fff">'
     )
 
 

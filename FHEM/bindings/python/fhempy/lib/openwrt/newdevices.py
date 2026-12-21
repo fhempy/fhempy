@@ -6,7 +6,7 @@ address, LuCI Network > Firewall > Traffic Rules)."""
 import asyncio
 
 from ..core import notify
-from . import uci
+from . import ui, uci
 from .hosts import host_section
 from .router import RouterError
 
@@ -206,17 +206,21 @@ class NewDevicesMixin:
         name = self.js_name()
         mac = client["mac"]
         if mac in blocked(self.uci):
-            return (
-                "<b>blocked</b> <button type='button' onclick='owCmd("
-                f'{name},"device_unblock {mac}")\'>Allow</button>'
-            )
-        block = (
-            f"<button type='button' onclick='owCmd({name},\"device_block {mac}\""
-            ",true)'>Block</button>"
+            return {
+                "badge": ui.badge("blocked", "bad"),
+                "action": ui.button("Allow", f'owCmd({name},"device_unblock {mac}")'),
+            }
+        block = ui.item(
+            "Block (no network)",
+            f'owCmd({name},"device_block {mac}",true)',
+            danger=True,
         )
         if mac in (self.config.get("new_devices") or []):
-            return (
-                "<b>new</b> <button type='button' onclick='owCmd("
-                f'{name},"device_known {mac}")\'>Known</button> ' + block
-            )
-        return block if client.get("online") else ""
+            return {
+                "badge": ui.badge("new", "warn"),
+                "action": ui.button(
+                    "Known", f'owCmd({name},"device_known {mac}")', "primary"
+                ),
+                "menu": [block],
+            }
+        return {"menu": [block]} if client.get("online") else {}

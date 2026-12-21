@@ -278,7 +278,7 @@ class FhemModule:
             if info["attr"]["group"] == "":
                 await fhem.CommandAttr(
                     self.hash,
-                    (f"{self.hash['NAME']} group " f"{self.hash['FHEMPYTYPE']}"),
+                    (f"{self.hash['NAME']} group {self.hash['FHEMPYTYPE']}"),
                 )
 
     # FHEM FUNCTION
@@ -483,6 +483,15 @@ class FhemModule:
         if task in self._tasks:
             self._tasks.remove(task)
         task.cancel()
+
+    # FHEM FUNCTION
+    @classmethod
+    async def Delete(cls, hash):
+        """FHEM's delete: the device is gone for good, unlike Undefine which
+        also runs on a restart, defmod or attr disable. Called after Undefine,
+        without an instance, so a module removes what it keeps on disk for
+        the device (keys, state files) and a new device starts fresh."""
+        return None
 
     # FHEM FUNCTION
     async def Undefine(self, hash):

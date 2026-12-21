@@ -52,9 +52,6 @@
    {
     "ble": [
      {
-      "manufacturer_id": 220
-     },
-     {
       "name": "LYWSD03MMC"
      },
      {
@@ -72,7 +69,7 @@
     "define": [
      "{address}"
     ],
-    "hint": "Devices like toothbrushes or scales only send while they are used."
+    "hint": "Devices like scales only send while they are used."
    },
    {
     "ble": [
@@ -548,6 +545,29 @@
     "define": [
      "{address}"
     ]
+   }
+  ]
+ },
+ {
+  "module": "oralb",
+  "title": "Oral-B toothbrush",
+  "name": "toothbrush",
+  "icon": "🪥",
+  "rules": [
+   {
+    "ble": [
+     {
+      "manufacturer_id": 220
+     }
+    ],
+    "title": "Oral-B toothbrush",
+    "name": "toothbrush",
+    "model": "Oral-B",
+    "unique": "{address}",
+    "define": [
+     "{address}"
+    ],
+    "hint": "Press a button on the brush so that it sends."
    }
   ]
  },

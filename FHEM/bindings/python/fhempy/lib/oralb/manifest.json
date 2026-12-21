@@ -1,0 +1,34 @@
+{
+  "requirements": [
+    "bleak==3.0.2",
+    "bluetooth-adapters==2.4.0"
+  ],
+  "installer": {
+    "title": "Oral-B toothbrush",
+    "description": "Oral-B iO, Genius and Smart toothbrushes: live brushing time, mode, pressure, battery, last session and settings (ring colour, brushing time, modes)",
+    "category": "bt",
+    "order": 117,
+    "name": "toothbrush",
+    "icon": "🪥",
+    "params": [
+      {
+        "type": "mac"
+      }
+    ]
+  },
+  "discovery": {
+    "ble": [
+      {
+        "manufacturer_id": 220
+      }
+    ],
+    "title": "Oral-B toothbrush",
+    "name": "toothbrush",
+    "model": "Oral-B",
+    "unique": "{address}",
+    "define": [
+      "{address}"
+    ],
+    "hint": "Press a button on the brush so that it sends."
+  }
+}
