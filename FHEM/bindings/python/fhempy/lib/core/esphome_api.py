@@ -207,7 +207,7 @@ class Connection:
         self.session = None
         if self._retry is not None:
             self._retry.cancel()
-        for task in list(self._tasks):
+        for task in self._tasks:
             if task is not asyncio.current_task():
                 task.cancel()
         reconnect, self._reconnect = self._reconnect, None
@@ -246,18 +246,18 @@ class Connection:
             if self._stopped:
                 return
             self.session = Session(client, info, entities, services)
-            for subscription in list(self.subscriptions):
+            for subscription in self.subscriptions.copy():
                 await self._connect_one(subscription)
 
     async def _on_disconnect(self, expected_disconnect):
         self.session = None
         async with self._lock:
-            for subscription in list(self.subscriptions):
+            for subscription in self.subscriptions.copy():
                 subscription.connected = False
                 await self._call(subscription.on_disconnect, expected_disconnect)
 
     async def _on_connect_error(self, exc):
-        for subscription in list(self.subscriptions):
+        for subscription in self.subscriptions.copy():
             await self._call(subscription.on_connect_error, exc)
 
 

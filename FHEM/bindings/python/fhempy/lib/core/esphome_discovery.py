@@ -21,7 +21,8 @@ INFO_TIMEOUT = 3000
 BROWSE_CACHE_TIME = 60
 # YAMLs of fhempy's esphome module
 CONFIG_DIR = "esphome_config"
-KEY_RE = re.compile(r"encryption:\s*\n\s+key:\s*(\S+)")
+SECRETS_FILE = "secrets.yaml"
+KEY_RE = re.compile(r"encryption:[^\S\n]*\n\s+key:\s*(\S+)")
 SECRET_RE = re.compile(r"^!secret\s+(\S+)$")
 _browsed = (0, [])
 
@@ -57,14 +58,14 @@ def config_keys(folder=CONFIG_DIR, contains=""):
     except OSError:
         return result
     secrets = ""
-    if "secrets.yaml" in files:
+    if SECRETS_FILE in files:
         try:
-            with open(os.path.join(folder, "secrets.yaml"), encoding="utf-8") as f:
+            with open(os.path.join(folder, SECRETS_FILE), encoding="utf-8") as f:
                 secrets = f.read()
         except OSError:
             secrets = ""
     for name in files:
-        if not name.endswith((".yaml", ".yml")) or name == "secrets.yaml":
+        if not name.endswith((".yaml", ".yml")) or name == SECRETS_FILE:
             continue
         try:
             with open(os.path.join(folder, name), encoding="utf-8") as file:

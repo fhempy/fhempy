@@ -1001,6 +1001,22 @@ def _primary(entities):
     return lights[0] if len(lights) == 1 else None
 
 
+def _base_names(entities, sub_devices):
+    """{entity: name}, not unique yet"""
+    devices = {d.device_id: clean_name(d.name) for d in sub_devices}
+    fans = [e for e in entities if isinstance(e, Fan) and not e.primary]
+    result = {}
+    for entity in entities:
+        info = entity.info
+        name = clean_name(info.name or info.object_id) or type(entity).__name__.lower()
+        if [entity] == fans and not info.device_id:
+            # fan of a lamp: the names Matter bridge and dashboard know
+            name = "fan"
+        prefix = devices.get(info.device_id) if info.device_id else ""
+        result[entity] = f"{prefix}_{name}" if prefix else name
+    return result
+
+
 def build(infos, sub_devices=(), reserved=(), api_version=None):
     """Entities of an ESP with unique reading and command names. reserved:
     names of the module itself."""
@@ -1015,22 +1031,15 @@ def build(infos, sub_devices=(), reserved=(), api_version=None):
     primary = _primary(entities)
     if primary is not None:
         primary.primary = True
-    devices = {d.device_id: clean_name(d.name) for d in sub_devices}
-    fans = [e for e in entities if isinstance(e, Fan) and not e.primary]
     used = set(reserved)
     if primary is not None:
         # its names don't depend on entity.name, so they can't be changed
         used -= _names(primary)
     # the main function first, it gets the short names
+    names = _base_names(entities, sub_devices)
     for entity in sorted(entities, key=lambda e: not e.primary):
-        info = entity.info
         kind = type(entity).__name__.lower()
-        name = clean_name(info.name or info.object_id) or kind
-        if [entity] == fans and not info.device_id:
-            # fan of a lamp: the names Matter bridge and dashboard know
-            name = "fan"
-        prefix = devices.get(info.device_id) if info.device_id else ""
-        entity.name = base = f"{prefix}_{name}" if prefix else name
+        entity.name = base = names[entity]
         counter = 1
         while not entity.primary and _names(entity) & used:
             counter += 1

@@ -349,7 +349,7 @@ class esphome_device(generic.FhemModule):
         else:
             self.logger.info(text)
 
-    async def set_attr_esp_log(self, hash):
+    def set_attr_esp_log(self, hash):
         if self._session is not None:
             self._start_logs(self._session)
 
@@ -426,7 +426,7 @@ class esphome_device(generic.FhemModule):
             return f"{hash['NAME']} is not connected to the ESP"
         return await super().Set(hash, args, argsh)
 
-    async def set_entity(self, hash, params):
+    def set_entity(self, hash, params):
         entity, action = params["function_param"]
         session = self._session
         if session is None:

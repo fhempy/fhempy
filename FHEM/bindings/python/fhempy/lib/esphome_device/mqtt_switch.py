@@ -30,7 +30,8 @@ async def find(hash, names):
     if not names:
         return {}
     result = str(await fhem.sendCommandHash(hash, find_cmd(names)) or "")
-    return dict(part.split("=", 1) for part in result.split() if "=" in part)
+    pairs = (part.partition("=") for part in result.split())
+    return {name: device for name, sep, device in pairs if sep}
 
 
 def replace_cmd(new, old):
