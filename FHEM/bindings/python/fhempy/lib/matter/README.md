@@ -75,9 +75,14 @@ device can do:
 | Door lock | `lock`, `unlock` | `lock` |
 | Fan, air purifier | `fan_mode` | `fan_mode`, `fan_pct` |
 | Sensors | | `temperature`, `humidity`, `pressure`, `illuminance`, `motion`, `contact`, `water_leak`, `smoke`, `co`, `co2`, `pm25`, `tvoc`, `air_quality` |
-| Energy meter | | `power` (W), `energy` (kWh), `voltage`, `current` |
+| Energy meter | `resetEnergy` | `power` (W), `energy` (kWh), `voltage`, `current`, after `resetEnergy` also `energy_total`, `energy_offset` |
 | Buttons | | `button` (`pressed`, `short`, `double`, `long`...) |
 | Battery devices | | `battery` (ok/low), `batteryPercent` |
+
+`set <device> resetEnergy` sets `energy` to 0, e.g. at the start of a billing
+period. The counter in the device is not changed: fhempy keeps it in `energy_total`
+and the counter value at the reset in `energy_offset` (kept over restarts). If the
+device counter starts again from 0, the offset is cleared automatically.
 
 For dimmable devices, `set <device> dim_up` and `dim_down` start continuous
 brightness changes. Use `set <device> dim_stop` to stop the transition.

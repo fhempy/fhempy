@@ -72,6 +72,9 @@ class matter_device:
         self.endpoint = None
         self.model = None
         self.values = {}
+        # resetEnergy: energy = counter of the device - energy_offset
+        self._energy_offset = None  # None: not read from FHEM yet
+        self._energy_raw = None
         self.available_firmware = None
         self._updating = False
         # firmware version of the last notification ("" withdrawn)
@@ -164,6 +167,7 @@ class matter_device:
             attributes, clusters.device_endpoints(attributes, self.endpoint)
         )
         await self.update_set_config()
+        await self._load_energy_offset()
         await fhem.readingsBeginUpdate(self.hash)
         for path, value in attributes.items():
             await self._bulk_attribute(path, value)
@@ -176,6 +180,7 @@ class matter_device:
         endpoint = clusters.parse_path(path)[0]
         if endpoint not in self.model.endpoints:
             return
+        await self._load_energy_offset()
         await fhem.readingsBeginUpdate(self.hash)
         changed = await self._bulk_attribute(path, value)
         if changed:
@@ -194,6 +199,8 @@ class matter_device:
             await self._bulk_update_state()
         converted = self.model.convert_all(path, value)
         for name, reading_value in converted:
+            if name == "energy":
+                reading_value = await self._bulk_energy(reading_value)
             self.values[name] = reading_value
             await fhem.readingsBulkUpdateIfChanged(self.hash, name, reading_value)
         if path == clusters.THREAD_NEIGHBOR_TABLE_PATH and converted:
@@ -213,6 +220,47 @@ class matter_device:
                 self.hash, f"raw_{endpoint}_{cluster}_{attribute}", value
             )
         return False
+
+    # --- resetEnergy -------------------------------------------------------
+
+    async def _load_energy_offset(self):
+        """the offset is a reading, so it is kept in the statefile"""
+        if self._energy_offset is not None or self.hash is None:
+            return
+        if self.model is None or not self.model.has_reading("energy"):
+            return
+        value = await fhem.ReadingsVal(self.hash["NAME"], "energy_offset", "0")
+        try:
+            self._energy_offset = float(value)
+        except (TypeError, ValueError):
+            self._energy_offset = 0.0
+
+    async def _bulk_energy(self, raw):
+        """energy since the last resetEnergy, the counter of the device stays
+        in energy_total"""
+        self._energy_raw = raw
+        offset = self._energy_offset or 0.0
+        if offset and raw < offset:
+            # the counter of the device started again (e.g. factory reset)
+            self._energy_offset = offset = 0.0
+            await fhem.readingsBulkUpdate(self.hash, "energy_offset", 0)
+        if not offset:
+            return raw
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "energy_total", raw)
+        return round(raw - offset, 3)
+
+    async def set_reset_energy(self, hash, params):
+        if self._energy_raw is None:
+            return "No energy value received yet"
+        raw = self._energy_raw
+        self._energy_offset = raw
+        self.values["energy"] = 0
+        await fhem.readingsBeginUpdate(self.hash)
+        await fhem.readingsBulkUpdate(self.hash, "energy_offset", raw)
+        await fhem.readingsBulkUpdate(self.hash, "energy_total", raw)
+        await fhem.readingsBulkUpdate(self.hash, "energy", 0)
+        await fhem.readingsEndUpdate(self.hash, 1)
+        return ""
 
     async def node_event(self, data):
         if self.model is None:
@@ -478,6 +526,13 @@ class matter_device:
                     entry["args"] = ["value"]
                 entry["function"] = "set_matter"
                 set_config[name] = entry
+        if self.model is not None and self.model.has_reading("energy"):
+            set_config["resetEnergy"] = {
+                "help": "Sets the energy reading to 0, e.g. at the start of a "
+                "billing period. The counter of the device isn't changed, it "
+                "stays in energy_total.",
+                "function": "set_reset_energy",
+            }
         set_config["share"] = {"help": SHARE_HELP, "function": "set_matter_share"}
         set_config["refresh"] = {
             "help": "Reads all information of the device again "
