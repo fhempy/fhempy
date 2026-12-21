@@ -1,6 +1,6 @@
 {
   "requirements": [
-    "bluetooth-auto-recovery==1.6.4",
+    "bluetooth-auto-recovery==1.7.2",
     "bluetooth-adapters==2.4.0"
   ],
   "installer": {

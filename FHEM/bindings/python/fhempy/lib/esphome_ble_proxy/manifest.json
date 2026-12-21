@@ -1,9 +1,9 @@
 {
   "requirements": [
     "aioesphomeapi==46.25.1",
-    "bleak==3.0.2",
+    "bleak==3.1.0",
     "bleak-esphome==4.1.0",
-    "habluetooth==7.2.1",
+    "habluetooth==10.0.1",
     "bluetooth-adapters==2.4.0"
   ],
   "installer": {

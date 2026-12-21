@@ -1,10 +1,10 @@
 {
   "requirements": [
-    "janus==2.0.0",
+    "janus==2.1.1",
     "aioblescan==0.2.14",
-    "btsocket==0.3.0",
+    "btsocket==0.3.1",
     "pyric==0.1.6.3",
-    "bleak==3.0.2"
+    "bleak==3.1.0"
   ],
   "installer": {
     "title": "BLE monitor",
