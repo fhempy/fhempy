@@ -72,8 +72,8 @@ class matter_device:
         self.endpoint = None
         self.model = None
         self.values = {}
-        # resetEnergy: energy = counter of the device - energy_offset
-        self._energy_offset = None  # None: not read from FHEM yet
+        # resetEnergy: energy = counter of the device - energy_at_reset
+        self._energy_at_reset = None  # None: not read from FHEM yet
         self._energy_raw = None
         self.available_firmware = None
         self._updating = False
@@ -167,7 +167,7 @@ class matter_device:
             attributes, clusters.device_endpoints(attributes, self.endpoint)
         )
         await self.update_set_config()
-        await self._load_energy_offset()
+        await self._load_energy_at_reset()
         await fhem.readingsBeginUpdate(self.hash)
         for path, value in attributes.items():
             await self._bulk_attribute(path, value)
@@ -180,7 +180,7 @@ class matter_device:
         endpoint = clusters.parse_path(path)[0]
         if endpoint not in self.model.endpoints:
             return
-        await self._load_energy_offset()
+        await self._load_energy_at_reset()
         await fhem.readingsBeginUpdate(self.hash)
         changed = await self._bulk_attribute(path, value)
         if changed:
@@ -223,27 +223,27 @@ class matter_device:
 
     # --- resetEnergy -------------------------------------------------------
 
-    async def _load_energy_offset(self):
-        """the offset is a reading, so it is kept in the statefile"""
-        if self._energy_offset is not None or self.hash is None:
+    async def _load_energy_at_reset(self):
+        """energy_at_reset is a reading, so it is kept in the statefile"""
+        if self._energy_at_reset is not None or self.hash is None:
             return
         if self.model is None or not self.model.has_reading("energy"):
             return
-        value = await fhem.ReadingsVal(self.hash["NAME"], "energy_offset", "0")
+        value = await fhem.ReadingsVal(self.hash["NAME"], "energy_at_reset", "0")
         try:
-            self._energy_offset = float(value)
+            self._energy_at_reset = float(value)
         except (TypeError, ValueError):
-            self._energy_offset = 0.0
+            self._energy_at_reset = 0.0
 
     async def _bulk_energy(self, raw):
         """energy since the last resetEnergy, the counter of the device stays
         in energy_total"""
         self._energy_raw = raw
-        offset = self._energy_offset or 0.0
+        offset = self._energy_at_reset or 0.0
         if offset and raw < offset:
             # the counter of the device started again (e.g. factory reset)
-            self._energy_offset = offset = 0.0
-            await fhem.readingsBulkUpdate(self.hash, "energy_offset", 0)
+            self._energy_at_reset = offset = 0.0
+            await fhem.readingsBulkUpdate(self.hash, "energy_at_reset", 0)
         if not offset:
             return raw
         await fhem.readingsBulkUpdateIfChanged(self.hash, "energy_total", raw)
@@ -253,10 +253,10 @@ class matter_device:
         if self._energy_raw is None:
             return "No energy value received yet"
         raw = self._energy_raw
-        self._energy_offset = raw
+        self._energy_at_reset = raw
         self.values["energy"] = 0
         await fhem.readingsBeginUpdate(self.hash)
-        await fhem.readingsBulkUpdate(self.hash, "energy_offset", raw)
+        await fhem.readingsBulkUpdate(self.hash, "energy_at_reset", raw)
         await fhem.readingsBulkUpdate(self.hash, "energy_total", raw)
         await fhem.readingsBulkUpdate(self.hash, "energy", 0)
         await fhem.readingsEndUpdate(self.hash, 1)

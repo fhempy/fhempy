@@ -1082,7 +1082,7 @@ async def test_reset_energy(mocker):
 
     assert await device.set_reset_energy(device.hash, {}) == ""
     assert mock_fhem.readings["testenergy"]["energy"] == 0
-    assert mock_fhem.readings["testenergy"]["energy_offset"] == 1250
+    assert mock_fhem.readings["testenergy"]["energy_at_reset"] == 1250
     await device.attribute_updated("1/145/1", {"0": 1251500000})
     assert mock_fhem.readings["testenergy"]["energy"] == 1.5
     assert mock_fhem.readings["testenergy"]["energy_total"] == 1251.5
@@ -1097,4 +1097,4 @@ async def test_reset_energy(mocker):
     # the counter of the device starts again: offset cleared
     await device.attribute_updated("1/145/1", {"0": 3000000})
     assert mock_fhem.readings["testenergy"]["energy"] == 3
-    assert mock_fhem.readings["testenergy"]["energy_offset"] == 0
+    assert mock_fhem.readings["testenergy"]["energy_at_reset"] == 0
