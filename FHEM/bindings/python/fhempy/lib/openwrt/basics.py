@@ -9,7 +9,7 @@ import os
 import re
 import socket
 
-from . import uci
+from . import ui, uci, vpn
 from .router import RouterError
 from .uci import as_list
 
@@ -17,6 +17,7 @@ from .uci import as_list
 HOSTNAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 ZONE = re.compile(r"^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$")
 COUNTRY = re.compile(r"^[A-Z]{2}$")
+STATIC_NEXT = "</div><div class='owWanStatic'>"
 ZONEINFO = "/usr/share/zoneinfo"
 
 
@@ -93,6 +94,68 @@ def main_wifi(state):
     return result
 
 
+def main_key(state):
+    """the password of the normal Wi-Fi if all radios share one, else None"""
+    keys_ = {s.get("key") or "" for _, s in main_wifi(state).values()}
+    return keys_.pop() if len(keys_) == 1 else None
+
+
+def is_guest_network(state, network):
+    """a network whose devices can't reach the home network but the
+    internet: a guest Wi-Fi, whatever it is called"""
+    from .vpn import has_forwarding, zone_of
+
+    zone = zone_of(state, network)
+    lan = zone_of(state, "lan") or "lan"
+    wan = zone_of(state, "wan") or "wan"
+    if not zone or zone in (lan, wan):
+        return False
+    return has_forwarding(state, zone, wan) and not has_forwarding(state, zone, lan)
+
+
+def wifi_networks(state):
+    """every Wi-Fi of the router as it is set up (LuCI and fhempy)"""
+    radios = {
+        name: section
+        for name, section in state.get("wireless", {}).items()
+        if section.get(".type") == "wifi-device"
+    }
+    result = []
+    for name, section in state.get("wireless", {}).items():
+        if section.get(".type") != "wifi-iface":
+            continue
+        radio = radios.get(section.get("device"), {})
+        networks = as_list(section.get("network"))
+        result.append(
+            {
+                "section": name,
+                "ssid": section.get("ssid", ""),
+                "key": section.get("key") or "",
+                "encryption": section.get("encryption") or "none",
+                "mode": section.get("mode", "ap"),
+                "radio": section.get("device", ""),
+                "band": radio.get("band") or radio.get("hwmode") or "",
+                "network": networks[0] if networks else "",
+                "on": section.get("disabled") != "1" and radio.get("disabled") != "1",
+                "own": name.startswith("fh"),
+                "guest": any(is_guest_network(state, n) for n in networks),
+            }
+        )
+    return result
+
+
+BANDS = {"2g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz", "60g": "60 GHz"}
+ENCRYPTIONS = {
+    "none": "open",
+    "owe": "open (encrypted)",
+    "psk": "WPA",
+    "psk2": "WPA2",
+    "psk-mixed": "WPA/WPA2",
+    "sae": "WPA3",
+    "sae-mixed": "WPA2/WPA3",
+}
+
+
 def setup_batch(state, hostname, zone, tz, country, ssid, ssid_5g, key):
     batch = uci.Batch()
     system, _ = system_section(state)
@@ -126,6 +189,14 @@ def setup_batch(state, hostname, zone, tz, country, ssid, ssid_5g, key):
             batch.option("wireless", iface, "encryption", "psk2")
             batch.option("wireless", iface, "key", key)
     return batch
+
+
+def wifi_is_off(wifi, radios):
+    """no normal Wi-Fi or every one of them (or its radio) disabled"""
+    return not wifi or all(
+        s.get("disabled") == "1" or radios.get(r, {}).get("disabled") == "1"
+        for r, (_, s) in wifi.items()
+    )
 
 
 class SetupMixin:
@@ -175,7 +246,7 @@ class SetupMixin:
         "router restores the old settings after 3 minutes if fhempy can't "
         "reach it anymore.",
     }
-    HTML = ["basics_html", "network_html"]
+    HTML = ["wifi_html", "wifi_setup_html", "basics_html", "network_html"]
 
     async def set_router_setup(self, hash, params):
         await self.ensure_state()
@@ -194,11 +265,16 @@ class SetupMixin:
         ssid = str(params.get("ssid") or "")
         ssid_5g = str(params.get("ssid_5g") or "")
         key = str(params.get("wifi_password") or "")
+        if key and key == main_key(self.uci):
+            # the form shows the current password: unchanged, nothing to do
+            key = ""
         for name in (ssid, ssid_5g):
             if name and not 1 <= len(name.encode()) <= 32:
                 return "The Wi-Fi name needs 1 to 32 characters"
         if key and not 8 <= len(key) <= 63:
             return "The Wi-Fi password needs 8 to 63 characters"
+        if (ssid or ssid_5g or key) and not vpn.radios(self.uci):
+            return "The router has no Wi-Fi"
         if (ssid or key) and not country:
             country = self.router_country() or zone_country(zone or local_zone() or "")
         password = str(params.get("root_password") or "")
@@ -296,85 +372,102 @@ class SetupMixin:
         mode = network_mode(self.uci)
         lan = lan_interface(self.uci)
         wan = self.uci.get("network", {}).get("wan", {})
-        dhcp = self.uci.get("dhcp", {}).get("lan", {})
-
-        def option(value, label, current):
-            selected = " selected" if value == current else ""
-            return f"<option value='{value}'{selected}>{label}</option>"
 
         def field(label, key, value="", kind="text", extra=""):
-            return (
-                f"<label>{label}<input name='{key}' type='{kind}' value='"
-                f"{html.escape(str(value or ''))}'{extra}></label>"
+            return ui.field(
+                label,
+                f"<input name='{key}' type='{kind}' value='"
+                f"{html.escape(str(value or ''))}'{extra}>",
             )
 
-        dhcp_on = dhcp.get("ignore") != "1"
-        return (
-            "<details class='owCard'><summary><b>Network</b> ("
-            + ("router" if mode == MODE_ROUTER else "access point / client")
-            + f", {html.escape(lan_address(self.uci) or 'address from DHCP')})"
-            "</summary><form class='owNet' onsubmit='return owForm(this,"
-            + name
-            + ',"network_setup")\'>'
-            "<label>The router ...<select name='mode' onchange='owNetMode(this)'>"
-            + option(MODE_ROUTER, "provides the internet (WAN, firewall, DHCP)", mode)
-            + option(
-                MODE_AP,
-                "is behind a main router (access point / client, gets the internet)",
-                mode,
+        def choose(key, options, current, change=True):
+            return ui.select(
+                key, options, current, " onchange='owNetMode(this)'" if change else ""
             )
-            + "</select></label><fieldset><legend>Home network (LAN)</legend>"
-            "<label>Address of the router<select name='lan_proto' "
-            "onchange='owNetMode(this)'>"
-            + option("static", "fixed", lan.get("proto", "static"))
-            + option("dhcp", "from the main router (DHCP)", lan.get("proto"))
-            + "</select></label>"
+
+        fields = (
+            "<fieldset><div class='owGrid'>"
+            + ui.field(
+                "The router ...",
+                choose(
+                    "mode",
+                    [
+                        (MODE_ROUTER, "provides the internet (WAN, firewall, DHCP)"),
+                        (MODE_AP, "is behind a main router (access point / client)"),
+                    ],
+                    mode,
+                ),
+                wide=True,
+            )
+            + "</div></fieldset><fieldset><legend>Home network (LAN)</legend>"
+            "<div class='owGrid'>"
+            + ui.field(
+                "Address of the router",
+                choose(
+                    "lan_proto",
+                    [("static", "fixed"), ("dhcp", "from the main router (DHCP)")],
+                    lan.get("proto", "static"),
+                ),
+            )
             + field("Address", "lan_ip", lan_address(self.uci))
             + field("Netmask", "lan_netmask", lan.get("netmask") or "255.255.255.0")
             + "<div class='owAp'>"
             + field("Main router (gateway)", "lan_gateway", lan.get("gateway"))
-            + "</div></fieldset><fieldset class='owRouter'><legend>Internet (WAN)"
-            "</legend><label>Connection<select name='wan_proto' "
-            "onchange='owNetMode(this)'>"
-            + option("dhcp", "automatic (DHCP, e.g. behind a modem)", wan.get("proto"))
-            + option(
-                "pppoe", "PPPoE (user and password of the provider)", wan.get("proto")
+            + "</div></div></fieldset><fieldset class='owRouter'><legend>Internet "
+            "(WAN)</legend><div class='owGrid'>"
+            + ui.field(
+                "Connection",
+                choose(
+                    "wan_proto",
+                    [
+                        ("dhcp", "automatic (DHCP, e.g. behind a modem)"),
+                        ("pppoe", "PPPoE (user and password of the provider)"),
+                        ("static", "fixed address"),
+                    ],
+                    wan.get("proto"),
+                ),
             )
-            + option("static", "fixed address", wan.get("proto"))
-            + "</select></label><div class='owPppoe'>"
+            + "<div class='owPppoe'>"
             + field("User", "wan_user", wan.get("username"))
+            + "</div><div class='owPppoe'>"
             + field(
                 "Password",
                 "wan_password",
-                "",
+                wan.get("password"),
                 "password",
                 " autocomplete='new-password'",
             )
-            + "</div><div class='owWanStatic'>"
+            + STATIC_NEXT
             + field("Address", "wan_ip", wan.get("ipaddr"))
+            + STATIC_NEXT
             + field("Netmask", "wan_netmask", wan.get("netmask") or "255.255.255.0")
+            + STATIC_NEXT
             + field("Gateway", "wan_gateway", wan.get("gateway"))
+            + STATIC_NEXT
             + field("DNS servers", "wan_dns", " ".join(as_list(wan.get("dns"))))
-            + "</div></fieldset><fieldset class='owRouter'><legend>DHCP (addresses "
-            "for the devices)</legend><label>DHCP server<select name='dhcp'>"
-            + option("on", "on", "on" if dhcp_on else "off")
-            + option("off", "off", "on" if dhcp_on else "off")
-            + "</select></label>"
-            + field(
-                "First address (e.g. 100 = .100)",
-                "dhcp_start",
-                dhcp.get("start") or 100,
-                "number",
-            )
-            + field(
-                "Number of addresses", "dhcp_limit", dhcp.get("limit") or 150, "number"
-            )
-            + field("Lease time", "dhcp_leasetime", dhcp.get("leasetime") or "12h")
-            + "</fieldset><p>A wrong setting can cut the router off: if fhempy "
-            "can't reach it afterwards, the router restores the old settings "
-            "after 3 minutes.</p><button type='submit'>Save</button></form>"
-            "<script>document.querySelectorAll('form.owNet select').forEach("
-            "function(s){owNetMode(s);});</script></details>"
+            + "</div></div></fieldset>"
+        )
+        body = (
+            ui.form(
+                name,
+                "network_setup",
+                fields,
+                "Save",
+                note="A wrong setting can cut the router off: if fhempy can't "
+                "reach it afterwards, the router restores the old settings after "
+                "3 minutes.",
+                cls="owNet",
+            ).replace("<div class='owGrid'><fieldset>", "<div><fieldset>", 1)
+            + "<script>document.querySelectorAll('form.owNet select').forEach("
+            "function(s){owNetMode(s);});</script>"
+        )
+        return ui.fold(
+            "network",
+            "Internet and home network",
+            ("Router" if mode == MODE_ROUTER else "Access point / client")
+            + " · "
+            + html.escape(lan_address(self.uci) or "address from DHCP"),
+            body,
         )
 
     def router_country(self):
@@ -382,6 +475,84 @@ class SetupMixin:
             if section.get(".type") == "wifi-device" and section.get("country"):
                 return section["country"]
         return None
+
+    def wifi_rows(self, networks):
+        from .openwrt import qr_image, wifi_qr_text
+
+        rows = []
+        for wifi in networks:
+            badges = []
+            if wifi["guest"]:
+                badges.append(ui.badge("guest", "accent"))
+            if wifi["mode"] != "ap":
+                badges.append(ui.badge(html.escape(wifi["mode"])))
+            encryption = ENCRYPTIONS.get(wifi["encryption"], wifi["encryption"])
+            sub = ui.meta(
+                html.escape(BANDS.get(wifi["band"], wifi["band"])),
+                html.escape(encryption),
+                "network " + html.escape(wifi["network"]) if wifi["network"] else "",
+                ("Password " + ui.secret(wifi["key"])) if wifi["key"] else "",
+            )
+            key = "wifi-" + wifi["section"]
+            side = extra = ""
+            if wifi["mode"] == "ap" and wifi["ssid"]:
+                side = ui.reveal(key, "QR code")
+                extra = ui.hidden(
+                    key,
+                    "<div class='owQr'>"
+                    + qr_image(wifi_qr_text(wifi["ssid"], wifi["key"]))
+                    + "</div>",
+                )
+            rows.append(
+                ui.row(
+                    "on" if wifi["on"] else "off",
+                    html.escape(wifi["ssid"] or wifi["section"]) + "".join(badges),
+                    sub,
+                    side,
+                    extra=extra,
+                )
+            )
+        return "".join(rows)
+
+    def wifi_html(self):
+        networks = wifi_networks(self.uci)
+        on = sum(1 for w in networks if w["on"])
+        body = (
+            "<div class='owList'>" + self.wifi_rows(networks) + "</div>"
+            if networks
+            else "<div class='owEmpty'>No Wi-Fi set up</div>"
+        )
+        return ui.card(
+            "wifi",
+            "Wi-Fi networks",
+            f"{on} of {len(networks)} on · as set up on the router",
+            body=body,
+            wide=True,
+        )
+
+    def wifi_fields(self, radios, ssid, ssid_5g):
+        """Wi-Fi name (2.4 / 5 GHz) and password fields"""
+        fields = ui.field(
+            "Wi-Fi name", ui.text_input("ssid", ssid, extra=" maxlength='32'")
+        )
+        if any(r.get("band") in ("5g", "6g") for r in radios.values()):
+            fields += ui.field(
+                "Wi-Fi name 5 GHz",
+                ui.text_input(
+                    "ssid_5g",
+                    ssid_5g if ssid_5g != ssid else "",
+                    "empty: the same",
+                    " maxlength='32'",
+                ),
+            )
+        fields += ui.field(
+            "Wi-Fi password",
+            "<input name='wifi_password' type='password' minlength='8' "
+            "maxlength='63' autocomplete='new-password' "
+            f"value='{html.escape(main_key(self.uci) or '')}' "
+            "placeholder='empty: unchanged'>",
+        )
+        return fields
 
     def basics_html(self):
         name = self.js_name()
@@ -403,43 +574,67 @@ class SetupMixin:
         )
         zone = system.get("zonename") or local_zone() or ""
         country = self.router_country() or zone_country(zone) or ""
-        wifi_off = not wifi or all(
-            s.get("disabled") == "1" or radios.get(r, {}).get("disabled") == "1"
-            for r, (_, s) in wifi.items()
+        wifi_off = wifi_is_off(wifi, radios)
+        wifi_fields = self.wifi_fields(radios, ssid, ssid_5g) if radios else ""
+        system_fields = (
+            ui.field(
+                "Name of the router",
+                ui.text_input("hostname", system.get("hostname") or ""),
+            )
+            + ui.field("Time zone", ui.text_input("timezone", zone, "Europe/Vienna"))
+            + ui.field(
+                "New root password (router and LuCI)",
+                "<input name='root_password' type='password' minlength='8' "
+                "autocomplete='new-password' placeholder='empty: unchanged'>",
+            )
         )
-        rows = "".join(
-            f"<li>{html.escape(radio)} ({html.escape(radios[radio].get('band', ''))}): "
-            f"<b>{html.escape(s.get('ssid', ''))}</b>"
-            f"{' (off)' if s.get('disabled') == '1' or radios.get(radio, {}).get('disabled') == '1' else ''}"
-            "</li>"
-            for radio, (_, s) in wifi.items()
+        self._wifi_setup = (
+            ui.fold(
+                "wifi",
+                "Wi-Fi name and password",
+                ui.meta(
+                    html.escape(ssid or ""),
+                    "Wi-Fi off" if wifi_off else "",
+                ),
+                ui.form(
+                    name,
+                    "router_setup",
+                    ui.field(
+                        "Country (Wi-Fi rules)",
+                        ui.text_input("country", country, extra=" maxlength='2'"),
+                    )
+                    + wifi_fields,
+                    "Save",
+                    note="The normal Wi-Fi of every radio. Empty fields stay as "
+                    "they are. Changing the Wi-Fi disconnects its devices for a "
+                    "moment.",
+                ),
+                opened=wifi_off,
+            )
+            if radios
+            else ""
         )
-        return (
-            "<details class='owCard'" + (" open" if wifi_off else "") + ">"
-            "<summary><b>Basic setup</b> ("
-            f"{html.escape(system.get('hostname') or 'OpenWrt')}, "
-            f"{html.escape(system.get('zonename') or 'no time zone')})</summary>"
-            "<p>What you set in LuCI after flashing. Empty fields stay as they are. "
-            "Changing the Wi-Fi disconnects the devices in it for a moment.</p>"
-            f"<ul>{rows or '<li>No Wi-Fi set up</li>'}</ul>"
-            "<form onsubmit='return owForm(this," + name + ',"router_setup")\'>'
-            f"<label>Name of the router<input name='hostname' value='"
-            f"{html.escape(system.get('hostname') or '')}'></label>"
-            f"<label>Time zone<input name='timezone' value='{html.escape(zone)}' "
-            "placeholder='Europe/Vienna'></label>"
-            f"<label>Country (Wi-Fi rules)<input name='country' value='"
-            f"{html.escape(country)}' maxlength='2'></label>"
-            f"<label>Wi-Fi name<input name='ssid' value='{html.escape(ssid)}' "
-            "maxlength='32'></label>"
-            f"<label>Wi-Fi name 5 GHz (empty: the same)<input name='ssid_5g' value='"
-            f"{html.escape(ssid_5g if ssid_5g != ssid else '')}' maxlength='32'></label>"
-            "<label>Wi-Fi password (empty: unchanged)<input name='wifi_password' "
-            "type='password' minlength='8' maxlength='63' autocomplete='new-password'>"
-            "</label><label>New root password for the router and LuCI (empty: "
-            "unchanged)<input name='root_password' type='password' minlength='8' "
-            "autocomplete='new-password'></label><button type='submit'>Save</button>"
-            "</form></details>"
+        return ui.fold(
+            "gear",
+            "Router",
+            ui.meta(
+                html.escape(system.get("hostname") or "OpenWrt"),
+                html.escape(system.get("zonename") or "no time zone"),
+            ),
+            ui.form(
+                name,
+                "router_setup",
+                system_fields,
+                "Save",
+                note="Name, time zone and password, as in LuCI after flashing. "
+                "Empty fields stay as they are.",
+            ),
         )
+
+    def wifi_setup_html(self):
+        """the Wi-Fi part of the basic setup, shown in the Wi-Fi area"""
+        self.basics_html()
+        return self._wifi_setup
 
 
 # --- network: router or access point, LAN address, internet, DHCP ---

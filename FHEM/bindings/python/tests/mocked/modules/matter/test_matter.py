@@ -1030,3 +1030,33 @@ async def test_failed_bluetooth_start_frees_adapter(mocker):
     assert "didn't start with Bluetooth" in mock_fhem.readings["testmatter"]["pairing"]
     assert controller.restart_server.await_count == 2
     assert not hci_claims.is_claimed(0)
+
+
+@pytest.mark.asyncio
+async def test_refresh_of_unreachable_device_sets_last_error(mocker):
+    mock_fhem.mock_module(mocker)
+    from fhempy.lib.matter.device import matter_device
+
+    controller = mocker.Mock()
+    controller.run_command = mocker.AsyncMock(
+        side_effect=MatterServerError(0, "Operation aborted")
+    )
+    fhemdev = mocker.Mock()
+    tasks = []
+    fhemdev.create_async_task = lambda coro: tasks.append(asyncio.ensure_future(coro))
+    device = matter_device(logger, fhemdev)
+    device.hash = {"NAME": "testrefresh"}
+    device.node_id = 7
+    device.controller = controller
+    mock_fhem.readings.pop("testrefresh", None)
+
+    await device.set_matter_refresh(device.hash, {})
+    await asyncio.gather(*tasks)
+    controller.run_command.assert_called_with(
+        "interview_node", node_id=7, timeout=300
+    )
+    assert mock_fhem.readings["testrefresh"]["lastError"] == "Operation aborted"
+
+    controller.run_command.side_effect = None
+    await device.refresh()
+    assert mock_fhem.readings["testrefresh"]["lastError"] == "none"

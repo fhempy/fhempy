@@ -2,6 +2,317 @@
 
 <!-- version list -->
 
+## v2.34.4 (2026-12-20)
+
+### Bug Fixes
+
+- **core**: Valid Perl when no FHEM module file changed
+  ([#1390](https://github.com/fhempy/fhempy/pull/1390),
+  [`a7a945f`](https://github.com/fhempy/fhempy/commit/a7a945f22465ecab7150aed9b5abbe84fbbb306c))
+
+- **fresh_ui**: Rooms on start page with touchpad style, all rooms when none is real
+  ([#1392](https://github.com/fhempy/fhempy/pull/1392),
+  [`4657779`](https://github.com/fhempy/fhempy/commit/46577799441bfd8e3c24bc64e92f199fcc1d27bf))
+
+- **matter**: Failed matter_refresh sets lastError instead of task error
+  ([#1391](https://github.com/fhempy/fhempy/pull/1391),
+  [`ba63006`](https://github.com/fhempy/fhempy/commit/ba63006ecec22486a6f983b957de9497399cc86e))
+
+
+## v2.34.3 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: Rooms missing on start page and sidebar with extension links in the menu
+  ([#1387](https://github.com/fhempy/fhempy/pull/1387),
+  [`84350dc`](https://github.com/fhempy/fhempy/commit/84350dcd29d874cbd9592486750eda568bd40271))
+
+
+## v2.34.2 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: DevStateIcon commands on cards and device page, one font in all tabs, no stale
+  stylesheet ([#1386](https://github.com/fhempy/fhempy/pull/1386),
+  [`031cb7f`](https://github.com/fhempy/fhempy/commit/031cb7f008dee506fe489c2050f1e9ef86304e2b))
+
+
+## v2.34.1 (2026-12-19)
+
+### Bug Fixes
+
+- **fresh_ui**: Device page, plots, room names, arrange and save preview
+  ([#1385](https://github.com/fhempy/fhempy/pull/1385),
+  [`50cab50`](https://github.com/fhempy/fhempy/commit/50cab504fd6fb19297f663313737b79dcd748236))
+
+
+## v2.34.0 (2026-12-19)
+
+### Bug Fixes
+
+- **openwrt**: Parallel state saves no longer fail
+  ([#1383](https://github.com/fhempy/fhempy/pull/1383),
+  [`b8a5e8b`](https://github.com/fhempy/fhempy/commit/b8a5e8b37f5592f119a349f5447120e0df13b929))
+
+### Features
+
+- **fhemweb_theme**: Modern look for FHEMWEB ([#1382](https://github.com/fhempy/fhempy/pull/1382),
+  [`b661bc5`](https://github.com/fhempy/fhempy/commit/b661bc5defe70053b562dfecd442026203ad6b47))
+
+- **fresh_ui**: Rename fhemweb_theme to fresh_ui, fixes from a full click test
+  ([#1384](https://github.com/fhempy/fhempy/pull/1384),
+  [`97abdcf`](https://github.com/fhempy/fhempy/commit/97abdcf23820975a38e0a435194242c47207d114))
+
+- **openwrt**: Move traffic rules and show them as a table
+  ([#1381](https://github.com/fhempy/fhempy/pull/1381),
+  [`c67c0ba`](https://github.com/fhempy/fhempy/commit/c67c0ba4cdb8dcf54d9397e076145531b8aa572f))
+
+
+## v2.33.2 (2026-12-18)
+
+### Bug Fixes
+
+- **openwrt**: Ad blocker on/off as LuCI and GL.iNet show it, full-width card
+  ([#1378](https://github.com/fhempy/fhempy/pull/1378),
+  [`0c63298`](https://github.com/fhempy/fhempy/commit/0c632981c2893204d7ea4bdd5e3aa1f6ac0087b5))
+
+- **openwrt**: SonarCloud findings (password literal, regexes, IP literals, complexity)
+  ([#1380](https://github.com/fhempy/fhempy/pull/1380),
+  [`d1c18b8`](https://github.com/fhempy/fhempy/commit/d1c18b85740eead3ee639153ef4340d66b587675))
+
+### Features
+
+- **netzburgenland_smartmeter**: Energy chart with day/week/month/year views
+  ([#1379](https://github.com/fhempy/fhempy/pull/1379),
+  [`49e810f`](https://github.com/fhempy/fhempy/commit/49e810f2816861ccc4b9b87b573efc882a36f73e))
+
+
+## v2.33.1 (2026-12-18)
+
+### Features
+
+- **openwrt**: Back up the router settings into FHEM and restore them
+  ([#1371](https://github.com/fhempy/fhempy/pull/1371),
+  [`91c768a`](https://github.com/fhempy/fhempy/commit/91c768ad18804950f25dc12545f069a1b4c325be))
+
+- **openwrt**: Data usage per device today and this month
+  ([#1367](https://github.com/fhempy/fhempy/pull/1367),
+  [`2c5fb25`](https://github.com/fhempy/fhempy/commit/2c5fb253b38582cb10c0726e6a9c43fae7eefdc0))
+
+- **openwrt**: Package and firmware updates of the router
+  ([#1370](https://github.com/fhempy/fhempy/pull/1370),
+  [`4e19f4c`](https://github.com/fhempy/fhempy/commit/4e19f4c0b496f1a7921a3ba534c2e5aa35785b70))
+
+- **openwrt**: Pause the internet of a device and block it at times
+  ([#1366](https://github.com/fhempy/fhempy/pull/1366),
+  [`fde64f4`](https://github.com/fhempy/fhempy/commit/fde64f4215711a5a7c7c2675c15599d29986b42d))
+
+- **openwrt**: Planned restarts and internet connection readings
+  ([#1372](https://github.com/fhempy/fhempy/pull/1372),
+  [`89eef3b`](https://github.com/fhempy/fhempy/commit/89eef3bc8c52e97b1849fd8a423940a7ce2a0b4f))
+
+- **openwrt**: Show only available functions, missing packages in one card, Security tab
+  ([#1376](https://github.com/fhempy/fhempy/pull/1376),
+  [`c1c6c9f`](https://github.com/fhempy/fhempy/commit/c1c6c9f9ec8b3c0bd93d584a65e73f6bab962830))
+
+- **openwrt**: Show, switch and add dynamic DNS names
+  ([#1369](https://github.com/fhempy/fhempy/pull/1369),
+  [`4624597`](https://github.com/fhempy/fhempy/commit/462459773374c1c1afc6603ca157cc28b90479ae))
+
+- **openwrt**: Show, switch and add traffic rules
+  ([#1365](https://github.com/fhempy/fhempy/pull/1365),
+  [`2af5637`](https://github.com/fhempy/fhempy/commit/2af5637eff615a05f06f136d7bba3fee73f331f1))
+
+- **openwrt**: Smart queue management (SQM) against lag
+  ([#1373](https://github.com/fhempy/fhempy/pull/1373),
+  [`9127be3`](https://github.com/fhempy/fhempy/commit/9127be320f5f4ea641a3c14750c2c34d9bfea164))
+
+- **openwrt**: Switch the ad blocker of the router and show its numbers
+  ([#1368](https://github.com/fhempy/fhempy/pull/1368),
+  [`e95ec4d`](https://github.com/fhempy/fhempy/commit/e95ec4d513d6110a7eeac42916c7c1907c3cd85e))
+
+- **openwrt**: Times for the normal Wi-Fi ([#1375](https://github.com/fhempy/fhempy/pull/1375),
+  [`30c8fd4`](https://github.com/fhempy/fhempy/commit/30c8fd411d76435268cc6ebe362829c62171111e))
+
+- **openwrt**: Wake devices of the network with Wake-on-LAN
+  ([#1374](https://github.com/fhempy/fhempy/pull/1374),
+  [`7e75e23`](https://github.com/fhempy/fhempy/commit/7e75e23a8e72bf9e5f3f023c94f2485d8bb5bf09))
+
+
+## v2.33.0 (2026-12-17)
+
+### Features
+
+- **netzburgenland_smartmeter**: New module for the Netz Burgenland smart meter
+  ([#1364](https://github.com/fhempy/fhempy/pull/1364),
+  [`4d2f86f`](https://github.com/fhempy/fhempy/commit/4d2f86fcdc95e3180ec3eae385aebae5dfa2c627))
+
+
+## v2.32.5 (2026-12-17)
+
+### Bug Fixes
+
+- **timeline**: Events are recorded again ([#1362](https://github.com/fhempy/fhempy/pull/1362),
+  [`f3b5c8a`](https://github.com/fhempy/fhempy/commit/f3b5c8a16d8d0b0670883bcbca89e8048c4cb80b))
+
+### Features
+
+- **openwrt**: Device page in areas (tabs) ([#1359](https://github.com/fhempy/fhempy/pull/1359),
+  [`e158b8c`](https://github.com/fhempy/fhempy/commit/e158b8cbb6c39d3435fb344bbbf33039d0a33297))
+
+- **openwrt**: Open LuCI and SSH on the WAN side for chosen addresses
+  ([#1360](https://github.com/fhempy/fhempy/pull/1360),
+  [`9b330ad`](https://github.com/fhempy/fhempy/commit/9b330adcdc9840f44dc590192c05520a78808f31))
+
+- **openwrt**: Send every DNS lookup through a VPN connection
+  ([#1363](https://github.com/fhempy/fhempy/pull/1363),
+  [`0a2694c`](https://github.com/fhempy/fhempy/commit/0a2694c419218acc19a8fb31e7b5141cb49a9ebc))
+
+- **openwrt**: Switch DHCP and DNS for the home network on
+  ([#1361](https://github.com/fhempy/fhempy/pull/1361),
+  [`f7afff5`](https://github.com/fhempy/fhempy/commit/f7afff5eda3d90bc5f1012fae8048ed7c1e518e3))
+
+
+## v2.32.4 (2026-12-17)
+
+### Bug Fixes
+
+- **openwrt**: Name the real cause when the router has no public address
+  ([#1357](https://github.com/fhempy/fhempy/pull/1357),
+  [`0fc93e3`](https://github.com/fhempy/fhempy/commit/0fc93e394097af8e2e0c97eb18267e115c80ec8f))
+
+
+## v2.32.3 (2026-12-17)
+
+### Bug Fixes
+
+- **openwrt**: Hide switched off devices of the firmware VPN server
+  ([#1355](https://github.com/fhempy/fhempy/pull/1355),
+  [`7a9bcdb`](https://github.com/fhempy/fhempy/commit/7a9bcdb213629697175220de79f86a16b9d27c25))
+
+- **openwrt**: Hide Wi-Fi settings on routers without Wi-Fi
+  ([#1356](https://github.com/fhempy/fhempy/pull/1356),
+  [`771514f`](https://github.com/fhempy/fhempy/commit/771514f29de071f3ef226c9883a6c2308dc30989))
+
+- **openwrt**: Show the router firmware's own WireGuard server
+  ([#1355](https://github.com/fhempy/fhempy/pull/1355),
+  [`7a9bcdb`](https://github.com/fhempy/fhempy/commit/7a9bcdb213629697175220de79f86a16b9d27c25))
+
+
+## v2.32.2 (2026-12-17)
+
+### Bug Fixes
+
+- **openwrt**: Delete removes key and data, new device starts with setup
+  ([#1354](https://github.com/fhempy/fhempy/pull/1354),
+  [`f84daba`](https://github.com/fhempy/fhempy/commit/f84dabad8d51027f871c996fb975bb115be1efae))
+
+### Features
+
+- **openwrt**: Read existing router settings ([#1353](https://github.com/fhempy/fhempy/pull/1353),
+  [`5a0a24c`](https://github.com/fhempy/fhempy/commit/5a0a24cac4d848fbbbd9a56ed569feaf9dcb7b1f))
+
+
+## v2.32.1 (2026-12-17)
+
+### Bug Fixes
+
+- **wireguard_client**: Read QR code photos in fhempy when the browser can't
+  ([#1350](https://github.com/fhempy/fhempy/pull/1350),
+  [`5d86f64`](https://github.com/fhempy/fhempy/commit/5d86f64208759d7ddabe50add7fecf68ae203440))
+
+### Features
+
+- **openwrt**: Live traffic per VPN device ([#1351](https://github.com/fhempy/fhempy/pull/1351),
+  [`1ccb6e5`](https://github.com/fhempy/fhempy/commit/1ccb6e5520c5ad22d6fd6fbdfd70ec999c878b38))
+
+- **openwrt**: Simpler, modern device page ([#1352](https://github.com/fhempy/fhempy/pull/1352),
+  [`25b4555`](https://github.com/fhempy/fhempy/commit/25b455555efefb22a00f4192f9df2069ec53149f))
+
+
+## v2.32.0 (2026-12-16)
+
+### Bug Fixes
+
+- **ci**: Tox installs everything from poetry.lock, no pip upgrade + downgrade
+  ([#1340](https://github.com/fhempy/fhempy/pull/1340),
+  [`2b8b772`](https://github.com/fhempy/fhempy/commit/2b8b772289ee06224ce323cc743d3042f2710946))
+
+- **core**: Async-upnp-client 0.49.2 (security fixes, no redirects)
+  ([#1334](https://github.com/fhempy/fhempy/pull/1334),
+  [`70496e6`](https://github.com/fhempy/fhempy/commit/70496e6c979f1b7adb81eea4558587121acdc296))
+
+- **esphome**: Esphome 2026.11.3 and esphome-device-builder 1.30.2
+  ([#1339](https://github.com/fhempy/fhempy/pull/1339),
+  [`a85ae13`](https://github.com/fhempy/fhempy/commit/a85ae1379a07906692b04c96ac6705f7247cf7a3))
+
+- **esphome**: Install filelock 4.3 or newer instead of vulnerable 4.2.6
+  ([#1332](https://github.com/fhempy/fhempy/pull/1332),
+  [`069d0f8`](https://github.com/fhempy/fhempy/commit/069d0f805df4fa81744a748b09a68da1bcfe0a67))
+
+- **gree_climate**: Greeclimate 4.3.6, clear message while temperature unit is unknown
+  ([#1336](https://github.com/fhempy/fhempy/pull/1336),
+  [`096300f`](https://github.com/fhempy/fhempy/commit/096300fdcf9ca7cca68cb9fc38558654e960bb24))
+
+- **matter**: Device reports mark an offline node available again
+  ([#1328](https://github.com/fhempy/fhempy/pull/1328),
+  [`009b3a0`](https://github.com/fhempy/fhempy/commit/009b3a0dbbf734b0cc250188ac57bdab45109fef))
+
+- **ring**: Ring_doorbell 0.11.2 (push listener retries failed registration)
+  ([#1335](https://github.com/fhempy/fhempy/pull/1335),
+  [`ac5109f`](https://github.com/fhempy/fhempy/commit/ac5109f0b2a12daa32d8a25cfd9eba5138acfb91))
+
+- **skodaconnect**: Lxml 6.2.1 (completes security fix of 6.2.0)
+  ([#1337](https://github.com/fhempy/fhempy/pull/1337),
+  [`979988f`](https://github.com/fhempy/fhempy/commit/979988fddbbafd63c9b55c0ebc0372ba9067e890))
+
+- **smlight_ble_proxy**: Pysmlight 0.6.3 ([#1338](https://github.com/fhempy/fhempy/pull/1338),
+  [`88c97ef`](https://github.com/fhempy/fhempy/commit/88c97ef40c0f2a0b43a769a4f3d59970707f9ac6))
+
+### Features
+
+- **doctor**: Missing device references, outdated forecasts, unused Python environments
+  ([#1331](https://github.com/fhempy/fhempy/pull/1331),
+  [`1740f89`](https://github.com/fhempy/fhempy/commit/1740f892ad0cab987e2bf9b97ab52a017dae2a8b))
+
+- **doif_editor**: Pause a rule for a while, it comes back on by itself
+  ([#1329](https://github.com/fhempy/fhempy/pull/1329),
+  [`0b4e293`](https://github.com/fhempy/fhempy/commit/0b4e293d48660fc7ca8b3667c834e37e8fa1ce30))
+
+- **esphome**: Zeroconf 0.153.0 and aioesphomeapi 46.25.1 so esphome needs no own environment
+  ([#1333](https://github.com/fhempy/fhempy/pull/1333),
+  [`cef6b8b`](https://github.com/fhempy/fhempy/commit/cef6b8b2666a6c58708e74c6e6c2afdf4188e965))
+
+- **google_translate_tts**: Google Translate speech as own text to speech module
+  ([#1326](https://github.com/fhempy/fhempy/pull/1326),
+  [`4c81851`](https://github.com/fhempy/fhempy/commit/4c81851f289af0fc9ef2f6406e94a468a4939701))
+
+- **matter**: Update matter-server to 1.6.1 ([#1330](https://github.com/fhempy/fhempy/pull/1330),
+  [`44b4cdc`](https://github.com/fhempy/fhempy/commit/44b4cdc18915bbbc5077ea81580ad9992903cc80))
+
+- **openwrt**: Fixed IP address per device ([#1347](https://github.com/fhempy/fhempy/pull/1347),
+  [`37572d8`](https://github.com/fhempy/fhempy/commit/37572d8f441efd91ea3a59b13b18bf75cfa63597))
+
+- **openwrt**: Guest Wi-Fi with QR code and schedule
+  ([#1346](https://github.com/fhempy/fhempy/pull/1346),
+  [`483bdbe`](https://github.com/fhempy/fhempy/commit/483bdbefe9e4a5063c1e4736740054dd2c3fe479))
+
+- **openwrt**: New module to manage OpenWrt routers
+  ([#1344](https://github.com/fhempy/fhempy/pull/1344),
+  [`3d91e9a`](https://github.com/fhempy/fhempy/commit/3d91e9af7c39486500bc21c209c6de2c985800cc))
+
+- **openwrt**: Notify about new devices and block them
+  ([#1349](https://github.com/fhempy/fhempy/pull/1349),
+  [`be0efbe`](https://github.com/fhempy/fhempy/commit/be0efbe69ec436c4809536941c3ec41d2b0c8976))
+
+- **openwrt**: Port forwards ([#1348](https://github.com/fhempy/fhempy/pull/1348),
+  [`27d6968`](https://github.com/fhempy/fhempy/commit/27d696873b62086f3d3f8567aa1f0343c8361093))
+
+- **openwrt**: Setup assistant and network setup
+  ([#1345](https://github.com/fhempy/fhempy/pull/1345),
+  [`82551a8`](https://github.com/fhempy/fhempy/commit/82551a8c7b097cd995443913e43f3d78ae51e057))
+
+
 ## v2.31.0 (2026-12-14)
 
 ### Bug Fixes

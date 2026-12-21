@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import shlex
 import time
 
@@ -51,6 +52,7 @@ def base_uci():
             "cfg03": {".type": "forwarding", "src": "lan", "dest": "wan"},
         },
         "dhcp": {
+            "cfg01411c": {".type": "dnsmasq", "domainneeded": "1"},
             "lan": {
                 ".type": "dhcp",
                 "interface": "lan",
@@ -89,6 +91,14 @@ def base_uci():
         },
         "system": {"cfg01e48a": {".type": "system", "hostname": "OpenWrt"}},
         "ddns": {},
+        "dropbear": {"main": {".type": "dropbear", "Port": "22", "Interface": "lan"}},
+        "uhttpd": {
+            "main": {
+                ".type": "uhttpd",
+                "listen_http": ["0.0.0.0:80", "[::]:80"],
+                "listen_https": ["0.0.0.0:443", "[::]:443"],
+            }
+        },
     }
 
 
@@ -124,6 +134,14 @@ def apply_batch(state, text):
             config[parts[1]] = {".type": value}
         elif verb == "set":
             config[parts[1]][parts[2]] = value
+        elif verb == "reorder":
+            # like uci: take the section out, insert it at this index
+            items = list(config.items())
+            entry = next(i for i in items if i[0] == parts[1])
+            items.remove(entry)
+            items.insert(int(raw), entry)
+            config.clear()
+            config.update(items)
         elif verb == "add_list":
             old = config[parts[1]].get(parts[2])
             old = [] if old is None else old if isinstance(old, list) else [old]
@@ -135,15 +153,28 @@ def apply_batch(state, text):
 class FakeRouter:
     def __init__(self, logger, name):
         self.uci = base_uci()
+        self.wan_address = "81.200.10.9"
+        self.dnsmasq = True
         self.commands = []
         self.batches = []
         self.handshakes = {}
+        self.counters = {}
         self.stations = {PHONE: -55}
         self.neigh_state = "STALE"
         self.pinged = set()
         self.nftset = True
         self.events = asyncio.Queue()
         self.has_wg = True
+        self.nlbw = None
+        self.adblock = ""
+        self.ddnsrun = "missing"
+        self.check_out = ""
+        self.uploaded = None
+        self.cron = ""
+        self.internet = True
+        self.sqm = False
+        self.etherwake = False
+        self.tools = set()
 
     def configure(self, host, port=22, user="root"):
         self.host = host
@@ -171,8 +202,22 @@ class FakeRouter:
                     continue
                 key = peer["public_key"]
                 hs = self.handshakes.get(key, 0)
+                rx, tx = self.counters.get(key, (2500000, 900000))
                 lines.append(
                     f"{iface}\t{key}\t(none)\t198.51.100.7:4500\t10.0.0.2/32\t"
+                    f"{hs}\t{rx}\t{tx}\t25"
+                )
+        for iface, section in self.uci["network"].items():
+            if section.get("proto") != "wgserver":
+                continue
+            lines.append(f"{iface}\tPRIV\tPUB\t51820\toff")
+            for peer in self.uci.get("wireguard_server", {}).values():
+                if peer[".type"] != "peers" or peer.get("enabled") == "0":
+                    continue
+                key = peer["public_key"]
+                hs = self.handshakes.get(key, 0)
+                lines.append(
+                    f"{iface}\t{key}\t(none)\t198.51.100.7:4500\t10.1.0.2/32\t"
                     f"{hs}\t2500000\t900000\t25"
                 )
         return "\n".join(lines)
@@ -203,10 +248,13 @@ class FakeRouter:
                 "##fhempy addr",
                 "1: lo    inet 127.0.0.1/8 scope host lo",
                 "4: br-lan    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan",
-                "5: wan    inet 203.0.113.9/24 brd 203.0.113.255 scope global wan",
+                f"5: wan    inet {self.wan_address}/24 scope global wan",
                 "##fhempy wan",
                 json.dumps(
-                    {"l3_device": "wan", "ipv4-address": [{"address": "203.0.113.9"}]}
+                    {
+                        "l3_device": "wan",
+                        "ipv4-address": [{"address": self.wan_address}],
+                    }
                 ),
                 "##fhempy board",
                 json.dumps(
@@ -217,10 +265,37 @@ class FakeRouter:
                 ),
                 "##fhempy uptime",
                 "1000.0 900.0",
+                "##fhempy dnsmasq",
+                "running" if self.dnsmasq else "",
+                "##fhempy nlbw",
+                "missing" if self.nlbw is None else self.nlbw_json(),
+                "##fhempy adblock",
+                self.adblock,
+                "##fhempy ddnsrun",
+                self.ddnsrun,
+                "##fhempy cron",
+                self.cron,
+                "##fhempy internet",
+                "ok" if self.internet else "",
+                "##fhempy sqm",
+                "installed" if self.sqm else "",
+                "##fhempy tools",
+                "\n".join(
+                    sorted(self.tools | ({"etherwake"} if self.etherwake else set()))
+                ),
+                "/dev/ubi0_1   20000   5000   14336  26% /overlay",
                 "##fhempy uci",
                 render_uci(self.uci),
                 "##fhempy end",
             ]
+        )
+
+    def nlbw_json(self):
+        return json.dumps(
+            {
+                "columns": ["mac", "conns", "rx_bytes", "rx_pkts", "tx_bytes"],
+                "data": [[m, 1, rx, 1, tx] for m, (rx, tx) in self.nlbw.items()],
+            }
         )
 
     async def run(self, command, stdin=None, limit=60):
@@ -233,17 +308,49 @@ class FakeRouter:
             self.batches.append(stdin)
             apply_batch(self.uci, stdin)
             return 0, ""
+        from fhempy.lib.openwrt import updates
+
+        if command == updates.CHECK:
+            return 0, self.check_out
         if command == vpn.APPLY_COMMAND:
             self.batches.append(stdin)
             apply_batch(self.uci, stdin)
             return 0, ""
+        if command == vpn.DUMP_COMMAND:
+            return 0, self.wg_dump()
         if command == vpn.HAS_WG_COMMAND:
             return (0 if self.has_wg else 1), ""
         if command == vpn.HAS_NFTSET_COMMAND:
             return (0 if self.nftset else 1), ""
+        from fhempy.lib.openwrt import wol
+
+        if "etherwake -D" in command and not self.etherwake:
+            return wol.MISSING, ""
+        if command == wol.INSTALL:
+            self.etherwake = True
+            return 0, ""
+        if command.startswith("f=/etc/crontabs/root"):
+            import shlex
+
+            words = shlex.split(command)
+            mark = words[words.index("-vF") + 1]
+            text = words[words.index("%s") + 1]
+            kept = [x for x in self.cron.splitlines() if mark not in x]
+            self.cron = "\n".join(kept + text.splitlines())
+            return 0, ""
         if command.startswith("for ip in"):
             return 0, "\n".join(ip for ip in self.pinged if ip in command)
         return 0, ""
+
+    async def run_bytes(self, command, stdin=None, limit=60):
+        from fhempy.lib.openwrt import backup
+
+        self.commands.append(command)
+        if command == backup.CREATE:
+            return 0, b"\x1f\x8b" + b"archive"
+        if command == backup.RESTORE:
+            self.uploaded = stdin
+        return 0, b""
 
     async def check(self, command, stdin=None, limit=60):
         status, out = await self.run(command, stdin, limit)
@@ -266,6 +373,11 @@ async def module(mocker, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     mocker.patch.object(openwrt, "Router", FakeRouter)
     mocker.patch.object(openwrt.wgnetwork, "local_ip", lambda: "192.168.1.20")
+
+    async def public_ip(session):
+        return "198.51.100.20"
+
+    mocker.patch.object(openwrt.wgnetwork, "public_ip", public_ip)
 
     async def delete_attr(hash, deldef):
         return ""
@@ -291,6 +403,9 @@ async def module(mocker, tmp_path, monkeypatch):
     mocker.patch.dict(fhem_pythonbinding.loadedModuleInstances, {}, clear=True)
     mod = openwrt.openwrt(logger)
     mod.published = published
+    # no daily update check in the background (test_updates starts it)
+    mod._updates_running = True
+    mod._backup_running = True
     await mod.Define(
         {"NAME": NAME, "FHEMPYTYPE": "openwrt"},
         ["router", "fhempy", "openwrt", "192.168.1.1"],
@@ -304,7 +419,7 @@ async def module(mocker, tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_clients_and_status(module):
     assert readings()["firmware"] == "OpenWrt 24.10.4"
-    assert readings()["wan_ip"] == "203.0.113.9"
+    assert readings()["wan_ip"] == "81.200.10.9"
     assert readings()["clients"] == 1
     assert readings()["clients_wifi"] == 1
     assert readings()["vpn_server"] == "off"
@@ -315,6 +430,8 @@ async def test_clients_and_status(module):
     assert "11:22:33:44:55:66" not in module.clients
     page = module.detail_html()
     assert "Devices in the network" in page and "Switch VPN server on" in page
+    # offline devices folded away, actions in the "..." menu
+    assert "Show 1 offline devices" in page and "class='owMenu'" in page
     assert json.loads(await module.get_clients(module.hash, {}))
 
 
@@ -378,7 +495,7 @@ async def test_vpn_server_and_clients(module):
     assert keys.public_key(peer["private_key"]) == peer["public_key"]
     conf = await module.get_client_config(module.hash, {"name": "Phone"})
     assert "Address = 10.99.7.2/32" in conf
-    assert "Endpoint = 203.0.113.9:51820" in conf
+    assert "Endpoint = 81.200.10.9:51820" in conf
     assert "AllowedIPs = 10.99.7.0/24, 192.168.1.0/24" in conf
     assert "DNS =" not in conf
 
@@ -441,6 +558,64 @@ async def test_vpn_server_and_clients(module):
     await module.set_vpn_server_on(module.hash, {})
     assert "disabled" not in net["fhempyvpn"]
     assert net["fhempyvpn"]["listen_port"] == "51999"
+
+
+@pytest.mark.asyncio
+async def test_vpn_live_traffic(module):
+    await module.set_vpn_server_on(module.hash, {})
+    await module.set_vpn_add_client(module.hash, {"name": "Phone"})
+    await module.set_vpn_add_client(module.hash, {"name": "Tablet"})
+    net = module.router.uci["network"]
+    phone = net["fhempyvpn_p_Phone"]["public_key"]
+    tablet = net["fhempyvpn_p_Tablet"]["public_key"]
+    module.router.handshakes[phone] = int(time.time())
+    module.router.counters[phone] = (1000000, 2000000)
+    await module.update()
+
+    # live counters for the page: only connected devices
+    module.dump_time -= 10
+    first = json.loads(await module.get_traffic(module.hash, {}))
+    assert first["clients"] == {"fhempyvpn/Phone": {"down": 2000000, "up": 1000000}}
+    # within TRAFFIC_CACHE the router is not asked again
+    commands = len(module.router.commands)
+    await module.get_traffic(module.hash, {})
+    assert len(module.router.commands) == commands
+
+    # readings: speed since the last update, download = sent by the router,
+    # the live counters of the page don't change it
+    module.speed_time -= 10
+    module.router.counters[phone] = (1125000, 3250000)
+    await module.update()
+    # about 10 s since the last answer (a slow test machine adds a bit)
+    assert 900 <= readings()["vpn_Phone_down_kbit"] <= 1000
+    assert 90 <= readings()["vpn_Phone_up_kbit"] <= 100
+    assert readings()["vpn_Tablet_down_kbit"] == 0
+    assert readings()["vpn_down_kbit"] == readings()["vpn_Phone_down_kbit"]
+    assert readings()["vpn_up_kbit"] == readings()["vpn_Phone_up_kbit"]
+
+    # counters start again (interface restarted): no negative speed
+    module.speed_time -= 10
+    module.router.counters[phone] = (0, 0)
+    await module.update()
+    assert readings()["vpn_Phone_down_kbit"] == 0
+
+    # disconnected: speed 0, not in the live counters
+    module.router.handshakes[phone] = int(time.time()) - 1000
+    module.router.counters[tablet] = (5, 5)
+    module.speed_time -= 10
+    module.router.counters[phone] = (9000000, 9000000)
+    await module.update()
+    assert readings()["vpn_Phone_down_kbit"] == 0
+    assert readings()["vpn_down_kbit"] == 0
+    module.dump_time -= 10
+    assert json.loads(await module.get_traffic(module.hash, {}))["clients"] == {}
+
+    page = module.detail_html()
+    assert "data-client='fhempyvpn/Phone'" in page and "owTotalDown" in page
+    assert '"get " + "router" + " traffic"' in page
+
+    await module.set_vpn_remove_client(module.hash, {"name": "Phone"})
+    assert "vpn_Phone_down_kbit" not in readings()
 
 
 @pytest.mark.asyncio
@@ -752,13 +927,14 @@ async def test_tunnel_from_qr_photo(module):
     buffer = io.BytesIO()
     segno.make("hello", error="l").save(buffer, kind="png", scale=6)
     image = base64.b64encode(buffer.getvalue()).decode()
-    assert "no WireGuard QR code" in await module.set_tunnel_qr(
+    assert "not a WireGuard configuration" in await module.set_tunnel_qr(
         module.hash, {"image": image}
     )
     assert (await module.set_tunnel_qr(module.hash, {"image": "bm9wZQ"})).startswith(
         "ERROR"
     )
-    assert "owQr(this" in module.detail_html()
+    page = module.detail_html()
+    assert "owQr(this" in page and "owImportForm" in page and "owPasteHooked" in page
 
 
 @pytest.mark.asyncio
@@ -767,7 +943,8 @@ async def test_router_setup(module, tmp_path):
 
     page = module.detail_html()
     # Wi-Fi of a fresh OpenWrt is off: the card is open
-    assert "<details class='owCard' open><summary><b>Basic setup</b>" in page
+    assert "<details class='owCard owWide owFold' open><summary>" in page
+    assert "<h4>Router</h4>" in page
     assert "Failed" not in str(
         await module.set_router_setup(
             module.hash,
@@ -932,7 +1109,7 @@ async def test_static_ip(module):
     assert section["ip"] == "192.168.1.50" and section["name"] == "phone-anna"
     assert section["mac"] == PHONE
     page = module.detail_html()
-    assert "192.168.1.50 (fixed)" in page and "Release IP" in page
+    assert "owBadge-accent'>fixed IP<" in page and "Release IP (192.168.1.50)" in page
     # address already used / outside the network / router
     assert "fixed address of phone-anna" in await module.set_static_ip(
         module.hash, {"device": TV, "ip": "192.168.1.50"}
@@ -983,7 +1160,7 @@ async def test_port_forward(module):
     answer = await module.set_port_forward(
         module.hash, {"device": "phone-anna", "port": "8443", "to_port": "443"}
     )
-    assert answer == "Reachable from the internet at port 8443 (203.0.113.9)"
+    assert answer == "Reachable from the internet at port 8443 (81.200.10.9)"
     fwd = uci["firewall"]["fh_fwd_phone_anna_8443"]
     assert fwd["target"] == "DNAT" and fwd["src"] == "wan" and fwd["dest"] == "lan"
     assert fwd["src_dport"] == "8443" and fwd["dest_port"] == "443"
@@ -1058,10 +1235,11 @@ async def test_new_devices(module, mocker):
         f"Mon Dec 16 10:00:00 2026 daemon.info hostapd: phy1-ap0: AP-STA-CONNECTED {new}"
     )
     await wait_for(lambda: "new_aabbccddee99" in module.published)
-    assert readings()["new_devices"] == 1
+    # the count follows the notification (after the state file is saved)
+    await wait_for(lambda: readings().get("new_devices") == 1)
     assert readings()["last_new_device"] == f"? {new}"
     page = module.detail_html()
-    assert "<b>new</b>" in page and f"device_known {new}" in page
+    assert ">new</span>" in page and f"device_known {new}" in page
     # only once
     await module.update()
     assert module.published.count("new_aabbccddee99") == 1
@@ -1076,7 +1254,7 @@ async def test_new_devices(module, mocker):
     assert rule["src_mac"] == [new] and rule["target"] == "REJECT"
     assert rule["dest"] == "*" and rule["src"] == "lan"
     assert "dest" not in uci["firewall"][newdevices.block_section(new) + "_in"]
-    assert "<b>blocked</b>" in module.detail_html()
+    assert ">blocked</span>" in module.detail_html()
     assert await module.set_device_unblock(module.hash, {"device": new}) is None
     assert not [n for n in uci["firewall"] if n.startswith("fh_block")]
     assert "not blocked" in await module.set_device_unblock(
@@ -1089,3 +1267,1015 @@ async def test_new_devices(module, mocker):
     await module.update()
     assert readings()["new_devices"] == 1
     assert "new_aabbccddee98" not in module.published
+
+
+@pytest.mark.asyncio
+async def test_delete_starts_fresh(module, tmp_path, monkeypatch):
+    """FHEM delete: key off the router, key and state file gone, a new
+    device asks for the setup again (restart/defmod keep everything)"""
+    from fhempy.lib.openwrt import openwrt, router
+
+    await module.save_config()
+    key = tmp_path / router.key_path(NAME)
+    key.write_text("KEY")
+    state = tmp_path / module.state_file()
+    assert state.exists()
+    await module.Undefine(module.hash)
+    assert state.exists() and key.exists()
+
+    removed = []
+
+    async def remove_key(self):
+        removed.append(self.host)
+
+    monkeypatch.setattr(FakeRouter, "remove_key", remove_key, raising=False)
+    monkeypatch.setattr(FakeRouter, "has_key", lambda self: key.exists())
+    await openwrt.openwrt.Delete(module.hash)
+    await wait_for(lambda: not state.exists() and not key.exists())
+    assert removed == ["192.168.1.1"]
+
+
+@pytest.mark.asyncio
+async def test_existing_settings_are_read(module):
+    """what was set up before (LuCI) shows up: VPN server, guest Wi-Fi,
+    Wi-Fi passwords, PPPoE login"""
+    uci = module.router.uci
+    uci["network"]["wg0"] = {
+        ".type": "interface",
+        "proto": "wireguard",
+        "private_key": keys.private_key(),
+        "listen_port": "51821",
+        "addresses": ["10.7.0.1/24"],
+    }
+    uci["network"]["wgpeer_tablet"] = {
+        ".type": "wireguard_wg0",
+        "description": "Tablet",
+        "public_key": keys.public_key(keys.private_key()),
+        "allowed_ips": ["10.7.0.2/32"],
+    }
+    uci["network"]["guest"] = {
+        ".type": "interface",
+        "proto": "static",
+        "ipaddr": "192.168.3.1",
+        "netmask": "255.255.255.0",
+    }
+    uci["firewall"]["guestzone"] = {
+        ".type": "zone",
+        "name": "guest",
+        "network": ["guest"],
+        "input": "REJECT",
+    }
+    uci["firewall"]["guestfwd"] = {
+        ".type": "forwarding",
+        "src": "guest",
+        "dest": "wan",
+    }
+    uci["wireless"]["wifinet2"] = {
+        ".type": "wifi-iface",
+        "device": "radio0",
+        "mode": "ap",
+        "ssid": "Visitors",
+        "encryption": "sae",
+        "key": "visit-1234",
+        "network": "guest",
+    }
+    for name in ("default_radio0", "default_radio1"):
+        uci["wireless"][name].update(encryption="sae", key="home-secret")
+    uci["network"]["wan"].update(proto="pppoe", username="me", password="isp-pw")
+    await module.update()
+
+    assert module.server_interface() == "wg0"
+    assert readings()["vpn_server"] == "running" or readings()["vpn_server"]
+    assert "Tablet" in module.server()["peers"]
+    page = module.detail_html()
+    assert "Switch VPN server on" not in page and "Tablet" in page
+    # Wi-Fi networks incl. the guest Wi-Fi of LuCI, with password
+    assert "Wi-Fi networks" in page and "Visitors" in page
+    assert "visit-1234" in page and "WPA3" in page
+    assert "owBadge-accent'>guest<" in page
+    # the guest card shows it instead of offering a new one
+    assert "set up in LuCI, change it there" in page
+    # forms are filled with what the router has
+    assert "value='home-secret'" in page and "value='isp-pw'" in page
+    # the unchanged password is not written again (keeps WPA3)
+    module.router.batches.clear()
+    assert (
+        await module.set_router_setup(
+            module.hash, {"hostname": "Gateway", "wifi_password": "home-secret"}
+        )
+        is None
+    )
+    batch = "\n".join(module.router.batches)
+    assert "hostname='Gateway'" in batch and "key=" not in batch
+    assert uci["wireless"]["default_radio0"]["encryption"] == "sae"
+
+
+@pytest.mark.asyncio
+async def test_firmware_vpn_server_is_shown(module):
+    """routers whose own firmware runs a WireGuard server (proto wgserver,
+    config wireguard_server): shown as running with its devices, changed
+    only in the router's web interface"""
+    uci = module.router.uci
+    uci["network"]["wgserver"] = {
+        ".type": "interface",
+        "proto": "wgserver",
+        "config": "main_server",
+    }
+    laptop = keys.private_key()
+    uci["wireguard_server"] = {
+        "main_server": {
+            ".type": "servers",
+            "address_v4": "10.1.0.1/24",
+            "port": "51820",
+            "private_key": keys.private_key(),
+            "enable": "1",
+        },
+        "peer_2001": {
+            ".type": "peers",
+            "name": "Laptop",
+            "client_ip": "10.1.0.2/32",
+            "private_key": laptop,
+            "public_key": keys.public_key(laptop),
+        },
+        "peer_2002": {
+            ".type": "peers",
+            "name": "Phone",
+            "client_ip": "10.1.0.3/24",
+            "public_key": keys.public_key(keys.private_key()),
+            "deprecated": "0",
+        },
+        "peer_2003": {
+            ".type": "peers",
+            "name": "Old",
+            "client_ip": "10.1.0.4/24",
+            "public_key": keys.public_key(keys.private_key()),
+            "enabled": "0",
+        },
+    }
+    module.router.handshakes[keys.public_key(laptop)] = int(time.time())
+    await module.update()
+
+    assert module.server_interface() == "wgserver"
+    server = module.server()
+    assert server["port"] == "51820" and server["network"] == "10.1.0.0/24"
+    assert set(server["peers"]) == {"Laptop", "Phone"}
+    page = module.detail_html()
+    assert "Switch VPN server on" not in page
+    assert "Laptop" in page and "Phone" in page
+    assert "1 of 2 connected" in page
+    assert "router's web interface" in page
+    assert "vpn_add_client" not in page and "vpn_remove_client" not in page
+    # the QR code of a device with a known key works
+    assert "[Peer]" in module.client_config("Laptop")
+    # fhempy does not change it
+    module.router.batches.clear()
+    for command, params in (
+        (module.set_vpn_server_off, {}),
+        (module.set_vpn_add_client, {"name": "Tablet"}),
+        (module.set_vpn_remove_client, {"name": "Laptop"}),
+    ):
+        assert "web interface" in await command(module.hash, params)
+    assert not module.router.batches
+
+    uci["wireguard_server"]["main_server"]["enable"] = "0"
+    await module.update()
+    page = module.detail_html()
+    assert "switched off" in page and "Switch VPN server on" not in page
+
+
+@pytest.mark.asyncio
+async def test_no_wifi_without_radio(module):
+    """a router without Wi-Fi chip (e.g. x86) shows no Wi-Fi settings"""
+    page = module.detail_html()
+    assert "Own Wi-Fi" in page and "Guest Wi-Fi" in page
+    assert "Wi-Fi networks" in page and "name='wifi_password'" in page
+    module.router.uci["wireless"] = {}
+    await module.update()
+    page = module.detail_html()
+    for text in (
+        "Own Wi-Fi",
+        "Guest Wi-Fi",
+        "Wi-Fi networks",
+        "name='ssid'",
+        "name='wifi_password'",
+        "name='country'",
+        "Wi-Fi off",
+    ):
+        assert text not in page, text
+    assert "<h4>Router</h4>" in page and "name='hostname'" in page
+    assert (
+        await module.set_router_setup(module.hash, {"ssid": "Home"})
+        == "The router has no Wi-Fi"
+    )
+
+
+@pytest.mark.asyncio
+async def test_wan_problem_names_the_real_cause(module):
+    """a private WAN address means another router in front, not carrier
+    grade NAT; only 100.64.0.0/10 is carrier grade NAT"""
+    await module.set_vpn_server_on(module.hash, {})
+    assert module.problem() is None
+    assert module.endpoint() == "81.200.10.9"
+
+    module.router.wan_address = "192.168.86.23"
+    await module.update()
+    problem = module.problem()
+    assert "behind another router" in problem and "198.51.100.20" in problem
+    assert "UDP port 51820" in problem and "192.168.86.23" in problem
+    assert "carrier grade" not in problem
+    # QR codes get the address the internet sees
+    assert module.endpoint() == "198.51.100.20"
+    assert readings()["problem"] == problem
+
+    module.router.wan_address = "100.70.1.2"
+    await module.update()
+    assert "carrier grade NAT" in module.problem()
+
+
+@pytest.mark.asyncio
+async def test_page_has_areas(module):
+    """the page is split in tabs: devices, VPN, Wi-Fi, security, network, system;
+    every part sits in its area"""
+    page = module.detail_html()
+    tabs = re.findall(r"data-tab='(\w+)'", page)
+    assert tabs == ["devices", "vpn", "wifi", "security", "network", "system"]
+
+    def panel(key):
+        start = page.index(f"data-panel='{key}'")
+        end = page.find("data-panel=", start + 1)
+        return page[start : end if end > 0 else None]
+
+    assert "Devices in the network" in panel("devices")
+    assert "VPN server" in panel("vpn") and "VPN connections" in panel("vpn")
+    assert "Guest Wi-Fi" in panel("wifi") and "Own Wi-Fi" in panel("wifi")
+    assert "Port forwards" in panel("network")
+    assert "Traffic rules" in panel("security") and "Parental control" in panel(
+        "security"
+    )
+    assert "Access from the WAN side" in panel("security")
+    assert "Internet and home network" in panel("network")
+    assert "<h4>Router</h4>" in panel("system") and "Wi-Fi name and password" in panel(
+        "wifi"
+    )
+    # the hero chips open their area
+    assert 'owTab(this.closest(".owRoot"),"devices")' in page
+
+    module.router.uci["wireless"] = {}
+    await module.update()
+    page = module.detail_html()
+    assert "data-tab='wifi'" not in page
+
+
+@pytest.mark.asyncio
+async def test_wan_access(module):
+    """LuCI and SSH from the network in front of the router and from
+    single addresses: one firewall rule, dropbear answers on WAN"""
+    page = module.detail_html()
+    assert "Access from the WAN side" in page
+    # public internet address: no "home" network in front
+    assert "home: the router is not behind" in await module.set_wan_access(
+        module.hash, {"sources": "home"}
+    )
+    module.router.wan_address = "192.168.86.23"
+    await module.update()
+    assert module.home_network() == "192.168.86.0/24"
+    assert "not an IPv4" in await module.set_wan_access(
+        module.hash, {"sources": "home,nonsense"}
+    )
+    module.router.batches.clear()
+    assert (
+        await module.set_wan_access(module.hash, {"sources": "home, 81.200.10.7"})
+        is None
+    )
+    batch = "\n".join(module.router.batches)
+    assert "set firewall.fh_wan_access=rule" in batch
+    assert "add_list firewall.fh_wan_access.src_ip='192.168.86.0/24'" in batch
+    assert "add_list firewall.fh_wan_access.src_ip='81.200.10.7'" in batch
+    assert "dest_port='80 443 22'" in batch
+    assert "delete dropbear.main.Interface" in batch
+    rule = module.router.uci["firewall"]["fh_wan_access"]
+    assert rule["src"] == "wan" and rule["target"] == "ACCEPT"
+    page = module.detail_html()
+    assert "LuCI and SSH" in page and "home network (192.168.86.0/24)" in page
+    assert "value='home, 81.200.10.7'" in page
+
+    module.router.batches.clear()
+    await module.set_wan_access(module.hash, {"sources": "home", "services": "luci"})
+    assert "dest_port='80 443'" in "\n".join(module.router.batches)
+    assert "LuCI only" in module.detail_html()
+
+    assert await module.set_wan_access_off(module.hash, {}) is None
+    assert "fh_wan_access" not in module.router.uci["firewall"]
+
+
+@pytest.mark.asyncio
+async def test_lan_dhcp_dns(module):
+    """DHCP and DNS for the home network: card in the network area, one
+    switch, address range form; dnsmasq is started when it doesn't run"""
+    page = module.detail_html()
+    assert "DHCP and DNS" in page and "192.168.1.100 to 192.168.1.249" in page
+    uci = module.router.uci
+    uci["dhcp"]["lan"]["ignore"] = "1"
+    uci["dhcp"]["cfg01411c"]["port"] = "0"
+    module.router.dnsmasq = False
+    await module.update()
+    module.router.batches.clear()
+    module.router.commands.clear()
+    assert (
+        await module.set_lan_dhcp_dns(
+            module.hash, {"state": "on", "start": "50", "limit": "100"}
+        )
+        is None
+    )
+    batch = "\n".join(module.router.batches)
+    assert "delete dhcp.lan.ignore" in batch
+    assert "delete dhcp.cfg01411c.port" in batch
+    assert "set dhcp.lan.start='50'" in batch
+    assert any("dnsmasq restart" in c for c in module.router.commands)
+    module.router.dnsmasq = True
+    await module.update()
+    page = module.detail_html()
+    assert "192.168.1.50 to 192.168.1.149" in page
+    assert "the devices ask the router 192.168.1.1" in page
+
+    assert await module.set_lan_dhcp_dns(module.hash, {"state": "off"}) is None
+    assert uci["dhcp"]["lan"]["ignore"] == "1"
+    assert uci["dhcp"]["cfg01411c"].get("port") != "0"
+    assert "limit: 1 to 250" in await module.set_lan_dhcp_dns(
+        module.hash, {"state": "on", "limit": "999"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_dns_through_tunnel(module):
+    """every DNS lookup through the VPN: dnsmasq asks only the VPN's DNS
+    server, routed through the tunnel, port 53 of the LAN goes to the
+    router; off restores what dnsmasq had before"""
+    uci = module.router.uci
+    dnsmasq = uci["dhcp"]["cfg01411c"]
+    dnsmasq["server"] = ["/fritz.box/192.168.178.1"]
+    await module.update()
+    assert (
+        await module.set_tunnel_import(
+            module.hash, {"name": "holiday", "config": tunnel_conf()}
+        )
+        is None
+    )
+    assert module.config["tunnels"]["wg_holiday"]["dns_servers"] == ["10.8.0.1"]
+    assert "All DNS lookups of the home network" in module.detail_html()
+    assert (
+        await module.set_tunnel_dns(
+            module.hash, {"tunnel": "wg_holiday", "state": "on"}
+        )
+        is None
+    )
+    net, fw = uci["network"], uci["firewall"]
+    assert net["fh_wg_holiday_dns1"] == {
+        ".type": "route",
+        "interface": "wg_holiday",
+        "target": "10.8.0.1",
+    }
+    redirect = fw["fh_wg_holiday_dns"]
+    assert redirect["src"] == "lan" and redirect["src_dport"] == "53"
+    assert redirect["target"] == "DNAT" and "dest_ip" not in redirect
+    assert dnsmasq["noresolv"] == "1" and dnsmasq["server"] == ["10.8.0.1"]
+    assert "all DNS through it" in module.detail_html()
+
+    # changing another setting keeps it
+    await module.set_tunnel_share(module.hash, {"tunnel": "wg_holiday", "share": "on"})
+    assert "fh_wg_holiday_dns1" in net and dnsmasq["server"] == ["10.8.0.1"]
+
+    assert (
+        await module.set_tunnel_dns(
+            module.hash, {"tunnel": "wg_holiday", "state": "off"}
+        )
+        is None
+    )
+    assert "fh_wg_holiday_dns1" not in net and "fh_wg_holiday_dns" not in fw
+    assert "noresolv" not in dnsmasq
+    assert dnsmasq["server"] == ["/fritz.box/192.168.178.1"]
+
+    # removing the tunnel restores dnsmasq too
+    await module.set_tunnel_dns(
+        module.hash, {"tunnel": "wg_holiday", "state": "on", "dns": "10.8.0.53"}
+    )
+    assert dnsmasq["server"] == ["10.8.0.53"]
+    assert await module.set_tunnel_remove(module.hash, {"tunnel": "wg_holiday"}) is None
+    assert dnsmasq["server"] == ["/fritz.box/192.168.178.1"]
+    assert "noresolv" not in dnsmasq
+
+
+@pytest.mark.asyncio
+async def test_traffic_rules(module):
+    """all rules of the router are shown and can be switched, own rules
+    with device and time plan are added and removed"""
+    fw = module.router.uci["firewall"]
+    fw["cfg0c"] = {
+        ".type": "rule",
+        "name": "Allow-Ping",
+        "src": "wan",
+        "proto": ["icmp"],
+        "target": "ACCEPT",
+    }
+    await module.update()
+    page = module.detail_html()
+    assert "Traffic rules" in page and "Allow-Ping" in page
+    assert readings()["traffic_rules"] == 1
+    # a rule of the router can be switched off and on again
+    assert await module.set_rule_off(module.hash, {"name": "Allow-Ping"}) is None
+    assert fw["cfg0c"]["enabled"] == "0"
+    assert await module.set_rule_on(module.hash, {"name": "cfg0c"}) is None
+    assert "enabled" not in fw["cfg0c"]
+    assert "not made by fhempy" in await module.set_rule_remove(
+        module.hash, {"name": "Allow-Ping"}
+    )
+    # own rule: device, ports, time plan
+    assert (
+        await module.set_rule_add(
+            module.hash,
+            {
+                "name": "nogames",
+                "device": "phone-anna",
+                "dest": "wan",
+                "proto": "both",
+                "port": "3074",
+                "time": "22:00-06:00",
+                "weekdays": "mon,tue",
+            },
+        )
+        is None
+    )
+    rule = fw["fh_rule_nogames"]
+    assert rule["src"] == "lan" and rule["dest"] == "wan"
+    assert rule["src_mac"] == [PHONE] and rule["proto"] == ["tcp", "udp"]
+    assert rule["dest_port"] == "3074" and rule["target"] == "REJECT"
+    assert rule["start_time"] == "22:00:00" and rule["stop_time"] == "06:00:00"
+    assert rule["weekdays"] == "Mon Tue"
+    page = module.detail_html()
+    assert "fhempy nogames" in page and "Mon Tue 22:00-06:00" in page
+    assert "Unknown zone" in await module.set_rule_add(
+        module.hash, {"name": "x", "src": "nowhere"}
+    )
+    assert "time:" in await module.set_rule_add(
+        module.hash, {"name": "x", "time": "late"}
+    )
+    assert await module.set_rule_remove(module.hash, {"name": "nogames"}) is None
+    assert "fh_rule_nogames" not in fw
+
+
+def rule_order(fw):
+    return [name for name, s in fw.items() if s.get(".type") == "rule"]
+
+
+@pytest.mark.asyncio
+async def test_traffic_rules_order(module):
+    """rules are shown in the order of the router as a table and can be
+    moved, zones and forwardings in between keep their place"""
+    fw = module.router.uci["firewall"]
+    fw["cfg0c"] = {".type": "rule", "name": "Allow-Ping", "src": "wan"}
+    fw["cfg0d"] = {".type": "forwarding", "src": "lan", "dest": "wan"}
+    fw["cfg0e"] = {".type": "rule", "name": "Allow-DHCP", "src": "wan"}
+    for name in ("a", "b"):
+        assert await module.set_rule_add(module.hash, {"name": name}) is None
+    assert (
+        await module.set_rule_add(
+            module.hash, {"name": "c", "device": "phone-anna", "dest_ip": "1.2.3.4"}
+        )
+        is None
+    )
+    start = rule_order(fw)
+    assert start[-3:] == ["fh_rule_a", "fh_rule_b", "fh_rule_c"]
+    page = module.detail_html()
+    assert "owRuleHead" in page and "data-label='Source'" in page
+    assert "phone-anna" in page and "1.2.3.4" in page
+    assert page.index("Allow-Ping") < page.index("Allow-DHCP") < page.index("fhempy a")
+    assert "rule_move" in page and "owRuleDrag" in page
+
+    move = module.set_rule_move
+    assert await move(module.hash, {"name": "c", "position": "top"}) is None
+    assert rule_order(fw)[0] == "fh_rule_c"
+    assert await move(module.hash, {"name": "c", "position": "down"}) is None
+    assert rule_order(fw)[:2] == [start[0], "fh_rule_c"]
+    assert await move(module.hash, {"name": "Allow-Ping", "position": "bottom"}) is None
+    assert rule_order(fw)[-1] == "cfg0c"
+    assert await move(module.hash, {"name": "a", "position": "up"}) is None
+    order = rule_order(fw)
+    assert order.index("fh_rule_a") < order.index("cfg0e")
+    # place as a number (drag and drop)
+    assert await move(module.hash, {"name": "cfg0c", "position": "2"}) is None
+    assert rule_order(fw)[1] == "cfg0c"
+    # already there: nothing is sent
+    module.router.batches.clear()
+    assert await move(module.hash, {"name": "cfg0c", "position": "2"}) is None
+    assert not module.router.batches
+    assert "position:" in await move(module.hash, {"name": "a", "position": "99"})
+    assert "Unknown" in await move(module.hash, {"name": "zz", "position": "up"})
+    # forwarding and zones are not touched by the moves
+    assert fw["cfg0d"][".type"] == "forwarding"
+    # changing a rule again keeps its place
+    before = rule_order(fw)
+    assert (
+        await module.set_rule_add(module.hash, {"name": "c", "target": "DROP"}) is None
+    )
+    assert rule_order(fw) == before and fw["fh_rule_c"]["target"] == "DROP"
+
+
+@pytest.mark.asyncio
+async def test_parental_control(module):
+    """pause a device, block it at times, show the router's own parental
+    control groups (GL.iNet)"""
+    module.router.uci["parental_control"] = {
+        "kids": {".type": "group", "name": "Kinder", "macs": [TV], "enable": "1"}
+    }
+    await module.update()
+    fw = module.router.uci["firewall"]
+    page = module.detail_html()
+    assert "Parental control" in page and "Kinder" in page
+    assert "parental control (router)" in page
+    assert (
+        await module.set_internet_pause(module.hash, {"device": "phone-anna"}) is None
+    )
+    rule = fw["fh_pause_aabbccddee01"]
+    assert rule["src_mac"] == [PHONE] and rule["target"] == "REJECT"
+    assert rule["dest"] == "wan"
+    assert readings()["internet_aabbccddee01"] == "paused"
+    page = module.detail_html()
+    assert "internet paused" in page and "Resume internet" in page
+    assert await module.set_internet_resume(module.hash, {"device": PHONE}) is None
+    assert "fh_pause_aabbccddee01" not in fw
+    assert (
+        await module.set_internet_times(
+            module.hash,
+            {"device": "phone-anna", "blocked": "20:00-07:00", "weekdays": "sun,mon"},
+        )
+        is None
+    )
+    rule = fw["fh_times_aabbccddee01"]
+    assert rule["start_time"] == "20:00:00" and rule["stop_time"] == "07:00:00"
+    assert rule["weekdays"] == "Sun Mon"
+    assert readings()["internet_aabbccddee01"] == "times Sun Mon 20:00-07:00"
+    assert "Unknown device" in await module.set_internet_pause(
+        module.hash, {"device": "nobody"}
+    )
+    assert (
+        await module.set_internet_times(
+            module.hash, {"device": "phone-anna", "blocked": "none"}
+        )
+        is None
+    )
+    assert "fh_times_aabbccddee01" not in fw
+    assert readings()["internet_aabbccddee01"] == "free"
+
+
+@pytest.mark.asyncio
+async def test_data_usage(module, mocker):
+    """nlbwmon is offered when missing, usage per device is counted into
+    today and this month from the counters of nlbwmon"""
+    from fhempy.lib.openwrt import usage
+
+    await module.update()
+    page = module.detail_html()
+    assert ">Data usage<" not in page and "usage_install" in page
+    assert await module.set_usage_install(module.hash, {}) is None
+    assert usage.INSTALL in module.router.commands
+    # nlbwmon has history: it is not counted as today
+    module.router.nlbw = {PHONE: (5 * usage.MB, 1 * usage.MB)}
+    await module.update()
+    assert readings()["usage_day_mb"] == 0
+    module.router.nlbw = {PHONE: (25 * usage.MB, 3 * usage.MB), TV: (2 * usage.MB, 0)}
+    await module.update()
+    r = readings()
+    assert r["usage_aabbccddee01_day_mb"] == 22.0
+    assert r["usage_aabbccddee02_month_mb"] == 2.0
+    assert r["usage_day_mb"] == 24.0
+    # a new period of nlbwmon starts again at 0
+    module.router.nlbw = {PHONE: (1 * usage.MB, 0), TV: (2 * usage.MB, 0)}
+    await module.update()
+    assert readings()["usage_aabbccddee01_month_mb"] == 23.0
+    page = module.detail_html()
+    assert "Data usage" in page and "phone-anna" in page and "23.0 MB" in page
+    assert module.config["usage"]["since"]
+
+
+def test_usage_new_day():
+    from fhempy.lib.openwrt import usage
+
+    store = {"last": {PHONE: [100, 0]}}
+    usage.add_usage(store, {PHONE: (300, 0)}, now=1766000000)
+    assert store["day"][PHONE] == [200, 0]
+    assert usage.add_usage(store, {PHONE: (400, 0)}, now=1766000000 + 86400)
+    assert store["day"][PHONE] == [100, 0] and store["month"][PHONE] == [300, 0]
+    assert usage.parse_nlbw("missing") == ("missing", {})
+    assert usage.human(1500000000) == "1.5 GB"
+
+
+@pytest.mark.asyncio
+async def test_adblock(module):
+    """the blocker that is there is shown and switched, GL.iNet's AdGuard Home
+    first; without one adblock is offered"""
+    from fhempy.lib.openwrt import adblock
+
+    await module.update()
+    page = module.detail_html()
+    assert (
+        "Ad blocker" in page
+        and "adblock_install" in page
+        and "owSwitch" not in (page.split("Ad blocker")[0][-300:])
+    )
+    assert readings()["adblock"] == "none"
+    assert "adblock_install" in await module.set_adblock(module.hash, {"state": "on"})
+    assert await module.set_adblock_install(module.hash, {}) is None
+    assert adblock.INSTALL in module.router.commands
+    # adblock package, switched off in LuCI
+    module.router.uci["adblock"] = {"global": {".type": "adblock", "adb_enabled": "0"}}
+    module.router.adblock = "@@ adblock 0 0\n" + json.dumps(
+        {"data": {"adblock_status": "disabled", "blocked_domains": "152 340"}}
+    )
+    await module.update()
+    r = readings()
+    assert r["adblock"] == "off" and r["adblock_blocked_domains"] == 152340
+    assert "152.340 domains blocked" in module.detail_html()
+    assert await module.set_adblock(module.hash, {"state": "on"}) is None
+    assert module.router.uci["adblock"]["global"]["adb_enabled"] == "1"
+    assert "/etc/init.d/adblock enable; /etc/init.d/adblock restart" in (
+        module.router.commands
+    )
+    # GL.iNet: AdGuard Home is on and has numbers
+    module.router.uci["adguardhome"] = {
+        "config": {".type": "adguardhome", "enabled": "1", "port": "3000"}
+    }
+    module.router.adblock = (
+        "@@ adguardhome 1 1\n"
+        + json.dumps({"num_dns_queries": 2000, "num_blocked_filtering": 300})
+        + "\n@@ adblock 0 0\n"
+    )
+    await module.update()
+    r = readings()
+    assert r["adblock"] == "on" and r["adblock_service"] == "AdGuard Home"
+    assert r["adblock_blocked"] == 300 and r["adblock_queries"] == 2000
+    page = module.detail_html()
+    assert "300 of 2.000 requests blocked (15 %)" in page
+    assert "also installed: adblock" in page
+    assert await module.set_adblock(module.hash, {"state": "off"}) is None
+    assert module.router.uci["adguardhome"]["config"]["enabled"] == "0"
+    assert "/etc/init.d/adguardhome stop" in module.router.commands
+    # GL.iNet switched off in its interface: init script stays enabled
+    module.router.adblock = "@@ adguardhome 1 0\n\n"
+    await module.update()
+    assert readings()["adblock"] == "off"
+    page = module.detail_html()
+    assert "not running" not in page and "owCard owWide" in page
+
+
+@pytest.mark.asyncio
+async def test_ddns(module):
+    """DDNS entries of LuCI/GL.iNet are shown with their address, own entries
+    are added and removed, any entry can be switched"""
+    from fhempy.lib.openwrt import ddns
+
+    token = "".join(["duck", "dns", "-", "key"])
+
+    await module.update()
+    assert "ddns_install" in module.detail_html()
+    assert "ddns_install" in await module.set_ddns_add(
+        module.hash,
+        {"name": "home", "domain": "x.duckdns.org", "service": "duckdns.org"},
+    )
+    assert await module.set_ddns_install(module.hash, {}) is None
+    assert ddns.INSTALL in module.router.commands
+    module.router.uci["ddns"] = {
+        "glddns": {
+            ".type": "service",
+            "enabled": "1",
+            "service_name": "glddns",
+            "domain": "abc123.glddns.com",
+        }
+    }
+    module.router.ddnsrun = "glddns 81.200.10.9"
+    await module.update()
+    page = module.detail_html()
+    assert "abc123.glddns.com" in page and "registered 81.200.10.9" in page
+    assert "GL.iNet" in page
+    assert readings()["ddns_glddns"] == "81.200.10.9"
+    assert module.endpoint() == "abc123.glddns.com"
+    assert "not made by fhempy" in await module.set_ddns_remove(
+        module.hash, {"name": "glddns"}
+    )
+    assert await module.set_ddns_off(module.hash, {"name": "glddns"}) is None
+    assert module.router.uci["ddns"]["glddns"]["enabled"] == "0"
+    assert readings()["ddns_glddns"] == "off"
+    assert (
+        await module.set_ddns_add(
+            module.hash,
+            {
+                "name": "home",
+                "service": "duckdns.org",
+                "domain": "myhome.duckdns.org",
+                "password": token,
+            },
+        )
+        is None
+    )
+    own = module.router.uci["ddns"]["fh_ddns_home"]
+    assert own["lookup_host"] == "myhome.duckdns.org" and own["username"] == "NA"
+    assert own["password"] == token and own["enabled"] == "1"
+    assert ddns.RESTART in module.router.commands
+    assert readings()["ddns_fh_ddns_home"] == "waiting"
+    assert "name:" in await module.set_ddns_add(module.hash, {"name": "Bad Name"})
+    assert await module.set_ddns_remove(module.hash, {"name": "home"}) is None
+    assert "fh_ddns_home" not in module.router.uci["ddns"]
+
+
+OPKG_CHECK = """@@glversion
+@@latest
+{"stable_version": "24.10.5", "oldstable_version": "23.05.6"}
+@@owut
+yes
+@@packages
+luci-app-adblock - 1.0-r1 - 1.1-r1
+kmod-wireguard - 6.6.1-1 - 6.6.2-1
+"""
+
+
+@pytest.mark.asyncio
+async def test_updates(module):
+    """package and firmware updates are found, packages updated without kernel
+    modules, firmware with owut; GL.iNet firmware only in its interface"""
+    from fhempy.lib.openwrt import updates
+
+    module.router.check_out = OPKG_CHECK
+    module._updates_running = False
+    await module.update()
+    await wait_for(lambda: "updates_packages" in readings())
+    r = readings()
+    assert r["updates_packages"] == 2 and r["firmware_update"] == "24.10.5"
+    page = module.detail_html()
+    assert "OpenWrt 24.10.5 is available" in page and "Update 1 packages" in page
+    assert "comes with a firmware update" in page
+    assert await module.set_updates_install(module.hash, {"packages": "all"}) is None
+    assert any("opkg upgrade luci-app-adblock;" in c for c in module.router.commands)
+    assert "No update for a;reboot" in await module.set_updates_install(
+        module.hash, {"packages": "a;reboot"}
+    )
+    assert "owut_install" in module.detail_html()
+    assert "owut is not installed" in await module.set_firmware_upgrade(module.hash, {})
+    assert await module.set_owut_install(module.hash, {}) is None
+    assert updates.INSTALL_OWUT in module.router.commands
+    module.router.tools.add("owut")
+    await module.update()
+    assert "Upgrade firmware" in module.detail_html()
+    assert await module.set_firmware_upgrade(module.hash, {}) is None
+    assert updates.OWUT_UPGRADE in module.router.commands
+    assert readings()["firmware_update"] == "installing"
+    # GL.iNet
+    module.router.check_out = (
+        "@@glversion\n4.7.4\n@@latest\n{}\n@@owut\n@@packages\n"
+        "apk-tools-2.14-r1 x86 {apk} (GPL) [upgradable from: apk-tools-2.12-r1]\n"
+    )
+    assert await module.set_updates_check(module.hash, {}) is None
+    assert module.config["updates"]["packages"] == [("apk-tools", "2.12-r1", "2.14-r1")]
+    assert readings()["firmware_version"] == "4.7.4"
+    assert "GL.iNet interface" in await module.set_firmware_upgrade(module.hash, {})
+    assert "GL.iNet firmware 4.7.4" in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_backup(module, mocker):
+    """backups are made automatically and by hand, kept, restored, deleted"""
+    from fhempy.lib.openwrt import backup
+
+    module._backup_running = False
+    await module.update()
+    await wait_for(lambda: readings().get("backup_count"))
+    files = module.backups()
+    assert len(files) == 1 and readings()["backup_count"] == 1
+    # the next one comes after backup_interval days
+    await module.update()
+    await asyncio.sleep(0.05)
+    assert len(module.backups()) == 1
+    mocker.patch.object(backup.time, "strftime", lambda f, *a: "20991231-120000")
+    assert await module.set_backup(module.hash, {}) is None
+    files = module.backups()
+    assert len(files) == 2 and files[0][0] == "router-20991231-120000.tar.gz"
+    page = module.detail_html()
+    assert "Backup now" in page and "router-20991231-120000.tar.gz" in page
+    assert "Unknown backup" in await module.set_backup_restore(
+        module.hash, {"file": "../../etc/passwd"}
+    )
+    assert (
+        await module.set_backup_restore(
+            module.hash, {"file": "router-20991231-120000.tar.gz"}
+        )
+        is None
+    )
+    assert module.router.uploaded == b"\x1f\x8barchive"
+    assert backup.RESTORE in module.router.commands
+    assert (
+        await module.set_backup_delete(
+            module.hash, {"file": "router-20991231-120000.tar.gz"}
+        )
+        is None
+    )
+    assert len(module.backups()) == 1
+
+
+@pytest.mark.asyncio
+async def test_reboot_and_internet(module):
+    """internet/WAN readings, restart now and on a schedule, restarts planned
+    elsewhere are shown"""
+    from fhempy.lib.openwrt import power
+
+    module.router.cron = "0 5 * * 0 reboot\n# 0 3 * * * reboot"
+    await module.update()
+    r = readings()
+    assert r["internet"] == "ok" and r["wan_state"] == "up"
+    assert r["router_uptime"] == "0h 16min" and r["reboot_schedule"] == "none"
+    page = module.detail_html()
+    assert "Internet reachable" in page and "Restart Sun 05:00" in page
+    module.router.internet = False
+    await module.update()
+    assert readings()["internet"] == "down"
+    assert "not reachable" in module.detail_html()
+    assert (
+        await module.set_reboot_schedule(
+            module.hash, {"time": "4:30", "weekdays": "sat,sun"}
+        )
+        is None
+    )
+    assert "30 4 * * 6,0 sleep 70" in module.router.cron
+    assert "0 5 * * 0 reboot" in module.router.cron
+    await module.update()
+    assert readings()["reboot_schedule"] == "Sat Sun 04:30"
+    assert "time:" in await module.set_reboot_schedule(module.hash, {"time": "late"})
+    assert await module.set_reboot_schedule(module.hash, {"time": "off"}) is None
+    assert power.CRON_MARK not in module.router.cron
+    assert await module.set_reboot(module.hash, {}) is None
+    assert power.REBOOT in module.router.commands
+
+
+@pytest.mark.asyncio
+async def test_sqm(module):
+    """SQM queues of LuCI are read and switched; without one fhempy makes one
+    for the WAN port"""
+    from fhempy.lib.openwrt import sqm
+
+    await module.update()
+    assert "sqm_install" in module.detail_html()
+    assert readings()["sqm"] == "missing"
+    assert "sqm_install" in await module.set_sqm(module.hash, {"state": "on"})
+    assert await module.set_sqm_install(module.hash, {}) is None
+    assert sqm.INSTALL in module.router.commands
+    module.router.sqm = True
+    await module.update()
+    assert "download=" in await module.set_sqm(module.hash, {"state": "on"})
+    assert "Mbit" in await module.set_sqm(
+        module.hash, {"state": "on", "download": "fast", "upload": "1"}
+    )
+    assert (
+        await module.set_sqm(
+            module.hash, {"state": "on", "download": "90", "upload": "36,5"}
+        )
+        is None
+    )
+    own = module.router.uci["sqm"]["fh_sqm"]
+    assert own["interface"] == "wan" and own["qdisc"] == "cake"
+    assert own["download"] == "90000" and own["upload"] == "36500"
+    assert sqm.RESTART in module.router.commands
+    r = readings()
+    assert r["sqm"] == "on" and r["sqm_upload_mbit"] == 36.5
+    # a queue from LuCI is used instead
+    module.router.uci["sqm"] = {
+        "eth1": {
+            ".type": "queue",
+            "enabled": "0",
+            "interface": "eth1",
+            "download": "50000",
+            "upload": "10000",
+            "qdisc": "cake",
+        }
+    }
+    await module.update()
+    page = module.detail_html()
+    assert "↓ 50 Mbit/s" in page and readings()["sqm"] == "off"
+    assert await module.set_sqm(module.hash, {"state": "on"}) is None
+    assert module.router.uci["sqm"]["eth1"]["enabled"] == "1"
+    assert "fh_sqm" not in module.router.uci["sqm"]
+    assert await module.set_sqm(module.hash, {"state": "off"}) is None
+    assert module.router.uci["sqm"]["eth1"]["enabled"] == "0"
+
+
+@pytest.mark.asyncio
+async def test_wake_on_lan(module):
+    """offline devices get Wake up in their menu, etherwake is installed when
+    missing, targets of LuCI's Wake on LAN are shown"""
+    from fhempy.lib.openwrt import wol
+
+    await module.update()
+    assert not module.clients[TV].get("online")
+    page = module.detail_html()
+    # without etherwake: no menu item, offered in More functions
+    assert f"wake {TV}" not in page and "wol_install" in page
+    assert "wol_install" in await module.set_wake(module.hash, {"device": TV})
+    assert await module.set_wol_install(module.hash, {}) is None
+    assert wol.INSTALL in module.router.commands
+    page = module.detail_html()
+    assert f"wake {TV}" in page and f"wake {PHONE}" not in page
+    assert "wol_install" not in page
+    assert await module.set_wake(module.hash, {"device": TV}) is None
+    assert wol.wake_command("br-lan", TV) in module.router.commands
+    assert readings()["wake_last"]
+    module.router.uci["etherwake"] = {
+        "cfg01": {".type": "target", "name": "NAS", "mac": "AA:BB:CC:DD:EE:09"}
+    }
+    await module.update()
+    assert "Wake-on-LAN" in module.detail_html()
+    assert await module.set_wake(module.hash, {"device": "nas"}) is None
+    assert wol.wake_command("br-lan", "aa:bb:cc:dd:ee:09") in module.router.commands
+    assert "Unknown device" in await module.set_wake(module.hash, {"device": "x"})
+
+
+@pytest.mark.asyncio
+async def test_wifi_schedule(module):
+    """times for the normal Wi-Fi by cron, guest Wi-Fis untouched, schedules
+    of the wifischedule package and the crontab are shown"""
+    from fhempy.lib.openwrt import wifitime
+
+    module.router.uci["wifi_schedule"] = {
+        "global": {".type": "global", "enabled": "1"},
+        "Kids": {
+            ".type": "entry",
+            "enabled": "1",
+            "daysofweek": "Monday Friday",
+            "starttime": "07:00",
+            "stoptime": "21:00",
+        },
+    }
+    module.router.cron = "0 1 * * * wifi down"
+    await module.update()
+    page = module.detail_html()
+    assert (
+        "Wi-Fi times" in page and "Wifi Schedule Kids: Mon Fri on 07:00-21:00" in page
+    )
+    assert "0 1 * * * wifi down" in page
+    assert readings()["wifi_schedule"] == "none"
+    ifaces = wifitime.main_ifaces(module.uci)
+    assert ifaces and not any(i.startswith("fh") for i in ifaces)
+    assert (
+        await module.set_wifi_schedule(
+            module.hash, {"on": "06:30-23:00", "weekdays": "mon,tue"}
+        )
+        is None
+    )
+    assert "30 6 * * 1,2 uci set wireless." in module.router.cron
+    assert "0 23 * * 1,2" in module.router.cron
+    assert "0 1 * * * wifi down" in module.router.cron
+    assert readings()["wifi_schedule"] == "Mon Tue 06:30-23:00"
+    assert "on:" in await module.set_wifi_schedule(module.hash, {"on": "late"})
+    # removed while the Wi-Fi is off: it comes back on
+    module.router.uci["wireless"][ifaces[0]]["disabled"] = "1"
+    await module.update()
+    assert await module.set_wifi_schedule(module.hash, {"on": "none"}) is None
+    assert wifitime.CRON_MARK not in module.router.cron
+    assert any(
+        c.startswith(f"uci set wireless.{ifaces[0]}.disabled=0")
+        for c in module.router.commands
+    )
+
+
+@pytest.mark.asyncio
+async def test_more_functions(module):
+    """functions without their package are not shown as cards, only listed
+    in More functions with package and free flash; nothing is installed
+    without a click"""
+    await module.update()
+    page = module.detail_html()
+    assert "More functions" in page and "free flash 14.0 MB" in page
+    for command in ("usage_install", "adblock_install", "ddns_install", "sqm_install"):
+        assert command in page
+    assert "sqm on" not in page
+    assert not any("install" in c for c in module.router.commands if "opkg" in c)
+    # all there: the card is gone
+    r = module.router
+    r.nlbw, r.sqm, r.ddnsrun, r.etherwake = {}, True, "", True
+    r.tools.add("owut")
+    r.adblock = "@@ adblock 1 1\n"
+    await module.update()
+    assert "More functions" not in module.detail_html()
+
+
+@pytest.mark.asyncio
+async def test_parallel_saves(module, tmp_path):
+    """background tasks (reconnect, usage, updates, ...) save the state at the
+    same time: no save may take another one's temporary file away and the
+    newest state must win"""
+    import asyncio
+    import json
+
+    async def save(i):
+        module.config["counter"] = i
+        await module.save_config()
+
+    await asyncio.gather(*(save(i) for i in range(30)))
+    state = tmp_path / module.state_file()
+    assert json.loads(state.read_text())["counter"] == 29
+    assert not list(state.parent.glob("*.tmp"))

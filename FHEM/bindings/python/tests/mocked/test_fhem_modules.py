@@ -414,3 +414,35 @@ def test_perl_reload_hides_only_redefined_warnings(tmp_path):
         # FHEM's own handler is back after the reload
         "Subroutine later redefined at x line 1.\n",
     ]
+
+
+@pytest.mark.skipif(shutil.which("perl") is None, reason="perl not installed")
+def test_perl_without_changed_files_stores_version(tmp_path):
+    # Perl rejects "foreach my $entry ()": FHEM answered nothing and the
+    # stored version was never updated
+    harness = tmp_path / "harness.pl"
+    harness.write_text(PERL_HARNESS)
+    result = subprocess.run(
+        ["perl", str(harness), str(tmp_path), fhem_modules.STORED_VERSION_CMD],
+        input=fhem_modules.install_command("2.6.0", {}),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    ret, again, stored, reloads, readings = result.stdout.split("|")
+    assert (ret, again, stored, reloads, readings) == ("", "", "2.6.0", "", "")
+
+
+@pytest.mark.skipif(shutil.which("perl") is None, reason="perl not installed")
+def test_perl_hashes_without_paths(tmp_path):
+    code = (
+        "our %attr;; $attr{global}{modpath} = shift @ARGV;; "
+        "print eval($ARGV[0]);; die $@ if $@;;"
+    )
+    result = subprocess.run(
+        ["perl", "-e", code, str(tmp_path), fhem_modules.hashes_command([])],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout == ""
