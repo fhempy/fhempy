@@ -16,6 +16,8 @@ html.fhth {
   --shadow-lg:0 24px 60px rgba(16,24,40,.22),0 4px 14px rgba(16,24,40,.08);
   --code-bg:#f6f7f9; --kw:#7c5cff;
   --plot-filter:none;
+  --ok-text:#15713d; --bad-text:#a8480a; --lit:#d08700;
+  -webkit-text-size-adjust:100%; text-size-adjust:100%;
   color-scheme: light;
 }
 html.fhth.fhth-dark {
@@ -29,6 +31,7 @@ html.fhth.fhth-dark {
   --shadow-lg:0 24px 70px rgba(0,0,0,.6),0 4px 14px rgba(0,0,0,.4);
   --code-bg:#11151b; --kw:#b39dff;
   --plot-filter:invert(.88) hue-rotate(180deg);
+  --ok-text:#5bd596; --bad-text:#f3b05c; --lit:#f7b733;
   color-scheme: dark;
 }
 html.fhth.fhth-accent-violet { --accent:#7c5cff; --accent-soft:#efeaff; --accent-text:#6243e0; }
@@ -72,7 +75,7 @@ html.fhth .fhth-keep-hidden { display:none !important; }
 
 /* ---------- shell ---------- */
 .fhth-app { display:grid; grid-template-columns:252px minmax(0,1fr); min-height:100vh; }
-.fhth-side { background:var(--surface); border-right:1px solid var(--border); padding:18px 14px; display:flex; flex-direction:column; gap:6px; position:sticky; top:0; height:100vh; overflow-y:auto; }
+.fhth-side { background:var(--surface); border-right:1px solid var(--border); padding:18px 14px; display:flex; flex-direction:column; gap:3px; position:sticky; top:0; height:100vh; overflow-y:auto; }
 .fhth-brand { display:flex; align-items:center; gap:10px; padding:2px 8px 14px; }
 .fhth-logo { width:32px; height:32px; border-radius:9px; background:linear-gradient(135deg,var(--accent),#5b3fd9); display:grid; place-items:center; color:#fff; font-weight:800; font-size:15px; letter-spacing:-.5px; flex:none; }
 .fhth-brand b { font-size:15px; letter-spacing:-.2px; display:block; }
@@ -83,7 +86,7 @@ html.fhth .fhth-keep-hidden { display:none !important; }
 .fhth-nav { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:9px; color:var(--muted); font-weight:500; min-width:0; }
 .fhth-nav span.t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .fhth-nav:hover { background:var(--surface-3); color:var(--text); }
-.fhth-nav .cnt { margin-left:auto; font-size:12px; color:var(--faint); }
+.fhth-nav .cnt { font-variant-numeric:tabular-nums; margin-left:auto; font-size:12px; color:var(--faint); }
 .fhth-nav.active { background:var(--accent-soft); color:var(--accent-text); }
 .fhth-nav.active .cnt { color:var(--accent-text); }
 .fhth-side .grow { flex:1; min-height:12px; }
@@ -319,7 +322,7 @@ html.fhth-dark .fhth-overlay { background:rgba(0,0,0,.6); }
 .fhth-menu button, .fhth-menu a { display:flex !important; gap:10px; align-items:center; width:100%; padding:8px 10px !important; border-radius:8px !important; text-align:left; color:var(--text) !important; }
 .fhth-menu button:hover, .fhth-menu a:hover { background:var(--surface-3) !important; }
 .fhth-menu .danger { color:var(--err) !important; }
-.fhth-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--text); color:var(--bg); border-radius:12px; padding:10px 16px; font-size:13px; z-index:100003; box-shadow:var(--shadow-lg); max-width:min(640px,92vw); white-space:pre-wrap; font-family:var(--font); }
+.fhth-toast { display:flex; align-items:center; gap:14px; position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--text); color:var(--bg); border-radius:12px; padding:10px 16px; font-size:13px; z-index:100003; box-shadow:var(--shadow-lg); max-width:min(640px,92vw); white-space:pre-wrap; font-family:var(--font); }
 .fhth-toast.err { background:var(--err); color:#fff; }
 
 /* ---------- log ---------- */
@@ -516,8 +519,6 @@ html.fhth.fhth-dark .fhth-netbar { background:#a52a2a; }
 html.fhth.fhth-offline .fhth-top, html.fhth.fhth-offline .fhth-phtop { top:38px; }
 /* values that may be old look like it */
 html.fhth.fhth-offline #fhth .fhth-content .s, html.fhth.fhth-offline #fhth .fhth-content .v, html.fhth.fhth-offline #fhth .fhth-content .sum, html.fhth.fhth-offline #fhth .fhth-content .c { opacity:.5; }
-html.fhth { --ok-text:#15713d; --bad-text:#a8480a; --lit:#d08700; }
-html.fhth.fhth-dark { --ok-text:#5bd596; --bad-text:#f3b05c; --lit:#f7b733; }
 
 /* ---------- groups and rows ---------- */
 #fhth .fhth-pagehead.room { align-items:center; gap:14px; margin-bottom:14px; flex-wrap:nowrap; }
@@ -577,7 +578,6 @@ html.fhth.fhth-dark { --ok-text:#5bd596; --bad-text:#f3b05c; --lit:#f7b733; }
 .fhth-row.room .v.w { width:62px; } .fhth-row .go { color:var(--faint); }
 .fhth-chips.house { margin-bottom:14px; } .fhth-chip.lit .i { color:var(--lit); }
 .fhth-nav.alert > .t::after { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--warn); margin-left:9px; vertical-align:1px; }
-.fhth-nav .cnt { font-variant-numeric:tabular-nums; }
 .fhth-phx { display:contents; } .fhth-devhead .desk { display:inline-flex; }
 
 /* ---------- a command on its way ---------- */
@@ -592,7 +592,6 @@ html.fhth.fhth-dark { --ok-text:#5bd596; --bad-text:#f3b05c; --lit:#f7b733; }
 .p-wait .fhth-step b, .fhth-pill.p-wait { animation:fhthWait 1s ease-in-out .9s infinite; }
 @keyframes fhthWait { 50% { opacity:.45; } }
 @keyframes fhthPop { from { transform:scale(.4); opacity:0; } }
-.fhth-toast { display:flex; align-items:center; gap:14px; }
 .fhth-toast button { display:inline-flex; align-items:center; gap:6px; flex:none; font-weight:700 !important; border-left:1px solid color-mix(in srgb,currentColor 30%,transparent) !important; padding:4px 0 4px 14px !important; min-height:32px; }
 @media (prefers-reduced-motion: reduce) { #fhth *, #fhth *::after { animation:none !important; transition:none !important; } }
 .arranging .fhth-rows .fhth-row { background:var(--surface); }
@@ -624,11 +623,9 @@ html.fhth.fhth-dark { --ok-text:#5bd596; --bad-text:#f3b05c; --lit:#f7b733; }
   html.fhth.fhth-offline .fhth-top, html.fhth.fhth-offline .fhth-phtop { top:0; position:static; }
   .fhth-toast button { min-height:40px; }
 }
-html.fhth { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 .fhth-zoomslot:empty { display:none; }
 .fhth-heats { color:var(--heat); display:inline-flex; }
 .fhth-g > .fhth-empty { border-top:1px solid var(--border); padding:12px 14px; border-radius:0; }
-.fhth-side { gap:3px; }
 #fhth h1, #fhth h2, #fhth h3 { font-family:var(--font); }
 .fhth-rows .fhth-section + .fhth-section.wide { margin-top:14px; }
 .fhth-row .s.k { flex:none; }
