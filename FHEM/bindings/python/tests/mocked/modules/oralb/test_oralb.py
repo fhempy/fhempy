@@ -201,6 +201,7 @@ async def module(mocker):
         oralb.ble_scanner.BleScanner, "get_instance", return_value=scanner
     )
     mocker.patch.object(oralb, "READ_DELAY", 0)
+    mocker.patch.object(oralb, "SESSION_END_DELAY", 0)
     device = oralb.oralb(logging.getLogger(__name__))
     hash = {"NAME": NAME, "FHEMPYTYPE": "oralb"}
     assert await device.Define(hash, [NAME, "fhempy", "oralb", MAC], {}) is None
@@ -265,14 +266,15 @@ async def test_live_values_without_connection(module, mocker):
     assert readings()["brushing_time"] == 121
     module._conn.connect_once.assert_not_called()
 
-    # done: session counted, after READ_DELAY battery/session/settings read
+    # done (state 9 = off after the session): session counted, after
+    # READ_DELAY battery/session/settings read
     module._advertisement(
-        FakeDevice(MAC), FakeAdvertisement(adv(state=2, minutes=2, seconds=1))
+        FakeDevice(MAC), FakeAdvertisement(adv(state=9, minutes=2, seconds=1))
     )
     await asyncio.sleep(0.01)
     await settle()
     await module._task
-    assert readings()["state"] == "idle"
+    assert readings()["state"] == "off"
     assert readings()["sessions_today"] == 1
     assert readings()["batteryPercent"] == 90
     assert readings()["battery_runtime"] == 40
@@ -362,3 +364,29 @@ def test_discovery_offers_oralb_only():
         catalog.match_ble(entries, "Oral-B Toothbrush", {220: adv()}, set(), -70)
     )
     assert [entry["module"] for entry, _ in found] == ["oralb"]
+
+
+@pytest.mark.asyncio
+async def test_short_stop_is_the_same_session(module, mocker):
+    client = FakeClient(brush_values())
+    attach(module, mocker, client)
+    module._attr_read_after_brushing = "off"
+    for state, seconds in ((3, 40), (9, 40), (3, 41), (3, 90), (2, 90)):
+        module._advertisement(
+            FakeDevice(MAC), FakeAdvertisement(adv(state=state, seconds=seconds))
+        )
+        await asyncio.sleep(0.01)
+        await settle()
+    assert readings()["sessions_today"] == 1
+
+
+@pytest.mark.asyncio
+async def test_weak_signal_reported(module, mocker):
+    mocker.patch.object(module._conn, "connect_once", mocker.AsyncMock())
+    await module.set_sync_time(module.hash, {})
+    module._advertisement(FakeDevice(MAC), FakeAdvertisement(adv(), rssi=-96))
+    await settle()
+    await module._task
+    assert "signal -96 dBm" in readings()["last_setting"]
+    assert "ESPHome Bluetooth proxy" in readings()["last_setting"]
+    assert readings()["pending_settings"] == "sync_time now"

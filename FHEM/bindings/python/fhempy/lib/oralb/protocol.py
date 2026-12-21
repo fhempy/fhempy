@@ -65,7 +65,7 @@ STATES = {
     6: "flight_menu",
     7: "charging_forbidden",
     8: "selection_menu",
-    9: "paused",
+    9: "off",
     10: "post_brushing",
     113: "final_test",
     114: "pcb_test",
@@ -73,9 +73,6 @@ STATES = {
     116: "transport",
 }
 RUNNING = 3
-PAUSED = 9
-# a session is over in these states
-SESSION_OVER = {2, 4, 10, 115}
 
 # iO brushes (protocol 6 and newer)
 MODES_IO = {
@@ -217,7 +214,7 @@ def parse_advertisement(data):
         "mode": mode_name(protocol, data[7]),
         "smiley": smiley_name((progress & 0x38) >> 3),
     }
-    if state in (RUNNING, PAUSED):
+    if state == RUNNING:
         result["pressure"] = "high" if status & 0x80 else "normal"
         sector = progress & 0x07
         result["sector"] = "last" if sector == SECTOR_LAST else sector

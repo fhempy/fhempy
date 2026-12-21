@@ -44,7 +44,7 @@ Settings work with iO brushes. Older brushes only show their values.
 
 | Reading | Description |
 |---|---|
-| `state` | idle, running, paused, charging, sleeping, ... |
+| `state` | idle, running, off (after brushing), charging, sleeping, ... |
 | `mode` | Current brushing mode |
 | `brushing_time` | Seconds brushed in the current session |
 | `pressure` | normal, high or none (not brushing) |
