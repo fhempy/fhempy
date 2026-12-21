@@ -1,6 +1,6 @@
 {
   "requirements": [
-    "greeclimate==4.3.6"
+    "greeclimate==4.3.7"
   ],
   "installer": {
     "title": "Gree air conditioner",

@@ -2360,14 +2360,14 @@ files = [
 
 [[package]]
 name = "greeclimate"
-version = "4.3.6"
+version = "4.3.7"
 description = "Discover, connect and control Gree based minisplit systems"
 optional = false
 python-versions = ">=3.10"
 groups = ["all"]
 files = [
-    {file = "greeclimate-4.3.6-py3-none-any.whl", hash = "sha256:4e0b1300146b74911d187feb4d076ac83b2a625bea98c8d673b887ab52544e50"},
-    {file = "greeclimate-4.3.6.tar.gz", hash = "sha256:e778e6585e35c51146b8734041413d853847791f1e364c7f7cae77970beb7ea1"},
+    {file = "greeclimate-4.3.7-py3-none-any.whl", hash = "sha256:66b6012587e1710613a748a0cbf533ddc8b384fc8e7ff632f96f93d3ff66b1af"},
+    {file = "greeclimate-4.3.7.tar.gz", hash = "sha256:ad757bf56a007f70a53bb4c5f1906395231a8950b4161c67a35ecb9249d18ecf"},
 ]
 
 [package.dependencies]
@@ -6704,4 +6704,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "860b79b1c159a413e791c6e6b6640ca45594a5c5e89e60a4705b8bff1651cb27"
+content-hash = "ea1b69d5a56d4208f96bd8c9f7c9303d36d674fc64d7bb60cb43fa69c7652407"
