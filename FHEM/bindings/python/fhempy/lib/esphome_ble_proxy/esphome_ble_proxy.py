@@ -3,71 +3,26 @@ Bluetooth modules of fhempy (see core/ble_proxy)."""
 
 import asyncio
 import functools
-import ipaddress
-
-from aioesphomeapi import APIClient, ReconnectLogic
-from aioesphomeapi.core import (
-    InvalidAuthAPIError,
-    InvalidEncryptionKeyAPIError,
-    RequiresEncryptionAPIError,
-)
 
 from .. import fhem, generic, utils
-from ..core import ble_proxy
-from ..core.zeroconf import zeroconf
+from ..core import ble_proxy, esphome_api
 
 USAGE = "Usage: define <name> fhempy esphome_ble_proxy <host>[:port] [encryption_key]"
-DEFAULT_PORT = 6053
 READINGS_INTERVAL = 60
-
-
-def _is_ip(text):
-    try:
-        ipaddress.ip_address(text)
-    except ValueError:
-        return False
-    return True
-
-
-def _parse_host(text):
-    host, sep, port = text.rpartition(":")
-    if sep and port.isdigit() and "]" not in port:
-        return host.strip("[]"), int(port)
-    return text, DEFAULT_PORT
-
-
-def _encryption_key(args, argsh):
-    """Return the encryption key from the define arguments.
-
-    FHEM's parseParams() treats every word containing "=" as key=value, so a
-    Base64 key with padding ("...xyz=") arrives in argsh as {"...xyz": ""}.
-    Join it back to the original string.
-    """
-    if len(args) > 4:
-        return args[4] or None
-    if argsh:
-        name, value = next(iter(argsh.items()))
-        return f"{name}={value}"
-    return None
 
 
 class esphome_ble_proxy(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self._errors = utils.ErrorLogger(logger)
-        self._cli = None
-        self._reconnect = None
+        self._esp = None
         self._proxy = None
         self._readings_task = None
         self._last_advertisements = 0
 
     @staticmethod
     def validate_define(args, argsh):
-        if len(args) == 5 and not argsh:
-            return None
-        if len(args) == 4 and len(argsh) <= 1:
-            return None
-        return USAGE
+        return None if esphome_api.valid_define(args, argsh) else USAGE
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -77,39 +32,22 @@ class esphome_ble_proxy(generic.FhemModule):
         await super().Define(hash, args, argsh)
         await self.set_icon("bluetooth")
 
-        self._host, self._port = _parse_host(args[3])
-        self._key = _encryption_key(args, argsh)
+        self._host, self._port = esphome_api.parse_host(args[3])
+        self._key = esphome_api.encryption_key(args, argsh)
         await fhem.readingsSingleUpdate(self.hash, "state", "connecting", 1)
-        self.create_async_task(self._start())
-
-    async def _start(self):
-        azc = zeroconf.get_instance(self.logger).get_async_zeroconf()
-        self._cli = APIClient(
+        self._esp = esphome_api.subscribe(
+            self.logger,
             self._host,
             self._port,
-            "",
-            client_info="fhempy",
-            zeroconf_instance=azc,
-            noise_psk=self._key,
-        )
-        name = self._host.removesuffix(".local")
-        self._reconnect = ReconnectLogic(
-            client=self._cli,
+            self._key,
             on_connect=self._on_connect,
             on_disconnect=self._on_disconnect,
             on_connect_error=self._on_connect_error,
-            zeroconf_instance=azc,
-            name=None if _is_ip(name) else name,
         )
-        await self._reconnect.start()
 
-    async def _on_connect(self):
-        try:
-            info = await self._cli.device_info()
-        except Exception as exc:
-            self._errors.failed("Failed to read device info", exc=exc)
-            return
-        flags = info.bluetooth_proxy_feature_flags_compat(self._cli.api_version)
+    async def _on_connect(self, session):
+        info, client = session.info, session.client
+        flags = info.bluetooth_proxy_feature_flags_compat(client.api_version)
         await fhem.readingsBeginUpdate(self.hash)
         await fhem.readingsBulkUpdateIfChanged(self.hash, "name", info.name)
         await fhem.readingsBulkUpdateIfChanged(self.hash, "model", info.model)
@@ -130,9 +68,11 @@ class esphome_ble_proxy(generic.FhemModule):
             )
             return
         await utils.run_blocking(functools.partial(ble_proxy.load_libraries))
+        if self.undefined or self._esp is None or self._esp.session is not session:
+            return
         self._drop_proxy()
         self._proxy = ble_proxy.register(
-            self.logger, self._cli, info, info.friendly_name or info.name
+            self.logger, client, info, info.friendly_name or info.name
         )
         self._errors.success()
         await fhem.readingsSingleUpdate(
@@ -150,16 +90,7 @@ class esphome_ble_proxy(generic.FhemModule):
         await fhem.readingsSingleUpdate(self.hash, "state", "disconnected", 1)
 
     async def _on_connect_error(self, exc):
-        if isinstance(exc, RequiresEncryptionAPIError):
-            state = "encryption key required"
-        elif isinstance(exc, (InvalidEncryptionKeyAPIError, InvalidAuthAPIError)):
-            state = "wrong encryption key"
-        else:
-            state = "disconnected"
-        await fhem.readingsSingleUpdateIfChanged(self.hash, "state", state, 1)
-        self._errors.failed(
-            f"Connection to {self._host} failed", exc=exc, traceback=False
-        )
+        await esphome_api.report_error(self, self._errors, self._host, exc)
 
     def _drop_proxy(self):
         if self._proxy is not None:
@@ -190,13 +121,7 @@ class esphome_ble_proxy(generic.FhemModule):
     # FHEM FUNCTION
     async def Undefine(self, hash):
         self._drop_proxy()
-        reconnect, self._reconnect = self._reconnect, None
-        cli, self._cli = self._cli, None
-        if reconnect is not None:
-            await reconnect.stop()
-        if cli is not None:
-            try:
-                await cli.disconnect()
-            except Exception:
-                self.logger.debug("Failed to disconnect", exc_info=True)
+        esp, self._esp = self._esp, None
+        if esp is not None:
+            await esp.close()
         await super().Undefine(hash)

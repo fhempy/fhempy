@@ -9,24 +9,16 @@ learned from the original remote (receiver needed) or added from a protocol
 
 import asyncio
 import functools
-import ipaddress
 import json
 import os
 
-from aioesphomeapi import APIClient, ReconnectLogic
-from aioesphomeapi.core import (
-    InvalidAuthAPIError,
-    InvalidEncryptionKeyAPIError,
-    RequiresEncryptionAPIError,
-)
 from aioesphomeapi.model import InfraredInfo, RadioFrequencyInfo
 
 from .. import fhem, generic, utils
-from ..core.zeroconf import zeroconf
+from ..core import esphome_api
 from . import codes
 
 USAGE = "Usage: define <name> fhempy infrared <host>[:port] [encryption_key]"
-DEFAULT_PORT = 6053
 LEARN_TIMEOUT = 30
 TRANSMITTER = 1
 RECEIVER = 2
@@ -47,38 +39,12 @@ BUILTIN = (
 )
 
 
-def _is_ip(text):
-    try:
-        ipaddress.ip_address(text)
-    except ValueError:
-        return False
-    return True
-
-
-def _parse_host(text):
-    host, sep, port = text.rpartition(":")
-    if sep and port.isdigit() and "]" not in port:
-        return host.strip("[]"), int(port)
-    return text, DEFAULT_PORT
-
-
-def _encryption_key(args, argsh):
-    """FHEM's parseParams() treats every word with "=" as key=value, a Base64
-    key with padding ("...xyz=") arrives as {"...xyz": ""}"""
-    if len(args) > 4:
-        return args[4].strip("'\"") or None
-    if argsh:
-        name, value = next(iter(argsh.items()))
-        return f"{name}={value}"
-    return None
-
-
 class infrared(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self._errors = utils.ErrorLogger(logger)
         self._cli = None
-        self._reconnect = None
+        self._esp = None
         self._unsubscribe = None
         # key -> {"kind": "ir"|"rf", "caps": int, "frequency": Hz, "name": str}
         self._entities = {}
@@ -88,11 +54,7 @@ class infrared(generic.FhemModule):
 
     @staticmethod
     def validate_define(args, argsh):
-        if len(args) in (4, 5) and not argsh:
-            return None
-        if len(args) == 4 and len(argsh) <= 1:
-            return None
-        return USAGE
+        return None if esphome_api.valid_define(args, argsh) else USAGE
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -101,15 +63,16 @@ class infrared(generic.FhemModule):
             return error
         await super().Define(hash, args, argsh)
         await self.set_icon("it_remote")
-        self._host, self._port = _parse_host(args[3])
-        self._key = _encryption_key(args, argsh)
+        self._host, self._port = esphome_api.parse_host(args[3])
+        self._key = esphome_api.encryption_key(args, argsh)
         await utils.run_blocking(functools.partial(self.load))
         await self.update_set_config()
         await fhem.readingsBeginUpdate(self.hash)
         await fhem.readingsBulkUpdate(self.hash, "state", "connecting")
         await fhem.readingsBulkUpdateIfChanged(self.hash, "codes", len(self._codes))
         await fhem.readingsEndUpdate(self.hash, 1)
-        self.create_async_task(self._start())
+        if not self.undefined:
+            self._start()
 
     # --- codes ----------------------------------------------------------------
 
@@ -218,26 +181,16 @@ class infrared(generic.FhemModule):
 
     # --- ESPHome ----------------------------------------------------------------
 
-    async def _start(self):
-        azc = zeroconf.get_instance(self.logger).get_async_zeroconf()
-        self._cli = APIClient(
+    def _start(self):
+        self._esp = esphome_api.subscribe(
+            self.logger,
             self._host,
             self._port,
-            "",
-            client_info="fhempy",
-            zeroconf_instance=azc,
-            noise_psk=self._key,
-        )
-        name = self._host.removesuffix(".local")
-        self._reconnect = ReconnectLogic(
-            client=self._cli,
+            self._key,
             on_connect=self._on_connect,
             on_disconnect=self._on_disconnect,
             on_connect_error=self._on_connect_error,
-            zeroconf_instance=azc,
-            name=None if _is_ip(name) else name,
         )
-        await self._reconnect.start()
 
     @staticmethod
     def entities_of(infos):
@@ -268,14 +221,10 @@ class infrared(generic.FhemModule):
             if e["kind"] == kind and e["caps"] & cap
         ]
 
-    async def _on_connect(self):
-        try:
-            info = await self._cli.device_info()
-            infos, _ = await self._cli.list_entities_services()
-        except Exception as exc:
-            self._errors.failed("Failed to read the device", exc=exc)
-            return
-        self._entities = self.entities_of(infos)
+    async def _on_connect(self, session):
+        info = session.info
+        self._cli = session.client
+        self._entities = self.entities_of(session.entities)
         await fhem.readingsBeginUpdate(self.hash)
         await fhem.readingsBulkUpdateIfChanged(self.hash, "name", info.name)
         await fhem.readingsBulkUpdateIfChanged(self.hash, "model", info.model)
@@ -313,19 +262,11 @@ class infrared(generic.FhemModule):
 
     async def _on_disconnect(self, expected_disconnect):
         self._unsubscribe = None
+        self._cli = None
         await fhem.readingsSingleUpdate(self.hash, "state", "disconnected", 1)
 
     async def _on_connect_error(self, exc):
-        if isinstance(exc, RequiresEncryptionAPIError):
-            state = "encryption key required"
-        elif isinstance(exc, (InvalidEncryptionKeyAPIError, InvalidAuthAPIError)):
-            state = "wrong encryption key"
-        else:
-            state = "disconnected"
-        await fhem.readingsSingleUpdateIfChanged(self.hash, "state", state, 1)
-        self._errors.failed(
-            f"Connection to {self._host} failed", exc=exc, traceback=False
-        )
+        await esphome_api.report_error(self, self._errors, self._host, exc)
 
     # --- receive --------------------------------------------------------------
 
@@ -532,13 +473,8 @@ class infrared(generic.FhemModule):
             except Exception:
                 self.logger.debug("Failed to unsubscribe", exc_info=True)
             self._unsubscribe = None
-        reconnect, self._reconnect = self._reconnect, None
-        cli, self._cli = self._cli, None
-        if reconnect is not None:
-            await reconnect.stop()
-        if cli is not None:
-            try:
-                await cli.disconnect()
-            except Exception:
-                self.logger.debug("Failed to disconnect", exc_info=True)
+        self._cli = None
+        esp, self._esp = self._esp, None
+        if esp is not None:
+            await esp.close()
         await super().Undefine(hash)
