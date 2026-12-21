@@ -43,6 +43,8 @@
     "hint": "{hint}"
   },
   "worker": {
-    "with": ["esphome_ble_proxy"]
+    "with": [
+      "esphome_ble_proxy"
+    ]
   }
 }
