@@ -48,6 +48,7 @@
   if (guess && guess.enabled === false) return;
   html.classList.add("fhth", "fhth-boot");
   var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  var phoneQuery = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
   function applyLook(inst) {
     inst = Object.assign({}, DEFAULTS, inst || {});
     var dark = inst.theme === "dark" || (inst.theme === "auto" && darkQuery && darkQuery.matches);
@@ -764,6 +765,7 @@
       document.body.appendChild(app);
     }
     var phoneTab = opts.tab || (S.view === "room" || S.view === "device" ? "rooms" : S.view === "log" ? "log" : S.view === "start" ? "start" : "more");
+    releaseTools();
     app.innerHTML = '<div class="fhth-app">' + sidebar() + '<div class="fhth-main">' + topbar(opts.crumbs) +
       phoneTop(opts.phoneTitle || "", opts.phoneExtra) + (opts.beforeContent || "") +
       '<div class="fhth-content' + (opts.wide ? " wide" : "") + (opts.classic ? " classic-wrap" : "") + '"></div></div></div>' + tabbar(phoneTab);
@@ -772,20 +774,31 @@
     return q(".fhth-content", app);
   }
   /* buttons of other fhempy modules (notifications bell) */
+  var toolsObserver = null;
   function adoptTools() {
+    var bar = q("#fhempyTools");
+    if (!bar) {
+      // the scripts of the modules may load after this one
+      if (!toolsObserver && window.MutationObserver) {
+        toolsObserver = new MutationObserver(function () { if (q("#fhempyTools")) { toolsObserver.disconnect(); toolsObserver = null; adoptTools(); } });
+        toolsObserver.observe(document.body, { childList: true });
+      }
+      return;
+    }
     var slots = qa(".fhth-tools-slot", app);
-    var move = function () {
-      var bar = q("#fhempyTools");
-      if (!bar) return;
-      qa("button", bar).forEach(function (b) {
-        if (b.id === "fhempySearchBtn") return;
-        var visible = window.innerWidth <= 760 ? slots[1] : slots[0];
-        if (visible && b.parentNode !== visible) visible.appendChild(b);
-      });
-    };
-    move();
-    setTimeout(move, 400);
-    setTimeout(move, 1500);
+    var visible = phoneQuery.matches ? slots[1] : slots[0];
+    qa("button", bar).concat(qa(".fhth-tools-slot > button", app)).forEach(function (b) {
+      if (b.id !== "fhempySearchBtn" && visible && b.parentNode !== visible) visible.appendChild(b);
+    });
+    if (!bar.fhthWatched && window.MutationObserver) {
+      bar.fhthWatched = true;
+      new MutationObserver(adoptTools).observe(bar, { childList: true });
+    }
+  }
+  /* the page is drawn anew: give the buttons back first, else they are lost with the old page */
+  function releaseTools() {
+    var bar = q("#fhempyTools");
+    if (bar) qa(".fhth-tools-slot > button", app).forEach(function (b) { bar.appendChild(b); });
   }
   var saveObserver = null;
   function watchSave() {
@@ -2484,6 +2497,7 @@
     }
     applyLook(S.inst);
     if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", function () { applyLook(S.inst); });
+    if (phoneQuery.addEventListener) phoneQuery.addEventListener("change", function () { if (app) adoptTools(); });
     S.room = urlParams.get("room") || (content && content.getAttribute("room")) || "";
     S.detail = urlParams.get("detail") || "";
     S.cmd = urlParams.get("cmd") || "";
