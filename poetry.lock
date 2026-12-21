@@ -5557,14 +5557,14 @@ files = [
 
 [[package]]
 name = "tox"
-version = "4.67.17"
+version = "4.68.4"
 description = "tox is a generic virtualenv management and test command line tool"
 optional = false
 python-versions = ">=3.11"
 groups = ["dev"]
 files = [
-    {file = "tox-4.67.17-py3-none-any.whl", hash = "sha256:0bdd50bf5ef104cbaeaafdaa134188b554d6e5a426dd5fc381cb1ca245e823e5"},
-    {file = "tox-4.67.17.tar.gz", hash = "sha256:8b170aa8d97cd3020f221fb876902aa70878b9fcbdbd1440ab3a33502b6c4d4e"},
+    {file = "tox-4.68.4-py3-none-any.whl", hash = "sha256:6733ebc9d69e75bae1a2b465b69ed2bc60eae2b5bd23b7e286eb536f0b00da30"},
+    {file = "tox-4.68.4.tar.gz", hash = "sha256:4a93500ed1c70217ef6e77f32bbc692d81d3ae29fa9b14945ad99d4c4139f756"},
 ]
 
 [package.dependencies]
@@ -5574,7 +5574,7 @@ filelock = ">=3.25"
 packaging = ">=26"
 platformdirs = ">=4.9.4"
 pluggy = ">=1.6"
-pyproject-api = ">=1.10"
+pyproject-api = ">=1.12"
 python-discovery = ">=1.9"
 tomli-w = ">=1.2"
 typing-extensions = {version = ">=4.15", markers = "python_version < \"3.13\""}
@@ -6706,4 +6706,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "8caef268be21e45a6c4537e2af6a48ec0b99614efc238a084c7c76634ac6a03f"
+content-hash = "e2d610d87047a8b175127ed4a4dadb17c417c4d46c73d81adc73ea8cf85b43dc"
