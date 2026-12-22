@@ -26,7 +26,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "51e9cbc8d6";
+  var CSS_HASH = "279dc86e5a";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -1835,6 +1835,43 @@
     });
     bindRanges(container, function (r) { var dev = r.getAttribute("data-act") === "dim" && devOf(r); if (dev) doSet(dev, r.getAttribute("data-set") + " " + r.value); });
   }
+  /* the value of a slider as people read it: percent also for lamps that run to 254 */
+  function sliderText(set, val, rg, ct) {
+    if (isNaN(val)) return "–";
+    if (ct) return val > 0 && val < 1000 ? fmtNum(Math.round(1e6 / val / 100) * 100, 0) + " K" : fmtNum(val, 0) + (val >= 1000 ? " K" : "");
+    if (/pct|brightness|dim|position|volume|level/.test(set) && rg.max >= 100) return fmtNum(rg.max > 100 ? (val - rg.min) / (rg.max - rg.min) * 100 : val, 0) + " %";
+    return fmtNum(val, 1) + (/temp/.test(set) ? " °C" : "");
+  }
+  function rangeText(r) {
+    var val = num(r.value);
+    if (r.closest(".fhth-cmdform")) return fmtNum(val, 1); // a command shows what it sends
+    return sliderText(r.getAttribute("data-set") || "", val, { min: +r.min, max: +r.max }, r.classList.contains("ct"));
+  }
+  /* while a slider moves its value stands above the handle */
+  var Bubble = (function () {
+    var node = null, timer = 0, card = null;
+    function show(r) {
+      clearTimeout(timer);
+      // the same value in the card would be half covered
+      card = r.closest(".fhth-ctl");
+      if (card) card.classList.add("moving");
+      if (!node) node = el("div", { "class": "fhth-bubble", "aria-hidden": "true" });
+      if (!node.isConnected) app.appendChild(node);
+      node.textContent = rangeText(r);
+      node.classList.add("on");
+      var box = r.getBoundingClientRect(), half = node.offsetWidth / 2, x = box.left + 2 + (r.value - r.min) / (r.max - r.min || 1) * (box.width - 4);
+      node.style.left = Math.round(Math.max(half + 4, Math.min(x, document.documentElement.clientWidth - half - 4))) + "px";
+      node.style.top = Math.round(box.top + box.height / 2 - 26 - node.offsetHeight) + "px";
+    }
+    function hide() { clearTimeout(timer); timer = setTimeout(function () { if (node) node.classList.remove("on"); if (card) card.classList.remove("moving"); }, 500); }
+    function bind() {
+      var isRange = function (e) { return e.target.matches && e.target.matches(".fhth-range"); };
+      document.addEventListener("input", function (e) { if (isRange(e)) show(e.target); });
+      document.addEventListener("pointerdown", function (e) { if (isRange(e) && e.pointerType === "mouse" && !e.button) show(e.target); });
+      ["change", "pointerup", "pointercancel", "touchend", "touchcancel", "focusout"].forEach(function (n) { document.addEventListener(n, hide, { passive: true }); });
+    }
+    return { bind: bind };
+  })();
   /* sliders: while the finger is down nothing redraws them */
   function bindRanges(container, done) {
     container.addEventListener("input", function (e) {
@@ -1842,8 +1879,9 @@
       if (!r.matches || !r.matches(".fhth-range")) return;
       S.drag = r;
       r.style.setProperty("--p", ((r.value - r.min) / (r.max - r.min) * 100) + "%");
-      var row = r.closest(".fhth-row"), s = row && q(".s", row);
-      if (s && !r.hasAttribute("data-plain")) s.textContent = Math.round((r.value - r.min) / (r.max - r.min) * 100) + " %";
+      var row = r.closest(".fhth-row"), s = row && q(".s", row), head = r.closest(".fhth-ctl"), b = head && q(".fhth-ctlhead b", head);
+      if (s && !r.hasAttribute("data-plain")) s.textContent = rangeText(r);
+      if (b) b.textContent = rangeText(r);
     });
     container.addEventListener("change", function (e) {
       if (!e.target.matches(".fhth-range")) return;
@@ -3022,7 +3060,7 @@
       var ct = /colorpicker,CT/.test(dev.sets[s]);
       var rg = ct ? (function () { var m = dev.sets[s].match(/CT,(\d+),(\d+),(\d+)/); return m ? { min: +m[1], step: +m[2], max: +m[3] } : { min: 153, step: 1, max: 500 }; })() : range(dev.sets[s]);
       var val = num(rv(dev, [s]));
-      var shown = isNaN(val) ? "–" : (ct && val > 0 && val < 1000 ? fmtNum(Math.round(1e6 / val / 100) * 100, 0) + " K" : fmtNum(val, 1) + (/pct|brightness|dim|position|volume|level/.test(s) ? " %" : /temp/.test(s) ? " °C" : ""));
+      var shown = sliderText(s, val, rg, ct);
       var p = isNaN(val) ? 0 : (val - rg.min) / (rg.max - rg.min) * 100;
       items += '<div class="fhth-ctl stack"><div class="fhth-ctlhead"><div class="fhth-lbl">' + esc(sliderLabel(dev.kind === "blind" && s === "pct" ? "position" : s)) + "</div><b>" + esc(shown) + '</b></div><input type="range" class="fhth-range' + (ct ? " ct" : /temp/.test(s) ? " acc" : "") +
         '" data-dact="slide" data-set="' + esc(s) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(val) ? rg.min : val) + '" style="--p:' + p + '%"></div>';
@@ -4681,6 +4719,7 @@
     window.addEventListener("pagehide", House.store);
     if (history.scrollRestoration) history.scrollRestoration = "manual";
     bindSwipe();
+    Bubble.bind();
     // the f18 colour sheet (links, svg fill with !important) would override the theme
     var muteF18 = function () { qa("style#f18_css").forEach(function (st) { st.media = "not all"; }); };
     muteF18();
