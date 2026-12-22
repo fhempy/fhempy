@@ -18,6 +18,7 @@ from ..core import mqtt_ha
 
 ON, OFF = "on", "off"
 UNKNOWN = "unknown"
+ON_OFF = "on,off"
 PERCENT_SLIDER = "slider,0,1,100"
 # state texts and icons of binary sensors are the same as for MQTT devices
 BINARY_STATES = mqtt_ha.BINARY_STATES
@@ -389,7 +390,7 @@ class Fan(Switch):
         if self._speeds:
             result[self.cmd("fan_pct")] = ("fan_pct", PERCENT_SLIDER)
         if self.info.supports_oscillation:
-            result[self.cmd("oscillation")] = ("oscillation", "on,off")
+            result[self.cmd("oscillation")] = ("oscillation", ON_OFF)
         if self.info.supports_direction:
             result[self.cmd("direction")] = ("direction", "forward,reverse")
         if self._presets:
@@ -676,7 +677,7 @@ class WaterHeater(Entity):
         if self._modes:
             result[self.cmd("mode")] = ("mode", ",".join(self._modes))
         if self._has("SUPPORTS_AWAY_MODE"):
-            result[self.cmd("away")] = ("away", "on,off")
+            result[self.cmd("away")] = ("away", ON_OFF)
         if self._has("SUPPORTS_ON_OFF"):
             result[self.cmd(ON)] = (ON, None)
             result[self.cmd(OFF)] = (OFF, None)
@@ -715,7 +716,7 @@ class MediaPlayer(Entity):
     def sets(self):
         result = {self.cmd(name): (name, None) for name in self.COMMANDS}
         result[self.cmd("volume")] = ("volume", PERCENT_SLIDER)
-        result[self.cmd("mute")] = ("mute", "on,off")
+        result[self.cmd("mute")] = ("mute", ON_OFF)
         result[self.cmd("play_url")] = ("play_url", "textField")
         return result
 
