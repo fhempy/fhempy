@@ -678,7 +678,7 @@
      All devices with the few values rooms and the start page need, in one
      request, kept up to date by the live channel. Pages are drawn from here
      at once. A copy in the browser draws the first page before FHEM answered. */
-  var LEAN_A = "room alias group genericDeviceType devStateIcon webCmd webCmdLabel sortby disable column fixedrange fixedoffset SVGcache title".split(" ");
+  var LEAN_A = "room alias group genericDeviceType devStateIcon stateFormat webCmd webCmdLabel sortby disable column fixedrange fixedoffset SVGcache title".split(" ");
   var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 power luminance illuminance energy pressure " +
     "battery batteryState batteryPercent battery_level Activity availability reachable position pct level brightness dim bri desired-temp desiredTemperature desired " +
     "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion").split(" ");
@@ -981,7 +981,10 @@
     return LANG === "DE" && STATE_DE[k] ? STATE_DE[k] : s;
   }
   function stateText(dev) {
-    var s = String(dev.I.STATE !== undefined ? dev.I.STATE : stateOf(dev)).replace(/<[^>]*>/g, "");
+    var s = String(dev.I.STATE !== undefined ? dev.I.STATE : stateOf(dev));
+    // stateFormat is the text of the user: as it is, only without HTML
+    if (dev.A.stateFormat) return s.replace(/<(style|script)[^>]*>[^]*?<\/\1>/gi, "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&deg;/g, "°").replace(/\s+/g, " ").trim();
+    s = s.replace(/<[^>]*>/g, "");
     return dev.kind === "contact" && /^(true|false|1|0)$/i.test(s.trim()) ? t(isOpen(dev) ? "open" : "closed") : trState(s);
   }
   var EMBED_TYPES = { SVG: 1, weblink: 1, readingsGroup: 1, readingsHistory: 1, FLOORPLAN: 1, InfoPanel: 1, Spotify: 0 };
@@ -1775,6 +1778,9 @@
       } catch (e) { return false; }
     });
   }
+  /* with stateFormat the user says what a device shows: only this, no values
+     of Fresh UI. An icon of devStateIcon is how FHEMWEB draws it. */
+  function formatted(dev) { return DSI[dev.name] && q("svg, img", DSI[dev.name]) ? "" : stateText(dev); }
   function rowHtml(dev) {
     var k = dev.kind, on = isOn(dev), phase = phaseOf(dev), bad = trouble(dev), s = "", ctl = "", cls = "", icon = iconOf(dev);
     var canSwitch = dev.sets.on !== undefined && dev.sets.off !== undefined;
@@ -1815,8 +1821,9 @@
         if (canSwitch) { if (on) cls = " on"; ctl = toggleHtml(on, dev.alias); }
       } else if (dev.A.disable === "1") s = t("autoOff");
     }
+    if (dev.A.stateFormat) s = formatted(dev);
     // not a second time what the switch or the icon next to it shows
-    if (/fhth-toggle/.test(ctl) && (s === t("isOn") || s === t("isOff") || /^(on|off)$/i.test(stateOf(dev)) && s === stateText(dev))) s = "";
+    if (/fhth-toggle/.test(ctl) && (s === t("isOn") || s === t("isOff") || /^(on|off)$/i.test(s) || /^(on|off)$/i.test(stateOf(dev)) && s === trState(stateOf(dev)))) s = "";
     else if (s && iconTells(dev)) {
       if (k === "contact") s = since ? t("sinceT", { t: since }) : "";
       else if (/^[^\s\d]+$/.test(s) && (k === "blind" || s === stateText(dev))) s = "";
@@ -1895,11 +1902,12 @@
       var valve = rv(dev, ["actuator", "ValvePosition", "valveposition", "valve"]);
       state = valve !== undefined ? t("heating") + " · " + (LANG === "DE" ? "Ventil " : "Valve ") + String(valve).replace(/\s*%?$/, " %") :
         !isNaN(target) ? t("target") + " " + fmtNum(target, 1) + " °C" : stateText(dev);
-      body = '<div class="fhth-tempctl"><div class="fhth-big">' + (isNaN(cur) ? "–" : fmtNum(cur, 1)) + '<small>°C</small></div><div class="sp"></div>' +
+      body = '<div class="fhth-tempctl">' + (dev.A.stateFormat ? "" : '<div class="fhth-big">' + (isNaN(cur) ? "–" : fmtNum(cur, 1)) + "<small>°C</small></div>") + '<div class="sp"></div>' +
         (setName ? '<button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="-1">−</button><div style="font-weight:650">' + (isNaN(target) ? "–" : fmtNum(target, 1)) + '°</div><button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="1">+</button>' : "") + "</div>";
     } else if (k === "sensor") {
       var sr = sensorReading(dev);
       var v = num(rv(dev, [sr[0]]));
+      if (state === "???") state = ""; // FHEM: no state yet
       if (sr[0] === "co2") { cls += v < 1000 ? " okc" : " warn"; state = "CO₂ · " + (v < 1000 ? (LANG === "DE" ? "gut" : "good") : (LANG === "DE" ? "lüften" : "ventilate")); }
       body = '<div class="fhth-big">' + (isNaN(v) ? esc(rv(dev, [sr[0]])) : fmtNum(v, sr[2] === "°C" ? 1 : 0)) + "<small>" + sr[2] + "</small></div>";
     } else if (k === "contact") {
@@ -1922,6 +1930,12 @@
     } else {
       if (on) cls += " on";
       if (/^[^\s\d]+$/.test(state) && iconTells(dev)) state = "";
+    }
+    if (dev.A.stateFormat) {
+      state = formatted(dev);
+      if (right.indexOf("fhth-toggle") < 0) right = "";
+      else if (/^(on|off)$/i.test(state)) state = "";
+      if (k === "sensor") body = "";
     }
     var cb = k === "blind" ? blindCmds(dev) : {};
     body += webRow(dev, (dev.sets.on !== undefined && dev.sets.off !== undefined && (k === "light" || k === "switch" || k === "fan") ? ["on", "off", "toggle"] : []).concat([cb.up, cb.down, cb.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
@@ -2560,7 +2574,7 @@
   function sheetState(dev) {
     if (dev.kind === "light" || dev.kind === "switch") return isOn(dev) ? dimSet(dev) && dimText(dev) || t("isOn") : t("isOff");
     if (dev.kind === "contact") return isOpen(dev) ? t("open") : t("closed");
-    if (dev.kind === "thermostat") { var c = num(rv(dev, CUR_TEMP)); return isNaN(c) ? stateText(dev) : fmtNum1(c) + " °C"; }
+    if (dev.kind === "thermostat" && !dev.A.stateFormat) { var c = num(rv(dev, CUR_TEMP)); return isNaN(c) ? stateText(dev) : fmtNum1(c) + " °C"; }
     return stateText(dev).slice(0, 60);
   }
 
