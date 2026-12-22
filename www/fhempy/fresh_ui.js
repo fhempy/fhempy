@@ -27,7 +27,7 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "7307f5a302"; // the same for fresh_ui_code.js
-  var CSS_HASH = "81c9fdd85d";
+  var CSS_HASH = "8794dfd4a2";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -251,6 +251,7 @@
       attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
       attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
       attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
+      pvTitle: "Vorschau", pvState: "Zustand {s}", pvRun: "Vorschau ausführen", pvAsk: "Der Code führt Befehle aus, darum erst auf Knopfdruck.", pvLine: "Zeile {n}: {e}", pvSlow: "Der Code braucht zu lange.", pvNone: "Kein Symbol, FHEM zeigt den Zustand als Text.", pvOff: "FHEM kann hier keine Vorschau zeichnen.",
       edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", edErr_open: "Zeile {n}: {c} wird nicht geschlossen", edErr_wrong: "Zeile {n}: {c} passt nicht zur Klammer davor", edErr_extra: "Zeile {n}: {c} ist zu viel", edErr_text: "Zeile {n}: Text wird nicht beendet",
       yes: "Ja", no: "Nein", back: "Zurück",
       helpTitle: "Hilfe", helpNone: "Für {t} gibt es in FHEM keinen Hilfetext.", helpNoAttr: "FHEM hat zu diesem Attribut keinen Hilfetext.", helpLoading: "Hilfe wird geladen …", helpFailed: "Die Hilfe konnte nicht geladen werden.", rawDef: "Roh-Definition", likeCfg: "wie in fhem.cfg",
@@ -333,6 +334,7 @@
       attrHint: "Tap the pencil to change a value", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
       attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
       attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
+      pvTitle: "Preview", pvState: "State {s}", pvRun: "Run preview", pvAsk: "The code runs commands, so it waits for your tap.", pvLine: "Line {n}: {e}", pvSlow: "The code takes too long.", pvNone: "No icon, FHEM shows the state as text.", pvOff: "FHEM can't draw a preview here.",
       edFormat: "Format", edLine: "1 line", edLines: "{n} lines", edErr_open: "Line {n}: {c} is never closed", edErr_wrong: "Line {n}: {c} does not fit the bracket before", edErr_extra: "Line {n}: one {c} too many", edErr_text: "Line {n}: the text has no end",
       yes: "Yes", no: "No", back: "Back",
       helpTitle: "Help", helpNone: "FHEM has no help text for {t}.", helpNoAttr: "FHEM has no help text for this attribute.", helpLoading: "Loading help …", helpFailed: "The help could not be loaded.", rawDef: "Raw definition", likeCfg: "as in fhem.cfg",
@@ -3891,6 +3893,59 @@
     }
     return codeFile;
   }
+  /* ---------- preview of devStateIcon ----------
+     FHEMWEB draws the state cell with the text of the editor. The attribute
+     holds it only while the cell is drawn (local), nothing is saved and no
+     event is sent. Code gets one second, its errors come back instead of
+     going to the log. */
+  // unfinished code must not switch anything just because someone types
+  var RUNS = /`|\bqx\b|\b(?:fhem|system|exec|unlink|kill|open|DoSet|DoTrigger|Command\w+|Analyze\w*Command\w*|HttpUtils_\w+|BlockingCall|InternalTimer|FileWrite|readings(?:Single|Bulk)Update\w*|setKeyValue)\s*\(|\b(?:fhem|system|exec|unlink)\s+["'$]/;
+  function askPreview(name, value) {
+    return cmd(fhemArg("{ my ($n, $v) = ('" + name + "', '" + value.replace(/[\\']/g, "\\$&") + "'); my ($h, @e) = ('');" +
+      " { no warnings; local $attr{$n}{devStateIcon} = $v; local *main::Log3 = sub { push(@e, $_[2]) if($_[1] < 2) }; local *main::Log = sub { push(@e, $_[1]) if($_[0] < 2) };" +
+      " local $SIG{ALRM} = sub { die(\"timeout\\n\") }; alarm(1); $h = eval { (FW_devState($n, ''))[2] }; push(@e, $@) if($@); alarm(0); }" +
+      " toJSON([$h, @e]) }")).then(function (text) { return JSON.parse(text); });
+  }
+  function dsiPreview(dev, stored, read) {
+    var box = el("div", { "class": "fhth-pv", role: "status" }, '<div class="hd"><b>' + esc(t("pvTitle")) + '</b><span></span></div><div class="pic" inert></div><div class="msg"></div><button type="button" class="fhth-chip" hidden>' + esc(t("pvRun")) + "</button>");
+    var pic = q(".pic", box), msg = q(".msg", box), btn = q("button", box), timer = 0, busy = false, again = false, slow = "", shown = null;
+    function tell(text, wrong) { msg.textContent = text; box.classList.toggle("bad", !!wrong); }
+    function draw(out) {
+      var err = String(out[1] || "").replace(/^devStateIcon \S+: /, "").trim(), at = /^([\s\S]*?) at \(eval \d+\) line (\d+)/.exec(err);
+      if (err === "timeout") { slow = shown; tell(t("pvSlow"), true); btn.hidden = false; return; }
+      slow = "";
+      // the last good picture stays, FHEMWEB only sends the default icon here
+      if (err) { tell(at ? t("pvLine", { n: at[2], e: at[1] }) : err.split("\n")[0], true); return; }
+      pic.innerHTML = String(out[0] || "");
+      qa("[id], [informId]", pic).forEach(function (n) { n.removeAttribute("id"); n.removeAttribute("informId"); });
+      tell(q("svg, img", pic) || /\S/.test(shown) && /^\s*\{/.test(shown) ? "" : t("pvNone"));
+    }
+    function ask(force) {
+      clearTimeout(timer);
+      if (!box.isConnected) { stop(); return; }
+      var value = read().trim(), now = S.devices[dev.name] || dev;
+      q(".hd span", box).textContent = t("pvState", { s: String(now.I.STATE || "–") });
+      btn.hidden = true;
+      if (!value) { pic.textContent = ""; tell(""); return; }
+      // stored code is run by FHEMWEB with every page anyway
+      if (!force && value !== stored() && (slow || RUNS.test(value))) { if (!slow) tell(t("pvAsk")); btn.hidden = false; return; }
+      if (busy) { again = true; return; }
+      busy = true;
+      shown = value;
+      if (!box.classList.contains("bad")) tell("");
+      askPreview(dev.name, value).then(draw, function () { tell(t("pvOff"), true); }).then(function () {
+        busy = false;
+        if (again) { again = false; ask(); }
+      });
+    }
+    function live(names) { if (names[dev.name]) soon(); }
+    function soon() { clearTimeout(timer); timer = setTimeout(ask, 350); }
+    function stop() { clearTimeout(timer); S.listeners = S.listeners.filter(function (fn) { return fn !== live; }); }
+    btn.addEventListener("click", function () { ask(true); });
+    S.listeners.push(live);
+    setTimeout(ask, 0);
+    return { el: box, soon: soon };
+  }
   // FHEM itself reads these with line breaks, other modules say it with textField-long
   var ATTR_LINES = /^(devStateIcon|stateFormat|userReadings|eventMap|Css)$/;
   function attrDialog(dev, attr, after) {
@@ -3931,7 +3986,7 @@
       q(".fhth-pallist", dlg).innerHTML = html || '<div class="fhth-empty">' + esc(t("attrNone")) + "</div>";
     }
 
-    var ch = null, own = false, ed = null;
+    var ch = null, own = false, ed = null, pv = null;
     /* the plain field becomes the large editor when the value is code or long */
     function useEditor(a, now) {
       codeEditor().then(function (code) {
@@ -3943,6 +3998,11 @@
         dlg.classList.add("code");
         field().placeholder = f.placeholder;
         drawPick();
+        if (a === "devStateIcon") {
+          var kept = code.format(now, code.lang(a, now), a);
+          pv = dsiPreview(dev, function () { return kept; }, function () { return field().value; });
+          box.after(pv.el);
+        }
         if (active) { field().focus({ preventScroll: true }); var at = typed ? field().value.length : 0; field().setSelectionRange(at, at); }
       }, function () { /* the plain field stays */ });
     }
@@ -3952,7 +4012,7 @@
       ch = attrChoices(dev, a, specs[a] || "");
       own = !ch.fixed || (now !== "" && ch.items.indexOf(now) < 0);
       var long = ch.long || now.length > 60 || now.indexOf("\n") >= 0;
-      ed = null;
+      ed = pv = null;
       dlg.classList.remove("code");
       dlg.innerHTML = '<form><div class="fhth-attrhead"><button type="button" class="fhth-iconbtn" data-a="back" aria-label="' + esc(t("back")) + '">' + ic("arrow-left", "sm") + '</button><div><h2></h2><p></p></div></div><div class="fhth-attrbody">' +
         '<div class="fhth-attrpick"></div>' + (long ? '<textarea class="fhth-field" name="v" rows="4"></textarea>' : '<input class="fhth-field" name="v" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">') +
@@ -4017,13 +4077,14 @@
           field().value = have.join(ch.sep);
         } else { field().value = v; own = !ch.fixed; }
         if (ed) ed.paint();
+        if (pv) pv.soon();
         say("");
         drawPick();
       }
     });
     dlg.addEventListener("input", function (e) {
       if (!attr) { picked = 0; drawList(); return; }
-      if (e.target === field()) { say(""); drawPick(); if (!ed && /^\s*[{<[]/.test(field().value)) useEditor(attr, ""); }
+      if (e.target === field()) { say(""); drawPick(); if (pv) pv.soon(); if (!ed && /^\s*[{<[]/.test(field().value)) useEditor(attr, ""); }
     });
     dlg.addEventListener("submit", function (e) { e.preventDefault(); save(); });
     dlg.addEventListener("keydown", function (e) {

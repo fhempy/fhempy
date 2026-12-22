@@ -875,6 +875,21 @@ html.fhth.fhth-compact .fhth-row, html.fhth.fhth-compact .fhth-rest { min-height
 .code .fhth-attrbody > .fhth-ed { flex:1 1 0; }
 .fhth-attrdlg.code .fhth-attrhelp > .fhth-doc { max-height:min(120px,16vh); }
 
+/* what FHEMWEB draws with the text of the editor */
+.fhth-pv { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:2px 16px; min-height:58px; margin-top:10px; padding:8px 14px; border:1px solid var(--border); border-radius:14px; }
+.fhth-pv .hd { min-width:0; max-width:200px; font-size:13px; line-height:18px; }
+.fhth-pv .hd b { display:block; font-weight:600; }
+.fhth-pv .hd span { display:block; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fhth-pv .pic { grid-column:2; min-width:0; max-height:92px; overflow:auto; font-size:14px; overflow-wrap:anywhere; }
+.fhth-pv .pic svg, .fhth-pv .pic img { width:26px; height:26px; vertical-align:middle; }
+.fhth-pv .msg { grid-column:2 / -1; grid-row:2; font-size:13px; line-height:18px; color:var(--muted); overflow-wrap:anywhere; }
+.fhth-pv .msg:empty { display:none; }
+.fhth-pv.bad .msg { color:var(--err); }
+.fhth-pv.bad .pic { opacity:.45; }
+.fhth-pv > button { grid-column:3; grid-row:1; }
+#fhth :is(.fhth-pv,.fhth-ed) button[hidden] { display:none !important; }
+#fhth .fhth-pv .pic * { text-align:left; }
+
 /* editor for code: a text area over its coloured copy, both wrap the same way */
 .fhth-ed { --c-k:#8430ce; --c-f:#1a56c4; --c-s:#146c2e; --c-v:#a8480a; --c-n:#b3261e; --c-t:#00696d; --c-r:#9a3d73; min-height:120px; display:flex; flex-direction:column; border:1px solid var(--border); border-radius:14px; background:var(--surface-2); overflow:hidden; }
 html.fhth-dark .fhth-ed { --c-k:#d0a8ff; --c-f:#8ab4f8; --c-s:#8fd39b; --c-v:#ffb785; --c-n:#ffa8a0; --c-t:#74d5da; --c-r:#ffafd5; }
