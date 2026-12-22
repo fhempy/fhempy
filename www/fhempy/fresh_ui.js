@@ -242,7 +242,7 @@
         sensor: "Sensoren", contact: "Fenster & Türen", media: "Medien", automation: "Automationen",
         embed: "Diagramme & Ansichten", scene: "Szenen", generic: "Weitere Geräte", lock: "Schlösser",
         presence: "Anwesenheit", motion: "Bewegung", fan: "Lüfter" },
-      openPct: "{n} % offen", playing: "Spielt", paused: "Pausiert", embedNote: "{t} aus FHEM, unverändert eingebettet",
+      playing: "Spielt", paused: "Pausiert", embedNote: "{t} aus FHEM, unverändert eingebettet",
       control: "Steuerung", refresh: "Neu laden", allCmds: "Alle Befehle", lessCmds: "Weniger Befehle", cmdDirect: "Befehle", cmdValue: "Befehle mit Auswahl oder Wert", cmdTimer: "Zeitschaltung", cmdHelp: "Hilfe zu diesem Befehl", cmdSure: "„{c}“ wirklich ausführen?", run: "Ausführen",
       today: "Heute", usedIn: "Verwendet in", values: "Werte", attributes: "Attribute", internals: "Internals",
       definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf", filterValues: "Werte filtern …",
@@ -323,7 +323,7 @@
         sensor: "Sensors", contact: "Windows & doors", media: "Media", automation: "Automations",
         embed: "Charts & views", scene: "Scenes", generic: "More devices", lock: "Locks",
         presence: "Presence", motion: "Motion", fan: "Fans" },
-      openPct: "{n} % open", playing: "Playing", paused: "Paused", embedNote: "{t} from FHEM, embedded as is",
+      playing: "Playing", paused: "Paused", embedNote: "{t} from FHEM, embedded as is",
       control: "Control", refresh: "Reload", allCmds: "All commands", lessCmds: "Fewer commands", cmdDirect: "Commands", cmdValue: "Commands with a choice or value", cmdTimer: "Timers", cmdHelp: "Help for this command", cmdSure: "Really run \"{c}\"?", run: "Run",
       today: "Today", usedIn: "Used in", values: "Values", attributes: "Attributes", internals: "Internals",
       definition: "Definition", eventsTab: "Events", history: "History", filterValues: "Filter values …",
@@ -1870,7 +1870,7 @@
       if (on) cls += " on";
       var d = dimSet(dev);
       var val = d ? num(rv(dev, [d])) : NaN;
-      state = on ? t("on") + (!isNaN(val) ? " · " + dimText(dev) : "") : t("off");
+      state = on && !isNaN(val) ? dimText(dev) : ""; // the switch shows on and off
       right = '<button class="fhth-toggle' + (on ? " on" : "") + '" data-act="toggle" aria-label="' + esc(t("on")) + '"></button>';
       if (d) {
         var rg = range(dev.sets[d]);
@@ -1881,7 +1881,7 @@
     } else if (k === "blind") {
       var pos = num(rv(dev, ["position", "pct", "level"]));
       if (isNaN(pos)) pos = num(state);
-      state = isNaN(pos) ? state : t("openPct", { n: fmtNum(pos, 0) });
+      if (!isNaN(pos)) state = ""; // stands between the buttons
       var down = ["down", "close", "closes"].filter(function (c) { return dev.sets[c] !== undefined; })[0];
       var up = ["up", "open", "opens"].filter(function (c) { return dev.sets[c] !== undefined; })[0];
       body = '<div class="fhth-seg"><button data-act="cmd" data-cmd="' + esc(down || "") + '"' + (down ? "" : " disabled") + ">" + ic("chevron-down", "sm") +
@@ -1905,7 +1905,8 @@
     } else if (k === "contact") {
       var o = isOpen(dev);
       cls += o ? " warn" : " okc";
-      right = '<span class="fhth-pill ' + (o ? "warn" : "ok") + '">' + esc(o ? t("open") : t("closed")) + "</span>";
+      state = o && openSince(dev) ? t("sinceT", { t: openSince(dev) }) : "";
+      if (!iconTells(dev)) right = '<span class="fhth-pill ' + (o ? "warn" : "ok") + '">' + esc(o ? t("open") : t("closed")) + "</span>";
     } else if (k === "media") {
       var playing = /play/i.test(stateOf(dev)) && !/pause|stop/i.test(stateOf(dev));
       if (playing) cls += " on";
@@ -1920,16 +1921,17 @@
       state = dev.type;
     } else {
       if (on) cls += " on";
+      if (/^[^\s\d]+$/.test(state) && iconTells(dev)) state = "";
     }
     var cb = k === "blind" ? blindCmds(dev) : {};
     body += webRow(dev, (dev.sets.on !== undefined && dev.sets.off !== undefined && (k === "light" || k === "switch" || k === "fan") ? ["on", "off", "toggle"] : []).concat([cb.up, cb.down, cb.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
     body += dsiHtml(dev);
     if (!body) cls += " flat";
-    if (bad) { if (!/ warn/.test(cls)) cls += " warn"; state = bad + (k === "contact" ? "" : " · " + state); }
+    if (bad) { if (!/ warn/.test(cls)) cls += " warn"; state = bad + (state ? " · " + state : ""); }
     if (phase === "late" || phase === "err") state = dev.P.text;
     if (phase) cls += " p-" + phase;
     return '<div class="' + cls + '" data-dev="' + esc(dev.name) + '"><div class="row"><div class="ic">' + ic(iconOf(dev)) + '</div><div class="txt"><div class="name">' + name +
-      '</div><div class="state">' + esc(state) + "</div></div>" + '<span class="fhth-mark">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + (right ? (right.indexOf("fhth-toggle") >= 0 ? right : '<div class="right">' + right + "</div>") : "") + "</div>" + body + "</div>";
+      "</div>" + (state ? '<div class="state">' + esc(state) + "</div>" : "") + "</div>" + '<span class="fhth-mark">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + (right ? (right.indexOf("fhth-toggle") >= 0 ? right : '<div class="right">' + right + "</div>") : "") + "</div>" + body + "</div>";
   }
   function embedCard(dev, node) {
     var card = el("div", { "class": "fhth-card fhth-dev embed", "data-dev": dev.name });
