@@ -977,7 +977,10 @@
     var s = String(v), k = s.trim().toLowerCase().replace(/[\s_-]/g, "");
     return LANG === "DE" && STATE_DE[k] ? STATE_DE[k] : s;
   }
-  function stateText(dev) { return trState(String(dev.I.STATE !== undefined ? dev.I.STATE : stateOf(dev)).replace(/<[^>]*>/g, "")); }
+  function stateText(dev) {
+    var s = String(dev.I.STATE !== undefined ? dev.I.STATE : stateOf(dev)).replace(/<[^>]*>/g, "");
+    return dev.kind === "contact" && /^(true|false|1|0)$/i.test(s.trim()) ? t(isOpen(dev) ? "open" : "closed") : trState(s);
+  }
   var EMBED_TYPES = { SVG: 1, weblink: 1, readingsGroup: 1, readingsHistory: 1, FLOORPLAN: 1, InfoPanel: 1, Spotify: 0 };
   var AUTO_TYPES = { DOIF: 1, notify: 1, at: 1, watchdog: 1, sequence: 1, WeekdayTimer: 1, DOIFtools: 1, Heating_Control: 1, MSwitch: 1 };
   var LIGHT_TYPES = { HUEDevice: 1, LIGHTIFY: 1, WifiLight: 1, Shelly: 0, milight: 1, tradfri: 1 };
@@ -1053,7 +1056,12 @@
     if (k === "motion") return "radar";
     return "box";
   }
-  function isOpen(dev) { return /^(open|opened|tilted|offen|gekippt|on|true|1)/i.test(rv(dev, ["contact", "window"]) || stateOf(dev)); }
+  // contact true: the magnet touches, so it is closed (zigbee2mqtt, Matter). window true: the window is open
+  function isOpen(dev) {
+    var v = rv(dev, ["contact"]), w = v ? "" : rv(dev, ["window"]);
+    if (!w && /^(true|false)$/i.test(v || stateOf(dev))) return /^false$/i.test(v || stateOf(dev));
+    return /^(open|opened|tilted|offen|gekippt|on|true|1)/i.test(v || w || stateOf(dev));
+  }
   function roomIcon(name) {
     var n = String(name).toLowerCase();
     var map = [[/wohn|living|lounge/, "sofa"], [/küche|kueche|kitchen/, "cooking-pot"], [/schlaf|bed/, "bed-double"],
