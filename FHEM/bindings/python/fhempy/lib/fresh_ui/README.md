@@ -10,15 +10,17 @@ Reload the FHEMWEB page, that's it. Nothing in FHEM is changed for it: all your 
 
 <img src="screenshot.png" width="720" alt="Room page, compact view">
 
-<img src="screenshot_dark.png" width="720" alt="Start page in dark mode">
+<img src="screenshot_dark.png" width="720" alt="Room page in dark mode">
+
+<img src="screenshot_quick.png" width="300" alt="Quick view on the phone">
 
 ## Pages
 
 | Page | What it shows |
 |---|---|
-| **Start** | Temperature, lights, open windows and power of the house, *Needs you* (open windows, low batteries, unreachable devices), all rooms with their values, your favourites and the last events this browser has seen. |
-| **Room** | *Compact* (default) shows one line per device with its switch, slider or buttons, grouped by what the device is or by its `group` attribute. The head of a group sums it up (*2 of 7 on*, *all 4 closed*), windows, blinds and automations without anything unusual are folded. *Cards* shows the large cards. Lights of a group go off together and all blinds move together, both with *Undo*. Plots and readingsGroups are embedded unchanged. The pencil (**Arrange**) lets you drag devices and whole groups with mouse or finger (see below). On the phone a swipe opens the next room. |
-| **Device** | The page of the module (e.g. the plot of an SVG, its plot editor folded), a compact control card (switch, sliders, the quick commands of `webCmd` and one command line with all set commands in a list), tabs for readings (sortable by name, value or time of the last change), attributes (with explanation, edit, add, delete), internals, the raw definition (copy, edit with `modify`), live events and the log, next to today's history from the FileLog and where the device is used (DOIF, notify, FileLog, LightScene ...). Favourite, rename, copy and delete at the top. |
+| **Start** | Temperature, lights, open windows and power of the house, *Needs you* (open windows, low batteries, unreachable devices), all rooms with their values, the six devices you switch most at this time of day (*Used often*, learned in this browser and kept only there), your favourites and the last events this browser has seen. |
+| **Room** | *Compact* (default) shows one line per device with its switch, slider or buttons, grouped by its `group` attribute or by what the device is (devices without a kind of their own by `TYPE`). A state too long for the line moves below the name. The head of a group sums it up (*2 of 7 on*, *all 4 closed*), windows, blinds and automations without anything unusual are folded. *Cards* shows the large cards. Lights of a group go off together and all blinds move together, both with *Undo*. The commands of `webCmd` (buttons, lists, sliders, with the names of `webCmdLabel`) are in the line of the device. A tap on a device opens the **quick view**: its controls and the last 24 hours, without leaving the room; *All details* leads to the device page. ReadingsGroups are embedded unchanged. The pencil (**Arrange**) lets you drag devices and whole groups with mouse or finger (see below). On the phone a swipe opens the next room. |
+| **Device** | The controls (switch, sliders, `webCmd`) on top, every other set command folded below them. Then one section after the other to open and close: readings (one line per value, sortable by name, value or time of the last change), attributes (with explanation, edit, add, delete), internals, the raw definition (copy, edit with `modify`), live events and the log, next to today's history from the FileLog and where the device is used (DOIF, notify, FileLog, LightScene ...). A tap on a reading with the chart symbol shows its history. Rename, copy and delete are in the menu. Modules with a page of their own show it here. |
 | **Command bar** | Ctrl+K, ⌘K or **/**: devices with their switch, rooms, readings, pages and the commandref; `>` runs FHEM commands with suggestions. Same results as the [search](../search/README.md) module. |
 | **Events & log** | Live events with filter and pause, the FHEM log, warnings and a command line with Tab completion. |
 | **All devices, automations, charts** | Every device with filter by module, all DOIF/notify/at with on/off switch, all plots. |
@@ -26,6 +28,11 @@ Reload the FHEMWEB page, that's it. Nothing in FHEM is changed for it: all your 
 | **Settings** | Light, dark or automatic, accent colour, density, start page, order and visibility of rooms, on/off. Each FHEMWEB instance has its own settings, e.g. a dark compact look for the tablet instance. |
 
 **Arrange** stores the FHEM way, so the classic look shows the same: the order of the cards is the `sortby` attribute, a card dragged into another section gets that section as `group`, and the order of the sections is the FHEMWEB attribute `column` (`Room:group1,group2,...`) of the instance.
+
+## Plots and history
+
+* SVG devices are drawn by Fresh UI itself, from the data and the plot file of the device: sharp on every screen, readable on the phone, in light and dark mode, with the value under finger or mouse and a range from 6 hours to a year. Scales that do not belong together get a field of their own. The plot editor is on the page of the SVG device, the classic look stays as it was.
+* Every reading a FileLog or DbLog writes has a history without any plot device, numbers as a line, *on/off* or *open/closed* as a band.
 
 ## Can I trust what I see?
 
@@ -58,4 +65,4 @@ Order and hiding of rooms and the start page are the FHEMWEB attributes `sortRoo
 
 ## How it works
 
-FHEMWEB loads `www/fhempy/fresh_ui.js` on every page as extension (like the search module). The script loads `fresh_ui.css`, reads the few values it needs of all devices with one `jsonlist2` and keeps them up to date over the normal FHEMWEB update channel. Rooms, devices and the start page are drawn from there without loading a new page, and a copy in the browser shows the last known picture while FHEM answers. FHEMWEB is asked for the whole page only where it has something of its own to show: plots, readingsGroups and pages of modules. Their original widgets stay in the page, which is why they keep working.
+FHEMWEB loads `www/fhempy/fresh_ui.js` on every page as extension (like the search module). The script loads `fresh_ui.css`, reads the few values it needs of all devices with one `jsonlist2` and keeps them up to date over the normal FHEMWEB update channel. Rooms, devices and the start page are drawn from there without loading a new page, and a copy in the browser shows the last known picture while FHEM answers. FHEMWEB is asked for the whole page only where it has something of its own to show: readingsGroups and pages of modules. Their original widgets stay in the page, which is why they keep working.

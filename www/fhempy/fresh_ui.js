@@ -1,7 +1,7 @@
 /* Fresh UI (fhempy module fresh_ui).
    FHEMWEB loads this script on every page as extension (FWEXT). It draws a
    new layout around the page FHEMWEB delivered: sidebar, rooms as cards,
-   device pages with tabs, command bar (Ctrl+K), event monitor and settings.
+   clear device pages, own plots, command bar (Ctrl+K), event monitor and settings.
    Data comes from FHEMWEB itself (jsonlist2, set/attr commands, its
    longpoll), so the module only gives the settings in the script url and
    answers the command bar. Pages this script does not know are shown as
@@ -24,7 +24,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "df79952c80";
+  var CSS_HASH = "7b6431fd21";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -48,7 +48,7 @@
   if (guess && guess.enabled === false) return;
   html.classList.add("fhth", "fhth-boot");
   var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  var phoneQuery = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
+  var phoneQuery = window.matchMedia ? window.matchMedia("(max-width:760px), (max-width:1000px) and (max-height:500px)") : { matches: false };
   function applyLook(inst) {
     inst = Object.assign({}, DEFAULTS, inst || {});
     var dark = inst.theme === "dark" || (inst.theme === "auto" && darkQuery && darkQuery.matches);
@@ -95,6 +95,7 @@
     "door-closed": '<path d="M19 21V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v16"/> <path d="M2 21h20"/> <path d="M9 12h.01"/>',
     "wind": '<path d="M12.8 19.6A2 2 0 1 0 14 16H2"/> <path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/> <path d="M9.8 4.4A2 2 0 1 1 11 8H2"/>',
     "plug": '<path d="M12 22v-5"/> <path d="M15 8V2"/> <path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/> <path d="M9 8V2"/>',
+    "tag": '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/> <circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
     "zap": '<path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/>',
     "speaker": '<rect width="16" height="20" x="4" y="2" rx="2"/> <path d="M12 6h.01"/> <circle cx="12" cy="14" r="4"/> <path d="M12 14h.01"/>',
     "tv": '<path d="m17 2-5 5-5-5"/> <rect width="20" height="15" x="2" y="7" rx="2"/>',
@@ -180,7 +181,7 @@
         embed: "Diagramme & Ansichten", scene: "Szenen", generic: "Weitere Geräte", lock: "Schlösser",
         presence: "Anwesenheit", motion: "Bewegung", fan: "Lüfter" },
       openPct: "{n} % offen", playing: "Spielt", paused: "Pausiert", embedNote: "{t} aus FHEM, unverändert eingebettet",
-      control: "Steuerung", allCmds: "Alle Befehle", allCmdsHint: "Klick füllt die Befehlszeile", run: "Ausführen",
+      control: "Steuerung", refresh: "Neu laden", allCmds: "Alle Befehle", allCmdsHint: "Klick füllt die Befehlszeile", run: "Ausführen",
       today: "Heute", usedIn: "Verwendet in", values: "Werte", attributes: "Attribute", internals: "Internals",
       definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf", filterValues: "Werte filtern …",
       helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert", addAttr: "Attribut",
@@ -214,6 +215,9 @@
       installOrganizer: "home_organizer installieren", openOrganizer: "home_organizer öffnen", hideHint: "Hinweis ausblenden",
       room: "Raum", state: "Zustand", filterDevices: "Geräte filtern …", noAutodiscovery: "Die Autodiscovery ist nicht eingerichtet.",
       setUp: "Einrichten", active: "aktiv", openEditor: "Im Editor öffnen", noAutomations: "Keine Automationen gefunden.",
+      allDetails: "Alle Details", closeIt: "Schließen", histNow: "Bis jetzt", last24: "Letzte 24 Stunden", oftenUsed: "Oft benutzt",
+      plotDay: "Tag", plotWeek: "Woche", plotMonth: "Monat", plotYear: "Jahr", plotNow: "Jetzt", plotThisWeek: "Diese Woche", plotThisMonth: "Dieser Monat", plotThisYear: "Dieses Jahr", yesterday: "Gestern", plotLastWeek: "Letzte Woche", plotWeeks: "Wochen",
+      plotPrev: "Früher", plotNext: "Später", plotNone: "Keine Daten in diesem Zeitraum", plotRange: "Kleinster und größter Wert", offlineShort: "FHEM antwortet nicht",
       noCharts: "Keine Diagramme (SVG) gefunden.", connectedPill: "verbunden", disconnectedPill: "getrennt",
       shortcutsList: [["Strg K", "Befehlsleiste öffnen"], ["/", "Befehlsleiste öffnen"], [">", "FHEM-Befehl in der Befehlsleiste"],
         ["Tab", "Befehl vervollständigen"], ["Esc", "schließen"], ["g dann r", "Räume"], ["g dann l", "Ereignisse & Log"]],
@@ -253,7 +257,7 @@
         embed: "Charts & views", scene: "Scenes", generic: "More devices", lock: "Locks",
         presence: "Presence", motion: "Motion", fan: "Fans" },
       openPct: "{n} % open", playing: "Playing", paused: "Paused", embedNote: "{t} from FHEM, embedded as is",
-      control: "Control", allCmds: "All commands", allCmdsHint: "A click fills the command line", run: "Run",
+      control: "Control", refresh: "Reload", allCmds: "All commands", allCmdsHint: "A click fills the command line", run: "Run",
       today: "Today", usedIn: "Used in", values: "Values", attributes: "Attributes", internals: "Internals",
       definition: "Definition", eventsTab: "Events", history: "History", filterValues: "Filter values …",
       helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed", addAttr: "Attribute",
@@ -287,6 +291,9 @@
       installOrganizer: "Install home_organizer", openOrganizer: "Open home_organizer", hideHint: "Hide hint",
       room: "Room", state: "State", filterDevices: "Filter devices …", noAutodiscovery: "Autodiscovery is not set up.",
       setUp: "Set up", active: "active", openEditor: "Open in editor", noAutomations: "No automations found.",
+      allDetails: "All details", closeIt: "Close", histNow: "Until now", last24: "Last 24 hours", oftenUsed: "Used often",
+      plotDay: "Day", plotWeek: "Week", plotMonth: "Month", plotYear: "Year", plotNow: "Now", plotThisWeek: "This week", plotThisMonth: "This month", plotThisYear: "This year", yesterday: "Yesterday", plotLastWeek: "Last week", plotWeeks: "weeks",
+      plotPrev: "Earlier", plotNext: "Later", plotNone: "No data in this period", plotRange: "Lowest and highest value", offlineShort: "FHEM does not answer",
       noCharts: "No charts (SVG) found.", connectedPill: "connected", disconnectedPill: "disconnected",
       shortcutsList: [["Ctrl K", "Open the command bar"], ["/", "Open the command bar"], [">", "FHEM command in the command bar"],
         ["Tab", "Complete a command"], ["Esc", "Close"], ["g then r", "Rooms"], ["g then l", "Events & log"]],
@@ -379,13 +386,6 @@
     return function () { var a = arguments, me = this; clearTimeout(timer); timer = setTimeout(function () { fn.apply(me, a); }, ms); };
   }
   function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
-  function timeOf(ts) {
-    if (!ts) return "";
-    var today = new Date().toISOString().slice(0, 10);
-    var local = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    var day = String(ts).slice(0, 10);
-    return day === today || day === local ? String(ts).slice(11, 19) : String(ts).slice(0, 16);
-  }
   function ago(ts) {
     var d = Date.parse(String(ts).replace(" ", "T"));
     return isNaN(d) ? Infinity : (Date.now() - d) / 1000;
@@ -598,10 +598,11 @@
      All devices with the few values rooms and the start page need, in one
      request, kept up to date by the live channel. Pages are drawn from here
      at once. A copy in the browser draws the first page before FHEM answered. */
-  var LEAN_A = "room alias group genericDeviceType devStateIcon webCmd sortby disable column".split(" ");
+  var LEAN_A = "room alias group genericDeviceType devStateIcon webCmd webCmdLabel sortby disable column fixedrange fixedoffset SVGcache title".split(" ");
   var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 power luminance illuminance energy pressure " +
     "battery batteryState batteryPercent battery_level Activity availability reachable position pct level brightness dim bri desired-temp desiredTemperature desired " +
     "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion").split(" ");
+  var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE"];
   var LEAN_SETS = /^(on|off|toggle|pct|brightness|dim|bri|level|position|desired-temp|desiredTemperature|desired|up|down|open|close|opens|closes|stop|play|pause|scene|ct|color_temp)$/;
   var House = (function () {
     var KEY = "fhthHouse:" + location.port + root, loading = null, saveTimer = 0, refreshTimer = 0, loadedAt = 0;
@@ -626,7 +627,7 @@
       if (!d) d = S.devices[r.Name] = { name: r.Name, sets: {}, attrsList: "", I: {}, R: {}, A: {} };
       else changed = !sameKeys(d.A, a);
       LEAN_A.forEach(function (k) { if (a[k] === undefined) delete d.A[k]; else d.A[k] = a[k]; });
-      ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY"].forEach(function (k) { if (i[k] === undefined) delete d.I[k]; else d.I[k] = i[k]; });
+      LEAN_I.forEach(function (k) { if (i[k] === undefined) delete d.I[k]; else d.I[k] = i[k]; });
       LEAN_R.forEach(function (k) { if (rd[k] === undefined) delete d.R[k]; else d.R[k] = { v: String(rd[k].Value), t: rd[k].Time }; });
       finish(d);
       return changed;
@@ -661,7 +662,7 @@
     function load(ready) {
       if (loading) return loading;
       var first = !loadedAt;
-      loading = jsonlist([".*"].concat(LEAN_A, LEAN_R, ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY"]).join(" ")).then(function (res) {
+      loading = jsonlist([".*"].concat(LEAN_A, LEAN_R, LEAN_I).join(" ")).then(function (res) {
         var seen = {}, changed = false;
         res.forEach(function (r) { seen[r.Name] = 1; if (merge(r)) changed = true; });
         if (!res.length) return changed;
@@ -788,6 +789,7 @@
   /* send: a promise with FHEM's answer, shared when one command is for several devices */
   function doSet(dev, args, send) {
     if (dev.P) clearTimeout(dev.P.timer);
+    if (!send) Used.count(dev.name);
     var p = dev.P = { id: ++actionSeq, aim: aimOf(dev, args), phase: "send", args: args };
     touch(dev.name);
     var result = new Promise(function (resolve) { p.done = resolve; });
@@ -802,7 +804,7 @@
       var ask = function (last) {
         return function () {
           if (dev.P !== p) return;
-          jsonlist(dev.name + " " + LEAN_A.concat(LEAN_R, ["TYPE", "STATE", "FHEMPYTYPE"]).join(" ")).then(function (res) {
+          jsonlist(dev.name + " " + LEAN_A.concat(LEAN_R, LEAN_I).join(" ")).then(function (res) {
             if (dev.P !== p) return;
             if (res[0]) unaimed(dev, function () { House.merge(res[0]); });
             if (p.aim.any || unaimed(dev, p.aim.ok)) settle(dev, p, "ok");
@@ -1278,7 +1280,7 @@
   function roomFlag(room) { return S.flags["r:" + room] || {}; }
   function typeKey(dev) { return "t:" + dev.type + (dev.fhempy ? ":" + dev.fhempy : ""); }
   function roomSign(room) { return (S.byRoom[room] || []).slice().sort().join(","); }
-  function isEmbedDev(d) { return d.kind === "embed" || d.kind === "generic" && /<(table|embed|iframe|canvas|select|object)\b/i.test(String(d.I.STATE || "")); }
+  function isEmbedDev(d) { return d.kind === "embed" && d.type !== "SVG" || d.kind === "generic" && /<(table|embed|iframe|canvas|select|object)\b/i.test(String(d.I.STATE || "")); }
   function canShow(u) {
     var p = new URLSearchParams(u.search);
     if (p.get("cmd") || p.get("fresh_ui") || !S.list) return false;
@@ -1291,7 +1293,9 @@
     return !(f.embed && f.sign === roomSign(room)) && !devsOf(room).some(isEmbedDev);
   }
   function go(url, replace) {
-    var u = new URL(url, location.href);
+    var u = new URL(url, location.href), sheet = q(".fhth-overlay.sheet", app || document);
+    // the page takes the place of the quick view in the history
+    if (sheet) { sheet.fhthClose(true); replace = true; }
     closeLayers();
     if (u.origin !== location.origin || u.pathname !== location.pathname || !canShow(u)) { House.store(); location.href = u.href; return; }
     try { history.replaceState({ fhthY: window.scrollY }, ""); } catch (e) { /* none */ }
@@ -1305,6 +1309,9 @@
     window.scrollTo(0, y || 0);
   }
   function onBack(e) {
+    if (S.skipPop) { S.skipPop = false; return; }
+    var sheet = q(".fhth-overlay.sheet", app || document);
+    if (sheet) { sheet.fhthClose(true); return; }
     closeLayers();
     if (!canShow(new URL(location.href))) { location.reload(); return; }
     show(e.state && e.state.fhthY);
@@ -1512,6 +1519,42 @@
     var b = function (cmdName, icon, cls, title) { return '<button ' + attr + '="' + esc(cmdName) + '"' + (cmdName ? "" : " disabled") + ' aria-label="' + esc(label + " " + title) + '" title="' + esc(title) + '">' + ic(icon, "sm" + cls) + "</button>"; };
     return '<span class="fhth-ud">' + b(c.down, "chevron-down", "", t("blindDown")) + (c.stop ? b(c.stop, "square", "", t("blindStop")) : "") + b(c.up, "chevron-up", "", t("blindUp")) + "</span>";
   }
+  /* webCmd: the commands the user wants at hand, in their order, with the names
+     of webCmdLabel. A command without value whose set has a list is a selection. */
+  function webItems(dev) {
+    var labels = String(dev.A.webCmdLabel || "");
+    labels = /^\s*\{/.test(labels) ? [] : labels.split(/[:\n]/);
+    return String(dev.A.webCmd || "").split(":").map(function (c, i) {
+      c = c.trim();
+      var word = c.split(" ")[0], opts = String(dev.sets[word] || ""), kind = "button", list = null;
+      if (c === word && opts && opts !== "noArg") {
+        if (/^(slider|knob)|^colorpicker,CT/.test(opts)) kind = "slider";
+        else if (/^(colorpicker|time|textField|multiple|uzsu|widgetList|bitfield|sortable|iconRadio)/.test(opts)) kind = "ask";
+        else { kind = "select"; list = opts.replace(/^(select|selectnumbers),/, "").split(","); if (list.length < 2) kind = "button"; }
+      }
+      return { cmd: c, word: word, kind: kind, list: list, label: (labels[i] || "").trim() || c };
+    }).filter(function (w) { return w.cmd; });
+  }
+  function webHtml(dev, w, attr) {
+    var now = stateOf(dev), val = rv(dev, [w.word]);
+    if (w.kind === "select") {
+      var cur = val !== undefined ? String(val) : now;
+      return '<label class="fhth-websel">' + (w.label !== w.cmd ? "<span>" + esc(w.label) + "</span>" : "") + '<select data-websel="' + esc(w.word) + '" aria-label="' + esc(dev.alias + " " + w.label) + '">' + (w.list.indexOf(cur) < 0 ? '<option value="" selected>' + esc(w.word) + "</option>" : "") +
+        w.list.map(function (o) { return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + ">" + esc(o.replace(/#/g, " ")) + "</option>"; }).join("") + "</select></label>";
+    }
+    var on = now === w.cmd || w.cmd !== w.word && val !== undefined && w.word + " " + val === w.cmd;
+    return '<button class="fhth-webbtn' + (on ? " on" : "") + '" ' + attr + '="' + esc(w.cmd) + '" title="set ' + esc(dev.name + " " + w.cmd) + '">' + esc(w.label) + "</button>";
+  }
+  /* what webCmd offers beyond the controls the row has anyway */
+  function webRow(dev, shown) {
+    var items = webItems(dev).filter(function (w) { return shown.indexOf(w.cmd) < 0 && w.kind !== "ask" && (w.kind !== "slider" || /^(slider|knob)/.test(dev.sets[w.word])); });
+    return items.length ? '<span class="w">' + items.map(function (w) {
+      if (w.kind === "slider") {
+        var rg = range(dev.sets[w.word]), v = num(rv(dev, [w.word]));
+        return '<label class="fhth-websl"><span>' + esc(w.label) + '</span><input type="range" class="fhth-range" data-plain="1" data-act="dim" data-set="' + esc(w.word) + '" aria-label="' + esc(dev.alias + " " + w.label) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(v) ? rg.min : v) + '" style="--p:' + (isNaN(v) ? 0 : (v - rg.min) / (rg.max - rg.min) * 100) + '%"></label>';
+      }
+      return webHtml(dev, w, 'data-act="cmd" data-cmd'); }).join("") + "</span>" : "";
+  }
   /* one device, one line: what it is, how it is, what can be done */
   function rowHtml(dev) {
     var k = dev.kind, on = isOn(dev), phase = phaseOf(dev), bad = trouble(dev), s = "", ctl = "", cls = "", icon = iconOf(dev);
@@ -1532,7 +1575,6 @@
       if (valve > 0) cls = " heat";
       ctl = setName ? '<span class="fhth-step"><button data-act="temp" data-set="' + esc(setName) + '" data-step="-1" aria-label="' + esc(dev.alias + " −") + '">−</button><b>' + (isNaN(target) ? "–" : fmtNum1(target) + "°") +
         '</b><button data-act="temp" data-set="' + esc(setName) + '" data-step="1" aria-label="' + esc(dev.alias + " +") + '">+</button></span>' : "";
-      if (valve > 0) ctl = '<span class="fhth-heats" title="' + esc(t("heats") + " " + fmtNum(valve, 0) + " %") + '">' + ic("flame", "sm") + "</span>" + ctl;
     } else if (k === "contact") {
       var o = isOpen(dev), since = o ? openSince(dev) : "";
       s = o ? (since ? t("openSince", { t: since }) : t("open")) : t("closed");
@@ -1552,15 +1594,14 @@
       s = stateText(dev);
       if (k !== "automation") {
         if (canSwitch) { if (on) cls = " on"; ctl = toggleHtml(on, dev.alias); }
-        ctl = String(dev.A.webCmd || "").split(":").filter(function (c) { return c && !(canSwitch && /^(on|off)$/.test(c)) && (/ /.test(c) || !/^(slider|knob|colorpicker)/.test(dev.sets[c] || "")); }).slice(0, 3).map(function (c) {
-          return '<button class="fhth-mini-btn" data-act="cmd" data-cmd="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + ctl;
       } else if (dev.A.disable === "1") s = t("autoOff");
     }
     if (bad) { cls = " warn"; icon = "triangle-alert"; s = k === "light" || k === "switch" ? bad : bad + (s ? " · " + s : ""); }
     if (phase === "late" || phase === "err") s = dev.P.text;
     s = String(s).replace(/\s+/g, " ").slice(0, 80);
-    return '<div class="fhth-row' + cls + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + ic(icon) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
-      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + dsiHtml(dev) + (ctl ? '<span class="c">' + ctl + "</span>" : "") + "</div>";
+    var icons = dsiHtml(dev), bc = k === "blind" ? blindCmds(dev) : {}, web = webRow(dev, (canSwitch ? ["on", "off", "toggle"] : []).concat([bc.up, bc.down, bc.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
+    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + ic(icon) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
+      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + "</div>";
   }
   function groupHtml(icon, title, sum, rows, extra, cls) {
     return '<section class="fhth-g' + (cls ? " " + cls : "") + '"><header>' + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
@@ -1654,9 +1695,9 @@
       state = dev.type;
     } else {
       if (on) cls += " on";
-      var webCmd = String(dev.A.webCmd || "").split(":").filter(Boolean).slice(0, 3);
-      if (webCmd.length) body = '<div class="cmds">' + webCmd.map(function (c) { return '<button class="fhth-mini-btn" data-act="cmd" data-cmd="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>";
     }
+    var cb = k === "blind" ? blindCmds(dev) : {};
+    body += webRow(dev, (dev.sets.on !== undefined && dev.sets.off !== undefined && (k === "light" || k === "switch" || k === "fan") ? ["on", "off", "toggle"] : []).concat([cb.up, cb.down, cb.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
     body += dsiHtml(dev);
     if (!body) cls += " flat";
     if (bad) { if (!/ warn/.test(cls)) cls += " warn"; state = bad + (k === "contact" ? "" : " · " + state); }
@@ -1676,14 +1717,17 @@
   function bindCards(container) {
     var devOf = function (node) {
       var card = node.closest("[data-dev]");
-      return card && container.contains(card) && !card.classList.contains("embed") ? S.devices[card.getAttribute("data-dev")] : null;
+      return card && container.contains(card) && !card.classList.contains("embed") && !card.hasAttribute("data-plot") ? S.devices[card.getAttribute("data-dev")] : null;
     };
     container.addEventListener("click", function (e) {
       if (e.defaultPrevented) return;
       var dev = devOf(e.target), hit = e.target.closest("[data-act]");
+      // the name and the row open the quick view; with Ctrl or the middle button the page
+      var nameLink = e.target.closest("a.n, .name a");
+      if (dev && !hit && (nameLink ? !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) : !e.target.closest("a[href], input, button, select, .c, .w, .fhth-dsi")) && !container.closest(".arranging") && !container.classList.contains("arranging") && quickable(dev)) { e.preventDefault(); openSheet(dev); return; }
       // links work as links; those of devStateIcon run their command themselves
       if (!dev || e.target.closest("a[href]") || e.target.closest(".fhth-dsi") && !hit) return;
-      if (!hit) { if (!e.target.closest("input, button, .c")) go(detailUrl(dev.name)); return; }
+      if (!hit) { if (!e.target.closest("input, button, select, .c, .w")) go(detailUrl(dev.name)); return; }
       var what = hit.getAttribute("data-act");
       e.preventDefault();
       e.stopPropagation();
@@ -1696,6 +1740,10 @@
         doSetSoon(dev, setName + " " + Math.round(next * 100) / 100);
       } else if (what === "open") go(detailUrl(dev.name));
     });
+    container.addEventListener("change", function (e) {
+      var dev = e.target.matches("[data-websel]") && devOf(e.target);
+      if (dev && e.target.value) doSet(dev, e.target.getAttribute("data-websel") + " " + e.target.value);
+    });
     bindRanges(container, function (r) { var dev = r.getAttribute("data-act") === "dim" && devOf(r); if (dev) doSet(dev, r.getAttribute("data-set") + " " + r.value); });
   }
   /* sliders: while the finger is down nothing redraws them */
@@ -1706,7 +1754,7 @@
       S.drag = r;
       r.style.setProperty("--p", ((r.value - r.min) / (r.max - r.min) * 100) + "%");
       var row = r.closest(".fhth-row"), s = row && q(".s", row);
-      if (s) s.textContent = Math.round((r.value - r.min) / (r.max - r.min) * 100) + " %";
+      if (s && !r.hasAttribute("data-plain")) s.textContent = Math.round((r.value - r.min) / (r.max - r.min) * 100) + " %";
     });
     container.addEventListener("change", function (e) {
       if (!e.target.matches(".fhth-range")) return;
@@ -1714,6 +1762,569 @@
       done(e.target);
     });
   }
+
+  /* ---------- plots ----------
+     FHEM does the work that needs FHEM (log files, databases, functions and
+     labels of the .gplot file) and answers with its SVG. It is asked for in a
+     large size and only read: the lines with their scale, the names, the ticks.
+     Everything visible is drawn here, in the size and the colours of this page.
+     Values with different scales get their own field below each other instead
+     of two scales left and right of the same lines. */
+  var Plots = (function () {
+    var cache = {}, state = { zoom: "day", off: 0 }, seq = 0, NS = "http://www.w3.org/2000/svg";
+    var ZOOMS = [["qday", "6 h"], ["day", "plotDay"], ["week", "plotWeek"], ["month", "plotMonth"], ["year", "plotYear"]];
+    // colour family the user picked in the plot editor (l0 red, l1 green ...)
+    var COLOR = { l0: "red", l1: "green", l2: "blue", l3: "magenta", l4: "orange", l5: "ink", l6: "aqua", l7: "grey", l8: "yellow" }, ORDER = ["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"];
+    function isPlot(d) { return !!d && d.type === "SVG"; }
+    function urlOf(dev) {
+      var i = dev.I, big = !(S.devices[S.web] || { A: {} }).A.SVGcache;
+      return fhemUrl("/SVG_showLog?dev=" + encodeURIComponent(dev.name) + "&logdev=" + encodeURIComponent(i.LOGDEVICE || "") + "&gplotfile=" + encodeURIComponent(i.GPLOTFILE || "") +
+        "&logfile=" + encodeURIComponent(i.LOGFILE || "CURRENT") + "&pos=" + encodeURIComponent("zoom=" + state.zoom + ";off=" + state.off) + (big ? "&plotsize=2400,1200" : ""));
+    }
+    function pairs(text) {
+      var n = String(text || "").match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi) || [], out = [];
+      for (var i = 0; i + 1 < n.length; i += 2) out.push([+n[i], +n[i + 1]]);
+      return out;
+    }
+    function at(n, name) { return parseFloat(n.getAttribute(name)); }
+    /* the SVG of FHEM as data */
+    function read(text) {
+      var svg = new DOMParser().parseFromString(text, "text/html").querySelector("svg"), border = svg && q("rect.border", svg);
+      if (!svg) return { error: "" };
+      if (!border) return { error: (q("text", svg) || {}).textContent || "" };
+      var p = { x: at(border, "x"), y: at(border, "y"), w: at(border, "width"), h: at(border, "height"), title: (q("#svg_title", svg) || {}).textContent || "", series: [], axes: [], t0: NaN, tmul: 0 };
+      var info = {};
+      qa("text[line_id]", svg).forEach(function (n) {
+        var tip = q("title", n), m = tip && tip.textContent.match(/Min:(\S+) Max:(\S+) Last:(\S+)$/);
+        info[n.getAttribute("line_id")] = { name: n.firstChild ? n.firstChild.nodeValue : "", min: m && m[1], max: m && m[2], last: m && m[3] };
+      });
+      var byId = {};
+      qa("[y_mul]", svg).forEach(function (n) {
+        var cls = n.getAttribute("class") || "", st = cls.match(/\bl(\d)(\w*)/), id = n.getAttribute("id") || "line_" + n.getAttribute("title") + cls;
+        var s = byId[id];
+        if (!s) {
+          s = byId[id] = { id: id, name: (info[id] || {}).name || n.getAttribute("title") || "", info: info[id] || {}, style: st ? "l" + st[1] : "", fill: !!st && /^fill/.test(st[2]), dot: !!st && st[2] === "dot",
+            step: /\b(steps|fsteps|histeps)\b/.test(cls), min: at(n, "y_min"), mul: at(n, "y_mul"), yh: at(n, "y_h"), log: n.getAttribute("scale") === "log", marks: [], pts: [] };
+          p.series.push(s);
+        }
+        if (n.hasAttribute("t_mul")) { p.t0 = at(n, "x_off"); p.tmul = at(n, "t_mul"); } else { p.x0 = at(n, "x_off"); p.xmul = at(n, "x_mul"); }
+        var tag = n.tagName.toLowerCase(), css = n.getAttribute("style") || "";
+        if (tag === "path") {
+          var d = (n.getAttribute("d") || "").trim();
+          if (!d) return;
+          var closed = /Z\s*$/.test(d), line = closed ? d.replace(/^M\s*\S+\s+L\s*(\S+)/, "M $1").replace(/\s*L\s*\S+\s*Z\s*$/, "") : d;
+          s.marks.push({ line: line, area: closed ? d : "" });
+          var pp = pairs(line), by = /C/.test(line) ? 3 : /Q/.test(line) ? 2 : 1;
+          pp.forEach(function (x, i) { if (!(i % by)) s.pts.push(x); });
+        } else if (tag === "polyline") {
+          var pl = pairs(n.getAttribute("points")), str = function (l) { return l.length ? "M " + l.map(function (x) { return x.join(","); }).join(" L ") : ""; };
+          if (!pl.length) return;
+          var both = /stroke:\s*none/.test(css), only = /fill:\s*none/.test(css), inner = s.fill && !both && !only ? pl.slice(1, -1) : s.fill && only ? pl.slice(1) : pl;
+          s.marks.push({ line: both ? "" : str(inner), area: s.fill && !only ? str(pl) + " Z" : "" });
+          if (!both) s.pts = s.pts.concat(inner);
+        } else if (tag === "rect" && !(Math.abs(at(n, "width") - at(n, "height")) < 0.01 && at(n, "width") < 30)) {
+          var b = { x: at(n, "x"), y: at(n, "y"), w: at(n, "width"), h: at(n, "height") };
+          s.bar = true;
+          if (b.w > 0) { s.marks.push({ bar: b }); s.pts.push([b.x + b.w, b.y]); }
+        } else if (tag === "line" && /horizontalLine/.test(cls)) {
+          var y1 = at(n, "y1"), a = [at(n, "x1"), y1], z = [at(n, "x2"), y1];
+          s.step = true; s.marks.push({ line: "M " + a + " L " + z }); s.pts.push(a, z);
+        } else {
+          var c = tag === "circle" ? [at(n, "cx"), at(n, "cy")] : tag === "rect" ? [at(n, "x") + at(n, "width") / 2, at(n, "y") + at(n, "height") / 2] : null;
+          if (!c) {
+            var pt = tag === "line" ? [[at(n, "x1"), at(n, "y1")], [at(n, "x2"), at(n, "y2")]] : pairs(n.getAttribute("points"));
+            c = [0, 1].map(function (k) { return pt.reduce(function (sum, v) { return sum + v[k]; }, 0) / (pt.length || 1); });
+          }
+          s.marks.push({ dot: c }); s.pts.push(c);
+        }
+      });
+      p.series.reverse();
+      p.series.forEach(function (s, i) { s.pts = s.pts.filter(function (x) { return x[0] >= p.x - 1 && x[0] <= p.x + p.w + 1; }).sort(function (a, b) { return a[0] - b[0]; }); s.color = COLOR[s.style] || ORDER[i % ORDER.length]; });
+      qa("g", svg).forEach(function (g) {
+        var ticks = qa("text.ylabel", g).map(function (n) { return { y: at(n, "y") - 4, text: n.textContent.trim() }; });
+        if (ticks.length) p.axes.push({ ticks: ticks });
+      });
+      var side = function (c) { return qa("text." + c + "[transform]", svg).map(function (n) { return n.textContent.trim(); }); };
+      p.labels = side("ylabel").concat(side("y2label"));
+      p.xticks = p.tmul ? [] : qa("text.ylabel[text-anchor=middle]:not([transform])", svg).filter(function (n) { return n.parentNode === svg; }).map(function (n) { return { x: at(n, "x"), text: n.textContent.trim() }; });
+      p.fields = fieldsOf(p);
+      return p;
+    }
+    function valueOf(s, y) { var v = s.min + (s.yh - y - 0.5) / s.mul; return s.log ? Math.pow(10, v) : v; }
+    /* one field for every scale, with the ticks FHEM made for it */
+    function fieldsOf(p) {
+      var list = [], used = {};
+      p.series.forEach(function (s) {
+        var f = list.filter(function (x) { return Math.abs(x.min - s.min) < 1e-9 && Math.abs(x.mul - s.mul) < 1e-9 && x.log === s.log; })[0];
+        if (!f) list.push(f = { min: s.min, mul: s.mul, yh: s.yh, log: s.log, series: [] });
+        f.series.push(s);
+      });
+      list.forEach(function (f) {
+        var fits = function (a) { return a.ticks.every(function (k) { var v = parseFloat(k.text); return !isNaN(v) && Math.abs(v - valueOf(f, k.y)) <= Math.max(1.6 / f.mul, Math.abs(v) * 0.02); }); };
+        var i = p.axes.map(function (a, n) { return n; }).filter(function (n) { return !used[n] && fits(p.axes[n]); })[0];
+        if (i !== undefined) { used[i] = 1; f.ticks = p.axes[i].ticks; f.label = p.labels[i] || ""; }
+      });
+      list.forEach(function (f) {
+        if (f.ticks) return;
+        var i = p.axes.map(function (a, n) { return n; }).filter(function (n) { return !used[n] && p.axes[n].ticks.some(function (k) { return isNaN(parseFloat(k.text)); }); })[0];
+        if (i !== undefined) { used[i] = 1; f.ticks = p.axes[i].ticks; f.label = p.labels[i] || ""; f.words = f.ticks.length < 5; }
+      });
+      return list;
+    }
+    function two(n) { return String(n).padStart(2, "0"); }
+    function when(sec, long) {
+      var d = new Date(sec * 1000), day = LANG === "DE" ? two(d.getDate()) + "." + two(d.getMonth() + 1) + "." : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      return long ? day + " " + two(d.getHours()) + ":" + two(d.getMinutes()) : day;
+    }
+    /* times worth a label for this width */
+    function timeTicks(from, to, width) {
+      var H = 3600, D = 86400, span = to - from, max = Math.max(2, Math.floor(width / (span > 2 * D && span < 8.1 * D ? 82 : 62))), out = [], d = new Date(from * 1000), step = [300, 600, 900, 1800, H, 2 * H, 3 * H, 4 * H, 6 * H, 12 * H, D, 2 * D, 3 * D, 7 * D].filter(function (x) { return span / x <= max; })[0];
+      if (step) {
+        d.setHours(0, 0, 0, 0);
+        for (var i = 0; i < 9000; i++) {
+          var sec = d.getTime() / 1000;
+          if (sec > to) break;
+          if (sec >= from - 1) out.push({ t: sec, text: step >= D || d.getHours() + d.getMinutes() === 0 && span > 1.2 * D ? (span <= 8 * D ? d.toLocaleDateString(LANG === "DE" ? "de" : undefined, { weekday: "short" }) + " " : "") + when(sec) : two(d.getHours()) + ":" + two(d.getMinutes()) });
+          if (step >= D) d.setDate(d.getDate() + step / D); else d.setMinutes(d.getMinutes() + step / 60);
+        }
+        return out;
+      }
+      var months = [1, 2, 3, 6, 12].filter(function (m) { return span / (30.4 * D * m) <= max; })[0] || 24;
+      d = new Date(d.getFullYear(), 0, 1);
+      while (d.getTime() / 1000 <= to) {
+        if (d.getTime() / 1000 >= from - 1) out.push({ t: d.getTime() / 1000, text: months >= 12 || d.getMonth() === 0 && span > 400 * D ? String(d.getFullYear()) : d.toLocaleDateString(LANG === "DE" ? "de" : undefined, { month: "short" }) });
+        d.setMonth(d.getMonth() + months);
+      }
+      return out;
+    }
+    function node(name, attrs, parent, text) {
+      var n = document.createElementNS(NS, name);
+      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+      if (text !== undefined) n.textContent = text;
+      if (parent) parent.appendChild(n);
+      return n;
+    }
+    function show(v, s) {
+      if (s.words) return s.words(v);
+      var fine = Math.max(0, Math.min(2, Math.floor(Math.log(s.mul) / Math.LN10)));
+      return fmtNum(Number(v.toFixed(fine)), fine);
+    }
+    /* draws one plot into its card */
+    function paint(card, p) {
+      var host = q(".fhth-plotbox", card), width = Math.floor(host.clientWidth);
+      if (!width) return;
+      var off = card.fhthOff || (card.fhthOff = {}), fields = p.fields, small = fields.length > 1, id = "fhthp" + (++seq);
+      var H = fields.map(function (f) { return f.words ? 54 : small ? 130 : width < 500 ? 170 : 200; }), gap = small ? (fields.some(function (f) { return f.label; }) ? 38 : 24) : 0, top = 10;
+      var longest = 2;
+      fields.forEach(function (f) { (f.ticks || []).forEach(function (k) { longest = Math.max(longest, k.text.length); }); });
+      var left = Math.min(90, longest * 6.6 + 8), W = width - left - 10, total = top + H.reduce(function (a, b) { return a + b + gap; }, 0) - gap + 24;
+      if (fields.some(function (f) { return f.label; })) { top += 16; total += 16; }
+      var X = function (x) { return left + (x - p.x) / p.w * W; };
+      var svg = node("svg", { "class": "fhth-chart", width: width, height: total, viewBox: "0 0 " + width + " " + total, style: "width:" + width + "px;height:" + total + "px", role: "img", tabindex: "0", "aria-label": card.getAttribute("data-title") || "" });
+      var xt = p.tmul ? timeTicks(p.t0, p.t0 + p.w / p.tmul, W).map(function (k) { return { x: p.x + (k.t - p.t0) * p.tmul, text: k.text }; }) : p.xticks, y0 = top, dots = [];
+      fields.forEach(function (f, i) {
+        var h = H[i], y1 = y0, base = y0 + h, Y = function (y) { return y1 + (y - p.y) / p.h * h; }, box = node("clipPath", { id: id + i }, svg);
+        node("rect", { x: left, y: y0 - 2, width: W + 2, height: h + 4 }, box);
+        if (f.label) node("text", { x: 0, y: y0 - 11, "class": "lab" }, svg, f.label);
+        var last = -99;
+        (f.ticks || []).slice().sort(function (a, b) { return b.y - a.y; }).forEach(function (k) {
+          var y = Y(k.y);
+          if (y < y0 - 1 || y > base + 1) return;
+          node("line", { x1: left, x2: left + W, y1: y, y2: y, "class": "grid" }, svg);
+          if (last !== -99 && last - y < 15) return;
+          last = y;
+          node("text", { x: left - 7, y: y + 4, "class": "tick", "text-anchor": "end" }, svg, LANG === "DE" && /^-?\d+\.\d+$/.test(k.text) ? k.text.replace(".", ",") : k.text);
+        });
+        xt.forEach(function (k) { var x = X(k.x); if (x > left + 1 && x < left + W) node("line", { x1: x, x2: x, y1: y0, y2: base, "class": "grid v" }, svg); });
+        node("line", { x1: left, x2: left + W, y1: base, y2: base, "class": "base" }, svg);
+        var move = function (d) { return d.replace(/(-?\d+(?:\.\d+)?)[ ,]+(-?\d+(?:\.\d+)?)/g, function (m, x, y) { return X(+x).toFixed(1) + "," + Y(+y).toFixed(1); }); };
+        var names = f.words && f.ticks;
+        f.series.forEach(function (s) {
+          s.words = names ? function (v) { var best = names.slice().sort(function (a, b) { return Math.abs(valueOf(f, a.y) - v) - Math.abs(valueOf(f, b.y) - v); })[0]; return best.text; } : null;
+          s.Y = Y;
+          if (off[s.id]) return;
+          var g = node("g", { "clip-path": "url(#" + id + i + ")", "class": "ser c-" + s.color + (s.dot ? " dot" : "") }, svg);
+          // more values than the line can show: the span they cover and their mean
+          if (!s.bar && !s.words && s.pts.length > W * 1.3 && !s.marks.some(function (m) { return m.dot; })) {
+            var slots = [], n = Math.floor(W / 3);
+            s.pts.forEach(function (v) { var k = Math.min(n, Math.max(0, Math.floor((v[0] - p.x) / p.w * n))), o = slots[k] || (slots[k] = { x: (k + 0.5) / n * W + left, a: v[1], z: v[1], sum: 0, n: 0 }); o.a = Math.min(o.a, v[1]); o.z = Math.max(o.z, v[1]); o.sum += v[1]; o.n++; });
+            slots = slots.filter(Boolean);
+            var xy = function (y) { return function (o) { return o.x.toFixed(1) + "," + Y(y(o)).toFixed(1); }; };
+            node("path", { d: "M" + slots.map(xy(function (o) { return o.a; })).concat(slots.slice().reverse().map(xy(function (o) { return o.z; }))).join("L") + "Z", "class": "area band" }, g);
+            node("path", { d: "M" + slots.map(xy(function (o) { return o.sum / o.n; })).join("L"), "class": "line" }, g);
+          } else s.marks.forEach(function (m, i) {
+            // FHEM gives the bars of a year the width of days: not over the neighbour
+            var gap = m.bar && Math.min.apply(null, [s.marks[i - 1], s.marks[i + 1]].map(function (o) { return o && o.bar && Math.abs(o.bar.x - m.bar.x) || 1e9; }));
+            if (m.area) node("path", { d: move(m.area), "class": "area" }, g);
+            if (m.line) node("path", { d: move(m.line), "class": "line" + (s.pts.length > 700 ? " thin" : "") }, g);
+            if (m.dot) node("circle", { cx: X(m.dot[0]).toFixed(1), cy: Y(m.dot[1]).toFixed(1), r: 3, "class": "pt" }, g);
+            if (m.bar) {
+              var bw = Math.max(1, Math.min(m.bar.w, gap) / p.w * W), thin = bw > 5 ? 2 : bw > 2 ? 0.6 : 0, w2 = Math.min(24, bw - thin), zero = Math.max(y1, Math.min(base, Y(s.yh + (s.log ? 0 : s.min * s.mul)))), ye = Y(m.bar.y), yb = Math.max(zero, ye), yt = Math.max(y1, Math.min(zero, ye)), r = ye <= zero ? Math.min(3, w2 / 2, Math.max(0, yb - yt)) : 0, xb = X(m.bar.x) + (bw - w2) / 2;
+              if (yb - yt > 0.2) node("path", { d: "M" + xb + "," + yb + "V" + (yt + r) + "q0,-" + r + " " + r + ",-" + r + "h" + (w2 - 2 * r) + "q" + r + ",0 " + r + "," + r + "V" + yb + "Z", "class": "bar" }, g);
+            }
+          });
+          dots.push({ s: s, n: node("circle", { r: 4, "class": "hit c-" + s.color, cx: -9, cy: -9 }, svg) });
+        });
+        y0 = base + gap;
+      });
+      var bottom = y0 - gap;
+      xt.forEach(function (k) { var x = X(k.x); if (x < left - 1 || x > left + W + 1) return; node("text", { x: Math.max(left, x), y: bottom + 17, "class": "tick", "text-anchor": x < left + 14 ? "start" : x > left + W - 16 ? "end" : "middle" }, svg, k.text); });
+      var cross = node("line", { "class": "cross", x1: -9, x2: -9, y1: top, y2: bottom }, svg), tip = el("div", { "class": "fhth-ptip" }), xs = [], cur = -1, hideAt = 0;
+      dots.forEach(function (d) { d.s.pts.forEach(function (v) { xs.push(v[0]); }); });
+      xs = xs.sort(function (a, b) { return a - b; }).filter(function (v, i, a) { return !i || v !== a[i - 1]; });
+      var hide = function () { svg.classList.remove("hot"); tip.classList.remove("on"); cur = -1; };
+      var focus = function (i) {
+        if (i < 0 || i >= xs.length) return;
+        cur = i;
+        var x = xs[i], px = X(x);
+        cross.setAttribute("x1", px); cross.setAttribute("x2", px);
+        tip.textContent = "";
+        tip.appendChild(el("b", {})).textContent = p.tmul ? when(p.t0 + (x - p.x) / p.tmul, true) : fmtNum(p.x0 + (x - p.x) / (p.xmul || 1), 2);
+        dots.forEach(function (d) {
+          // the value that counted at this moment
+          var l = d.s.pts, a = 0, z = l.length - 1;
+          while (a < z) { var m = (a + z + 1) >> 1; if (l[m][0] <= x) a = m; else z = m - 1; }
+          var v = l.length && (l[a][0] <= x + 1) ? l[a] : null;
+          d.n.setAttribute("cx", v ? X(d.s.step ? x : v[0]) : -9); d.n.setAttribute("cy", v ? d.s.Y(v[1]) : -9);
+          if (!v) return;
+          var row = tip.appendChild(el("div", {}));
+          row.appendChild(el("i", { "class": "c-" + d.s.color }));
+          row.appendChild(el("strong", {})).textContent = show(v.length > 2 ? v[2] : valueOf(d.s, v[1]), d.s);
+          row.appendChild(el("span", {})).textContent = d.s.name;
+        });
+        svg.classList.add("hot"); tip.classList.add("on");
+        var tw = tip.offsetWidth;
+        tip.style.left = Math.max(0, Math.min(width - tw, px > width / 2 ? px - tw - 12 : px + 12)) + "px";
+      };
+      var point = function (e) {
+        if (!xs.length) return;
+        var x = p.x + (e.clientX - svg.getBoundingClientRect().left - left) / W * p.w, a = 0, z = xs.length - 1;
+        while (a < z) { var m = (a + z) >> 1; if (xs[m] < x) a = m + 1; else z = m; }
+        if (a && x - xs[a - 1] < xs[a] - x) a--;
+        clearTimeout(hideAt);
+        focus(a);
+      };
+      svg.addEventListener("pointermove", point);
+      svg.addEventListener("pointerdown", point);
+      svg.addEventListener("pointerleave", function (e) { if (e.pointerType === "touch") hideAt = setTimeout(hide, 2500); else hide(); });
+      svg.addEventListener("blur", hide);
+      svg.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        focus(cur < 0 ? xs.length - 1 : cur + (e.key === "ArrowLeft" ? -1 : 1));
+      });
+      card.classList.remove("none");
+      card.classList.add("drawn");
+      host.textContent = "";
+      host.appendChild(svg);
+      host.appendChild(tip);
+      var legend = q(".fhth-legend", card);
+      legend.innerHTML = p.series.map(function (s) {
+        var f = function (v) { return v === null || v === undefined || v === "" ? "" : s.words ? s.words(+v) : fmtNum(+v, 2); }, now = f(s.info.last), lo = f(s.info.min), hi = f(s.info.max);
+        return '<button type="button" data-series="' + esc(s.id) + '" aria-pressed="' + !off[s.id] + '" class="' + (off[s.id] ? "off" : "") + '"><i class="c-' + s.color + (s.bar || s.fill ? " box" : s.dot ? " dot" : "") + '"></i>' + esc(s.name) + (now ? " <b>" + esc(now) + "</b>" : "") +
+          (lo && hi && !s.words && lo !== hi ? ' <small title="' + esc(t("plotRange")) + '">' + esc(lo) + " – " + esc(hi) + "</small>" : "") + "</button>";
+      }).join("");
+    }
+    function note(card, text) { card.classList.add("none"); q(".fhth-legend", card).textContent = ""; q(".fhth-plotbox", card).innerHTML = '<div class="fhth-empty">' + esc(text) + "</div>"; }
+    function draw(card) {
+      var dev = S.devices[card.getAttribute("data-plot")], hit = cache[card.fhthUrl];
+      if (!dev || !hit) return;
+      if (hit.hist) { if (hit.series.length) paint(card, hit); else note(card, t("plotNone")); return; }
+      if (hit.img) { q(".fhth-plotbox", card).innerHTML = '<img alt="" src="' + esc(card.fhthUrl) + '">'; return; }
+      if (hit.error !== undefined) { note(card, hit.error || t("plotNone")); return; }
+      var named = String(hit.title).trim();
+      q(".fhth-plotsub", card).textContent = /<L\d+>|\.log$|<TL>/.test(named) || named === dev.alias ? "" : named;
+      if (!hit.series.some(function (s) { return s.pts.length; })) { note(card, t("plotNone")); return; }
+      paint(card, hit);
+    }
+    function load(card, force) {
+      var dev = S.devices[card.getAttribute("data-plot")];
+      if (!dev) return;
+      var hist = card.getAttribute("data-hist");
+      // the snapshot of an older version does not know where the values come from
+      if (!hist && dev.I.LOGDEVICE === undefined && !card.fhthAsked) { card.fhthAsked = true; loadDevices(dev.name).then(function () { load(card, force); }, function () { note(card, t("offlineShort")); }); return; }
+      var span = hist && { qday: 6, day: 24, week: 168, month: 720, year: 720 }[card.hasAttribute("data-fixed") ? "day" : state.zoom] * 3600, shift = hist && (card.hasAttribute("data-fixed") ? 0 : state.off);
+      var url = hist ? "hist:" + dev.name + ":" + hist + ":" + span + ":" + shift : urlOf(dev);
+      card.fhthUrl = url;
+      if (cache[url]) draw(card);
+      if (cache[url] && !force && Date.now() - cache[url].time < 60000) { card.classList.remove("busy"); return; }
+      card.classList.add("busy");
+      (hist ? History.plot(dev, hist.split(","), Date.now() / 1000 + (shift - 1) * span, Date.now() / 1000 + shift * span) : fetch(url, { credentials: "same-origin" }).then(function (r) {
+        if (/image\/png/.test(r.headers.get("content-type") || "")) return { img: true };
+        return r.text().then(read);
+      })).then(function (p) {
+        p.time = Date.now();
+        var keys = Object.keys(cache);
+        if (keys.length > 60) keys.sort(function (a, b) { return cache[a].time - cache[b].time; }).slice(0, 20).forEach(function (k) { delete cache[k]; });
+        cache[url] = p;
+        if (card.fhthUrl !== url) return;
+        card.classList.remove("busy");
+        if (card.isConnected) draw(card);
+      }, function () { card.classList.remove("busy"); if (!cache[url]) note(card, t("offlineShort")); });
+    }
+    function rangeText() {
+      var d = new Date(), o = state.off, de = LANG === "DE", loc = de ? "de" : undefined;
+      if (!o) return t({ qday: "plotNow", day: "today", week: "plotThisWeek", month: "plotThisMonth", year: "plotThisYear" }[state.zoom]);
+      if (state.zoom === "qday") return o * 6 + " h";
+      if (state.zoom === "day") { d.setDate(d.getDate() + o); return o === -1 ? t("yesterday") : d.toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "short" }); }
+      if (state.zoom === "week") return o === -1 ? t("plotLastWeek") : o + " " + t("plotWeeks");
+      if (state.zoom === "month") return new Date(d.getFullYear(), d.getMonth() + o, 1).toLocaleDateString(loc, { month: "long", year: "numeric" });
+      return String(d.getFullYear() + o);
+    }
+    function pastText() {
+      var span = { qday: 6, day: 24, week: 168, month: 720, year: 720 }[state.zoom] * 3600, now = Date.now() / 1000;
+      return when(now + (state.off - 1) * span, state.zoom === "qday" || state.zoom === "day") + " –";
+    }
+    function barHtml(hist) {
+      return '<div class="fhth-plotbar' + (hist ? ' hist' : "") + '"><span class="fhth-segm">' + ZOOMS.filter(function (z) { return !hist || z[0] !== "year"; }).map(function (z) { return '<button type="button" data-pzoom="' + z[0] + '" class="' + (state.zoom === z[0] ? "on" : "") + '">' + esc(z[1].indexOf("plot") ? z[1] : t(z[1])) + "</button>"; }).join("") + '</span><span class="nav"><button type="button" class="fhth-iconbtn" data-poff="-1" aria-label="' + esc(t("plotPrev")) + '">' + ic("chevron-left", "sm") +
+        '</button><button type="button" class="now" data-poff="0">' + esc(!hist ? rangeText() : state.off ? pastText() : t("histNow")) + '</button><button type="button" class="fhth-iconbtn" data-poff="1" aria-label="' + esc(t("plotNext")) + '"' + (state.off >= 0 ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span></div>";
+    }
+    function cardHtml(dev, link) {
+      return '<div class="fhth-plotcard" data-keep="1" data-dev="' + esc(dev.name) + '" data-plot="' + esc(dev.name) + '" data-title="' + esc(dev.alias) + '"><div class="phead">' + (link ? '<a href="' + esc(detailUrl(dev.name)) + '">' + esc(dev.alias) + "</a>" : "") + '<span class="fhth-plotsub"></span></div><div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>';
+    }
+    /* the history of readings, without a plot device */
+    function histHtml(dev, readings, fixed) {
+      return (fixed ? "" : barHtml(true)) + '<div class="fhth-plotcard hist" data-keep="1" data-plot="' + esc(dev.name) + '" data-hist="' + esc(readings.join(",")) + '"' + (fixed ? " data-fixed" : "") + ' data-title="' + esc(dev.alias) + '"><div class="phead"><span class="fhth-plotsub"></span></div><div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>';
+    }
+    /* cards below root get their plot as soon as they come into view */
+    function mountAll(root) {
+      var cards = qa("[data-plot]", root).filter(function (c) { return !c.fhthOn; });
+      if (!cards.length) return;
+      var see = new window.IntersectionObserver(function (list) { list.forEach(function (e) { e.target.fhthSeen = e.isIntersecting; if (e.isIntersecting && e.target.fhthDue) { e.target.fhthDue = false; load(e.target); } }); }, { rootMargin: "300px" });
+      var size = new window.ResizeObserver(function (list) { list.forEach(function (e) { var w = Math.round(e.contentRect.width); if (e.target.fhthW !== undefined && e.target.fhthW !== w) draw(e.target.closest("[data-plot]")); e.target.fhthW = w; }); });
+      cards.forEach(function (c) {
+        c.fhthOn = c.fhthDue = true;
+        see.observe(c);
+        size.observe(q(".fhth-plotbox", c));
+        c.addEventListener("click", function (e) {
+          var b = e.target.closest("[data-series]");
+          if (!b) return;
+          var k = b.getAttribute("data-series");
+          c.fhthOff = c.fhthOff || {};
+          c.fhthOff[k] = !c.fhthOff[k];
+          draw(c);
+        });
+      });
+    }
+    function again(force) { qa("[data-plot]", app || document).forEach(function (c) { if (c.fhthSeen) load(c, force); else c.fhthDue = true; }); }
+    document.addEventListener("click", function (e) {
+      var z = e.target.closest && e.target.closest("[data-pzoom]"), o = e.target.closest && e.target.closest("[data-poff]");
+      if (!z && !o) return;
+      e.preventDefault();
+      if (z) { state.zoom = z.getAttribute("data-pzoom"); state.off = 0; } else { var by = +o.getAttribute("data-poff"); state.off = by ? Math.min(0, state.off + by) : 0; }
+      qa(".fhth-plotbar", app).forEach(function (b) { b.outerHTML = barHtml(b.classList.contains("hist")); });
+      again();
+    });
+    // the newest values, only while somebody looks at them
+    setInterval(function () { if (!document.hidden && !state.off && app && q("[data-plot]", app)) again(true); }, 300000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden && !state.off && app) again(); });
+    return { is: isPlot, hist: histHtml, card: cardHtml, bar: barHtml, mount: mountAll, read: read };
+  })();
+
+  /* ---------- history of a reading ----------
+     Every reading a FileLog or DbLog writes has a history, no plot needed. */
+  var History = (function () {
+    var logs = null, asking = null, YES = "(on|open|opened|present|true|yes|motion|playing|an|offen)", NO = "(off|closed|absent|false|no|no_?motion|stopped|paused|aus|zu)", ON = new RegExp("^" + YES + "$", "i"), OFF = new RegExp("^" + NO + "$", "i");
+    function load() {
+      if (logs) return Promise.resolve(logs);
+      return asking || (asking = jsonlist("TYPE=(FileLog|DbLog) TYPE REGEXP logfile disable").then(function (res) {
+        logs = res.map(function (r) {
+          var i = r.Internals || {}, re = null;
+          try { re = new RegExp("^(?:" + i.REGEXP + ")$"); } catch (e) { /* Perl only */ }
+          return re && (r.Attributes || {}).disable !== "1" ? { name: r.Name, type: i.TYPE, re: re, file: i.logfile || "" } : null;
+        }).filter(Boolean).sort(function (a, b) { return a.type < b.type ? 1 : -1; });
+        return logs;
+      }, function () { asking = null; return []; }));
+    }
+    function numeric(v) { return /^\s*-?\d+(\.\d+)?(\s*[^\s\d:.-]\S*)?\s*$/.test(String(v)); }
+    function drawable(v) { return numeric(v) || ON.test(String(v).trim()) || OFF.test(String(v).trim()); }
+    /* the logs that write this reading (after load) */
+    function logsOf(dev, reading) {
+      var r = dev.R[reading];
+      if (!logs || !r || !drawable(r.v)) return [];
+      var text = reading === "state" ? r.v : reading + ": " + r.v;
+      return logs.filter(function (l) { return l.re.test(dev.name) || l.re.test(dev.name + ":" + text); });
+    }
+    function stamp(sec) { var d = new Date(sec * 1000); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace("T", "_"); }
+    /* a log with a file per day or month is asked file by file */
+    function parts(file, from, to) {
+      var out = [], at = new Date(from * 1000), unit = /%[djVWUu]/.test(file) ? "day" : /%[mbB]/.test(file) ? "month" : "year", a = from;
+      for (var i = 0; i < 40 && a < to; i++) {
+        var next = unit === "day" ? new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1) : unit === "month" ? new Date(at.getFullYear(), at.getMonth() + 1, 1) : new Date(at.getFullYear() + 1, 0, 1);
+        out.push([a, Math.min(to, next.getTime() / 1000 - 1)]);
+        at = next; a = next.getTime() / 1000;
+      }
+      return out;
+    }
+    function points(text) {
+      var out = [];
+      String(text || "").split("\n").forEach(function (l) {
+        var m = l.match(/^(\d{4})-(\d\d)-(\d\d)[_ ](\d\d):(\d\d):(\d\d)\S*\s+(\S+)/);
+        if (!m) return;
+        var v = ON.test(m[7]) ? 1 : OFF.test(m[7]) ? 0 : parseFloat(m[7]);
+        if (!isNaN(v)) out.push({ t: new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() / 1000, v: v });
+      });
+      return out;
+    }
+    function ask(dev, reading, from, to) {
+      var list = logsOf(dev, reading), re = function (x) { return regexEscape(x).replace(/:/g, "\\x3a"); };
+      var one = function (i) {
+        var l = list[i], all = [];
+        if (!l) return [];
+        // a FileLog only returns numbers, so words are asked for as 1 and 0
+        var line = "\\s" + re(dev.name) + "\\s" + (reading === "state" ? "" : re(reading) + "\\x3a\\s"), col = reading === "state" ? 3 : 4;
+        var spec = l.type === "DbLog" ? dev.name + ":" + reading : numeric(dev.R[reading].v) ? col + ":" + line + (reading === "state" ? "[^\\x3a]*$" : "") + "::" :
+          '"1":(?i)' + line + YES + "\\s*$:: \"0\":(?i)" + line + NO + "\\s*$::";
+        return (l.type === "DbLog" ? [[from, to]] : parts(l.file, from, to)).reduce(function (p, x) {
+          return p.then(function () { return cmd("get " + l.name + (l.type === "DbLog" ? " - - " : " CURRENT - ") + stamp(x[0]) + " " + stamp(x[1]) + " " + spec, 30000); }).then(function (text) { all = all.concat(points(text)); });
+        }, Promise.resolve()).then(function () { return all.length ? all : one(i + 1); });
+      };
+      return Promise.resolve(one(0));
+    }
+    function scale(lo, hi) {
+      if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+      var raw = (hi - lo) / 4, p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), step = [1, 2, 5, 10].map(function (x) { return x * p; }).filter(function (x) { return x >= raw * 0.9; })[0];
+      return { min: Math.floor(lo / step + 1e-9) * step, max: Math.ceil(hi / step - 1e-9) * step, step: step };
+    }
+    function plot(dev, readings, from, to) {
+      return load().then(function () { return Promise.all(readings.map(function (r) { return ask(dev, r, from, to); })); }).then(function (res) {
+        var W = 2400, H = 1000, p = { hist: true, x: 0, y: 0, w: W, h: H, t0: from, tmul: W / (to - from), series: [], fields: [], xticks: [], title: "" };
+        res.forEach(function (list, i) {
+          list.sort(function (a, b) { return a.t - b.t; });
+          // the last value before this time still counts at its start
+          var before = list.filter(function (x) { return x.t < from; }).pop();
+          list = list.filter(function (x) { return x.t >= from && x.t <= to; });
+          if (before) list.unshift({ t: from, v: before.v });
+          if (!list.length) return;
+          var seen = {};
+          list = list.filter(function (x) { var k = x.t + ":" + x.v; if (seen[k]) return false; seen[k] = 1; return true; });
+          var now = dev.R[readings[i]], bool = !!now && !numeric(now.v), vs = list.map(function (x) { return x.v; }), lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
+          var sc = bool ? { min: -0.1, max: 1.1, step: 1 } : scale(lo, hi), mul = H / (sc.max - sc.min), last = list[list.length - 1];
+          var f = { min: sc.min, mul: mul, yh: H, log: false, ticks: [], words: bool };
+          for (var v = bool ? 0 : sc.min; v <= sc.max + 1e-9; v += sc.step) f.ticks.push({ y: H - (v - sc.min) * mul, text: bool ? trState(v ? wordOf(now.v, true) : wordOf(now.v, false)) : fmtNum(v, sc.step < 1 ? 1 - Math.floor(Math.log(sc.step) / Math.LN10 + 1e-9) - 1 : 0) });
+          var s = { id: readings[i], name: readings[i] === "state" ? t("state") : readings[i], info: { last: last.v, min: lo, max: hi }, color: ["blue", "orange", "aqua"][i % 3], fill: bool, step: bool, min: f.min, mul: mul, yh: H, log: false, marks: [], pts: [] };
+          s.pts = list.map(function (x) { return [(x.t - from) * p.tmul, H - (x.v - sc.min) * mul, x.v]; });
+          // a value counts until the next one comes
+          var end = (Math.min(to, Date.now() / 1000) - from) * p.tmul;
+          if (end > s.pts[s.pts.length - 1][0]) s.pts.push([end, s.pts[s.pts.length - 1][1], last.v]);
+          var d = "M", zero = H - (0 - sc.min) * mul;
+          s.pts.forEach(function (x, n) { d += (n ? "L" : "") + (bool && n ? x[0].toFixed(1) + "," + s.pts[n - 1][1].toFixed(1) + "L" : "") + x[0].toFixed(1) + "," + x[1].toFixed(1); });
+          s.marks.push({ line: d, area: bool ? "M" + s.pts[0][0].toFixed(1) + "," + zero.toFixed(1) + "L" + d.slice(1) + "L" + end.toFixed(1) + "," + zero.toFixed(1) + "Z" : "" });
+          f.series = [s];
+          p.fields.push(f); p.series.push(s);
+        });
+        return p;
+      });
+    }
+    function wordOf(now, on) {
+      var pairs = [["on", "off"], ["open", "closed"], ["present", "absent"], ["motion", "nomotion"], ["true", "false"], ["playing", "stopped"]];
+      now = String(now).trim().toLowerCase();
+      var hit = pairs.filter(function (x) { return x.indexOf(now) >= 0; })[0] || (/^(opened|offen|zu)$/.test(now) ? pairs[1] : pairs[0]);
+      return hit[on ? 0 : 1];
+    }
+    return { load: load, has: function (dev, reading) { return logsOf(dev, reading).length > 0; }, plot: plot };
+  })();
+
+  /* ---------- quick view ----------
+     A tap on a device in a room: its controls and the last 24 hours, without
+     leaving the room. Everything else is one tap further. */
+  var SHEET_KINDS = /^(light|switch|blind|thermostat|fan|media|sensor|contact|lock|presence|motion)$/;
+  function quickable(dev) {
+    return !!dev && S.flags[typeKey(dev)] !== "own" && (SHEET_KINDS.test(dev.kind) || dev.kind === "generic" && (webItems(dev).length > 0 || dev.sets.on !== undefined && dev.sets.off !== undefined));
+  }
+  function mainReadings(dev) {
+    var has = function (k) { return dev.R[k] && History.has(dev, k); };
+    var temps = CUR_TEMP.filter(has).slice(0, 1);
+    var list = dev.kind === "thermostat" ? temps : dev.kind === "sensor" ? SENSOR_READINGS.map(function (r) { return r[0]; }).filter(has).slice(0, 2) :
+      dev.kind === "blind" ? ["position", "pct", "level"].filter(has).slice(0, 1) : dev.kind === "switch" ? ["power"].filter(has) : [];
+    return list.length ? list : has("state") ? ["state"] : temps;
+  }
+  function openSheet(dev) {
+    closeLayers();
+    var pushed = false, visit = S.visit;
+    var o = overlay('<div class="fhth-sheet" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><div class="fhth-grab"></div><header></header><div class="ctl"></div><div class="hist"></div><div class="vals"></div><a class="fhth-more" href="' + esc(detailUrl(dev.name)) + '">' + esc(t("allDetails")) + ic("chevron-right", "sm") + "</a></div>");
+    var ov = o.el, sheet = q(".fhth-sheet", ov), shut = ov.fhthClose;
+    ov.classList.add("sheet");
+    // "back" on the phone closes the sheet, the room below stays as it is
+    try { history.pushState({ fhthSheet: true, fhthY: window.scrollY }, "", location.href); pushed = true; } catch (e) { /* none */ }
+    var close = function (byBack) {
+      if (!ov.isConnected) return;
+      shut();
+      if (pushed && byBack !== true) { S.skipPop = true; history.back(); }
+    };
+    ov.fhthClose = close;
+    var draw = function () {
+      if (!ov.isConnected) return;
+      var phase = phaseOf(dev), bad = trouble(dev), st = phase === "late" || phase === "err" ? dev.P.text : sheetState(dev);
+      redrawInto(q("header", sheet), '<span class="fhth-bigic' + (isOn(dev) ? " on" : dev.kind === "thermostat" ? " heat" : "") + '">' + ic(iconOf(dev)) + '</span><div class="n"><h2>' + esc(dev.alias) + '</h2><span class="s' + (phase ? " p-" + phase : "") + '">' + esc(st) + (bad ? " · " + esc(bad) : "") + '</span></div><button class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") + "</button>");
+      var parts = panelParts(dev);
+      redrawInto(q(".ctl", sheet), (parts.items ? '<div class="fhth-ctlgrid">' + parts.items + "</div>" : "") + parts.quick);
+      var drawn = mainReadings(dev), vals = SENSOR_READINGS.map(function (r) { return r[0]; }).concat(["batteryPercent", "batteryState"]).filter(function (k, i, a) { return dev.R[k] && a.indexOf(k) === i && drawn.indexOf(k) < 0; }).slice(0, 6);
+      redrawInto(q(".vals", sheet), dev.kind === "sensor" || dev.kind === "thermostat" ? vals.map(function (k) { return '<div class="fhth-row"><span class="n">' + esc(k) + '</span><span class="s">' + esc(dev.R[k].v) + "</span></div>"; }).join("") : "");
+    };
+    draw();
+    placeDsi(sheet);
+    var listener = function (names) { if (names[dev.name]) draw(); };
+    S.listeners.push(listener);
+    History.load().then(function () { return dev.full ? null : loadDevices(dev.name); }).catch(function () { return null; }).then(function () {
+      if (!ov.isConnected || S.visit !== visit) return;
+      draw();
+      var list = mainReadings(dev), at = q(".hist", sheet);
+      if (!list.length) return;
+      at.innerHTML = "<h3>" + esc(t("last24")) + "</h3>" + Plots.hist(dev, list, true);
+      Plots.mount(at);
+    });
+    bindRanges(sheet, function (r) { doSet(dev, r.getAttribute("data-set") + " " + r.value); });
+    sheet.addEventListener("change", function (e) { if (e.target.matches("[data-websel]") && e.target.value) doSet(dev, e.target.getAttribute("data-websel") + " " + e.target.value); });
+    sheet.addEventListener("click", function (e) {
+      if (e.target.closest("[data-close]")) { close(); return; }
+      var hit = e.target.closest("[data-dact], [data-act=cmd]");
+      if (!hit) return;
+      e.stopPropagation();
+      var what = hit.getAttribute("data-dact");
+      if (what === "toggle") doSet(dev, isOn(dev) ? "off" : "on");
+      else if (what === "quick" || hit.hasAttribute("data-act")) doSet(dev, hit.getAttribute("data-cmd"));
+    });
+    // pull the sheet down
+    var y0 = null;
+    sheet.addEventListener("touchstart", function (e) { e.stopPropagation(); y0 = sheet.scrollTop <= 0 && !e.target.closest("input, select, .fhth-chart") ? e.touches[0].clientY : null; }, { passive: true });
+    sheet.addEventListener("touchmove", function (e) { if (y0 !== null) sheet.style.transform = "translateY(" + Math.max(0, e.touches[0].clientY - y0) + "px)"; }, { passive: true });
+    sheet.addEventListener("touchend", function (e) { var far = y0 !== null && e.changedTouches[0].clientY - y0 > 90; y0 = null; if (far) close(); else sheet.style.transform = ""; });
+    q("[data-close]", sheet).focus({ preventScroll: true });
+  }
+  function sheetState(dev) {
+    if (dev.kind === "light" || dev.kind === "switch") return isOn(dev) ? dimSet(dev) && dimText(dev) || t("isOn") : t("isOff");
+    if (dev.kind === "contact") return isOpen(dev) ? t("open") : t("closed");
+    if (dev.kind === "thermostat") { var c = num(rv(dev, CUR_TEMP)); return isNaN(c) ? stateText(dev) : fmtNum1(c) + " °C"; }
+    return stateText(dev).slice(0, 60);
+  }
+
+  /* ---------- used most ----------
+     What is switched in this browser, and when: kept here, never sent. */
+  var Used = (function () {
+    var KEY = "fhthUsed:" + location.port + root, data = null;
+    function get() { if (!data) { try { data = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { data = {}; } } return data; }
+    function day() { return Math.floor(Date.now() / 86400000); }
+    function part() { return Math.floor(new Date().getHours() / 6); }
+    function faded(u) { return Math.pow(0.95, Math.max(0, day() - u.d)); }
+    return {
+      count: function (name) {
+        var all = get(), u = all[name] || (all[name] = { d: day(), n: [0, 0, 0, 0] }), f = faded(u);
+        u.n = u.n.map(function (x) { return Math.round(x * f * 100) / 100; });
+        u.d = day();
+        u.n[part()]++;
+        var names = Object.keys(all);
+        if (names.length > 80) names.sort(function (a, b) { return all[a].d - all[b].d; }).slice(0, 20).forEach(function (n) { delete all[n]; });
+        try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* full */ }
+      },
+      /* now counts three times as much as the rest of the day */
+      top: function (n) {
+        var all = get(), p = part();
+        var score = function (u) { return (u.n[p] * 2 + u.n.reduce(function (a, b) { return a + b; }, 0)) * faded(u); };
+        return Object.keys(all).filter(function (k) { return S.devices[k] && score(all[k]) >= 2; }).sort(function (a, b) { return score(all[b]) - score(all[a]); }).slice(0, n).map(function (k) { return S.devices[k]; });
+      }
+    };
+  })();
 
   /* ---------- room page ---------- */
   function classicRows(content) {
@@ -1755,6 +2366,7 @@
     return { parts: parts, order: order, zoom: zoom };
   }
   function needsEmbed(dev, tr) {
+    if (Plots.is(dev)) return false; // drawn here
     if (dev.kind === "embed") return true;
     if (!tr) return false;
     var cell = tr.querySelector("td[informId]") || tr.cells[1];
@@ -1842,8 +2454,9 @@
     devs.forEach(function (d) {
       var g = String(d.A.group || "").split(",")[0].trim();
       if (!g && hasScenes(d)) return;
-      var kind = rowKind(d), key = g ? "g:" + g : "k:" + kind;
-      if (!groups[key]) list.push(groups[key] = { key: key, title: g || t("rowSections")[kind], auto: !g, kind: g ? "" : kind, devs: [] });
+      // devices without a kind of their own are grouped by TYPE like in FHEMWEB
+      var kind = rowKind(d), type = !g && kind === "more" ? d.type : "", key = g ? "g:" + g : "k:" + kind + (type ? ":" + type : "");
+      if (!groups[key]) list.push(groups[key] = { key: key, title: g || type || t("rowSections")[kind], auto: !g, kind: g ? "" : kind, devs: [] });
       groups[key].devs.push(d);
     });
     list.forEach(function (s) {
@@ -1862,7 +2475,7 @@
     return list.sort(function (a, b) {
       if (own && a.auto !== b.auto) return a.auto ? 1 : -1;
       if (own && !a.auto) return at(a) - at(b);
-      return ROW_ORDER.indexOf(a.kind) - ROW_ORDER.indexOf(b.kind) || at(a) - at(b);
+      return ROW_ORDER.indexOf(a.kind) - ROW_ORDER.indexOf(b.kind) || at(a) - at(b) || byName(a.title, b.title);
     });
   }
   /* what the group says in one line */
@@ -1895,7 +2508,7 @@
   }
   function sameEnd(devs) { var e = blindEnd(devs[0]); return e !== "" && devs.every(function (d) { return blindEnd(d) === e; }); }
   function sectionHtml(s, view, room, all) {
-    var embeds = s.devs.some(function (d) { return S.embeds[d.name]; }), rows = view === "rows";
+    var plots = s.devs.some(Plots.is), embeds = plots || s.devs.some(function (d) { return S.embeds[d.name]; }), rows = view === "rows";
     var lights = s.devs.filter(function (d) { return d.kind === "light" && d.sets.off !== undefined; }), blinds = s.devs.filter(function (d) { return d.kind === "blind"; });
     var head = "", body = "", foot = "", shown = s.devs, openKey = room + "|" + s.key;
     if (lights.length > 1 && lights.some(isOn)) head = '<button class="fhth-rowbtn" data-sact="off">' + esc(t("allOffBtn")) + "</button>";
@@ -1910,7 +2523,9 @@
       if (blinds.every(function (d) { return d.sets[c.up] !== undefined && d.sets[c.down] !== undefined; }))
         body = '<div class="fhth-row all"><span class="n">' + esc(t("allTogether")) + '</span><span class="c">' + segHtml(c, "data-sall", t("allTogether")) + "</span></div>";
     }
+    if (plots) body += Plots.bar();
     body += '<div class="fhth-grid">' + shown.map(function (d) {
+      if (Plots.is(d)) return Plots.card(d, true);
       if (S.embeds[d.name]) return '<div data-keep="1" data-dev="' + esc(d.name) + '" data-embed="1"></div>';
       return rows ? rowHtml(d) : cardHtml(d);
     }).join("") + "</div>";
@@ -1960,7 +2575,7 @@
     }
     S.embeds = {};
     devs.forEach(function (d) {
-      if (pageEnd.parts[d.name] || content && needsEmbed(d, rows[d.name])) S.embeds[d.name] = 1;
+      if (!Plots.is(d) && (pageEnd.parts[d.name] || content && needsEmbed(d, rows[d.name]))) S.embeds[d.name] = 1;
       else if (rows[d.name]) keepDsi(d, rows[d.name].querySelector("td[informId]"));
     });
     if (content) learnRoom(room, names, groupOrder, Object.keys(S.embeds).length > 0);
@@ -1973,6 +2588,7 @@
       secBox.classList.toggle("fhth-rows", viewMode() === "rows");
       redrawInto(slot, scenesRow(devs));
       redrawInto(secBox, htmlNow());
+      Plots.mount(secBox);
     };
     secBox.classList.toggle("fhth-rows", viewMode() === "rows");
     slot.innerHTML = scenesRow(devs);
@@ -1994,7 +2610,10 @@
       at.replaceWith(card);
     });
     placeDsi(secBox);
+    Plots.mount(secBox);
     bindCards(secBox);
+    var ask = devs.filter(function (d) { return webItems(d).some(function (w) { return (w.kind === "select" || w.kind === "slider") && d.R[w.word] === undefined; }); }).map(function (d) { return d.name; });
+    if (ask.length) loadDevices(ask.join(",")).then(function () { if (S.visit === visit && !box.classList.contains("arranging")) draw(); }, function () { return null; });
     var mine = {};
     devs.forEach(function (d) { mine[d.name] = 1; });
     S.listeners.push(function (touched) {
@@ -2029,7 +2648,7 @@
     classicPage("?room=" + encodeURIComponent(room)).then(function (page) {
       if (!page) return;
       var r = classicRows(page), ends = pageEndParts(page), list = Object.keys(r).concat(ends.order), order = qa(".devType", page).map(function (d) { return linkText(d); });
-      var own = ends.order.length > 0 || Object.keys(r).some(function (n) { return S.devices[n] && needsEmbed(S.devices[n], r[n]); });
+      var own = ends.order.some(function (n) { return !Plots.is(S.devices[n]); }) || Object.keys(r).some(function (n) { return S.devices[n] && needsEmbed(S.devices[n], r[n]); });
       learnRoom(room, list, order, own);
       Object.keys(r).forEach(function (n) { var td = r[n].querySelector("td[informId]"); if (S.devices[n] && td && !DSI[n]) keepDsi(S.devices[n], document.importNode(td, true)); });
       if (S.visit !== visit) return;
@@ -2217,8 +2836,8 @@
   function connectivity(dev) {
     var v = rv(dev, ["connection", "availability", "presence", "alive", "network", "Connection", "online"]);
     if (v === undefined) return "";
-    var ok = /^(connected|online|ok|alive|present|true|1|on|available|opened)$/i.test(v);
-    return '<span class="fhth-pill ' + (ok ? "ok" : "err") + '">' + ic(ok ? "wifi" : "wifi-off", "sm") + " " + esc(ok ? t("connectedPill") : t("disconnectedPill")) + "</span>";
+    if (!/^(disconnected|offline|dead|absent|unreachable|false|0|closed|error|failed)$/i.test(v)) return "";
+    return '<span class="fhth-pill err">' + ic("wifi-off", "sm") + " " + esc(t("disconnectedPill")) + "</span>";
   }
   function usesOf(name) {
     return jsonlist("DEF=.*" + regexEscape(name) + ".* TYPE alias DEF").then(function (res) {
@@ -2232,6 +2851,31 @@
     if (type === "SVG") return ["chart-line", LANG === "DE" ? "Diagramm" : "Chart"];
     if (type === "structure") return ["layers", LANG === "DE" ? "Gruppe" : "Group"];
     return ["box", type];
+  }
+  /* switch, sliders and the commands of webCmd */
+  function panelParts(dev) {
+    var setNames = Object.keys(dev.sets);
+    var web = webItems(dev);
+    var items = "", first = web.filter(function (w) { return w.kind === "slider"; }).map(function (w) { return w.word; });
+    if (dev.sets.on !== undefined && dev.sets.off !== undefined)
+      items += '<div class="fhth-ctl"><div class="fhth-lbl">' + esc(t("on")) + " / " + esc(t("off")) + '</div><button class="fhth-toggle' + (isOn(dev) ? " on" : "") + '" data-dact="toggle"></button></div>';
+    var sliders = setNames.filter(function (s) { return /^(slider|knob)/.test(dev.sets[s]) || (/colorpicker,CT/.test(dev.sets[s])); }).filter(function (s) { return first.indexOf(s) < 0; });
+    sliders = first.concat(sliders).slice(0, 4);
+    sliders.forEach(function (s) {
+      var ct = /colorpicker,CT/.test(dev.sets[s]);
+      var rg = ct ? (function () { var m = dev.sets[s].match(/CT,(\d+),(\d+),(\d+)/); return m ? { min: +m[1], step: +m[2], max: +m[3] } : { min: 153, step: 1, max: 500 }; })() : range(dev.sets[s]);
+      var val = num(rv(dev, [s]));
+      var shown = isNaN(val) ? "–" : (ct && val > 0 && val < 1000 ? fmtNum(Math.round(1e6 / val / 100) * 100, 0) + " K" : fmtNum(val, 1) + (/pct|brightness|dim|position|volume|level/.test(s) ? " %" : /temp/.test(s) ? " °C" : ""));
+      var p = isNaN(val) ? 0 : (val - rg.min) / (rg.max - rg.min) * 100;
+      items += '<div class="fhth-ctl stack"><div class="fhth-ctlhead"><div class="fhth-lbl">' + esc(sliderLabel(s)) + "</div><b>" + esc(shown) + '</b></div><input type="range" class="fhth-range' + (ct ? " ct" : /temp/.test(s) ? " acc" : "") +
+        '" data-dact="slide" data-set="' + esc(s) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(val) ? rg.min : val) + '" style="--p:' + p + '%"></div>';
+    });
+    var both = dev.sets.on !== undefined && dev.sets.off !== undefined;
+    var quick = web.filter(function (w) { return w.kind !== "slider" && !(both && /^(on|off|toggle)$/.test(w.cmd)); });
+    var quickHtml = quick.length ? '<div class="fhth-quick">' + quick.map(function (w) { return webHtml(dev, w, 'data-dact="quick" data-cmd'); }).join("") + "</div>" : "";
+    var dsi = dsiHtml(dev);
+    if (dsi) quickHtml = '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("stateIcons")) + "</span>" + dsi + "</div>" + quickHtml;
+    return { items: items, quick: quickHtml };
   }
   function renderDevice(content) {
     var name = S.detail;
@@ -2271,7 +2915,8 @@
       var box = mount({ title: dev.alias, crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
         phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-dact="fav">' + ic("star") + '</button><button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
       var fav = function () { return S.favorites.indexOf(name) >= 0; };
-      var tab = "values", attrEdit = null, devEvents = [];
+      var open = { values: true }, attrEdit = null, devEvents = [];
+      try { open = JSON.parse(localStorage.getItem("fhthDevOpen") || "null") || open; } catch (e) { /* defaults */ }
       function headHtml() {
         var on = isOn(dev);
         var cls = (dev.kind === "light" || dev.kind === "switch" || dev.kind === "media") && on ? " on" : dev.kind === "thermostat" ? " heat" : dev.kind === "contact" && !isOpen(dev) ? " okc" : "";
@@ -2280,45 +2925,23 @@
         if ((dev.kind === "light" || dev.kind === "switch")) st = on ? t("on") + (d && !isNaN(num(rv(dev, [d]))) ? " · " + dimText(dev) : "") : t("off");
         var phase = phaseOf(dev), bad = trouble(dev);
         if (phase === "late" || phase === "err") st = dev.P.text;
-        return '<div class="fhth-bigic' + cls + '">' + ic(iconOf(dev), "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta"><span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) +
-          '</span>' + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + '<span class="desk">' + Net.html() + '</span><span class="mono muted">' + esc(dev.name) + '</span><span class="fhth-pill">' + esc(dev.type) + "</span>" +
-          rooms.map(function (r) { return '<a class="fhth-pill" href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + ic(roomIcon(r), "sm") + " " + esc(r) + "</a>"; }).join("") +
-          connectivity(dev) + "</div></div>" +
-          '<div class="actions"><button class="fhth-btn sm' + (fav() ? " on" : "") + '" data-dact="fav">' + ic("star", "sm") + " " + esc(t("favorite")) + '</button><button class="fhth-btn sm" data-dact="rename">' + ic("pencil", "sm") + " " + esc(t("rename")) +
-          '</button><button class="fhth-btn sm" data-dact="copy">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="menu">' + ic("ellipsis", "sm") + "</button></div>";
+        return '<div class="fhth-bigic' + cls + '">' + ic(iconOf(dev), "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
+          '</div><div class="facts">' + [dev.alias !== dev.name ? '<span class="mono">' + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + dev.fhempy : dev.type) + "</span>"].concat(rooms.map(function (r) {
+            return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
+          '<div class="actions"><span class="desk">' + Net.html() + '</span><button class="fhth-iconbtn' + (fav() ? " on" : "") + '" data-dact="fav" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic("star", "sm") + '</button><button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
-      var setNames = Object.keys(dev.sets);
+      var cmdOpen = false, setNames = Object.keys(dev.sets);
       var selected = dimSet(dev) || setNames.filter(function (s) { return dev.sets[s] !== "noArg"; })[0] || setNames[0];
-      // one compact card above the tabs: switch, sliders, the quick commands of
+      // one compact card above the sections: switch, sliders, the quick commands of
       // webCmd and one command line with all set commands in a list
       function controlHtml() {
         setNames = Object.keys(dev.sets);
         if (!selected || dev.sets[selected] === undefined) selected = dimSet(dev) || setNames.filter(function (s) { return dev.sets[s] !== "noArg"; })[0] || setNames[0];
-        if (!setNames.length) return "";
-        var items = "";
-        if (dev.sets.on !== undefined && dev.sets.off !== undefined)
-          items += '<div class="fhth-ctl"><div class="fhth-lbl">' + esc(t("on")) + " / " + esc(t("off")) + '<small>set on · off</small></div><button class="fhth-toggle' + (isOn(dev) ? " on" : "") + '" data-dact="toggle"></button></div>';
-        var sliders = setNames.filter(function (s) { return /^(slider|knob)/.test(dev.sets[s]) || (/colorpicker,CT/.test(dev.sets[s])); }).slice(0, 4);
-        sliders.forEach(function (s) {
-          var ct = /colorpicker,CT/.test(dev.sets[s]);
-          var rg = ct ? (function () { var m = dev.sets[s].match(/CT,(\d+),(\d+),(\d+)/); return m ? { min: +m[1], step: +m[2], max: +m[3] } : { min: 153, step: 1, max: 500 }; })() : range(dev.sets[s]);
-          var val = num(rv(dev, [s]));
-          var shown = isNaN(val) ? "–" : (ct && val > 0 && val < 1000 ? fmtNum(Math.round(1e6 / val / 100) * 100, 0) + " K" : fmtNum(val, 1) + (/pct|brightness|dim|position|volume|level/.test(s) ? " %" : /temp/.test(s) ? " °C" : ""));
-          var p = isNaN(val) ? 0 : (val - rg.min) / (rg.max - rg.min) * 100;
-          items += '<div class="fhth-ctl stack"><div class="fhth-ctlhead"><div class="fhth-lbl">' + esc(sliderLabel(s)) + "</div><b>" + esc(shown) + '</b></div><input type="range" class="fhth-range' + (ct ? " ct" : /temp/.test(s) ? " acc" : "") +
-            '" data-dact="slide" data-set="' + esc(s) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(val) ? rg.min : val) + '" style="--p:' + p + '%"></div>';
-        });
-        var quick = String(dev.A.webCmd || "").split(":").map(function (c) { return c.trim(); }).filter(function (c) {
-          var w = c.split(" ")[0];
-          return c && dev.sets[w] !== undefined && sliders.indexOf(w) < 0 && !(dev.sets.on !== undefined && dev.sets.off !== undefined && (w === "on" || w === "off"));
-        });
-        var quickHtml = quick.length ? '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("quickCmds")) + "</span>" + quick.map(function (c) {
-          return '<button class="fhth-btn sm" data-dact="quick" data-cmd="' + esc(c) + '">' + esc(c) + "</button>";
-        }).join("") + "</div>" : "";
-        var dsi = dsiHtml(dev);
-        if (dsi) quickHtml = '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("stateIcons")) + "</span>" + dsi + "</div>" + quickHtml;
-        return '<div class="fhth-card fhth-panel fhth-control"><h2>' + ic("sliders-horizontal", "sm") + " " + esc(t("control")) + "</h2>" +
-          (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + quickHtml + cmdFormHtml() + "</div>";
+        var parts = panelParts(dev), items = parts.items, quickHtml = parts.quick;
+        if (!setNames.length && !items && !quickHtml) return "";
+        var any = items || quickHtml, all = setNames.length > 0 ? '<button class="fhth-allcmds' + (cmdOpen ? " open" : "") + '" data-dact="allcmds" aria-expanded="' + cmdOpen + '">' + esc(t("allCmds")) + ' <em>' + setNames.length + "</em>" + ic(cmdOpen ? "chevron-up" : "chevron-down", "sm") + "</button>" + (cmdOpen ? cmdFormHtml() : "") : "";
+        return '<section class="fhth-g fhth-control"><header>' + ic("sliders-horizontal") + "<h2>" + esc(t("control")) + "</h2></header>" +
+          (any ? '<div class="body">' + (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + quickHtml + "</div>" : "") + all + "</section>";
       }
       function argNeeded(w) { var o = String(dev.sets[w] || ""); return o !== "noArg" && o !== ""; }
       function cmdFormHtml() {
@@ -2341,7 +2964,7 @@
         });
         if (fav()) items.push('<a class="fhth-ctlrow" href="' + esc(fhemUrl("#fresh-favorites")) + '"><span class="ic">' + ic("star", "sm") + '</span><div class="fhth-lbl">' + esc(t("favorites")) + "<small>" + esc(t("start")) + '</small></div><span class="sp"></span><span class="faint">' + ic("chevron-right", "sm") + "</span></a>");
         if (!items.length) return "";
-        return '<div class="fhth-card fhth-panel fhth-uses"><h2>' + ic("workflow", "sm") + " " + esc(t("usedIn")) + "</h2>" + items.join("") + "</div>";
+        return '<section class="fhth-g fhth-uses"><header>' + ic("workflow") + "<h2>" + esc(t("usedIn")) + '</h2><span class="sum">' + items.length + "</span></header>" + items.join("") + "</section>";
       }
       var fileLog = null;
       var historyLines = null;
@@ -2362,14 +2985,17 @@
             bars.push('<i class="' + (last ? "" : "off") + '" style="height:' + (last ? 100 : 40) + '%"></i>');
           }
         }
-        return '<div class="fhth-card fhth-panel"><h2>' + ic("history", "sm") + " " + esc(t("today")) + "</h2>" +
+        return '<section class="fhth-g"><header>' + ic("history") + "<h2>" + esc(t("today")) + '</h2></header><div class="body">' +
           (bars.length ? '<div class="fhth-hist">' + bars.join("") + '</div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--faint);margin-top:6px"><span>00:00</span><span>12:00</span><span>24:00</span></div>' +
             '<div style="margin-top:12px;font-size:13px" class="muted">' + esc(t("onFor", { t: fmtNum(onHours, 1) + " h" })) + " · " + stateLines.length + " " + esc(t("eventsTab")) + "</div>"
-            : '<div class="muted" style="font-size:13px">' + stateLines.length + " " + esc(t("eventsTab")) + " · " + esc(stateLines[stateLines.length - 1].ev) + "</div>") + "</div>";
+            : '<div class="muted" style="font-size:13px">' + stateLines.length + " " + esc(t("eventsTab")) + " · " + esc(stateLines[stateLines.length - 1].ev) + "</div>") + "</div></section>";
       }
       // sortable by name, value or time of the last change (newest first)
       var rsort = "name", rdir = 1;
       try { var saved = JSON.parse(localStorage.getItem("fhthReadingSort") || "null"); if (saved && /^(name|value|changed)$/.test(saved.c)) { rsort = saved.c; rdir = saved.d === -1 ? -1 : 1; } } catch (e) { /* defaults */ }
+      // every row is one line, a long value is cut and opens with a click
+      var opened = {};
+      function openAttrs(key, cls) { return 'class="' + (cls ? cls + " " : "") + "line" + (opened[key] ? " open" : "") + '" data-dact="open" data-k="' + esc(key) + '"'; }
       function readingsTable(filter) {
         var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || String(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); });
         keys.sort(function (a, b) {
@@ -2385,17 +3011,18 @@
           return '<th class="sortable' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-dact="rsort" data-col="' + col + '" title="' + esc(t("sortBy", { c: label })) + '">' + esc(label) +
             (on ? ic(rdir === 1 ? "chevron-up" : "chevron-down", "sm") : "") + "</th>";
         };
-        return '<table class="fhth-table fhth-readings"><colgroup><col class="ck"><col><col class="ct"></colgroup><tr>' + head("name", t("reading")) + head("value", t("value")) + head("changed", t("changed"), "t") + "</tr>" +
-          keys.map(function (k) {
-            return '<tr class="' + (ago(dev.R[k].t) < 60 ? "fresh" : "") + '"><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.R[k].v) +
-              '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(timeOf(dev.R[k].t)) + "</td></tr>";
+        return '<table class="fhth-table fhth-readings"><tr>' + head("name", t("reading")) + head("value", t("value"), "v") + head("changed", t("changed"), "t") + "</tr>" +
+          keys.map(function (k, i) {
+            var hist = History.has(dev, k);
+            return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + '><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + esc(dev.R[k].v) +
+              '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(String(dev.R[k].t || "").slice(0, 19)) + "</td></tr>" + (hist && opened["r:" + k] ? '<tr class="hist" data-key="h:' + esc(k) + '" data-keep="1"><td colspan="3">' + Plots.hist(dev, [k], false) + "</td></tr>" : "");
           }).join("") + "</table>";
       }
       function attrRows() {
         var help = ATTR_HELP[LANG];
         var rowsHtml = Object.keys(dev.A).sort(byName).map(function (a) {
           if (attrEdit === a) return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><input class="fhth-field" data-dact="attrval" value="' + esc(dev.A[a]) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave" data-attr="' + esc(a) + '">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
-          return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
+          return "<div " + openAttrs("a:" + a, "fhth-attrrow") + '><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div class="v"><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
             '</div><div class="tools"><button title="' + esc(t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
         }).join("");
         if (attrEdit === "+") {
@@ -2412,29 +3039,39 @@
         return esc(rawDef).replace(/^(defmod|define|attr|setstate|setreading)\s+(\S+)/gm, '<span class="kw">$1</span> <span class="nm">$2</span>')
           .replace(/^(<span class="kw">attr<\/span> <span class="nm">\S+<\/span>\s+\S+)\s+(.+)$/gm, '$1 <span class="st">$2</span>');
       }
-      function tabContent() {
-        if (tab === "values") return '<div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label><button class="fhth-btn sm" data-dact="refresh">' + ic("refresh-cw", "sm") + '</button><a class="fhth-btn sm ghost" target="_blank" href="' + esc(fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type)) + '">' + ic("circle-help", "sm") + " " + esc(t("helpFor", { t: dev.type })) + '</a></div><div class="fhth-rtable">' + readingsTable("") + "</div>";
-        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("addAttr")) + "</button></div>" + attrRows();
-        if (tab === "internals") return '<table class="fhth-table fhth-readings"><colgroup><col class="ck"><col></colgroup><tr><th>' + esc(t("internals")) + "</th><th>" + esc(t("value")) + "</th></tr>" +
-          Object.keys(dev.I).sort(byName).map(function (k) { return '<tr><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
+      function secBody(tab) {
+        if (tab === "values") return (Object.keys(dev.R).length < 9 ? "" : '<div class="fhth-tabtools">' + '<label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label>' + '<button class="fhth-btn sm" data-dact="refresh" title="' + esc(t("refresh")) + '" aria-label="' + esc(t("refresh")) + '">' + ic("refresh-cw", "sm") + '</button><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed" title="' + esc(t("sortBy", { c: t("changed") })) + '" aria-label="' + esc(t("sortBy", { c: t("changed") })) + '">' + ic("clock", "sm") + '</button></div>') + '<div class="fhth-rtable">' + readingsTable("") + "</div>";
+        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("addAttr")) + "</button></div>" + attrRows();
+        if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
+          Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("likeCfg")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre>";
         if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(ev.value) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
         return "";
       }
-      function tabsHtml() {
-        var tabs = [["values", t("values"), Object.keys(dev.R).length], ["attrs", t("attributes"), Object.keys(dev.A).length], ["internals", t("internals")],
-          ["def", ic("code", "sm") + " " + esc(t("definition"))], ["events", t("eventsTab")], ["history", t("history")]];
-        return '<div class="fhth-tabs">' + tabs.map(function (x) { return '<button class="' + (tab === x[0] ? "on" : "") + '" data-dact="tab" data-tab="' + x[0] + '">' + (x[0] === "def" ? x[1] : esc(x[1])) + (x[2] !== undefined ? " <em>" + x[2] + "</em>" : "") + "</button>"; }).join("") + "</div>";
+      // like the groups of a room: a bar with a name, below it one line per value
+      var SECS = [["values", "activity", "values"], ["attrs", "tag", "attributes"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["internals", "info", "internals"], ["def", "code", "definition"]];
+      function secHtml(x) {
+        var n = x[0] === "values" ? Object.keys(dev.R).length : x[0] === "attrs" ? Object.keys(dev.A).length : x[0] === "internals" ? Object.keys(dev.I).length : "";
+        if (x[0] === "values" && !n) return "";
+        if (x[0] === "history" && !(historyLines && historyLines.length)) return "";
+        return '<button class="fhth-sech" data-dact="sec" data-sec="' + x[0] + '" aria-expanded="' + !!open[x[0]] + '">' + ic(x[1]) + "<h2>" + esc(t(x[2])) + '</h2><span class="sum">' + n + "</span>" + ic(open[x[0]] ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+          (open[x[0]] ? '<div class="fhth-secbody">' + secBody(x[0]) + "</div>" : "");
       }
       // header, page of the module (e.g. the plot of an SVG), control, then the
-      // tabs with "today" and "used in" beside them; attributes and the raw
-      // definition live in their tabs only
-      box.innerHTML = '<div class="fhth-card fhth-devhead"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
-        '<div class="fhth-ctlslot"></div><div class="fhth-devcols"><div class="fhth-card fhth-tabcard" style="overflow:hidden"></div><div class="fhth-devside"></div></div>';
+      // sections with "today" and "used in" beside them
+      box.innerHTML = '<div class="fhth-devhead"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
+        '<div class="fhth-ctlslot"></div><div class="fhth-devcols"><div class="fhth-secs">' + SECS.map(function (x) { return '<section class="fhth-g" data-secbox="' + x[0] + '"></section>'; }).join("") + '</div><div class="fhth-devside"></div></div>';
       if (modContent) {
         var modCard = q(".fhth-modpage", box);
+        if (Plots.is(dev)) {
+          // the plot is drawn here, the plot editor of FHEMWEB stays below it
+          qa(".SVGplot, .SVGlabel, [data-name$=svgZoomControl]", modContent).forEach(function (n) { if (!n.closest("form")) n.remove(); });
+          modCard.innerHTML = Plots.bar() + Plots.card(dev, false);
+          modCard.classList.add("plot");
+        }
         modCard.appendChild(modContent);
+        Plots.mount(modCard);
         // fhempy devices bring only hidden help and scripts: no empty card
         requestAnimationFrame(function () { if (modContent.getBoundingClientRect().height < 6) modCard.remove(); });
       }
@@ -2452,11 +3089,19 @@
         q(".fhth-devcols", box).classList.toggle("single", !side);
       }
       function drawLeft() { drawControl(); drawSide2(); }
-      function drawTabs() { q(".fhth-tabcard", box).innerHTML = tabsHtml() + '<div class="fhth-tabbody">' + tabContent() + "</div>"; }
-      function drawAttrs() { if (tab === "attrs") drawTabs(); }
-      function drawRaw() { if (tab === "def") drawTabs(); }
-      function focusAttrInput() { var inp = q(".fhth-tabbody .fhth-attrrow input", box); if (inp) inp.focus(); }
-      drawHead(); drawLeft(); drawTabs();
+      function drawSec(id) { var at = q('[data-secbox="' + id + '"]', box); at.innerHTML = secHtml(SECS.filter(function (x) { return x[0] === id; })[0]); at.hidden = !at.firstChild; at.classList.toggle("closed", !open[id]); if (id === "values") Plots.mount(at); }
+      function drawSecs() { SECS.forEach(function (x) { drawSec(x[0]); }); }
+      function drawReadings() {
+        var at = q(".fhth-rtable", box), f = q("[data-dact=rfilter]", box);
+        if (!at) return;
+        redrawInto(at, readingsTable(f ? f.value.toLowerCase() : ""));
+        Plots.mount(at);
+      }
+      function drawAttrs() { drawSec("attrs"); }
+      function drawRaw() { if (open.def) drawSec("def"); }
+      function focusAttrInput() { var inp = q(".fhth-secbody .fhth-attrrow input", box); if (inp) inp.focus(); }
+      drawHead(); drawLeft(); drawSecs();
+      History.load().then(function () { if (S.visit === visit) drawReadings(); });
       var loadRaw = function () { cmd("list -r " + name).then(function (text) { rawDef = cleanRaw(text); drawRaw(); }, function () { return null; }); };
       loadRaw();
       usesOf(name).then(function (list) {
@@ -2469,28 +3114,28 @@
         cmd("get " + fileLog.Name + " - - " + day + " " + day + "_24:00:00 4:" + name + "\\x3a.*").then(function () { return cmd("get " + fileLog.Name + " - - " + day + " " + day + "_24:00:00"); }).then(function (text) {
           historyLines = String(text || "").split("\n").filter(function (l) { return l.indexOf(" " + name + " ") > 0; });
           drawSide2();
-          if (tab === "history") drawTabs();
+          drawSec("history");
         });
       }).catch(function () { return null; });
       S.listeners.push(function (names) {
         if (!names[name]) return;
         drawHead();
         drawControl();
-        if (tab === "values") {
-          var f = q("[data-dact=rfilter]", box);
-          redrawInto(q(".fhth-rtable", box), readingsTable(f ? f.value.toLowerCase() : ""));
+        if (open.values) {
+          drawReadings();
         }
       });
       S.eventListeners.push(function (ev) {
         if (ev.name !== name) return;
         devEvents.unshift(ev);
-        if (tab === "events") drawTabs();
+        if (open.events) drawSec("events");
       });
       box.addEventListener("input", function (e) {
-        if (e.target.matches("[data-dact=rfilter]")) q(".fhth-rtable", box).innerHTML = readingsTable(e.target.value.toLowerCase());
+        if (e.target.matches("[data-dact=rfilter]")) drawReadings();
       });
       bindRanges(box, function (r) { setCommand(dev, r.getAttribute("data-set") + " " + r.value); });
       box.addEventListener("change", function (e) {
+        if (e.target.matches("[data-websel]") && e.target.value) setCommand(dev, e.target.getAttribute("data-websel") + " " + e.target.value);
         if (e.target.matches("[data-dact=pickset]")) {
           selected = e.target.value;
           var form = q(".fhth-cmdform", box), tmp = el("div", {}, cmdFormHtml());
@@ -2504,30 +3149,44 @@
         if (e.key === "Escape" && e.target.matches(".fhth-attrrow input")) { attrEdit = null; drawAttrs(); }
       });
       function reloadDev() {
-        return loadDevices(name).then(function () { drawHead(); drawLeft(); drawTabs(); loadRaw(); }, function (e) { toast(whyText(e), true); });
+        return loadDevices(name).then(function () { drawHead(); drawLeft(); drawSecs(); loadRaw(); }, function (e) { toast(whyText(e), true); });
       }
       S.onPageClick = function (e) {
         var a = e.target.closest("[data-dact]");
-        if (!a || !app.contains(a)) return;
+        if (!a || !e.own && !app.contains(a)) return;
         var act = a.getAttribute("data-dact");
         if (act === "toggle") { setCommand(dev, isOn(dev) ? "off" : "on"); }
         else if (act === "quick") {
           var qc = a.getAttribute("data-cmd"), qw = qc.split(" ")[0];
           if (qc.indexOf(" ") > 0 || !argNeeded(qw)) setCommand(dev, qc);
-          else { selected = qw; drawControl(); var v = q(".fhth-cmdform .val", box); if (v) v.focus(); }
+          else { selected = qw; cmdOpen = true; drawControl(); var v = q(".fhth-cmdform .val", box); if (v) v.focus(); }
+        }
+        else if (act === "open") {
+          if (String(window.getSelection()).length) return; // copying a value
+          var rk = a.getAttribute("data-k");
+          opened[rk] = !opened[rk];
+          a.classList.toggle("open", opened[rk]);
+          if (rk.indexOf("r:") === 0) drawReadings();
         }
         else if (act === "rsort") {
           var col = a.getAttribute("data-col");
           if (rsort === col) rdir = -rdir; else { rsort = col; rdir = col === "changed" ? -1 : 1; }
           try { localStorage.setItem("fhthReadingSort", JSON.stringify({ c: rsort, d: rdir })); } catch (e2) { /* full */ }
-          var rf = q("[data-dact=rfilter]", box);
-          q(".fhth-rtable", box).innerHTML = readingsTable(rf ? rf.value.toLowerCase() : "");
+          var bt = q(".fhth-bytime", box);
+          if (bt) bt.classList.toggle("on", rsort === "changed");
+          drawReadings();
         }
         else if (act === "run") { var val = q(".fhth-cmdform .val", box); setCommand(dev, selected + (val && val.value !== "" ? " " + val.value : "")); }
-        else if (act === "tab") { tab = a.getAttribute("data-tab"); drawTabs(); }
+        else if (act === "allcmds") { cmdOpen = !cmdOpen; drawControl(); }
+        else if (act === "sec") {
+          var sn = a.getAttribute("data-sec");
+          open[sn] = !open[sn];
+          try { localStorage.setItem("fhthDevOpen", JSON.stringify(open)); } catch (e3) { /* full */ }
+          drawSec(sn);
+        }
         else if (act === "refresh") reloadDev();
         else if (act === "attredit") { attrEdit = a.getAttribute("data-attr"); drawAttrs(); focusAttrInput(); }
-        else if (act === "attradd") { attrEdit = "+"; tab = "attrs"; drawTabs(); focusAttrInput(); }
+        else if (act === "attradd") { attrEdit = "+"; open.attrs = true; drawAttrs(); focusAttrInput(); }
         else if (act === "attrcancel") { attrEdit = null; drawAttrs(); }
         else if (act === "attrsave") {
           var row = a.closest(".fhth-attrrow");
@@ -2545,8 +3204,7 @@
             drawHead(); drawLeft();
             qa("[data-dact=fav]", app).forEach(function (b) { b.classList.toggle("on", fav()); });
           });
-        } else if (act === "rename") renameDialog(dev);
-        else if (act === "copy") copyDialog(dev);
+        }
         else if (act === "copydef") { copyText(rawDef); }
         else if (act === "editdef") editDefDialog(dev, rawDef, reloadDev);
         else if (act === "menu") deviceMenu(a, dev);
@@ -2555,7 +3213,7 @@
         content.classList.add("fhth-keep-hidden");
         app.appendChild(content);
       }
-      return function (light) { drawHead(); drawControl(); if (!light && !attrEdit) drawTabs(); };
+      return function (light) { drawHead(); drawControl(); if (!light && !attrEdit) drawSecs(); };
     }
   }
   function sliderLabel(s) {
@@ -2671,6 +3329,9 @@
   }
   function deviceMenu(anchor, dev) {
     popMenu(anchor, [
+      { icon: "pencil", label: t("rename"), fn: function () { renameDialog(dev); } },
+      { icon: "copy", label: t("copy"), fn: function () { copyDialog(dev); } },
+      { icon: "refresh-cw", label: t("refresh"), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "refresh" }), own: true }); } },
       { icon: "activity", label: t("eventMonitor"), href: fhemUrl("#fresh-log/" + encodeURIComponent(dev.name)) },
       { icon: "palette", label: t("selectIcon"), href: fhemUrl("?cmd=" + encodeURIComponent("style iconFor " + dev.name) + "&fresh_ui=off") },
       { icon: "circle-help", label: t("helpFor", { t: dev.type }), href: fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type), target: "_blank" },
@@ -2888,15 +3549,17 @@
     // never an empty room list: without one real room show all rooms and point to home_organizer
     var organizer = findType("fhempy", "home_organizer"), unfold = false;
     var hidden = function () { try { return localStorage.getItem("fhthRoomHintHidden") === "1"; } catch (e) { return false; } };
+    var often = null;
     var draw = function () {
       var home = homeRooms(), hint = "";
+      if (!often || !often.length) often = Used.top(12);
       if (!home.length && S.rooms.length) {
         home = S.rooms.slice();
         if (!hidden()) hint = '<div class="fhth-empty fhth-roomhint">' + ic("info", "sm") + " <span>" + esc(t(organizer ? "organizerHint" : "allRoomsHint")) + "</span>" +
           ' <button class="fhth-btn" data-st="organizer">' + esc(t(organizer ? "openOrganizer" : "installOrganizer")) + "</button>" +
           '<button class="fhth-iconbtn" data-st="hidehint" title="' + esc(t("hideHint")) + '" aria-label="' + esc(t("hideHint")) + '">' + ic("x", "sm") + "</button></div>";
       }
-      var devs = homeDevs(home), f = factsOf(devs), need = needsYou(devs), favs = favDevs(), last = recentHtml();
+      var devs = homeDevs(home), f = factsOf(devs), need = needsYou(devs), favs = favDevs(), last = recentHtml(), most = often.filter(function (d) { return favs.indexOf(d) < 0; }).slice(0, 6);
       // warm rooms count, the garden does not
       var inside = home.filter(function (r) { return roomIcon(r.name) !== "trees"; }).map(function (r) { return roomFacts(r.name).temp; }).filter(function (x) { return !isNaN(x); });
       var chips = "", chip = function (icon, text, cls) { chips += '<span class="fhth-chip' + (cls || "") + '">' + ic(icon, "sm") + " <b>" + esc(text) + "</b></span>"; };
@@ -2910,6 +3573,7 @@
       }).join("") + (need.length > 6 ? '<button class="fhth-rest" data-st="unfold"><span>' + esc(unfold ? t("showLess") : t("nMore", { n: need.length - 6 })) + "</span>" + ic(unfold ? "chevron-up" : "chevron-down", "sm") + "</button>" : "")
         : '<div class="fhth-allok">' + ic(Net.ok() ? "check" : "clock") + "<span>" + esc(Net.ok() ? t("allFine") : t("allUnknown")) + "</span></div>";
       return '<div class="fhth-pagehead room"><h1>' + esc(t("home")) + "</h1>" + Net.html() + '</div><div class="fhth-chips house">' + chips + '</div><div class="fhth-startgrid"><div>' +
+        (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(rowHtml).join("") + "</div>") : "") +
         groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "") +
         groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home)) + "</div><div>" +
         groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + favs.map(rowHtml).join("") + "</div>" : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") +
@@ -3037,14 +3701,10 @@
     S.view = "charts";
     var box = mount({ crumbs: crumbs({ icon: "chart-line", items: [esc(t("charts"))] }), phoneTitle: t("charts"), wide: true });
     box.innerHTML = pageHead(t("charts"), "") + '<div class="fhth-charts"></div>';
-    jsonlist("TYPE=SVG LOGDEVICE GPLOTFILE LOGFILE alias room").then(function (res) {
-      if (!res.length) { q(".fhth-charts", box).innerHTML = '<div class="fhth-card fhth-empty">' + esc(t("noCharts")) + "</div>"; return; }
-      q(".fhth-charts", box).innerHTML = '<div class="fhth-grid" style="grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">' + res.map(function (r) {
-        var i = r.Internals || {};
-        var src = fhemUrl("/SVG_showLog?dev=" + encodeURIComponent(r.Name) + "&logdev=" + encodeURIComponent(i.LOGDEVICE || "") + "&gplotfile=" + encodeURIComponent(i.GPLOTFILE || "") + "&logfile=" + encodeURIComponent(i.LOGFILE || "CURRENT") + "&pos=");
-        return '<a class="fhth-card fhth-panel fhth-plot" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(r.Name))) + '"><h2>' + ic("chart-line", "sm") + " " + esc((r.Attributes || {}).alias || r.Name) + '</h2><img loading="lazy" alt="" src="' + esc(src) + '"></a>';
-      }).join("") + "</div>";
-    });
+    var list = (S.list || []).filter(Plots.is), at = q(".fhth-charts", box);
+    if (!list.length) { at.innerHTML = '<div class="fhth-card fhth-empty">' + esc(t("noCharts")) + "</div>"; return; }
+    at.innerHTML = Plots.bar() + '<div class="grid">' + list.map(function (d) { return '<div class="fhth-card">' + Plots.card(d, true) + "</div>"; }).join("") + "</div>";
+    Plots.mount(at);
   }
   function logLevel(line) {
     var m = String(line).match(/^(\d{4}\.\d\d\.\d\d) (\d\d:\d\d:\d\d)(?:\.\d+)? (\d): (.*)$/);
