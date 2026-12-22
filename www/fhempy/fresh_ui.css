@@ -203,6 +203,7 @@ html.fhth .fhth-keep-hidden { display:none !important; }
 .fhth-panel > h2 { margin-bottom:14px; }
 .fhth-ctlrow { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--border); }
 .fhth-ctlrow:last-child { border-bottom:none; }
+.fhth-morelinks .fhth-ctlrow { border-bottom:1px solid var(--border); }
 .fhth-ctlrow.stack { display:block; }
 .fhth-lbl { font-size:13px; font-weight:500; }
 .fhth-lbl small { display:block; color:var(--faint); font-weight:400; font-size:12px; }
@@ -299,6 +300,7 @@ html.fhth-dark .fhth-overlay { background:rgba(0,0,0,.6); }
 .fhth-menu { position:absolute; z-index:100002; background:var(--surface); border:1px solid var(--border); border-radius:12px; box-shadow:var(--shadow-lg); padding:6px; min-width:220px; }
 .fhth-menu button, .fhth-menu a { display:flex !important; gap:10px; align-items:center; width:100%; padding:8px 10px !important; border-radius:8px !important; text-align:left; color:var(--text) !important; }
 .fhth-menu button:hover, .fhth-menu a:hover { background:var(--surface-3) !important; }
+[data-page] { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
 .fhth-menu .danger { color:var(--err) !important; }
 .fhth-toast { display:flex; align-items:center; gap:14px; position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--text); color:var(--bg); border-radius:12px; padding:10px 16px; font-size:13px; z-index:100003; box-shadow:var(--shadow-lg); max-width:min(640px,92vw); white-space:pre-wrap; font-family:var(--font); }
 .fhth-toast.err { background:var(--err); color:var(--md-on-error); }
@@ -1006,7 +1008,7 @@ html.fhth .fhc svg :is(.node,.pill) { fill:var(--md-highest); } html.fhth .fhc s
   #fhth .fhth-page .rg-head h2, html.fhth .fhth-page #fhempyTimeline .ftlTitle { display:none; }
   html.fhth .hm-bar .st-search { flex:1 1 100% !important; max-width:none !important; }
   html.fhth #fhempyTimeline input.ftlSearch { flex:1; }
-  html.fhth .hm-bar .fhth-segm { flex:1 0 100%; }
+  html.fhth .hm-bar .fhth-segm { flex:1 1 0; }
   html.fhth-listview .hm-card { grid-template-columns:minmax(0,1fr) auto 24px 46px; gap:3px 10px; padding:8px 14px; }
   html.fhth-listview .hm-card .flow { grid-area:2/1/auto/3; }
   html.fhth-listview .hm-card .f { grid-area:1/2; } html.fhth-listview .hm-card .f .rg-ml { display:none; }

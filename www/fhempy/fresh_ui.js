@@ -26,7 +26,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "279dc86e5a";
+  var CSS_HASH = "83d422c078";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -34,6 +34,7 @@
   } catch (e) { /* defaults */ }
   CFG.instances = CFG.instances || {};
   CFG.favorites = CFG.favorites || [];
+  CFG.pages = CFG.pages || [];
 
   var DEFAULTS = { enabled: true, theme: "auto", accent: "blue", density: "comfortable" };
   var html = document.documentElement;
@@ -233,6 +234,7 @@
       home: "Zuhause", devices: "Geräte", device: "Gerät", searchTab: "Suche", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
       favorites: "Favoriten", rooms: "Räume", system: "System", allDevices: "Alle Geräte", automations: "Automationen",
       events: "Ereignisse & Log", charts: "Diagramme", settings: "Einstellungen", more: "Mehr", log: "Log",
+      pageUp: "Nach oben verschieben", pageDown: "Nach unten zu System", pageHold: "Lange drücken zum Verschieben",
       addDevice: "Gerät hinzufügen", save: "Änderungen speichern", copied: "Kopiert", copyFailed: "Kopieren nicht möglich, bitte markieren und Strg+C drücken", moreRooms: "Weitere", pages: "Seiten",
       arrange: "Anordnen",
       open: "offen", closed: "zu", on: "Ein", off: "Aus", heating: "Heizt", target: "Soll",
@@ -313,6 +315,7 @@
       home: "Home", devices: "devices", device: "Device", searchTab: "Search", search: "Search, command …", start: "Start", overview: "Overview",
       favorites: "Favorites", rooms: "Rooms", system: "System", allDevices: "All devices", automations: "Automations",
       events: "Events & log", charts: "Charts", settings: "Settings", more: "More", log: "Log",
+      pageUp: "Move to the top", pageDown: "Move down to System", pageHold: "Press and hold to move",
       addDevice: "Add device", save: "Save changes", copied: "Copied", copyFailed: "Copying is not possible, please select the text and press Ctrl+C", moreRooms: "More", pages: "Pages",
       arrange: "Arrange",
       open: "open", closed: "closed", on: "On", off: "Off", heating: "Heating", target: "Target",
@@ -516,7 +519,7 @@
   /* ---------- FHEMWEB access ---------- */
   var S = {
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
-    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(),
+    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(),
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
     byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], houseListeners: [], visit: 0, setsReady: false
   };
@@ -982,6 +985,7 @@
     return dev.kind === "contact" && /^(true|false|1|0)$/i.test(s.trim()) ? t(isOpen(dev) ? "open" : "closed") : trState(s);
   }
   var EMBED_TYPES = { SVG: 1, weblink: 1, readingsGroup: 1, readingsHistory: 1, FLOORPLAN: 1, InfoPanel: 1, Spotify: 0 };
+  var EDITOR_TYPES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
   var AUTO_TYPES = { DOIF: 1, notify: 1, at: 1, watchdog: 1, sequence: 1, WeekdayTimer: 1, DOIFtools: 1, Heating_Control: 1, MSwitch: 1 };
   var LIGHT_TYPES = { HUEDevice: 1, LIGHTIFY: 1, WifiLight: 1, Shelly: 0, milight: 1, tradfri: 1 };
   var SENSOR_READINGS = [["temperature", "thermometer", "°C"], ["measured-temp", "thermometer", "°C"], ["humidity", "droplets", "%"],
@@ -1218,7 +1222,85 @@
     return d && d.type === "fhempy" && PAGES[d.fhempy] ? d : null;
   }
   function pageRooms() { return S.rooms.filter(function (r) { return pageOf(r.name); }); }
-  function pageLinks(link) { return pageRooms().map(function (r) { return link(roomUrl(r.name), PAGES[pageOf(r.name).fhempy], r.label, S.view === "room" && S.room === r.name); }).join(""); }
+  /* the pages stand under System, a long press moves them up to Start and
+     Favorites (reading .settings, so the same on phone and laptop) */
+  function pageList(up) {
+    var at = function (r) { return S.pages.indexOf(pageOf(r.name).name); };
+    var list = pageRooms().filter(function (r) { return up ? at(r) >= 0 : at(r) < 0; });
+    return up ? list.sort(function (x, y) { return at(x) - at(y); }) : list;
+  }
+  function pageLinks(list, link) {
+    return list.map(function (r) {
+      var d = pageOf(r.name);
+      return link(roomUrl(r.name), PAGES[d.fhempy], r.label, S.view === "room" && S.room === r.name, ' data-page="' + esc(d.name) + '" title="' + esc(t("pageHold")) + '"');
+    }).join("");
+  }
+  /* a second entry for the automations is only needed if there are types the
+     editor doesn't list */
+  function hasEditor() {
+    return pageRooms().some(function (r) { return pageOf(r.name).fhempy === "doif_editor"; }) &&
+      !(S.list || []).some(function (d) { return AUTO_TYPES[d.type] && !EDITOR_TYPES[d.type]; });
+  }
+  function movePage(name) {
+    var flip = function () {
+      var i = S.pages.indexOf(name);
+      if (i >= 0) S.pages.splice(i, 1); else S.pages.push(name);
+      drawSide();
+      var chips = q(".fhth-before .fhth-roomscroll", app);
+      if (chips) chips.outerHTML = roomChips(S.room);
+      if (S.redraw) S.redraw();
+    };
+    flip(); // right away, back again if FHEM says no
+    setModule("page", name).then(function (out) {
+      out = String(out || "").trim();
+      if (!out) return;
+      flip();
+      toast(out, true);
+    }, function (e) { flip(); toast(whyText(e), true); });
+  }
+  function pageMenu(anchor) {
+    var name = anchor.getAttribute("data-page"), up = S.pages.indexOf(name) >= 0;
+    popMenu(anchor, [{ icon: up ? "chevron-down" : "chevron-up", label: t(up ? "pageDown" : "pageUp"), fn: function () { movePage(name); } }]);
+  }
+  /* long press with finger or mouse, right click or the menu key */
+  function bindHold() {
+    var link = null, x = 0, y = 0, timer = 0, held = false;
+    var pageAt = function (e) { return e.target.closest && e.target.closest("[data-page]"); };
+    var stop = function () { clearTimeout(timer); link = null; };
+    var open = function (a) {
+      stop();
+      if (held) return;
+      held = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      pageMenu(a);
+    };
+    document.addEventListener("pointerdown", function (e) {
+      stop();
+      held = false;
+      link = e.button === 0 ? pageAt(e) : null;
+      if (!link) return;
+      x = e.clientX; y = e.clientY;
+      timer = setTimeout(open, 500, link);
+    }, true);
+    document.addEventListener("pointermove", function (e) { if (link && Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 12) stop(); }, true);
+    ["pointerup", "pointercancel", "scroll"].forEach(function (n) { document.addEventListener(n, stop, true); });
+    // the finger goes up: no tap on the link and none that closes the menu
+    document.addEventListener("touchend", function (e) { if (held && pageAt(e)) e.preventDefault(); }, { capture: true, passive: false });
+    document.addEventListener("click", function (e) {
+      if (!held || !pageAt(e)) return;
+      held = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    document.addEventListener("contextmenu", function (e) {
+      var a = pageAt(e);
+      if (!a) return;
+      e.preventDefault();
+      open(a);
+      if (e.button !== 0) held = false; // no click follows a right click
+    }, true);
+    document.addEventListener("dragstart", function (e) { if (pageAt(e)) e.preventDefault(); }, true);
+  }
   function roomCount(room) { return (S.byRoom[room] || []).length || ""; }
 
   function navLink(href, icon, label, active, count, extra, alert) {
@@ -1234,13 +1316,14 @@
       return navLink(roomUrl(r.name), icon, r.label, roomActive(r), degText(f.temp), ' data-nroom="' + esc(r.name) + '"', f.open.length + f.trouble.length > 0 && !isTechnical(r.name));
     };
     var roomActive = function (r) { return S.view === "room" && S.room === r.name; };
+    var pageNav = function (href, icon, label, on, extra) { return navLink(href, icon, label, on, undefined, extra); };
     var anyTechActive = tech.some(roomActive);
     return '<aside class="fhth-side">' +
       '<a class="fhth-brand" href="' + esc(fhemUrl("#fresh-start")) + '"><div class="fhth-logo">F</div><div><b>FHEM</b><small>' + esc(t("home")) +
       (total ? " · " + total + " " + esc(t("devices")) : "") + "</small></div></a>" +
       '<button class="fhth-searchbtn" data-act="palette">' + ic("search", "sm") + " " + esc(t("search")) + ' <span class="fhth-kbd">' + (/Mac/.test(navigator.platform) ? "⌘ K" : "Strg K".replace("Strg", LANG === "DE" ? "Strg" : "Ctrl")) + "</span></button>" +
       navLink(fhemUrl("#fresh-start"), "house", t("start"), S.view === "start") +
-      navLink(fhemUrl("#fresh-favorites"), "star", t("favorites"), S.view === "favorites", S.favorites.length || "") + pageLinks(navLink) +
+      navLink(fhemUrl("#fresh-favorites"), "star", t("favorites"), S.view === "favorites", S.favorites.length || "") + pageLinks(pageList(true), pageNav) +
       '<div class="fhth-navlabel">' + esc(t("rooms")) + "</div>" +
       home.map(function (r) { return roomLink(r, roomIcon(r.name)); }).join("") +
       (tech.length ? '<button class="fhth-nav" data-act="morerooms">' + ic(anyTechActive ? "chevron-down" : "chevron-right") + ' <span class="t">' + esc(t("moreRooms")) + '</span><span class="cnt">' + tech.length + "</span></button>" +
@@ -1248,7 +1331,8 @@
         tech.map(function (r) { return navLink(roomUrl(r.name), "layers", r.label, roomActive(r), roomCount(r.name)); }).join("") + "</div>" : "") +
       '<div class="fhth-navlabel">' + esc(t("system")) + "</div>" +
       navLink(fhemUrl("?room=all"), "layout-grid", t("allDevices"), S.view === "all", total) +
-      navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount()) +
+      pageLinks(pageList(false), pageNav) +
+      (hasEditor() ? "" : navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount())) +
       navLink(fhemUrl("#fresh-log"), "activity", t("events"), S.view === "log") +
       navLink(fhemUrl("#fresh-charts"), "chart-line", t("charts"), S.view === "charts") +
       navLink(fhemUrl("#fresh-settings"), "settings", t("settings"), S.view === "settings") +
@@ -2690,9 +2774,10 @@
     return viewSwitch() + '<button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>";
   }
   function roomChips(room) {
+    var chips = pageList(true).concat(pageList(false).filter(function (r) { return r.name === room; }));
     return '<div class="fhth-roomscroll">' + homeRooms().map(function (r) {
       return '<a class="fhth-chip' + (r.name === room ? " active" : "") + '" href="' + esc(roomUrl(r.name)) + '">' + ic(roomIcon(r.name), "sm") + " " + esc(r.label) + "</a>";
-    }).join("") + pageLinks(function (href, icon, label, on) { return '<a class="fhth-chip' + (on ? " active" : "") + '" href="' + esc(href) + '">' + ic(icon, "sm") + " " + esc(label) + "</a>"; }) + "</div>";
+    }).join("") + pageLinks(chips, function (href, icon, label, on, extra) { return '<a class="fhth-chip' + (on ? " active" : "") + '" href="' + esc(href) + '"' + extra + ">" + ic(icon, "sm") + " " + esc(label) + "</a>"; }) + "</div>";
   }
   /* the page of a module over the whole width. FHEMWEB starts the module
      itself on a full page load: its node only moves here (nothing runs twice) */
@@ -2725,7 +2810,7 @@
   function renderPage(dev, label, content) {
     // drawn again (new devices, new names): a page that runs stays as it is
     var same = app && qa(".fhth-page", app).filter(function (n) { return n.getAttribute("data-dev") === dev.name; })[0];
-    var box = mount({ wide: true, page: same, crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(S.room),
+    var box = mount({ wide: true, page: same, tab: S.pages.indexOf(dev.name) >= 0 ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(S.room),
       phoneExtra: Net.html() + '<span class="sp"></span><a class="fhth-iconbtn" aria-label="' + esc(t("settings")) + '" href="' + esc(detailUrl(dev.name)) + '">' + ic("settings") + "</a>" });
     var node = content && S.pageNode, page = same || el("div", { "class": "fhth-page", "data-dev": dev.name });
     box.appendChild(page);
@@ -3886,7 +3971,8 @@
     }).join(""));
     app.appendChild(menu);
     var r = anchor.getBoundingClientRect();
-    menu.style.top = (r.bottom + window.scrollY + 6) + "px";
+    var below = r.bottom + 6 + menu.offsetHeight <= window.innerHeight || r.top < menu.offsetHeight + 6;
+    menu.style.top = (window.scrollY + (below ? r.bottom + 6 : r.top - menu.offsetHeight - 6)) + "px";
     menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + "px";
     var close = function (e) { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("mousedown", close); } };
     setTimeout(function () { document.addEventListener("mousedown", close); }, 0);
@@ -4174,7 +4260,7 @@
     S.listeners.push(S.redraw);
   }
   function pagesHtml() {
-    var links = pageLinks(function (href, icon, label) { return '<a class="fhth-row" data-key="' + esc(href) + '" href="' + esc(href) + '">' + ic(icon) + '<span class="n">' + esc(label) + "</span>" + ic("chevron-right", "sm go") + "</a>"; });
+    var links = pageLinks(pageList(true), function (href, icon, label, on, extra) { return '<a class="fhth-row" data-key="' + esc(href) + '" href="' + esc(href) + '"' + extra + ">" + ic(icon) + '<span class="n">' + esc(label) + "</span>" + ic("chevron-right", "sm go") + "</a>"; });
     return links ? groupHtml("layout-grid", t("pages"), "", links) : "";
   }
   function renderRoomsPhone() {
@@ -4191,12 +4277,15 @@
   function renderMorePhone() {
     S.view = "more";
     var box = mount({ crumbs: crumbs({ icon: "settings", items: [esc(t("more"))] }), phoneTitle: t("more"), tab: "more" });
-    var link = function (href, icon, label) { return '<a class="fhth-ctlrow" href="' + esc(href) + '" style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
-    box.innerHTML = '<div class="fhth-card fhth-panel">' + link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(link) + link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
-      link(fhemUrl("#fresh-automations"), "workflow", t("automations")) + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
+    var link = function (href, icon, label, on, extra) { return '<a class="fhth-ctlrow" href="' + esc(href) + '"' + (extra || "") + ' style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
+    var links = function () { return link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
+      pageLinks(pageList(false), link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations"))); };
+    box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
       '<button class="fhth-ctlrow" data-act="add" style="width:100%;justify-content:flex-start;gap:12px">' + ic("plus") + '<span class="fhth-lbl">' + esc(t("addDevice")) + "</span></button>" +
       '<button class="fhth-ctlrow fhth-save fhth-keep-hidden" data-act="save" style="width:100%">' + ic("save") + " " + esc(t("save")) + "</button>" +
       link(location.pathname + "?fresh_ui=off", "monitor", t("classic")) + "</div>";
+    S.redraw = function () { q(".fhth-morelinks", box).innerHTML = links(); };
+    S.listeners.push(S.redraw);
     watchSave();
   }
   function renderAll(content) {
@@ -4727,6 +4816,7 @@
     window.addEventListener("pagehide", House.store);
     if (history.scrollRestoration) history.scrollRestoration = "manual";
     bindSwipe();
+    bindHold();
     Bubble.bind();
     // the f18 colour sheet (links, svg fill with !important) would override the theme
     var muteF18 = function () { qa("style#f18_css").forEach(function (st) { st.media = "not all"; }); };

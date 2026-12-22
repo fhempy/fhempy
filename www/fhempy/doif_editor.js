@@ -848,7 +848,7 @@
       startedBy: "Startet bei", checkedOnly: "geprüft", trueNow: "trifft gerade zu", falseNow: "trifft gerade nicht zu",
       runCase: "Diesen Fall jetzt ausführen", quick: "Schnellstart", quickSub: "Wähle ein Rezept, fhempy fragt nur noch nach den Geräten.",
       suggestions: "Vorschläge aus deinem Alltag", accept: "Übernehmen", reject: "Nein danke", habitModel: "Dieser Vorschlag entscheidet mit vielen Werten in habits und kann nur so übernommen werden", allAuto: "Deine Automations",
-      f_all: "Alle", f_on: "Aktiv", f_off: "Aus", f_paused: "Pausiert", f_hint: "Mit Hinweisen", newAuto: "Neue Automation",
+      f_all: "Alle", f_on: "Aktiv", f_off: "Aus", f_paused: "Pausiert", f_hint: "Mit Hinweisen", findAuto: "Name oder geschaltetes Gerät", byRoom: "Nach Raum", byDevice: "Nach Gerät", switches_: "Schaltet „{q}“", otherHits: "Weitere Treffer", switchesNone: "Schaltet kein Gerät", noHit: "Keine Automation gefunden", newAuto: "Neue Automation",
       r_empty: "Leer beginnen", r_emptyD: "Alles selbst zusammenstellen",
       r_motion: "Licht bei Bewegung", r_motionD: "Bewegung → Licht an, nach 3 Min. ohne Bewegung aus",
       r_schedule: "Zeitplan", r_scheduleD: "Werktags um 7:00 an, um 22:00 aus",
@@ -920,7 +920,7 @@
       startedBy: "Starts on", checkedOnly: "checked", trueNow: "true right now", falseNow: "not true right now",
       runCase: "Run this case now", quick: "Quick start", quickSub: "Pick a recipe, fhempy only asks for the devices.",
       suggestions: "Suggestions from your daily routine", accept: "Accept", reject: "No thanks", habitModel: "This suggestion decides with many values in habits and can only be accepted as it is", allAuto: "Your automations",
-      f_all: "All", f_on: "Active", f_off: "Off", f_paused: "Paused", f_hint: "With hints", newAuto: "New automation",
+      f_all: "All", f_on: "Active", f_off: "Off", f_paused: "Paused", f_hint: "With hints", findAuto: "Name or switched device", byRoom: "By room", byDevice: "By device", switches_: "Switches “{q}”", otherHits: "Other matches", switchesNone: "Switches no device", noHit: "No automation found", newAuto: "New automation",
       r_empty: "Start empty", r_emptyD: "Put it together yourself",
       r_motion: "Light on motion", r_motionD: "Motion → light on, off after 3 min without motion",
       r_schedule: "Schedule", r_scheduleD: "On at 7:00 on workdays, off at 22:00",
@@ -3037,7 +3037,7 @@
   /* ---------------------------------------------------------- start page */
 
   function renderHome($body) {
-    var rules = S.overview.rules || [], q = S.filter.toLowerCase(), health = S.overview.health || [], h = "", f = S.listFilter || "all";
+    var rules = S.overview.rules || [], words = plain(S.filter).split(/\s+/).filter(Boolean), byDevice = storageGet("group") === "device", health = S.overview.health || [], h = "", f = S.listFilter || "all";
     h += '<div class="hm-sec"><div class="hm-h"><b>' + esc(t("quick")) + "</b><span>" + esc(t("quickSub")) + '</span></div><div class="hm-rec">' + RECIPES.map(function (r) {
       return '<div class="hm-r" data-recipe="' + r + '"><div class="ic">' + icon(RECIPE_ICON[r]) + '</div><div class="n">' + esc(t("r_" + r)) + '</div><div class="d">' + esc(t("r_" + r + "D")) + "</div></div>";
     }).join("") + "</div></div>";
@@ -3051,40 +3051,76 @@
     }
     var warn = health.filter(function (x) { return x.severity !== "info"; });
     if (warn.length) h += '<div class="rg-hint" data-act="tab" data-tab="health" style="cursor:pointer">' + icon("warn") + "<span>" + esc(t("health")) + ": " + esc(t("hints", { n: warn.length })) + "</span></div>";
-    h += '<div class="hm-h" style="margin-top:6px"><b>' + esc(t("allAuto")) + '</b></div><div class="hm-bar"><div class="st-search" style="margin:0;flex:1;max-width:380px">' + icon("search", "s") + '<input data-filter placeholder="' + attr(t("search")) + '" value="' + attr(S.filter) + '"></div>' +
-      '<div class="st-chips">' + ["all", "on", "off"].concat(Object.keys((S.overview && S.overview.paused) || {}).length ? ["paused"] : []).concat(["hint"]).map(function (k) { return '<span class="st-chip' + (f === k ? " on" : "") + '" data-lf="' + k + '">' + esc(t("f_" + k)) + "</span>"; }).join("") + "</div>" + (window.freshUiViewSwitch ? window.freshUiViewSwitch() : "") + "</div>";
+    h += '<div class="hm-h" style="margin-top:6px"><b>' + esc(t("allAuto")) + '</b></div><div class="hm-bar"><div class="st-search" style="margin:0;flex:1;max-width:380px">' + icon("search", "s") + '<input data-filter placeholder="' + attr(t("findAuto")) + '" value="' + attr(S.filter) + '"></div>' +
+      '<div class="st-chips">' + ["all", "on", "off"].concat(Object.keys((S.overview && S.overview.paused) || {}).length ? ["paused"] : []).concat(["hint"]).map(function (k) { return '<span class="st-chip' + (f === k ? " on" : "") + '" data-lf="' + k + '">' + esc(t("f_" + k)) + "</span>"; }).join("") + "</div>" +
+      '<div class="st-chips hm-by">' + ["room", "device"].map(function (k) { var on = byDevice === (k === "device"); return '<button type="button" class="st-chip' + (on ? " on" : "") + '" aria-pressed="' + on + '" data-by="' + k + '">' + esc(t(k === "room" ? "byRoom" : "byDevice")) + "</button>"; }).join("") + "</div>" + (window.freshUiViewSwitch ? window.freshUiViewSwitch() : "") + "</div>";
     if (!rules.length) h += '<div class="rg-card rg-mu">' + esc(t("nothingYet")) + "</div>";
-    var groups = {};
-    rules.forEach(function (r) {
-      var text = (r.name + " " + r.alias + " " + r.comment + " " + r.room + " " + r.reads.join(" ") + " " + r.writes.join(" ")).toLowerCase();
-      if (q && text.indexOf(q) < 0) return;
-      var problems = health.filter(function (x) { return x.rules.indexOf(r.name) >= 0 && x.severity !== "info"; }).length;
-      if (f === "on" && r.disabled) return;
-      if (f === "off" && !r.disabled) return;
-      if (f === "paused" && !pausedUntil(r.name)) return;
-      if (f === "hint" && !problems) return;
-      r._problems = problems;
-      var room = (r.room || "").split(",").filter(function (x) { return x && x !== "Automations" && x !== "Regeln" && x !== "fhempy"; })[0] || t("noRoom");
-      (groups[room] = groups[room] || []).push(r);
+    var shown = rules.filter(function (r) {
+      if (words.length && !found(ruleText(r), words)) return false;
+      r._problems = health.filter(function (x) { return x.rules.indexOf(r.name) >= 0 && x.severity !== "info"; }).length;
+      return f === "on" ? !r.disabled : f === "off" ? r.disabled : f === "paused" ? pausedUntil(r.name) : f === "hint" ? r._problems : true;
     });
-    Object.keys(groups).sort().forEach(function (room) {
-      h += '<div class="rg-sh">' + esc(room) + '</div><div class="hm-grid">';
-      groups[room].forEach(function (r) {
-        var share = r.type === "DOIF" ? (r.visual === r.total ? "" : '<span class="rg-badge">' + esc(t("codeParts", { n: r.total - r.visual })) + "</span>") : '<span class="rg-badge v">' + esc(r.type) + "</span>";
-        var reads = r.reads.slice(0, 3).map(devLabel).join(", "), writes = r.writes.slice(0, 3).map(devLabel).join(", ");
-        h += '<div class="hm-card' + (r.disabled ? " off" : "") + '" data-act="open" data-rule="' + attr(r.name) + '"><div class="t"><div class="n">' + esc(r.alias || r.name) + '</div>' + (r.disabled ? "" : '<button type="button" class="hm-pz" data-act="pause" data-rule="' + attr(r.name) + '" title="' + attr(t("pause")) + '">' + icon("pause", "s") + "</button>") + '<button class="rg-toggle' + (r.disabled ? "" : " on") + '" data-act="toggle" data-rule="' + attr(r.name) + '"></button></div>' +
-          (pausedUntil(r.name) ? '<div><span class="rg-badge v hm-pzb">' + icon("pause", "s") + esc(t("pausedUntil", { t: ago(pausedUntil(r.name)) })) + '</span> <button type="button" class="st-btn sm" data-act="resume" data-rule="' + attr(r.name) + '">' + esc(t("resume")) + "</button></div>" : "") +
-          '<div class="flow">' + (reads ? '<span class="a">' + icon("bolt", "s") + esc(reads) + "</span>" : "") + (writes ? '<span class="b">' + icon("play", "s") + esc(writes) + "</span>" : "") + "</div>" +
-          (r.comment ? '<div class="d">' + esc(r.comment) + "</div>" : "") +
-          '<div class="f">' + (r._problems ? '<span class="rg-badge a">' + icon("warn", "s") + r._problems + "</span>" : "") + share + '<span class="rg-mu rg-small rg-ml">' + esc(t("lastRun", { t: ago(r.last) })) + "</span></div></div>";
-      });
-      h += "</div>";
+    if (rules.length && !shown.length) h += '<div class="rg-card rg-mu">' + esc(t("noHit")) + "</div>";
+    (byDevice ? deviceGroups(shown, words) : roomGroups(shown, words, S.filter.trim())).forEach(function (g) {
+      h += '<div class="rg-sh' + (g.main ? " hm-main" : "") + '">' + esc(g.title) + '</div><div class="hm-grid">' +
+        g.rules.map(function (r) { return ruleCard(r, words, g.device); }).join("") + "</div>";
     });
     $body.html(h);
     $body.find("[data-filter]").on("input", function () {
       S.filter = this.value; var pos = this.selectionStart;
       renderHome($body); var el = $body.find("[data-filter]")[0]; el.focus(); el.setSelectionRange(pos, pos);
     });
+  }
+
+  /* search: all words have to be there, in any order; "kueche" finds "Küche" */
+  function plain(text) { return translit(text).toLowerCase(); }
+  function found(text, words) { return words.every(function (w) { return text.indexOf(w) >= 0; }); }
+  function deviceText(name) { return plain(devLabel(name) + " " + name); }
+  function ruleText(r) {
+    return plain([r.name, r.alias, r.comment, r.room].join(" ")) + " " + r.reads.concat(r.writes).map(deviceText).join(" ");
+  }
+  function switchedHits(r, words) {
+    return words.length ? r.writes.filter(function (d) { return found(deviceText(d), words); }) : [];
+  }
+  function byTitle(x, y) { return x.title.localeCompare(y.title, undefined, { sensitivity: "base", numeric: true }); }
+  /* one group for each switched device: an automation that switches several
+     devices stands in each of them, a search shows the devices found first */
+  function deviceGroups(rules, words) {
+    var groups = {}, none = [], any = rules.some(function (r) { return switchedHits(r, words).length; });
+    rules.forEach(function (r) {
+      var list = any ? switchedHits(r, words) : r.writes;
+      if (!list.length) none.push(r);
+      list.forEach(function (d) { (groups["_" + d] = groups["_" + d] || { title: devLabel(d), device: d, rules: [] }).rules.push(r); });
+    });
+    var out = Object.keys(groups).map(function (k) { return groups[k]; }).sort(byTitle);
+    return none.length ? out.concat({ title: t(any ? "otherHits" : "switchesNone"), rules: none }) : out;
+  }
+  /* groups by room; a search shows the automations that switch a device of
+     this name first */
+  function roomGroups(rules, words, text) {
+    var groups = {}, main = [];
+    rules.forEach(function (r) {
+      if (switchedHits(r, words).length) { main.push(r); return; }
+      var room = (r.room || "").split(",").filter(function (x) { return x && x !== "Automations" && x !== "Regeln" && x !== "fhempy"; })[0] || t("noRoom");
+      (groups["_" + room] = groups["_" + room] || { title: room, rules: [] }).rules.push(r);
+    });
+    var out = Object.keys(groups).map(function (k) { return groups[k]; }).sort(byTitle);
+    if (!main.length) return out;
+    var rest = out.reduce(function (all, g) { return all.concat(g.rules); }, []);
+    return [{ title: t("switches_", { q: text }), main: true, rules: main }].concat(rest.length ? { title: t("otherHits"), rules: rest } : []);
+  }
+  function ruleCard(r, words, device) {
+    var share = r.type === "DOIF" ? (r.visual === r.total ? "" : '<span class="rg-badge">' + esc(t("codeParts", { n: r.total - r.visual })) + "</span>") : '<span class="rg-badge v">' + esc(r.type) + "</span>";
+    // the device looked for comes first, it may be the tenth of the automation
+    var hits = device ? [device] : switchedHits(r, words);
+    var switched = hits.concat(r.writes.filter(function (d) { return hits.indexOf(d) < 0; }));
+    var writes = switched.slice(0, 3).map(function (d) { return hits.indexOf(d) >= 0 ? "<b>" + esc(devLabel(d)) + "</b>" : esc(devLabel(d)); }).join(", ") + (switched.length > 3 ? " +" + (switched.length - 3) : "");
+    var reads = r.reads.slice(0, 3).map(devLabel).join(", ") + (r.reads.length > 3 ? " +" + (r.reads.length - 3) : "");
+    return '<div class="hm-card' + (r.disabled ? " off" : "") + '" data-act="open" data-rule="' + attr(r.name) + '"><div class="t"><div class="n">' + esc(r.alias || r.name) + '</div>' + (r.disabled ? "" : '<button type="button" class="hm-pz" data-act="pause" data-rule="' + attr(r.name) + '" title="' + attr(t("pause")) + '">' + icon("pause", "s") + "</button>") + '<button class="rg-toggle' + (r.disabled ? "" : " on") + '" data-act="toggle" data-rule="' + attr(r.name) + '"></button></div>' +
+      (pausedUntil(r.name) ? '<div><span class="rg-badge v hm-pzb">' + icon("pause", "s") + esc(t("pausedUntil", { t: ago(pausedUntil(r.name)) })) + '</span> <button type="button" class="st-btn sm" data-act="resume" data-rule="' + attr(r.name) + '">' + esc(t("resume")) + "</button></div>" : "") +
+      '<div class="flow">' + (reads ? '<span class="a" title="' + attr(r.reads.map(devLabel).join(", ")) + '">' + icon("bolt", "s") + esc(reads) + "</span>" : "") + (writes ? '<span class="b" title="' + attr(switched.map(devLabel).join(", ")) + '">' + icon("play", "s") + "<i>" + writes + "</i></span>" : "") + "</div>" +
+      (r.comment ? '<div class="d">' + esc(r.comment) + "</div>" : "") +
+      '<div class="f">' + (r._problems ? '<span class="rg-badge a">' + icon("warn", "s") + r._problems + "</span>" : "") + share + '<span class="rg-mu rg-small rg-ml">' + esc(t("lastRun", { t: ago(r.last) })) + "</span></div></div>";
   }
   function cssHome() {
     if ($("#fhempyHomeCss").length) return;
@@ -3111,6 +3147,7 @@
       ".hm-card .t{display:flex;align-items:center;gap:10px}.hm-card .n{font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}" +
       ".hm-card .flow{display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px}.hm-card .flow span{display:inline-flex;gap:4px;align-items:center;padding:2px 8px;border-radius:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       ".hm-card .flow .a{background:var(--amber2,#FFF6E5);color:var(--amber4,#8A5300)}.hm-card .flow .b{background:var(--green2,#E9F7EF);color:var(--green4,#11643D)}" +
+      ".hm-card .flow i{font-style:normal;min-width:0;overflow:hidden;text-overflow:ellipsis}.hm-by .st-chip{font-family:inherit}" +
       ".hm-card .d{color:var(--mu);font-size:12.5px}.hm-card .f{display:flex;gap:6px;align-items:center;margin-top:auto}" +
       "@media (max-width:820px){.hm-rec{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:44%;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}.hm-r{scroll-snap-align:start}.hm-grid{grid-template-columns:1fr}}" +
       "</style>");
@@ -3576,6 +3613,7 @@
     $root.on("click", "[data-tab]", function () { S.tab = $(this).data("tab"); storageSet("tab", S.tab); render(); });
     $root.on("click", "[data-recipe]", function () { newFromRecipe($(this).data("recipe")); });
     $root.on("click", "[data-lf]", function () { S.listFilter = $(this).data("lf"); render(); });
+    $root.on("click", "[data-by]", function () { storageSet("group", $(this).data("by")); render(); });
     $root.on("click", "[data-habit-edit]", function (e) {
       e.stopPropagation();
       newFromHabit($(this).attr("data-dev"), $(this).data("n"));
