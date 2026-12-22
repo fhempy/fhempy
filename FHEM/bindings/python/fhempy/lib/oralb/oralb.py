@@ -643,6 +643,10 @@ class oralb(generic.FhemModule):
         model = protocol.parse_model(data)
         if not model:
             return {}
+        if self._protocol is not None:
+            # model, protocol and firmware come from the advertisement, some
+            # brushes report other versions here: the readings would alternate
+            return {}
         self._protocol = model["protocol"]
         return {
             "model": protocol.model_name(model["model"]),
@@ -663,6 +667,7 @@ class oralb(generic.FhemModule):
             "brushing_modes": ",".join(
                 protocol.mode_name(self._protocol, mode)
                 for mode in protocol.parse_modes(data)
+                if mode in protocol.BRUSHING_MODES_IO
             )
         }
 
