@@ -402,3 +402,39 @@ async def test_weak_signal_reported(module, mocker):
     assert "signal -96 dBm" in readings()["last_setting"]
     assert "ESPHome Bluetooth proxy" in readings()["last_setting"]
     assert readings()["pending_settings"] == "sync_time now"
+
+
+def stored_session(end, duration=120):
+    protocol = module_protocol()
+    start = end - datetime.timedelta(seconds=duration)
+    data = protocol.build_clock(start) + bytes([5, 0, 120, 0x80])
+    return data + duration.to_bytes(2, "little") + bytes([0] * 9 + [0, 80, 0, 0])
+
+
+@pytest.mark.asyncio
+async def test_missed_session_is_counted_once(module, mocker):
+    # noon: independent of the time of day the test runs
+    noon = datetime.datetime.now().astimezone().replace(hour=12, minute=0, second=0)
+    protocol = module_protocol()
+    assert readings()["sessions_today"] == 0
+
+    client = FakeClient(brush_values())
+    client.values[protocol.SESSION] = stored_session(noon)
+    await module._read_all(client)
+    await module._read_all(client)
+    assert readings()["sessions_today"] == 1
+    assert readings()["last_brushed"].endswith("12:00:00")
+
+    # seen in the advertisements and read from the brush afterwards
+    later = noon + datetime.timedelta(hours=1)
+    module._last_brushed = later.replace(tzinfo=None) + datetime.timedelta(seconds=12)
+    await module._count_session(1)
+    client.values[protocol.SESSION] = stored_session(later)
+    await module._read_all(client)
+    assert readings()["sessions_today"] == 2
+
+    # yesterday's session doesn't count
+    module._last_brushed = None
+    client.values[protocol.SESSION] = stored_session(noon - datetime.timedelta(days=1))
+    await module._read_all(client)
+    assert readings()["sessions_today"] == 2

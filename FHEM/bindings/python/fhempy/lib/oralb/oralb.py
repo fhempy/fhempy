@@ -33,6 +33,10 @@ SESSION_END_DELAY = 10
 SESSION_RESUME = 60
 # a session shorter than this doesn't count (switched on by accident)
 MIN_SESSION = 10
+# the stored session is the one seen in the advertisements if both ended
+# within this time
+SAME_SESSION = 120
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 # a connection rarely works below this signal strength (dBm)
 WEAK_SIGNAL = -88
 # advertisement values which become readings
@@ -173,6 +177,8 @@ class oralb(generic.FhemModule):
         self._brushing_time = 0
         self._resumed = False
         self._session_end = 0
+        # wall clock end of the last session, seen or read from the brush
+        self._last_brushed = None
         self._end_handle = None
         self._update_lock = asyncio.Lock()
         self._errors = utils.ErrorLogger(logger)
@@ -222,6 +228,7 @@ class oralb(generic.FhemModule):
         )
         # nothing read yet: read everything when the brush shows up
         self._read_due = not await fhem.ReadingsVal(self.hash["NAME"], "model", "")
+        await self._restore_sessions()
         self._schedule_midnight()
         self._scanner = ble_scanner.BleScanner.get_instance(self.logger)
         self._scanner.add_callback(self._advertisement)
@@ -410,8 +417,9 @@ class oralb(generic.FhemModule):
         self._end_handle = None
         self._brushing = False
         self._session_end = time.monotonic()
-        if self._brushing_time >= MIN_SESSION and not self._resumed:
-            self.create_async_task(self._count_session())
+        if self._brushing_time >= MIN_SESSION:
+            self._last_brushed = datetime.datetime.now()
+            self.create_async_task(self._count_session(0 if self._resumed else 1))
         self._resumed = False
         if self._attr_read_after_brushing == "on":
             # the brush stores the session shortly after
@@ -423,7 +431,41 @@ class oralb(generic.FhemModule):
         self._read_due = True
         self._connect_if_awake()
 
-    async def _count_session(self):
+    async def _restore_sessions(self):
+        """The counter is always there, also before the first session."""
+        name = self.hash["NAME"]
+        try:
+            self._last_brushed = datetime.datetime.strptime(
+                await fhem.ReadingsVal(name, "last_brushed", ""), TIME_FORMAT
+            )
+        except ValueError:
+            self._last_brushed = None
+        if await fhem.ReadingsVal(name, "sessions_today", "") == "":
+            await fhem.readingsSingleUpdate(self.hash, "sessions_today", 0, 1)
+        else:
+            # fhempy didn't run at midnight
+            await self._reset_sessions_today()
+
+    async def _count_stored_session(self, session, clock_offset):
+        """Counts a session which wasn't seen in the advertisements (weak
+        signal, connected to the app or the charger)."""
+        end = session["start"] + datetime.timedelta(
+            seconds=session["duration"] - clock_offset
+        )
+        end = end.astimezone().replace(tzinfo=None)
+        if (
+            session["duration"] < MIN_SESSION
+            or end.date() != datetime.date.today()
+            or (
+                self._last_brushed is not None
+                and (end - self._last_brushed).total_seconds() < SAME_SESSION
+            )
+        ):
+            return
+        self._last_brushed = end
+        await self._count_session(1)
+
+    async def _count_session(self, number):
         today = datetime.date.today().isoformat()
         name = self.hash["NAME"]
         count = 0
@@ -431,7 +473,10 @@ class oralb(generic.FhemModule):
             count = int(await fhem.ReadingsVal(name, "sessions_today", 0) or 0)
         await fhem.readingsBeginUpdate(self.hash)
         try:
-            await fhem.readingsBulkUpdate(self.hash, "sessions_today", count + 1)
+            await fhem.readingsBulkUpdate(self.hash, "sessions_today", count + number)
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, "last_brushed", self._last_brushed.strftime(TIME_FORMAT)
+            )
             await fhem.readingsBulkUpdateIfChanged(self.hash, "sessions_date", today)
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
@@ -636,8 +681,15 @@ class oralb(generic.FhemModule):
             data = await self._read(client, available, uuid)
             if data:
                 values.update(parse(data))
-        if values:
-            await self._update_readings_if_changed(values)
+        if not values:
+            return
+        previous = await fhem.ReadingsVal(self.hash["NAME"], "last_session_start", "")
+        await self._update_readings_if_changed(values)
+        if values.get("last_session_start", previous) != previous:
+            await self._count_stored_session(
+                protocol.parse_session(data, self._protocol),
+                values.get("clock_offset", 0),
+            )
 
     def _model_readings(self, data):
         model = protocol.parse_model(data)
@@ -704,7 +756,7 @@ class oralb(generic.FhemModule):
         values = {
             "last_session_start": session["start"]
             .astimezone()
-            .strftime("%Y-%m-%d %H:%M:%S"),
+            .strftime(TIME_FORMAT),
             "last_session_duration": session["duration"],
             "last_session_target": session["target"],
             "last_session_mode": session["mode"],
