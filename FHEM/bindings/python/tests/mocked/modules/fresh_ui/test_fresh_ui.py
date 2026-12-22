@@ -367,6 +367,13 @@ async def test_query_log_modules(mocker):
 
 def test_power_readings_like_dashboard():
     """Fresh UI and the dashboard know the same readings with the power in W"""
-    script = Path(__file__).parents[7] / "www/fhempy/fresh_ui.js"
+    script = WWW / "fresh_ui.js"
     names = re.search(r"var POWER_R = (\[[^\]]*\]);", script.read_text("utf-8"))
     assert tuple(json.loads(names.group(1))) == model.POWER_READINGS
+
+
+def test_page_change_is_not_hidden():
+    """a local variable with the name of go() breaks every page change after it"""
+    script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
+    assert len(re.findall(r"function go\(", script)) == 1
+    assert not re.search(r"\b(var|let|const) (\w+ = [^;\n]*, )?go\b", script)

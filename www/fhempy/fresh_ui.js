@@ -27,7 +27,7 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
-  var CSS_HASH = "2ce23dd294";
+  var CSS_HASH = "aee7b31808";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -2014,23 +2014,23 @@
     if (r.closest(".fhth-cmdform")) return fmtNum(val, 1); // a command shows what it sends
     return sliderText(r.getAttribute("data-set") || "", val, { min: +r.min, max: +r.max }, r.classList.contains("ct"));
   }
-  /* while a slider moves its value stands above the handle */
+  /* while a slider moves its value stands above the handle, never on top of
+     the name and the value the card shows */
   var Bubble = (function () {
-    var node = null, timer = 0, card = null;
+    var node = null, timer = 0;
     function show(r) {
       clearTimeout(timer);
-      // the same value in the card would be half covered
-      card = r.closest(".fhth-ctl");
-      if (card) card.classList.add("moving");
       if (!node) node = el("div", { "class": "fhth-bubble", "aria-hidden": "true" });
       if (!node.isConnected) app.appendChild(node);
       node.textContent = rangeText(r);
       node.classList.add("on");
       var box = r.getBoundingClientRect(), half = node.offsetWidth / 2, x = box.left + 2 + (r.value - r.min) / (r.max - r.min || 1) * (box.width - 4);
       node.style.left = Math.round(Math.max(half + 4, Math.min(x, document.documentElement.clientWidth - half - 4))) + "px";
-      node.style.top = Math.round(box.top + box.height / 2 - 26 - node.offsetHeight) + "px";
+      var card = r.closest(".fhth-ctl, .fhth-dev"), head = card && q(".fhth-ctlhead, .row", card);
+      var bottom = Math.min(box.top + box.height / 2 - 26, head ? head.getBoundingClientRect().top - 2 : Infinity);
+      node.style.top = Math.round(Math.max(4, bottom - node.offsetHeight)) + "px";
     }
-    function hide() { clearTimeout(timer); timer = setTimeout(function () { if (node) node.classList.remove("on"); if (card) card.classList.remove("moving"); }, 500); }
+    function hide() { clearTimeout(timer); timer = setTimeout(function () { if (node) node.classList.remove("on"); }, 500); }
     function bind() {
       var isRange = function (e) { return e.target.matches && e.target.matches(".fhth-range"); };
       document.addEventListener("input", function (e) { if (isRange(e)) show(e.target); });
@@ -2046,7 +2046,7 @@
       if (!r.matches || !r.matches(".fhth-range")) return;
       S.drag = r;
       r.style.setProperty("--p", ((r.value - r.min) / (r.max - r.min) * 100) + "%");
-      var row = r.closest(".fhth-row"), s = row && q(".s", row), head = r.closest(".fhth-ctl"), b = head && q(".fhth-ctlhead b", head);
+      var row = r.closest(".fhth-row, .fhth-dev"), s = row && q(".s, .state", row), head = r.closest(".fhth-ctl"), b = head && q(".fhth-ctlhead b", head);
       if (s && !r.hasAttribute("data-plain")) s.textContent = rangeText(r);
       if (b) b.textContent = rangeText(r);
     });
@@ -3365,8 +3365,8 @@
         return '<div class="ln"><select class="fhth-field val" aria-label="' + esc(c) + '">' + list.map(function (o) { return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + ">" + esc(o.replace(/#/g, " ")) + "</option>"; }).join("") + "</select>" + send + "</div>";
       }
       function runCommand(c) {
-        var go = function (ok) { if (ok) { cmdLast = c.split(" ")[0]; setCommand(dev, c); } };
-        if (RISKY.test(c)) confirmBox(t("cmdSure", { c: c }), t("run"), true).then(go); else go(true);
+        var send = function (ok) { if (ok) { cmdLast = c.split(" ")[0]; setCommand(dev, c); } };
+        if (RISKY.test(c)) confirmBox(t("cmdSure", { c: c }), t("run"), true).then(send); else send(true);
       }
       function usesHtml() {
         var items = uses.map(function (u) {
@@ -4203,11 +4203,11 @@
     });
   }
   function openInstaller(opts) {
-    var go = function () { if (typeof window.fhempyModules === "function") window.fhempyModules("", opts); };
-    if (typeof window.fhempyModules === "function") { go(); return; }
+    var open = function () { if (typeof window.fhempyModules === "function") window.fhempyModules("", opts); };
+    if (typeof window.fhempyModules === "function") { open(); return; }
     var s = document.createElement("script");
     s.src = root + "/fhempy/modules.js?v=" + encodeURIComponent(VERSION);
-    s.onload = go;
+    s.onload = open;
     document.head.appendChild(s);
   }
   function manualDefine() {
@@ -4295,18 +4295,18 @@
     }, 120);
     function choose(it) {
       if (!it) return;
-      var go = it.go || {};
-      if (go.fill !== undefined) { input.value = (input.value.charAt(0) === ">" ? ">" : "") + go.fill; input.focus(); search(); return; }
+      var aim = it.go || {};
+      if (aim.fill !== undefined) { input.value = (input.value.charAt(0) === ">" ? ">" : "") + aim.fill; input.focus(); search(); return; }
       remember(it);
-      if (go.url) {
-        var u = go.url;
+      if (aim.url) {
+        var u = aim.url;
         o.close();
         go(/^https?:/.test(u) ? u : u.charAt(0) === "?" || u.charAt(0) === "#" ? fhemUrl(u) : u.charAt(0) === "/" && u.indexOf(root) !== 0 ? root + u : u);
         return;
       }
-      if (go.cmd) {
+      if (aim.cmd) {
         var start = Date.now();
-        cmd(go.cmd).then(function (res) {
+        cmd(aim.cmd).then(function (res) {
           out.classList.remove("fhth-keep-hidden");
           res = String(res || "").trim();
           out.classList.toggle("ok", !res);
