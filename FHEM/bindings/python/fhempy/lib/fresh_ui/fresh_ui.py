@@ -9,8 +9,9 @@ or switching it off for a FHEMWEB instance brings back the classic look,
 nothing in FHEM is changed for it.
 
 The settings of each FHEMWEB instance (on/off, light/dark, accent colour,
-density) and the favourites are kept in the reading .settings and given to
-the script in its url, so the page is drawn right away without asking.
+density), the favourites and the module pages moved to the top are kept in
+the reading .settings and given to the script in its url, so the page is
+drawn right away without asking.
 Order and hiding of rooms and the start page are the FHEMWEB attributes
 sortRooms, hiddenroom and defaultRoom of the instance.
 """
@@ -43,6 +44,8 @@ DEFAULTS = {
     "density": "comfortable",
 }
 MAX_FAVORITES = 60
+# lists of devices in the settings: favourites, module pages at the top
+DEVICE_LISTS = ("favorites", "pages")
 # FHEMWEB instance names are FHEM device names
 NAME_RE = re.compile(r"^[A-Za-z0-9._]{1,64}$")
 GLOBAL_CHANGES = ("DEFINED", "DELETED", "RENAMED", "MODIFIED", "ATTR", "DELETEATTR")
@@ -95,6 +98,12 @@ def clean_instance(values, old=None):
     return result
 
 
+def clean_names(names):
+    """device names without doubles"""
+    valid = [n for n in names if isinstance(n, str) and NAME_RE.match(n)]
+    return list(dict.fromkeys(valid))[:MAX_FAVORITES]
+
+
 def clean_settings(data):
     """whole settings as stored in the reading .settings"""
     if not isinstance(data, dict):
@@ -103,11 +112,11 @@ def clean_settings(data):
     for name, values in (data.get("instances") or {}).items():
         if isinstance(name, str) and NAME_RE.match(name):
             instances[name] = clean_instance(values)
-    favorites = []
-    for name in data.get("favorites") or []:
-        if isinstance(name, str) and NAME_RE.match(name) and name not in favorites:
-            favorites.append(name)
-    return {"instances": instances, "favorites": favorites[:MAX_FAVORITES]}
+    result = {"instances": instances}
+    for key in DEVICE_LISTS:
+        names = data.get(key)
+        result[key] = clean_names(names if isinstance(names, list) else [])
+    return result
 
 
 def script_url(name, lang, settings):
@@ -224,6 +233,11 @@ class fresh_ui(generic.FhemModule):
                     "args": ["device"],
                     "help": "Adds the device to the favourites or removes it.",
                 },
+                "page": {
+                    "args": ["device"],
+                    "help": "Moves the page of a module (timeline, automations, "
+                    "heating control) to the top or back to System.",
+                },
                 "settings": {
                     "args": ["data"],
                     "help": "Settings of an instance as base64url JSON (used by "
@@ -332,14 +346,21 @@ class fresh_ui(generic.FhemModule):
         return ""
 
     async def set_favorite(self, hash, params):
+        return await self.toggle("favorites", params)
+
+    async def set_page(self, hash, params):
+        return await self.toggle("pages", params)
+
+    async def toggle(self, key, params):
+        """puts a device on a list of the settings or takes it off"""
         name = str(params.get("device", ""))
         if not NAME_RE.match(name):
             return "Please give the name of a device"
-        favorites = self._settings["favorites"]
-        if name in favorites:
-            favorites.remove(name)
-        elif len(favorites) < MAX_FAVORITES:
-            favorites.append(name)
+        names = self._settings[key]
+        if name in names:
+            names.remove(name)
+        elif len(names) < MAX_FAVORITES:
+            names.append(name)
         await self.save_settings()
         return ""
 
@@ -381,14 +402,21 @@ class fresh_ui(generic.FhemModule):
             await self.publish()
 
     async def renamed(self, old, new):
-        favorites = self._settings["favorites"]
-        if old in favorites:
-            favorites[favorites.index(old)] = new
+        changed = False
+        for key in DEVICE_LISTS:
+            names = self._settings[key]
+            if old in names:
+                names[names.index(old)] = new
+                changed = True
+        if changed:
             await self.save_settings()
 
     async def deleted(self, name):
-        if name in self._settings["favorites"]:
-            self._settings["favorites"].remove(name)
+        lists = [self._settings[key] for key in DEVICE_LISTS]
+        lists = [names for names in lists if name in names]
+        for names in lists:
+            names.remove(name)
+        if lists:
             await self.save_settings()
 
     def schedule_rebuild(self):

@@ -75,7 +75,12 @@ def test_clean_settings():
     assert settings["instances"]["tablet"] == theme.DEFAULTS
     assert settings["favorites"][:2] == ["a", "d"]
     assert len(settings["favorites"]) == theme.MAX_FAVORITES
-    assert theme.clean_settings("nonsense") == {"instances": {}, "favorites": []}
+    empty = {"instances": {}, "favorites": [], "pages": []}
+    assert theme.clean_settings("nonsense") == empty
+    assert theme.clean_settings({"pages": "abc", "favorites": 5}) == empty
+    # settings stored before there were pages
+    assert theme.clean_settings({"favorites": ["a"]})["pages"] == []
+    assert theme.clean_settings({"pages": ["a", "a", "b;"]})["pages"] == ["a"]
 
 
 def test_script_url():
@@ -231,6 +236,30 @@ async def test_settings_and_favorites(mocker):
     await module.set_favorite(hash, {"device": "a"})
     await module.set_favorite(hash, {"device": "a"})
     assert module._settings["favorites"] == []
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_pages_at_the_top(mocker):
+    module, hash, fake = await define(mocker)
+    assert await module.set_page(hash, {"device": "x;y"}) != ""
+    await module.set_page(hash, {"device": "history"})
+    await module.set_page(hash, {"device": "rules"})
+    await module.set_favorite(hash, {"device": "rules"})
+    assert published(fake)["pages"] == ["history", "rules"]
+    # a rename and a delete reach both lists
+    await module.handle_global("global", "state", "RENAMED rules automations")
+    assert published(fake)["pages"] == ["history", "automations"]
+    assert published(fake)["favorites"] == ["automations"]
+    await module.handle_global("global", "state", "DELETED automations")
+    assert published(fake)["pages"] == ["history"]
+    assert published(fake)["favorites"] == []
+    # settings of an instance leave the pages alone
+    data = theme.encode({"instance": "WEB", "favorites": ["a"]})
+    await module.set_settings(hash, {"data": data})
+    assert published(fake)["pages"] == ["history"]
+    await module.set_page(hash, {"device": "history"})
+    assert published(fake)["pages"] == []
     await module.Undefine(hash)
 
 
