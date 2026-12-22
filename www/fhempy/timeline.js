@@ -1550,8 +1550,10 @@
       render();
     });
     root.on("click", ".ftlOlder", loadOlder);
-    $(window).on("resize", function () {
+    // the page can be opened again without a page load
+    $(window).off("resize.fhempyTimeline").on("resize.fhempyTimeline", function () {
       var root = $("#fhempyTimeline");
+      if (!root.length) return;
       if ((root.width() >= WIDE_MIN) !== wide || (root.width() < NARROW_MAX) !== root.hasClass("ftlNarrow")) render();
       else fitScroll();
     });
