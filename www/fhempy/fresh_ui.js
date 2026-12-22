@@ -26,7 +26,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "da00c97f1f";
+  var CSS_HASH = "51e9cbc8d6";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -2632,11 +2632,16 @@
       "<h2>" + esc(s.title) + '</h2><span class="sum">' + sumHtml(s.devs) + '</span>' + head + '<span class="fhth-zoomslot" data-keep="1"></span></div>' + body + foot + "</section>";
   }
   function viewMode() { try { return localStorage.getItem("fhthRoomView") === "cards" ? "cards" : "rows"; } catch (e) { return "rows"; } }
-  function setViewMode(v) { try { localStorage.setItem("fhthRoomView", v); } catch (e) { /* private mode */ } }
-  function roomTools() {
+  function setViewMode(v) { try { localStorage.setItem("fhthRoomView", v); } catch (e) { /* private mode */ } markView(); }
+  // the lists of module pages follow the same choice
+  function markView() { html.classList.toggle("fhth-listview", viewMode() === "rows"); }
+  function viewSwitch() {
     var v = viewMode();
-    return '<span class="fhth-segm">' + [["rows", "viewRows"], ["cards", "viewCards"]].map(function (x) { return '<button class="' + (v === x[0] ? "on" : "") + '" data-ract="view" data-view="' + x[0] + '">' + esc(t(x[1])) + "</button>"; }).join("") +
-      '</span><button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>";
+    return '<span class="fhth-segm">' + [["rows", "viewRows"], ["cards", "viewCards"]].map(function (x) { return '<button type="button" class="' + (v === x[0] ? "on" : "") + '" data-ract="view" data-view="' + x[0] + '">' + esc(t(x[1])) + "</button>"; }).join("") + "</span>";
+  }
+  window.freshUiViewSwitch = viewSwitch; // for the page of the automations
+  function roomTools() {
+    return viewSwitch() + '<button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>";
   }
   function roomChips(room) {
     return '<div class="fhth-roomscroll">' + homeRooms().map(function (r) {
@@ -4649,6 +4654,13 @@
     if (S.cmd && content && q(".roomoverview", content)) S.cmd = "";
     if (typeof FW_widgets === "object") FW_widgets.fhth = { updateLine: onLine };
     S.pageNode = content && startedPage(content);
+    markView();
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest(".rg [data-ract=view]");
+      if (!b) return;
+      setViewMode(b.getAttribute("data-view"));
+      qa("button", b.parentNode).forEach(function (n) { n.classList.toggle("on", n === b); });
+    });
     classicData();
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("click", onClick);

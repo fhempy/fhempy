@@ -3052,7 +3052,7 @@
     var warn = health.filter(function (x) { return x.severity !== "info"; });
     if (warn.length) h += '<div class="rg-hint" data-act="tab" data-tab="health" style="cursor:pointer">' + icon("warn") + "<span>" + esc(t("health")) + ": " + esc(t("hints", { n: warn.length })) + "</span></div>";
     h += '<div class="hm-h" style="margin-top:6px"><b>' + esc(t("allAuto")) + '</b></div><div class="hm-bar"><div class="st-search" style="margin:0;flex:1;max-width:380px">' + icon("search", "s") + '<input data-filter placeholder="' + attr(t("search")) + '" value="' + attr(S.filter) + '"></div>' +
-      '<div class="st-chips">' + ["all", "on", "off"].concat(Object.keys((S.overview && S.overview.paused) || {}).length ? ["paused"] : []).concat(["hint"]).map(function (k) { return '<span class="st-chip' + (f === k ? " on" : "") + '" data-lf="' + k + '">' + esc(t("f_" + k)) + "</span>"; }).join("") + "</div></div>";
+      '<div class="st-chips">' + ["all", "on", "off"].concat(Object.keys((S.overview && S.overview.paused) || {}).length ? ["paused"] : []).concat(["hint"]).map(function (k) { return '<span class="st-chip' + (f === k ? " on" : "") + '" data-lf="' + k + '">' + esc(t("f_" + k)) + "</span>"; }).join("") + "</div>" + (window.freshUiViewSwitch ? window.freshUiViewSwitch() : "") + "</div>";
     if (!rules.length) h += '<div class="rg-card rg-mu">' + esc(t("nothingYet")) + "</div>";
     var groups = {};
     rules.forEach(function (r) {
