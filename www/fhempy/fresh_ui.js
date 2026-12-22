@@ -26,7 +26,8 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "83d422c078";
+  var CODE_HASH = "7307f5a302"; // the same for fresh_ui_code.js
+  var CSS_HASH = "81c9fdd85d";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -250,6 +251,7 @@
       attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
       attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
       attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
+      edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", edErr_open: "Zeile {n}: {c} wird nicht geschlossen", edErr_wrong: "Zeile {n}: {c} passt nicht zur Klammer davor", edErr_extra: "Zeile {n}: {c} ist zu viel", edErr_text: "Zeile {n}: Text wird nicht beendet",
       yes: "Ja", no: "Nein", back: "Zurück",
       helpTitle: "Hilfe", helpNone: "Für {t} gibt es in FHEM keinen Hilfetext.", helpNoAttr: "FHEM hat zu diesem Attribut keinen Hilfetext.", helpLoading: "Hilfe wird geladen …", helpFailed: "Die Hilfe konnte nicht geladen werden.", rawDef: "Roh-Definition", likeCfg: "wie in fhem.cfg",
       copy: "Kopieren", edit: "Bearbeiten", rename: "Umbenennen", favorite: "Favorit", delete: "Löschen",
@@ -331,6 +333,7 @@
       attrHint: "Tap the pencil to change a value", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
       attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
       attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
+      edFormat: "Format", edLine: "1 line", edLines: "{n} lines", edErr_open: "Line {n}: {c} is never closed", edErr_wrong: "Line {n}: {c} does not fit the bracket before", edErr_extra: "Line {n}: one {c} too many", edErr_text: "Line {n}: the text has no end",
       yes: "Yes", no: "No", back: "Back",
       helpTitle: "Help", helpNone: "FHEM has no help text for {t}.", helpNoAttr: "FHEM has no help text for this attribute.", helpLoading: "Loading help …", helpFailed: "The help could not be loaded.", rawDef: "Raw definition", likeCfg: "as in fhem.cfg",
       copy: "Copy", edit: "Edit", rename: "Rename", favorite: "Favorite", delete: "Delete",
@@ -3874,12 +3877,29 @@
     else if (spec && !/^(textField|slider|knob|colorpicker|time|sortable|bitfield|widgetList|iconRadio|iconButtons|iconLabel|iconSwitch|noArg|uzsu)/.test(word)) { out.items = list; out.fixed = true; }
     return out;
   }
+  /* editor with colours for code (fresh_ui_code.js), loaded with the first attribute */
+  var codeFile = null;
+  function codeEditor() {
+    if (!codeFile) {
+      codeFile = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = root + "/fhempy/fresh_ui_code.js?v=" + encodeURIComponent(VERSION) + "&h=" + CODE_HASH;
+        s.onload = function () { resolve(window.freshUiCode); };
+        s.onerror = function () { codeFile = null; reject(new Error("fresh_ui_code.js")); };
+        document.head.appendChild(s);
+      });
+    }
+    return codeFile;
+  }
+  // FHEM itself reads these with line breaks, other modules say it with textField-long
+  var ATTR_LINES = /^(devStateIcon|stateFormat|userReadings|eventMap|Css)$/;
   function attrDialog(dev, attr, after) {
     var specs = attrSpecs(dev), names = Object.keys(specs), docs = null, picked = 0, found = [], gone = false;
     var wide = window.innerWidth > 820; // no keyboard over the list on the phone
     var o = overlay('<div class="fhth-palette fhth-attrdlg" role="dialog" aria-modal="true" aria-label="' + esc(t("attrAdd")) + '"></div>', function () { gone = true; });
     var dlg = q(".fhth-attrdlg", o.el);
     Help.of(dev).then(function (d) { docs = d; if (!gone) { if (attr) drawHelp(); else drawList(); } }, function () { if (!gone && attr) drawHelp(true); });
+    codeEditor().catch(function () { return null; }); // without it the plain field stays
     function short(a) { return docs ? docs.short(a) : ATTR_HELP[LANG][a] || ""; }
 
     function pickStep() {
@@ -3911,16 +3931,32 @@
       q(".fhth-pallist", dlg).innerHTML = html || '<div class="fhth-empty">' + esc(t("attrNone")) + "</div>";
     }
 
-    var ch = null, own = false;
+    var ch = null, own = false, ed = null;
+    /* the plain field becomes the large editor when the value is code or long */
+    function useEditor(a, now) {
+      codeEditor().then(function (code) {
+        var f = field();
+        if (gone || attr !== a || !f || ed || (code.lang(a, f.value) === "text" && f.nodeName !== "TEXTAREA")) return;
+        var active = document.activeElement === f, typed = f.value !== now, box = el("div");
+        f.replaceWith(box);
+        ed = code.editor(box, { attr: a, value: f.value, label: t("value"), say: t });
+        dlg.classList.add("code");
+        field().placeholder = f.placeholder;
+        drawPick();
+        if (active) { field().focus({ preventScroll: true }); var at = typed ? field().value.length : 0; field().setSelectionRange(at, at); }
+      }, function () { /* the plain field stays */ });
+    }
     function valueStep(a) {
       attr = a;
       var now = dev.A[a] === undefined ? "" : String(dev.A[a]);
       ch = attrChoices(dev, a, specs[a] || "");
       own = !ch.fixed || (now !== "" && ch.items.indexOf(now) < 0);
       var long = ch.long || now.length > 60 || now.indexOf("\n") >= 0;
+      ed = null;
+      dlg.classList.remove("code");
       dlg.innerHTML = '<form><div class="fhth-attrhead"><button type="button" class="fhth-iconbtn" data-a="back" aria-label="' + esc(t("back")) + '">' + ic("arrow-left", "sm") + '</button><div><h2></h2><p></p></div></div><div class="fhth-attrbody">' +
         '<div class="fhth-attrpick"></div>' + (long ? '<textarea class="fhth-field" name="v" rows="4"></textarea>' : '<input class="fhth-field" name="v" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">') +
-        '<div class="fhth-attrerr" role="alert"></div><div class="fhth-doc"></div></div><div class="foot"><button type="button" class="fhth-btn" data-a="close">' + esc(t("cancel")) + '</button><button type="submit" class="fhth-btn primary">' + esc(t("attrSaveBtn")) + "</button></div></form>";
+        '<div class="fhth-attrerr" role="alert"></div><details class="fhth-attrhelp"' + (wide || !long ? " open" : "") + "><summary>" + esc(t("helpTitle")) + '</summary><div class="fhth-doc"></div></details></div><div class="foot"><button type="button" class="fhth-btn" data-a="close">' + esc(t("cancel")) + '</button><button type="submit" class="fhth-btn primary">' + esc(t("attrSaveBtn")) + "</button></div></form>";
       q("h2", dlg).textContent = a;
       var f = field();
       f.value = now;
@@ -3929,13 +3965,14 @@
       drawPick();
       drawHelp();
       if (own && wide) { f.focus(); f.setSelectionRange(now.length, now.length); }
+      if (own) useEditor(a, now);
     }
     function field() { return q("[name=v]", dlg); }
     function parts() { return field().value.split(ch.sep || "\u0000").map(function (v) { return v.trim(); }).filter(Boolean); }
     function drawPick() {
       var have = ch.sep ? parts() : [field().value], bool = ch.fixed && ch.items.length === 2 && ch.items.slice().sort().join() === "0,1", all = ch.items;
       if (bool) all = ["1", "0"];
-      field().hidden = !own;
+      (ed ? q(".fhth-ed", dlg) : field()).hidden = !own;
       q(".fhth-attrpick", dlg).innerHTML = !all.length ? "" : (ch.fixed ? "" : '<div class="gl">' + esc(t("attrSuggest")) + "</div>") + '<div class="fhth-chips">' + all.map(function (v) {
         var on = !(ch.fixed && own) && have.indexOf(v) >= 0;
         return '<button type="button" class="fhth-chip' + (on ? " active" : "") + '" aria-pressed="' + on + '" data-v="' + esc(v) + '">' + (on ? ic("check", "sm") : "") + esc(bool ? t(v === "1" ? "yes" : "no") + " (" + v + ")" : v) + "</button>";
@@ -3949,7 +3986,8 @@
     function say(text) { q(".fhth-attrerr", dlg).textContent = text; }
     function store(value) { return run(value === undefined ? "deleteattr " + dev.name + " " + attr : "attr " + dev.name + " " + attr + " " + fhemArg(value), true); }
     function save() {
-      var value = field().value.trim(), old = dev.A[attr], name = attr, btn = q("[type=submit]", dlg);
+      var old = dev.A[attr], name = attr, lines = ch.long || ATTR_LINES.test(attr) || String(old).indexOf("\n") >= 0;
+      var value = ed ? ed.result(lines) : field().value.trim(), btn = q("[type=submit]", dlg);
       if (!value) { say(t("attrEmpty")); return; }
       btn.disabled = true;
       store(value).then(function (out) {
@@ -3969,7 +4007,7 @@
       if (!b) return;
       var act = b.getAttribute("data-a"), v = b.getAttribute("data-v");
       if (act === "close") o.close();
-      else if (act === "back") pickStep();
+      else if (act === "back") { dlg.classList.remove("code"); pickStep(); }
       else if (act === "own") { own = true; drawPick(); field().focus(); }
       else if (b.hasAttribute("data-attr")) valueStep(b.getAttribute("data-attr"));
       else if (v !== null) {
@@ -3978,13 +4016,14 @@
           if (i < 0) have.push(v); else have.splice(i, 1);
           field().value = have.join(ch.sep);
         } else { field().value = v; own = !ch.fixed; }
+        if (ed) ed.paint();
         say("");
         drawPick();
       }
     });
     dlg.addEventListener("input", function (e) {
       if (!attr) { picked = 0; drawList(); return; }
-      if (e.target === field()) { say(""); drawPick(); }
+      if (e.target === field()) { say(""); drawPick(); if (!ed && /^\s*[{<[]/.test(field().value)) useEditor(attr, ""); }
     });
     dlg.addEventListener("submit", function (e) { e.preventDefault(); save(); });
     dlg.addEventListener("keydown", function (e) {
