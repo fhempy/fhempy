@@ -210,7 +210,9 @@ def install_command(version, files):
 async def install():
     """Install the FHEM modules of the running version if FHEM has older ones."""
     try:
-        installed = await fhem.sendCommandName(COMMAND_NAME, STORED_VERSION_CMD)
+        installed = await fhem.sendCommandName(
+            COMMAND_NAME, STORED_VERSION_CMD, label="installed FHEM modules version"
+        )
         if not needs_install(installed, __version__):
             await restore_missing(installed)
             return
@@ -226,11 +228,17 @@ async def install():
         # FHEM evaluates the command synchronously: sending every file (~1 MB)
         # froze FHEM and the event loop for many seconds on a Raspberry Pi
         hashes = parse_hashes(
-            await fhem.sendCommandName(COMMAND_NAME, hashes_command(list(files)))
+            await fhem.sendCommandName(
+                COMMAND_NAME,
+                hashes_command(list(files)),
+                label="checksums of FHEM modules",
+            )
         )
         files = changed_files(files, hashes)
         ret = await fhem.sendCommandName(
-            COMMAND_NAME, install_command(__version__, files)
+            COMMAND_NAME,
+            install_command(__version__, files),
+            label="install FHEM modules",
         )
         logger.info("FHEM modules installed: %s", ret or "no changes")
     except Exception:
@@ -240,7 +248,9 @@ async def install():
 async def restore_missing(version):
     """Files of the controls file which are missing in FHEM (e.g. deleted by
     mistake) are installed again from the tag of the installed version."""
-    result = await fhem.sendCommandName(COMMAND_NAME, MISSING_FILES_CMD)
+    result = await fhem.sendCommandName(
+        COMMAND_NAME, MISSING_FILES_CMD, label="check for missing FHEM files"
+    )
     missing = [path for path in str(result or "").split() if valid_path(path)]
     if not missing:
         return
@@ -250,5 +260,7 @@ async def restore_missing(version):
     except Exception as error:
         logger.warning("Couldn't download the missing FHEM files: %s", error)
         return
-    ret = await fhem.sendCommandName(COMMAND_NAME, install_command(version, files))
+    ret = await fhem.sendCommandName(
+        COMMAND_NAME, install_command(version, files), label="install FHEM modules"
+    )
     logger.info("Missing FHEM files installed again: %s", ret or "none")

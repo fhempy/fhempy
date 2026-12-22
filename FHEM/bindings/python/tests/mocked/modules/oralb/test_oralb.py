@@ -44,7 +44,7 @@ def test_parse_advertisement_idle_and_legacy():
     values = protocol.parse_advertisement(adv(state=4, mode=1, protocol=3))
     assert values["state"] == "charging"
     assert values["pressure"] == "none"
-    assert "sector" not in values
+    assert values["sector"] == "none"
     assert values["mode"] == "daily_clean"
     assert protocol.parse_advertisement(b"\x00" * 11) is None
     assert protocol.parse_advertisement(b"\x01\x02") is None
@@ -74,6 +74,12 @@ def test_settings_round_trip():
     assert protocol.build_modes([4, 0], bytes([0, 1, 4, 0xFF, 0xFF])) == bytes(
         [4, 0, 0xFF, 0xFF, 0xFF]
     )
+    # off (7) isn't a brushing mode, it stays in the list of the brush
+    assert protocol.build_modes([4], bytes([0, 1, 7, 0xFF])) == bytes(
+        [4, 7, 0xFF, 0xFF]
+    )
+    with pytest.raises(ValueError):
+        protocol.build_modes([4, 0, 1], bytes([0, 1, 7]))
     current = bytes([30, 30, 30, 30, 0, 0, 0, 0])
     assert protocol.parse_pacer(current) == [30, 30, 30, 30]
     assert protocol.build_pacer([40, 40, 40], current) == bytes(
@@ -131,6 +137,7 @@ def test_clock_and_session():
     }
     assert protocol.parse_session(data, 6) is None
     assert protocol.parse_session(b"\xff" * 23, 8) is None
+    assert protocol.parse_session(bytes(23), 8) is None
 
 
 # --- module ---
@@ -167,9 +174,11 @@ def brush_values():
     from fhempy.lib.oralb import protocol
 
     return {
-        protocol.MODEL_ID: bytes([49, 8, 88]),
+        # other versions than in the advertisement (8, 88)
+        protocol.MODEL_ID: bytes([49, 7, 82]),
         protocol.BATTERY: bytes([90]) + (2400).to_bytes(2, "little"),
-        protocol.AVAILABLE_MODES: bytes([0, 1, 4, 0xFF, 0xFF, 0xFF]),
+        protocol.AVAILABLE_MODES: bytes([0, 1, 4, 7, 0xFF, 0xFF]),
+        protocol.SESSION: bytes(23),
         protocol.PACER: bytes([30, 30, 30, 30, 0, 0, 0, 0]),
         protocol.RING_COLOR: bytes.fromhex("44CF6300"),
         protocol.REFILL: bytes([0, 30, 0, 0x10, 0x0E]),
@@ -201,6 +210,7 @@ async def module(mocker):
         oralb.ble_scanner.BleScanner, "get_instance", return_value=scanner
     )
     mocker.patch.object(oralb, "READ_DELAY", 0)
+    mocker.patch.object(oralb, "SESSION_END_DELAY", 0)
     device = oralb.oralb(logging.getLogger(__name__))
     hash = {"NAME": NAME, "FHEMPYTYPE": "oralb"}
     assert await device.Define(hash, [NAME, "fhempy", "oralb", MAC], {}) is None
@@ -265,16 +275,20 @@ async def test_live_values_without_connection(module, mocker):
     assert readings()["brushing_time"] == 121
     module._conn.connect_once.assert_not_called()
 
-    # done: session counted, after READ_DELAY battery/session/settings read
+    # done (state 9 = off after the session): session counted, after
+    # READ_DELAY battery/session/settings read
     module._advertisement(
-        FakeDevice(MAC), FakeAdvertisement(adv(state=2, minutes=2, seconds=1))
+        FakeDevice(MAC), FakeAdvertisement(adv(state=9, minutes=2, seconds=1))
     )
     await asyncio.sleep(0.01)
     await settle()
     await module._task
-    assert readings()["state"] == "idle"
+    assert readings()["state"] == "off"
     assert readings()["sessions_today"] == 1
     assert readings()["batteryPercent"] == 90
+    assert (readings()["protocol"], readings()["firmware"]) == (8, 88)
+    assert readings()["sector"] == "none"
+    assert "last_session_start" not in readings()
     assert readings()["battery_runtime"] == 40
     assert readings()["brushing_modes"] == "daily_clean,sensitive,intense"
     assert readings()["pacer"] == "30,30,30,30"
@@ -362,3 +376,65 @@ def test_discovery_offers_oralb_only():
         catalog.match_ble(entries, "Oral-B Toothbrush", {220: adv()}, set(), -70)
     )
     assert [entry["module"] for entry, _ in found] == ["oralb"]
+
+
+@pytest.mark.asyncio
+async def test_short_stop_is_the_same_session(module, mocker):
+    client = FakeClient(brush_values())
+    attach(module, mocker, client)
+    module._attr_read_after_brushing = "off"
+    for state, seconds in ((3, 40), (9, 40), (3, 41), (3, 90), (2, 90)):
+        module._advertisement(
+            FakeDevice(MAC), FakeAdvertisement(adv(state=state, seconds=seconds))
+        )
+        await asyncio.sleep(0.01)
+        await settle()
+    assert readings()["sessions_today"] == 1
+
+
+@pytest.mark.asyncio
+async def test_weak_signal_reported(module, mocker):
+    mocker.patch.object(module._conn, "connect_once", mocker.AsyncMock())
+    await module.set_sync_time(module.hash, {})
+    module._advertisement(FakeDevice(MAC), FakeAdvertisement(adv(), rssi=-96))
+    await settle()
+    await module._task
+    assert "signal -96 dBm" in readings()["last_setting"]
+    assert "ESPHome Bluetooth proxy" in readings()["last_setting"]
+    assert readings()["pending_settings"] == "sync_time now"
+
+
+def stored_session(end, duration=120):
+    protocol = module_protocol()
+    start = end - datetime.timedelta(seconds=duration)
+    data = protocol.build_clock(start) + bytes([5, 0, 120, 0x80])
+    return data + duration.to_bytes(2, "little") + bytes([0] * 9 + [0, 80, 0, 0])
+
+
+@pytest.mark.asyncio
+async def test_missed_session_is_counted_once(module, mocker):
+    # noon: independent of the time of day the test runs
+    noon = datetime.datetime.now().astimezone().replace(hour=12, minute=0, second=0)
+    protocol = module_protocol()
+    assert readings()["sessions_today"] == 0
+
+    client = FakeClient(brush_values())
+    client.values[protocol.SESSION] = stored_session(noon)
+    await module._read_all(client)
+    await module._read_all(client)
+    assert readings()["sessions_today"] == 1
+    assert readings()["last_brushed"].endswith("12:00:00")
+
+    # seen in the advertisements and read from the brush afterwards
+    later = noon + datetime.timedelta(hours=1)
+    module._last_brushed = later.replace(tzinfo=None) + datetime.timedelta(seconds=12)
+    await module._count_session(1)
+    client.values[protocol.SESSION] = stored_session(later)
+    await module._read_all(client)
+    assert readings()["sessions_today"] == 2
+
+    # yesterday's session doesn't count
+    module._last_brushed = None
+    client.values[protocol.SESSION] = stored_session(noon - datetime.timedelta(days=1))
+    await module._read_all(client)
+    assert readings()["sessions_today"] == 2

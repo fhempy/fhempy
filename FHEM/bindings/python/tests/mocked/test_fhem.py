@@ -1,5 +1,6 @@
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 import websockets
@@ -438,7 +439,9 @@ async def test_capabilities_are_detected(monkeypatch):
         "": (False, False),
     }
     for reply, expected in replies.items():
-        monkeypatch.setattr(fhem, "sendCommandName", lambda *a, r=reply: _value(r))
+        monkeypatch.setattr(
+            fhem, "sendCommandName", lambda *a, r=reply, **kw: _value(r)
+        )
         await fhem.detect_capabilities()
         assert (fhem.structured_readings, fhem.operations) == expected
     fhem.updateConnection(fhem.wsconnection)
@@ -517,6 +520,52 @@ async def test_event_devices_with_old_fhempy_module(operations):
 def test_operation_is_described_in_logs():
     assert fhem.describeCommand(None, {"op": "attr", "args": {"def": "x"}}) == "attr"
     assert fhem.describeCommand(None) == "readings update"
+
+
+def test_perl_code_is_described_in_logs():
+    # the first word of Perl code like "my" or "defined" says nothing
+    assert fhem.describeCommand("my ($err, $ver) = getKeyValue('x');; $ver") == (
+        "Perl code"
+    )
+    assert fhem.describeCommand("defined(&f) ? f() : 0") == "Perl code"
+    assert fhem.describeCommand("$defs{x}{STATE}") == "Perl code"
+    assert fhem.describeCommand("CommandSet(undef, 'x on')") == "CommandSet"
+    assert fhem.describeCommand("my $x = 1", label="version check") == ("version check")
+
+
+@pytest.mark.asyncio
+async def test_capabilities_are_asked_again_without_answer(monkeypatch):
+    # FHEM busy with its start: no answer must not mean the old Perl protocol
+    send = AsyncMock(side_effect=[fhem.NoAnswer("no answer within 180s"), "2"])
+    monkeypatch.setattr(fhem, "sendCommandName", send)
+    await fhem.detect_capabilities()
+    assert (fhem.structured_readings, fhem.operations) == (True, True)
+    labels = [call.kwargs["label"] for call in send.call_args_list]
+    assert labels == [fhem.CAPABILITIES_LABEL] * 2
+
+    # a closed connection ends asking
+    send = AsyncMock(side_effect=[fhem.NoAnswer(fhem.CONNECTION_CLOSED)])
+    monkeypatch.setattr(fhem, "sendCommandName", send)
+    await fhem.detect_capabilities()
+    assert send.await_count == 1
+    fhem.updateConnection(fhem.wsconnection)
+
+
+@pytest.mark.asyncio
+async def test_no_answer_log_names_the_label(monkeypatch, caplog):
+    async def never(*args):
+        await asyncio.sleep(10)
+
+    def timed_out(coro, timeout):
+        coro.close()
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(fhem, "send_and_wait", never)
+    monkeypatch.setattr(fhem, "waitForFunction", AsyncMock(return_value=None))
+    monkeypatch.setattr(fhem.asyncio, "wait_for", AsyncMock(side_effect=timed_out))
+    ret = await fhem.sendCommandName("x", "my $v = 1", label="version check")
+    assert fhem.no_answer(ret)
+    assert "no response from FHEM since 180s for version check" in caplog.text
 
 
 async def _value(value):
