@@ -2,6 +2,33 @@
 
 <!-- version list -->
 
+## v2.35.2 (2026-12-22)
+
+### Bug Fixes
+
+- **oralb**: No empty last session, versions don't alternate, modes keep off
+  ([#1408](https://github.com/fhempy/fhempy/pull/1408),
+  [`410df11`](https://github.com/fhempy/fhempy/commit/410df1131b6605cf068a83a6a4b2332d4da844b3))
+
+- **oralb**: Sessions_today counts sessions fhempy didn't receive
+  ([#1416](https://github.com/fhempy/fhempy/pull/1416),
+  [`9e95978`](https://github.com/fhempy/fhempy/commit/9e959780a1c41e05ef814ae6e53c8192d4d7f480))
+
+- **oralb**: Settings stuck while the brush shows state 9, report weak signal
+  ([#1407](https://github.com/fhempy/fhempy/pull/1407),
+  [`a4ef3f0`](https://github.com/fhempy/fhempy/commit/a4ef3f05b65e05db4a8afd032e49ef0a97ffabc4))
+
+### Features
+
+- **fresh_ui**: Material Design 3 with any accent colour
+  ([#1415](https://github.com/fhempy/fhempy/pull/1415),
+  [`4485cf8`](https://github.com/fhempy/fhempy/commit/4485cf8b9a0de2039effa48a716f55b1de961feb))
+
+- **fresh_ui**: Quick view, own plots and clearer pages
+  ([#1409](https://github.com/fhempy/fhempy/pull/1409),
+  [`b745248`](https://github.com/fhempy/fhempy/commit/b745248de0d863d0c54d47e4e7265353e3c92278))
+
+
 ## v2.35.1 (2026-12-21)
 
 ### Bug Fixes
