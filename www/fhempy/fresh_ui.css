@@ -904,7 +904,7 @@ html.fhth-dark .fhth-ed { --c-k:#d0a8ff; --c-f:#8ab4f8; --c-s:#8fd39b; --c-v:#ff
 .fhth-ed textarea::selection { background:color-mix(in srgb,var(--accent) 28%,transparent); }
 .fhth-ed pre > div { position:relative; min-height:21px; }
 .fhth-ed pre > div::before { content:attr(data-n); position:absolute; left:-54px; width:36px; text-align:right; color:var(--faint); font-size:12px; }
-.fhth-ed pre > .bad { background:color-mix(in srgb,var(--err) 12%,transparent); }
+.fhth-ed pre > .bad { background:color-mix(in srgb,var(--err) 16%,transparent); box-shadow:0 0 0 1px color-mix(in srgb,var(--err) 35%,transparent); border-radius:3px; }
 .fhth-ed pre > .bad::before { color:var(--err); font-weight:700; }
 .fhth-ed .k { color:var(--c-k); } .fhth-ed .f { color:var(--c-f); } .fhth-ed .s { color:var(--c-s); } .fhth-ed .v { color:var(--c-v); }
 .fhth-ed pre .n { color:var(--c-n); } .fhth-ed .t { color:var(--c-t); } .fhth-ed .r { color:var(--c-r); } .fhth-ed .c { color:var(--muted); font-style:italic; }

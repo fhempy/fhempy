@@ -403,7 +403,7 @@ window.freshUiCode = (function () {
       });
     });
     lines.push(line);
-    return lines.map(function (l, i) { return '<div data-n="' + (i + 1) + '"' + (wrong === i + 1 ? ' class="bad"' : "") + ">" + (l || "\u200b") + "</div>"; }).join("");
+    return lines.map(function (l, i) { return '<div data-n="' + (i + 1) + '"' + (wrong && wrong.indexOf(i + 1) >= 0 ? ' class="bad"' : "") + ">" + (l || "\u200b") + "</div>"; }).join("");
   }
   /* what can't work: { line, key, what } or null */
   function check(text, type) {
@@ -421,13 +421,13 @@ window.freshUiCode = (function () {
     var NAMES = { perl: "Perl", json: "JSON", html: "HTML", css: "CSS", fhem: "FHEM", icons: "devStateIcon", readings: "userReadings · Perl", mixed: "FHEM · Perl", text: "Text" };
     box.className = "fhth-ed";
     box.innerHTML = '<div class="view"><div class="in"><pre aria-hidden="true"></pre><textarea name="v" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="soft"></textarea></div></div><div class="bar"><b></b><span class="n"></span><span class="er" role="status"></span><button type="button" class="fhth-chip"></button></div>';
-    var ta = box.querySelector("textarea"), pre = box.querySelector("pre"), btn = box.querySelector(".bar button"), type = "text";
+    var ta = box.querySelector("textarea"), pre = box.querySelector("pre"), btn = box.querySelector(".bar button"), type = "text", marked = [];
     ta.setAttribute("aria-label", opt.label);
     btn.textContent = opt.say("edFormat");
     function paint() {
       type = lang(opt.attr, ta.value);
       var bad = check(ta.value, type), n = ta.value.split("\n").length;
-      pre.innerHTML = html(ta.value, type, bad && bad.line);
+      pre.innerHTML = html(ta.value, type, bad ? [bad.line] : marked);
       box.querySelector(".bar b").textContent = NAMES[type];
       box.querySelector(".bar .n").textContent = opt.say(n === 1 ? "edLine" : "edLines", { n: n });
       box.querySelector(".bar .er").textContent = bad ? opt.say("edErr_" + bad.key, { n: bad.line, c: bad.what }) : "";
@@ -473,6 +473,8 @@ window.freshUiCode = (function () {
     var shown = ta.value;
     return {
       paint: paint,
+      /* lines FHEM reported an error for */
+      mark: function (lines) { if (lines.join() !== marked.join()) { marked = lines; paint(); } },
       /* what to store: clean and, where line breaks are not sure to work, in one line */
       result: function (lines) {
         if (!lines && ta.value === shown) return String(opt.value).trim();

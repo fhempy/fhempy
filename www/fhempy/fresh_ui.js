@@ -26,8 +26,8 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CODE_HASH = "7307f5a302"; // the same for fresh_ui_code.js
-  var CSS_HASH = "8794dfd4a2";
+  var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
+  var CSS_HASH = "2ce23dd294";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -3906,16 +3906,21 @@
       " local $SIG{ALRM} = sub { die(\"timeout\\n\") }; alarm(1); $h = eval { (FW_devState($n, ''))[2] }; push(@e, $@) if($@); alarm(0); }" +
       " toJSON([$h, @e]) }")).then(function (text) { return JSON.parse(text); });
   }
-  function dsiPreview(dev, stored, read) {
+  function dsiPreview(dev, stored, read, mark) {
     var box = el("div", { "class": "fhth-pv", role: "status" }, '<div class="hd"><b>' + esc(t("pvTitle")) + '</b><span></span></div><div class="pic" inert></div><div class="msg"></div><button type="button" class="fhth-chip" hidden>' + esc(t("pvRun")) + "</button>");
-    var pic = q(".pic", box), msg = q(".msg", box), btn = q("button", box), timer = 0, busy = false, again = false, slow = "", shown = null;
-    function tell(text, wrong) { msg.textContent = text; box.classList.toggle("bad", !!wrong); }
+    var pic = q(".pic", box), msg = q(".msg", box), btn = q("button", box), timer = 0, busy = false, again = false, slow = "", shown = null, before = 0;
+    function tell(text, wrong, lines) { msg.textContent = text; box.classList.toggle("bad", !!wrong); mark(lines || []); }
     function draw(out) {
       var err = String(out[1] || "").replace(/^devStateIcon \S+: /, "").trim(), at = /^([\s\S]*?) at \(eval \d+\) line (\d+)/.exec(err);
       if (err === "timeout") { slow = shown; tell(t("pvSlow"), true); btn.hidden = false; return; }
       slow = "";
       // the last good picture stays, FHEMWEB only sends the default icon here
-      if (err) { tell(at ? t("pvLine", { n: at[2], e: at[1] }) : err.split("\n")[0], true); return; }
+      if (err) {
+        // the answer belongs to the text that was sent, spaces before it were cut off
+        var lines = (err.match(/at \(eval \d+\) line \d+/g) || []).map(function (m) { return +/\d+$/.exec(m)[0] + before; });
+        tell(at ? t("pvLine", { n: +at[2] + before, e: at[1] }) : err.split("\n")[0], true, lines);
+        return;
+      }
       pic.innerHTML = String(out[0] || "");
       qa("[id], [informId]", pic).forEach(function (n) { n.removeAttribute("id"); n.removeAttribute("informId"); });
       tell(q("svg, img", pic) || /\S/.test(shown) && /^\s*\{/.test(shown) ? "" : t("pvNone"));
@@ -3923,7 +3928,7 @@
     function ask(force) {
       clearTimeout(timer);
       if (!box.isConnected) { stop(); return; }
-      var value = read().trim(), now = S.devices[dev.name] || dev;
+      var text = read(), value = text.trim(), now = S.devices[dev.name] || dev;
       q(".hd span", box).textContent = t("pvState", { s: String(now.I.STATE || "–") });
       btn.hidden = true;
       if (!value) { pic.textContent = ""; tell(""); return; }
@@ -3932,6 +3937,7 @@
       if (busy) { again = true; return; }
       busy = true;
       shown = value;
+      before = /^\s*/.exec(text)[0].split("\n").length - 1;
       if (!box.classList.contains("bad")) tell("");
       askPreview(dev.name, value).then(draw, function () { tell(t("pvOff"), true); }).then(function () {
         busy = false;
@@ -4000,7 +4006,7 @@
         drawPick();
         if (a === "devStateIcon") {
           var kept = code.format(now, code.lang(a, now), a);
-          pv = dsiPreview(dev, function () { return kept; }, function () { return field().value; });
+          pv = dsiPreview(dev, function () { return kept; }, function () { return field().value; }, ed.mark);
           box.after(pv.el);
         }
         if (active) { field().focus({ preventScroll: true }); var at = typed ? field().value.length : 0; field().setSelectionRange(at, at); }
