@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.36.2 (2026-12-22)
+
+### Features
+
+- **fresh_ui**: Attribute editor with syntax highlighting and live preview of devStateIcon
+  ([#1425](https://github.com/fhempy/fhempy/pull/1425),
+  [`13f9d4f`](https://github.com/fhempy/fhempy/commit/13f9d4f517dc66fb8e978b069ce4366e048dbfd4))
+
+
 ## v2.36.1 (2026-12-22)
 
 ### Bug Fixes
