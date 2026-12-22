@@ -1567,7 +1567,8 @@
     var names = dsiWanted.filter(function (n) { return /^[A-Za-z0-9._]+$/.test(n); });
     dsiWanted = [];
     if (!names.length) return;
-    cmd("{ toJSON([map { $defs{$_} ? (FW_devState($_, ''))[2] : '' } qw(" + names.join(" ") + ")]) }").then(function (text) {
+    // not with map: Perl in devStateIcon may write to $_, a name of the list then
+    cmd("{ my @c;; foreach my $d (qw(" + names.join(" ") + ")) { push(@c, $defs{$d} ? (FW_devState($d, ''))[2] : '') } toJSON(\\@c) }").then(function (text) {
       var cells = JSON.parse(text);
       names.forEach(function (n, i) {
         if (!S.devices[n] || DSI[n] || !cells[i] || typeof cells[i] !== "string") return;
