@@ -2,6 +2,8 @@ import hashlib
 import json
 import logging
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -96,13 +98,70 @@ def test_log_command_limits_lines():
     assert "ResolveDateWildcards" in theme.log_command(10)
 
 
-def test_script_knows_hash_of_stylesheet():
-    """the script loads the stylesheet with its hash in the url, so browsers
-    never keep an old cached stylesheet next to a new script"""
-    www = Path(__file__).resolve().parents[7] / "www" / "fhempy"
-    css = hashlib.sha256((www / "fresh_ui.css").read_bytes()).hexdigest()[:10]
-    script = (www / "fresh_ui.js").read_text(encoding="utf-8")
-    assert re.search(r'var CSS_HASH = "([0-9a-f]{10})"', script).group(1) == css
+WWW = Path(__file__).resolve().parents[7] / "www" / "fhempy"
+
+
+@pytest.mark.parametrize(
+    "name, file", [("CSS_HASH", "fresh_ui.css"), ("CODE_HASH", "fresh_ui_code.js")]
+)
+def test_script_knows_hash_of_its_files(name, file):
+    """the script loads its files with their hash in the url, so browsers
+    never keep an old cached file next to a new script"""
+    digest = hashlib.sha256((WWW / file).read_bytes()).hexdigest()[:10]
+    script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
+    assert re.search(rf'var {name} = "([0-9a-f]{{10}})"', script).group(1) == digest
+
+
+FORMAT = """
+global.window = {};
+require(process.argv[1]);
+const code = window.freshUiCode;
+const [attr, text] = JSON.parse(process.argv[2]);
+const type = code.lang(attr, text), out = code.format(text, type, attr);
+console.log(JSON.stringify([type, out, code.join(out, type), code.format(out, type, attr)]));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+@pytest.mark.parametrize(
+    "attr, text, kind, formatted",
+    [
+        (
+            "devStateIcon",
+            '{my $a = "x; {y"; if($a =~ m/^a;{2}/) {$a = 1;} else {$a++} qq(<b>$a; </b>)}',
+            "perl",
+            '{\n  my $a = "x; {y";\n  if($a =~ m/^a;{2}/) {\n    $a = 1;\n  } else {'
+            "\n    $a++\n  }\n  qq(<b>$a; </b>)\n}",
+        ),
+        ("stateFormat", '{sprintf("%d", 1)}', "perl", '{sprintf("%d", 1)}'),
+        # can't be read without doubt: stays as it is
+        ("stateFormat", "{my $a = <<EOT; 1;\n x; y\nEOT\n}", "perl", None),
+        ("stateFormat", "{if($a { 1; 2 }", "perl", None),
+        ("devStateIcon", "on:a@red:off  off:b", "icons", "on:a@red:off\noff:b"),
+        ("conf", '{"a":1.50,"b":[1,2]}', "json", '{\n  "a": 1.50,\n  "b": [1, 2]\n}'),
+        (
+            "userReadings",
+            "a:b.* {1}, c { my $x = 1; $x }",
+            "readings",
+            "a:b.* {1},\nc {\n  my $x = 1;\n  $x\n}",
+        ),
+        ("readingList", "a:.* { x($E); y() }\nb:.* c", "mixed", None),
+        ("comment", "{a; b}", "text", None),
+    ],
+)
+def test_format_attribute(attr, text, kind, formatted):
+    result = subprocess.run(
+        ["node", "-e", FORMAT, str(WWW / "fresh_ui_code.js"), json.dumps([attr, text])],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    found, out, line, again = json.loads(result.stdout)
+    assert (found, out) == (kind, formatted or text)
+    assert again == out
+    if formatted and kind in ("perl", "icons"):
+        assert "\n" not in line and line.split() == out.split()
 
 
 def test_save_preview_diff():
