@@ -929,7 +929,6 @@ html.fhth-dark .fhth-ed { --c-k:#d0a8ff; --c-f:#8ab4f8; --c-s:#8fd39b; --c-v:#ff
 /* the value above the handle while a slider moves */
 .fhth-bubble { position:fixed; z-index:100005; transform:translateX(-50%); padding:7px 14px; border-radius:20px; background:var(--md-on-surface); color:var(--md-surface); font-family:var(--font); font-size:14px; font-weight:600; line-height:20px; font-variant-numeric:tabular-nums; white-space:nowrap; pointer-events:none; opacity:0; visibility:hidden; transition:opacity .12s,visibility .12s; }
 .fhth-bubble.on { opacity:1; visibility:visible; }
-.fhth-ctl.moving .fhth-ctlhead b { opacity:0; }
 
 /* ---------- pages of modules (timeline, automations, heating control) ----------
    The modules bring their own styles with names for their colours. Here the
