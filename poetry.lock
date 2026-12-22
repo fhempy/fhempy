@@ -94,7 +94,7 @@ files = [
     {file = "aiodns-4.0.4-py3-none-any.whl", hash = "sha256:c24dd605bac70a1676ce503f967a98483ff163507198557d8e9db16267e6cfd2"},
     {file = "aiodns-4.0.4.tar.gz", hash = "sha256:cb10e0c0d2591636716ad2fe402e977c16d71bdaf76bb8cb49e8a6633596f736"},
 ]
-markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\"", all = "sys_platform == \"linux\" or sys_platform == \"darwin\""}
+markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\""}
 
 [package.dependencies]
 pycares = ">=5.0.0,<6"
@@ -1553,7 +1553,7 @@ files = [
     {file = "cffi-2.1.1-cp315-cp315t-win_arm64.whl", hash = "sha256:d18e5ac0f2f03f4f518d3e23db0f0cad7faa1da8620e9c09461d443bbf6e6692"},
     {file = "cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be"},
 ]
-markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\" or platform_python_implementation != \"CPython\"", all = "sys_platform == \"linux\" or sys_platform == \"darwin\" or platform_python_implementation != \"PyPy\""}
+markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\" or platform_python_implementation != \"CPython\""}
 
 [package.dependencies]
 pycparser = {version = "*", markers = "implementation_name != \"PyPy\""}
@@ -3237,8 +3237,8 @@ files = [
 
 [package.dependencies]
 numpy = [
-    {version = ">=2.0.0", markers = "python_version < \"3.13\""},
-    {version = ">=2.1.0", markers = "python_version == \"3.13\""},
+    {version = ">=2.0.0"},
+    {version = ">=2.1.0", markers = "python_version >= \"3.13\""},
     {version = ">=2.3.0", markers = "python_version >= \"3.14\""},
 ]
 
@@ -4228,7 +4228,7 @@ files = [
     {file = "pycares-5.2.1-cp315-cp315t-win_arm64.whl", hash = "sha256:f5e33e287fbb25277f400667e46cd0e77f488917452cb520647de97a48ae5cd1"},
     {file = "pycares-5.2.1.tar.gz", hash = "sha256:3e89edc56a3745046676207958bf3dbf2971c5df0d64de9f7a893eba8bf255b4"},
 ]
-markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\"", all = "sys_platform == \"linux\" or sys_platform == \"darwin\""}
+markers = {main = "sys_platform != \"android\" and sys_platform != \"ios\""}
 
 [package.dependencies]
 cffi = [
@@ -4267,7 +4267,7 @@ files = [
     {file = "pycparser-3.12-py3-none-any.whl", hash = "sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e"},
     {file = "pycparser-3.12.tar.gz", hash = "sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6"},
 ]
-markers = {main = "(sys_platform != \"android\" and sys_platform != \"ios\" or platform_python_implementation != \"CPython\") and implementation_name != \"PyPy\"", all = "(sys_platform == \"linux\" or sys_platform == \"darwin\" or platform_python_implementation != \"PyPy\") and implementation_name != \"PyPy\""}
+markers = {main = "(sys_platform != \"android\" and sys_platform != \"ios\" or platform_python_implementation != \"CPython\") and implementation_name != \"PyPy\"", all = "implementation_name != \"PyPy\""}
 
 [[package]]
 name = "pycryptodome"
@@ -5395,19 +5395,35 @@ pyjwt = "*"
 
 [[package]]
 name = "slixmpp"
-version = "1.8.6"
+version = "1.17.0"
 description = "Slixmpp is an elegant Python library for XMPP (aka Jabber)."
 optional = false
-python-versions = "*"
+python-versions = ">=3.11"
 groups = ["all"]
 files = [
-    {file = "slixmpp-1.8.6.tar.gz", hash = "sha256:60afcaa7c95a0fb9e7f1159cb70464a5558806d7abae29cd31e3fc883f9b8b0b"},
+    {file = "slixmpp-1.17.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:8e76821d5652c24ff2146e66b22c1158115d6a19ee6004eb00b675644e2e38cb"},
+    {file = "slixmpp-1.17.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:2cd8ef55a52fdb7eebdade72d62ac8617328bbc8716861b359260bcfb4f3925d"},
+    {file = "slixmpp-1.17.0-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:cb2f83c369c7a0fdd6e391c84e7de0e414c178686d68cc9b07ebd725462d9289"},
+    {file = "slixmpp-1.17.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:98829509c626e916c721057a686f04bc55fc142a8dc5d5a1e8604b9a8a61c0ad"},
+    {file = "slixmpp-1.17.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9d8612ba00dc889cfe261329d74771ca5d46b1c27b56164edc1b116dfc99649f"},
+    {file = "slixmpp-1.17.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:618796ae636a65aa4b1dba1a36ba119170bf17febfdd88f27c267189e91e69c7"},
+    {file = "slixmpp-1.17.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:637c99c67dee1fb5c375e28153aea00cbc7ca1e9a0acd5518423acbcb1401387"},
+    {file = "slixmpp-1.17.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:cb40ca6dff2c677b50dec9efc967a67498844c1d984682183dd99fe3430bb59f"},
+    {file = "slixmpp-1.17.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:8f5709541857ee9152da577df4af1fcf9241b2809f2720afaf2b1d27324e36da"},
+    {file = "slixmpp-1.17.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:dc36d96ccc93604f3ab0b59e49d954fc720c275fb1af63d5c521884b54cf96b7"},
+    {file = "slixmpp-1.17.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:c22ccadbccf90471235416a89c9af1584c0675fb235df4007d287c7275cbd4fe"},
+    {file = "slixmpp-1.17.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:bf65f15f1e8dff014a305f6c7a4ec20eb71bfcf9bb2472b8daf3eb40991730fd"},
+    {file = "slixmpp-1.17.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:03df6b43750501fb725db247f7f596800d467963b9fa90b974b67e1468a511d6"},
+    {file = "slixmpp-1.17.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:5d6d0180b9048a4952894300046c9d93e40e8b5e52bf1e7c665a662a5ac78661"},
+    {file = "slixmpp-1.17.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:1b7814de8f4001320ec5db0e23378f194eda6cefbd30425f5115255ca5b23bb7"},
+    {file = "slixmpp-1.17.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:f8ac50221947ad34d0485acb99dfd259d2378f5e888583c388b23bbe9832791a"},
+    {file = "slixmpp-1.17.0.tar.gz", hash = "sha256:05257ee0f2aecb42d6479f6071c89ad3c734fda0ee753eb4625ecdc6114d90b1"},
 ]
 
 [package.dependencies]
-aiodns = {version = ">=1.0", markers = "sys_platform == \"linux\" or sys_platform == \"darwin\""}
-pyasn1 = "*"
-pyasn1_modules = "*"
+aiodns = ">=3.2.0"
+pyasn1 = ">=0.6.1"
+pyasn1-modules = ">=0.4.1"
 
 [package.extras]
 safer-xml-parsing = ["defusedxml"]
@@ -6704,4 +6720,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "25740ac2abb62464d4feb981d2f9ba9abe608895b21d09da331ac643d417f210"
+content-hash = "9803e1b91f6de5243de6f9de43a8d87a372e07870cb2638e9a12b887dd815e19"
