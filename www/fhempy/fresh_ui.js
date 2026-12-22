@@ -26,7 +26,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "fc82960469";
+  var CSS_HASH = "0e9425f906";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -241,11 +241,15 @@
         embed: "Diagramme & Ansichten", scene: "Szenen", generic: "Weitere Geräte", lock: "Schlösser",
         presence: "Anwesenheit", motion: "Bewegung", fan: "Lüfter" },
       openPct: "{n} % offen", playing: "Spielt", paused: "Pausiert", embedNote: "{t} aus FHEM, unverändert eingebettet",
-      control: "Steuerung", refresh: "Neu laden", allCmds: "Alle Befehle", allCmdsHint: "Klick füllt die Befehlszeile", run: "Ausführen",
+      control: "Steuerung", refresh: "Neu laden", allCmds: "Alle Befehle", lessCmds: "Weniger Befehle", cmdDirect: "Befehle", cmdValue: "Befehle mit Auswahl oder Wert", cmdTimer: "Zeitschaltung", cmdHelp: "Hilfe zu diesem Befehl", cmdSure: "„{c}“ wirklich ausführen?", run: "Ausführen",
       today: "Heute", usedIn: "Verwendet in", values: "Werte", attributes: "Attribute", internals: "Internals",
       definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf", filterValues: "Werte filtern …",
-      helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert", addAttr: "Attribut",
-      attrHint: "mit Erklärung, Autovervollständigung beim Hinzufügen", rawDef: "Roh-Definition", likeCfg: "wie in fhem.cfg",
+      helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert",
+      attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
+      attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
+      attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
+      yes: "Ja", no: "Nein", back: "Zurück",
+      helpTitle: "Hilfe", helpNone: "Für {t} gibt es in FHEM keinen Hilfetext.", helpNoAttr: "FHEM hat zu diesem Attribut keinen Hilfetext.", helpLoading: "Hilfe wird geladen …", helpFailed: "Die Hilfe konnte nicht geladen werden.", rawDef: "Roh-Definition", likeCfg: "wie in fhem.cfg",
       copy: "Kopieren", edit: "Bearbeiten", rename: "Umbenennen", favorite: "Favorit", delete: "Löschen",
       classic: "Klassische Ansicht", eventMonitor: "Event-Monitor (gefiltert)", selectIcon: "Symbol wählen",
       noEvents: "Noch keine Ereignisse seit dem Öffnen der Seite.", noHistory: "Für dieses Gerät gibt es kein FileLog.",
@@ -317,11 +321,15 @@
         embed: "Charts & views", scene: "Scenes", generic: "More devices", lock: "Locks",
         presence: "Presence", motion: "Motion", fan: "Fans" },
       openPct: "{n} % open", playing: "Playing", paused: "Paused", embedNote: "{t} from FHEM, embedded as is",
-      control: "Control", refresh: "Reload", allCmds: "All commands", allCmdsHint: "A click fills the command line", run: "Run",
+      control: "Control", refresh: "Reload", allCmds: "All commands", lessCmds: "Fewer commands", cmdDirect: "Commands", cmdValue: "Commands with a choice or value", cmdTimer: "Timers", cmdHelp: "Help for this command", cmdSure: "Really run \"{c}\"?", run: "Run",
       today: "Today", usedIn: "Used in", values: "Values", attributes: "Attributes", internals: "Internals",
       definition: "Definition", eventsTab: "Events", history: "History", filterValues: "Filter values …",
-      helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed", addAttr: "Attribute",
-      attrHint: "with explanation, completion when adding", rawDef: "Raw definition", likeCfg: "as in fhem.cfg",
+      helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed",
+      attrHint: "Tap the pencil to change a value", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
+      attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
+      attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
+      yes: "Yes", no: "No", back: "Back",
+      helpTitle: "Help", helpNone: "FHEM has no help text for {t}.", helpNoAttr: "FHEM has no help text for this attribute.", helpLoading: "Loading help …", helpFailed: "The help could not be loaded.", rawDef: "Raw definition", likeCfg: "as in fhem.cfg",
       copy: "Copy", edit: "Edit", rename: "Rename", favorite: "Favorite", delete: "Delete",
       classic: "Classic view", eventMonitor: "Event monitor (filtered)", selectIcon: "Select icon",
       noEvents: "No events since the page was opened.", noHistory: "There is no FileLog for this device.",
@@ -389,10 +397,19 @@
     if (typeof text !== "string") return text;
     return text.replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] !== undefined ? vars[k] : m; });
   }
+  // commands FHEM adds to nearly every switch, no module explains them
+  var SET_HELP = {
+    DE: { on: "Einschalten", off: "Ausschalten", toggle: "Umschalten", "on-for-timer": "Einschalten, nach so vielen Sekunden wieder aus", "off-for-timer": "Ausschalten, nach so vielen Sekunden wieder ein",
+      "on-till": "Einschalten bis zu dieser Uhrzeit (HH:MM)", "off-till": "Ausschalten bis zu dieser Uhrzeit (HH:MM)", "on-till-overnight": "Einschalten bis zu dieser Uhrzeit, auch über Mitternacht (HH:MM)", "off-till-overnight": "Ausschalten bis zu dieser Uhrzeit, auch über Mitternacht (HH:MM)",
+      intervals: "Zu diesen Zeiten einschalten, z. B. 08:00-12:00 18:00-22:00", blink: "Blinken: Anzahl und Sekunden, z. B. 3 1", attrTemplate: "Attribute nach einer Vorlage setzen" },
+    EN: { on: "Switch on", off: "Switch off", toggle: "Switch over", "on-for-timer": "Switch on, off again after this many seconds", "off-for-timer": "Switch off, on again after this many seconds",
+      "on-till": "Switch on until this time (HH:MM)", "off-till": "Switch off until this time (HH:MM)", "on-till-overnight": "Switch on until this time, also past midnight (HH:MM)", "off-till-overnight": "Switch off until this time, also past midnight (HH:MM)",
+      intervals: "On at these times, e.g. 08:00-12:00 18:00-22:00", blink: "Blink: how often and seconds, e.g. 3 1", attrTemplate: "Set attributes from a template" }
+  };
   var ATTR_HELP = {
     DE: { alias: "Anzeigename", room: "Raum (mehrere mit Komma)", group: "Gruppe im Raum", devStateIcon: "Symbol je Zustand",
       webCmd: "Schnellbefehle", "event-on-change-reading": "Nur Änderungen als Ereignis", "event-on-update-reading": "Ereignis bei jeder Aktualisierung",
-      "event-min-interval": "Mindestabstand von Ereignissen", stateFormat: "Darstellung des Zustands", icon: "Symbol des Geräts",
+      "event-min-interval": "Mindestabstand von Ereignissen", "event-aggregator": "Werte über einen Zeitraum zusammenfassen", stateFormat: "Darstellung des Zustands", icon: "Symbol des Geräts",
       sortby: "Sortierung im Raum", verbose: "Log-Stufe (0-5)", disable: "Gerät abschalten", comment: "Kommentar",
       eventMap: "Befehle/Ereignisse umbenennen", userReadings: "Berechnete Readings", setList: "Befehle des Dummys",
       readingList: "Readings des Dummys", genericDeviceType: "Geräteart für Sprachassistenten", IODev: "Gateway",
@@ -402,7 +419,7 @@
       interval: "Abfrageintervall", useSetExtensions: "Zusatzbefehle wie on-for-timer", showtime: "Zeit statt Zustand zeigen" },
     EN: { alias: "Display name", room: "Room (several with comma)", group: "Group in the room", devStateIcon: "Icon per state",
       webCmd: "Quick commands", "event-on-change-reading": "Events only on change", "event-on-update-reading": "Event on every update",
-      "event-min-interval": "Minimum event interval", stateFormat: "How the state is shown", icon: "Icon of the device",
+      "event-min-interval": "Minimum event interval", "event-aggregator": "Combine values over a period", stateFormat: "How the state is shown", icon: "Icon of the device",
       sortby: "Sort key in the room", verbose: "Log level (0-5)", disable: "Disable the device", comment: "Comment",
       eventMap: "Rename commands/events", userReadings: "Calculated readings", setList: "Commands of the dummy",
       readingList: "Readings of the dummy", genericDeviceType: "Device type for voice assistants", IODev: "Gateway",
@@ -2449,7 +2466,6 @@
   var AUTO_SECTION = { light: "light", "switch": "light", blind: "climate", thermostat: "climate", fan: "climate",
     sensor: "sensors", contact: "sensors", lock: "sensors", presence: "sensors", motion: "sensors", embed: "sensors",
     media: "more", generic: "more", automation: "auto", scene: "auto" };
-  var SECTION_ORDER = ["light", "climate", "sensors", "more", "auto"];
   var SECTION_ICON = { light: "lightbulb", "switch": "plug", blind: "blinds", thermostat: "thermometer", sensor: "gauge", contact: "door-closed",
     media: "speaker", automation: "workflow", embed: "chart-line", scene: "sparkles", generic: "box", lock: "lock", presence: "user", motion: "radar", fan: "fan",
     climate: "thermometer", sensors: "gauge", more: "box", auto: "workflow" };
@@ -2471,13 +2487,7 @@
       if (!groups[key]) { groups[key] = { key: key, title: g, auto: !g, devs: [] }; order.push(key); }
       groups[key].devs.push(d);
     });
-    order.sort(function (a, b) {
-      var ga = a.indexOf("g:") === 0, gb = b.indexOf("g:") === 0;
-      if (ga && gb) return groupOrder.indexOf(a.slice(2)) - groupOrder.indexOf(b.slice(2));
-      if (ga !== gb) return ga ? -1 : 1;
-      return SECTION_ORDER.indexOf(a.slice(2)) - SECTION_ORDER.indexOf(b.slice(2));
-    });
-    return order.map(function (k) {
+    return sortGroups(order.map(function (k) {
       var s = groups[k], counts = {};
       s.devs.forEach(function (d) { counts[d.kind] = (counts[d.kind] || 0) + 1; });
       var kinds = Object.keys(counts);
@@ -2491,22 +2501,36 @@
       }
       s.icon = kinds.length === 1 ? SECTION_ICON[kinds[0]] : SECTION_ICON[s.auto ? k.slice(2) : kinds.sort(function (a, b) { return counts[b] - counts[a]; })[0]] || "box";
       return s;
-    });
+    }), groupOrder);
   }
   var KIND_RANK = ["light", "switch", "thermostat", "blind", "fan", "sensor", "contact", "lock", "presence", "motion", "embed", "media", "generic", "scene", "automation"];
   // in the compact view every kind of device has its own small group
   var ROW_SECTION = { light: "light", "switch": "switch", fan: "climate", thermostat: "climate", blind: "blind", contact: "contact", media: "media",
     sensor: "sensor", lock: "safety", presence: "safety", motion: "safety", generic: "more", scene: "auto", automation: "auto", embed: "embed" };
-  var ROW_ORDER = ["light", "climate", "switch", "contact", "blind", "media", "safety", "sensor", "more", "auto", "embed"];
   var ROW_ICON = { light: "lightbulb", climate: "thermometer", "switch": "zap", contact: "door-closed", blind: "blinds", media: "speaker", safety: "shield-check", sensor: "gauge", more: "box", auto: "workflow", embed: "chart-line" };
   function rowKind(d) { return d.kind === "sensor" && (d.R.temperature || d.R.humidity) ? "climate" : ROW_SECTION[d.kind] || "more"; }
-  /* attribute column of the FHEMWEB instance: the user ordered the groups of this room */
-  function hasColumn(room) {
-    var a = String(((S.devices[S.web] || {}).A || {}).column || "");
-    return a.split(/\s+/).some(function (p) {
-      var i = p.indexOf(":");
-      if (i < 1) return false;
-      try { return new RegExp("^(?:" + p.slice(0, i).replace(/%20/g, " ") + ")$").test(room); } catch (e) { return false; }
+  /* attribute column of the FHEMWEB instance: the user ordered the groups of
+     this room. Returns the names (regexps) of the groups or null. */
+  function columnOf(room) {
+    var match = function (re, text) { try { return new RegExp("^(?:" + re.replace(/%20/g, " ") + ")$").test(text); } catch (e) { return false; } };
+    var part = String(((S.devices[S.web] || {}).A || {}).column || "").split(/\s+/).filter(function (p) { var i = p.indexOf(":"); return i > 0 && match(p.slice(0, i), room); })[0];
+    return part ? { has: function (group) { return part.slice(part.indexOf(":") + 1).split(/[|,]/).some(function (g) { return match(g, group); }); } } : null;
+  }
+  /* FHEMWEB leaves out groups the attribute column does not name, e.g. a group
+     that is newer than the order: here they follow after the ordered ones */
+  function withNewGroups(room, names) {
+    var col = columnOf(room);
+    return !col ? names : names.concat((S.byRoom[room] || []).filter(function (n) {
+      var groups = String(((S.devices[n] || {}).A || {}).group || "").split(",").map(function (g) { return g.trim(); }).filter(Boolean);
+      return groups.length && names.indexOf(n) < 0 && !groups.some(col.has);
+    }));
+  }
+  /* groups are in alphabetical order, unless the user ordered them */
+  function sortGroups(list, groupOrder) {
+    var own = !!columnOf(S.room), at = function (s) { var i = s.auto ? -1 : groupOrder.indexOf(s.title); return i < 0 ? Infinity : i; };
+    return list.sort(function (a, b) {
+      var x = own ? at(a) : 0, y = own ? at(b) : 0;
+      return x === y ? byName(a.title, b.title) : x - y;
     });
   }
   function rowSections(devs, groupOrder) {
@@ -2530,13 +2554,7 @@
       }
       s.icon = ROW_ICON[s.kind];
     });
-    // what is used most comes first in every room, unless the user ordered the groups
-    var own = hasColumn(S.room), at = function (s) { var i = groupOrder.indexOf(s.title); return i < 0 ? 999 : i; };
-    return list.sort(function (a, b) {
-      if (own && a.auto !== b.auto) return a.auto ? 1 : -1;
-      if (own && !a.auto) return at(a) - at(b);
-      return ROW_ORDER.indexOf(a.kind) - ROW_ORDER.indexOf(b.kind) || at(a) - at(b) || byName(a.title, b.title);
-    });
+    return sortGroups(list, groupOrder);
   }
   /* what the group says in one line */
   function sumHtml(devs) {
@@ -2618,12 +2636,15 @@
       var skip = flag.skip || [];
       names = (S.byRoom[room] || []).filter(function (n) { return skip.indexOf(n) < 0; });
     }
-    // devices FHEMWEB lists but the memory does not know yet
-    if (names.some(function (n) { return !S.devices[n]; }) && !renderRoom.waited) {
+    // devices FHEMWEB lists but the memory does not know yet, or a group that
+    // changed: FHEMWEB leaves out what the memory still has in an ordered group
+    var col = content && columnOf(room), old = col && (S.byRoom[room] || []).some(function (n) { return names.indexOf(n) < 0 && String((S.devices[n] || { A: {} }).A.group || "").split(",").some(function (g) { return g.trim() && col.has(g.trim()); }); });
+    if ((old || names.some(function (n) { return !S.devices[n]; })) && !renderRoom.waited) {
       renderRoom.waited = true;
       House.load().catch(function () { return null; }).then(function () { if (S.visit === visit) renderRoom(content); renderRoom.waited = false; });
       return;
     }
+    names = withNewGroups(room, names);
     var box = mount({ crumbs: crumbs({ icon: "house", items: ['<a href="' + esc(fhemUrl("#fresh-start")) + '">' + esc(t("rooms")) + "</a>", esc(label)] }), phoneTitle: label, title: label,
       phoneExtra: Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-act="roommenu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis") + "</button>", beforeContent: roomChips(room) });
     box.innerHTML = '<div class="fhth-pagehead room"><h1>' + esc(label) + "</h1>" + Net.html() + '<div class="sp"></div><div class="fhth-headtools"></div></div><div class="fhth-scenes-slot"></div><div class="fhth-sections"></div>';
@@ -2707,7 +2728,7 @@
     if (flag.sign === roomSign(room) && !devs.some(function (d) { return d.A.devStateIcon && !DSI[d.name]; })) return;
     classicPage("?room=" + encodeURIComponent(room)).then(function (page) {
       if (!page) return;
-      var r = classicRows(page), ends = pageEndParts(page), list = Object.keys(r).concat(ends.order), order = qa(".devType", page).map(function (d) { return linkText(d); });
+      var r = classicRows(page), ends = pageEndParts(page), list = withNewGroups(room, Object.keys(r).concat(ends.order)), order = qa(".devType", page).map(function (d) { return linkText(d); });
       var own = ends.order.some(function (n) { return !Plots.is(S.devices[n]); }) || Object.keys(r).some(function (n) { return S.devices[n] && needsEmbed(S.devices[n], r[n]); });
       learnRoom(room, list, order, own);
       Object.keys(r).forEach(function (n) { var td = r[n].querySelector("td[informId]"); if (S.devices[n] && td && !DSI[n]) keepDsi(S.devices[n], document.importNode(td, true)); });
@@ -2761,8 +2782,10 @@
       var after = snapshot().filter(function (s) { return s.devs.length; });
       var was = {}, wasOrder = {};
       before.forEach(function (s) { wasOrder[s.key] = s.devs.join(","); s.devs.forEach(function (d) { was[d] = s.key; }); });
-      var keysBefore = before.filter(function (s) { return s.devs.length; }).map(function (s) { return s.key; }).join("|");
-      var orderChanged = after.map(function (s) { return s.key; }).join("|") !== keysBefore;
+      // a section that is empty now does not change the order of the others
+      var keysAfter = after.map(function (s) { return s.key; });
+      var keysBefore = before.map(function (s) { return s.key; }).filter(function (k) { return keysAfter.indexOf(k) >= 0; });
+      var orderChanged = keysAfter.join("|") !== keysBefore.join("|");
       var cmds = [];
       after.forEach(function (s) {
         var movedIn = s.devs.some(function (d) { return was[d] !== s.key; });
@@ -2927,7 +2950,7 @@
       var val = num(rv(dev, [s]));
       var shown = isNaN(val) ? "–" : (ct && val > 0 && val < 1000 ? fmtNum(Math.round(1e6 / val / 100) * 100, 0) + " K" : fmtNum(val, 1) + (/pct|brightness|dim|position|volume|level/.test(s) ? " %" : /temp/.test(s) ? " °C" : ""));
       var p = isNaN(val) ? 0 : (val - rg.min) / (rg.max - rg.min) * 100;
-      items += '<div class="fhth-ctl stack"><div class="fhth-ctlhead"><div class="fhth-lbl">' + esc(sliderLabel(s)) + "</div><b>" + esc(shown) + '</b></div><input type="range" class="fhth-range' + (ct ? " ct" : /temp/.test(s) ? " acc" : "") +
+      items += '<div class="fhth-ctl stack"><div class="fhth-ctlhead"><div class="fhth-lbl">' + esc(sliderLabel(dev.kind === "blind" && s === "pct" ? "position" : s)) + "</div><b>" + esc(shown) + '</b></div><input type="range" class="fhth-range' + (ct ? " ct" : /temp/.test(s) ? " acc" : "") +
         '" data-dact="slide" data-set="' + esc(s) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(val) ? rg.min : val) + '" style="--p:' + p + '%"></div>';
     });
     var both = dev.sets.on !== undefined && dev.sets.off !== undefined;
@@ -2975,7 +2998,7 @@
       var box = mount({ title: dev.alias, crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
         phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-dact="fav">' + ic("star") + '</button><button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
       var fav = function () { return S.favorites.indexOf(name) >= 0; };
-      var open = { values: true }, attrEdit = null, devEvents = [];
+      var open = { values: true }, docs = null, docsWhy = "", devEvents = [];
       try { open = JSON.parse(localStorage.getItem("fhthDevOpen") || "null") || open; } catch (e) { /* defaults */ }
       function headHtml() {
         var on = isOn(dev);
@@ -2990,30 +3013,74 @@
             return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
           '<div class="actions"><span class="desk">' + Net.html() + '</span><button class="fhth-iconbtn' + (fav() ? " on" : "") + '" data-dact="fav" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic("star", "sm") + '</button><button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
-      var cmdOpen = false, setNames = Object.keys(dev.sets);
-      var selected = dimSet(dev) || setNames.filter(function (s) { return dev.sets[s] !== "noArg"; })[0] || setNames[0];
-      // one compact card above the sections: switch, sliders, the quick commands of
-      // webCmd and one command line with all set commands in a list
+      var cmdOpen = false, cmdSel = "", cmdInfo = "", cmdLast = "";
+      // one card above the sections: switch, sliders and the quick commands of
+      // webCmd, then the commands of the module: a tap runs one without a
+      // value, one with a value opens its input and its help
       function controlHtml() {
-        setNames = Object.keys(dev.sets);
-        if (!selected || dev.sets[selected] === undefined) selected = dimSet(dev) || setNames.filter(function (s) { return dev.sets[s] !== "noArg"; })[0] || setNames[0];
-        var parts = panelParts(dev), items = parts.items, quickHtml = parts.quick;
+        var setNames = Object.keys(dev.sets), parts = panelParts(dev), items = parts.items, quickHtml = parts.quick;
         if (!setNames.length && !items && !quickHtml) return "";
-        var any = items || quickHtml, all = setNames.length > 0 ? '<button class="fhth-allcmds' + (cmdOpen ? " open" : "") + '" data-dact="allcmds" aria-expanded="' + cmdOpen + '">' + esc(t("allCmds")) + ' <em>' + setNames.length + "</em>" + ic(cmdOpen ? "chevron-up" : "chevron-down", "sm") + "</button>" + (cmdOpen ? cmdFormHtml() : "") : "";
         return '<section class="fhth-g fhth-control"><header>' + ic("sliders-horizontal") + "<h2>" + esc(t("control")) + "</h2></header>" +
-          (any ? '<div class="body">' + (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + quickHtml + "</div>" : "") + all + "</section>";
+          (items || quickHtml ? '<div class="body">' + (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + quickHtml + "</div>" : "") + commandsHtml(setNames, !items && !quickHtml) + "</section>";
       }
-      function argNeeded(w) { var o = String(dev.sets[w] || ""); return o !== "noArg" && o !== ""; }
-      function cmdFormHtml() {
-        var opts = String(dev.sets[selected] || "");
-        var field;
-        var list = opts.replace(/^(select|multiple|multiple-strict|uzsuToggle|uzsuSelect|selectnumbers),?/, "");
-        if (opts === "noArg") field = "";
-        else if (/^(slider|knob|colorpicker|time|textField)/.test(opts) || !opts) field = '<input class="val" data-dact="val" placeholder="' + esc(t("value")) + '" value="' + esc(rv(dev, [selected]) !== undefined ? num(rv(dev, [selected])) || rv(dev, [selected]) : "") + '">';
-        else field = '<select class="val" data-dact="val">' + list.split(",").map(function (o) { return '<option value="' + esc(o) + '">' + esc(o) + "</option>"; }).join("") + "</select>";
-        return '<div class="fhth-cmdform"><span class="mono">set ' + esc(dev.name) + '</span><select class="cmd" data-dact="pickset" title="' + esc(t("command")) + '">' +
-          setNames.slice().sort(byName).map(function (s) { return '<option value="' + esc(s) + '"' + (s === selected ? " selected" : "") + ">" + esc(s) + "</option>"; }).join("") + "</select>" +
-          field + '<div class="sp"></div><button class="fhth-btn sm primary" data-dact="run">' + ic("play", "sm") + " " + esc(t("run")) + "</button></div>";
+      // names without a widget: FHEM does not say if they need a value
+      var PLAIN = /^(on|off|toggle|up|down|stop|open|close|start|play|pause|next|previous|mute|unmute|lock|unlock)$/, TIMER = /^((on|off)-(for-timer|till|till-overnight)|intervals|blink|attrTemplate)$/;
+      var RISKY = /^(reboot|restart|shutdown|factory|reset|delete|remove|clear|erase|unpair|unregister|format)/i;
+      function direct(c) { return dev.sets[c] === "noArg" || (!dev.sets[c] && PLAIN.test(c)); }
+      function commandsHtml(names, alone) {
+        if (!names.length) return "";
+        // what the card shows above is repeated only in the full list
+        var shown = {}, both = dev.sets.on !== undefined && dev.sets.off !== undefined;
+        webItems(dev).forEach(function (w) { shown[w.word] = true; });
+        qa("[data-set]", el("div", {}, panelParts(dev).items)).forEach(function (n) { shown[n.getAttribute("data-set")] = true; });
+        if (both) shown.on = shown.off = shown.toggle = true;
+        names = names.slice().sort(byName);
+        var rest = names.filter(function (c) { return !shown[c] && !TIMER.test(c); });
+        var tiles = rest.filter(direct), rows = rest.filter(function (c) { return !direct(c); }), timers = [];
+        var few = tiles.slice(0, 6), fewRows = rows.slice(0, 4), more = names.length - few.length - fewRows.length;
+        if (cmdOpen) {
+          tiles = names.filter(function (c) { return direct(c) && !TIMER.test(c); });
+          rows = names.filter(function (c) { return !direct(c) && !TIMER.test(c); });
+          timers = names.filter(function (c) { return TIMER.test(c); });
+        } else { tiles = few; rows = fewRows; }
+        var part = function (title, html) { return html ? '<div class="fhth-cmds">' + (title ? '<h3>' + esc(title) + "</h3>" : "") + html + "</div>" : ""; };
+        return part(alone && !rows.length ? "" : t("cmdDirect"), tiles.length ? '<div class="fhth-cmdgrid">' + tiles.map(tileHtml).join("") + "</div>" : "") +
+          part(t("cmdValue"), rows.map(cmdRowHtml).join("")) + part(t("cmdTimer"), timers.map(cmdRowHtml).join("")) +
+          (more > 0 ? '<button class="fhth-allcmds' + (cmdOpen ? " open" : "") + '" data-dact="allcmds" aria-expanded="' + cmdOpen + '">' + esc(t(cmdOpen ? "lessCmds" : "allCmds")) + (cmdOpen ? "" : " <em>" + names.length + "</em>") + ic(cmdOpen ? "chevron-up" : "chevron-down", "sm") + "</button>" : "");
+      }
+      function cmdHelp(c) { return docs ? docs.cmd(c) : { html: "", short: SET_HELP[LANG][c] || "" }; }
+      function cmdPhase(c) { return cmdLast === c ? phaseOf(dev) : ""; }
+      function tileHtml(c) {
+        var h = cmdHelp(c), phase = cmdPhase(c), info = h.html && h.html.replace(/<[^>]*>/g, "").length > h.short.length + c.length + 24;
+        return '<div class="fhth-cmdtile' + (phase ? " p-" + phase : "") + (info ? " info" : "") + '" data-key="t:' + esc(c) + '"><button class="go" data-dact="direct" data-cmd="' + esc(c) + '" title="set ' + esc(dev.name + " " + c) + '"><span class="ic">' + ic(phase === "done" ? "check" : "play", "sm") + '</span><span class="tx"><b>' + esc(c) + "</b>" + (h.short ? "<small>" + esc(h.short) + "</small>" : "") + "</span></button>" +
+          (info ? '<button class="q" data-dact="cmdinfo" data-cmd="' + esc(c) + '" aria-expanded="' + (cmdInfo === c) + '" aria-label="' + esc(t("cmdHelp")) + '" title="' + esc(t("cmdHelp")) + '">' + ic("circle-help", "sm") + "</button>" : "") + "</div>" +
+          (info && cmdInfo === c ? '<div class="fhth-doc" data-key="d:' + esc(c) + '">' + h.html + "</div>" : "");
+      }
+      function cmdRowHtml(c) {
+        var h = cmdHelp(c), isSel = cmdSel === c, now = rv(dev, [c]), phase = cmdPhase(c);
+        return '<div class="fhth-cmdrow' + (isSel ? " open" : "") + (phase ? " p-" + phase : "") + '" data-key="c:' + esc(c) + '"><button class="hd" data-dact="cmdsel" data-cmd="' + esc(c) + '" aria-expanded="' + isSel + '"><span class="tx"><b>' + esc(c) + "</b>" + (h.short ? "<small>" + esc(h.short) + "</small>" : "") + "</span>" +
+          (phase === "done" ? ic("check", "sm") : "") + (now !== undefined && String(now).length < 40 ? '<span class="now">' + esc(now) + "</span>" : "") + ic(isSel ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+          (isSel ? '<div class="fhth-cmdform" data-cmd="' + esc(c) + '">' + cmdFieldHtml(c, now) + (h.html ? '<div class="fhth-doc">' + h.html + "</div>" : "") + "</div>" : "") + "</div>";
+      }
+      function cmdFieldHtml(c, now) {
+        var opts = String(dev.sets[c] || ""), word = opts.split(",")[0], cur = now === undefined ? "" : String(now);
+        var send = '<button class="fhth-btn primary" data-dact="run">' + esc(t("run")) + "</button>", input = function (type, value) { return '<div class="ln"><input class="fhth-field val" type="' + type + '" placeholder="' + esc(t("value")) + '" aria-label="' + esc(c) + '" autocapitalize="off" autocomplete="off" value="' + esc(value) + '">' + send + "</div>"; };
+        if (/^(slider|knob)/.test(opts) || /^colorpicker,(CT|BRI|HUE),/.test(opts)) {
+          var m = opts.match(/^colorpicker,\w+,(-?[\d.]+),([\d.]+),(-?[\d.]+)/), rg = m ? { min: +m[1], step: +m[2], max: +m[3] } : range(opts), v = num(cur);
+          return '<div class="ln"><input type="range" class="fhth-range" data-plain="1" data-set="' + esc(c) + '" aria-label="' + esc(c) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(v) ? rg.min : v) + '" style="--p:' + (isNaN(v) ? 0 : (v - rg.min) / (rg.max - rg.min) * 100) + '%"><output>' + esc(isNaN(v) ? "–" : fmtNum(v, 1)) + "</output></div>";
+        }
+        if (/^colorpicker/.test(word)) return input("color", "#" + (/^#?[0-9a-f]{6}$/i.test(cur) ? cur.replace("#", "") : "ffffff"));
+        if (word === "time") return input("time", /^\d\d:\d\d/.test(cur) ? cur.slice(0, 5) : "");
+        if (!opts || /^(textField|multiple|sortable|uzsu|widgetList|bitfield|icon|noArg)/.test(word)) return input("text", cur);
+        if (word === "selectnumbers") return input("text", cur);
+        var list = opts.replace(/^select,/, "").split(",").filter(Boolean);
+        // a few choices: one tap on the choice is the command
+        if (list.length <= 12) return '<div class="fhth-chips">' + list.map(function (o) { return '<button class="fhth-chip' + (o === cur ? " active" : "") + '" data-dact="direct" data-cmd="' + esc(c + " " + o) + '">' + (o === cur ? ic("check", "sm") : "") + esc(o.replace(/#/g, " ")) + "</button>"; }).join("") + "</div>";
+        return '<div class="ln"><select class="fhth-field val" aria-label="' + esc(c) + '">' + list.map(function (o) { return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + ">" + esc(o.replace(/#/g, " ")) + "</option>"; }).join("") + "</select>" + send + "</div>";
+      }
+      function runCommand(c) {
+        var go = function (ok) { if (ok) { cmdLast = c.split(" ")[0]; setCommand(dev, c); } };
+        if (RISKY.test(c)) confirmBox(t("cmdSure", { c: c }), t("run"), true).then(go); else go(true);
       }
       function usesHtml() {
         var items = uses.map(function (u) {
@@ -3079,17 +3146,11 @@
           }).join("") + "</table>";
       }
       function attrRows() {
-        var help = ATTR_HELP[LANG];
+        var helpOf = function (a) { return docs ? docs.short(a) : ATTR_HELP[LANG][a]; };
         var rowsHtml = Object.keys(dev.A).sort(byName).map(function (a) {
-          if (attrEdit === a) return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><input class="fhth-field" data-dact="attrval" value="' + esc(dev.A[a]) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave" data-attr="' + esc(a) + '">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
-          return "<div " + openAttrs("a:" + a, "fhth-attrrow") + '><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div class="v"><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
+          return "<div " + openAttrs("a:" + a, "fhth-attrrow") + '><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div class="v"><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (helpOf(a) ? ' <span class="help">· ' + esc(helpOf(a)) + "</span>" : "") +
             '</div><div class="tools"><button title="' + esc(t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
         }).join("");
-        if (attrEdit === "+") {
-          var names = String(dev.attrsList).split(" ").map(function (w) { return w.split(":")[0]; }).filter(Boolean);
-          rowsHtml += '<div class="fhth-attrrow"><input class="fhth-field" list="fhth-attrnames" data-dact="attrname" placeholder="' + esc(t("addAttr")) + '"><datalist id="fhth-attrnames">' +
-            names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(help[n] || "") + "</option>"; }).join("") + '</datalist><input class="fhth-field" data-dact="attrval" placeholder="' + esc(t("value")) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
-        }
         return rowsHtml || '<div class="fhth-empty">–</div>';
       }
       var rawDef = "";
@@ -3101,18 +3162,19 @@
       }
       function secBody(tab) {
         if (tab === "values") return (Object.keys(dev.R).length < 9 ? "" : '<div class="fhth-tabtools">' + '<label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label>' + '<button class="fhth-btn sm" data-dact="refresh" title="' + esc(t("refresh")) + '" aria-label="' + esc(t("refresh")) + '">' + ic("refresh-cw", "sm") + '</button><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed" title="' + esc(t("sortBy", { c: t("changed") })) + '" aria-label="' + esc(t("sortBy", { c: t("changed") })) + '">' + ic("clock", "sm") + '</button></div>') + '<div class="fhth-rtable">' + readingsTable("") + "</div>";
-        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("addAttr")) + "</button></div>" + attrRows();
+        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("attrAdd")) + "</button></div>" + attrRows();
         if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
           Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("likeCfg")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre>";
+        if (tab === "help") return '<div class="fhth-doc">' + (docs ? docs.html || "<p>" + esc(t("helpNone", { t: dev.fhempy || dev.type })) + "</p>" : "<p>" + esc(docsWhy || t("helpLoading")) + "</p>") + "</div>";
         if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(ev.value) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
         return "";
       }
       // like the groups of a room: a bar with a name, below it one line per value
-      var SECS = [["values", "activity", "values"], ["attrs", "tag", "attributes"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["internals", "info", "internals"], ["def", "code", "definition"]];
+      var SECS = [["values", "activity", "values"], ["attrs", "tag", "attributes"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["internals", "info", "internals"], ["def", "code", "definition"], ["help", "circle-help", "helpTitle"]];
       function secHtml(x) {
-        var n = x[0] === "values" ? Object.keys(dev.R).length : x[0] === "attrs" ? Object.keys(dev.A).length : x[0] === "internals" ? Object.keys(dev.I).length : "";
+        var n = x[0] === "values" ? Object.keys(dev.R).length : x[0] === "attrs" ? Object.keys(dev.A).length : x[0] === "internals" ? Object.keys(dev.I).length : x[0] === "help" ? esc(dev.fhempy || dev.type) : "";
         if (x[0] === "values" && !n) return "";
         if (x[0] === "history" && !(historyLines && historyLines.length)) return "";
         return '<button class="fhth-sech" data-dact="sec" data-sec="' + x[0] + '" aria-expanded="' + !!open[x[0]] + '">' + ic(x[1]) + "<h2>" + esc(t(x[2])) + '</h2><span class="sum">' + n + "</span>" + ic(open[x[0]] ? "chevron-up" : "chevron-down", "sm") + "</button>" +
@@ -3138,10 +3200,17 @@
       function drawHead() { redrawInto(q(".fhth-devhead", box), headHtml()); }
       // the command line keeps what was typed
       function drawControl() {
-        var slot = q(".fhth-ctlslot", box), form = q(".fhth-cmdform", slot), typed = form && q(".val", form), keep = typed && slot.contains(document.activeElement) && document.activeElement.closest(".fhth-cmdform");
+        var slot = q(".fhth-ctlslot", box), form = q(".fhth-cmdform", slot), typed = form && q(".val, .fhth-range", form), keep = typed && slot.contains(document.activeElement) && document.activeElement.closest(".fhth-cmdform");
         if (keep) form.setAttribute("data-keep", "1");
         redrawInto(slot, controlHtml());
         if (keep) form.removeAttribute("data-keep");
+      }
+      function pickCmd(c) {
+        cmdSel = c;
+        if (document.activeElement && document.activeElement.closest(".fhth-cmdform")) document.activeElement.blur();
+        drawControl();
+        var v = c && window.innerWidth > 820 && q(".fhth-cmdform .val", box);
+        if (v) v.focus();
       }
       function drawSide2() {
         var side = todayHtml() + usesHtml();
@@ -3159,8 +3228,18 @@
       }
       function drawAttrs() { drawSec("attrs"); }
       function drawRaw() { if (open.def) drawSec("def"); }
-      function focusAttrInput() { var inp = q(".fhth-secbody .fhth-attrrow input", box); if (inp) inp.focus(); }
-      drawHead(); drawLeft(); drawSecs();
+      // the help is read from FHEM when a section needs it
+      function loadDocs() {
+        if (docs || !(open.attrs || open.help || Object.keys(dev.sets).length)) return;
+        docsWhy = "";
+        Help.of(dev).then(function (d) { docs = d; }, function () { docsWhy = t("helpFailed"); }).then(function () {
+          if (S.visit !== visit) return;
+          drawControl();
+          if (open.attrs) drawAttrs();
+          if (open.help) drawSec("help");
+        });
+      }
+      drawHead(); drawLeft(); drawSecs(); loadDocs();
       History.load().then(function () { if (S.visit === visit) drawReadings(); });
       var loadRaw = function () { cmd("list -r " + name).then(function (text) { rawDef = cleanRaw(text); drawRaw(); }, function () { return null; }); };
       loadRaw();
@@ -3192,21 +3271,14 @@
       });
       box.addEventListener("input", function (e) {
         if (e.target.matches("[data-dact=rfilter]")) drawReadings();
+        if (e.target.matches(".fhth-cmdform .fhth-range")) q("output", e.target.parentNode).textContent = fmtNum(num(e.target.value), 1);
       });
       bindRanges(box, function (r) { setCommand(dev, r.getAttribute("data-set") + " " + r.value); });
       box.addEventListener("change", function (e) {
         if (e.target.matches("[data-websel]") && e.target.value) setCommand(dev, e.target.getAttribute("data-websel") + " " + e.target.value);
-        if (e.target.matches("[data-dact=pickset]")) {
-          selected = e.target.value;
-          var form = q(".fhth-cmdform", box), tmp = el("div", {}, cmdFormHtml());
-          form.replaceWith(tmp.firstChild);
-          var v = q(".fhth-cmdform .val", box); if (v) v.focus(); else q(".fhth-cmdform .cmd", box).focus();
-        }
       });
       box.addEventListener("keydown", function (e) {
-        if (e.key === "Enter" && e.target.matches(".fhth-cmdform .val")) q("[data-dact=run]", box).click();
-        if (e.key === "Enter" && e.target.matches(".fhth-attrrow input")) { var b = q("[data-dact=attrsave]", box); if (b) b.click(); }
-        if (e.key === "Escape" && e.target.matches(".fhth-attrrow input")) { attrEdit = null; drawAttrs(); }
+        if (e.key === "Enter" && e.target.matches(".fhth-cmdform .val")) q("[data-dact=run]", e.target.closest(".fhth-cmdform")).click();
       });
       function reloadDev() {
         return loadDevices(name).then(function () { drawHead(); drawLeft(); drawSecs(); loadRaw(); }, function (e) { toast(whyText(e), true); });
@@ -3218,8 +3290,8 @@
         if (act === "toggle") { setCommand(dev, isOn(dev) ? "off" : "on"); }
         else if (act === "quick") {
           var qc = a.getAttribute("data-cmd"), qw = qc.split(" ")[0];
-          if (qc.indexOf(" ") > 0 || !argNeeded(qw)) setCommand(dev, qc);
-          else { selected = qw; cmdOpen = true; drawControl(); var v = q(".fhth-cmdform .val", box); if (v) v.focus(); }
+          if (qc.indexOf(" ") > 0 || direct(qw) || !dev.sets[qw]) setCommand(dev, qc);
+          else { cmdOpen = true; pickCmd(qw); }
         }
         else if (act === "open") {
           if (String(window.getSelection()).length) return; // copying a value
@@ -3236,25 +3308,36 @@
           if (bt) bt.classList.toggle("on", rsort === "changed");
           drawReadings();
         }
-        else if (act === "run") { var val = q(".fhth-cmdform .val", box); setCommand(dev, selected + (val && val.value !== "" ? " " + val.value : "")); }
+        else if (act === "direct") runCommand(a.getAttribute("data-cmd"));
+        else if (act === "cmdsel") pickCmd(cmdSel === a.getAttribute("data-cmd") ? "" : a.getAttribute("data-cmd"));
+        else if (act === "cmdinfo") { cmdInfo = cmdInfo === a.getAttribute("data-cmd") ? "" : a.getAttribute("data-cmd"); drawControl(); }
+        else if (act === "run") {
+          var cf = a.closest(".fhth-cmdform"), val = q(".val", cf), given = val ? val.value.trim() : "";
+          if (val && val.type === "color") given = given.replace("#", "");
+          runCommand(cf.getAttribute("data-cmd") + (given ? " " + given : ""));
+        }
         else if (act === "allcmds") { cmdOpen = !cmdOpen; drawControl(); }
         else if (act === "sec") {
           var sn = a.getAttribute("data-sec");
           open[sn] = !open[sn];
           try { localStorage.setItem("fhthDevOpen", JSON.stringify(open)); } catch (e3) { /* full */ }
           drawSec(sn);
+          loadDocs();
+        }
+        else if (act === "help") {
+          open.help = true;
+          drawSec("help");
+          loadDocs();
+          q('[data-secbox="help"]', box).scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        else if (act === "doc") {
+          var part = q('[data-doc="' + a.getAttribute("data-to") + '"]', box);
+          if (part) part.scrollIntoView({ behavior: "smooth", block: "start" });
         }
         else if (act === "refresh") reloadDev();
-        else if (act === "attredit") { attrEdit = a.getAttribute("data-attr"); drawAttrs(); focusAttrInput(); }
-        else if (act === "attradd") { attrEdit = "+"; open.attrs = true; drawAttrs(); focusAttrInput(); }
-        else if (act === "attrcancel") { attrEdit = null; drawAttrs(); }
-        else if (act === "attrsave") {
-          var row = a.closest(".fhth-attrrow");
-          var attrName = a.getAttribute("data-attr") || (q("[data-dact=attrname]", row) || {}).value;
-          var attrVal = (q("[data-dact=attrval]", row) || {}).value || "";
-          if (!attrName) return;
-          run("attr " + name + " " + attrName + " " + attrVal).then(function (out) { if (!isError(out)) { attrEdit = null; reloadDev(); } });
-        } else if (act === "attrdel") {
+        else if (act === "attredit") attrDialog(dev, a.getAttribute("data-attr"), reloadDev);
+        else if (act === "attradd") attrDialog(dev, "", reloadDev);
+        else if (act === "attrdel") {
           var an = a.getAttribute("data-attr");
           confirmBox("deleteattr " + name + " " + an + "?", t("delete"), true).then(function (ok) { if (ok) run("deleteattr " + name + " " + an).then(reloadDev); });
         } else if (act === "fav") {
@@ -3273,7 +3356,7 @@
         content.classList.add("fhth-keep-hidden");
         app.appendChild(content);
       }
-      return function (light) { drawHead(); drawControl(); if (!light && !attrEdit) drawSecs(); };
+      return function (light) { drawHead(); drawControl(); if (!light) drawSecs(); loadDocs(); };
     }
   }
   function sliderLabel(s) {
@@ -3342,6 +3425,310 @@
     if (first) { first.focus(); if (first.select) first.select(); }
     return o;
   }
+  /* ---------- help texts ----------
+     FHEM knows the help of every module ("help <TYPE>") and of the common
+     attributes (commandref_frame), a fhempy module brings its README and the
+     help of its attributes with the page of the device. Read when needed and
+     kept until the page is loaded again. Only plain text elements are taken. */
+  var Help = (function () {
+    var kept = {};
+    var KEEP = { P: 1, UL: 1, OL: 1, LI: 1, B: 1, STRONG: 1, I: 1, EM: 1, CODE: 1, PRE: 1, H3: 1, H4: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TH: 1, TD: 1, DL: 1, DT: 1, DD: 1, BLOCKQUOTE: 1 };
+    var DROP = { SCRIPT: 1, STYLE: 1, IMG: 1, SVG: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, FORM: 1, INPUT: 1, BUTTON: 1, SELECT: 1, TEXTAREA: 1 };
+    var PART = /-(define|set|get|attr|attributes|readings|events)$/i;
+    function parse(text) { return new DOMParser().parseFromString(text, "text/html").body; }
+    function once(key, load) {
+      if (!kept[key]) kept[key] = load().catch(function (e) { delete kept[key]; throw e; });
+      return kept[key];
+    }
+    function page(path) {
+      return fetch(root + path, { credentials: "same-origin" }).then(function (r) { if (!r.ok) throw noAnswer("refused"); return r.text(); });
+    }
+    function clean(node) {
+      var out = "";
+      node.childNodes.forEach(function (n) {
+        if (n.nodeType === 3) { out += esc(n.nodeValue); return; }
+        if (n.nodeType !== 1) return;
+        var tag = n.nodeName.toUpperCase();
+        if (DROP[tag]) return;
+        if (tag === "BR") { out += "<br>"; return; }
+        if (tag === "A") {
+          var id = n.id || n.getAttribute("name") || "", href = n.getAttribute("href") || "";
+          if (id) out += '<span data-doc="' + esc(id) + '"></span>';
+          if (href.charAt(0) === "#") href = fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html" + href);
+          out += /^(https?:\/\/|\/)/i.test(href) ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + clean(n) + "</a>" : clean(n);
+          return;
+        }
+        if (tag === "H1" || tag === "H2") tag = "H3";
+        var name = tag.toLowerCase();
+        out += KEEP[tag] ? "<" + name + ">" + clean(n) + "</" + name + ">" : clean(n);
+      });
+      return out;
+    }
+    function moduleDoc(type) {
+      return once("m:" + type, function () {
+        return cmd("help " + type + " " + LANG).then(function (text) {
+          return /^(<html>)?\s*(No help found|Module .* not found|Unknown command)/i.test(text) || /No help found for module/i.test(text) ? null : parse(text);
+        });
+      });
+    }
+    function frame() {
+      return once("frame", function () { return page("/docs/commandref_frame" + (LANG === "DE" ? "_DE" : "") + ".html").then(parse); });
+    }
+    /* README and attribute texts of a fhempy module, out of the script of its page */
+    function fhempyDoc(dev) {
+      return once("f:" + dev.fhempy, function () {
+        return page("?detail=" + encodeURIComponent(dev.name) + "&fresh_ui=off").then(function (text) {
+          var readme = text.match(/#fhempyReadme"\)\.html\((".*")\);\s*$/m), conf = text.match(/var helpConfig = (\{.*\});\s*$/m), out = { body: null, attr: {}, set: {} };
+          try { if (readme) out.body = parse(JSON.parse(readme[1])); } catch (e) { /* no README */ }
+          try { if (conf) { var texts = JSON.parse(conf[1]); out.attr = texts.attr || {}; out.set = texts.set || {}; } } catch (e) { /* no texts */ }
+          return out;
+        });
+      });
+    }
+    /* older texts have no mark for every command: the list entry of the part
+       "Set" that starts with its name */
+    function listed(body, type, kind, name) {
+      var marks = qa("a[id], a[name]", body), of = function (a) { var m = (a.id || a.getAttribute("name")).slice(type.length).match(/^-?(define|set|get|attr|attributes|readings|events)$/i); return m && m[1].toLowerCase(); };
+      var from = marks.filter(function (a) { return of(a) === kind; })[0];
+      if (!from) return null;
+      var after = function (a, b) { return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); };
+      var to = marks.filter(function (a) { return after(from, a) && of(a) && of(a) !== kind; })[0];
+      return qa("li", body).filter(function (li) {
+        if (!after(from, li) || (to && !after(li, to))) return false;
+        var words = li.textContent.trim().split(/[\s:,(\[<]+/);
+        return words[0] === name || (words[0] === kind && words[2] === name);
+      })[0] || null;
+    }
+    /* the list entry of an attribute or a command, found like FHEMWEB does it */
+    function entry(body, type, attr, kind) {
+      if (!body) return null;
+      var safe = function (v) { return v.replace(/[^a-z0-9_-]/ig, "_"); }, list = qa("a[id], a[name]", body), hit = null;
+      (kind === "set" ? [type + "-set-" + attr, type + attr] : [type + "-attr-" + attr, type + attr, attr]).some(function (want) {
+        want = safe(want);
+        hit = list.filter(function (a) { return a.id === want || a.getAttribute("name") === want; })[0];
+        return !!hit;
+      });
+      if (!hit) hit = list.filter(function (a) {
+        var p = a.getAttribute("data-pattern");
+        try { return p && a.id.indexOf(type + "-" + (kind || "attr") + "-") === 0 && new RegExp("^(?:" + p + ")$").test(attr); } catch (e) { return false; }
+      })[0];
+      if (!hit) return kind && type ? listed(body, type, kind, attr) : null;
+      var isLi = function (n) { return n && n.nodeName === "LI"; }, next = hit.nextElementSibling;
+      while (next && next.nodeName === "A" && !next.textContent) next = next.nextElementSibling;
+      return isLi(next) ? next : isLi(hit.parentNode) ? hit.parentNode : isLi(hit.parentNode.nextElementSibling) ? hit.parentNode.nextElementSibling : null;
+    }
+    function plain(html) { return parse(html.replace(/<(br|li|p|ul|pre)>/g, " ")).textContent.replace(/\s+/g, " ").trim(); }
+    /* the entry without its first line, where that is only the name */
+    function withoutName(html, name) {
+      var i = html.indexOf("<br>");
+      return i >= 0 && plain(html.slice(0, i)).replace(/:$/, "") === name ? html.slice(i + 4).trim() : html;
+    }
+    function sentence(html, name) {
+      var i = html.indexOf("<br>"), head = i < 0 ? "" : plain(html.slice(0, i));
+      // the first line may be the syntax: "name <value>"
+      var text = head.split(/[\s:]/)[0] === name && plain(html.slice(i)) ? plain(html.slice(i)) : plain(html), end = /[.!?:](?=\s+[A-ZÄÖÜ]|\s*$)/g, m;
+      if (text.indexOf(name + " ") === 0 || text.indexOf(name + ":") === 0) text = text.slice(name.length).replace(/^[\s:,.–-]+/, "");
+      while ((m = end.exec(text))) if (!/(^|[\s(])(z\.\s?B|z\.\s?Bsp|bzw|ca|e\.g|i\.e|d\.h|etc)$/i.test(text.slice(0, m.index))) return text.slice(0, m.index);
+      return text;
+    }
+    function of(dev) {
+      var skip = function () { return null; };
+      return Promise.all([dev.fhempy ? fhempyDoc(dev) : moduleDoc(dev.type), frame().catch(skip), moduleDoc("FHEMWEB").catch(skip)]).then(function (d) {
+        var own = dev.fhempy ? d[0].body : d[0], cache = {};
+        function find(attr, set) {
+          var key = (set ? "s:" : "a:") + attr;
+          if (cache[key]) return cache[key];
+          var text = dev.fhempy ? d[0][set ? "set" : "attr"][attr] : "";
+          var mine = text ? parse(text) : dev.fhempy ? null : entry(own, dev.type, attr, set ? "set" : "attr");
+          // an entry with only the name is a link to the common text
+          var says = function (n) { return n && n.textContent.trim() !== attr ? n : null; };
+          var at = says(mine) || (set ? null : says(entry(d[1], "", attr)) || says(entry(d[2], "FHEMWEB", attr))), html = at ? withoutName(clean(at).trim(), attr) : "";
+          var known = (set ? SET_HELP : ATTR_HELP)[LANG][attr];
+          return (cache[key] = { own: !!mine, html: html, short: set ? sentence(html, attr) || known || "" : known || sentence(html, attr) });
+        }
+        var html = own ? clean(own).trim() : "";
+        return {
+          html: html ? jumps(own) + html : "",
+          cmd: function (c) { return find(c, true); },
+          full: function (a) { return find(a).html; },
+          short: function (a) { return find(a).short; },
+          own: function (a) { return find(a).own; }
+        };
+      });
+    }
+    /* Define, Set, Get ... of a long text with one tap */
+    function jumps(body) {
+      var seen = {}, list = qa("a[id], a[name]", body).filter(function (a) {
+        var m = (a.id || a.getAttribute("name")).match(PART), k = m && m[1].toLowerCase().replace("attributes", "attr");
+        if (!k || seen[k]) return false;
+        return (seen[k] = true);
+      }).map(function (a) {
+        var id = a.id || a.getAttribute("name"), k = id.match(PART)[1].toLowerCase().replace("attributes", "attr");
+        return '<button class="fhth-chip" data-dact="doc" data-to="' + esc(id) + '">' + esc({ define: "Define", set: "Set", get: "Get", attr: t("attributes"), readings: "Readings", events: t("eventsTab") }[k]) + "</button>";
+      });
+      return list.length > 1 ? '<div class="fhth-chips">' + list.join("") + "</div>" : "";
+    }
+    return { of: of };
+  })();
+
+  /* ---------- set an attribute ----------
+     First what (list with explanations, search in names and texts), then the
+     value with the fitting input, suggestions and the help text of FHEM. */
+  var ATTR_OFTEN = ["alias", "room", "group", "icon", "webCmd", "devStateIcon", "stateFormat", "event-on-change-reading", "comment", "sortby"];
+  function attrSpecs(dev) {
+    var specs = {};
+    String(dev.attrsList).split(/\s+/).filter(Boolean).forEach(function (w) {
+      var i = w.indexOf(":");
+      specs[i < 0 ? w : w.slice(0, i)] = i < 0 ? "" : w.slice(i + 1);
+    });
+    return specs;
+  }
+  /* choices of an attribute: fixed ones of its widget or suggestions from this house */
+  function attrChoices(dev, attr, spec) {
+    if (!spec && /^(disable|useSetExtensions|showtime)$/.test(attr)) spec = "0,1"; // some modules name no choices
+    var word = spec.split(",")[0], list = spec.split(",").filter(Boolean), out = { items: [], sep: "", fixed: false, long: /^textField-long/.test(spec) };
+    var readings = Object.keys(dev.R).filter(function (r) { return r.charAt(0) !== "."; }).sort(byName);
+    if (attr === "room") { out.items = Object.keys(S.byRoom).filter(function (r) { return !isTechnical(r); }).sort(byName); out.sep = ","; }
+    else if (attr === "group") {
+      var seen = {}, rooms = String(dev.A.room || "").split(",");
+      rooms.forEach(function (r) { (S.byRoom[r.trim()] || []).forEach(function (n) { String((S.devices[n] || { A: {} }).A.group || "").split(",").forEach(function (g) { if (g.trim()) seen[g.trim()] = true; }); }); });
+      out.items = Object.keys(seen).sort(byName);
+      out.sep = ",";
+    }
+    else if (attr === "webCmd") { out.items = Object.keys(dev.sets).sort(byName); out.sep = ":"; }
+    else if (attr === "stateFormat") { out.items = readings; out.sep = " "; }
+    else if (/^(event-on-(change|update)-reading|timestamp-on-change-reading|oldreadings|event-aggregator)$/.test(attr)) {
+      if (attr !== "event-aggregator") { out.items = [".*"].concat(readings); out.sep = ","; }
+    }
+    else if (/^multiple(-strict)?$/.test(word)) { out.items = list.slice(1); out.sep = ","; }
+    else if (/^(select|selectnumbers|uzsuToggle|uzsuSelect)$/.test(word)) { if (word !== "selectnumbers") { out.items = list.slice(1); out.fixed = true; } }
+    else if (spec && !/^(textField|slider|knob|colorpicker|time|sortable|bitfield|widgetList|iconRadio|iconButtons|iconLabel|iconSwitch|noArg|uzsu)/.test(word)) { out.items = list; out.fixed = true; }
+    return out;
+  }
+  function attrDialog(dev, attr, after) {
+    var specs = attrSpecs(dev), names = Object.keys(specs), docs = null, picked = 0, found = [], gone = false;
+    var wide = window.innerWidth > 820; // no keyboard over the list on the phone
+    var o = overlay('<div class="fhth-palette fhth-attrdlg" role="dialog" aria-modal="true" aria-label="' + esc(t("attrAdd")) + '"></div>', function () { gone = true; });
+    var dlg = q(".fhth-attrdlg", o.el);
+    Help.of(dev).then(function (d) { docs = d; if (!gone) { if (attr) drawHelp(); else drawList(); } }, function () { if (!gone && attr) drawHelp(true); });
+    function short(a) { return docs ? docs.short(a) : ATTR_HELP[LANG][a] || ""; }
+
+    function pickStep() {
+      attr = "";
+      dlg.innerHTML = '<div class="fhth-palin">' + ic("search") + '<input type="text" autocomplete="off" placeholder="' + esc(t("attrSearch")) + '" aria-label="' + esc(t("attrSearch")) + '"><button class="fhth-iconbtn" data-a="close" aria-label="' + esc(t("cancel")) + '">' + ic("x", "sm") + '</button></div><div class="fhth-pallist"></div>';
+      picked = 0;
+      drawList();
+      if (wide) q("input", dlg).focus();
+    }
+    function drawList() {
+      var text = q(".fhth-palin input", dlg).value.trim(), low = text.toLowerCase(), groups;
+      var rank = function (a) { var n = a.toLowerCase(); return n === low ? 0 : n.indexOf(low) === 0 ? 1 : n.indexOf(low) > 0 ? 2 : short(a).toLowerCase().indexOf(low) >= 0 ? 3 : docs && docs.full(a).toLowerCase().indexOf(low) >= 0 ? 4 : 9; };
+      if (low) {
+        groups = [["", names.filter(function (a) { return rank(a) < 9; }).sort(function (a, b) { return rank(a) - rank(b) || byName(a, b); })]];
+        if (!groups[0][1].length && /^[\w.-]+$/.test(text)) groups = [[t("attrNone"), [text]]];
+      } else {
+        var often = ATTR_OFTEN.filter(function (a) { return names.indexOf(a) >= 0; }), rest = names.filter(function (a) { return often.indexOf(a) < 0; }).sort(byName);
+        var own = rest.filter(function (a) { return docs && docs.own(a); });
+        groups = [[t("attrOften"), often], [t("attrOwn", { t: dev.fhempy || dev.type }), own], [t("attrOther"), rest.filter(function (a) { return own.indexOf(a) < 0; })]];
+      }
+      found = [];
+      var html = groups.filter(function (g) { return g[1].length; }).map(function (g) {
+        return '<div class="fhth-palgrp">' + (g[0] ? '<div class="gl">' + esc(g[0]) + "</div>" : "") + g[1].map(function (a) {
+          var i = found.push(a) - 1, now = dev.A[a];
+          return '<button class="fhth-palitem' + (low && i === picked ? " sel" : "") + '" data-attr="' + esc(a) + '"><div class="tx"><div class="t">' + esc(specs[a] === undefined ? t("attrUse", { a: a }) : a) + '</div><div class="d">' + esc(short(a)) + "</div></div>" +
+            (now !== undefined ? '<div class="r"><span class="now">' + esc(now) + "</span></div>" : "") + ic("chevron-right", "sm") + "</button>";
+        }).join("") + "</div>";
+      }).join("");
+      q(".fhth-pallist", dlg).innerHTML = html || '<div class="fhth-empty">' + esc(t("attrNone")) + "</div>";
+    }
+
+    var ch = null, own = false;
+    function valueStep(a) {
+      attr = a;
+      var now = dev.A[a] === undefined ? "" : String(dev.A[a]);
+      ch = attrChoices(dev, a, specs[a] || "");
+      own = !ch.fixed || (now !== "" && ch.items.indexOf(now) < 0);
+      var long = ch.long || now.length > 60 || now.indexOf("\n") >= 0;
+      dlg.innerHTML = '<form><div class="fhth-attrhead"><button type="button" class="fhth-iconbtn" data-a="back" aria-label="' + esc(t("back")) + '">' + ic("arrow-left", "sm") + '</button><div><h2></h2><p></p></div></div><div class="fhth-attrbody">' +
+        '<div class="fhth-attrpick"></div>' + (long ? '<textarea class="fhth-field" name="v" rows="4"></textarea>' : '<input class="fhth-field" name="v" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">') +
+        '<div class="fhth-attrerr" role="alert"></div><div class="fhth-doc"></div></div><div class="foot"><button type="button" class="fhth-btn" data-a="close">' + esc(t("cancel")) + '</button><button type="submit" class="fhth-btn primary">' + esc(t("attrSaveBtn")) + "</button></div></form>";
+      q("h2", dlg).textContent = a;
+      var f = field();
+      f.value = now;
+      f.setAttribute("aria-label", t("value"));
+      f.placeholder = a === "alias" ? dev.alias : t("value");
+      drawPick();
+      drawHelp();
+      if (own && wide) { f.focus(); f.setSelectionRange(now.length, now.length); }
+    }
+    function field() { return q("[name=v]", dlg); }
+    function parts() { return field().value.split(ch.sep || "\u0000").map(function (v) { return v.trim(); }).filter(Boolean); }
+    function drawPick() {
+      var have = ch.sep ? parts() : [field().value], bool = ch.fixed && ch.items.length === 2 && ch.items.slice().sort().join() === "0,1", all = ch.items;
+      if (bool) all = ["1", "0"];
+      field().hidden = !own;
+      q(".fhth-attrpick", dlg).innerHTML = !all.length ? "" : (ch.fixed ? "" : '<div class="gl">' + esc(t("attrSuggest")) + "</div>") + '<div class="fhth-chips">' + all.map(function (v) {
+        var on = !(ch.fixed && own) && have.indexOf(v) >= 0;
+        return '<button type="button" class="fhth-chip' + (on ? " active" : "") + '" aria-pressed="' + on + '" data-v="' + esc(v) + '">' + (on ? ic("check", "sm") : "") + esc(bool ? t(v === "1" ? "yes" : "no") + " (" + v + ")" : v) + "</button>";
+      }).join("") + (ch.fixed ? '<button type="button" class="fhth-chip' + (own ? " active" : "") + '" data-a="own">' + esc(t("attrOtherValue")) + "</button>" : "") + "</div>";
+    }
+    function drawHelp(failed) {
+      q("p", dlg).textContent = short(attr);
+      var full = docs ? docs.full(attr) : "";
+      q(".fhth-doc", dlg).innerHTML = full || "<p>" + esc(t(docs ? "helpNoAttr" : failed ? "helpFailed" : "helpLoading")) + "</p>";
+    }
+    function say(text) { q(".fhth-attrerr", dlg).textContent = text; }
+    function store(value) { return run(value === undefined ? "deleteattr " + dev.name + " " + attr : "attr " + dev.name + " " + attr + " " + fhemArg(value), true); }
+    function save() {
+      var value = field().value.trim(), old = dev.A[attr], name = attr, btn = q("[type=submit]", dlg);
+      if (!value) { say(t("attrEmpty")); return; }
+      btn.disabled = true;
+      store(value).then(function (out) {
+        // FHEM is asked again: saved is only what it really has now
+        return Promise.resolve(after()).then(function () {
+          if (String(dev.A[name] === undefined ? "" : dev.A[name]).trim() !== value) {
+            if (!gone) { btn.disabled = false; say(out || t("attrRefused")); }
+            return;
+          }
+          if (!gone) o.close();
+          toast(out || t("attrSaved", { a: name }), false, function () { store(old).then(after); });
+        });
+      });
+    }
+    dlg.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-a], [data-attr], [data-v]");
+      if (!b) return;
+      var act = b.getAttribute("data-a"), v = b.getAttribute("data-v");
+      if (act === "close") o.close();
+      else if (act === "back") pickStep();
+      else if (act === "own") { own = true; drawPick(); field().focus(); }
+      else if (b.hasAttribute("data-attr")) valueStep(b.getAttribute("data-attr"));
+      else if (v !== null) {
+        if (ch.sep) {
+          var have = parts(), i = have.indexOf(v);
+          if (i < 0) have.push(v); else have.splice(i, 1);
+          field().value = have.join(ch.sep);
+        } else { field().value = v; own = !ch.fixed; }
+        say("");
+        drawPick();
+      }
+    });
+    dlg.addEventListener("input", function (e) {
+      if (!attr) { picked = 0; drawList(); return; }
+      if (e.target === field()) { say(""); drawPick(); }
+    });
+    dlg.addEventListener("submit", function (e) { e.preventDefault(); save(); });
+    dlg.addEventListener("keydown", function (e) {
+      if (attr) { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } return; }
+      if (!e.target.matches("input")) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        picked = Math.max(0, Math.min(found.length - 1, picked + (e.key === "ArrowDown" ? 1 : -1)));
+        qa(".fhth-palitem", dlg).forEach(function (n, i) { n.classList.toggle("sel", i === picked); if (i === picked) n.scrollIntoView({ block: "nearest" }); });
+      } else if (e.key === "Enter" && found[picked]) { e.preventDefault(); valueStep(found[picked]); }
+    });
+    if (attr) valueStep(attr); else pickStep();
+  }
   function renameDialog(dev) {
     formDialog(t("rename"), [{ name: "alias", label: t("aliasLbl"), value: dev.A.alias || dev.name }, { name: "name", label: t("fhemName"), value: dev.name }], t("ok"), function (v) {
       var steps = [];
@@ -3394,7 +3781,7 @@
       { icon: "refresh-cw", label: t("refresh"), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "refresh" }), own: true }); } },
       { icon: "activity", label: t("eventMonitor"), href: fhemUrl("#fresh-log/" + encodeURIComponent(dev.name)) },
       { icon: "palette", label: t("selectIcon"), href: fhemUrl("?cmd=" + encodeURIComponent("style iconFor " + dev.name) + "&fresh_ui=off") },
-      { icon: "circle-help", label: t("helpFor", { t: dev.type }), href: fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type), target: "_blank" },
+      { icon: "circle-help", label: t("helpFor", { t: dev.fhempy || dev.type }), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "help" }), own: true }); } },
       { icon: "monitor", label: t("classic"), href: fhemUrl("?detail=" + encodeURIComponent(dev.name) + "&fresh_ui=off") },
       { icon: "trash-2", label: t("delete"), danger: true, fn: function () {
         confirmBox(t("confirmDelete", { d: dev.name }), t("delete"), true).then(function (ok) {
