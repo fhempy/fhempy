@@ -13,14 +13,14 @@ UPD 2026-10-22_23:42:33 4236 www/fhempy/discover_upnp.png
 UPD 2026-12-05_17:37:48 41126 www/fhempy/discovery.js
 UPD 2026-10-22_23:42:33 962 www/fhempy/dlna_dmr.svg
 UPD 2026-12-15_07:09:16 28637 www/fhempy/doctor.js
-UPD 2026-12-21_20:54:08 271906 www/fhempy/doif_editor.js
+UPD 2026-12-22_16:31:55 277590 www/fhempy/doif_editor.js
 UPD 2026-12-09_15:24:31 6282 www/fhempy/doif_editor_inject.js
-UPD 2026-12-05_22:42:49 19952 www/fhempy/doif_editor_pro.js
+UPD 2026-12-22_16:31:55 19997 www/fhempy/doif_editor_pro.js
 UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png
 UPD 2026-10-22_23:42:33 2360 www/fhempy/esphome.png
-UPD 2026-12-22_06:58:06 79239 www/fhempy/fresh_ui.css
-UPD 2026-12-22_06:58:06 343325 www/fhempy/fresh_ui.js
+UPD 2026-12-22_16:31:55 101618 www/fhempy/fresh_ui.css
+UPD 2026-12-22_16:31:55 386121 www/fhempy/fresh_ui.js
 UPD 2026-12-22_06:58:06 34672 www/fhempy/fresh_ui.woff2
 UPD 2026-10-22_23:42:33 4990 www/fhempy/fusionsolar.png
 UPD 2026-12-08_19:10:35 6668 www/fhempy/getting_started.js
@@ -62,7 +62,7 @@ UPD 2026-10-22_23:42:33 2763 www/fhempy/seatconnect.png
 UPD 2026-10-22_23:42:33 6458 www/fhempy/skodaconnect.png
 UPD 2026-10-22_23:42:33 6247 www/fhempy/spotify.png
 UPD 2026-10-22_23:42:33 3499 www/fhempy/tibber.png
-UPD 2026-12-06_20:09:10 83593 www/fhempy/timeline.js
+UPD 2026-12-22_16:31:55 83725 www/fhempy/timeline.js
 UPD 2026-10-23_00:45:48 9437 www/fhempy/tuya.js
 UPD 2026-10-22_23:42:33 3449 www/fhempy/tuya.png
 UPD 2026-12-08_13:18:41 45003 www/fhempy/voice_assistant.js
