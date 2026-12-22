@@ -304,7 +304,7 @@
       actFailed: "Fehler", actLate: "wartet auf das Gerät", actNone: "nicht bestätigt", actNoneLong: "{d} hat den Befehl nicht bestätigt. Angezeigt wird der Zustand, den FHEM kennt.", actNotRun: "nicht ausgeführt", actNotSent: "Der Befehl wurde nicht ausgeführt.",
       allSent: "{t} ({n}) …", allDone: "{t} ({n}), bestätigt", allSome: "{t}: {n} von {m} bestätigt, offen: {d}", undo: "Rückgängig",
       day1: "1 Tag", days: "{n} Tage", troubleDead: "nicht erreichbar", troubleBattery: "Batterie schwach", isOn: "an", isOff: "aus", heats: "heizt", autoOff: "abgeschaltet",
-      openSince: "seit {t} offen", blindIsUp: "oben", blindIsDown: "unten", blindUp: "Hoch", blindDown: "Runter", blindStop: "Stopp",
+      openSince: "seit {t} offen", sinceT: "seit {t}", blindIsUp: "oben", blindIsDown: "unten", blindUp: "Hoch", blindDown: "Runter", blindStop: "Stopp",
       rowSections: { light: "Licht", climate: "Klima", "switch": "Steckdosen", contact: "Fenster & Türen", blind: "Rollos", media: "Medien", safety: "Sicherheit", sensor: "Sensoren", more: "Weitere Geräte", auto: "Automatik", embed: "Diagramme & Ansichten" },
       nOfM: "{n} von {m} an", nOn: "{n} an", nOpen: "{n} offen", allClosed: "alle {n} zu", allShut: "alles zu", allUp: "alle {n} oben", allDown: "alle {n} unten", nUp: "{n} von {m} oben", nActive: "{n} aktiv",
       allOffBtn: "Alle aus", lightsOff: "Licht aus", showLess: "Weniger zeigen", restMore: "{n} weitere ohne Auffälligkeit", restAll: "{n} ohne Auffälligkeit", allTogether: "Alle zusammen", viewRows: "Kompakt", viewCards: "Karten",
@@ -385,7 +385,7 @@
       actFailed: "error", actLate: "waiting for the device", actNone: "not confirmed", actNoneLong: "{d} did not confirm the command. Shown is the state FHEM knows.", actNotRun: "not run", actNotSent: "The command was not run.",
       allSent: "{t} ({n}) …", allDone: "{t} ({n}), confirmed", allSome: "{t}: {n} of {m} confirmed, open: {d}", undo: "Undo",
       day1: "1 day", days: "{n} days", troubleDead: "not reachable", troubleBattery: "battery low", isOn: "on", isOff: "off", heats: "heating", autoOff: "disabled",
-      openSince: "open for {t}", blindIsUp: "up", blindIsDown: "down", blindUp: "Up", blindDown: "Down", blindStop: "Stop",
+      openSince: "open for {t}", sinceT: "for {t}", blindIsUp: "up", blindIsDown: "down", blindUp: "Up", blindDown: "Down", blindStop: "Stop",
       rowSections: { light: "Lights", climate: "Climate", "switch": "Plugs", contact: "Windows & doors", blind: "Blinds", media: "Media", safety: "Safety", sensor: "Sensors", more: "More devices", auto: "Automation", embed: "Charts & views" },
       nOfM: "{n} of {m} on", nOn: "{n} on", nOpen: "{n} open", allClosed: "all {n} closed", allShut: "all closed", allUp: "all {n} up", allDown: "all {n} down", nUp: "{n} of {m} up", nActive: "{n} active",
       allOffBtn: "All off", lightsOff: "lights off", showLess: "Show less", restMore: "{n} more, nothing unusual", restAll: "{n}, nothing unusual", allTogether: "All together", viewRows: "Compact", viewCards: "Cards",
@@ -1762,6 +1762,19 @@
       return webHtml(dev, w, 'data-act="cmd" data-cmd'); }).join("") + "</span>" : "";
   }
   /* one device, one line: what it is, how it is, what can be done */
+  /* does the icon of the user (devStateIcon) tell the state? Not if it is the
+     same for every state or FHEMWEB has only text for this one */
+  function iconTells(dev) {
+    var cell = DSI[dev.name], spec = String(dev.A.devStateIcon || "").trim(), st = String(dev.I.STATE);
+    if (!cell || !q("svg, img", cell)) return false;
+    if (/^\{/.test(spec)) return true;
+    return spec.split(/\s+/).some(function (part) {
+      try {
+        var re = new RegExp("^" + part.split(":")[0] + "$");
+        return re.test(st) && !re.test("any other state");
+      } catch (e) { return false; }
+    });
+  }
   function rowHtml(dev) {
     var k = dev.kind, on = isOn(dev), phase = phaseOf(dev), bad = trouble(dev), s = "", ctl = "", cls = "", icon = iconOf(dev);
     var canSwitch = dev.sets.on !== undefined && dev.sets.off !== undefined;
@@ -1801,6 +1814,12 @@
       if (k !== "automation") {
         if (canSwitch) { if (on) cls = " on"; ctl = toggleHtml(on, dev.alias); }
       } else if (dev.A.disable === "1") s = t("autoOff");
+    }
+    // not a second time what the switch or the icon next to it shows
+    if (/fhth-toggle/.test(ctl) && (s === t("isOn") || s === t("isOff") || /^(on|off)$/i.test(stateOf(dev)) && s === stateText(dev))) s = "";
+    else if (s && iconTells(dev)) {
+      if (k === "contact") s = since ? t("sinceT", { t: since }) : "";
+      else if (/^[^\s\d]+$/.test(s) && (k === "blind" || s === stateText(dev))) s = "";
     }
     if (bad) { cls = " warn"; icon = "triangle-alert"; s = k === "light" || k === "switch" ? bad : bad + (s ? " · " + s : ""); }
     if (phase === "late" || phase === "err") s = dev.P.text;
