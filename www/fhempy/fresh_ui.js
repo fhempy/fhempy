@@ -684,9 +684,11 @@
      request, kept up to date by the live channel. Pages are drawn from here
      at once. A copy in the browser draws the first page before FHEM answered. */
   var LEAN_A = "room alias group genericDeviceType devStateIcon stateFormat webCmd webCmdLabel sortby disable column fixedrange fixedoffset SVGcache title".split(" ");
-  var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 power luminance illuminance energy pressure " +
+  // the current power in W, the first one present counts (the same names as in the dashboard)
+  var POWER_R = ["power", "cur_power", "current_power", "currentPower", "actPower", "ENERGY_Power"];
+  var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 luminance illuminance energy pressure " +
     "battery batteryState batteryPercent battery_level Activity availability reachable position pct level brightness dim bri desired-temp desiredTemperature desired " +
-    "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion").split(" ");
+    "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion").split(" ").concat(POWER_R);
   var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE"];
   var LEAN_SETS = /^(on|off|toggle|pct|brightness|dim|bri|level|position|desired-temp|desiredTemperature|desired|up|down|open|close|opens|closes|stop|play|pause|scene|ct|color_temp)$/;
   var House = (function () {
@@ -1019,13 +1021,20 @@
     if (dev.R.contact || dev.R.window || /^(open|closed|tilted|offen|geschlossen)$/i.test(stateOf(dev))) return "contact";
     if (dev.R.presence && !Object.keys(s).length) return "presence";
     if (dev.R.motion && !Object.keys(s).length) return "motion";
-    for (var i = 0; i < SENSOR_READINGS.length; i++) if (dev.R[SENSOR_READINGS[i][0]]) return "sensor";
-    return "generic";
+    return sensorsOf(dev).length ? "sensor" : "generic";
   }
-  function sensorReading(dev) {
-    for (var i = 0; i < SENSOR_READINGS.length; i++) if (dev.R[SENSOR_READINGS[i][0]]) return SENSOR_READINGS[i];
-    return null;
+  function powerReading(dev) { return POWER_R.filter(function (r) { return dev.R[r]; })[0] || ""; }
+  /* the current power in W, NaN without one */
+  function wattsOf(dev) {
+    var r = powerReading(dev), v = r ? dev.R[r].v : "";
+    return num(v) * (/\d\s*kW$/i.test(String(v).trim()) ? 1000 : 1);
   }
+  /* the values of SENSOR_READINGS a device has: [reading, icon, unit] */
+  function sensorsOf(dev) {
+    return SENSOR_READINGS.map(function (r) { return r[0] === "power" ? [powerReading(dev), r[1], r[2]] : r; }).filter(function (r) { return dev.R[r[0]]; });
+  }
+  function sensorValue(dev, r) { return r[2] === "W" ? wattsOf(dev) : num(dev.R[r[0]].v); }
+  function sensorReading(dev) { return sensorsOf(dev)[0] || null; }
   function dimSet(dev) {
     var names = ["pct", "brightness", "dim", "bri", "level"];
     for (var i = 0; i < names.length; i++) if (dev.sets[names[i]] !== undefined) return names[i];
@@ -1639,7 +1648,7 @@
       if (d.kind === "light") { f.lights++; if (isOn(d)) f.lightsOn++; }
       if (d.kind === "contact") { f.contacts++; if (isOpen(d)) f.open.push(d); }
       // only what can be switched: a meter of the whole house would count everything twice
-      if (d.R.power && d.sets.on !== undefined && !isNaN(num(d.R.power.v))) { f.power += num(d.R.power.v); f.hasPower = true; }
+      if (d.sets.on !== undefined && !isNaN(wattsOf(d))) { f.power += wattsOf(d); f.hasPower = true; }
       if (trouble(d)) f.trouble.push(d);
     });
     f.temp = median(f.temps);
@@ -1792,7 +1801,7 @@
     var canSwitch = dev.sets.on !== undefined && dev.sets.off !== undefined;
     if (k === "light" || k === "switch" || k === "fan") {
       if (on) cls = " on";
-      var pw = k !== "light" && dev.R.power ? num(dev.R.power.v) : NaN;
+      var pw = k !== "light" ? wattsOf(dev) : NaN;
       s = on ? (dimSet(dev) && dimText(dev)) || (!isNaN(pw) ? fmtNum(pw, 0) + " W" : t("isOn")) : t("isOff");
       ctl = (dimSet(dev) ? dimHtml(dev, on) : "") + (canSwitch ? toggleHtml(on, dev.alias) : "");
     } else if (k === "blind") {
@@ -1811,8 +1820,8 @@
       s = o ? (since ? t("openSince", { t: since }) : t("open")) : t("closed");
       if (o) cls = " warn";
     } else if (k === "sensor") {
-      s = SENSOR_READINGS.filter(function (r) { return dev.R[r[0]] && r[0] !== "battery"; }).slice(0, 2).map(function (r) {
-        var v = num(dev.R[r[0]].v);
+      s = sensorsOf(dev).filter(function (r) { return r[0] !== "battery"; }).slice(0, 2).map(function (r) {
+        var v = sensorValue(dev, r);
         return isNaN(v) ? trState(dev.R[r[0]].v) : (r[2] === "°C" ? fmtNum1(v) : fmtNum(v, r[2] === "kWh" ? 1 : 0)) + " " + r[2];
       }).join(" · ") || stateText(dev);
     } else if (k === "media") {
@@ -1883,7 +1892,7 @@
       if (on) cls += " on";
       var d = dimSet(dev);
       var val = d ? num(rv(dev, [d])) : NaN;
-      state = on && !isNaN(val) ? dimText(dev) : ""; // the switch shows on and off
+      state = on && !isNaN(val) ? dimText(dev) : on && k === "switch" && !isNaN(wattsOf(dev)) ? fmtNum(wattsOf(dev), 0) + " W" : ""; // the switch shows on and off
       right = '<button class="fhth-toggle' + (on ? " on" : "") + '" data-act="toggle" aria-label="' + esc(t("on")) + '"></button>';
       if (d) {
         var rg = range(dev.sets[d]);
@@ -1912,7 +1921,7 @@
         (setName ? '<button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="-1">−</button><div style="font-weight:650">' + (isNaN(target) ? "–" : fmtNum(target, 1)) + '°</div><button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="1">+</button>' : "") + "</div>";
     } else if (k === "sensor") {
       var sr = sensorReading(dev);
-      var v = num(rv(dev, [sr[0]]));
+      var v = sensorValue(dev, sr);
       if (state === "???") state = ""; // FHEM: no state yet
       if (sr[0] === "co2") { cls += v < 1000 ? " okc" : " warn"; state = "CO₂ · " + (v < 1000 ? (LANG === "DE" ? "gut" : "good") : (LANG === "DE" ? "lüften" : "ventilate")); }
       body = '<div class="fhth-big">' + (isNaN(v) ? esc(rv(dev, [sr[0]])) : fmtNum(v, sr[2] === "°C" ? 1 : 0)) + "<small>" + sr[2] + "</small></div>";
@@ -2520,8 +2529,8 @@
   function mainReadings(dev) {
     var has = function (k) { return dev.R[k] && History.has(dev, k); };
     var temps = CUR_TEMP.filter(has).slice(0, 1);
-    var list = dev.kind === "thermostat" ? temps : dev.kind === "sensor" ? SENSOR_READINGS.map(function (r) { return r[0]; }).filter(has).slice(0, 2) :
-      dev.kind === "blind" ? ["position", "pct", "level"].filter(has).slice(0, 1) : dev.kind === "switch" ? ["power"].filter(has) : [];
+    var list = dev.kind === "thermostat" ? temps : dev.kind === "sensor" ? sensorsOf(dev).map(function (r) { return r[0]; }).filter(has).slice(0, 2) :
+      dev.kind === "blind" ? ["position", "pct", "level"].filter(has).slice(0, 1) : dev.kind === "switch" ? POWER_R.filter(has).slice(0, 1) : [];
     return list.length ? list : has("state") ? ["state"] : temps;
   }
   function openSheet(dev) {
@@ -2544,7 +2553,7 @@
       redrawInto(q("header", sheet), '<span class="fhth-bigic' + (isOn(dev) ? " on" : dev.kind === "thermostat" ? " heat" : "") + '">' + ic(iconOf(dev)) + '</span><div class="n"><h2>' + esc(dev.alias) + '</h2><span class="s' + (phase ? " p-" + phase : "") + '">' + esc(st) + (bad ? " · " + esc(bad) : "") + '</span></div><button class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") + "</button>");
       var parts = panelParts(dev);
       redrawInto(q(".ctl", sheet), (parts.items ? '<div class="fhth-ctlgrid">' + parts.items + "</div>" : "") + parts.quick);
-      var drawn = mainReadings(dev), vals = SENSOR_READINGS.map(function (r) { return r[0]; }).concat(["batteryPercent", "batteryState"]).filter(function (k, i, a) { return dev.R[k] && a.indexOf(k) === i && drawn.indexOf(k) < 0; }).slice(0, 6);
+      var drawn = mainReadings(dev), vals = sensorsOf(dev).map(function (r) { return r[0]; }).concat(["batteryPercent", "batteryState"]).filter(function (k, i, a) { return dev.R[k] && a.indexOf(k) === i && drawn.indexOf(k) < 0; }).slice(0, 6);
       redrawInto(q(".vals", sheet), dev.kind === "sensor" || dev.kind === "thermostat" ? vals.map(function (k) { return '<div class="fhth-row"><span class="n">' + esc(k) + '</span><span class="s">' + esc(dev.R[k].v) + "</span></div>"; }).join("") : "");
     };
     draw();
@@ -2578,7 +2587,10 @@
     q("[data-close]", sheet).focus({ preventScroll: true });
   }
   function sheetState(dev) {
-    if (dev.kind === "light" || dev.kind === "switch") return isOn(dev) ? dimSet(dev) && dimText(dev) || t("isOn") : t("isOff");
+    if (dev.kind === "light" || dev.kind === "switch") {
+      var w = dev.kind === "switch" && !dev.A.stateFormat ? wattsOf(dev) : NaN;
+      return isOn(dev) ? (dimSet(dev) && dimText(dev) || t("isOn")) + (isNaN(w) ? "" : " · " + fmtNum(w, 0) + " W") : t("isOff");
+    }
     if (dev.kind === "contact") return isOpen(dev) ? t("open") : t("closed");
     if (dev.kind === "thermostat" && !dev.A.stateFormat) { var c = num(rv(dev, CUR_TEMP)); return isNaN(c) ? stateText(dev) : fmtNum1(c) + " °C"; }
     return stateText(dev).slice(0, 60);

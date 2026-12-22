@@ -10,6 +10,7 @@ import pytest
 from tests.utils import catalog_fake, mock_fhem
 
 from fhempy.lib import fhem
+from fhempy.lib.dashboard import model
 from fhempy.lib.fresh_ui import fresh_ui as theme
 from fhempy.lib.fresh_ui.fresh_ui import fresh_ui as module_class
 
@@ -362,3 +363,10 @@ async def test_query_log_modules(mocker):
     assert preview["changes"] == ["attr lamp alias Lamp"]
     assert "+attr lamp alias Lamp" in preview["diff"]
     await module.Undefine(hash)
+
+
+def test_power_readings_like_dashboard():
+    """Fresh UI and the dashboard know the same readings with the power in W"""
+    script = Path(__file__).parents[7] / "www/fhempy/fresh_ui.js"
+    names = re.search(r"var POWER_R = (\[[^\]]*\]);", script.read_text("utf-8"))
+    assert tuple(json.loads(names.group(1))) == model.POWER_READINGS
