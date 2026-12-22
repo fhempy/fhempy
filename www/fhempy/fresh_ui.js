@@ -866,7 +866,7 @@
   /* send: a promise with FHEM's answer, shared when one command is for several devices */
   function doSet(dev, args, send) {
     if (dev.P) clearTimeout(dev.P.timer);
-    if (!send) Used.count(dev.name);
+    if (!send) Used.count(dev.name, String(args).split(" ")[0]);
     var p = dev.P = { id: ++actionSeq, aim: aimOf(dev, args), phase: "send", args: args };
     touch(dev.name);
     var result = new Promise(function (resolve) { p.done = resolve; });
@@ -2385,14 +2385,23 @@
     function part() { return Math.floor(new Date().getHours() / 6); }
     function faded(u) { return Math.pow(0.95, Math.max(0, day() - u.d)); }
     return {
-      count: function (name) {
+      count: function (name, command) {
         var all = get(), u = all[name] || (all[name] = { d: day(), n: [0, 0, 0, 0] }), f = faded(u);
         u.n = u.n.map(function (x) { return Math.round(x * f * 100) / 100; });
         u.d = day();
         u.n[part()]++;
+        var c = u.c || (u.c = {});
+        Object.keys(c).forEach(function (k) { c[k] = Math.round(c[k] * f * 100) / 100; if (c[k] < 0.3) delete c[k]; });
+        c[command] = (c[command] || 0) + 1;
         var names = Object.keys(all);
         if (names.length > 80) names.sort(function (a, b) { return all[a].d - all[b].d; }).slice(0, 20).forEach(function (n) { delete all[n]; });
         try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* full */ }
+      },
+      /* commands of a device used at least twice, with how often */
+      commands: function (name) {
+        var u = get()[name], out = {};
+        if (u && u.c) Object.keys(u.c).forEach(function (k) { var x = u.c[k] * faded(u); if (x >= 1.5) out[k] = x; });
+        return out;
       },
       /* now counts three times as much as the rest of the day */
       top: function (n) {
@@ -3014,6 +3023,7 @@
           '<div class="actions"><span class="desk">' + Net.html() + '</span><button class="fhth-iconbtn' + (fav() ? " on" : "") + '" data-dact="fav" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic("star", "sm") + '</button><button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
       var cmdOpen = false, cmdSel = "", cmdInfo = "", cmdLast = "";
+      var often = Used.commands(name); // read once: nothing moves under the finger
       // one card above the sections: switch, sliders and the quick commands of
       // webCmd, then the commands of the module: a tap runs one without a
       // value, one with a value opens its input and its help
@@ -3034,14 +3044,16 @@
         webItems(dev).forEach(function (w) { shown[w.word] = true; });
         qa("[data-set]", el("div", {}, panelParts(dev).items)).forEach(function (n) { shown[n.getAttribute("data-set")] = true; });
         if (both) shown.on = shown.off = shown.toggle = true;
-        names = names.slice().sort(byName);
-        var rest = names.filter(function (c) { return !shown[c] && !TIMER.test(c); });
+        // the ones used most come first, also timers
+        names = names.slice().sort(function (a, b) { return (often[b] || 0) - (often[a] || 0) || byName(a, b); });
+        var timer = function (c) { return TIMER.test(c) && !often[c]; };
+        var rest = names.filter(function (c) { return !shown[c] && !timer(c); });
         var tiles = rest.filter(direct), rows = rest.filter(function (c) { return !direct(c); }), timers = [];
         var few = tiles.slice(0, 6), fewRows = rows.slice(0, 4), more = names.length - few.length - fewRows.length;
         if (cmdOpen) {
-          tiles = names.filter(function (c) { return direct(c) && !TIMER.test(c); });
-          rows = names.filter(function (c) { return !direct(c) && !TIMER.test(c); });
-          timers = names.filter(function (c) { return TIMER.test(c); });
+          tiles = names.filter(function (c) { return direct(c) && !timer(c); });
+          rows = names.filter(function (c) { return !direct(c) && !timer(c); });
+          timers = names.filter(timer);
         } else { tiles = few; rows = fewRows; }
         var part = function (title, html) { return html ? '<div class="fhth-cmds">' + (title ? '<h3>' + esc(title) + "</h3>" : "") + html + "</div>" : ""; };
         return part(alone && !rows.length ? "" : t("cmdDirect"), tiles.length ? '<div class="fhth-cmdgrid">' + tiles.map(tileHtml).join("") + "</div>" : "") +
