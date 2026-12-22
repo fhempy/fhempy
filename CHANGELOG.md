@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v2.36.0 (2026-12-22)
+
+### Bug Fixes
+
+- **core**: Ask BindingsIo for its protocol again, readable no-answer logs
+  ([#1418](https://github.com/fhempy/fhempy/pull/1418),
+  [`2eadde5`](https://github.com/fhempy/fhempy/commit/2eadde5ceb933f50ffa3ed6d677738660cff9bc8))
+
+### Features
+
+- **esphome_device**: ESPHome devices directly in FHEM without MQTT
+  ([#1406](https://github.com/fhempy/fhempy/pull/1406),
+  [`4007da0`](https://github.com/fhempy/fhempy/commit/4007da067c2e2542a7ca69be4deec686be16678b))
+
+- **fresh_ui**: Clearer control, easier attributes, module help and module pages
+  ([#1419](https://github.com/fhempy/fhempy/pull/1419),
+  [`536a7f8`](https://github.com/fhempy/fhempy/commit/536a7f83f347019e82adb598140adaf1f2fa05a0))
+
+
 ## v2.35.2 (2026-12-22)
 
 ### Bug Fixes

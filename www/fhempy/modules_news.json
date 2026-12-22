@@ -1,5 +1,31 @@
 [
  {
+  "id": "esphome_device",
+  "version": "2.36.0",
+  "date": "2026-12-22",
+  "changes": [
+   "ESPHome devices directly in FHEM without MQTT"
+  ],
+  "added": {
+   "version": "2.36.0",
+   "date": "2026-12-22"
+  },
+  "new": true
+ },
+ {
+  "id": "fresh_ui",
+  "version": "2.36.0",
+  "date": "2026-12-22",
+  "changes": [
+   "Clearer control, easier attributes, module help and module pages"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
   "id": "oralb",
   "version": "2.35.2",
   "date": "2026-12-22",
@@ -11,20 +37,6 @@
   "added": {
    "version": "2.35.0",
    "date": "2026-12-21"
-  },
-  "new": false
- },
- {
-  "id": "fresh_ui",
-  "version": "2.35.2",
-  "date": "2026-12-22",
-  "changes": [
-   "Material Design 3 with any accent colour",
-   "Quick view, own plots and clearer pages"
-  ],
-  "added": {
-   "version": "2.34.0",
-   "date": "2026-12-19"
   },
   "new": false
  },
@@ -475,20 +487,6 @@
   "added": {
    "version": "0.1.301",
    "date": "2022-05-01"
-  },
-  "new": false
- },
- {
-  "id": "goodwe",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the inverter doesn't answer",
-   "Drop unused import"
-  ],
-  "added": {
-   "version": "0.1.629",
-   "date": "2023-03-12"
   },
   "new": false
  }
