@@ -8,6 +8,8 @@ define fresh_ui fhempy fresh_ui
 
 Reload the FHEMWEB page, that's it. Nothing in FHEM is changed for it: all your devices, rooms, attributes and the pages of other modules (plots, readingsGroup, DOIF, fhempy pages) stay as they are and keep working inside the new layout. `set fresh_ui disable WEB` or the switch in the settings bring back the classic look of an instance, deleting the device removes the look completely. `?fresh_ui=off` in the address shows a single page in the classic look.
 
+The look follows **Material Design 3**. All colours are computed from one accent colour, for light and dark mode and always with readable text. Warnings and lamps that are on keep their own colours.
+
 <img src="screenshot.png" width="720" alt="Room page, compact view">
 
 <img src="screenshot_dark.png" width="720" alt="Room page in dark mode">
@@ -25,7 +27,7 @@ Reload the FHEMWEB page, that's it. Nothing in FHEM is changed for it: all your 
 | **Events & log** | Live events with filter and pause, the FHEM log, warnings and a command line with Tab completion. |
 | **All devices, automations, charts** | Every device with filter by module, all DOIF/notify/at with on/off switch, all plots. |
 | **Add device** | Devices found by autodiscovery, the fhempy module installer or a manual `define`. |
-| **Settings** | Light, dark or automatic, accent colour, density, start page, order and visibility of rooms, on/off. Each FHEMWEB instance has its own settings, e.g. a dark compact look for the tablet instance. |
+| **Settings** | Light, dark or automatic, accent colour (six ready ones or any colour you like), density, start page, order and visibility of rooms, on/off. Each FHEMWEB instance has its own settings, e.g. a dark compact look for the tablet instance. |
 
 **Arrange** stores the FHEM way, so the classic look shows the same: the order of the cards is the `sortby` attribute, a card dragged into another section gets that section as `group`, and the order of the sections is the FHEMWEB attribute `column` (`Room:group1,group2,...`) of the instance.
 
@@ -66,3 +68,5 @@ Order and hiding of rooms and the start page are the FHEMWEB attributes `sortRoo
 ## How it works
 
 FHEMWEB loads `www/fhempy/fresh_ui.js` on every page as extension (like the search module). The script loads `fresh_ui.css`, reads the few values it needs of all devices with one `jsonlist2` and keeps them up to date over the normal FHEMWEB update channel. Rooms, devices and the start page are drawn from there without loading a new page, and a copy in the browser shows the last known picture while FHEM answers. FHEMWEB is asked for the whole page only where it has something of its own to show: readingsGroups and pages of modules. Their original widgets stay in the page, which is why they keep working.
+
+Icons: [Material Symbols](https://fonts.google.com/icons) (Apache License 2.0). Font: [Roboto Flex](https://github.com/googlefonts/roboto-flex) (SIL Open Font License 1.1).

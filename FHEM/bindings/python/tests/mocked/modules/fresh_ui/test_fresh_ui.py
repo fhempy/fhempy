@@ -54,6 +54,10 @@ def test_clean_instance():
         "accent": "pink",
         "density": "comfortable",
     }
+    # an accent colour of one's own
+    assert theme.clean_instance({"accent": "#12ab9f"})["accent"] == "#12ab9f"
+    for bad in ("#12ab9", "red;}", "#12ab9f;", "#12ab9f\n", 5, None):
+        assert theme.clean_instance({"accent": bad})["accent"] == "blue"
     # unknown values keep the old ones
     old = dict(theme.DEFAULTS, theme="light")
     assert theme.clean_instance({"theme": "neon", "enabled": 0}, old) == dict(
