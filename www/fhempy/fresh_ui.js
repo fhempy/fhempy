@@ -1547,8 +1547,33 @@
   function dsiHtml(dev) {
     if (!dev.A.devStateIcon) return "";
     if (DSI[dev.name]) return '<div class="fhth-dsi" data-dsi="' + esc(dev.name) + '"></div>';
+    askDsi(dev.name);
     var cmds = dsiCommands(dev);
     return cmds.length ? '<div class="cmds fhth-dsi">' + cmds.map(function (c) { return '<button class="fhth-mini-btn" data-act="cmd" data-cmd="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>" : "";
+  }
+  /* the state cells no page of FHEMWEB showed yet (start page, favourites,
+     search): one question for all, FHEMWEB draws them as in its rooms. Rooms
+     and device pages read them from their own page. */
+  var dsiAsked = {}, dsiWanted = [];
+  function askDsi(name) {
+    if (dsiAsked[name] || S.view === "room" || S.view === "device") return;
+    dsiAsked[name] = 1;
+    if (dsiWanted.push(name) === 1) setTimeout(loadDsi, 0);
+  }
+  function loadDsi() {
+    var names = dsiWanted.filter(function (n) { return /^[A-Za-z0-9._]+$/.test(n); });
+    dsiWanted = [];
+    if (!names.length) return;
+    cmd("{ toJSON([map { $defs{$_} ? (FW_devState($_, ''))[2] : '' } qw(" + names.join(" ") + ")]) }").then(function (text) {
+      var cells = JSON.parse(text);
+      names.forEach(function (n, i) {
+        if (!S.devices[n] || DSI[n] || !cells[i] || typeof cells[i] !== "string") return;
+        var cell = el("td", { informId: n });
+        cell.innerHTML = cells[i];
+        keepDsi(S.devices[n], cell);
+        touch(n);
+      });
+    }).catch(function () { names.forEach(function (n) { delete dsiAsked[n]; }); });
   }
   function placeDsi(root) {
     qa("[data-dsi]", root).forEach(function (slot) {
