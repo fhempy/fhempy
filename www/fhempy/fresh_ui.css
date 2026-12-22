@@ -9,7 +9,7 @@ html.fhth {
   --mono:"Roboto Mono", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --md-error:#ba1a1a; --md-on-error:#fff; --md-error-container:#ffdad6; --md-on-error-container:#93000a;
   --bg:var(--md-low); --surface:var(--md-lowest); --surface-2:var(--md-low); --surface-3:var(--md-high); --head:var(--md-secondary-container);
-  --border:color-mix(in srgb,var(--md-outline-variant) 62%,var(--surface)); --border-strong:var(--md-outline); --text:var(--md-on-surface); --muted:var(--md-on-surface-variant); --faint:var(--md-outline);
+  --border:color-mix(in srgb,var(--md-outline-variant) 62%,var(--surface)); --border-strong:var(--md-outline); --text:var(--md-on-surface); --muted:var(--md-on-surface-variant); --faint:color-mix(in srgb,var(--md-outline) 60%,var(--md-on-surface-variant));
   --accent:var(--md-primary); --on-accent:var(--md-on-primary); --accent-soft:var(--md-secondary-container); --accent-text:var(--md-primary);
   --on:#b26a00; --on-soft:#ffddb8; --lit:#b26a00; --heat:#c4490a; --ok:#1f8a4c; --ok-soft:#d5f2de; --ok-text:#15713d;
   --warn:#b0400c; --bad-text:#a23a0a; --warn-soft:#ffdbcd; --on-warn-soft:#7a2c06; --err:var(--md-error); --err-soft:var(--md-error-container);
