@@ -1,5 +1,6 @@
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 import websockets
@@ -535,23 +536,18 @@ def test_perl_code_is_described_in_logs():
 @pytest.mark.asyncio
 async def test_capabilities_are_asked_again_without_answer(monkeypatch):
     # FHEM busy with its start: no answer must not mean the old Perl protocol
-    replies = [fhem.NoAnswer("no answer within 180s"), "2"]
-    calls = []
-
-    async def send(name, cmd, hash=None, fields=None, label=None):
-        calls.append(label)
-        return replies.pop(0)
-
+    send = AsyncMock(side_effect=[fhem.NoAnswer("no answer within 180s"), "2"])
     monkeypatch.setattr(fhem, "sendCommandName", send)
     await fhem.detect_capabilities()
     assert (fhem.structured_readings, fhem.operations) == (True, True)
-    assert calls == [fhem.CAPABILITIES_LABEL] * 2
+    labels = [call.kwargs["label"] for call in send.call_args_list]
+    assert labels == [fhem.CAPABILITIES_LABEL] * 2
 
     # a closed connection ends asking
-    calls.clear()
-    replies[:] = [fhem.NoAnswer(fhem.CONNECTION_CLOSED)]
+    send = AsyncMock(side_effect=[fhem.NoAnswer(fhem.CONNECTION_CLOSED)])
+    monkeypatch.setattr(fhem, "sendCommandName", send)
     await fhem.detect_capabilities()
-    assert len(calls) == 1
+    assert send.await_count == 1
     fhem.updateConnection(fhem.wsconnection)
 
 
@@ -560,16 +556,13 @@ async def test_no_answer_log_names_the_label(monkeypatch, caplog):
     async def never(*args):
         await asyncio.sleep(10)
 
-    async def ready(name):
-        return None
-
-    async def fast_wait_for(coro, timeout):
+    def timed_out(coro, timeout):
         coro.close()
         raise asyncio.TimeoutError
 
     monkeypatch.setattr(fhem, "send_and_wait", never)
-    monkeypatch.setattr(fhem, "waitForFunction", ready)
-    monkeypatch.setattr(fhem.asyncio, "wait_for", fast_wait_for)
+    monkeypatch.setattr(fhem, "waitForFunction", AsyncMock(return_value=None))
+    monkeypatch.setattr(fhem.asyncio, "wait_for", AsyncMock(side_effect=timed_out))
     ret = await fhem.sendCommandName("x", "my $v = 1", label="version check")
     assert fhem.no_answer(ret)
     assert "no response from FHEM since 180s for version check" in caplog.text
