@@ -601,6 +601,26 @@
   ]
  },
  {
+  "id": "esphome_device",
+  "title": "ESPHome device",
+  "description": "ESPHome devices directly in FHEM without MQTT: sensors, relays, lights, blinds, thermostats",
+  "category": "home",
+  "name": "esp",
+  "logo": "esphome.png",
+  "params": [
+   {
+    "label": "Host",
+    "placeholder": "my-esp.local",
+    "help": "Hostname or IP of the ESP, autodiscovery finds it on its own"
+   },
+   {
+    "label": "Encryption key",
+    "help": "API encryption key of the ESPHome YAML (api: encryption: key:), empty if none",
+    "optional": true
+   }
+  ]
+ },
+ {
   "id": "infrared",
   "title": "Infrared remote",
   "description": "Control TVs, air conditioners and fans with infrared (and 433 MHz) via ESPHome IR/RF proxies, learn the buttons of the original remote",

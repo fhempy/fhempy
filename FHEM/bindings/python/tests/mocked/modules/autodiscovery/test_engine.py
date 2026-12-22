@@ -415,6 +415,7 @@ use strict; use warnings; use JSON;
 our %defs = (
   cast1 => { FHEMPYTYPE => 'googlecast', DEF => "googlecast K\xc3\xbcche" },
   cast2 => { FHEMPYTYPE => 'googlecast', DEF => 'googlecast "Living Room"' },
+  esp1 => { FHEMPYTYPE => 'esphome_device', DEF => 'esphome_device tv-plug.local:6054 k=' },
 );
 sub main::ReadingsVal { return "" }
 %main::defs = %defs;
@@ -424,14 +425,14 @@ print $ret;
 """
 
 
-def _perl_exists(value):
+def _perl_exists(value, module="googlecast", word=False):
     import shutil
     import subprocess
 
     if shutil.which("perl") is None:
         pytest.skip("perl not installed")
     msg = json.dumps(
-        {"command": engine_module.exists_cmd("googlecast", value)},
+        {"command": engine_module.exists_cmd(module, value, word)},
         ensure_ascii=False,
     ).encode("utf-8")
     return subprocess.run(
@@ -450,6 +451,13 @@ def test_exists_finds_device_with_umlaut_in_definition():
 def test_exists_is_case_insensitive():
     assert _perl_exists("living room") == "cast2"
     assert _perl_exists("Bedroom") == ""
+
+
+def test_exists_word_ignores_parts_of_names():
+    assert _perl_exists("TV-plug.local", "esphome_device", word=True) == "esp1"
+    assert _perl_exists("plug.local", "esphome_device") == "esp1"
+    assert _perl_exists("plug.local", "esphome_device", word=True) == ""
+    assert _perl_exists("tv-plug.loc", "esphome_device", word=True) == ""
 
 
 @pytest.mark.asyncio

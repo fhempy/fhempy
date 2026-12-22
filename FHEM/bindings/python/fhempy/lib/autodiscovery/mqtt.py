@@ -11,12 +11,14 @@ import asyncio
 import functools
 import importlib
 import json
+import re
 import time
 
 import ifaddr
 
 from .. import fhem, utils
 from ..core import mqtt_ha
+from ..esphome_device import mqtt_switch
 from . import details as details_module
 
 MDNS_TYPE = "_mqtt._tcp.local."
@@ -39,6 +41,8 @@ PERMIT_JOIN_TIME = 254
 STATES_DELAY = 5
 # candidate status of a device not in FHEM (engine.STATUS_NEW)
 STATUS_NEW = "new"
+# MAC address without colons, the device id of ESPHome
+MAC_ID = re.compile(r"[0-9a-fA-F]{12}$")
 
 
 def local_addresses():
@@ -363,6 +367,7 @@ class MqttDiscovery:
             if not existing:
                 # deleted: no updates of its attributes anymore
                 device.pop("created", None)
+                existing = await self._native_esphome(device_id)
             return existing or ""
 
         async def create():
@@ -391,6 +396,13 @@ class MqttDiscovery:
         candidate = self.engine.candidates.get(f"mqtt:{device_id}")
         if candidate is not None and candidate.get("status") == STATUS_NEW:
             await self.watch(device_id)
+
+    async def _native_esphome(self, device_id):
+        """An ESP which is in FHEM without MQTT (esphome_device) isn't offered
+        again. ESPHome's device id is the MAC address."""
+        if not MAC_ID.match(device_id):
+            return ""
+        return await mqtt_switch.native_device(self.engine.hash, device_id)
 
     # --- current values of offered devices ---
 
@@ -494,6 +506,8 @@ class MqttDiscovery:
         if device is None:
             return f"MQTT device {device_id} isn't known anymore"
         hash = self.engine.hash
+        if await self._native_esphome(device_id) == name:
+            return f"{name} is connected without MQTT, there is nothing to set up"
         ret = await self.ensure_mqtt_client(hash, device["broker"])
         if ret:
             return str(ret)
