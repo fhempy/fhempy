@@ -2,6 +2,29 @@
 
 <!-- version list -->
 
+## v2.36.1 (2026-12-22)
+
+### Bug Fixes
+
+- **fresh_ui**: Don't show the state twice in a row
+  ([#1423](https://github.com/fhempy/fhempy/pull/1423),
+  [`8719d9c`](https://github.com/fhempy/fhempy/commit/8719d9c134876fccf48dde0fef6e0a3915e79810))
+
+- **fresh_ui**: Show devStateIcon in favorites right away
+  ([#1421](https://github.com/fhempy/fhempy/pull/1421),
+  [`1903377`](https://github.com/fhempy/fhempy/commit/1903377a842b84cea7cdf05273a7a81d8d6502f3))
+
+- **fresh_ui**: Show the state only once, with stateFormat only its text
+  ([#1424](https://github.com/fhempy/fhempy/pull/1424),
+  [`6ee8d6e`](https://github.com/fhempy/fhempy/commit/6ee8d6e3d8b8a385c7ff6087a7f4d4464308f594))
+
+### Features
+
+- **core**: Staged start also waits while FHEM itself is busy
+  ([#1422](https://github.com/fhempy/fhempy/pull/1422),
+  [`714cd2e`](https://github.com/fhempy/fhempy/commit/714cd2e7c6d8e9fa8ce59e8325548be0fac19df0))
+
+
 ## v2.36.0 (2026-12-22)
 
 ### Bug Fixes

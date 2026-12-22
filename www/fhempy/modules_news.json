@@ -1,5 +1,20 @@
 [
  {
+  "id": "fresh_ui",
+  "version": "2.36.1",
+  "date": "2026-12-22",
+  "changes": [
+   "Don't show the state twice in a row",
+   "Show devStateIcon in favorites right away",
+   "Show the state only once, with stateFormat only its text"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
   "id": "esphome_device",
   "version": "2.36.0",
   "date": "2026-12-22",
@@ -11,19 +26,6 @@
    "date": "2026-12-22"
   },
   "new": true
- },
- {
-  "id": "fresh_ui",
-  "version": "2.36.0",
-  "date": "2026-12-22",
-  "changes": [
-   "Clearer control, easier attributes, module help and module pages"
-  ],
-  "added": {
-   "version": "2.34.0",
-   "date": "2026-12-19"
-  },
-  "new": false
  },
  {
   "id": "oralb",
