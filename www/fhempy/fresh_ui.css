@@ -733,7 +733,7 @@ html.fhth.fhth-offline #fhth .fhth-content .s, html.fhth.fhth-offline #fhth .fht
 .fhth-section > .fhth-grid:last-child > .fhth-row:last-child, .fhth-g > *:last-child, .fhth-favs > .fhth-row:last-child, .fhth-secbody { border-radius:var(--ri) var(--ri) var(--r) var(--r) !important; }
 .fhth-row > .i:first-child { width:24px !important; height:24px !important; }
 .fhth-toggle, .fhth-row .fhth-toggle { width:46px !important; height:28px !important; background:var(--md-highest) !important; border:2px solid var(--md-outline) !important; }
-#fhth .fhth-toggle::after { width:14px !important; height:14px !important; top:5px !important; left:5px !important; background:var(--md-outline); box-shadow:none; transition:.15s; }
+#fhth .fhth-toggle::after { width:14px !important; height:14px !important; top:5px !important; left:5px !important; background:var(--md-outline); box-shadow:none; transition:left .15s,top .15s,width .15s,height .15s,background-color .15s; }
 #fhth .fhth-toggle.on { background:var(--md-primary) !important; border-color:var(--md-primary) !important; }
 #fhth .fhth-toggle.on::after { width:20px !important; height:20px !important; top:2px !important; left:20px !important; background:var(--md-on-primary); -webkit-mask:var(--checked); mask:var(--checked); }
 #fhth .fhth-sheet .fhth-toggle { width:52px !important; height:32px !important; }
