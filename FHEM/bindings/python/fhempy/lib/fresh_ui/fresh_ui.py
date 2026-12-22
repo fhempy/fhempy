@@ -33,6 +33,8 @@ FWEXT_KEY = "/fresh_ui"
 SCRIPT = "/fhempy/fresh_ui.js"
 THEMES = ("auto", "light", "dark")
 ACCENTS = ("blue", "violet", "teal", "green", "orange", "pink")
+# any other accent colour as #rrggbb
+COLOUR_RE = re.compile(r"#[0-9a-f]{6}")
 DENSITIES = ("comfortable", "compact")
 DEFAULTS = {
     "enabled": True,
@@ -88,6 +90,8 @@ def clean_instance(values, old=None):
     ):
         if values.get(key) in allowed:
             result[key] = values[key]
+    if COLOUR_RE.fullmatch(str(values.get("accent"))):
+        result["accent"] = values["accent"]
     return result
 
 
