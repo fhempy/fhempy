@@ -576,3 +576,24 @@ async def test_ignore_unreachable_until_back(mocker):
     await again.Define(hash, ["ui", "fhempy", "fresh_ui"], {})
     assert again._settings["ignored"] == []
     await again.Undefine(hash)
+
+
+def test_one_type_scale():
+    """Every text uses the sizes and weights of the scale, code the only other font."""
+    www = Path(theme.__file__).parents[6] / "www" / "fhempy"
+    css = (www / "fresh_ui.css").read_text(encoding="utf-8")
+    css = re.sub(r"@font-face \{[^}]*\}|/\*.*?\*/", "", css, flags=re.DOTALL)
+    script = (www / "fresh_ui.js").read_text(encoding="utf-8")
+    sizes = re.findall(r"font-size:\s*([^;}\"'!]+)", css + script)
+    assert {size.strip() for size in sizes} <= {
+        "var(--fs-s)",
+        "var(--fs-m)",
+        "var(--fs-l)",
+        "var(--fs-xl)",
+        "var(--fs-code)",
+        "inherit",
+    }
+    weights = re.findall(r"font-weight:\s*([^;}\"'!]+)", css + script)
+    assert {w.strip() for w in weights} <= {"400", "500", "600", "var(--fw-b)"}
+    fonts = re.findall(r"font-family:\s*([^;}\"!]+)", css + script)
+    assert {f.strip() for f in fonts} <= {"var(--font)", "var(--mono)", "inherit"}

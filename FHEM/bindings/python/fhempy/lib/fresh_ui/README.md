@@ -83,4 +83,6 @@ FHEMWEB loads `www/fhempy/fresh_ui.js` on every page as extension (like the sear
 
 Icons of FHEM (`devStateIcon`, `icon`, `cmdIcon`, icons in a readingsGroup) are shown in the style of Material Design 3. Icons with a value, such as `fts_shutter_40`, `light_light_dim_60` or `measure_battery_25`, show this value. A colour (`secur_locked@green`) stays, in a tone that is readable in light and dark; without a colour the icon is neutral. Logos, icons without a counterpart and your own icons stay as they are. Nothing changes in your attributes and in the classic look. The icons are in `www/fhempy/fresh_ui_icons.js`, loaded with the first icon of FHEM.
 
-Icons: [Material Symbols](https://fonts.google.com/icons) (Apache License 2.0). Font: [Roboto Flex](https://github.com/googlefonts/roboto-flex) (SIL Open Font License 1.1).
+Text has one scale on all pages, also in the pages of other fhempy modules: additions 12 px, text 14 px (15 px on the phone), headings of a section 16 px, titles 22 px. Names are bolder than values. Code, definitions and log files are the only text in a font with fixed width.
+
+Icons: [Material Symbols](https://fonts.google.com/icons) (Apache License 2.0). Fonts: [Roboto Flex](https://github.com/googlefonts/roboto-flex) and [Roboto Mono](https://github.com/googlefonts/robotomono) (SIL Open Font License 1.1).

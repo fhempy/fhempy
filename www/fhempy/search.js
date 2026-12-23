@@ -64,20 +64,20 @@
     if ($("#fhempySearchCss").length) return;
     $("head").append('<style id="fhempySearchCss">' +
       "#fhempySearchBtn{order:1;padding:0 6px 0 11px}#fhempySearchBtn .fsq-bl{padding-right:5px}" +
-      "#fhempySearchBtn kbd{font:500 11px/1 inherit;font-family:inherit;color:inherit;background:rgba(127,127,127,.16);border-radius:999px;padding:5px 7px}" +
+      "#fhempySearchBtn kbd{font-weight:500;font-size:var(--fs-s,11px);line-height:1;font-family:inherit;color:inherit;background:rgba(127,127,127,.16);border-radius:999px;padding:5px 7px}" +
       "@media (max-width:720px){#fhempySearchBtn{padding:0;width:34px}#fhempySearchBtn .fsq-bl,#fhempySearchBtn kbd{display:none}}" +
       ".fsq-bg{position:fixed;inset:0;background:rgba(15,20,30,.42);z-index:100000;display:flex;align-items:flex-start;justify-content:center;padding-top:10vh}" +
-      ".fsq{width:min(680px,94vw);max-height:76vh;display:flex;flex-direction:column;background:#fff;color:#1C2128;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden;font-family:Inter,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;text-align:left}" +
+      ".fsq{width:min(680px,94vw);max-height:76vh;display:flex;flex-direction:column;background:#fff;color:#1C2128;border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden;font-family:var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);font-size:var(--fs-m,14px);text-align:left}" +
       ".fsq-in{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #E3E6EB}" +
-      ".fsq-in span{font-size:18px;color:#69717D}.fsq-in input{flex:1;border:0;outline:0;font-size:17px;background:transparent;color:#1C2128;padding:4px 0}" +
-      ".fsq-list{overflow:auto;padding:6px 0}.fsq-h{font-size:11px;color:#69717D;text-transform:uppercase;letter-spacing:.07em;font-weight:700;padding:10px 16px 4px}" +
+      ".fsq-in span{font-size:var(--fs-l,18px);color:#69717D}.fsq-in input{flex:1;border:0;outline:0;font-size:var(--fs-l,17px);background:transparent;color:#1C2128;padding:4px 0}" +
+      ".fsq-list{overflow:auto;padding:6px 0}.fsq-h{font-size:var(--fs-s,11px);color:#69717D;text-transform:uppercase;letter-spacing:.07em;font-weight:var(--fw-b,700);padding:10px 16px 4px}" +
       ".fsq-r{display:flex;align-items:center;gap:12px;padding:8px 16px;cursor:pointer;min-height:36px}.fsq-r.sel{background:#EEF3FB}" +
-      ".fsq-ic{width:28px;height:28px;border-radius:8px;background:#EEF0F3;display:flex;align-items:center;justify-content:center;font-size:13px;color:#3D4450;flex:none}" +
-      ".fsq-r.action .fsq-ic{background:#FFF1D6;color:#8A5A00}.fsq-r.command .fsq-ic,.fsq-r.complete .fsq-ic{background:#EEEBFD;color:#4C3FB0;font-family:monospace}" +
-      ".fsq-t{flex:1;min-width:0}.fsq-t b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fsq-t i{display:block;font-style:normal;color:#69717D;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-      ".fsq-s{color:#3D4450;font-size:12px;background:#EEF0F3;border-radius:10px;padding:2px 8px;max-width:30%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-      ".fsq-out{margin:0;padding:10px 16px;border-top:1px solid #E3E6EB;background:#F6F7F9;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;max-height:30vh;overflow:auto;display:none}" +
-      ".fsq-out.ok{color:#1E6B34}.fsq-f{padding:8px 16px;border-top:1px solid #E3E6EB;color:#69717D;font-size:12px}.fsq-e{padding:18px 16px;color:#69717D}@media (pointer:coarse){.fsq-f{display:none}}" +
+      ".fsq-ic{width:28px;height:28px;border-radius:8px;background:#EEF0F3;display:flex;align-items:center;justify-content:center;font-size:var(--fs-m,13px);color:#3D4450;flex:none}" +
+      ".fsq-r.action .fsq-ic{background:#FFF1D6;color:#8A5A00}.fsq-r.command .fsq-ic,.fsq-r.complete .fsq-ic{background:#EEEBFD;color:#4C3FB0;font-family:var(--mono,monospace)}" +
+      ".fsq-t{flex:1;min-width:0}.fsq-t b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fsq-t i{display:block;font-style:normal;color:#69717D;font-size:var(--fs-s,12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+      ".fsq-s{color:#3D4450;font-size:var(--fs-s,12px);background:#EEF0F3;border-radius:10px;padding:2px 8px;max-width:30%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+      ".fsq-out{margin:0;padding:10px 16px;border-top:1px solid #E3E6EB;background:#F6F7F9;font:var(--fs-s,12px)/1.45 var(--mono,ui-monospace,Menlo,Consolas,monospace);white-space:pre-wrap;max-height:30vh;overflow:auto;display:none}" +
+      ".fsq-out.ok{color:#1E6B34}.fsq-f{padding:8px 16px;border-top:1px solid #E3E6EB;color:#69717D;font-size:var(--fs-s,12px)}.fsq-e{padding:18px 16px;color:#69717D}@media (pointer:coarse){.fsq-f{display:none}}" +
       "@media (prefers-color-scheme:dark){.fsq{background:#1F2329;color:#E6E8EB}.fsq-in input{color:#E6E8EB}.fsq-in,.fsq-out,.fsq-f{border-color:#343A42}.fsq-r.sel{background:#2A3340}" +
       ".fsq-ic,.fsq-s{background:#2C3138;color:#C9CED6}.fsq-out{background:#181B20}.fsq-out.ok{color:#7FD39A}}" +
       "@media (max-width:600px){.fsq-bg{padding-top:0;align-items:stretch}.fsq{width:100vw;max-height:100vh;border-radius:0}}" +
@@ -96,7 +96,7 @@
       "#fhempyTools{position:absolute;right:12px;top:10px;z-index:10;display:flex;align-items:center;gap:8px}" +
       "#fhempyTools>button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;height:34px;min-width:34px;margin:0;padding:0;" +
       "border:1px solid rgba(127,127,127,.35);border-radius:999px;background:transparent;color:inherit;cursor:pointer;white-space:nowrap;" +
-      "font:600 13px/1 Inter,-apple-system,'Segoe UI',Roboto,sans-serif}" +
+      "font:600 var(--fs-m,13px)/1 var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif)}" +
       "#fhempyTools>button:hover{background:rgba(127,127,127,.15)}#fhempyTools>button:focus-visible{outline:2px solid currentColor;outline-offset:2px}" +
       "#fhempyTools svg{width:18px;height:18px;flex:none;display:block}" +
       "</style>");
