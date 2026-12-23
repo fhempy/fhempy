@@ -56,6 +56,7 @@ Order and hiding of rooms and the start page are the FHEMWEB attributes `sortRoo
 | `favorite <device>` | Adds a device to the favourites on the start page or removes it |
 | `ignore <device> [what]`, `unignore <device> [what]` | Hides a problem from *Needs you* until it was over once, or reports it again. `what`: `unreachable` (default), `open` or `battery` |
 | `ignore <device> temperature`, `unignore <device> temperature` | The temperature of this sensor does not count for its room (e.g. a window contact in the sun), or counts again. Also in the menu of the reading (right click or long press). The reading stays |
+| `temperature <inside\|outside> [sensor]` | Sensor for the indoor or outdoor temperature on top of the start page: `device` or `device:reading`, `none` hides it. Without a sensor the indoor temperature is the average of the rooms, the outdoor one a sensor in a garden or balcony room. Also with a right click or long press on the temperature |
 | `page <device>` | Moves the page of a module (timeline, automations, heating control) to the top of the sidebar or back to *System* |
 
 ## Get

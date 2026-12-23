@@ -79,7 +79,10 @@ def test_clean_settings():
     assert settings["instances"]["tablet"] == theme.DEFAULTS
     assert settings["favorites"][:2] == ["a", "d"]
     assert len(settings["favorites"]) == theme.MAX_FAVORITES
-    empty = {"instances": {}} | {key: [] for key in theme.DEVICE_LISTS}
+    empty = {"instances": {}, "tiles": {}} | {key: [] for key in theme.DEVICE_LISTS}
+    tiles = {"inside": "a:temp", "outside": "a b;", "other": "a:temp"}
+    assert theme.clean_settings({"tiles": tiles})["tiles"] == {"inside": "a:temp"}
+    assert theme.clean_settings({"tiles": "x"}) == empty
     assert theme.clean_settings("nonsense") == empty
     assert theme.clean_settings({"pages": "abc", "favorites": 5}) == empty
     # settings stored before there were pages
@@ -472,6 +475,26 @@ def test_reach(readings, result):
 )
 def test_problem(what, readings, result):
     assert theme.problem(what, readings) == result
+
+
+@pytest.mark.asyncio
+async def test_temperature_of_the_start_page(mocker):
+    module, hash, fake = await define(mocker)
+
+    async def choose(tile, sensor=""):
+        return await module.set_temperature(hash, {"tile": tile, "sensor": sensor})
+
+    assert await choose("outside", "heatpump:outdoor-temp") == ""
+    assert await choose("inside", "sensor") == ""
+    tiles = {"outside": "heatpump:outdoor-temp", "inside": "sensor:temperature"}
+    assert published(fake)["tiles"] == tiles
+    assert "inside" in await choose("cellar", "sensor")
+    assert "device:reading" in await choose("inside", "a;b:temperature")
+    assert published(fake)["tiles"] == tiles
+    assert await choose("outside", "none") == ""
+    assert await choose("inside") == ""
+    assert published(fake)["tiles"] == {"outside": "none"}
+    await module.Undefine(hash)
 
 
 @pytest.mark.asyncio
