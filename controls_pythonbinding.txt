@@ -20,7 +20,7 @@ UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png
 UPD 2026-10-22_23:42:33 2360 www/fhempy/esphome.png
 UPD 2026-12-23_09:53:46 111333 www/fhempy/fresh_ui.css
-UPD 2026-12-23_10:13:54 431805 www/fhempy/fresh_ui.js
+UPD 2026-12-23_10:20:39 438218 www/fhempy/fresh_ui.js
 UPD 2026-12-22_06:58:06 34672 www/fhempy/fresh_ui.woff2
 UPD 2026-12-22_22:22:53 26114 www/fhempy/fresh_ui_code.js
 UPD 2026-12-23_09:07:32 158203 www/fhempy/fresh_ui_icons.js
