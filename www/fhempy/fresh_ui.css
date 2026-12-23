@@ -242,8 +242,13 @@ html.fhth .fhth-keep-hidden { display:none !important; }
 #fhth table.fhth-table tr.link { cursor:pointer; }
 #fhth table.fhth-table tr.link:hover td { background:var(--surface-2); }
 .fhth-attrrow { display:grid; grid-template-columns:calc(34% - 16px) minmax(0,1fr) auto; gap:16px; align-items:center; padding:5px 16px; font-size:13px; line-height:20px; }
-.fhth-attrrow > .k { font-weight:500; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.fhth-attrrow .help { font-size:12px; color:var(--faint); }
+.fhth-attrrow > .k { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fhth-attrrow > .k b { font-weight:550; }
+.fhth-attrrow .help { font-size:12px; color:var(--muted); margin-left:6px; }
+.fhth-attrrow.line { border-bottom:2px solid var(--bg); }
+.fhth-attrrow.line:last-child { border-bottom:0; }
+.fhth-attrrow > .v.code { font-family:var(--mono); font-size:12.5px; }
+.fhth-attrgroup { margin:0; padding:14px 16px 6px; font-size:13px; line-height:18px; font-weight:600; color:var(--md-primary); border-bottom:2px solid var(--bg); }
 .fhth-attrrow .tools { display:flex; gap:4px; color:var(--faint); }
 .fhth-attrrow .tools button:hover { color:var(--text); }
 .fhth-attrval { color:var(--text); }
@@ -421,10 +426,22 @@ html.fhth #errmsg, html.fhth .errmsg { font-family:var(--font); }
   .fhth-devhead .actions { display:none; }
   .fhth-devhead .meta .fhth-pill:not(.state) { display:none; }
   .fhth-bigic { width:56px; height:56px; border-radius:16px; }
-  .fhth-attrrow.line { grid-template-columns:minmax(0,auto) minmax(60px,1fr) auto; gap:12px; }
-  .fhth-attrrow.line:not(.open) .help, .fhth-attrrow.line:not(.open) [data-dact=attrdel] { display:none; }
-  .fhth-attrrow.line > .v { text-align:right; }
-  .fhth-attrrow.open > .v { grid-column:1 / -1; grid-row:2; text-align:left; } .fhth-attrrow.open > .tools { grid-column:3; }
+  /* name and help above, the value below with the full width */
+  .fhth-attrrow.line { grid-template-columns:minmax(0,1fr) auto; gap:3px 4px; padding:10px 6px 10px 14px; }
+  .fhth-attrrow.line > .k { font-size:13px; line-height:18px; color:var(--muted); }
+  .fhth-attrrow.line > .k b { color:var(--text); font-weight:600; }
+  .fhth-attrrow.line > .v { grid-row:2; font-size:15px; line-height:21px; }
+  .fhth-attrrow.line:not(.open) > .v { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
+  .fhth-attrrow.line > .v.code { font-size:12.5px; line-height:18px; }
+  .fhth-attrrow.line > .tools { grid-column:2; grid-row:1 / span 2; }
+  .fhth-attrrow.line > .tools button { width:44px; height:44px; display:grid; place-items:center; }
+  .fhth-attrrow.line:not(.open) [data-dact=attrdel] { display:none; }
+  .fhth-attrrow.open > .v { grid-column:1 / -1; } .fhth-attrrow.open > .tools { grid-row:1; }
+  .fhth-attrgroup { padding:16px 14px 8px; }
+  .fhth-devside { grid-template-columns:minmax(0,1fr); }
+  /* the round button of the voice assistant stands above the bar, not on it */
+  html.fhth .fva-fab { right:14px; bottom:calc(80px + env(safe-area-inset-bottom)); width:52px; height:52px; }
+  html.fhth:has(.fva-fab) .fhth-app { padding-bottom:146px; }
   .fhth-evt { grid-template-columns:58px minmax(0,1fr); gap:4px 10px; padding:9px 14px; }
   .fhth-evt .tm { grid-row:1 / span 2; }
   .fhth-evt .dv { grid-column:2; grid-row:1; }
@@ -597,7 +614,8 @@ a.fhth-chip.warn:hover { background:color-mix(in srgb,var(--on-warn-soft) 12%,va
 
 @media (min-width:1001px), (min-width:761px) and (min-height:501px) {
   .fhth-top { padding:9px 28px; }
-  .fhth-content { padding:18px 28px 40px; }
+  /* one part that is too wide must not widen the page: the phone would zoom out and cut the bars and dialogs */
+  .fhth-content { overflow-x:clip; padding:18px 28px 40px; }
   .fhth-content:not(.wide) { max-width:1360px; }
 }
 @media (max-width:1100px) { .fhth-startgrid { grid-template-columns:minmax(0,1fr); } }
@@ -660,6 +678,7 @@ a.fhth-chip.warn:hover { background:color-mix(in srgb,var(--on-warn-soft) 12%,va
 .fhth-row .w .fhth-webbtn, .fhth-row .w .fhth-websel { min-height:28px; font-size:12.5px !important; }
 
 /* ---------- device page: the same bars and lines as in a room ---------- */
+#fhth .fhth-devhead h1, .fhth-devhead .facts a, .fhth-devhead .facts span { overflow-wrap:anywhere; min-width:0; }
 .fhth-devhead .facts { display:flex; flex-wrap:wrap; gap:2px 7px; margin-top:6px; font-size:13px; color:var(--muted); }
 .fhth-devhead .facts i { font-style:normal; color:var(--faint); }
 #fhth .fhth-devhead .facts a { color:var(--muted); } #fhth .fhth-devhead .facts a:hover { color:var(--accent-text); }
