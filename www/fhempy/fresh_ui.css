@@ -645,7 +645,7 @@ a.fhth-chip.warn:hover { background:color-mix(in srgb,var(--on-warn-soft) 12%,va
 .fhth-rows .fhth-section + .fhth-section.wide { margin-top:14px; }
 .fhth-row .s.k { flex:none; }
 @media (max-width:760px), (max-width:1000px) and (max-height:500px) { .fhth-row { gap:9px; } }
-#fhth button, #fhth a, .fhth-row { touch-action:manipulation; }
+#fhth button, #fhth a, .fhth-row { touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
 /* phone held upright: name on the left, value on the right; the time shows on tap and in landscape */
 @media (max-width:600px) {
   #fhth table.fhth-readings, #fhth table.fhth-readings tbody { display:block; }
@@ -1127,3 +1127,17 @@ html.fhth .fhc svg :is(.node,.pill) { fill:var(--md-highest); } html.fhth .fhc s
 #fhth .fhth-modpage.empty { height:0; min-height:0; margin:0; padding:0; border:0; box-shadow:none; background:none; overflow:hidden; }
 /* a long press opens the menu of a reading, not the marking of text */
 @media (hover:none) { #fhth [data-hold] { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; } }
+/* first visit: the page before its devices are known */
+.fhth-ghosts { display:grid; gap:14px; animation:fhthWait 1.6s ease-in-out .3s infinite; }
+.fhth-ghost { display:grid; gap:2px; border-radius:16px; overflow:hidden; }
+.fhth-ghost i { display:block; height:46px; background:var(--surface); }
+.fhth-ghost i.h { height:40px; background:var(--surface-3); }
+/* what a finger or the mouse touches answers before anything else happens */
+.fhth-row:active:not(:has(button:active,input:active,select:active,.fhth-dsi:active)), .fhth-ctlrow:active, .fhth-nav:active { background:color-mix(in srgb,var(--md-on-surface) 14%,var(--surface)) !important; }
+#fhth :is(a.fhth-chip,.fhth-tabbar a,.fhth-tabbar button,.fhth-iconbtn):active { filter:brightness(.9); }
+/* a new page comes in with a short, quiet movement; it can be used at once */
+@keyframes fhthPage { from { opacity:.35; transform:translateY(6px); } }
+.fhth-content.fhth-in { animation:fhthPage .14s cubic-bezier(.2,0,0,1); }
+/* long lists: rows below the screen are laid out when they come near it */
+.fhth-rows > .fhth-row:nth-child(n+16) { content-visibility:auto; contain-intrinsic-size:auto 48px; }
+.arranging .fhth-row { content-visibility:visible !important; }
