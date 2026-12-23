@@ -156,10 +156,7 @@ class Store:
         self._db.commit()
 
     def _check_legacy(self):
-        names = {
-            row[0]
-            for row in self._db.execute("SELECT name FROM sqlite_master")
-        }
+        names = {row[0] for row in self._db.execute("SELECT name FROM sqlite_master")}
         self._legacy = LEGACY_TABLE in names
         self._legacy_story_index = LEGACY_STORY_INDEX in names
 
@@ -270,12 +267,8 @@ class Store:
                 self._check_legacy()
                 self._create_view()
                 return 0
-            self._insert_events(
-                [row[1:] for row in rows if row[5] in LAYERS]
-            )
-            db.execute(
-                f"DELETE FROM {LEGACY_TABLE} WHERE rowid <= ?", (rows[-1][0],)
-            )
+            self._insert_events([row[1:] for row in rows if row[5] in LAYERS])
+            db.execute(f"DELETE FROM {LEGACY_TABLE} WHERE rowid <= ?", (rows[-1][0],))
             db.commit()
             return len(rows)
 
@@ -370,7 +363,9 @@ class Store:
                 layer = " AND layer = 'story'" if story_only else ""
                 rows += self._db.execute(
                     f"SELECT ts, reading, value FROM {LEGACY_TABLE}"
-                    " WHERE device = ? AND ts <= ?" + layer + " ORDER BY ts DESC LIMIT ?",
+                    " WHERE device = ? AND ts <= ?"
+                    + layer
+                    + " ORDER BY ts DESC LIMIT ?",
                     (device, before, limit),
                 ).fetchall()
         rows.sort(key=lambda row: row[0], reverse=True)
@@ -427,6 +422,80 @@ class Store:
                 " FROM hourly WHERE device = ? AND hour >= ? AND hour < ?"
                 " ORDER BY hour",
                 (device, int(start), int(end)),
+            ).fetchall()
+
+    def recorded_readings(self, device):
+        """names of the readings of a device with events"""
+        with self._lock:
+            names = {key[1] for key in self._series if key[0] == device}
+            if self._legacy:
+                names |= {
+                    row[0]
+                    for row in self._db.execute(
+                        f"SELECT DISTINCT reading FROM {LEGACY_TABLE} WHERE device = ?",
+                        (device,),
+                    )
+                }
+        return names
+
+    def _reading_sources(self, device, reading):
+        """(table, condition, arguments) of all events of a reading"""
+        sources = [
+            (table(layer), "series = ?", (sid,))
+            for layer, ids in self._ids(device, LAYERS, reading).items()
+            for sid in ids
+        ]
+        if self._legacy:
+            sources.append(
+                (LEGACY_TABLE, "device = ? AND reading = ?", (device, reading))
+            )
+        return sources
+
+    def reading_span(self, device, reading, start, end):
+        """(time of the first event, of the first hourly row, number of events
+        between start and end), times None if there are none"""
+        first, count = [], 0
+        with self._lock:
+            for name, where, args in self._reading_sources(device, reading):
+                first.append(
+                    self._db.execute(
+                        f"SELECT MIN(ts) FROM {name} WHERE {where}", args
+                    ).fetchone()[0]
+                )
+                count += self._db.execute(
+                    f"SELECT COUNT(*) FROM {name} WHERE {where} AND ts >= ? AND ts < ?",
+                    (*args, start, end),
+                ).fetchone()[0]
+            hour = self._db.execute(
+                "SELECT MIN(hour) FROM hourly WHERE device = ? AND reading = ?",
+                (device, reading),
+            ).fetchone()[0]
+        return min((ts for ts in first if ts is not None), default=None), hour, count
+
+    def reading_events(self, device, reading, start, end):
+        """[(ts, value)] of a reading, with the last event before start"""
+        rows, before = [], []
+        with self._lock:
+            for name, where, args in self._reading_sources(device, reading):
+                before += self._db.execute(
+                    f"SELECT ts, value FROM {name} WHERE {where} AND ts < ?"
+                    " ORDER BY ts DESC LIMIT 1",
+                    (*args, start),
+                ).fetchall()
+                rows += self._db.execute(
+                    f"SELECT ts, value FROM {name}"
+                    f" WHERE {where} AND ts >= ? AND ts < ?",
+                    (*args, start, end),
+                ).fetchall()
+        return ([max(before)] if before else []) + sorted(rows)
+
+    def reading_hourly(self, device, reading, start, end):
+        """[(hour, min, max, average)] of a reading"""
+        with self._lock:
+            return self._db.execute(
+                "SELECT hour, min, max, sum / n FROM hourly WHERE device = ?"
+                " AND reading = ? AND hour >= ? AND hour < ? ORDER BY hour",
+                (device, reading, int(start), int(end)),
             ).fetchall()
 
     def values_before(self, start, devices=None):
@@ -577,7 +646,10 @@ class Store:
                     count(*row)
         total = sum(entry[0] for entry in found.values())
         rows = sorted(
-            ((device, reading, n, value) for (device, reading), (n, value, _) in found.items()),
+            (
+                (device, reading, n, value)
+                for (device, reading), (n, value, _) in found.items()
+            ),
             key=lambda row: (-row[2], row[0], row[1]),
         )
         return total, rows[:limit]

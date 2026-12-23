@@ -299,7 +299,7 @@
       helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert",
       attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrHintDbl: "Doppelklick auf einen Wert ändert ihn",
       readCopy: "Wert kopieren", readDel: "Reading löschen …", readDelAsk: "Reading „{r}“ löschen? Sendet das Gerät es wieder, kommt es zurück.", readDelDone: "„{r}“ gelöscht", readDelNot: "FHEM hat „{r}“ nicht gelöscht",
-      eocrOn: "Ereignis nur bei Änderung", eocrOff: "Ereignis bei jeder Aktualisierung", eocrEdit: "event-on-change-reading ändern …", eocrOnDone: "„{r}“ meldet nur noch Änderungen", eocrOffDone: "„{r}“ meldet jede Aktualisierung", eocrNot: "FHEM hat die Änderung nicht übernommen", roomFind: "Gerät filtern …", roomFindNone: "Kein Gerät in diesem Raum passt zu „{q}“.", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
+      eocrOn: "Ereignis nur bei Änderung", eocrOff: "Ereignis bei jeder Aktualisierung", eocrEdit: "event-on-change-reading ändern …", eocrOnDone: "„{r}“ meldet nur noch Änderungen", eocrOffDone: "„{r}“ meldet jede Aktualisierung", eocrNot: "FHEM hat die Änderung nicht übernommen", histRec: "Verlauf aufzeichnen", histRecDone: "„{r}“ wird ab dem nächsten Wert aufgezeichnet", roomFind: "Gerät filtern …", roomFindNone: "Kein Gerät in diesem Raum passt zu „{q}“.", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
       attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
       attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
       pvTitle: "Vorschau", pvState: "Zustand {s}", pvRun: "Vorschau ausführen", pvAsk: "Der Code führt Befehle aus, darum erst auf Knopfdruck.", pvLine: "Zeile {n}: {e}", pvSlow: "Der Code braucht zu lange.", pvNone: "Kein Symbol, FHEM zeigt den Zustand als Text.", pvOff: "FHEM kann hier keine Vorschau zeichnen.",
@@ -386,7 +386,7 @@
       helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed",
       attrHint: "Tap the pencil to change a value", attrHintDbl: "Double-click a value to change it",
       readCopy: "Copy the value", readDel: "Delete the reading …", readDelAsk: "Delete the reading “{r}”? It comes back if the device sends it again.", readDelDone: "“{r}” deleted", readDelNot: "FHEM has not deleted “{r}”",
-      eocrOn: "Event only on change", eocrOff: "Event on every update", eocrEdit: "Change event-on-change-reading …", eocrOnDone: "“{r}” reports only changes now", eocrOffDone: "“{r}” reports every update", eocrNot: "FHEM has not taken the change", roomFind: "Filter devices …", roomFindNone: "No device in this room matches “{q}”.", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
+      eocrOn: "Event only on change", eocrOff: "Event on every update", eocrEdit: "Change event-on-change-reading …", eocrOnDone: "“{r}” reports only changes now", eocrOffDone: "“{r}” reports every update", eocrNot: "FHEM has not taken the change", histRec: "Record history", histRecDone: "“{r}” is recorded from the next value on", roomFind: "Filter devices …", roomFindNone: "No device in this room matches “{q}”.", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
       attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
       attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
       pvTitle: "Preview", pvState: "State {s}", pvRun: "Run preview", pvAsk: "The code runs commands, so it waits for your tap.", pvLine: "Line {n}: {e}", pvSlow: "The code takes too long.", pvNone: "No icon, FHEM shows the state as text.", pvOff: "FHEM can't draw a preview here.",
@@ -2495,7 +2495,7 @@
           node("line", { x1: left, x2: left + W, y1: y, y2: y, "class": "grid" }, svg);
           if (last !== -99 && last - y < 15) return;
           last = y;
-          node("text", { x: left - 7, y: y + 4, "class": "tick", "text-anchor": "end" }, svg, LANG === "DE" && /^-?\d+\.\d+$/.test(k.text) ? k.text.replace(".", ",") : k.text);
+          node("text", { x: left - 7, y: y + 4, "class": "tick", "text-anchor": "end" }, svg, !p.hist && LANG === "DE" && /^-?\d+\.\d+$/.test(k.text) ? k.text.replace(".", ",") : k.text);
         });
         xt.forEach(function (k) { var x = X(k.x); if (x > left + 1 && x < left + W) node("line", { x1: x, x2: x, y1: y0, y2: base, "class": "grid v" }, svg); });
         node("line", { x1: left, x2: left + W, y1: base, y2: base, "class": "base" }, svg);
@@ -2509,7 +2509,7 @@
           // more values than the line can show: the span they cover and their mean
           if (!s.bar && !s.words && s.pts.length > W * 1.3 && !s.marks.some(function (m) { return m.dot; })) {
             var slots = [], n = Math.floor(W / 3);
-            s.pts.forEach(function (v) { var k = Math.min(n, Math.max(0, Math.floor((v[0] - p.x) / p.w * n))), o = slots[k] || (slots[k] = { x: (k + 0.5) / n * W + left, a: v[1], z: v[1], sum: 0, n: 0 }); o.a = Math.min(o.a, v[1]); o.z = Math.max(o.z, v[1]); o.sum += v[1]; o.n++; });
+            s.pts.forEach(function (v) { var k = Math.min(n, Math.max(0, Math.floor((v[0] - p.x) / p.w * n))), o = slots[k] || (slots[k] = { x: (k + 0.5) / n * W + left, a: v[1], z: v[1], sum: 0, n: 0 }); o.a = Math.min(o.a, v[1], v[3] === undefined ? v[1] : v[3]); o.z = Math.max(o.z, v[1], v[4] === undefined ? v[1] : v[4]); o.sum += v[1]; o.n++; });
             slots = slots.filter(Boolean);
             var xy = function (y) { return function (o) { return o.x.toFixed(1) + "," + Y(y(o)).toFixed(1); }; };
             node("path", { d: "M" + slots.map(xy(function (o) { return o.a; })).concat(slots.slice().reverse().map(xy(function (o) { return o.z; }))).join("L") + "Z", "class": "area band" }, g);
@@ -2517,6 +2517,7 @@
           } else s.marks.forEach(function (m, i) {
             // FHEM gives the bars of a year the width of days: not over the neighbour
             var gap = m.bar && Math.min.apply(null, [s.marks[i - 1], s.marks[i + 1]].map(function (o) { return o && o.bar && Math.abs(o.bar.x - m.bar.x) || 1e9; }));
+            if (m.band) node("path", { d: move(m.band), "class": "area band" }, g);
             if (m.area) node("path", { d: move(m.area), "class": "area" }, g);
             if (m.line) node("path", { d: move(m.line), "class": "line" + (s.pts.length > 700 ? " thin" : "") }, g);
             if (m.dot) node("circle", { cx: X(m.dot[0]).toFixed(1), cy: Y(m.dot[1]).toFixed(1), r: 3, "class": "pt" }, g);
@@ -2684,10 +2685,33 @@
   })();
 
   /* ---------- history of a reading ----------
-     Every reading a FileLog or DbLog writes has a history, no plot needed. */
+     Every reading the timeline module records or a FileLog or DbLog writes has a
+     history, no plot needed. The timeline comes first: it has all readings and
+     answers fast. The logs have what it does not record and the time before. */
   var History = (function () {
     var logs = null, asking = null, YES = "(on|open|opened|present|true|yes|motion|playing|an|offen)", NO = "(off|closed|absent|false|no|no_?motion|stopped|paused|aus|zu)", ON = new RegExp("^" + YES + "$", "i"), OFF = new RegExp("^" + NO + "$", "i");
-    function load() {
+    var lines = {};
+    function timeline() { return S.list.filter(function (d) { return d.I.FHEMPYTYPE === "timeline" && d.R.state && d.R.state.v === "recording"; })[0]; }
+    /* the logs and what the timeline has of this device */
+    function load(dev) { return Promise.all([loadLogs(), recorded(dev)]); }
+    function answerOf(text) { try { return JSON.parse(text) || {}; } catch (e) { return {}; } }
+    function recorded(dev) {
+      var tl = timeline(), old = lines[dev.name];
+      if (!tl) { delete lines[dev.name]; return Promise.resolve(); }
+      if (old && Date.now() - old.at < 300000) return Promise.resolve();
+      return cmd("get " + tl.name + " recorded " + dev.name, 10000).then(function (text) {
+        var a = answerOf(text), skip = null;
+        if (!a.readings) return;
+        try { skip = new RegExp(a.skip.replace(/\(\?i:/g, "(?:"), "i"); } catch (e) { /* Perl only */ }
+        lines[dev.name] = { at: Date.now(), readings: a.readings, skip: skip };
+      }).catch(function () { return null; });
+    }
+    function skipped(dev, reading) { var l = lines[dev.name]; return !!l.skip && l.skip.test(dev.name + ":" + reading + ": " + dev.R[reading].v); }
+    function inTimeline(dev, reading) {
+      var l = lines[dev.name], r = dev.R[reading];
+      return !!l && !!r && drawable(r.v) && l.readings.indexOf(reading) >= 0 && !skipped(dev, reading);
+    }
+    function loadLogs() {
       if (logs) return Promise.resolve(logs);
       return asking || (asking = jsonlist("TYPE=(FileLog|DbLog) TYPE REGEXP logfile disable").then(function (res) {
         logs = res.map(function (r) {
@@ -2718,12 +2742,33 @@
       }
       return out;
     }
+    function numberOf(v) { v = String(v).trim(); return ON.test(v) ? 1 : OFF.test(v) ? 0 : parseFloat(v); }
+    /* a long range is prepared in the background, FHEM must not wait for it */
+    function askTimeline(dev, reading, from, to, wait) {
+      var tl = timeline();
+      if (!tl) return Promise.resolve(null);
+      return cmd("get " + tl.name + " history " + dev.name + ":" + reading + " " + Math.floor(from) + " " + Math.ceil(to), 30000).then(function (text) {
+        var a = answerOf(text);
+        if (a.loading && wait < 8000) return new Promise(function (next) { setTimeout(next, wait); }).then(function () { return askTimeline(dev, reading, from, to, wait * 1.6); });
+        return a.values ? a : null;
+      });
+    }
+    /* values: [{t, v}], hourly ones with their lowest and highest value */
+    function values(dev, reading, from, to) {
+      if (!inTimeline(dev, reading)) return ask(dev, reading, from, to);
+      return askTimeline(dev, reading, from, to, 400).catch(function () { return null; }).then(function (a) {
+        if (!a || a.since === null) return ask(dev, reading, from, to);
+        var list = a.hours.map(function (h) { return { t: h[0] + 1800, v: h[3], lo: h[1], hi: h[2] }; }).concat(a.values.map(function (x) { return { t: x[0], v: numberOf(x[1]) }; })).filter(function (x) { return !isNaN(x.v); });
+        if (a.since <= from) return list;
+        return Promise.resolve(ask(dev, reading, from, Math.min(to, a.since - 1))).then(function (older) { return older.concat(list); }, function () { return list; });
+      });
+    }
     function points(text) {
       var out = [];
       String(text || "").split("\n").forEach(function (l) {
         var m = l.match(/^(\d{4})-(\d\d)-(\d\d)[_ ](\d\d):(\d\d):(\d\d)\S*\s+(\S+)/);
         if (!m) return;
-        var v = ON.test(m[7]) ? 1 : OFF.test(m[7]) ? 0 : parseFloat(m[7]);
+        var v = numberOf(m[7]);
         if (!isNaN(v)) out.push({ t: new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() / 1000, v: v });
       });
       return out;
@@ -2749,7 +2794,7 @@
       return { min: Math.floor(lo / step + 1e-9) * step, max: Math.ceil(hi / step - 1e-9) * step, step: step };
     }
     function plot(dev, readings, from, to) {
-      return load().then(function () { return Promise.all(readings.map(function (r) { return ask(dev, r, from, to); })); }).then(function (res) {
+      return load(dev).then(function () { return Promise.all(readings.map(function (r) { return values(dev, r, from, to); })); }).then(function (res) {
         var W = 2400, H = 1000, p = { hist: true, x: 0, y: 0, w: W, h: H, t0: from, tmul: W / (to - from), series: [], fields: [], xticks: [], title: "" };
         res.forEach(function (list, i) {
           list.sort(function (a, b) { return a.t - b.t; });
@@ -2758,18 +2803,25 @@
           list = list.filter(function (x) { return x.t >= from && x.t <= to; });
           if (before) list.unshift({ t: from, v: before.v });
           if (!list.length) return;
+          // hourly values end before the current one
+          var live = dev.R[readings[i]], at = live ? Date.now() / 1000 - ago(live.t) : 0, newest = list[list.length - 1];
+          if (at > newest.t && at <= to && !isNaN(numberOf(live.v))) list.push({ t: at, v: numberOf(live.v) });
           var seen = {};
           list = list.filter(function (x) { var k = x.t + ":" + x.v; if (seen[k]) return false; seen[k] = 1; return true; });
-          var now = dev.R[readings[i]], bool = !!now && !numeric(now.v), vs = list.map(function (x) { return x.v; }), lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs);
+          var now = dev.R[readings[i]], bool = !!now && !numeric(now.v), lo = Infinity, hi = -Infinity, wide = false;
+          list.forEach(function (x) { lo = Math.min(lo, x.lo === undefined ? x.v : x.lo); hi = Math.max(hi, x.hi === undefined ? x.v : x.hi); wide = wide || x.hi > x.lo; });
           var sc = bool ? { min: -0.1, max: 1.1, step: 1 } : scale(lo, hi), mul = H / (sc.max - sc.min), last = list[list.length - 1];
           var f = { min: sc.min, mul: mul, yh: H, log: false, ticks: [], words: bool };
           for (var v = bool ? 0 : sc.min; v <= sc.max + 1e-9; v += sc.step) f.ticks.push({ y: H - (v - sc.min) * mul, text: bool ? trState(v ? wordOf(now.v, true) : wordOf(now.v, false)) : fmtNum(v, sc.step < 1 ? 1 - Math.floor(Math.log(sc.step) / Math.LN10 + 1e-9) - 1 : 0) });
           var s = { id: readings[i], name: readings[i] === "state" ? t("state") : readings[i], info: { last: last.v, min: lo, max: hi }, color: ["accent", "second", "aqua"][i % 3], fill: bool, step: bool, min: f.min, mul: mul, yh: H, log: false, marks: [], pts: [] };
-          s.pts = list.map(function (x) { return [(x.t - from) * p.tmul, H - (x.v - sc.min) * mul, x.v]; });
+          var yOf = function (v) { return H - (v - sc.min) * mul; };
+          // the last two: the span of an hour
+          s.pts = list.map(function (x) { return [(x.t - from) * p.tmul, yOf(x.v), x.v, yOf(x.hi === undefined ? x.v : x.hi), yOf(x.lo === undefined ? x.v : x.lo)]; });
           // a value counts until the next one comes
           var end = (Math.min(to, Date.now() / 1000) - from) * p.tmul;
           if (end > s.pts[s.pts.length - 1][0]) s.pts.push([end, s.pts[s.pts.length - 1][1], last.v]);
-          var d = "M", zero = H - (0 - sc.min) * mul;
+          var d = "M", zero = yOf(0), side = function (i) { return function (x) { return x[0].toFixed(1) + "," + (x[i] === undefined ? x[1] : x[i]).toFixed(1); }; };
+          if (wide && !bool) s.marks.push({ band: "M" + s.pts.map(side(3)).concat(s.pts.slice().reverse().map(side(4))).join("L") + "Z" });
           s.pts.forEach(function (x, n) { d += (n ? "L" : "") + (bool && n ? x[0].toFixed(1) + "," + s.pts[n - 1][1].toFixed(1) + "L" : "") + x[0].toFixed(1) + "," + x[1].toFixed(1); });
           s.marks.push({ line: d, area: bool ? "M" + s.pts[0][0].toFixed(1) + "," + zero.toFixed(1) + "L" + d.slice(1) + "L" + end.toFixed(1) + "," + zero.toFixed(1) + "Z" : "" });
           f.series = [s];
@@ -2784,7 +2836,24 @@
       var hit = pairs.filter(function (x) { return x.indexOf(now) >= 0; })[0] || (/^(opened|offen|zu)$/.test(now) ? pairs[1] : pairs[0]);
       return hit[on ? 0 : 1];
     }
-    return { load: load, has: function (dev, reading) { return logsOf(dev, reading).length > 0; }, plot: plot };
+    function has(dev, reading) { return inTimeline(dev, reading) || logsOf(dev, reading).length > 0; }
+    /* nothing records this reading, a FileLog could */
+    function missing(dev, reading) {
+      var r = dev.R[reading];
+      return !!logs && !!r && dev.I.TYPE !== "FileLog" && dev.I.TYPE !== "DbLog" && drawable(r.v) && !has(dev, reading) && (!lines[dev.name] || skipped(dev, reading));
+    }
+    /* a FileLog of the device writes this reading from now on; answers with the
+       command that takes it back */
+    function record(dev, reading) {
+      var name = "FileLog_" + dev.name, part = reading === "state" ? "[^:]+" : reading + ":.*", known = logs.filter(function (l) { return l.name === name && l.type === "FileLog"; })[0];
+      while (!known && S.devices[name]) name += "_2";
+      return cmd(known ? "set " + name + " addRegexpPart " + dev.name + " " + part : "define " + name + " FileLog %L/" + dev.name + "-%Y-%m.log " + dev.name + ":" + part).then(function (out) {
+        logs = asking = null;
+        if (String(out || "").trim()) throw new Error(String(out).trim());
+        return loadLogs().then(function () { return known ? "set " + name + " removeRegexpPart " + dev.name + ":" + part : "delete " + name; });
+      });
+    }
+    return { load: load, has: has, missing: missing, record: record, forget: function () { logs = asking = null; }, plot: plot };
   })();
 
   /* ---------- quick view ----------
@@ -2828,7 +2897,7 @@
     placeDsi(sheet);
     var listener = function (names) { if (names[dev.name]) draw(); };
     S.listeners.push(listener);
-    History.load().then(function () { return dev.full ? null : loadDevices(dev.name); }).catch(function () { return null; }).then(function () {
+    History.load(dev).then(function () { return dev.full ? null : loadDevices(dev.name); }).catch(function () { return null; }).then(function () {
       if (!ov.isConnected || S.visit !== visit) return;
       draw();
       var list = mainReadings(dev), at = q(".hist", sheet);
@@ -3852,7 +3921,7 @@
       // the long help texts last
       var rest = function () { if (S.visit === visit) setTimeout(loadDocs, 0); };
       own.then(rest, rest);
-      History.load().then(function () { if (S.visit === visit) drawReadings(); });
+      History.load(dev).then(function () { if (S.visit === visit) drawReadings(); });
       var loadRaw = function () { cmd("list -r " + name).then(function (text) { rawDef = cleanRaw(text); drawRaw(); }, function () { return null; }); };
       loadRaw();
       usesOf(name).then(function (list) {
@@ -3906,6 +3975,7 @@
           var off = hushed(dev, "temperature");
           items.push({ icon: "thermometer", label: t(off ? "tempUse" : "tempNot"), fn: function () { ignore(dev, "temperature", !off); } });
         }
+        if (History.missing(dev, r)) items.push({ icon: "chart-line", label: t("histRec"), fn: function () { recordReading(r); } });
         items.push({ icon: "trash-2", danger: true, label: t("readDel"), fn: function () { deleteReading(r); } });
         window.getSelection().removeAllRanges();
         popMenu(at, items);
@@ -3920,6 +3990,14 @@
             else toast(t(on ? "eocrOnDone" : "eocrOffDone", { r: r }), false, function () { Eocr.store(dev, old).then(function (b) { if (b) toast(b, true); reloadDev(); }); });
           });
         });
+      }
+      function recordReading(r) {
+        var redraw = function () { return History.load(dev).then(function () { if (S.visit === visit) drawReadings(); }); };
+        History.record(dev, r).then(function (undo) {
+          return redraw().then(function () {
+            toast(t("histRecDone", { r: r }), false, function () { cmd(undo).then(function (out) { if (String(out || "").trim()) toast(out, true); History.forget(); redraw(); }, function (e) { toast(whyText(e), true); }); });
+          });
+        }).catch(function (e) { toast(e.message || whyText(e), true); });
       }
       function deleteReading(r) {
         confirmBox(t("readDelAsk", { r: r }), t("delete"), true).then(function (ok) {
@@ -4531,8 +4609,13 @@
     var below = r.bottom + 6 + menu.offsetHeight <= window.innerHeight || r.top < menu.offsetHeight + 6;
     menu.style.top = (window.scrollY + (below ? r.bottom + 6 : r.top - menu.offsetHeight - 6)) + "px";
     menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + "px";
-    var close = function (e) { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("mousedown", close); } };
-    setTimeout(function () { document.addEventListener("mousedown", close); }, 0);
+    var close = function (e) {
+      if (e.type === "keydown" ? e.key !== "Escape" : menu.contains(e.target)) return;
+      menu.remove();
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+    setTimeout(function () { document.addEventListener("mousedown", close); document.addEventListener("keydown", close); }, 0);
     menu.addEventListener("click", function (e) {
       var b = e.target.closest("[data-i]");
       if (!b) return;
