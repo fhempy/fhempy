@@ -27,7 +27,7 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
-  var CSS_HASH = "d1baa54df1";
+  var CSS_HASH = "881d4cd029";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -120,6 +120,37 @@
     html.classList.toggle("fhth-compact", inst.density === "compact");
   }
   applyLook(guess);
+  // the style of FHEMWEB sets it only in its ready function: too late for the first picture
+  if (!document.querySelector("meta[name=viewport]")) {
+    var viewport = document.createElement("meta");
+    viewport.name = "viewport";
+    viewport.content = "width=device-width, initial-scale=1.0, user-scalable=1";
+    document.head.appendChild(viewport);
+  }
+  /* The ready functions of FHEMWEB and other modules take most of the time until
+     the first picture. They wait until the page of Fresh UI is painted. */
+  var release = (function () {
+    var held = !!(window.jQuery && window.jQuery.holdReady && !window.jQuery.isReady);
+    if (!held) return function () { return null; };
+    window.jQuery.holdReady(true);
+    // whatever happens to this script, FHEMWEB starts
+    var timer = null;
+    function letGo() {
+      if (!held) return;
+      held = false;
+      clearTimeout(timer);
+      window.jQuery.holdReady(false);
+    }
+    document.addEventListener("DOMContentLoaded", function () { timer = setTimeout(letGo, 1000); });
+    return letGo;
+  })();
+  /* fn after the next picture is on the screen (at once in a hidden tab) */
+  function afterPaint(fn) {
+    var done = false, run = function () { if (!done) { done = true; fn(); } };
+    if (document.hidden) { run(); return; }
+    requestAnimationFrame(function () { setTimeout(run, 0); });
+    setTimeout(run, 250);
+  }
   var root = (document.head && document.head.getAttribute("root")) || "/fhem";
   var cssLink = document.createElement("link");
   cssLink.rel = "stylesheet";
@@ -249,13 +280,15 @@
       today: "Heute", usedIn: "Verwendet in", values: "Werte", attributes: "Attribute", internals: "Internals",
       definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf", filterValues: "Werte filtern …",
       helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert",
-      attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
+      attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrHintDbl: "Doppelklick auf einen Wert ändert ihn",
+      readCopy: "Wert kopieren", readDel: "Reading löschen …", readDelAsk: "Reading „{r}“ löschen? Sendet das Gerät es wieder, kommt es zurück.", readDelDone: "„{r}“ gelöscht", readDelNot: "FHEM hat „{r}“ nicht gelöscht",
+      eocrOn: "Ereignis nur bei Änderung", eocrOff: "Ereignis bei jeder Aktualisierung", eocrEdit: "event-on-change-reading ändern …", eocrOnDone: "„{r}“ meldet nur noch Änderungen", eocrOffDone: "„{r}“ meldet jede Aktualisierung", eocrNot: "FHEM hat die Änderung nicht übernommen", roomFind: "Gerät filtern …", roomFindNone: "Kein Gerät in diesem Raum passt zu „{q}“.", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
       attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
       attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
       pvTitle: "Vorschau", pvState: "Zustand {s}", pvRun: "Vorschau ausführen", pvAsk: "Der Code führt Befehle aus, darum erst auf Knopfdruck.", pvLine: "Zeile {n}: {e}", pvSlow: "Der Code braucht zu lange.", pvNone: "Kein Symbol, FHEM zeigt den Zustand als Text.", pvOff: "FHEM kann hier keine Vorschau zeichnen.",
       edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", edErr_open: "Zeile {n}: {c} wird nicht geschlossen", edErr_wrong: "Zeile {n}: {c} passt nicht zur Klammer davor", edErr_extra: "Zeile {n}: {c} ist zu viel", edErr_text: "Zeile {n}: Text wird nicht beendet",
       yes: "Ja", no: "Nein", back: "Zurück",
-      helpTitle: "Hilfe", helpNone: "Für {t} gibt es in FHEM keinen Hilfetext.", helpNoAttr: "FHEM hat zu diesem Attribut keinen Hilfetext.", helpLoading: "Hilfe wird geladen …", helpFailed: "Die Hilfe konnte nicht geladen werden.", rawDef: "Roh-Definition", likeCfg: "wie in fhem.cfg",
+      helpTitle: "Hilfe", helpNone: "Für {t} gibt es in FHEM keinen Hilfetext.", helpNoAttr: "FHEM hat zu diesem Attribut keinen Hilfetext.", helpLoading: "Hilfe wird geladen …", helpFailed: "Die Hilfe konnte nicht geladen werden.", rawDef: "Roh-Definition",
       copy: "Kopieren", edit: "Bearbeiten", rename: "Umbenennen", favorite: "Favorit", delete: "Löschen",
       classic: "Klassische Ansicht", eventMonitor: "Event-Monitor (gefiltert)", selectIcon: "Symbol wählen",
       noEvents: "Noch keine Ereignisse seit dem Öffnen der Seite.", noHistory: "Für dieses Gerät gibt es kein FileLog.",
@@ -332,13 +365,15 @@
       today: "Today", usedIn: "Used in", values: "Values", attributes: "Attributes", internals: "Internals",
       definition: "Definition", eventsTab: "Events", history: "History", filterValues: "Filter values …",
       helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed",
-      attrHint: "Tap the pencil to change a value", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
+      attrHint: "Tap the pencil to change a value", attrHintDbl: "Double-click a value to change it",
+      readCopy: "Copy the value", readDel: "Delete the reading …", readDelAsk: "Delete the reading “{r}”? It comes back if the device sends it again.", readDelDone: "“{r}” deleted", readDelNot: "FHEM has not deleted “{r}”",
+      eocrOn: "Event only on change", eocrOff: "Event on every update", eocrEdit: "Change event-on-change-reading …", eocrOnDone: "“{r}” reports only changes now", eocrOffDone: "“{r}” reports every update", eocrNot: "FHEM has not taken the change", roomFind: "Filter devices …", roomFindNone: "No device in this room matches “{q}”.", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
       attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
       attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
       pvTitle: "Preview", pvState: "State {s}", pvRun: "Run preview", pvAsk: "The code runs commands, so it waits for your tap.", pvLine: "Line {n}: {e}", pvSlow: "The code takes too long.", pvNone: "No icon, FHEM shows the state as text.", pvOff: "FHEM can't draw a preview here.",
       edFormat: "Format", edLine: "1 line", edLines: "{n} lines", edErr_open: "Line {n}: {c} is never closed", edErr_wrong: "Line {n}: {c} does not fit the bracket before", edErr_extra: "Line {n}: one {c} too many", edErr_text: "Line {n}: the text has no end",
       yes: "Yes", no: "No", back: "Back",
-      helpTitle: "Help", helpNone: "FHEM has no help text for {t}.", helpNoAttr: "FHEM has no help text for this attribute.", helpLoading: "Loading help …", helpFailed: "The help could not be loaded.", rawDef: "Raw definition", likeCfg: "as in fhem.cfg",
+      helpTitle: "Help", helpNone: "FHEM has no help text for {t}.", helpNoAttr: "FHEM has no help text for this attribute.", helpLoading: "Loading help …", helpFailed: "The help could not be loaded.", rawDef: "Raw definition",
       copy: "Copy", edit: "Edit", rename: "Rename", favorite: "Favorite", delete: "Delete",
       classic: "Classic view", eventMonitor: "Event monitor (filtered)", selectIcon: "Select icon",
       noEvents: "No events since the page was opened.", noHistory: "There is no FileLog for this device.",
@@ -1283,24 +1318,71 @@
     var name = anchor.getAttribute("data-page"), up = S.pages.indexOf(name) >= 0;
     popMenu(anchor, [{ icon: up ? "chevron-down" : "chevron-up", label: t(up ? "pageDown" : "pageUp"), fn: function () { movePage(name); } }]);
   }
+  /* event-on-change-reading for one reading. Once it is set, FHEM sends no events
+     at all for readings that are in neither attribute: event-on-update-reading
+     then gets all others, as in fhempy doctor (plan_attrs in events.py). */
+  var Eocr = (function () {
+    var OTHERS = /^\(\?!\(\?:(.*)\)\$\)\.\*$/;
+    function rest(item) { return item.trim() === ".*" || OTHERS.test(item); }
+    function list(v) { return String(v || "").split(",").filter(function (x) { return x.trim(); }); }
+    function safe(reading) { return reading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+    function fits(item, reading) { try { return new RegExp("^(?:" + item.trim() + ")$").test(reading); } catch (e) { return false; } }
+    function own(item) { return item.replace(/:.*$/, "").trim(); }
+    function read(dev, reading) {
+      var change = list(dev.A["event-on-change-reading"]), update = list(dev.A["event-on-update-reading"]), name = safe(reading);
+      var mine = function (x) { return own(x) === name || own(x) === reading; };
+      return { change: change, update: update, name: name, mine: mine, exact: change.some(mine), covered: change.some(function (x) { return fits(own(x), reading); }), forced: update.some(function (x) { return fits(x, reading); }) };
+    }
+    /* "on" only for this reading, "off", or "other": set by a pattern the user has to change */
+    function state(dev, reading) {
+      var s = read(dev, reading), blocked = s.update.some(function (x) { return !rest(x) && !s.mine(x) && fits(x, reading); });
+      if (s.covered && !s.forced) return s.exact && s.change.filter(function (x) { return !s.mine(x); }).every(function (x) { return !fits(own(x), reading); }) ? "on" : "other";
+      return blocked ? "other" : "off";
+    }
+    /* the new values of both attributes */
+    function plan(dev, reading, on) {
+      var s = read(dev, reading), others = s.update.filter(rest)[0], names = ((others || "").match(OTHERS) || ["", ""])[1].split("|").filter(Boolean);
+      var change = s.change.filter(function (x) { return !s.mine(x); }), update = s.update.filter(function (x) { return x !== others && !s.mine(x); });
+      names = names.filter(function (n) { return n !== s.name; });
+      if (on) { change.push(s.name); names.push(s.name); }
+      var spread = others || !s.change.length && !s.update.length;
+      if (spread) { if (change.length || update.length) update.push(names.length ? "(?!(?:" + names.join("|") + ")$).*" : ".*"); }
+      // the user's own lists without "all others": the reading would send nothing at all
+      else if (!on) update.push(s.name);
+      return { "event-on-update-reading": update.join(","), "event-on-change-reading": change.join(",") };
+    }
+    function store(dev, values) {
+      // first the one that keeps events coming
+      return Object.keys(values).reduce(function (before, a) {
+        return before.then(function (bad) {
+          if (bad || String(dev.A[a] || "") === values[a]) return bad;
+          return run(values[a] ? "attr " + dev.name + " " + a + " " + fhemArg(values[a]) : "deleteattr " + dev.name + " " + a, true);
+        });
+      }, Promise.resolve(""));
+    }
+    return { state: state, plan: plan, store: store };
+  })();
   /* long press with finger or mouse, right click or the menu key */
   function bindHold() {
     var link = null, x = 0, y = 0, timer = 0, held = false;
-    var pageAt = function (e) { return e.target.closest && e.target.closest("[data-page]"); };
+    var pageAt = function (e) { return e.target.closest && e.target.closest("[data-page], [data-hold]"); };
     var stop = function () { clearTimeout(timer); link = null; };
     var open = function (a) {
       stop();
       if (held) return;
       held = true;
       if (navigator.vibrate) navigator.vibrate(15);
-      pageMenu(a);
+      if (a.hasAttribute("data-page")) pageMenu(a);
+      else if (S.onHold) S.onHold(a, x, y);
     };
     document.addEventListener("pointerdown", function (e) {
       stop();
       held = false;
       link = e.button === 0 ? pageAt(e) : null;
-      if (!link) return;
       x = e.clientX; y = e.clientY;
+      // the mouse marks text of a reading, it has the right button for the menu
+      if (link && e.pointerType === "mouse" && link.hasAttribute("data-hold")) link = null;
+      if (!link) return;
       timer = setTimeout(open, 500, link);
     }, true);
     document.addEventListener("pointermove", function (e) { if (link && Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 12) stop(); }, true);
@@ -1320,7 +1402,7 @@
       open(a);
       if (e.button !== 0) held = false; // no click follows a right click
     }, true);
-    document.addEventListener("dragstart", function (e) { if (pageAt(e)) e.preventDefault(); }, true);
+    document.addEventListener("dragstart", function (e) { if (e.target.closest && e.target.closest("[data-page]")) e.preventDefault(); }, true);
   }
   function roomCount(room) { return (S.byRoom[room] || []).length || ""; }
 
@@ -1329,6 +1411,7 @@
       ' <span class="t">' + esc(label) + "</span>" + (count !== undefined && (count !== "" || extra) ? '<span class="cnt">' + esc(count) + "</span>" : "") + "</a>";
   }
   function sidebar() {
+    if (phoneQuery.matches) return '<aside class="fhth-side"></aside>'; // not on the screen of a phone
     var home = homeRooms(), tech = techRooms();
     var total = S.list ? S.list.length : "";
     // the temperature says more about a room than the number of its devices
@@ -1431,7 +1514,7 @@
     var side = q(".fhth-side", app);
     if (!side) return;
     var open = q(".fhth-more-rooms.open", side), next = el("div", {}, sidebar()).firstChild;
-    if (open) q(".fhth-more-rooms", next).classList.add("open");
+    if (open && q(".fhth-more-rooms", next)) q(".fhth-more-rooms", next).classList.add("open");
     morph(side, next);
     Net.draw();
     watchSave();
@@ -1462,7 +1545,7 @@
   function watchSave() {
     var check = q("#saveCheck");
     if (!check || !app) return;
-    var update = function () { qa(".fhth-save", app).forEach(function (btn) { btn.classList.toggle("fhth-keep-hidden", check.style.visibility === "hidden" || getComputedStyle(check).visibility === "hidden"); }); };
+    var update = function () { qa(".fhth-save", app).forEach(function (btn) { btn.classList.toggle("fhth-keep-hidden", (check.style.visibility || getComputedStyle(check).visibility) === "hidden"); }); };
     update();
     if (saveObserver) saveObserver.disconnect();
     saveObserver = new MutationObserver(update);
@@ -1486,7 +1569,11 @@
     if (p.get("cmd") || p.get("fresh_ui") || !S.list) return false;
     if (/^#fresh-/.test(u.hash)) return true;
     var detail = p.get("detail"), room = p.get("room");
-    if (detail) return !!S.devices[detail] && S.flags[typeKey(S.devices[detail])] !== "own";
+    if (detail) {
+      var dev = S.devices[detail], own = dev && S.flags[typeKey(dev)];
+      // scripts of fhempy modules add their part only to a page of FHEMWEB: "plain" is known after the first one
+      return !!dev && own !== "own" && (own === "plain" || !dev.fhempy);
+    }
     if (room === "all") return true;
     if (!room || !S.byRoom[room]) return false;
     if (pageOf(room)) return true;
@@ -1498,11 +1585,40 @@
     // the page takes the place of the quick view in the history
     if (sheet) { sheet.fhthClose(true); replace = true; }
     closeLayers();
-    if (u.origin !== location.origin || u.pathname !== location.pathname || !canShow(u)) { House.store(); location.href = u.href; return; }
+    if (u.origin !== location.origin || u.pathname !== location.pathname || !canShow(u)) { load(u); return; }
     try { history.replaceState({ fhthY: window.scrollY }, ""); } catch (e) { /* none */ }
     if (u.href === location.href) replace = true;
     history[replace ? "replaceState" : "pushState"]({ fhthY: 0 }, "", u.href);
     show(0);
+  }
+  /* a page FHEMWEB has to make: until it is there, its picture from the memory */
+  function load(u) {
+    var p = new URLSearchParams(u.search), room = p.get("room") || "", detail = p.get("detail") || "";
+    var here = u.origin === location.origin && u.pathname === location.pathname && u.href !== location.href;
+    if (!here || u.hash || p.get("cmd") || p.get("fresh_ui") || !S.list || !(detail ? S.devices[detail] : S.byRoom[room])) { location.href = u.href; return; }
+    try {
+      history.replaceState({ fhthY: window.scrollY }, "");
+      history.pushState({ fhthY: 0 }, "", u.href);
+    } catch (e) { location.href = u.href; return; }
+    readUrl();
+    early();
+    window.scrollTo(0, 0);
+    afterPaint(function () { if (location.href === u.href) location.replace(u.href); });
+  }
+  /* only drawn: asks FHEM nothing, the whole page follows */
+  function early() {
+    S.early = true;
+    try { route(null); } catch (e) { if (window.console) console.error("fresh_ui", e); } finally { S.early = false; }
+  }
+  /* is all of this page in the memory, so what FHEMWEB made is not needed? */
+  function known() {
+    if (S.pageNode || S.cmd || !S.setsReady) return false;
+    if (/^#fresh-/.test(location.hash)) return true;
+    var icon = function (d) { return d.A.devStateIcon && !DSI[d.name]; };
+    if (S.detail) { var d = S.devices[S.detail]; return !!d && S.flags[typeKey(d)] === "plain" && !icon(d); }
+    if (S.room === "all" || !S.room || !S.byRoom[S.room]) return false;
+    var f = roomFlag(S.room), devs = devsOf(S.room);
+    return !f.embed && f.sign === roomSign(S.room) && !devs.some(isEmbedDev) && !devs.some(icon);
   }
   function show(y) {
     readUrl();
@@ -2869,6 +2985,7 @@
     return '<section class="fhth-section' + (embeds ? " wide" : "") + '" data-key="' + esc(s.key) + '" data-title="' + esc(s.title) + '" data-auto="' + (s.auto ? "1" : "") + '"><div class="fhth-sechead"><span class="fhth-grip">' + ic("grip-vertical", "sm") + "</span>" + ic(s.icon) +
       "<h2>" + esc(s.title) + '</h2><span class="sum">' + sumHtml(s.devs) + '</span>' + head + '<span class="fhth-zoomslot" data-keep="1"></span></div>' + body + foot + "</section>";
   }
+  function mouse() { return !!window.matchMedia && window.matchMedia("(hover:hover) and (pointer:fine)").matches; }
   function viewMode() { try { return localStorage.getItem("fhthRoomView") === "cards" ? "cards" : "rows"; } catch (e) { return "rows"; } }
   function setViewMode(v) { try { localStorage.setItem("fhthRoomView", v); } catch (e) { /* private mode */ } markView(); }
   // the lists of module pages follow the same choice
@@ -2937,6 +3054,7 @@
     var room = S.room, visit = S.visit;
     var label = (S.rooms.filter(function (r) { return r.name === room; })[0] || {}).label || room;
     var asPage = pageOf(room);
+    if (asPage && S.early) { S.view = "page"; mount({ wide: true, page: true, tab: "more", crumbs: crumbs({ icon: PAGES[asPage.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(room) }); return; }
     if (asPage && (!content || S.pageNode)) { renderPage(asPage, label, content); return; }
     var rows = content ? classicRows(content) : {}, flag = roomFlag(room);
     var pageEnd = content ? pageEndParts(content) : { parts: {}, order: [], zoom: null };
@@ -2952,7 +3070,7 @@
     // devices FHEMWEB lists but the memory does not know yet, or a group that
     // changed: FHEMWEB leaves out what the memory still has in an ordered group
     var col = content && columnOf(room), old = col && (S.byRoom[room] || []).some(function (n) { return names.indexOf(n) < 0 && String((S.devices[n] || { A: {} }).A.group || "").split(",").some(function (g) { return g.trim() && col.has(g.trim()); }); });
-    if ((old || names.some(function (n) { return !S.devices[n]; })) && !renderRoom.waited) {
+    if (!S.early && (old || names.some(function (n) { return !S.devices[n]; })) && !renderRoom.waited) {
       renderRoom.waited = true;
       House.load().catch(function () { return null; }).then(function () { if (S.visit === visit) renderRoom(content); renderRoom.waited = false; });
       return;
@@ -2960,7 +3078,8 @@
     names = withNewGroups(room, names);
     var box = mount({ crumbs: crumbs({ icon: "house", items: ['<a href="' + esc(fhemUrl("#fresh-start")) + '">' + esc(t("rooms")) + "</a>", esc(label)] }), phoneTitle: label, title: label,
       phoneExtra: Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-act="roommenu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis") + "</button>", beforeContent: roomChips(room) });
-    box.innerHTML = '<div class="fhth-pagehead room"><h1>' + esc(label) + "</h1>" + Net.html() + '<div class="sp"></div><div class="fhth-headtools"></div></div><div class="fhth-scenes-slot"></div><div class="fhth-sections"></div>';
+    var many = names.length > 20;
+    box.innerHTML = '<div class="fhth-pagehead room"><h1>' + esc(label) + "</h1>" + Net.html() + '<div class="sp"></div>' + (many ? '<label class="fhth-input fhth-roomfind">' + ic("search", "sm") + '<input type="search" autocomplete="off" spellcheck="false" placeholder="' + esc(t("roomFind")) + '" aria-label="' + esc(t("roomFind")) + '"></label>' : "") + '<div class="fhth-headtools"></div></div><div class="fhth-scenes-slot"></div><div class="fhth-sections"></div>';
     var devs = names.map(function (n) { return S.devices[n]; }).filter(Boolean);
     if (!devs.length) {
       q(".fhth-sections", box).innerHTML = '<div class="fhth-card fhth-classic fhth-empty">' + esc(t("none")) + "</div>";
@@ -2968,20 +3087,50 @@
       return;
     }
     S.embeds = {};
+    if (S.early) devs.forEach(function (d) { if (!Plots.is(d) && (isEmbedDev(d) || (flag.embeds || []).indexOf(d.name) >= 0)) S.embeds[d.name] = 1; });
     devs.forEach(function (d) {
       if (!Plots.is(d) && (pageEnd.parts[d.name] || content && needsEmbed(d, rows[d.name]))) S.embeds[d.name] = 1;
       else if (rows[d.name]) keepDsi(d, rows[d.name].querySelector("td[informId]"));
     });
-    if (content) learnRoom(room, names, groupOrder, Object.keys(S.embeds).length > 0);
+    if (content) learnRoom(room, names, groupOrder, Object.keys(S.embeds).length > 0, Object.keys(S.embeds));
     var secBox = q(".fhth-sections", box), slot = q(".fhth-scenes-slot", box);
+    // the filter of a long room hides what does not fit, it changes nothing else
+    var find = q(".fhth-roomfind input", box), wanted = [], sifted = false;
+    var sift = function () {
+      if (!wanted.length && !sifted) return;
+      sifted = !!wanted.length;
+      var hits = 0, hide = function (n, yes) { n.classList.toggle("fhth-sifted", yes); };
+      box.classList.toggle("sifting", sifted);
+      qa(".fhth-section", secBox).forEach(function (sec) {
+        var here = 0;
+        qa("[data-dev]", q(".fhth-grid", sec)).forEach(function (n) {
+          var d = S.devices[n.getAttribute("data-dev")];
+          if (!d) return;
+          var text = [d.name, d.alias, d.type, d.A.group].join(" ").toLowerCase(), fits = wanted.every(function (w) { return text.indexOf(w) >= 0; });
+          hide(n, !fits);
+          if (fits) here++;
+        });
+        hide(sec, sifted && !here);
+        hits += here;
+      });
+      var none = q(".fhth-findnone", box);
+      if (none) none.remove();
+      if (sifted && !hits) secBox.before(el("div", { "class": "fhth-card fhth-empty fhth-findnone" }, esc(t("roomFindNone", { q: find.value.trim() }))));
+    };
+    if (find) {
+      var search = function () { wanted = find.value.toLowerCase().split(/\s+/).filter(Boolean); draw(); };
+      find.addEventListener("input", search);
+      find.addEventListener("keydown", function (e) { if (e.key === "Escape" && find.value) { e.stopPropagation(); find.value = ""; search(); } });
+    }
     var htmlNow = function () {
       var view = viewMode();
-      return (view === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder)).map(function (s) { return sectionHtml(s, view, room, box.classList.contains("arranging")); }).join("");
+      return (view === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder)).map(function (s) { return sectionHtml(s, view, room, box.classList.contains("arranging") || !!wanted.length); }).join("");
     };
     var draw = function () {
       secBox.classList.toggle("fhth-rows", viewMode() === "rows");
       redrawInto(slot, scenesRow(devs));
       redrawInto(secBox, htmlNow());
+      sift();
       Plots.mount(secBox);
     };
     secBox.classList.toggle("fhth-rows", viewMode() === "rows");
@@ -3004,6 +3153,7 @@
       at.replaceWith(card);
     });
     placeDsi(secBox);
+    if (S.early) return;
     Plots.mount(secBox);
     bindCards(secBox);
     var ask = devs.filter(function (d) { return webItems(d).some(function (w) { return (w.kind === "select" || w.kind === "slider") && d.R[w.word] === undefined; }); }).map(function (d) { return d.name; });
@@ -3051,8 +3201,8 @@
       draw();
     });
   }
-  function learnRoom(room, names, groups, embed) {
-    S.flags["r:" + room] = { sign: roomSign(room), groups: groups, embed: embed, skip: (S.byRoom[room] || []).filter(function (n) { return names.indexOf(n) < 0; }) };
+  function learnRoom(room, names, groups, embed, embeds) {
+    S.flags["r:" + room] = { sign: roomSign(room), groups: groups, embed: embed, embeds: embeds, skip: (S.byRoom[room] || []).filter(function (n) { return names.indexOf(n) < 0; }) };
     House.save();
   }
 
@@ -3283,8 +3433,10 @@
       go(fhemUrl("#fresh-start"), true);
     };
     // known devices are drawn from memory, the details follow
-    var refresh = S.devices[name] ? drawDevice(S.devices[name]) : null;
-    loadDevices(name).then(function (list) {
+    if (S.early) { drawDevice(S.devices[name]); return; }
+    // its own values are the first question to FHEM, which answers one by one
+    var own = loadDevices(name), refresh = S.devices[name] ? drawDevice(S.devices[name]) : null;
+    own.then(function (list) {
       if (S.visit !== visit) return;
       var dev = list[0];
       if (!dev) { gone(); return; }
@@ -3294,10 +3446,10 @@
       // does the module of this device show something of its own here?
       classicPage("?detail=" + encodeURIComponent(name)).then(function (page) {
         if (!page) return;
-        var own = !!detailModuleContent(page), cell = q("#ddtable td[informId]", page);
-        S.flags[typeKey(dev)] = own ? "own" : "plain";
+        var special = !!detailModuleContent(page), cell = q("#ddtable td[informId]", page);
+        if (special || !dev.fhempy) S.flags[typeKey(dev)] = special ? "own" : "plain";
         if (S.visit !== visit) return;
-        if (own) { House.store(); location.reload(); return; }
+        if (special) { House.store(); location.reload(); return; }
         if (cell && dev.A.devStateIcon && !DSI[name]) { keepDsi(dev, document.importNode(cell, true)); refresh(true); }
       });
     }, function () { if (!refresh && S.visit === visit) gone(); });
@@ -3457,7 +3609,7 @@
         return '<table class="fhth-table fhth-readings"><tr>' + head("name", t("reading")) + head("value", t("value"), "v") + head("changed", t("changed"), "t") + "</tr>" +
           keys.map(function (k, i) {
             var hist = History.has(dev, k);
-            return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + '><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + esc(dev.R[k].v) +
+            return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + ' data-hold="' + esc(k) + '"><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + esc(dev.R[k].v) +
               '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(String(dev.R[k].t || "").slice(0, 19)) + "</td></tr>" + (hist && opened["r:" + k] ? '<tr class="hist" data-key="h:' + esc(k) + '" data-keep="1"><td colspan="3">' + Plots.hist(dev, [k], false) + "</td></tr>" : "");
           }).join("") + "</table>";
       }
@@ -3472,16 +3624,25 @@
       var rawDef = "";
       // list -r also prints setstate lines (reading values), the definition card shows only define and attr
       function cleanRaw(text) { return String(text || "").split("\n").filter(function (l) { return !/^setstate\s/.test(l); }).join("\n").trim(); }
+      // without the backslashes that only fhem.cfg needs at the end of a line
       function rawHtml() {
-        return esc(rawDef).replace(/^(defmod|define|attr|setstate|setreading)\s+(\S+)/gm, '<span class="kw">$1</span> <span class="nm">$2</span>')
-          .replace(/^(<span class="kw">attr<\/span> <span class="nm">\S+<\/span>\s+\S+)\s+(.+)$/gm, '$1 <span class="st">$2</span>');
+        var more = false, value = false;
+        return rawDef.split("\n").map(function (line) {
+          var text = line.replace(/\\$/, ""), m = !more && text.match(/^(defmod|define|attr|setreading)(\s+)(\S+)(\s+\S+)?([^]*)$/), out;
+          if (m) {
+            value = m[1] === "attr";
+            out = '<span class="kw">' + m[1] + "</span>" + m[2] + '<span class="nm">' + esc(m[3]) + "</span>" + esc(m[4] || "") + (value ? '<span class="st">' + esc(m[5]) + "</span>" : esc(m[5]));
+          } else out = value ? '<span class="st">' + esc(text) + "</span>" : esc(text);
+          more = text !== line;
+          return out;
+        }).join("\n");
       }
       function secBody(tab) {
         if (tab === "values") return (Object.keys(dev.R).length < 9 ? "" : '<div class="fhth-tabtools">' + '<label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label>' + '<button class="fhth-btn sm" data-dact="refresh" title="' + esc(t("refresh")) + '" aria-label="' + esc(t("refresh")) + '">' + ic("refresh-cw", "sm") + '</button><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed" title="' + esc(t("sortBy", { c: t("changed") })) + '" aria-label="' + esc(t("sortBy", { c: t("changed") })) + '">' + ic("clock", "sm") + '</button></div>') + '<div class="fhth-rtable">' + readingsTable("") + "</div>";
-        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("attrAdd")) + "</button></div>" + attrRows();
+        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:12px">' + esc(t(mouse() ? "attrHintDbl" : "attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("attrAdd")) + "</button></div>" + attrRows();
         if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
           Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
-        if (tab === "def") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("likeCfg")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre>";
+        if (tab === "def") return '<div class="fhth-defbox"><div class="fhth-deftools"><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre></div>";
         if (tab === "help") return '<div class="fhth-doc">' + (docs ? docs.html || "<p>" + esc(t("helpNone", { t: dev.fhempy || dev.type })) + "</p>" : "<p>" + esc(docsWhy || t("helpLoading")) + "</p>") + "</div>";
         if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(ev.value) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
@@ -3510,8 +3671,10 @@
         }
         modCard.appendChild(modContent);
         Plots.mount(modCard);
-        // fhempy devices bring only hidden help and scripts: no empty card
-        requestAnimationFrame(function () { if (modContent.getBoundingClientRect().height < 6) modCard.remove(); });
+        // fhempy devices often bring only hidden help and scripts, others fill their part later: no card while it is empty
+        var fill = function () { modCard.classList.toggle("empty", modContent.getBoundingClientRect().height < 6); };
+        if (window.ResizeObserver) new window.ResizeObserver(fill).observe(modContent);
+        requestAnimationFrame(fill);
       }
       function drawHead() { redrawInto(q(".fhth-devhead", box), headHtml()); }
       // the command line keeps what was typed
@@ -3555,7 +3718,11 @@
           if (open.help) drawSec("help");
         });
       }
-      drawHead(); drawLeft(); drawSecs(); loadDocs();
+      drawHead(); drawLeft(); drawSecs();
+      if (S.early) return null;
+      // the long help texts last
+      var rest = function () { if (S.visit === visit) setTimeout(loadDocs, 0); };
+      own.then(rest, rest);
       History.load().then(function () { if (S.visit === visit) drawReadings(); });
       var loadRaw = function () { cmd("list -r " + name).then(function (text) { rawDef = cleanRaw(text); drawRaw(); }, function () { return null; }); };
       loadRaw();
@@ -3599,6 +3766,47 @@
       function reloadDev() {
         return loadDevices(name).then(function () { drawHead(); drawLeft(); drawSecs(); loadRaw(); }, function (e) { toast(whyText(e), true); });
       }
+      // right click or long press on a reading
+      S.onHold = function (row, x, y) {
+        var r = row.getAttribute("data-hold"), at = { getBoundingClientRect: function () { return { top: y, bottom: y, right: x + 260 }; } };
+        if (!dev.R[r]) return;
+        var how = Eocr.state(dev, r), items = [{ icon: "copy", label: t("readCopy"), fn: function () { copyText(String(dev.R[r].v)); } }];
+        if (/(^|\s)event-on-change-reading(:|\s|$)/.test(dev.attrsList)) items.push(how === "other" ? { icon: "zap", label: t("eocrEdit"), fn: function () { attrDialog(dev, "event-on-change-reading", reloadDev); } }
+          : { icon: "zap", label: t(how === "on" ? "eocrOff" : "eocrOn"), fn: function () { switchEocr(r, how !== "on"); } });
+        items.push({ icon: "trash-2", danger: true, label: t("readDel"), fn: function () { deleteReading(r); } });
+        window.getSelection().removeAllRanges();
+        popMenu(at, items);
+      };
+      function switchEocr(r, on) {
+        var old = {};
+        ["event-on-update-reading", "event-on-change-reading"].forEach(function (a) { old[a] = String(dev.A[a] || ""); });
+        Eocr.store(dev, Eocr.plan(dev, r, on)).then(function (bad) {
+          return reloadDev().then(function () {
+            if (bad) toast(bad, true);
+            else if (Eocr.state(dev, r) !== (on ? "on" : "off")) toast(t("eocrNot"), true);
+            else toast(t(on ? "eocrOnDone" : "eocrOffDone", { r: r }), false, function () { Eocr.store(dev, old).then(function (b) { if (b) toast(b, true); reloadDev(); }); });
+          });
+        });
+      }
+      function deleteReading(r) {
+        confirmBox(t("readDelAsk", { r: r }), t("delete"), true).then(function (ok) {
+          if (!ok) return;
+          run("deletereading " + name + " " + r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), true).then(function (out) {
+            if (!/^Deleted reading/m.test(out)) { toast(out || t("readDelNot", { r: r }), true); return; }
+            reloadDev().then(function () { toast(t("readDelDone", { r: r })); });
+          });
+        });
+      }
+      var toggled = "";
+      box.addEventListener("dblclick", function (e) {
+        var row = e.target.closest(".fhth-attrrow"), rk = row && row.getAttribute("data-k");
+        if (!rk || !mouse() || e.target.closest(".tools")) return;
+        // the first of the two clicks has opened or closed the line
+        if (toggled === rk) { opened[rk] = !opened[rk]; row.classList.toggle("open", opened[rk]); }
+        toggled = "";
+        window.getSelection().removeAllRanges();
+        attrDialog(dev, rk.slice(2), reloadDev);
+      });
       S.onPageClick = function (e) {
         var a = e.target.closest("[data-dact]");
         if (!a || !e.own && !app.contains(a)) return;
@@ -3610,8 +3818,11 @@
           else { cmdOpen = true; pickCmd(qw); }
         }
         else if (act === "open") {
+          if (e.detail > 1) return; // double click
+          toggled = "";
           if (String(window.getSelection()).length) return; // copying a value
           var rk = a.getAttribute("data-k");
+          toggled = rk;
           opened[rk] = !opened[rk];
           a.classList.toggle("open", opened[rk]);
           if (rk.indexOf("r:") === 0) drawReadings();
@@ -3665,7 +3876,7 @@
           });
         }
         else if (act === "copydef") { copyText(rawDef); }
-        else if (act === "editdef") editDefDialog(dev, rawDef, reloadDev);
+        else if (act === "editdef") editDefDialog(dev, reloadDev);
         else if (act === "menu") deviceMenu(a, dev);
       };
       if (content) {
@@ -3780,15 +3991,25 @@
       });
       return out;
     }
+    /* the texts of FHEM for this visit of the browser */
+    function stored(key, load) {
+      var id = "fhthHelp:" + root + ":" + LANG + ":" + key, text = null;
+      try { text = sessionStorage.getItem(id); } catch (e) { /* private mode */ }
+      if (text) return Promise.resolve(text);
+      return load().then(function (got) {
+        try { if (got) sessionStorage.setItem(id, got); } catch (e) { /* full */ }
+        return got;
+      });
+    }
     function moduleDoc(type) {
       return once("m:" + type, function () {
-        return cmd("help " + type + " " + LANG).then(function (text) {
+        return stored(type, function () { return cmd("help " + type + " " + LANG); }).then(function (text) {
           return /^(<html>)?\s*(No help found|Module .* not found|Unknown command)/i.test(text) || /No help found for module/i.test(text) ? null : parse(text);
         });
       });
     }
     function frame() {
-      return once("frame", function () { return page("/docs/commandref_frame" + (LANG === "DE" ? "_DE" : "") + ".html").then(parse); });
+      return once("frame", function () { return stored("*", function () { return page("/docs/commandref_frame" + (LANG === "DE" ? "_DE" : "") + ".html"); }).then(parse); });
     }
     /* README and attribute texts of a fhempy module, out of the script of its page */
     function fhempyDoc(dev) {
@@ -4165,10 +4386,12 @@
       });
     });
   }
-  function editDefDialog(dev, raw, after) {
-    var defLine = (String(raw).match(/^(?:defmod|define)\s+\S+\s+\S+\s*(.*)$/m) || [])[1] || dev.I.DEF || "";
-    formDialog(t("definition") + " · " + dev.name, [{ name: "def", label: "DEF (" + dev.type + ")", value: defLine, textarea: true }], t("ok"), function (v) {
-      return run("modify " + dev.name + " " + v.def.replace(/\n/g, " ").trim()).then(function (out) { if (isError(out)) { return true; } after(); });
+  function editDefDialog(dev, after) {
+    var before = String(dev.I.DEF || "");
+    formDialog(t("definition") + " · " + dev.name, [{ name: "def", label: "DEF (" + dev.type + ")", value: before, textarea: true }], t("ok"), function (v) {
+      var def = v.def.replace(/\r/g, "").trim();
+      if (def === before.trim()) return false;
+      return run("modify " + dev.name + " " + fhemArg(def)).then(function (out) { if (isError(out)) { return true; } after(); });
     });
   }
   function popMenu(anchor, items) {
@@ -4569,18 +4792,31 @@
       '<table class="fhth-table"><thead><tr><th>' + esc(t("name")) + "</th><th>" + esc(t("type").replace(/\s*\(.*\)/, "")) + "</th><th>" + esc(t("room")) + "</th><th>" + esc(t("state")) + "</th></tr></thead><tbody></tbody></table></div>";
     var tbody = q("tbody", box);
     var names = Object.keys(rows).filter(function (n) { return !S.list || info[n]; }); // no temporary connections
-    names.sort(function (a, b) { return String((info[a] || {}).alias || a).localeCompare(String((info[b] || {}).alias || b), undefined, { sensitivity: "base" }); });
-    names.forEach(function (n) {
+    var collator = new Intl.Collator(undefined, { sensitivity: "base" });
+    names.sort(function (a, b) { return collator.compare(String((info[a] || {}).alias || a), String((info[b] || {}).alias || b)); });
+    var rowOf = function (n) {
       var d = info[n] || { alias: "", type: "", room: "" };
-      var tr = el("tr", { "class": "link", "data-name": n, "data-type": d.type, "data-text": (n + " " + d.alias + " " + d.type + " " + d.room).toLowerCase() },
-        '<td><div style="font-weight:600">' + esc(d.alias || n) + '</div><div class="mono faint" style="font-size:11.5px">' + esc(n) + "</div></td><td>" + esc(d.type) + "</td><td>" + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st"></td>');
-      var cell = rows[n] && rows[n].querySelector("td[informId]");
-      if (!cell) q(".st", tr).textContent = d.I ? stateText(d).slice(0, 120) : "";
-      else { var div = cell.firstElementChild || cell; q(".st", tr).appendChild(div); }
-      tbody.appendChild(tr);
-    });
+      return '<tr class="link" data-name="' + esc(n) + '" data-type="' + esc(d.type) + '" data-text="' + esc((n + " " + d.alias + " " + d.type + " " + d.room).toLowerCase()) + '">' +
+        '<td><div style="font-weight:600">' + esc(d.alias || n) + '</div><div class="mono faint" style="font-size:11.5px">' + esc(n) + "</div></td><td>" + esc(d.type) + "</td><td>" + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st">' + (d.I ? esc(stateText(d).slice(0, 120)) : "") + "</td></tr>";
+    };
+    // the first screen at once, the long rest right after it
+    var added = 0, visit = S.visit;
+    var add = function (count) {
+      var part = names.slice(added, added + count);
+      added += part.length;
+      tbody.insertAdjacentHTML("beforeend", part.map(rowOf).join(""));
+      if (!content) return;
+      qa("tr[data-name]", tbody).slice(-part.length).forEach(function (tr) {
+        var row = rows[tr.getAttribute("data-name")], cell = row && row.querySelector("td[informId]"), st = q(".st", tr);
+        if (cell) { st.textContent = ""; st.appendChild(cell.firstElementChild || cell); }
+      });
+    };
+    var addAll = function () { if (added < names.length) add(names.length); };
+    add(history.state && history.state.fhthY ? names.length : 40);
+    afterPaint(function () { if (S.visit === visit) addAll(); });
     var type = "";
     var filter = function () {
+      addAll();
       var text = q("[data-f=text]", box).value.toLowerCase();
       qa("tr[data-name]", tbody).forEach(function (tr) {
         tr.style.display = (!type || tr.getAttribute("data-type") === type) && (!text || tr.getAttribute("data-text").indexOf(text) >= 0) ? "" : "none";
@@ -4989,12 +5225,14 @@
   /* ---------- routing ---------- */
   function route(content) {
     S.visit++;
+    S.onHold = null;
     S.listeners = [];
     S.eventListeners = [];
     S.timers.forEach(clearInterval);
     S.timers = [];
     S.redraw = S.onPageClick = S.arrange = S.drag = null;
     routeTo(content);
+    if (S.early) return;
     listen(S.view === "log" ? ".*" : homeFilter());
     Net.draw();
   }
@@ -5039,6 +5277,7 @@
     if (!S.inst.enabled || !content && !q("#menu")) {
       html.classList.remove("fhth", "fhth-boot", "fhth-dark");
       cssLink.remove();
+      release();
       return;
     }
     // the styles of FHEMWEB set the colour of the browser bar, too
@@ -5046,7 +5285,7 @@
     painted = "";
     applyLook(S.inst);
     if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", function () { applyLook(S.inst); });
-    if (phoneQuery.addEventListener) phoneQuery.addEventListener("change", function () { if (app) adoptTools(); });
+    if (phoneQuery.addEventListener) phoneQuery.addEventListener("change", function () { if (app) { adoptTools(); drawSide(); } });
     S.room = urlParams.get("room") || (content && content.getAttribute("room")) || "";
     S.detail = urlParams.get("detail") || "";
     S.cmd = urlParams.get("cmd") || "";
@@ -5093,19 +5332,36 @@
     unTouch();
     if (window.MutationObserver) new MutationObserver(unTouch).observe(body, { attributes: true, attributeFilter: ["class"] });
     var shown = false;
-    var first = function () {
-      if (shown) return;
-      shown = true;
-      try { route(content); } catch (e) { if (window.console) console.error("fresh_ui", e); }
-      if (history.state && history.state.fhthY) window.scrollTo(0, history.state.fhthY);
+    var visible = function () {
       html.classList.add("fhth-ready");
       clearTimeout(bootTimer);
       html.classList.remove("fhth-boot");
     };
+    var first = function (page) {
+      if (shown) return;
+      shown = true;
+      try { route(page); } catch (e) { if (window.console) console.error("fresh_ui", e); }
+      if (history.state && history.state.fhthY) window.scrollTo(0, history.state.fhthY);
+      visible();
+    };
+    var whole = function () { release(); first(content); };
     Net.start();
     // the picture of the last visit at once, the values of FHEM a moment later
-    if (House.restore()) first();
-    House.load(first).then(first, first);
+    if (!House.restore()) {
+      release();
+      House.load(whole).then(whole, whole);
+    } else if (known()) {
+      // FHEMWEB need not start its widgets for a page nobody sees
+      if (content) content.remove();
+      first(null);
+      afterPaint(release);
+      House.load();
+    } else {
+      if (!S.pageNode && !S.cmd && (S.detail ? S.devices[S.detail] : S.byRoom[S.room])) { early(); visible(); }
+      // plots and pages of modules: FHEMWEB starts them, then they move into the page
+      afterPaint(function () { whole(); House.load(); });
+    }
+    window.addEventListener("pageshow", function (e) { if (e.persisted) show(window.scrollY); });
     S.houseListeners.push(function (changed) {
       if (!shown) return;
       if (S.view !== "log") listen(homeFilter());
