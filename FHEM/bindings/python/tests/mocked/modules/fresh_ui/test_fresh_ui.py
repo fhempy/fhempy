@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import logging
@@ -78,7 +79,7 @@ def test_clean_settings():
     assert settings["instances"]["tablet"] == theme.DEFAULTS
     assert settings["favorites"][:2] == ["a", "d"]
     assert len(settings["favorites"]) == theme.MAX_FAVORITES
-    empty = {"instances": {}, "favorites": [], "pages": []}
+    empty = {"instances": {}, "favorites": [], "pages": [], "ignored": []}
     assert theme.clean_settings("nonsense") == empty
     assert theme.clean_settings({"pages": "abc", "favorites": 5}) == empty
     # settings stored before there were pages
@@ -209,11 +210,14 @@ def test_save_preview_nothing_changed_and_limits():
 class FakeFhem:
     def __init__(self):
         self.commands = []
+        self.reach = {}
 
     async def send(self, hash, cmd):
         self.commands.append(cmd)
         if catalog_fake.is_catalog(cmd):
             return catalog_fake.answer(cmd, DEVICES)
+        if "'availability'" in cmd:
+            return json.dumps(self.reach)
         if "ReadingsVal($d, 'state'" in cmd:
             return json.dumps({"wz_Lampe": "on"})
         if "AttrVal('global', 'language'" in cmd:
@@ -377,3 +381,73 @@ def test_page_change_is_not_hidden():
     script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
     assert len(re.findall(r"function go\(", script)) == 1
     assert not re.search(r"\b(var|let|const) (\w+ = [^;\n]*, )?go\b", script)
+
+
+@pytest.mark.parametrize(
+    "readings,result",
+    [
+        ({"state": "dead"}, "dead"),
+        ({"state": "on", "Activity": "dead"}, "dead"),
+        ({"state": "on", "availability": "offline"}, "dead"),
+        ({"state": "on", "reachable": "0"}, "dead"),
+        ({"state": "on", "reachable": "1"}, "alive"),
+        ({"state": "off", "Activity": "alive"}, "alive"),
+        ({"state": "on"}, "alive"),
+        # says nothing: after a restart, a command on its way
+        ({"state": "off", "Activity": "unknown"}, ""),
+        ({"state": "set_on"}, ""),
+        ({"state": "???"}, ""),
+        ({}, ""),
+    ],
+)
+def test_reach(readings, result):
+    assert theme.reach(readings) == result
+
+
+@pytest.mark.asyncio
+async def test_ignore_unreachable_until_back(mocker):
+    module, hash, fake = await define(mocker)
+    fake.reach = {"valve": {"state": "off", "Activity": "alive"}}
+    assert "not unreachable" in await module.set_ignore(hash, {"device": "valve"})
+    assert await module.set_ignore(hash, {"device": "a;b"}) != ""
+
+    fake.reach = {"valve": {"state": "off", "Activity": "dead"}}
+    assert await module.set_ignore(hash, {"device": "valve"}) == ""
+    assert await module.set_ignore(hash, {"device": "valve"}) == ""
+    assert published(fake)["ignored"] == ["valve"]
+    assert fhem.setEventDevices.await_args.args[1] == ["global", "valve"]
+
+    async def event(reading, value):
+        for callback in list(fhem.event_listeners.get("valve", [])):
+            await callback("valve", reading, value)
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+    # still gone: other events and an unknown state change nothing
+    await event("state", "set_on")
+    await event("Activity", "dead")
+    await event("Activity", "unknown")
+    assert module._settings["ignored"] == ["valve"]
+    # reachable for a moment, FHEM already answers dead again
+    await event("Activity", "alive")
+    assert module._settings["ignored"] == []
+    assert published(fake)["ignored"] == []
+    assert "valve" not in fhem.event_listeners
+
+    # taken back by the user
+    await module.set_ignore(hash, {"device": "valve"})
+    assert await module.set_unignore(hash, {"device": "valve"}) == ""
+    assert module._settings["ignored"] == []
+
+    # reachable again while fhempy was not running, renamed before
+    await module.set_ignore(hash, {"device": "valve"})
+    await module.handle_global("global", "state", "RENAMED valve garden")
+    assert "valve" not in fhem.event_listeners
+    assert "garden" in fhem.event_listeners
+    await module.Undefine(hash)
+    assert "garden" not in fhem.event_listeners
+    fake.reach = {"garden": {"state": "off", "Activity": "alive"}}
+    again = module_class(logger)
+    await again.Define(hash, ["ui", "fhempy", "fresh_ui"], {})
+    assert again._settings["ignored"] == []
+    await again.Undefine(hash)

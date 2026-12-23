@@ -9,8 +9,8 @@ or switching it off for a FHEMWEB instance brings back the classic look,
 nothing in FHEM is changed for it.
 
 The settings of each FHEMWEB instance (on/off, light/dark, accent colour,
-density), the favourites and the module pages moved to the top are kept in
-the reading .settings and given to the script in its url, so the page is
+density), the favourites, the module pages moved to the top and the
+unreachable devices the user ignores are kept in the reading .settings and given to the script in its url, so the page is
 drawn right away without asking.
 Order and hiding of rooms and the start page are the FHEMWEB attributes
 sortRooms, hiddenroom and defaultRoom of the instance.
@@ -44,8 +44,15 @@ DEFAULTS = {
     "density": "comfortable",
 }
 MAX_FAVORITES = 60
-# lists of devices in the settings: favourites, module pages at the top
-DEVICE_LISTS = ("favorites", "pages")
+# lists of devices in the settings: favourites, module pages at the top,
+# unreachable devices which are not reported until they were reachable again
+DEVICE_LISTS = ("favorites", "pages", "ignored")
+# readings which tell whether a device is reachable
+REACH_READINGS = ("state", "Activity", "availability", "reachable")
+# says nothing about it, e.g. after a restart or while a command is on its way
+UNSURE_RE = re.compile(
+    r"(unknown|unavailable|switchedoff|none|null|\?*|set[_ -].*)", re.IGNORECASE
+)
 # FHEMWEB instance names are FHEM device names
 NAME_RE = re.compile(r"^[A-Za-z0-9._]{1,64}$")
 GLOBAL_CHANGES = ("DEFINED", "DELETED", "RENAMED", "MODIFIED", "ATTR", "DELETEATTR")
@@ -119,10 +126,23 @@ def clean_settings(data):
     return result
 
 
+def reach(readings):
+    """ "dead", "alive" or "" (unknown); the same rules as reachOf() in
+    fresh_ui.js"""
+    values = {k: str(readings.get(k) or "").strip() for k in REACH_READINGS}
+    if (
+        values["state"].lower() in ("dead", "unreachable")
+        or values["Activity"].lower().startswith("dead")
+        or values["availability"].lower().startswith("offline")
+        or values["reachable"].lower() in ("0", "false", "no")
+    ):
+        return "dead"
+    told = [values[k] for k in REACH_READINGS[1:] if values[k]] or [values["state"]]
+    return "" if any(UNSURE_RE.fullmatch(v) for v in told) else "alive"
+
+
 def script_url(name, lang, settings):
-    return (
-        f"{SCRIPT}?dev={name}&lang={lang}&v={__version__}&cfg={encode(settings)}"
-    )
+    return f"{SCRIPT}?dev={name}&lang={lang}&v={__version__}&cfg={encode(settings)}"
 
 
 def log_command(lines):
@@ -214,6 +234,7 @@ class fresh_ui(generic.FhemModule):
         self._build_task = None
         self._rebuild_task = None
         self._stopping = False
+        self._watched = set()
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -237,6 +258,15 @@ class fresh_ui(generic.FhemModule):
                     "args": ["device"],
                     "help": "Moves the page of a module (timeline, automations, "
                     "heating control) to the top or back to System.",
+                },
+                "ignore": {
+                    "args": ["device"],
+                    "help": "Does not report an unreachable device any more "
+                    "until it was reachable again.",
+                },
+                "unignore": {
+                    "args": ["device"],
+                    "help": "Reports the unreachable device again.",
                 },
                 "settings": {
                     "args": ["data"],
@@ -275,7 +305,9 @@ class fresh_ui(generic.FhemModule):
         await self.set_icon("rc_SETUP")
         self._settings = await self.load_settings()
         fhem.register_event_listener("global", self.handle_global)
-        await fhem.setEventDevices(self.hash, ["global"])
+        await self.watch_ignored()
+        # reachable again while fhempy was not running
+        await self.check_ignored(self._settings["ignored"])
         await self.publish()
         await fhem.readingsSingleUpdate(self.hash, "state", "active", 1)
 
@@ -283,6 +315,9 @@ class fresh_ui(generic.FhemModule):
     async def Undefine(self, hash):
         self._stopping = True
         fhem.unregister_event_listener("global", self.handle_global)
+        for name in self._watched:
+            fhem.unregister_event_listener(name, self.handle_ignored)
+        self._watched = set()
         await self.unpublish()
         await super().Undefine(hash)
 
@@ -364,6 +399,78 @@ class fresh_ui(generic.FhemModule):
         await self.save_settings()
         return ""
 
+    # --- ignored unreachable devices --------------------------------------
+
+    async def set_ignore(self, hash, params):
+        name = str(params.get("device", ""))
+        if not NAME_RE.match(name):
+            return "Please give the name of a device"
+        names = self._settings["ignored"]
+        if name in names:
+            return ""
+        if reach((await self.reach_readings([name])).get(name, {})) != "dead":
+            return f"{name} is not unreachable"
+        if len(names) >= MAX_FAVORITES:
+            return f"Not more than {MAX_FAVORITES} devices can be ignored"
+        names.append(name)
+        await self.watch_ignored()
+        await self.save_settings()
+        return ""
+
+    async def set_unignore(self, hash, params):
+        await self.report_again([str(params.get("device", ""))])
+        return ""
+
+    async def report_again(self, names):
+        """takes devices off the list, the next time they are gone counts"""
+        ignored = self._settings["ignored"]
+        left = [n for n in ignored if n not in names]
+        if len(left) == len(ignored):
+            return
+        self._settings["ignored"] = left
+        await self.watch_ignored()
+        await self.save_settings()
+
+    async def reach_readings(self, names):
+        items = ",".join(fhem.perlString(n) for n in names)
+        readings = ",".join(fhem.perlString(r) for r in REACH_READINGS)
+        cmd = (
+            "my %r; foreach my $d (" + items + ") { next if (!$defs{$d});"
+            " foreach my $k (" + readings + ") {"
+            " $r{$d}{$k} = ReadingsVal($d, $k, '') } } to_json(\\%r)"
+        )
+        try:
+            answer = json.loads(await fhem.sendCommandHash(self.hash, cmd))
+        except (TypeError, ValueError):
+            return {}
+        return answer if isinstance(answer, dict) else {}
+
+    async def watch_ignored(self):
+        """FHEM sends the events of the ignored devices"""
+        wanted = set(self._settings["ignored"])
+        for name in self._watched - wanted:
+            fhem.unregister_event_listener(name, self.handle_ignored)
+        for name in wanted - self._watched:
+            fhem.register_event_listener(name, self.handle_ignored)
+        self._watched = wanted
+        await fhem.setEventDevices(self.hash, ["global", *sorted(wanted)])
+
+    async def handle_ignored(self, device, reading, value):
+        if reading in REACH_READINGS and not self._stopping:
+            self.create_async_task(self.check_ignored([device], {reading: value}))
+
+    async def check_ignored(self, names, event=None):
+        """event: newer than what FHEM answers if the device is gone again"""
+        if not names:
+            return
+        readings = await self.reach_readings(names)
+        back = [
+            name
+            for name, values in readings.items()
+            if reach({**values, **(event or {})}) == "alive"
+        ]
+        await self.report_again(back)
+
     async def set_settings(self, hash, params):
         try:
             data = decode(params.get("data", ""))
@@ -409,6 +516,7 @@ class fresh_ui(generic.FhemModule):
                 names[names.index(old)] = new
                 changed = True
         if changed:
+            await self.watch_ignored()
             await self.save_settings()
 
     async def deleted(self, name):
@@ -417,6 +525,7 @@ class fresh_ui(generic.FhemModule):
         for names in lists:
             names.remove(name)
         if lists:
+            await self.watch_ignored()
             await self.save_settings()
 
     def schedule_rebuild(self):
