@@ -419,7 +419,7 @@ async def test_ignore_unreachable_until_back(mocker):
 
     async def event(reading, value):
         for callback in list(fhem.event_listeners.get("valve", [])):
-            await callback("valve", reading, value)
+            callback("valve", reading, value)
         for _ in range(5):
             await asyncio.sleep(0)
 

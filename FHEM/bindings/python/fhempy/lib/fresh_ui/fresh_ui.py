@@ -455,7 +455,7 @@ class fresh_ui(generic.FhemModule):
         self._watched = wanted
         await fhem.setEventDevices(self.hash, ["global", *sorted(wanted)])
 
-    async def handle_ignored(self, device, reading, value):
+    def handle_ignored(self, device, reading, value):
         if reading in REACH_READINGS and not self._stopping:
             self.create_async_task(self.check_ignored([device], {reading: value}))
 
