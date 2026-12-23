@@ -585,7 +585,7 @@ a.fhth-chip.warn:hover { background:color-mix(in srgb,var(--on-warn-soft) 12%,va
 .fhth-allok { display:flex; align-items:center; gap:10px; padding:12px 14px; border-top:1px solid var(--border); color:var(--ok-text); font-size:13.5px; }
 .fhth-rows .fhth-section.wide { column-span:all; }
 .fhth-rows .fhth-section.wide .fhth-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr)); gap:0 14px; }
-.fhth-rows .fhth-dev.embed { grid-column:auto; grid-row:auto; border:0; box-shadow:none; background:none; border-top:1px solid var(--border); border-radius:0; min-height:0; }
+.fhth-rows .fhth-dev.embed { grid-column:auto; grid-row:auto; border:0; box-shadow:none; background:var(--surface); border-radius:0; min-height:0; }
 .fhth-rows .fhth-embednote { display:none; }
 /* rooms at a glance */
 .fhth-row.room .v { width:52px; flex:none; text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); font-size:13px; }
@@ -1143,3 +1143,21 @@ html.fhth .fhc svg :is(.node,.pill) { fill:var(--md-highest); } html.fhth .fhc s
 .arranging .fhth-row { content-visibility:visible !important; }
 /* the temperatures of the start page, where they are chosen */
 #fhth .fhth-tilerow { width:100%; text-align:left; font:inherit; color:inherit; background:var(--surface); border-radius:0; }
+a.fhth-rowbtn { display:inline-flex; align-items:center; text-decoration:none !important; }
+/* a value with HTML: as high as it needs up to a limit, a click shows all of it */
+.fhth-rich { display:inline; }
+.fhth-richbox { display:block; max-height:220px; overflow:auto; white-space:normal; text-align:left; font-weight:400; }
+#fhth tr.open .fhth-richbox { max-height:none; }
+#fhth .fhth-rich a { color:var(--accent-text); text-decoration:underline; }
+#fhth .fhth-rich table { width:auto; border-collapse:collapse; }
+#fhth .fhth-rich table td, #fhth .fhth-rich table th { width:auto !important; max-width:none !important; padding:2px 14px 2px 0 !important; border:0 !important; white-space:normal; text-align:left; }
+#fhth .fhth-rich button { padding:4px 14px; border:1px solid var(--border); border-radius:99px; background:var(--surface-3); cursor:pointer; }
+.fhth-rich p, .fhth-rich ul, .fhth-rich ol { margin:0 0 4px; }
+.fhth-rich img, .fhth-rich svg { max-width:100%; }
+@media (max-width:600px) {
+  #fhth table.fhth-readings .fhth-rich table { display:table; } #fhth table.fhth-readings .fhth-rich tbody { display:table-row-group; }
+  #fhth table.fhth-readings .fhth-rich tr { display:table-row; }
+  #fhth table.fhth-readings tr:has(.fhth-richbox) { flex-wrap:wrap; }
+  #fhth table.fhth-readings tr:has(.fhth-richbox) > td.k { flex:1 0 100%; max-width:none; border-bottom:0 !important; }
+  #fhth table.fhth-readings tr:has(.fhth-richbox) > td.v { flex:1 0 100%; padding:0 14px 8px; box-sizing:border-box; }
+}

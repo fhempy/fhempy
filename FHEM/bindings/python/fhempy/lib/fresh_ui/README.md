@@ -37,6 +37,8 @@ The look follows **Material Design 3**. All colours are computed from one accent
 * SVG devices are drawn by Fresh UI itself, from the data and the plot file of the device: sharp on every screen, readable on the phone, in light and dark mode, with the value under finger or mouse and a range from 6 hours to a year. Scales that do not belong together get a field of their own. The plot editor is on the page of the SVG device, the classic look stays as it was.
 * Every reading the [timeline](../timeline/README.md) module records has a history without any plot device or log, numbers as a line, *on/off* or *open/closed* as a band. Values older than two weeks are shown per hour: the average as a line, lowest to highest as a band. Readings the timeline does not record and the time before it was installed come from a FileLog or DbLog.
 * No timeline and no log: *Record history* in the menu of a reading (right click or long press) creates a FileLog for it.
+* Readings with HTML are drawn as such: `<html>...</html>` as it is, like in FHEMWEB. In other values only tags for text, tables and links to web pages count, scripts and the like are left out.
+* A `FileLog` is a row with its current file and a button for each `logtype`. Older files are on its device page.
 
 ## Can I trust what I see?
 
