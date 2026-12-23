@@ -483,6 +483,13 @@ pre.fhth-diff em { font-style:normal; font-family:var(--font); font-size:11px; f
 .fhth-quick .fhth-dsi { margin-top:0; }
 .fhth-dsicell, .fhth-dsicell > td { display:block; padding:0 !important; border:0 !important; background:none !important; }
 .fhth-dsicell svg, .fhth-dsicell img { width:26px; height:26px; vertical-align:middle; }
+/* icons of FHEM in the style of Material Design 3: neutral, or the colour of the user in a readable tone */
+.fhth-dsicell svg:not([fill]), .fhth-pv .pic svg:not([fill]) { fill:var(--muted); }
+#fhth svg.fhth-ms { filter:none; fill:currentColor; color:var(--ms-l, var(--muted)); }
+html.fhth-dark #fhth svg.fhth-ms { color:var(--ms-d, var(--muted)); }
+.fhth-dev.embed .embedbox svg.fhth-ms { width:24px; height:24px; vertical-align:middle; }
+.fhth-webbtn .i { display:block; }
+.fhth-dev.embed .embedbox .col_header, .fhth-modpage .col_header { background:var(--md-secondary-container); color:var(--md-on-secondary-container); }
 .fhth-dsicell a { margin-right:6px; }
 .fhth-dsi:not(:has(a, svg, img, button)) { display:none; }
 .fhth-roomhint { display:flex; align-items:center; gap:8px; margin-bottom:12px; line-height:1.45; }
