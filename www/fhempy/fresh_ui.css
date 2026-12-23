@@ -1099,3 +1099,5 @@ html.fhth .fhc svg :is(.node,.pill) { fill:var(--md-highest); } html.fhth .fhc s
   #fhth .fhth-defbox pre.fhth-code { grid-row:2; padding:10px 14px 16px; }
 }
 #fhth .fhth-modpage.empty { height:0; min-height:0; margin:0; padding:0; border:0; box-shadow:none; background:none; overflow:hidden; }
+/* a long press opens the menu of a reading, not the marking of text */
+@media (hover:none) { #fhth [data-hold] { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; } }

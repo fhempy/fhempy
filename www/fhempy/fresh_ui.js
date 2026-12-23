@@ -27,7 +27,7 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
-  var CSS_HASH = "ecb07dbaac";
+  var CSS_HASH = "881d4cd029";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -280,7 +280,9 @@
       today: "Heute", usedIn: "Verwendet in", values: "Werte", attributes: "Attribute", internals: "Internals",
       definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf", filterValues: "Werte filtern …",
       helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert",
-      attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrHintDbl: "Doppelklick auf einen Wert ändert ihn", roomFind: "Gerät filtern …", roomFindNone: "Kein Gerät in diesem Raum passt zu „{q}“.", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
+      attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrHintDbl: "Doppelklick auf einen Wert ändert ihn",
+      readCopy: "Wert kopieren", readDel: "Reading löschen …", readDelAsk: "Reading „{r}“ löschen? Sendet das Gerät es wieder, kommt es zurück.", readDelDone: "„{r}“ gelöscht", readDelNot: "FHEM hat „{r}“ nicht gelöscht",
+      eocrOn: "Ereignis nur bei Änderung", eocrOff: "Ereignis bei jeder Aktualisierung", eocrEdit: "event-on-change-reading ändern …", eocrOnDone: "„{r}“ meldet nur noch Änderungen", eocrOffDone: "„{r}“ meldet jede Aktualisierung", eocrNot: "FHEM hat die Änderung nicht übernommen", roomFind: "Gerät filtern …", roomFindNone: "Kein Gerät in diesem Raum passt zu „{q}“.", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
       attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
       attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
       pvTitle: "Vorschau", pvState: "Zustand {s}", pvRun: "Vorschau ausführen", pvAsk: "Der Code führt Befehle aus, darum erst auf Knopfdruck.", pvLine: "Zeile {n}: {e}", pvSlow: "Der Code braucht zu lange.", pvNone: "Kein Symbol, FHEM zeigt den Zustand als Text.", pvOff: "FHEM kann hier keine Vorschau zeichnen.",
@@ -363,7 +365,9 @@
       today: "Today", usedIn: "Used in", values: "Values", attributes: "Attributes", internals: "Internals",
       definition: "Definition", eventsTab: "Events", history: "History", filterValues: "Filter values …",
       helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed",
-      attrHint: "Tap the pencil to change a value", attrHintDbl: "Double-click a value to change it", roomFind: "Filter devices …", roomFindNone: "No device in this room matches “{q}”.", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
+      attrHint: "Tap the pencil to change a value", attrHintDbl: "Double-click a value to change it",
+      readCopy: "Copy the value", readDel: "Delete the reading …", readDelAsk: "Delete the reading “{r}”? It comes back if the device sends it again.", readDelDone: "“{r}” deleted", readDelNot: "FHEM has not deleted “{r}”",
+      eocrOn: "Event only on change", eocrOff: "Event on every update", eocrEdit: "Change event-on-change-reading …", eocrOnDone: "“{r}” reports only changes now", eocrOffDone: "“{r}” reports every update", eocrNot: "FHEM has not taken the change", roomFind: "Filter devices …", roomFindNone: "No device in this room matches “{q}”.", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
       attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
       attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
       pvTitle: "Preview", pvState: "State {s}", pvRun: "Run preview", pvAsk: "The code runs commands, so it waits for your tap.", pvLine: "Line {n}: {e}", pvSlow: "The code takes too long.", pvNone: "No icon, FHEM shows the state as text.", pvOff: "FHEM can't draw a preview here.",
@@ -1314,24 +1318,71 @@
     var name = anchor.getAttribute("data-page"), up = S.pages.indexOf(name) >= 0;
     popMenu(anchor, [{ icon: up ? "chevron-down" : "chevron-up", label: t(up ? "pageDown" : "pageUp"), fn: function () { movePage(name); } }]);
   }
+  /* event-on-change-reading for one reading. Once it is set, FHEM sends no events
+     at all for readings that are in neither attribute: event-on-update-reading
+     then gets all others, as in fhempy doctor (plan_attrs in events.py). */
+  var Eocr = (function () {
+    var OTHERS = /^\(\?!\(\?:(.*)\)\$\)\.\*$/;
+    function rest(item) { return item.trim() === ".*" || OTHERS.test(item); }
+    function list(v) { return String(v || "").split(",").filter(function (x) { return x.trim(); }); }
+    function safe(reading) { return reading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+    function fits(item, reading) { try { return new RegExp("^(?:" + item.trim() + ")$").test(reading); } catch (e) { return false; } }
+    function own(item) { return item.replace(/:.*$/, "").trim(); }
+    function read(dev, reading) {
+      var change = list(dev.A["event-on-change-reading"]), update = list(dev.A["event-on-update-reading"]), name = safe(reading);
+      var mine = function (x) { return own(x) === name || own(x) === reading; };
+      return { change: change, update: update, name: name, mine: mine, exact: change.some(mine), covered: change.some(function (x) { return fits(own(x), reading); }), forced: update.some(function (x) { return fits(x, reading); }) };
+    }
+    /* "on" only for this reading, "off", or "other": set by a pattern the user has to change */
+    function state(dev, reading) {
+      var s = read(dev, reading), blocked = s.update.some(function (x) { return !rest(x) && !s.mine(x) && fits(x, reading); });
+      if (s.covered && !s.forced) return s.exact && s.change.filter(function (x) { return !s.mine(x); }).every(function (x) { return !fits(own(x), reading); }) ? "on" : "other";
+      return blocked ? "other" : "off";
+    }
+    /* the new values of both attributes */
+    function plan(dev, reading, on) {
+      var s = read(dev, reading), others = s.update.filter(rest)[0], names = ((others || "").match(OTHERS) || ["", ""])[1].split("|").filter(Boolean);
+      var change = s.change.filter(function (x) { return !s.mine(x); }), update = s.update.filter(function (x) { return x !== others && !s.mine(x); });
+      names = names.filter(function (n) { return n !== s.name; });
+      if (on) { change.push(s.name); names.push(s.name); }
+      var spread = others || !s.change.length && !s.update.length;
+      if (spread) { if (change.length || update.length) update.push(names.length ? "(?!(?:" + names.join("|") + ")$).*" : ".*"); }
+      // the user's own lists without "all others": the reading would send nothing at all
+      else if (!on) update.push(s.name);
+      return { "event-on-update-reading": update.join(","), "event-on-change-reading": change.join(",") };
+    }
+    function store(dev, values) {
+      // first the one that keeps events coming
+      return Object.keys(values).reduce(function (before, a) {
+        return before.then(function (bad) {
+          if (bad || String(dev.A[a] || "") === values[a]) return bad;
+          return run(values[a] ? "attr " + dev.name + " " + a + " " + fhemArg(values[a]) : "deleteattr " + dev.name + " " + a, true);
+        });
+      }, Promise.resolve(""));
+    }
+    return { state: state, plan: plan, store: store };
+  })();
   /* long press with finger or mouse, right click or the menu key */
   function bindHold() {
     var link = null, x = 0, y = 0, timer = 0, held = false;
-    var pageAt = function (e) { return e.target.closest && e.target.closest("[data-page]"); };
+    var pageAt = function (e) { return e.target.closest && e.target.closest("[data-page], [data-hold]"); };
     var stop = function () { clearTimeout(timer); link = null; };
     var open = function (a) {
       stop();
       if (held) return;
       held = true;
       if (navigator.vibrate) navigator.vibrate(15);
-      pageMenu(a);
+      if (a.hasAttribute("data-page")) pageMenu(a);
+      else if (S.onHold) S.onHold(a, x, y);
     };
     document.addEventListener("pointerdown", function (e) {
       stop();
       held = false;
       link = e.button === 0 ? pageAt(e) : null;
-      if (!link) return;
       x = e.clientX; y = e.clientY;
+      // the mouse marks text of a reading, it has the right button for the menu
+      if (link && e.pointerType === "mouse" && link.hasAttribute("data-hold")) link = null;
+      if (!link) return;
       timer = setTimeout(open, 500, link);
     }, true);
     document.addEventListener("pointermove", function (e) { if (link && Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 12) stop(); }, true);
@@ -1351,7 +1402,7 @@
       open(a);
       if (e.button !== 0) held = false; // no click follows a right click
     }, true);
-    document.addEventListener("dragstart", function (e) { if (pageAt(e)) e.preventDefault(); }, true);
+    document.addEventListener("dragstart", function (e) { if (e.target.closest && e.target.closest("[data-page]")) e.preventDefault(); }, true);
   }
   function roomCount(room) { return (S.byRoom[room] || []).length || ""; }
 
@@ -3558,7 +3609,7 @@
         return '<table class="fhth-table fhth-readings"><tr>' + head("name", t("reading")) + head("value", t("value"), "v") + head("changed", t("changed"), "t") + "</tr>" +
           keys.map(function (k, i) {
             var hist = History.has(dev, k);
-            return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + '><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + esc(dev.R[k].v) +
+            return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + ' data-hold="' + esc(k) + '"><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + esc(dev.R[k].v) +
               '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(String(dev.R[k].t || "").slice(0, 19)) + "</td></tr>" + (hist && opened["r:" + k] ? '<tr class="hist" data-key="h:' + esc(k) + '" data-keep="1"><td colspan="3">' + Plots.hist(dev, [k], false) + "</td></tr>" : "");
           }).join("") + "</table>";
       }
@@ -3714,6 +3765,37 @@
       });
       function reloadDev() {
         return loadDevices(name).then(function () { drawHead(); drawLeft(); drawSecs(); loadRaw(); }, function (e) { toast(whyText(e), true); });
+      }
+      // right click or long press on a reading
+      S.onHold = function (row, x, y) {
+        var r = row.getAttribute("data-hold"), at = { getBoundingClientRect: function () { return { top: y, bottom: y, right: x + 260 }; } };
+        if (!dev.R[r]) return;
+        var how = Eocr.state(dev, r), items = [{ icon: "copy", label: t("readCopy"), fn: function () { copyText(String(dev.R[r].v)); } }];
+        if (/(^|\s)event-on-change-reading(:|\s|$)/.test(dev.attrsList)) items.push(how === "other" ? { icon: "zap", label: t("eocrEdit"), fn: function () { attrDialog(dev, "event-on-change-reading", reloadDev); } }
+          : { icon: "zap", label: t(how === "on" ? "eocrOff" : "eocrOn"), fn: function () { switchEocr(r, how !== "on"); } });
+        items.push({ icon: "trash-2", danger: true, label: t("readDel"), fn: function () { deleteReading(r); } });
+        window.getSelection().removeAllRanges();
+        popMenu(at, items);
+      };
+      function switchEocr(r, on) {
+        var old = {};
+        ["event-on-update-reading", "event-on-change-reading"].forEach(function (a) { old[a] = String(dev.A[a] || ""); });
+        Eocr.store(dev, Eocr.plan(dev, r, on)).then(function (bad) {
+          return reloadDev().then(function () {
+            if (bad) toast(bad, true);
+            else if (Eocr.state(dev, r) !== (on ? "on" : "off")) toast(t("eocrNot"), true);
+            else toast(t(on ? "eocrOnDone" : "eocrOffDone", { r: r }), false, function () { Eocr.store(dev, old).then(function (b) { if (b) toast(b, true); reloadDev(); }); });
+          });
+        });
+      }
+      function deleteReading(r) {
+        confirmBox(t("readDelAsk", { r: r }), t("delete"), true).then(function (ok) {
+          if (!ok) return;
+          run("deletereading " + name + " " + r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), true).then(function (out) {
+            if (!/^Deleted reading/m.test(out)) { toast(out || t("readDelNot", { r: r }), true); return; }
+            reloadDev().then(function () { toast(t("readDelDone", { r: r })); });
+          });
+        });
       }
       var toggled = "";
       box.addEventListener("dblclick", function (e) {
@@ -5143,6 +5225,7 @@
   /* ---------- routing ---------- */
   function route(content) {
     S.visit++;
+    S.onHold = null;
     S.listeners = [];
     S.eventListeners = [];
     S.timers.forEach(clearInterval);
