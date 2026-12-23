@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v2.36.6 (2026-12-23)
+
+### Bug Fixes
+
+- **fresh_ui**: FileLog as a normal row, readings with HTML are rendered
+  ([#1437](https://github.com/fhempy/fhempy/pull/1437),
+  [`699b24e`](https://github.com/fhempy/fhempy/commit/699b24e9206235cfd0183f571a18057fd484eddc))
+
+### Features
+
+- **fresh_ui**: Sensor for the temperature of the start page, outdoor temperature
+  ([#1436](https://github.com/fhempy/fhempy/pull/1436),
+  [`00b704e`](https://github.com/fhempy/fhempy/commit/00b704e91039e9625cd90ee9219fda7df6e1b451))
+
+
 ## v2.36.5 (2026-12-23)
 
 ### Bug Fixes

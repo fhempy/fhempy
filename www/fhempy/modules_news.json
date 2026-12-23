@@ -1,11 +1,11 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.36.5",
+  "version": "2.36.6",
   "date": "2026-12-23",
   "changes": [
-   "Disabled devices count nowhere",
-   "First visit, long lists and device pages much faster"
+   "Sensor for the temperature of the start page, outdoor temperature",
+   "FileLog as a normal row, readings with HTML are rendered"
   ],
   "added": {
    "version": "2.34.0",
