@@ -2,6 +2,20 @@
 
 <!-- version list -->
 
+## v2.36.5 (2026-12-23)
+
+### Bug Fixes
+
+- **fresh_ui**: Disabled devices count nowhere ([#1434](https://github.com/fhempy/fhempy/pull/1434),
+  [`3973bab`](https://github.com/fhempy/fhempy/commit/3973babc2878286772ff8564facb08dac068067b))
+
+### Performance Improvements
+
+- **fresh_ui**: First visit, long lists and device pages much faster
+  ([#1435](https://github.com/fhempy/fhempy/pull/1435),
+  [`73e041b`](https://github.com/fhempy/fhempy/commit/73e041bfad9282bded48d11383d6e7d0ddc0debb))
+
+
 ## v2.36.4 (2026-12-23)
 
 ### Bug Fixes

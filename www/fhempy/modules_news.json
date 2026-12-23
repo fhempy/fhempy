@@ -1,12 +1,11 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.36.4",
+  "version": "2.36.5",
   "date": "2026-12-23",
   "changes": [
-   "Curves of all readings from the timeline, record the history of a reading",
-   "Ignore every problem in \"Needs you\", leave sensors out of the room temperature",
-   "Device page fits the phone screen, clearer list of attributes"
+   "Disabled devices count nowhere",
+   "First visit, long lists and device pages much faster"
   ],
   "added": {
    "version": "2.34.0",
