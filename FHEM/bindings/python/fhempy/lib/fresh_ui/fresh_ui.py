@@ -10,7 +10,7 @@ nothing in FHEM is changed for it.
 
 The settings of each FHEMWEB instance (on/off, light/dark, accent colour,
 density), the favourites, the module pages moved to the top and the
-unreachable devices the user ignores are kept in the reading .settings and given to the script in its url, so the page is
+problems of devices the user ignores are kept in the reading .settings and given to the script in its url, so the page is
 drawn right away without asking.
 Order and hiding of rooms and the start page are the FHEMWEB attributes
 sortRooms, hiddenroom and defaultRoom of the instance.
@@ -45,10 +45,29 @@ DEFAULTS = {
 }
 MAX_FAVORITES = 60
 # lists of devices in the settings: favourites, module pages at the top,
-# unreachable devices which are not reported until they were reachable again
-DEVICE_LISTS = ("favorites", "pages", "ignored")
+# devices whose problem is not reported until it was over once, sensors whose
+# temperature is not the one of their room
+IGNORE_LISTS = {
+    "unreachable": "ignored",
+    "open": "ignored_open",
+    "battery": "ignored_battery",
+    "temperature": "no_temp",
+}
+DEVICE_LISTS = ("favorites", "pages", *IGNORE_LISTS.values())
 # readings which tell whether a device is reachable
 REACH_READINGS = ("state", "Activity", "availability", "reachable")
+BATTERY_TEXTS = ("battery", "batteryState")
+BATTERY_LEVELS = ("batteryPercent", "battery_level")
+PROBLEM_READINGS = (
+    *REACH_READINGS,
+    "contact",
+    "window",
+    *BATTERY_TEXTS,
+    *BATTERY_LEVELS,
+)
+BATTERY_LOW = 15
+# a level between the two is neither low nor charged again
+BATTERY_FINE = 20
 # says nothing about it, e.g. after a restart or while a command is on its way
 UNSURE_RE = re.compile(
     r"(unknown|unavailable|switchedoff|none|null|\?*|set[_ -].*)", re.IGNORECASE
@@ -139,6 +158,55 @@ def reach(readings):
         return "dead"
     told = [values[k] for k in REACH_READINGS[1:] if values[k]] or [values["state"]]
     return "" if any(UNSURE_RE.fullmatch(v) for v in told) else "alive"
+
+
+def opening(readings):
+    """ "bad" (open), "ok" (closed) or "" (unknown); the same rules as openingOf()
+    in fresh_ui.js: contact true is closed, window true is open"""
+    values = {k: str(readings.get(k) or "").strip().lower() for k in PROBLEM_READINGS}
+    value = values["contact"] or values["window"] or values["state"]
+    if not value or UNSURE_RE.fullmatch(value) or reach(readings) == "dead":
+        return ""
+    if value in ("true", "false") and (values["contact"] or not values["window"]):
+        return "bad" if value == "false" else "ok"
+    is_open = re.match(r"open|tilted|offen|gekippt|on|true|1", value)
+    return "bad" if is_open else "ok"
+
+
+def battery_reading(key, value):
+    """ "bad", "ok", "" (in between) or None (says nothing) of one reading"""
+    level = re.match(r"\d+(\.\d+)?", value)
+    if level:
+        if key not in BATTERY_LEVELS and not value.endswith("%"):
+            return None
+        number = float(level.group())
+        if number <= BATTERY_LOW:
+            return "bad"
+        return "ok" if number > BATTERY_FINE else ""
+    if not value or UNSURE_RE.fullmatch(value):
+        return None
+    return (
+        "bad" if re.match(r"low|critical|empty|leer|schwach|replace", value) else "ok"
+    )
+
+
+def battery(readings):
+    """ "bad" (low), "ok" or "" (unknown or in between); the same rules as
+    batteryOf() in fresh_ui.js"""
+    found = [
+        battery_reading(key, str(readings.get(key) or "").strip().lower())
+        for key in (*BATTERY_TEXTS, *BATTERY_LEVELS)
+    ]
+    if "bad" in found:
+        return "bad"
+    return "ok" if "ok" in found and "" not in found else ""
+
+
+def problem(what, readings):
+    """ "bad", "ok" or "" (unknown)"""
+    if what == "unreachable":
+        return {"dead": "bad", "alive": "ok"}.get(reach(readings), "")
+    return {"open": opening, "battery": battery}[what](readings)
 
 
 def script_url(name, lang, settings):
@@ -260,13 +328,18 @@ class fresh_ui(generic.FhemModule):
                     "heating control) to the top or back to System.",
                 },
                 "ignore": {
-                    "args": ["device"],
-                    "help": "Does not report an unreachable device any more "
-                    "until it was reachable again.",
+                    "args": ["device", "what"],
+                    "params": {"what": {"default": "unreachable", "optional": True}},
+                    "help": "Does not report a problem of the device any more "
+                    "until it was over once: unreachable (default), open or "
+                    "battery. temperature: not used for the temperature of "
+                    "the room.",
                 },
                 "unignore": {
-                    "args": ["device"],
-                    "help": "Reports the unreachable device again.",
+                    "args": ["device", "what"],
+                    "params": {"what": {"default": "unreachable", "optional": True}},
+                    "help": "Reports the problem again or uses the temperature "
+                    "again, see ignore.",
                 },
                 "settings": {
                     "args": ["data"],
@@ -306,8 +379,8 @@ class fresh_ui(generic.FhemModule):
         self._settings = await self.load_settings()
         fhem.register_event_listener("global", self.handle_global)
         await self.watch_ignored()
-        # reachable again while fhempy was not running
-        await self.check_ignored(self._settings["ignored"])
+        # over while fhempy was not running
+        await self.check_ignored(self.ignored_devices())
         await self.publish()
         await fhem.readingsSingleUpdate(self.hash, "state", "active", 1)
 
@@ -399,17 +472,28 @@ class fresh_ui(generic.FhemModule):
         await self.save_settings()
         return ""
 
-    # --- ignored unreachable devices --------------------------------------
+    # --- ignored problems --------------------------------------------------
+
+    def ignored_devices(self):
+        """devices with an ignored problem, not those without room temperature"""
+        lists = [self._settings[key] for key in list(IGNORE_LISTS.values())[:3]]
+        return sorted({name for names in lists for name in names})
 
     async def set_ignore(self, hash, params):
         name = str(params.get("device", ""))
+        what = str(params.get("what") or "unreachable")
         if not NAME_RE.match(name):
             return "Please give the name of a device"
-        names = self._settings["ignored"]
+        if what not in IGNORE_LISTS:
+            return f"Please choose one of {', '.join(IGNORE_LISTS)}"
+        names = self._settings[IGNORE_LISTS[what]]
         if name in names:
             return ""
-        if reach((await self.reach_readings([name])).get(name, {})) != "dead":
-            return f"{name} is not unreachable"
+        if what != "temperature":
+            readings = (await self.problem_readings([name])).get(name, {})
+            if problem(what, readings) != "bad":
+                now = "battery is not low" if what == "battery" else f"is not {what}"
+                return f"{name}: {now}"
         if len(names) >= MAX_FAVORITES:
             return f"Not more than {MAX_FAVORITES} devices can be ignored"
         names.append(name)
@@ -418,22 +502,27 @@ class fresh_ui(generic.FhemModule):
         return ""
 
     async def set_unignore(self, hash, params):
-        await self.report_again([str(params.get("device", ""))])
+        what = str(params.get("what") or "unreachable")
+        if what not in IGNORE_LISTS:
+            return f"Please choose one of {', '.join(IGNORE_LISTS)}"
+        await self.report_again({what: [str(params.get("device", ""))]})
         return ""
 
-    async def report_again(self, names):
-        """takes devices off the list, the next time they are gone counts"""
-        ignored = self._settings["ignored"]
-        left = [n for n in ignored if n not in names]
-        if len(left) == len(ignored):
-            return
-        self._settings["ignored"] = left
-        await self.watch_ignored()
-        await self.save_settings()
+    async def report_again(self, over):
+        """takes devices off the lists, the next problem counts"""
+        changed = False
+        for what, names in over.items():
+            key = IGNORE_LISTS[what]
+            left = [n for n in self._settings[key] if n not in names]
+            changed = changed or len(left) != len(self._settings[key])
+            self._settings[key] = left
+        if changed:
+            await self.watch_ignored()
+            await self.save_settings()
 
-    async def reach_readings(self, names):
+    async def problem_readings(self, names):
         items = ",".join(fhem.perlString(n) for n in names)
-        readings = ",".join(fhem.perlString(r) for r in REACH_READINGS)
+        readings = ",".join(fhem.perlString(r) for r in PROBLEM_READINGS)
         cmd = (
             "my %r; foreach my $d (" + items + ") { next if (!$defs{$d});"
             " foreach my $k (" + readings + ") {"
@@ -446,8 +535,8 @@ class fresh_ui(generic.FhemModule):
         return answer if isinstance(answer, dict) else {}
 
     async def watch_ignored(self):
-        """FHEM sends the events of the ignored devices"""
-        wanted = set(self._settings["ignored"])
+        """FHEM sends the events of the devices with an ignored problem"""
+        wanted = set(self.ignored_devices())
         for name in self._watched - wanted:
             fhem.unregister_event_listener(name, self.handle_ignored)
         for name in wanted - self._watched:
@@ -456,20 +545,25 @@ class fresh_ui(generic.FhemModule):
         await fhem.setEventDevices(self.hash, ["global", *sorted(wanted)])
 
     def handle_ignored(self, device, reading, value):
-        if reading in REACH_READINGS and not self._stopping:
+        if reading in PROBLEM_READINGS and not self._stopping:
             self.create_async_task(self.check_ignored([device], {reading: value}))
 
     async def check_ignored(self, names, event=None):
-        """event: newer than what FHEM answers if the device is gone again"""
+        """event: newer than what FHEM answers if the problem is back again"""
         if not names:
             return
-        readings = await self.reach_readings(names)
-        back = [
-            name
-            for name, values in readings.items()
-            if reach({**values, **(event or {})}) == "alive"
-        ]
-        await self.report_again(back)
+        readings = await self.problem_readings(names)
+        over = {
+            what: [
+                name
+                for name, values in readings.items()
+                if name in self._settings[key]
+                and problem(what, {**values, **(event or {})}) == "ok"
+            ]
+            for what, key in IGNORE_LISTS.items()
+            if what != "temperature"
+        }
+        await self.report_again(over)
 
     async def set_settings(self, hash, params):
         try:

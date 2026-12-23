@@ -79,7 +79,7 @@ def test_clean_settings():
     assert settings["instances"]["tablet"] == theme.DEFAULTS
     assert settings["favorites"][:2] == ["a", "d"]
     assert len(settings["favorites"]) == theme.MAX_FAVORITES
-    empty = {"instances": {}, "favorites": [], "pages": [], "ignored": []}
+    empty = {"instances": {}} | {key: [] for key in theme.DEVICE_LISTS}
     assert theme.clean_settings("nonsense") == empty
     assert theme.clean_settings({"pages": "abc", "favorites": 5}) == empty
     # settings stored before there were pages
@@ -442,11 +442,75 @@ def test_reach(readings, result):
     assert theme.reach(readings) == result
 
 
+@pytest.mark.parametrize(
+    "what,readings,result",
+    [
+        # contact true: closed, window true: open
+        ("open", {"state": "x", "contact": "true"}, "ok"),
+        ("open", {"state": "x", "contact": "false"}, "bad"),
+        ("open", {"state": "x", "window": "true"}, "bad"),
+        ("open", {"state": "x", "window": "false"}, "ok"),
+        ("open", {"state": "open"}, "bad"),
+        ("open", {"state": "tilted"}, "bad"),
+        ("open", {"state": "closed"}, "ok"),
+        ("open", {"state": "dead"}, ""),
+        ("open", {"state": "???"}, ""),
+        ("open", {}, ""),
+        ("battery", {"battery": "low"}, "bad"),
+        ("battery", {"battery": "ok"}, "ok"),
+        ("battery", {"battery": "ok", "batteryPercent": "9"}, "bad"),
+        ("battery", {"battery": "12 %"}, "bad"),
+        ("battery", {"batteryPercent": "18"}, ""),
+        ("battery", {"batteryPercent": "95"}, "ok"),
+        # a voltage says nothing
+        ("battery", {"battery": "2.9"}, ""),
+        ("battery", {"batteryState": "unknown"}, ""),
+        ("battery", {}, ""),
+        ("unreachable", {"state": "dead"}, "bad"),
+        ("unreachable", {"state": "on"}, "ok"),
+    ],
+)
+def test_problem(what, readings, result):
+    assert theme.problem(what, readings) == result
+
+
+@pytest.mark.asyncio
+async def test_ignore_every_problem_and_temperature(mocker):
+    module, hash, fake = await define(mocker)
+    window = {"device": "window", "what": "open"}
+    battery = {"device": "window", "what": "battery"}
+    fake.reach = {"window": {"contact": "true", "battery": "ok"}}
+    assert "is not open" in await module.set_ignore(hash, window)
+    assert "battery is not low" in await module.set_ignore(hash, battery)
+    assert "open" in await module.set_ignore(hash, {"device": "window", "what": "x"})
+    assert "open" in await module.set_unignore(hash, {"device": "window", "what": "x"})
+
+    fake.reach = {"window": {"contact": "false", "battery": "low"}}
+    assert await module.set_ignore(hash, window) == ""
+    assert await module.set_ignore(hash, battery) == ""
+    assert published(fake)["ignored_open"] == ["window"]
+    # needs no problem and no events
+    warm = {"device": "sensor", "what": "temperature"}
+    assert await module.set_ignore(hash, warm) == ""
+    assert published(fake)["no_temp"] == ["sensor"]
+    assert fhem.setEventDevices.await_args.args[1] == ["global", "window"]
+
+    # closed: only this problem is over
+    fake.reach = {"window": {"contact": "true", "battery": "low"}}
+    await module.check_ignored(["window"])
+    assert module._settings["ignored_open"] == []
+    assert module._settings["ignored_battery"] == ["window"]
+    assert module._settings["no_temp"] == ["sensor"]
+    await module.set_unignore(hash, warm)
+    assert module._settings["no_temp"] == []
+    await module.Undefine(hash)
+
+
 @pytest.mark.asyncio
 async def test_ignore_unreachable_until_back(mocker):
     module, hash, fake = await define(mocker)
     fake.reach = {"valve": {"state": "off", "Activity": "alive"}}
-    assert "not unreachable" in await module.set_ignore(hash, {"device": "valve"})
+    assert "is not unreachable" in await module.set_ignore(hash, {"device": "valve"})
     assert await module.set_ignore(hash, {"device": "a;b"}) != ""
 
     fake.reach = {"valve": {"state": "off", "Activity": "dead"}}
