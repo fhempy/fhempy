@@ -53,6 +53,10 @@ IGNORE_LISTS = {
     "battery": "ignored_battery",
     "temperature": "no_temp",
 }
+# temperatures on top of the start page: "device:reading", "none" hides one,
+# without a choice Fresh UI takes the average of the rooms or an outdoor sensor
+TILES = ("inside", "outside")
+SENSOR_RE = re.compile(r"[A-Za-z0-9._]{1,64}:[A-Za-z0-9_./-]{1,64}")
 DEVICE_LISTS = ("favorites", "pages", *IGNORE_LISTS.values())
 # readings which tell whether a device is reachable
 REACH_READINGS = ("state", "Activity", "availability", "reachable")
@@ -130,6 +134,12 @@ def clean_names(names):
     return list(dict.fromkeys(valid))[:MAX_FAVORITES]
 
 
+def is_sensor(value):
+    return isinstance(value, str) and (
+        value == "none" or bool(SENSOR_RE.fullmatch(value))
+    )
+
+
 def clean_settings(data):
     """whole settings as stored in the reading .settings"""
     if not isinstance(data, dict):
@@ -142,6 +152,9 @@ def clean_settings(data):
     for key in DEVICE_LISTS:
         names = data.get(key)
         result[key] = clean_names(names if isinstance(names, list) else [])
+    tiles = data.get("tiles")
+    tiles = tiles if isinstance(tiles, dict) else {}
+    result["tiles"] = {k: tiles[k] for k in TILES if is_sensor(tiles.get(k))}
     return result
 
 
@@ -341,6 +354,15 @@ class fresh_ui(generic.FhemModule):
                     "help": "Reports the problem again or uses the temperature "
                     "again, see ignore.",
                 },
+                "temperature": {
+                    "args": ["tile", "sensor"],
+                    "params": {
+                        "sensor": {"default": "", "optional": True},
+                    },
+                    "help": "Sensor for the temperature on top of the start "
+                    "page: device or device:reading, none hides it, without "
+                    "sensor it is chosen automatically.",
+                },
                 "settings": {
                     "args": ["data"],
                     "help": "Settings of an instance as base64url JSON (used by "
@@ -469,6 +491,23 @@ class fresh_ui(generic.FhemModule):
             names.remove(name)
         elif len(names) < MAX_FAVORITES:
             names.append(name)
+        await self.save_settings()
+        return ""
+
+    async def set_temperature(self, hash, params):
+        """the sensor of a temperature on the start page"""
+        tile = str(params.get("tile", ""))
+        sensor = str(params.get("sensor") or "")
+        if tile not in TILES:
+            return f"Please choose one of {', '.join(TILES)}"
+        if sensor and sensor != "none" and ":" not in sensor:
+            sensor += ":temperature"
+        if sensor and not is_sensor(sensor):
+            return "Please give the sensor as device:reading"
+        if sensor:
+            self._settings["tiles"][tile] = sensor
+        else:
+            self._settings["tiles"].pop(tile, None)
         await self.save_settings()
         return ""
 

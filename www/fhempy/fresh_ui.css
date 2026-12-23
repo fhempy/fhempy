@@ -1141,3 +1141,5 @@ html.fhth .fhc svg :is(.node,.pill) { fill:var(--md-highest); } html.fhth .fhc s
 /* long lists: rows below the screen are laid out when they come near it */
 .fhth-rows > .fhth-row:nth-child(n+16) { content-visibility:auto; contain-intrinsic-size:auto 48px; }
 .arranging .fhth-row { content-visibility:visible !important; }
+/* the temperatures of the start page, where they are chosen */
+#fhth .fhth-tilerow { width:100%; text-align:left; font:inherit; color:inherit; background:var(--surface); border-radius:0; }

@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "95a9d845ec";
+  var CSS_HASH = "8261074e42";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -378,6 +378,9 @@
       allOffBtn: "Alle aus", lightsOff: "Licht aus", showLess: "Weniger zeigen", restMore: "{n} weitere ohne Auffälligkeit", restAll: "{n} ohne Auffälligkeit", allTogether: "Alle zusammen", viewRows: "Kompakt", viewCards: "Karten",
       needsYou: "Braucht dich", listOn: "Eingeschaltete Lichter", listOpen: "Offen", listPower: "Stromverbrauch", listTemps: "Temperaturen", listNone: "Gerade kein Gerät.", nLeft: "{n} Geräte", ignore: "Ignorieren", ignoreTip: { unreachable: "Erst wieder melden, wenn das Gerät erreichbar war und erneut ausfällt", open: "Erst wieder melden, wenn geschlossen und erneut geöffnet wurde", battery: "Erst wieder melden, wenn die Batterie gut war und erneut schwach wird" },
       nowIgnored: { unreachable: "{d} wird ignoriert, bis es wieder erreichbar war", open: "{d} wird ignoriert, bis es geschlossen war", battery: "{d} wird ignoriert, bis die Batterie wieder gut war", temperature: "{d} zählt nicht mehr für die Raumtemperatur" },
+      tileIn: "Innentemperatur", tileOut: "Außentemperatur", tileMean: "Durchschnitt aller Räume", tileGarden: "Automatisch: Sensor in einem Außenraum", tileNone: "Kein Sensor gewählt", tileHide: "Nicht anzeigen", tileHidden: "Wird nicht angezeigt",
+      tilePick: "Sensor auswählen", tileSearch: "Sensor suchen", tileLoad: "Sensoren werden gesucht …", tileNoHit: "Kein passender Sensor.", tileOnStart: "Auf der Startseite", tileDesc: "Welche Temperaturen oben auf der Startseite stehen", tileUseIn: "Als Innentemperatur auf der Startseite", tileUseOut: "Als Außentemperatur auf der Startseite",
+      tileSet: "{w}: {d}", outsideDeg: "{v} außen",
       tempNot: "Nicht für die Raumtemperatur verwenden", tempUse: "Für die Raumtemperatur verwenden", tempAgain: "{d} zählt wieder für die Raumtemperatur", tempOff: "{n} nicht verwendet", nIgnored: "{n} ignoriert", showAgain: "Wieder melden", fineElse: "Sonst alles in Ordnung.", nMore: "{n} weitere", allFine: "Alles in Ordnung: kein Fenster offen, keine Batterie schwach, alle Geräte erreichbar.", allUnknown: "Wird geprüft …",
       recentTitle: "Zuletzt passiert", recentNone: "Noch nichts, seit du hier bist.", byYou: "von dir", agoShort: "vor {t}", gone: "{d} gibt es nicht (mehr)."
     },
@@ -465,6 +468,9 @@
       allOffBtn: "All off", lightsOff: "lights off", showLess: "Show less", restMore: "{n} more, nothing unusual", restAll: "{n}, nothing unusual", allTogether: "All together", viewRows: "Compact", viewCards: "Cards",
       needsYou: "Needs you", listOn: "Lights on", listOpen: "Open", listPower: "Power consumption", listTemps: "Temperatures", listNone: "No device right now.", nLeft: "{n} devices", ignore: "Ignore", ignoreTip: { unreachable: "Report it again only after the device was reachable and is gone once more", open: "Report it again only after it was closed and is opened once more", battery: "Report it again only after the battery was fine and is low once more" },
       nowIgnored: { unreachable: "{d} is ignored until it was reachable again", open: "{d} is ignored until it was closed", battery: "{d} is ignored until the battery was fine again", temperature: "{d} no longer counts for the room temperature" },
+      tileIn: "Indoor temperature", tileOut: "Outdoor temperature", tileMean: "Average of all rooms", tileGarden: "Automatic: sensor in an outdoor room", tileNone: "No sensor chosen", tileHide: "Do not show", tileHidden: "Not shown",
+      tilePick: "Choose a sensor", tileSearch: "Search a sensor", tileLoad: "Looking for sensors …", tileNoHit: "No matching sensor.", tileOnStart: "On the start page", tileDesc: "The temperatures on top of the start page", tileUseIn: "Use as indoor temperature on the start page", tileUseOut: "Use as outdoor temperature on the start page",
+      tileSet: "{w}: {d}", outsideDeg: "{v} outside",
       tempNot: "Do not use for the room temperature", tempUse: "Use for the room temperature", tempAgain: "{d} counts for the room temperature again", tempOff: "{n} not used", nIgnored: "{n} ignored", showAgain: "Report again", fineElse: "Everything else is fine.", nMore: "{n} more", allFine: "All fine: no window open, no battery low, all devices reachable.", allUnknown: "Checking …",
       recentTitle: "Last events", recentNone: "Nothing yet since you came here.", byYou: "by you", agoShort: "{t} ago", gone: "{d} does not exist (any more)."
     }
@@ -601,7 +607,7 @@
   /* ---------- FHEMWEB access ---------- */
   var S = {
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
-    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), quiet: {},
+    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), quiet: {},
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
     byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
   };
@@ -769,6 +775,10 @@
   var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 luminance illuminance energy pressure " +
     "battery batteryState batteryPercent battery_level Activity availability reachable position pct level brightness dim bri desired-temp desiredTemperature desired " +
     "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion").split(" ").concat(POWER_R);
+  // the readings chosen for the start page can have any name
+  function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
+  keepReading(S.tiles.inside);
+  keepReading(S.tiles.outside);
   var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE"];
   var LEAN_SETS = /^(on|off|toggle|pct|brightness|dim|bri|level|position|desired-temp|desiredTemperature|desired|up|down|open|close|opens|closes|stop|play|pause|scene|ct|color_temp)$/;
   var House = (function () {
@@ -1274,7 +1284,8 @@
     var parts = rooms.length ? ["room=(" + rooms.map(function (r) { return safe(r.name); }).join("|") + ")"] : [];
     var covered = {};
     rooms.forEach(function (r) { (S.byRoom[r.name] || []).forEach(function (n) { covered[n] = 1; }); });
-    S.favorites.concat(S.detail ? [S.detail] : []).forEach(function (n) { if (S.devices[n] && !covered[n]) parts.push(n); });
+    var shown = [S.tiles.inside, S.tiles.outside].map(function (x) { return String(x || "").split(":")[0]; });
+    S.favorites.concat(shown, S.detail ? [S.detail] : []).forEach(function (n) { if (S.devices[n] && !covered[n]) parts.push(n); });
     return parts.join(",") || ".*";
   }
   function listen(filter) {
@@ -1776,6 +1787,17 @@
     if (!u.search && !u.hash) return;
     e.preventDefault();
     go(u.href);
+  }
+  /* When it starts, FHEMWEB makes every link on the page load a whole new page,
+     also those Fresh UI has already drawn: they stay links of onLink. Links with
+     a command and those in devStateIcon are still FHEMWEB's. */
+  function ownLinks() {
+    var orig = window.FW_replaceLink;
+    if (typeof orig !== "function") return;
+    window.FW_replaceLink = function (a) {
+      if (app && app.contains(a) && a.hasAttribute("href") && !a.closest(".fhth-dsi") && !/[?&]cmd/.test(a.getAttribute("href"))) return undefined;
+      return orig.apply(this, arguments);
+    };
   }
   /* what FHEMWEB would show for this address (without running its scripts) */
   function classicPage(query) {
@@ -4098,6 +4120,9 @@
           var off = hushed(dev, "temperature");
           items.push({ icon: "thermometer", label: t(off ? "tempUse" : "tempNot"), fn: function () { ignore(dev, "temperature", !off); } });
         }
+        if (Tiles.measures(r, dev.R[r].v)) ["inside", "outside"].forEach(function (w) {
+          if (S.tiles[w] !== name + ":" + r) items.push({ icon: "house", label: t(w === "inside" ? "tileUseIn" : "tileUseOut"), fn: function () { Tiles.choose(w, name + ":" + r); } });
+        });
         if (History.missing(dev, r)) items.push({ icon: "chart-line", label: t("histRec"), fn: function () { recordReading(r); } });
         items.push({ icon: "trash-2", danger: true, label: t("readDel"), fn: function () { deleteReading(r); } });
         window.getSelection().removeAllRanges();
@@ -4971,6 +4996,138 @@
     open: { icon: "door-open", title: "listOpen", has: function (d) { return d.kind === "contact" && isOpen(d); } },
     power: { icon: "zap", title: "listPower", has: function (d) { return consumes(d) && wattsOf(d) > 0; }, text: function (d) { return watts(wattsOf(d)); }, by: function (a, b) { return wattsOf(b) - wattsOf(a); } }
   };
+  /* ---------- temperatures on top of the start page ----------
+     Inside: the average of the rooms or one sensor. Outside: one sensor, without
+     a choice one in a garden or on a balcony. The choice is "device:reading",
+     "none" hides the number, nothing leaves it to Fresh UI. */
+  var Tiles = (function () {
+    var NAME = { inside: "tileIn", outside: "tileOut" }, ICON = { inside: "thermometer", outside: "trees" };
+    // what is measured, not what is wanted, forecast or limited
+    var IS = "temp|outdoor|outside|aussen", NOT = "desired|target|set|soll|min|max|avg|mean|day|night|tomorrow|eco|comfort|boost|window|offset|alarm|limit|unit|state|status|time|hyst|fc[0-9]|forecast|cpu|chip";
+    function measures(reading, value) { return new RegExp(IS, "i").test(reading) && !new RegExp(NOT, "i").test(reading) && /^\s*-?\d+(\.\d+)?\s*(°?\s?C)?\s*$/.test(value); }
+    function deg(v) { return fmtNum1(v) + " °C"; }
+    function outsideSensor() {
+      var all = homeDevs(startRooms().filter(function (r) { return roomIcon(r.name) === "trees"; })).filter(function (d) { return d.kind === "sensor" && !isNaN(tempOf(d)) && reachOf(d) !== "dead"; });
+      all.sort(function (a, b) { return tempOf(a) - tempOf(b) || byName(a.name, b.name); });
+      return all[Math.floor((all.length - 1) / 2)];
+    }
+    /* { v: number, dev, reading, own: chosen by the user } or null: nothing to show */
+    function read(which) {
+      var own = S.tiles[which], dev, k;
+      if (own === "none") return null;
+      if (own) {
+        dev = S.devices[own.split(":")[0]]; k = own.split(":")[1];
+        // an old value of a sensor that is gone says nothing
+        return { own: true, dev: dev, reading: k, v: dev && !isDisabled(dev) && reachOf(dev) !== "dead" ? num(rv(dev, [k])) : NaN };
+      }
+      if (which === "outside") {
+        dev = outsideSensor();
+        return dev ? { dev: dev, reading: "temperature", v: tempOf(dev) } : null;
+      }
+      var rooms = warmRooms(startRooms()).map(function (r) { return roomFacts(r.name).temp; }).filter(function (x) { return !isNaN(x); });
+      return rooms.length ? { v: rooms.reduce(function (a, b) { return a + b; }, 0) / rooms.length } : null;
+    }
+    function sourceText(which) {
+      var own = S.tiles[which], now = read(which);
+      if (own === "none") return t("tileHidden");
+      if (own) return now.dev ? now.dev.alias + (now.reading === "temperature" ? "" : " · " + now.reading) : t("gone", { d: own.split(":")[0] });
+      return which === "inside" ? t("tileMean") : now ? now.dev.alias : t("tileNone");
+    }
+    function chip(which) {
+      var now = read(which), dev = now && now.dev;
+      if (!now) return "";
+      var href = which === "inside" ? fhemUrl("#fresh-list/temps") : dev ? detailUrl(dev.name) : "#", text = which === "inside" ? deg(now.v) : t("outsideDeg", { v: deg(now.v) });
+      return '<a class="fhth-chip' + (isNaN(now.v) ? " warn" : "") + '" data-key="' + which + '" data-hold="' + which + '"' + (which === "outside" ? ' data-st="outside"' : "") + ' href="' + esc(href) + '" title="' + esc(t(NAME[which]) + ": " + sourceText(which)) + '">' + ic(ICON[which], "sm") + " <b>" + esc(text) + "</b></a>";
+    }
+    /* both choices as rows, for the list of temperatures and the settings */
+    function rows() {
+      return ["inside", "outside"].map(function (w) {
+        var now = read(w);
+        return '<button type="button" class="fhth-row fhth-tilerow" data-key="tile-' + w + '" data-tile="' + w + '">' + ic(ICON[w]) + '<span class="n">' + esc(t(NAME[w])) + "<small>" + esc(sourceText(w)) + '</small></span><span class="s">' + (now ? esc(deg(now.v)) : "") + "</span>" + ic("chevron-right", "sm go") + "</button>";
+      }).join("");
+    }
+    function bind(box, done) { box.addEventListener("click", function (e) { var b = e.target.closest("[data-tile]"); if (b) pick(b.getAttribute("data-tile"), done); }); }
+    function choose(which, sensor, done) {
+      var old = S.tiles[which] || "";
+      return setModule("temperature", which + (sensor ? " " + sensor : "")).then(function (res) {
+        if (String(res || "").trim()) { toast(String(res).trim(), true); return null; }
+        S.tiles[which] = sensor;
+        keepReading(sensor);
+        return (sensor && sensor !== "none" ? loadDevices(sensor.split(":")[0]).catch(function () { return null; }) : Promise.resolve()).then(function () {
+          listen(homeFilter());
+          House.save();
+          if (S.redraw) S.redraw();
+          if (done) done();
+          toast(t("tileSet", { w: t(NAME[which]), d: sourceText(which) }), false, function () { choose(which, old, done); });
+        });
+      }, function (e) { toast(whyText(e), true); });
+    }
+    function menu(which, x, y) {
+      var items = [{ icon: "pencil", label: t("tilePick"), fn: function () { pick(which); } }];
+      if (S.tiles[which]) items.push({ icon: "rotate-ccw", label: t(which === "inside" ? "tileMean" : "tileGarden"), fn: function () { choose(which, ""); } });
+      items.push({ icon: "x", label: t("tileHide"), fn: function () { choose(which, "none"); } });
+      popMenu({ getBoundingClientRect: function () { return { top: y, bottom: y, right: x + 260 }; } }, items);
+    }
+    /* every reading in FHEM that measures a temperature: [device, reading, value] */
+    function sensors() {
+      var known = function () {
+        var out = [];
+        (S.list || []).forEach(function (d) { CUR_TEMP.forEach(function (k) { if (d.R[k] && measures(k === "current" ? "temp" : k, d.R[k].v) && (k !== "current" || d.kind === "thermostat")) out.push([d.name, k, d.R[k].v]); }); });
+        return out;
+      };
+      return cmd('{ my @out;; foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d));; my $r = $defs{$d}{READINGS} || {};; foreach my $k (sort keys %$r) {' +
+        " next if($k !~ m/" + IS + "/i || $k =~ m/" + NOT + "/i || ref($r->{$k}) ne 'HASH');; my $v = $r->{$k}{VAL} // '';; push(@out, [$d, $k, $1]) if($v =~ m/^\\s*(-?[0-9]+([.][0-9]+)?)[^0-9]{0,5}$/) } } toJSON(\\@out) }").then(function (text) {
+        var res = JSON.parse(text);
+        return Array.isArray(res) ? res : known();
+      }).catch(known);
+    }
+    function pick(which, done) {
+      var all = null, found = [], gone = false;
+      var o = overlay('<div class="fhth-palette fhth-attrdlg" role="dialog" aria-modal="true" aria-label="' + esc(t(NAME[which])) + '"><div class="fhth-palin">' + ic("search") + '<input type="text" autocomplete="off" placeholder="' + esc(t("tileSearch")) + '" aria-label="' + esc(t("tileSearch")) + '"><button class="fhth-iconbtn" data-a="close" aria-label="' + esc(t("cancel")) + '">' + ic("x", "sm") +
+        '</button></div><div class="fhth-pallist"><div class="fhth-empty">' + esc(t("tileLoad")) + "</div></div></div>", function () { gone = true; });
+      var dlg = q(".fhth-attrdlg", o.el), field = q("input", dlg);
+      var item = function (value, title, sub, right) {
+        var i = found.push(value) - 1;
+        return '<button type="button" class="fhth-palitem' + ((S.tiles[which] || "") === value ? " sel" : "") + '" data-i="' + i + '"><div class="tx"><div class="t">' + esc(title) + '</div><div class="d">' + esc(sub) + "</div></div>" + (right ? '<div class="r"><span class="now">' + esc(right) + "</span></div>" : "") + "</button>";
+      };
+      var draw = function () {
+        if (gone || !all) return;
+        var words = field.value.toLowerCase().split(/\s+/).filter(Boolean), html = "", now = S.tiles[which];
+        found = [];
+        if (!words.length) html = item("", t(which === "inside" ? "tileMean" : "tileGarden"), "") + item("none", t("tileHide"), "");
+        var hits = all.filter(function (x) { return words.every(function (w) { return x.text.indexOf(w) >= 0; }); });
+        html += hits.slice(0, 80).map(function (x) { return item(x.key, x.dev.alias, [placeOf(x.dev), x.reading === "temperature" ? "" : x.reading, x.dev.alias === x.dev.name ? "" : x.dev.name].filter(Boolean).join(" · "), deg(num(x.v))); }).join("");
+        q(".fhth-pallist", dlg).innerHTML = '<div class="fhth-palgrp"><div class="gl">' + esc(t(NAME[which])) + "</div>" + html + "</div>" + (hits.length ? "" : '<div class="fhth-empty">' + esc(t("tileNoHit")) + "</div>") +
+          (hits.length > 80 ? '<div class="fhth-empty">' + esc(t("nMore", { n: hits.length - 80 })) + "</div>" : "");
+        var sel = now && q(".fhth-palitem.sel", dlg);
+        if (sel && !words.length) sel.scrollIntoView({ block: "nearest" });
+      };
+      sensors().then(function (list) {
+        var far = function (d) { return (d.room || "").split(",").some(function (r) { return roomIcon(r.trim()) === "trees"; }) ? 0 : 1; };
+        all = list.filter(function (x) { return S.devices[x[0]] && !isDisabled(S.devices[x[0]]); }).map(function (x) {
+          var d = S.devices[x[0]];
+          return { key: x[0] + ":" + x[1], dev: d, reading: x[1], v: x[2], far: far(d), text: [d.name, d.alias, d.room, x[1], d.type].join(" ").toLowerCase() };
+        });
+        all.sort(function (a, b) { return (which === "outside" ? a.far - b.far : b.far - a.far) || byName(placeOf(a.dev), placeOf(b.dev)) || byName(a.dev.alias, b.dev.alias) || byName(a.reading, b.reading); });
+        draw();
+      });
+      field.addEventListener("input", draw);
+      if (window.innerWidth > 820) field.focus(); // no keyboard over the list on the phone
+      dlg.addEventListener("click", function (e) {
+        if (e.target.closest("[data-a=close]")) { o.close(); return; }
+        var b = e.target.closest("[data-i]");
+        if (b) { o.close(); choose(which, found[+b.getAttribute("data-i")], done); }
+      });
+    }
+    /* a tap on the outdoor temperature: its curve, without a sensor the choice */
+    function open(which) {
+      var now = read(which);
+      if (!now || !now.dev) pick(which);
+      else if (now.dev.kind === "sensor" && now.reading === "temperature") openSheet(now.dev);
+      else go(detailUrl(now.dev.name));
+    }
+    return { chip: chip, rows: rows, bind: bind, menu: menu, open: open, choose: choose, measures: measures };
+  })();
   // a meter at 0.4 W is not off
   function watts(w) { return fmtNum(w, w > 0 && w < 10 ? 1 : 0) + " W"; }
   function renderList(kind) {
@@ -4984,7 +5141,7 @@
       now.forEach(function (d) { stay[d.name] = 1; });
       var shown = devs.filter(function (d) { return stay[d.name] && !(kind === "temps" && hushed(d, "temperature")); }).sort(function (a, b) { return list.by && list.by(a, b) || byName(placeOf(a), placeOf(b)) || byName(a.alias, b.alias); });
       var sum = kind === "power" ? fmtNum(factsOf(now).power, 0) + " W" : t(kind === "on" ? "nOn" : kind === "open" ? "nOpen" : "nLeft", { n: now.length });
-      return pageHead(title, esc(sum)) + '<div class="fhth-g fhth-rows single">' + (shown.length ? shown.map(function (d) { return rowHtml(d, { room: placeOf(d), text: list.text && list.has(d) ? list.text(d) : "" }); }).join("") : '<div class="fhth-empty">' + esc(t("listNone")) + "</div>") + offHtml(kind === "temps" ? devs.filter(function (d) { return hushed(d, "temperature") && !isNaN(ownTemp(d)); }) : []) + "</div>";
+      return pageHead(title, esc(sum)) + (kind === "temps" ? groupHtml("house", t("tileOnStart"), "", Tiles.rows()) : "") + '<div class="fhth-g fhth-rows single">' + (shown.length ? shown.map(function (d) { return rowHtml(d, { room: placeOf(d), text: list.text && list.has(d) ? list.text(d) : "" }); }).join("") : '<div class="fhth-empty">' + esc(t("listNone")) + "</div>") + offHtml(kind === "temps" ? devs.filter(function (d) { return hushed(d, "temperature") && !isNaN(ownTemp(d)); }) : []) + "</div>";
     };
     var offHtml = function (off) {
       return !off.length ? "" : '<button class="fhth-rest" data-key="off" data-tempoff aria-expanded="' + showOff + '"><span>' + esc(t("tempOff", { n: off.length })) + "</span>" + ic(showOff ? "chevron-up" : "chevron-down", "sm") + "</button>" +
@@ -4998,6 +5155,7 @@
     bindCards(box);
     S.redraw = function () { redrawInto(box, draw()); };
     S.listeners.push(S.redraw);
+    Tiles.bind(box);
   }
   /* a problem and its button; on the phone the text stands below the name, the button needs the place */
   function needRow(x, known) {
@@ -5032,9 +5190,8 @@
           '<button class="fhth-iconbtn" data-st="hidehint" title="' + esc(t("hideHint")) + '" aria-label="' + esc(t("hideHint")) + '">' + ic("x", "sm") + "</button></div>";
       }
       var devs = homeDevs(home), f = factsOf(devs), known = [], need = needsYou(devs, known), favs = favDevs(), last = recentHtml(), most = often.filter(function (d) { return favs.indexOf(d) < 0; }).slice(0, 6);
-      var inside = warmRooms(home).map(function (r) { return roomFacts(r.name).temp; }).filter(function (x) { return !isNaN(x); });
       var chips = "", chip = function (kind, icon, text, cls) { chips += '<a class="fhth-chip' + (cls || "") + '" data-key="' + kind + '" href="' + esc(fhemUrl("#fresh-list/" + kind)) + '" title="' + esc(t(LISTS[kind].title)) + '">' + ic(icon, "sm") + " <b>" + esc(text) + "</b></a>"; };
-      if (inside.length) chip("temps", "thermometer", fmtNum1(inside.reduce(function (a, b) { return a + b; }, 0) / inside.length) + " °C");
+      chips += Tiles.chip("inside") + Tiles.chip("outside");
       if (f.lights) chip("on", "lightbulb", t("nOn", { n: f.lightsOn }), f.lightsOn ? " lit" : "");
       if (f.contacts) chip("open", f.open.length ? "door-open" : "door-closed", f.open.length ? t("nOpen", { n: f.open.length }) : t("allShut"), f.open.length ? " warn" : "");
       if (f.hasPower) chip("power", "zap", fmtNum(f.power, 0) + " W");
@@ -5059,8 +5216,11 @@
     S.listeners.push(redraw);
     S.redraw = redraw;
     S.timers.push(setInterval(redraw, 30000));
+    // right click or long press on a temperature
+    S.onHold = function (chip, x, y) { Tiles.menu(chip.getAttribute("data-hold"), x, y); };
     box.addEventListener("click", function (e) {
       var b = e.target.closest("[data-st]"), what = b && b.getAttribute("data-st");
+      if (what === "outside" && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); Tiles.open("outside"); return; }
       if (what === "ignore" || what === "unignore") { b.disabled = true; ignore(S.devices[b.getAttribute("data-name")], b.getAttribute("data-what"), what === "ignore").then(function () { b.disabled = false; }); }
       else if (what === "ignored") { showIgnored = !showIgnored; redraw(); }
       else if (what === "open") { if (!e.target.closest("a[href]")) go(b.getAttribute("data-url")); }
@@ -5397,6 +5557,7 @@
           var hid = hidden.indexOf(r) >= 0;
           return '<div class="rr' + (hid ? " hidden-room" : "") + '" draggable="true" data-room="' + esc(r) + '"><span class="g">' + ic("grip-vertical", "sm") + "</span>" + ic(roomIcon(r), "sm") + " " + esc(r) + '<span class="faint" style="margin-left:auto;font-size:12px">' + (hid ? esc(t("hidden")) : esc(t("devicesN", { n: roomCount(r) || 0 }))) + '</span><button class="faint" data-hide="' + esc(r) + '">' + ic(hid ? "eye-off" : "eye", "sm") + "</button></div>";
         }).join("") + "</div></div>" +
+        '<div class="fhth-card fhth-setsec"><h2>' + esc(t("tileOnStart")) + '</h2><div class="desc">' + esc(t("tileDesc")) + '</div><div class="fhth-rows">' + Tiles.rows() + "</div></div>" +
         '<div class="fhth-card fhth-setsec"><h2>' + esc(t("theme")) + '</h2><div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("themeOn")) + "<small>" + esc(t("themeOnHint")) + '</small></div><button class="fhth-toggle' + (inst.enabled ? " on" : "") + '" data-s="enabled"></button></div>' +
         '<div class="fhth-info">' + ic("info", "sm") + "<div>" + esc(t("themeInfo", { d: DEV })) + "</div></div></div>" +
         "</div></div>";
@@ -5413,6 +5574,7 @@
       draw();
     });
     draw();
+    Tiles.bind(box, function () { if (S.view === "settings") draw(); });
     // the page shows the colour while it is chosen, it is kept when the choice is done
     box.addEventListener("input", function (e) { if (e.target.matches("[data-s=colour]") && editing === S.web) applyLook(Object.assign({}, instOf(editing), { accent: e.target.value })); });
     box.addEventListener("change", function (e) { if (e.target.matches("[data-s=colour]")) { save(editing, { accent: e.target.value.toLowerCase() }); draw(); } });
@@ -5656,6 +5818,7 @@
       run(command, true);
     }, true);
     document.addEventListener("click", onLink);
+    ownLinks();
     window.addEventListener("popstate", onBack);
     window.addEventListener("pagehide", House.store);
     if (history.scrollRestoration) history.scrollRestoration = "manual";
