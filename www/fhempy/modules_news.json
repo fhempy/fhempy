@@ -1,10 +1,13 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.36.2",
-  "date": "2026-12-22",
+  "version": "2.36.3",
+  "date": "2026-12-23",
   "changes": [
-   "Attribute editor with syntax highlighting and live preview of devStateIcon"
+   "FHEM icons in the style of Material Design 3",
+   "Ignore unreachable devices, open the devices behind the numbers",
+   "Pages open faster, room filter, double-click edits, menu of a reading",
+   "Open search results again, recognize cur_power as watts, keep slider value visible"
   ],
   "added": {
    "version": "2.34.0",

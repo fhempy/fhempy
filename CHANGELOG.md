@@ -2,6 +2,33 @@
 
 <!-- version list -->
 
+## v2.36.3 (2026-12-23)
+
+### Bug Fixes
+
+- **core**: Set/get values with = are no longer named arguments
+  ([#1428](https://github.com/fhempy/fhempy/pull/1428),
+  [`70a192b`](https://github.com/fhempy/fhempy/commit/70a192b2117c908b3022b2abcdb7184893453d6f))
+
+- **fresh_ui**: Open search results again, recognize cur_power as watts, keep slider value visible
+  ([#1426](https://github.com/fhempy/fhempy/pull/1426),
+  [`904acb0`](https://github.com/fhempy/fhempy/commit/904acb0b7060ee5c932e04aa40f8d5155c54027d))
+
+### Features
+
+- **fresh_ui**: FHEM icons in the style of Material Design 3
+  ([#1430](https://github.com/fhempy/fhempy/pull/1430),
+  [`a03adec`](https://github.com/fhempy/fhempy/commit/a03adec0172d3f8265114289248594afcdcf82d7))
+
+- **fresh_ui**: Ignore unreachable devices, open the devices behind the numbers
+  ([#1427](https://github.com/fhempy/fhempy/pull/1427),
+  [`d7ea4ee`](https://github.com/fhempy/fhempy/commit/d7ea4ee4954694d2dfacb303e1a8cc1c4e2bb3cb))
+
+- **fresh_ui**: Pages open faster, room filter, double-click edits, menu of a reading
+  ([#1429](https://github.com/fhempy/fhempy/pull/1429),
+  [`eb1dd09`](https://github.com/fhempy/fhempy/commit/eb1dd09172927c06339389a1e2c5df2c7937fa75))
+
+
 ## v2.36.2 (2026-12-22)
 
 ### Features
