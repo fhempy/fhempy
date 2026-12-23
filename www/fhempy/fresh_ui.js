@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "ed5ec66208";
+  var CSS_HASH = "a21267eec0";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -103,7 +103,7 @@
     Object.keys(TONES).forEach(function (k) { var x = TONES[k]; out[k] = tone(seed.h + (x[0] === "t" ? 1.05 : x[0] === "q" ? Math.PI : 0), chroma[x[0]], x[dark ? 2 : 1]); });
     return out;
   }
-  var painted = "";
+  var painted = "", barColour = "";
   function paint(accent, dark) {
     if (painted === accent + dark) return;
     painted = accent + dark;
@@ -111,7 +111,7 @@
     Object.keys(scheme).forEach(function (k) { html.style.setProperty("--md-" + k, scheme[k]); });
     // the bar of the phone's browser
     if (!bar) { bar = document.createElement("meta"); bar.name = "theme-color"; document.head.appendChild(bar); }
-    bar.content = scheme[dark ? "surface" : "low"];
+    bar.content = barColour = scheme[dark ? "surface" : "low"];
   }
   function applyLook(inst) {
     inst = Object.assign({}, DEFAULTS, inst || {});
@@ -121,13 +121,28 @@
     html.classList.toggle("fhth-compact", inst.density === "compact");
   }
   applyLook(guess);
-  // the style of FHEMWEB sets it only in its ready function: too late for the first picture
-  if (!document.querySelector("meta[name=viewport]")) {
-    var viewport = document.createElement("meta");
-    viewport.name = "viewport";
-    viewport.content = "width=device-width, initial-scale=1.0, user-scalable=1";
-    document.head.appendChild(viewport);
-  }
+  /* The style of FHEMWEB sets the viewport and the colour of the phone's status
+     bar only in its ready function: too late for the first picture and with its
+     own colour. The tags of Fresh UI come first and stay the only ones. */
+  var headTags = (function () {
+    var own = document.querySelector("meta[name=viewport]");
+    if (!own) {
+      own = document.createElement("meta");
+      own.name = "viewport";
+      own.content = "width=device-width, initial-scale=1.0, user-scalable=1";
+      document.head.appendChild(own);
+    }
+    function tidy() {
+      if (!html.classList.contains("fhth")) return;
+      document.querySelectorAll("meta[name=viewport]").forEach(function (m) { if (m !== own) m.remove(); });
+      var bars = document.querySelectorAll("meta[name=theme-color]");
+      if (bars.length === 1 && bars[0].content === barColour) return;
+      bars.forEach(function (m, i) { if (i) m.remove(); else m.content = barColour; });
+    }
+    var watch = new MutationObserver(tidy);
+    watch.observe(document.head, { childList: true });
+    return watch;
+  })();
   /* The ready functions of FHEMWEB and other modules take most of the time until
      the first picture. They wait until the page of Fresh UI is painted. */
   var release = (function () {
@@ -277,7 +292,7 @@
         embed: "Diagramme & Ansichten", scene: "Szenen", generic: "Weitere Geräte", lock: "Schlösser",
         presence: "Anwesenheit", motion: "Bewegung", fan: "Lüfter" },
       playing: "Spielt", paused: "Pausiert", embedNote: "{t} aus FHEM, unverändert eingebettet",
-      control: "Steuerung", refresh: "Neu laden", allCmds: "Alle Befehle", lessCmds: "Weniger Befehle", cmdDirect: "Befehle", cmdValue: "Befehle mit Auswahl oder Wert", cmdTimer: "Zeitschaltung", cmdHelp: "Hilfe zu diesem Befehl", cmdSure: "„{c}“ wirklich ausführen?", run: "Ausführen",
+      attrGroups: ["Anzeige", "Werte und Ereignisse", "Gerät"], control: "Steuerung", refresh: "Neu laden", allCmds: "Alle Befehle", lessCmds: "Weniger Befehle", cmdDirect: "Befehle", cmdValue: "Befehle mit Auswahl oder Wert", cmdTimer: "Zeitschaltung", cmdHelp: "Hilfe zu diesem Befehl", cmdSure: "„{c}“ wirklich ausführen?", run: "Ausführen",
       today: "Heute", usedIn: "Verwendet in", values: "Werte", attributes: "Attribute", internals: "Internals",
       definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf", filterValues: "Werte filtern …",
       helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert",
@@ -362,7 +377,7 @@
         embed: "Charts & views", scene: "Scenes", generic: "More devices", lock: "Locks",
         presence: "Presence", motion: "Motion", fan: "Fans" },
       playing: "Playing", paused: "Paused", embedNote: "{t} from FHEM, embedded as is",
-      control: "Control", refresh: "Reload", allCmds: "All commands", lessCmds: "Fewer commands", cmdDirect: "Commands", cmdValue: "Commands with a choice or value", cmdTimer: "Timers", cmdHelp: "Help for this command", cmdSure: "Really run \"{c}\"?", run: "Run",
+      attrGroups: ["Display", "Values and events", "Device"], control: "Control", refresh: "Reload", allCmds: "All commands", lessCmds: "Fewer commands", cmdDirect: "Commands", cmdValue: "Commands with a choice or value", cmdTimer: "Timers", cmdHelp: "Help for this command", cmdSure: "Really run \"{c}\"?", run: "Run",
       today: "Today", usedIn: "Used in", values: "Values", attributes: "Attributes", internals: "Internals",
       definition: "Definition", eventsTab: "Events", history: "History", filterValues: "Filter values …",
       helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed",
@@ -456,8 +471,8 @@
       webCmd: "Schnellbefehle", "event-on-change-reading": "Nur Änderungen als Ereignis", "event-on-update-reading": "Ereignis bei jeder Aktualisierung",
       "event-min-interval": "Mindestabstand von Ereignissen", "event-aggregator": "Werte über einen Zeitraum zusammenfassen", stateFormat: "Darstellung des Zustands", icon: "Symbol des Geräts",
       sortby: "Sortierung im Raum", verbose: "Log-Stufe (0-5)", disable: "Gerät abschalten", comment: "Kommentar",
-      eventMap: "Befehle/Ereignisse umbenennen", userReadings: "Berechnete Readings", setList: "Befehle des Dummys",
-      readingList: "Readings des Dummys", genericDeviceType: "Geräteart für Sprachassistenten", IODev: "Gateway",
+      eventMap: "Befehle/Ereignisse umbenennen", userReadings: "Berechnete Readings", setList: "Befehle des Geräts",
+      readingList: "Readings des Geräts", genericDeviceType: "Geräteart für Sprachassistenten", IODev: "Gateway",
       widgetOverride: "Andere Bedienelemente", webCmdLabel: "Beschriftung der Schnellbefehle", cmdIcon: "Symbole für Befehle",
       devStateStyle: "CSS des Zustands", userattr: "Eigene Attribute", suppressReading: "Readings unterdrücken",
       "timestamp-on-change-reading": "Zeitstempel nur bei Änderung", oldreadings: "Vorherige Werte merken",
@@ -466,8 +481,8 @@
       webCmd: "Quick commands", "event-on-change-reading": "Events only on change", "event-on-update-reading": "Event on every update",
       "event-min-interval": "Minimum event interval", "event-aggregator": "Combine values over a period", stateFormat: "How the state is shown", icon: "Icon of the device",
       sortby: "Sort key in the room", verbose: "Log level (0-5)", disable: "Disable the device", comment: "Comment",
-      eventMap: "Rename commands/events", userReadings: "Calculated readings", setList: "Commands of the dummy",
-      readingList: "Readings of the dummy", genericDeviceType: "Device type for voice assistants", IODev: "Gateway",
+      eventMap: "Rename commands/events", userReadings: "Calculated readings", setList: "Commands of the device",
+      readingList: "Readings of the device", genericDeviceType: "Device type for voice assistants", IODev: "Gateway",
       widgetOverride: "Other controls", webCmdLabel: "Labels of the quick commands", cmdIcon: "Icons for commands",
       devStateStyle: "CSS of the state", userattr: "Own attributes", suppressReading: "Suppress readings",
       "timestamp-on-change-reading": "Timestamp only on change", oldreadings: "Keep previous values",
@@ -3692,9 +3707,16 @@
       }
       function attrRows() {
         var helpOf = function (a) { return docs ? docs.short(a) : ATTR_HELP[LANG][a]; };
-        var rowsHtml = Object.keys(dev.A).sort(byName).map(function (a) {
-          return "<div " + openAttrs("a:" + a, "fhth-attrrow") + '><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div class="v"><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (helpOf(a) ? ' <span class="help">· ' + esc(helpOf(a)) + "</span>" : "") +
-            '</div><div class="tools"><button title="' + esc(t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
+        var names = Object.keys(dev.A).sort(byName), parts = [[], [], []];
+        names.forEach(function (a) { parts[ATTR_SHOW.test(a) ? 0 : ATTR_EVENTS.test(a) ? 1 : 2].push(a); });
+        // a few attributes need no headings
+        var heads = names.length > 5 && parts.filter(function (p) { return p.length; }).length > 1;
+        var rowsHtml = parts.map(function (p, i) {
+          return (heads && p.length ? '<h3 class="fhth-attrgroup">' + esc(t("attrGroups")[i]) + "</h3>" : "") + p.map(function (a) {
+            var val = String(dev.A[a]), code = /^\s*\{|\n|[{;$]/.test(val);
+            return "<div " + openAttrs("a:" + a, "fhth-attrrow") + '><div class="k" title="' + esc(a) + '"><b>' + esc(a) + "</b>" + (helpOf(a) ? ' <span class="help">' + esc(helpOf(a)) + "</span>" : "") +
+              '</div><div class="v' + (code ? " code" : "") + '"><span class="fhth-attrval">' + esc(val) + '</span></div><div class="tools"><button title="' + esc(t("edit")) + '" aria-label="' + esc(a + ": " + t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" aria-label="deleteattr ' + esc(a) + '" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
+          }).join("");
         }).join("");
         return rowsHtml || '<div class="fhth-empty">–</div>';
       }
@@ -4188,6 +4210,9 @@
   /* ---------- set an attribute ----------
      First what (list with explanations, search in names and texts), then the
      value with the fitting input, suggestions and the help text of FHEM. */
+  // the parts of the list of attributes: how a device is shown, its values and events, all others
+  var ATTR_SHOW = /^(alias|room|group|icon|devStateIcon|devStateStyle|stateFormat|webCmd|webCmdLabel|cmdIcon|sortby|widgetOverride|showtime|column|genericDeviceType|comment)$/;
+  var ATTR_EVENTS = /^(event-|timestamp-on-|DbLog|userReadings$|oldreadings|suppressReading$|verbose$)/;
   var ATTR_OFTEN = ["alias", "room", "group", "icon", "webCmd", "devStateIcon", "stateFormat", "event-on-change-reading", "comment", "sortby"];
   function attrSpecs(dev) {
     var specs = {};
@@ -5343,11 +5368,10 @@
     if (!S.inst.enabled || !content && !q("#menu")) {
       html.classList.remove("fhth", "fhth-boot", "fhth-dark");
       cssLink.remove();
+      headTags.disconnect();
       release();
       return;
     }
-    // the styles of FHEMWEB set the colour of the browser bar, too
-    qa("meta[name=theme-color]", document).slice(1).forEach(function (m) { m.remove(); });
     painted = "";
     applyLook(S.inst);
     if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", function () { applyLook(S.inst); });
