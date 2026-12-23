@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "237eb0290e";
+  var CSS_HASH = "52cbd492d8";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -2373,7 +2373,7 @@
       state = valve !== undefined ? t("heating") + " · " + (LANG === "DE" ? "Ventil " : "Valve ") + String(valve).replace(/\s*%?$/, " %") :
         !isNaN(target) ? t("target") + " " + fmtNum(target, 1) + " °C" : stateText(dev);
       body = '<div class="fhth-tempctl">' + (dev.A.stateFormat ? "" : '<div class="fhth-big">' + (isNaN(cur) ? "–" : fmtNum(cur, 1)) + "<small>°C</small></div>") + '<div class="sp"></div>' +
-        (setName ? '<button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="-1">−</button><div style="font-weight:650">' + (isNaN(target) ? "–" : fmtNum(target, 1)) + '°</div><button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="1">+</button>' : "") + "</div>";
+        (setName ? '<button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="-1">−</button><div style="font-weight:600">' + (isNaN(target) ? "–" : fmtNum(target, 1)) + '°</div><button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="1">+</button>' : "") + "</div>";
     } else if (k === "sensor") {
       var sr = sensorReading(dev);
       var v = sensorValue(dev, sr);
@@ -3862,7 +3862,7 @@
         var phase = phaseOf(dev), bad = trouble(dev);
         if (phase === "late" || phase === "err") st = dev.P.text;
         return '<div class="fhth-bigic' + cls + '">' + devIcon(dev, "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
-          '</div><div class="facts">' + [dev.alias !== dev.name ? '<span class="mono">' + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + dev.fhempy : dev.type) + "</span>"].concat(rooms.map(function (r) {
+          '</div><div class="facts">' + [dev.alias !== dev.name ? "<span>" + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + dev.fhempy : dev.type) + "</span>"].concat(rooms.map(function (r) {
             return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
           '<div class="actions"><span class="desk">' + Net.html() + '</span><button class="fhth-iconbtn' + (fav() ? " on" : "") + '" data-dact="fav" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic("star", "sm") + '</button><button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
@@ -3969,9 +3969,9 @@
           }
         }
         return '<section class="fhth-g"><header>' + ic("history") + "<h2>" + esc(t("today")) + '</h2></header><div class="body">' +
-          (bars.length ? '<div class="fhth-hist">' + bars.join("") + '</div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--faint);margin-top:6px"><span>00:00</span><span>12:00</span><span>24:00</span></div>' +
-            '<div style="margin-top:12px;font-size:13px" class="muted">' + esc(t("onFor", { t: fmtNum(onHours, 1) + " h" })) + " · " + stateLines.length + " " + esc(t("eventsTab")) + "</div>"
-            : '<div class="muted" style="font-size:13px">' + stateLines.length + " " + esc(t("eventsTab")) + " · " + esc(stateLines[stateLines.length - 1].ev) + "</div>") + "</div></section>";
+          (bars.length ? '<div class="fhth-hist">' + bars.join("") + '</div><div style="display:flex;justify-content:space-between;font-size:var(--fs-s);color:var(--faint);margin-top:6px"><span>00:00</span><span>12:00</span><span>24:00</span></div>' +
+            '<div style="margin-top:12px;font-size:var(--fs-m)" class="muted">' + esc(t("onFor", { t: fmtNum(onHours, 1) + " h" })) + " · " + stateLines.length + " " + esc(t("eventsTab")) + "</div>"
+            : '<div class="muted" style="font-size:var(--fs-m)">' + stateLines.length + " " + esc(t("eventsTab")) + " · " + esc(stateLines[stateLines.length - 1].ev) + "</div>") + "</div></section>";
       }
       // sortable by name, value or time of the last change (newest first)
       var rsort = "name", rdir = 1;
@@ -4034,7 +4034,7 @@
       }
       function secBody(tab) {
         if (tab === "values") return (Object.keys(dev.R).length < 9 ? "" : '<div class="fhth-tabtools">' + '<label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label>' + '<button class="fhth-btn sm" data-dact="refresh" title="' + esc(t("refresh")) + '" aria-label="' + esc(t("refresh")) + '">' + ic("refresh-cw", "sm") + '</button><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed" title="' + esc(t("sortBy", { c: t("changed") })) + '" aria-label="' + esc(t("sortBy", { c: t("changed") })) + '">' + ic("clock", "sm") + '</button></div>') + '<div class="fhth-rtable">' + readingsTable("") + "</div>";
-        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:12px">' + esc(t(mouse() ? "attrHintDbl" : "attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("attrAdd")) + "</button></div>" + attrRows();
+        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:var(--fs-s)">' + esc(t(mouse() ? "attrHintDbl" : "attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("attrAdd")) + "</button></div>" + attrRows();
         if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
           Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + (isHtml(dev.I[k]) ? valueHtml(dev.I[k]) : esc(dev.I[k])) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-defbox"><div class="fhth-deftools"><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre></div>";
@@ -5341,7 +5341,7 @@
     var rowOf = function (n) {
       var d = info[n] || { alias: "", type: "", room: "" };
       return '<tr class="link" data-name="' + esc(n) + '" data-type="' + esc(d.type) + '" data-text="' + esc((n + " " + d.alias + " " + d.type + " " + d.room).toLowerCase()) + '">' +
-        '<td><div style="font-weight:600">' + esc(d.alias || n) + '</div><div class="mono faint" style="font-size:11.5px">' + esc(n) + "</div></td><td>" + esc(d.type) + "</td><td>" + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st">' + (d.I ? esc(stateText(d).slice(0, 120)) : "") + "</td></tr>";
+        '<td><div style="font-weight:600">' + esc(d.alias || n) + '</div><div class="faint" style="font-size:var(--fs-s)">' + esc(n) + "</div></td><td>" + esc(d.type) + "</td><td>" + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st">' + (d.I ? esc(stateText(d).slice(0, 120)) : "") + "</td></tr>";
     };
     // the first screen at once, the long rest right after it
     var added = 0, visit = S.visit;
@@ -5392,7 +5392,7 @@
         var i = r.Internals || {}, a = r.Attributes || {};
         var off = a.disable === "1";
         return '<div class="fhth-attrrow" style="grid-template-columns:minmax(0,1fr) auto auto" data-name="' + esc(r.Name) + '"><a href="' + esc(fhemUrl("?detail=" + encodeURIComponent(r.Name))) + '" style="min-width:0"><div style="display:flex;gap:8px;align-items:center">' + ic("workflow", "sm") + "<b>" + esc(a.alias || r.Name) +
-          '</b><span class="fhth-pill">' + esc(i.TYPE) + '</span><span class="fhth-pill ' + (off ? "" : "acc") + '">' + esc(String(i.STATE || "").slice(0, 30)) + '</span></div><div class="mono faint" style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(String(i.DEF || "").replace(/\s+/g, " ").slice(0, 160)) + "</div></a>" +
+          '</b><span class="fhth-pill">' + esc(i.TYPE) + '</span><span class="fhth-pill ' + (off ? "" : "acc") + '">' + esc(String(i.STATE || "").slice(0, 30)) + '</span></div><div class="faint" style="font-size:var(--fs-s);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(String(i.DEF || "").replace(/\s+/g, " ").slice(0, 160)) + "</div></a>" +
           (editor && i.TYPE === "DOIF" ? '<a class="fhth-btn sm" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(editor.name))) + '">' + esc(t("openEditor")) + "</a>" : "<span></span>") +
           '<button class="fhth-toggle' + (off ? "" : " on") + '" data-auto="' + esc(r.Name) + '" title="' + esc(t("active")) + '"></button></div>';
       }).join("") + "</div>";
@@ -5429,7 +5429,7 @@
       '<div class="fhth-tabtools"><label class="fhth-input">' + ic("list-filter", "sm") + '<input data-lf="text" value="' + esc(hashFilter) + '" placeholder="' + esc(t("filterEvents")) + '"></label>' +
       '<button class="fhth-chip active" data-lchip="all">' + esc(t("all")) + "</button>" + (lastRoom ? '<button class="fhth-chip" data-lchip="room">' + esc(lastRoom) + "</button>" : "") +
       '<button class="fhth-chip" data-lchip="changes">' + esc(t("onlyChanges")) + '</button><button class="fhth-btn sm" data-lpause>' + ic("pause", "sm") + " " + esc(t("pause")) + '</button></div><div class="fhth-evlist"></div></div>' +
-      '<div><div class="fhth-card" style="overflow:hidden"><div class="fhth-cardhead"><h2>' + ic("terminal", "sm") + " " + esc(t("commandLine")) + '</h2><div class="sp"></div><span class="faint" style="font-size:12px">' + esc(t("tabCompletes")) + "</span></div>" +
+      '<div><div class="fhth-card" style="overflow:hidden"><div class="fhth-cardhead"><h2>' + ic("terminal", "sm") + " " + esc(t("commandLine")) + '</h2><div class="sp"></div><span class="faint" style="font-size:var(--fs-s)">' + esc(t("tabCompletes")) + "</span></div>" +
       '<div class="fhth-console"></div><div class="fhth-cmdline"><span class="p">fhem&gt;</span><input type="text" autocomplete="off" spellcheck="false" placeholder="' + esc(t("enterCmd")) + '"><span class="fhth-kbd">Tab</span></div><div class="fhth-complete"></div></div>' +
       '<div class="fhth-card" style="margin-top:16px"><div class="fhth-cardhead"><h2>fhem.log</h2><div class="sp"></div><span class="fhth-chip">' + esc(t("level")) + ' <b class="fhth-verbose"></b></span></div><div class="fhth-minilog"></div></div></div></div>';
     var list = q(".fhth-evlist", box), ltab = "live", chip = "all", paused = false, logLines = [];
@@ -5512,7 +5512,7 @@
     function addOut(htmlText) { consoleBox.insertAdjacentHTML("beforeend", htmlText); consoleBox.scrollTop = consoleBox.scrollHeight; }
     function drawComps() {
       complete.innerHTML = comps.slice(0, 6).map(function (c, i) {
-        return '<button class="fhth-palitem' + (i === csel ? " sel" : "") + '" data-c="' + i + '" style="padding:6px 10px !important"><span class="mono">' + esc(c.title) + '</span><span class="faint" style="font-size:12px;margin-left:auto">' + esc(c.sub || "") + "</span></button>";
+        return '<button class="fhth-palitem' + (i === csel ? " sel" : "") + '" data-c="' + i + '" style="padding:6px 10px !important"><span class="mono">' + esc(c.title) + '</span><span class="faint" style="font-size:var(--fs-s);margin-left:auto">' + esc(c.sub || "") + "</span></button>";
       }).join("");
     }
     var suggest = debounce(function () {
@@ -5591,7 +5591,7 @@
       var hidden = String(a.hiddenroom || "").split(",").filter(Boolean);
       var order = S.rooms.map(function (r) { return r.name; });
       var notif = findType("fhempy", "notifications"), bindings = findType("BindingsIo"), backup = findType("fhempy", "github_backup");
-      box.innerHTML = pageHead(t("settings"), esc(t("surfaceFor", { w: "" })) + '<span class="mono">' + esc(editing) + "</span>",
+      box.innerHTML = pageHead(t("settings"), esc(t("surfaceFor", { w: "" })) + "<b>" + esc(editing) + "</b>",
         webs.length > 1 ? '<label class="fhth-input" style="flex:none;min-width:180px">' + ic("monitor", "sm") + '<select class="fhth-field" data-s="web" style="border:0!important;background:transparent!important;padding:7px 0!important">' + webs.map(function (w) { return '<option value="' + esc(w.name) + '"' + (w.name === editing ? " selected" : "") + ">" + esc(w.name) + (w.port ? " (Port " + esc(w.port) + ")" : "") + "</option>"; }).join("") + "</select></label>" : "") +
         '<div class="fhth-setwrap"><div class="fhth-subnav">' + navLink(fhemUrl("#fresh-settings"), "palette", t("surface"), true) +
         link(fhemUrl("?detail=" + encodeURIComponent(editing)), "lock", t("access")) + link(notif && fhemUrl("?detail=" + encodeURIComponent(notif.name)), "bell", t("notifications")) +
@@ -5608,7 +5608,7 @@
         '<select class="fhth-field" data-s="start" style="border:0!important;background:transparent!important;padding:7px 0!important"><option value="">' + esc(t("overview")) + "</option>" + order.map(function (r) { return '<option value="' + esc(r) + '"' + (a.defaultRoom === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select></label></div>" +
         '<div class="fhth-roomlist" style="margin-top:6px">' + order.concat(hidden.filter(function (h) { return order.indexOf(h) < 0; })).map(function (r) {
           var hid = hidden.indexOf(r) >= 0;
-          return '<div class="rr' + (hid ? " hidden-room" : "") + '" draggable="true" data-room="' + esc(r) + '"><span class="g">' + ic("grip-vertical", "sm") + "</span>" + ic(roomIcon(r), "sm") + " " + esc(r) + '<span class="faint" style="margin-left:auto;font-size:12px">' + (hid ? esc(t("hidden")) : esc(t("devicesN", { n: roomCount(r) || 0 }))) + '</span><button class="faint" data-hide="' + esc(r) + '">' + ic(hid ? "eye-off" : "eye", "sm") + "</button></div>";
+          return '<div class="rr' + (hid ? " hidden-room" : "") + '" draggable="true" data-room="' + esc(r) + '"><span class="g">' + ic("grip-vertical", "sm") + "</span>" + ic(roomIcon(r), "sm") + " " + esc(r) + '<span class="faint" style="margin-left:auto;font-size:var(--fs-s)">' + (hid ? esc(t("hidden")) : esc(t("devicesN", { n: roomCount(r) || 0 }))) + '</span><button class="faint" data-hide="' + esc(r) + '">' + ic(hid ? "eye-off" : "eye", "sm") + "</button></div>";
         }).join("") + "</div></div>" +
         '<div class="fhth-card fhth-setsec"><h2>' + esc(t("tileOnStart")) + '</h2><div class="desc">' + esc(t("tileDesc")) + '</div><div class="fhth-rows">' + Tiles.rows() + "</div></div>" +
         '<div class="fhth-card fhth-setsec"><h2>' + esc(t("theme")) + '</h2><div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("themeOn")) + "<small>" + esc(t("themeOnHint")) + '</small></div><button class="fhth-toggle' + (inst.enabled ? " on" : "") + '" data-s="enabled"></button></div>' +
