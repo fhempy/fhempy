@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "8261074e42";
+  var CSS_HASH = "237eb0290e";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -380,7 +380,7 @@
       nowIgnored: { unreachable: "{d} wird ignoriert, bis es wieder erreichbar war", open: "{d} wird ignoriert, bis es geschlossen war", battery: "{d} wird ignoriert, bis die Batterie wieder gut war", temperature: "{d} zählt nicht mehr für die Raumtemperatur" },
       tileIn: "Innentemperatur", tileOut: "Außentemperatur", tileMean: "Durchschnitt aller Räume", tileGarden: "Automatisch: Sensor in einem Außenraum", tileNone: "Kein Sensor gewählt", tileHide: "Nicht anzeigen", tileHidden: "Wird nicht angezeigt",
       tilePick: "Sensor auswählen", tileSearch: "Sensor suchen", tileLoad: "Sensoren werden gesucht …", tileNoHit: "Kein passender Sensor.", tileOnStart: "Auf der Startseite", tileDesc: "Welche Temperaturen oben auf der Startseite stehen", tileUseIn: "Als Innentemperatur auf der Startseite", tileUseOut: "Als Außentemperatur auf der Startseite",
-      tileSet: "{w}: {d}", outsideDeg: "{v} außen",
+      logOpen: "Öffnen", tileSet: "{w}: {d}", outsideDeg: "{v} außen",
       tempNot: "Nicht für die Raumtemperatur verwenden", tempUse: "Für die Raumtemperatur verwenden", tempAgain: "{d} zählt wieder für die Raumtemperatur", tempOff: "{n} nicht verwendet", nIgnored: "{n} ignoriert", showAgain: "Wieder melden", fineElse: "Sonst alles in Ordnung.", nMore: "{n} weitere", allFine: "Alles in Ordnung: kein Fenster offen, keine Batterie schwach, alle Geräte erreichbar.", allUnknown: "Wird geprüft …",
       recentTitle: "Zuletzt passiert", recentNone: "Noch nichts, seit du hier bist.", byYou: "von dir", agoShort: "vor {t}", gone: "{d} gibt es nicht (mehr)."
     },
@@ -470,7 +470,7 @@
       nowIgnored: { unreachable: "{d} is ignored until it was reachable again", open: "{d} is ignored until it was closed", battery: "{d} is ignored until the battery was fine again", temperature: "{d} no longer counts for the room temperature" },
       tileIn: "Indoor temperature", tileOut: "Outdoor temperature", tileMean: "Average of all rooms", tileGarden: "Automatic: sensor in an outdoor room", tileNone: "No sensor chosen", tileHide: "Do not show", tileHidden: "Not shown",
       tilePick: "Choose a sensor", tileSearch: "Search a sensor", tileLoad: "Looking for sensors …", tileNoHit: "No matching sensor.", tileOnStart: "On the start page", tileDesc: "The temperatures on top of the start page", tileUseIn: "Use as indoor temperature on the start page", tileUseOut: "Use as outdoor temperature on the start page",
-      tileSet: "{w}: {d}", outsideDeg: "{v} outside",
+      logOpen: "Open", tileSet: "{w}: {d}", outsideDeg: "{v} outside",
       tempNot: "Do not use for the room temperature", tempUse: "Use for the room temperature", tempAgain: "{d} counts for the room temperature again", tempOff: "{n} not used", nIgnored: "{n} ignored", showAgain: "Report again", fineElse: "Everything else is fine.", nMore: "{n} more", allFine: "All fine: no window open, no battery low, all devices reachable.", allUnknown: "Checking …",
       recentTitle: "Last events", recentNone: "Nothing yet since you came here.", byYou: "by you", agoShort: "{t} ago", gone: "{d} does not exist (any more)."
     }
@@ -516,6 +516,40 @@
   };
 
   /* ---------- helpers ---------- */
+  /* a value with HTML is drawn as such: <html>...</html> as it is, like FHEMWEB
+     does it. Other values with tags may come from anywhere, so they only keep
+     the tags for text and tables and links to web pages. */
+  var RICH = /<(?:b|i|u|em|strong|small|big|sub|sup|span|font|div|p|br|hr|a|ul|ol|li|table|thead|tbody|tr|td|th|pre|code|h[1-6])\b[^<>]*>/i,
+    RICH_KEEP = /^(?:B|I|U|EM|STRONG|SMALL|BIG|SUB|SUP|SPAN|FONT|DIV|P|BR|HR|A|UL|OL|LI|TABLE|THEAD|TBODY|TR|TD|TH|PRE|CODE|H[1-6])$/,
+    RICH_BLOCK = /<(?:div|p|br|hr|ul|ol|table|pre|img|svg|h[1-6])\b/i;
+  function isHtml(v) { return /^\s*<html>[^]*<\/html>\s*$/i.test(v); }
+  function safeHtml(text) {
+    var body = new DOMParser().parseFromString(text, "text/html").body;
+    qa("*", body).forEach(function (n) {
+      if (/^(?:SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(n.tagName)) { n.remove(); return; }
+      if (!RICH_KEEP.test(n.tagName)) { n.replaceWith.apply(n, Array.from(n.childNodes)); return; }
+      Array.from(n.attributes).forEach(function (a) {
+        var link = a.name === "href" && /^https?:\/\//i.test(a.value);
+        if (!link && !/^(?:color|colspan|rowspan|align|title)$/.test(a.name)) n.removeAttribute(a.name);
+      });
+      if (n.tagName === "A") { n.target = "_blank"; n.rel = "noopener noreferrer"; }
+    });
+    return body.innerHTML;
+  }
+  function valueHtml(v) {
+    v = String(v === undefined || v === null ? "" : v);
+    var own = isHtml(v);
+    if (!own && !RICH.test(v)) return esc(v);
+    return '<div class="fhth-rich' + (RICH_BLOCK.test(v) ? " fhth-richbox" : "") + '">' + (own ? v.trim().slice(6, -7) : safeHtml(v)) + "</div>";
+  }
+  /* the text of such a value, for one line, the filter and the order */
+  function plainValue(v) {
+    v = String(v === undefined || v === null ? "" : v);
+    if (!isHtml(v) && !RICH.test(v)) return v;
+    var body = new DOMParser().parseFromString(v.replace(/<(?=\/?(?:div|p|br|tr|td|th|li|h[1-6])\b)/gi, " <"), "text/html").body;
+    qa("script, style", body).forEach(function (n) { n.remove(); });
+    return body.textContent.replace(/\s+/g, " ").trim();
+  }
   function esc(v) {
     return String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -769,7 +803,7 @@
      All devices with the few values rooms and the start page need, in one
      request, kept up to date by the live channel. Pages are drawn from here
      at once. A copy in the browser draws the first page before FHEM answered. */
-  var LEAN_A = "room alias group genericDeviceType icon devStateIcon stateFormat webCmd webCmdLabel cmdIcon sortby disable column fixedrange fixedoffset SVGcache title".split(" ");
+  var LEAN_A = "room alias group genericDeviceType icon devStateIcon stateFormat webCmd webCmdLabel cmdIcon sortby disable column fixedrange fixedoffset SVGcache title logtype".split(" ");
   // the current power in W, the first one present counts (the same names as in the dashboard)
   var POWER_R = ["power", "cur_power", "current_power", "currentPower", "actPower", "ENERGY_Power"];
   var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 luminance illuminance energy pressure " +
@@ -779,7 +813,7 @@
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
   keepReading(S.tiles.inside);
   keepReading(S.tiles.outside);
-  var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE"];
+  var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE", "currentlogfile"];
   var LEAN_SETS = /^(on|off|toggle|pct|brightness|dim|bri|level|position|desired-temp|desiredTemperature|desired|up|down|open|close|opens|closes|stop|play|pause|scene|ct|color_temp)$/;
   var House = (function () {
     // FORMAT: count up when the copy is built differently, an update alone keeps it
@@ -922,7 +956,7 @@
         LEAN_R.forEach(function (k) { if (d.R[k]) R[k] = d.R[k]; });
         var web = String(d.A.webCmd || "").split(":");
         Object.keys(d.sets).forEach(function (k) { if (LEAN_SETS.test(k) || web.indexOf(k) >= 0) sets[k] = d.sets[k]; });
-        return [d.name, { TYPE: d.I.TYPE, STATE: String(d.I.STATE || "").slice(0, 400), FHEMPYTYPE: d.I.FHEMPYTYPE }, A, R, d.hasSets ? sets : 0, d.sig];
+        return [d.name, { TYPE: d.I.TYPE, STATE: String(d.I.STATE || "").slice(0, 400), FHEMPYTYPE: d.I.FHEMPYTYPE, currentlogfile: d.I.currentlogfile }, A, R, d.hasSets ? sets : 0, d.sig];
       });
       try { localStorage.setItem(KEY, JSON.stringify({ f: FORMAT, v: VERSION, time: Date.now(), devs: devs, flags: S.flags, technical: S.technical, recent: S.recent })); } catch (e) { try { localStorage.removeItem(KEY); } catch (e2) { /* none */ } }
     }
@@ -1127,11 +1161,23 @@
     var s = String(v), k = s.trim().toLowerCase().replace(/[\s_-]/g, "");
     return LANG === "DE" && STATE_DE[k] ? STATE_DE[k] : s;
   }
+  /* a FileLog: the file it writes to and a button for each way to show it.
+     FHEMWEB has a table of all files for it, they are on its own page. */
+  function logFile(dev) { return String(dev.I.currentlogfile || "").replace(/^.*\//, ""); }
+  function logHtml(dev) {
+    var file = logFile(dev);
+    if (dev.type !== "FileLog" || !file) return "";
+    return String(dev.A.logtype || "text").split(",").map(function (x) {
+      var type = x.split(":")[0].trim(), name = type === "text" ? t("logOpen") : x.split(":")[1] || type;
+      return type ? '<a class="fhth-rowbtn" href="' + esc(root + "/FileLog_logWrapper&dev=" + encodeURIComponent(dev.name) + "&type=" + encodeURIComponent(type) + "&file=" + encodeURIComponent(file)) + '" title="' + esc(file) + '" aria-label="' + esc(dev.alias + ": " + name) + '">' + esc(name) + "</a>" : "";
+    }).join("");
+  }
   function stateText(dev) {
     var s = String(dev.I.STATE !== undefined ? dev.I.STATE : stateOf(dev));
     // stateFormat is the text of the user: as it is, only without HTML
     if (dev.A.stateFormat) return s.replace(/<(style|script)[^>]*>[^]*?<\/\1>/gi, "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&deg;/g, "°").replace(/\s+/g, " ").trim();
     s = s.replace(/<[^>]*>/g, "");
+    if (dev.type === "FileLog" && s === "active") return logFile(dev);
     return dev.kind === "contact" && /^(true|false|1|0)$/i.test(s.trim()) ? t(isOpen(dev) ? "open" : "closed") : trState(s);
   }
   var EMBED_TYPES = { SVG: 1, weblink: 1, readingsGroup: 1, readingsHistory: 1, FLOORPLAN: 1, InfoPanel: 1, Spotify: 0 };
@@ -1209,6 +1255,7 @@
     if (k === "media") return /tv|fernseh/i.test(dev.alias) ? "tv" : "speaker";
     if (k === "sensor") { var r = sensorReading(dev); return r ? r[1] : "gauge"; }
     if (k === "automation") return "workflow";
+    if (dev.type === "FileLog" || dev.type === "DbLog") return "file-text";
     if (k === "embed") return "chart-line";
     if (k === "scene") return "sparkles";
     if (k === "lock") return isOn(dev) ? "lock-open" : "lock";
@@ -1744,9 +1791,11 @@
     S.early = true;
     try { route(null); } catch (e) { if (window.console) console.error("fresh_ui", e); } finally { S.early = false; }
   }
+  /* pages of FHEMWEB with an address of their own, e.g. the text of a log file */
+  function otherPage() { return location.pathname.replace(/\/+$/, "") !== root; }
   /* is all of this page in the memory, so what FHEMWEB made is not needed? */
   function known() {
-    if (S.pageNode || S.cmd || !S.setsReady) return false;
+    if (S.pageNode || S.cmd || otherPage() || !S.setsReady) return false;
     if (/^#fresh-/.test(location.hash)) return true;
     var icon = function (d) { return d.A.devStateIcon && !DSI[d.name]; };
     if (S.detail) { var d = S.devices[S.detail]; return !!d && S.flags[typeKey(d)] === "plain" && !icon(d); }
@@ -2237,6 +2286,7 @@
       s = stateText(dev);
       if (k !== "automation") {
         if (canSwitch) { if (on) cls = " on"; ctl = toggleHtml(on, dev.alias); }
+        else if ((ctl = logHtml(dev)) && s === logFile(dev)) s = ""; // the name needs the place
       }
     }
     if (dev.A.stateFormat) s = formatted(dev);
@@ -2350,6 +2400,8 @@
     } else {
       if (on) cls += " on";
       if (/^[^\s\d]+$/.test(state) && iconTells(dev)) state = "";
+      var logs = logHtml(dev);
+      if (logs) body = '<div class="cmds">' + logs + "</div>";
     }
     if (dev.A.stateFormat) {
       state = formatted(dev);
@@ -3029,7 +3081,7 @@
       var parts = panelParts(dev);
       redrawInto(q(".ctl", sheet), (parts.items ? '<div class="fhth-ctlgrid">' + parts.items + "</div>" : "") + parts.quick);
       var drawn = mainReadings(dev), vals = sensorsOf(dev).map(function (r) { return r[0]; }).concat(["batteryPercent", "batteryState"]).filter(function (k, i, a) { return dev.R[k] && a.indexOf(k) === i && drawn.indexOf(k) < 0; }).slice(0, 6);
-      redrawInto(q(".vals", sheet), dev.kind === "sensor" || dev.kind === "thermostat" ? vals.map(function (k) { return '<div class="fhth-row"><span class="n">' + esc(k) + '</span><span class="s">' + esc(dev.R[k].v) + "</span></div>"; }).join("") : "");
+      redrawInto(q(".vals", sheet), dev.kind === "sensor" || dev.kind === "thermostat" ? vals.map(function (k) { return '<div class="fhth-row"><span class="n">' + esc(k) + '</span><span class="s">' + esc(plainValue(dev.R[k].v)) + "</span></div>"; }).join("") : "");
     };
     draw();
     placeDsi(sheet);
@@ -3147,7 +3199,7 @@
     return { parts: parts, order: order, zoom: zoom };
   }
   function needsEmbed(dev, tr) {
-    if (Plots.is(dev)) return false; // drawn here
+    if (Plots.is(dev) || dev.type === "FileLog") return false; // drawn here
     if (dev.kind === "embed") return true;
     if (!tr) return false;
     var cell = tr.querySelector("td[informId]") || tr.cells[1];
@@ -3256,7 +3308,7 @@
         s.devs.forEach(function (d) { var k = rowKind(d); count[k] = (count[k] || 0) + 1; });
         s.kind = Object.keys(count).sort(function (a, b) { return count[b] - count[a]; })[0];
       }
-      s.icon = ROW_ICON[s.kind];
+      s.icon = s.devs.every(function (d) { return iconOf(d) === "file-text"; }) ? "file-text" : ROW_ICON[s.kind];
     });
     return sortGroups(list, groupOrder);
   }
@@ -3928,11 +3980,11 @@
       var opened = {};
       function openAttrs(key, cls) { return 'class="' + (cls ? cls + " " : "") + "line" + (opened[key] ? " open" : "") + '" data-dact="open" data-k="' + esc(key) + '"'; }
       function readingsTable(filter) {
-        var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || String(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); });
+        var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || plainValue(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); });
         keys.sort(function (a, b) {
           var r;
           if (rsort === "changed") r = String(dev.R[a].t || "").localeCompare(String(dev.R[b].t || ""));
-          else if (rsort === "value") r = String(dev.R[a].v).localeCompare(String(dev.R[b].v), undefined, { numeric: true, sensitivity: "base" });
+          else if (rsort === "value") r = plainValue(dev.R[a].v).localeCompare(plainValue(dev.R[b].v), undefined, { numeric: true, sensitivity: "base" });
           else r = 0;
           return (r || byName(a, b)) * rdir;
         });
@@ -3945,7 +3997,7 @@
         return '<table class="fhth-table fhth-readings"><tr>' + head("name", t("reading")) + head("value", t("value"), "v") + head("changed", t("changed"), "t") + "</tr>" +
           keys.map(function (k, i) {
             var hist = History.has(dev, k);
-            return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + ' data-hold="' + esc(k) + '"><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + esc(dev.R[k].v) +
+            return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + ' data-hold="' + esc(k) + '"><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + valueHtml(dev.R[k].v) +
               '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(String(dev.R[k].t || "").slice(0, 19)) + "</td></tr>" + (hist && opened["r:" + k] ? '<tr class="hist" data-key="h:' + esc(k) + '" data-keep="1"><td colspan="3">' + Plots.hist(dev, [k], false) + "</td></tr>" : "");
           }).join("") + "</table>";
       }
@@ -3984,10 +4036,10 @@
         if (tab === "values") return (Object.keys(dev.R).length < 9 ? "" : '<div class="fhth-tabtools">' + '<label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label>' + '<button class="fhth-btn sm" data-dact="refresh" title="' + esc(t("refresh")) + '" aria-label="' + esc(t("refresh")) + '">' + ic("refresh-cw", "sm") + '</button><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed" title="' + esc(t("sortBy", { c: t("changed") })) + '" aria-label="' + esc(t("sortBy", { c: t("changed") })) + '">' + ic("clock", "sm") + '</button></div>') + '<div class="fhth-rtable">' + readingsTable("") + "</div>";
         if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:12px">' + esc(t(mouse() ? "attrHintDbl" : "attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("attrAdd")) + "</button></div>" + attrRows();
         if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
-          Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
+          Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + (isHtml(dev.I[k]) ? valueHtml(dev.I[k]) : esc(dev.I[k])) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-defbox"><div class="fhth-deftools"><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre></div>";
         if (tab === "help") return '<div class="fhth-doc">' + (docs ? docs.html || "<p>" + esc(t("helpNone", { t: dev.fhempy || dev.type })) + "</p>" : "<p>" + esc(docsWhy || t("helpLoading")) + "</p>") + "</div>";
-        if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(ev.value) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
+        if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(plainValue(ev.value)) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
         return "";
       }
@@ -4177,6 +4229,7 @@
           else { cmdOpen = true; pickCmd(qw); }
         }
         else if (act === "open") {
+          if (e.target.closest(".fhth-rich a, .fhth-rich button, .fhth-rich input, .fhth-rich select, .fhth-rich [onclick]")) return; // the value's own
           if (e.detail > 1) return; // double click
           toggled = "";
           if (String(window.getSelection()).length) return; // copying a value
@@ -5393,7 +5446,7 @@
       var d = aliasOf[ev.name];
       var kindIcon = d ? (DEV_ICON[String(d.gdt).toLowerCase()] || (AUTO_TYPES[d.type] ? "workflow" : "box")) : "box";
       return '<a class="fhth-evt' + (fresh ? " new" : "") + '" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(ev.name))) + '"><div class="tm">' + esc(ev.time) + '</div><div class="dv">' + ic(kindIcon, "sm") + "<span>" + esc(ev.name) +
-        '</span></div><div class="ev">' + (ev.reading === "state" ? "<b>" + esc(ev.value) + "</b>" : "<b>" + esc(ev.reading) + ":</b> " + esc(ev.value)) + '</div><div class="faint go">' + ic("chevron-right", "sm") + "</div></a>";
+        '</span></div><div class="ev">' + (ev.reading === "state" ? "<b>" + esc(plainValue(ev.value)) + "</b>" : "<b>" + esc(ev.reading) + ":</b> " + esc(plainValue(ev.value))) + '</div><div class="faint go">' + ic("chevron-right", "sm") + "</div></a>";
     }
     function passes(ev) {
       var re = filterRe();
@@ -5632,7 +5685,8 @@
   }
   function renderClassic(content) {
     S.view = "classic";
-    var title = document.title || "FHEM";
+    var file = otherPage() && location.href.match(/[?&]file=([^&#]+)/);
+    var title = file ? decodeURIComponent(file[1]) : document.title || "FHEM";
     var c = S.cmd ? String(S.cmd) : "";
     var box = mount({ crumbs: crumbs({ icon: "terminal", items: [esc(c || title)] }), phoneTitle: c || title, classic: true, wide: true });
     var card = el("div", { "class": "fhth-card fhth-classic" });
@@ -5735,7 +5789,7 @@
     var pages = { start: renderStart, favorites: renderFavorites, rooms: renderRoomsPhone, more: renderMorePhone, log: renderLog, settings: renderSettings, automations: renderAutomations, charts: renderCharts };
     if (pages[page]) { pages[page](); return; }
     if (page === "list" && LISTS[hash.split("/")[1]]) { renderList(hash.split("/")[1]); return; }
-    if (S.cmd) { renderClassic(content); return; }
+    if (S.cmd || otherPage() && content) { renderClassic(content); return; }
     if (S.detail) { S.view = "device"; renderDevice(content); return; }
     if (S.room === "all") { renderAll(content); return; }
     if (S.room) { S.view = "room"; S.home = S.room; try { localStorage.setItem("fhthLastRoom", S.room); } catch (e) { /* full */ } renderRoom(content); return; }
