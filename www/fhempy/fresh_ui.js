@@ -1869,7 +1869,7 @@
   /* the problems of a device: [what, text] */
   function problemsOf(dev) {
     var out = [], since = openSince(dev), bad = trouble(dev);
-    if (dev.kind === "contact" && isOpen(dev)) out.push(["open", since ? t("openSince", { t: since }) : t("open")]);
+    if (dev.kind === "contact" && !isDisabled(dev) && isOpen(dev)) out.push(["open", since ? t("openSince", { t: since }) : t("open")]);
     if (bad) out.push([reachOf(dev) === "dead" ? "unreachable" : "battery", bad]);
     return out;
   }
@@ -1885,9 +1885,12 @@
   }
   /* what is wrong with a device and not ignored */
   function alarm(dev) { return hushed(dev, reachOf(dev) === "dead" ? "unreachable" : "battery") ? "" : trouble(dev); }
+  /* switched off with the attribute disable: broken, stored away ... Its values are
+     old, it counts nowhere and needs nobody. */
+  function isDisabled(dev) { return dev.A.disable === "1"; }
   /* battery low or device gone: the things nobody should have to look for */
   function trouble(dev) {
-    return reachOf(dev) === "dead" ? t("troubleDead") : batteryOf(dev) === "bad" ? t("troubleBattery") : "";
+    return isDisabled(dev) ? "" : reachOf(dev) === "dead" ? t("troubleDead") : batteryOf(dev) === "bad" ? t("troubleBattery") : "";
   }
   function median(a) {
     if (!a.length) return NaN;
@@ -1904,6 +1907,7 @@
   function factsOf(devs) {
     var f = { temps: [], hums: [], lights: 0, lightsOn: 0, open: [], contacts: 0, power: 0, hasPower: false, trouble: [] };
     devs.forEach(function (d) {
+      if (isDisabled(d)) return;
       if (d.kind === "thermostat" || d.kind === "sensor") {
         var tv = tempOf(d), hv = num(rv(d, ["humidity"]));
         if (!isNaN(tv)) f.temps.push(tv);
@@ -1924,7 +1928,7 @@
   function techRooms() { return S.rooms.filter(function (r) { return isTechnical(r.name) && !pageOf(r.name); }); }
   function homeDevs(rooms) {
     var seen = {}, out = [];
-    rooms.forEach(function (r) { devsOf(r.name).forEach(function (d) { if (!seen[d.name]) { seen[d.name] = 1; out.push(d); } }); });
+    rooms.forEach(function (r) { devsOf(r.name).forEach(function (d) { if (!seen[d.name] && !isDisabled(d)) { seen[d.name] = 1; out.push(d); } }); });
     return out;
   }
   function degText(v) { return isNaN(v) ? "" : fmtNum1(v) + "°"; }
@@ -2101,7 +2105,7 @@
       s = stateText(dev);
       if (k !== "automation") {
         if (canSwitch) { if (on) cls = " on"; ctl = toggleHtml(on, dev.alias); }
-      } else if (dev.A.disable === "1") s = t("autoOff");
+      }
     }
     if (dev.A.stateFormat) s = formatted(dev);
     // not a second time what the switch or the icon next to it shows
@@ -2111,6 +2115,7 @@
       else if (/^[^\s\d]+$/.test(s) && (k === "blind" || s === stateText(dev))) s = "";
     }
     if (note && note.text) s = note.text;
+    if (isDisabled(dev)) { s = t("autoOff"); cls = ""; }
     if (bad) { if (alarm(dev)) { cls = " warn"; icon = "triangle-alert"; } s = k === "light" || k === "switch" ? bad : bad + (s ? " · " + s : ""); }
     if (phase === "late" || phase === "err") s = dev.P.text;
     s = String(s).replace(/\s+/g, " ").slice(0, 80);
@@ -2205,7 +2210,7 @@
       state = (playing ? t("playing") : stateText(dev)) + (rv(dev, ["title", "currentTitle", "station"]) ? " · " + rv(dev, ["title", "currentTitle", "station"]) : "");
       right = vol !== undefined ? '<span class="fhth-pill ' + (playing ? "on" : "") + '">' + esc(fmtNum(num(vol), 0)) + " %</span>" : "";
     } else if (k === "automation") {
-      right = '<span class="fhth-pill ' + (dev.A.disable === "1" ? "" : "acc") + '">' + esc(state.slice(0, 24)) + "</span>";
+      right = '<span class="fhth-pill ' + (isDisabled(dev) ? "" : "acc") + '">' + esc(state.slice(0, 24)) + "</span>";
       state = dev.type;
     } else if (k === "scene") {
       right = '<span class="fhth-pill acc">' + esc(state) + "</span>";
@@ -2225,6 +2230,7 @@
     body += dsiHtml(dev);
     if (!body) cls += " flat";
     if (bad) { if (alarm(dev) && !/ warn/.test(cls)) cls += " warn"; state = bad + (state ? " · " + state : ""); }
+    if (isDisabled(dev)) { state = t("autoOff"); cls = cls.replace(/ (on|warn|heat)\b/g, ""); }
     if (phase === "late" || phase === "err") state = dev.P.text;
     if (phase) cls += " p-" + phase;
     return '<div class="' + cls + '" data-dev="' + esc(dev.name) + '"><div class="row"><div class="ic">' + devIcon(dev) + '</div><div class="txt"><div class="name">' + name +
@@ -3124,7 +3130,7 @@
   }
   /* what the group says in one line */
   function sumHtml(devs) {
-    var f = factsOf(devs), out = [], of = function (k) { return devs.filter(function (d) { return d.kind === k; }); };
+    var f = factsOf(devs), out = [], of = function (k) { return devs.filter(function (d) { return d.kind === k && (k === "automation" || !isDisabled(d)); }); };
     var sw = of("switch"), blinds = of("blind"), autos = of("automation");
     if (!f.hasPower && f.lights && sw.length) out.push(esc(t("nOfM", { n: f.lightsOn + sw.filter(isOn).length, m: f.lights + sw.length })));
     else if (f.lights) out.push(esc(t("nOfM", { n: f.lightsOn, m: f.lights })));
@@ -3136,12 +3142,12 @@
       var up = blinds.filter(function (d) { return blindEnd(d) === "up"; }).length, down = blinds.filter(function (d) { return blindEnd(d) === "down"; }).length;
       out.push(esc(up === blinds.length ? t("allUp", { n: up }) : down === blinds.length ? t("allDown", { n: down }) : t("nUp", { n: up, m: blinds.length })));
     }
-    if (autos.length) out.push(esc(t("nActive", { n: autos.filter(function (d) { return d.A.disable !== "1"; }).length })));
+    if (autos.length) out.push(esc(t("nActive", { n: autos.filter(function (d) { return !isDisabled(d); }).length })));
     return out.slice(0, 3).join(" · ") || String(devs.length);
   }
   function plain(d) {
     if (d.P || alarm(d)) return false;
-    return d.kind === "contact" ? !isOpen(d) : d.kind === "blind" ? blindEnd(d) !== "" : d.kind === "automation" && d.A.disable !== "1";
+    return d.kind === "contact" ? !isOpen(d) : d.kind === "blind" ? blindEnd(d) !== "" : d.kind === "automation" && !isDisabled(d);
   }
   /* groups where only the exception matters show the exception */
   function quiet(devs) {
