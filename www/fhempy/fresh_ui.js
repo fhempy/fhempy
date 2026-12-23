@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "a21267eec0";
+  var CSS_HASH = "bafdc2fb7f";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -173,6 +173,20 @@
   cssLink.rel = "stylesheet";
   cssLink.href = root + "/fhempy/fresh_ui.css?v=" + encodeURIComponent(VERSION) + "&h=" + CSS_HASH;
   document.head.appendChild(cssLink);
+  // the style sheet names the font: asked for now it is there with the first text
+  var fontLink = document.createElement("link");
+  fontLink.rel = "preload";
+  fontLink.as = "font";
+  fontLink.type = "font/woff2";
+  fontLink.crossOrigin = "anonymous";
+  fontLink.href = root + "/fhempy/fresh_ui.woff2";
+  document.head.appendChild(fontLink);
+  /* fn as soon as the page has its style */
+  function styled(fn) {
+    if (cssLink.sheet) { fn(); return; }
+    cssLink.addEventListener("load", fn);
+    cssLink.addEventListener("error", fn);
+  }
   var bootTimer = setTimeout(function () { html.classList.remove("fhth-boot"); }, 4000);
 
   var ICONS = {
@@ -455,7 +469,8 @@
       recentTitle: "Last events", recentNone: "Nothing yet since you came here.", byYou: "by you", agoShort: "{t} ago", gone: "{d} does not exist (any more)."
     }
   };
-  function byName(a, b) { return a.localeCompare(b, undefined, { sensitivity: "base" }); }
+  // made once: a new one for every number or name is what made long lists slow
+  var byName = new Intl.Collator(undefined, { sensitivity: "base" }).compare;
   function t(key, vars) {
     if (key === "devicesN" && vars && Number(vars.n) === 1) key = "devices1";
     var text = T[LANG][key] !== undefined ? T[LANG][key] : (T.EN[key] !== undefined ? T.EN[key] : key);
@@ -517,9 +532,14 @@
     var m = String(v === undefined || v === null ? "" : v).match(/-?\d+(?:[.,]\d+)?/);
     return m ? parseFloat(m[0].replace(",", ".")) : NaN;
   }
+  var numberFormats = {};
+  function numberFormat(min, max) {
+    var key = min + "-" + max;
+    return numberFormats[key] || (numberFormats[key] = new Intl.NumberFormat(LANG === "DE" ? "de-DE" : "en-US", { minimumFractionDigits: min, maximumFractionDigits: max }));
+  }
   function fmtNum(n, digits) {
     if (isNaN(n)) return "";
-    return n.toLocaleString(LANG === "DE" ? "de-DE" : "en-US", { maximumFractionDigits: digits === undefined ? 1 : digits });
+    return numberFormat(0, digits === undefined ? 1 : digits).format(n);
   }
   function q(sel, ctx) { return (ctx || document).querySelector(sel); }
   function qa(sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); }
@@ -583,7 +603,7 @@
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
     devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), quiet: {},
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
-    byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], houseListeners: [], visit: 0, setsReady: false
+    byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
   };
   function fhemUrl(query) { return root + (query || ""); }
   function noAnswer(kind) { var e = new Error(kind); e.fhth = kind; return e; }
@@ -608,6 +628,8 @@
     });
   }
   function cmd(command, timeout) {
+    // a change: what was asked for in advance is no longer true
+    if (!/^(jsonlist2|get|\{)/.test(command)) nextDevice.at = 0;
     return post(command, timeout).then(function (r) {
       if (r.status !== 400) return r;
       return newToken().then(function (fresh) { return fresh ? post(command, timeout) : r; });
@@ -731,7 +753,8 @@
         document.addEventListener("visibilitychange", function () { if (!document.hidden && Date.now() - last > 5000) probe(); });
         window.addEventListener("online", probe);
         window.addEventListener("offline", function () { show("off", "offline"); plan(); });
-        probe();
+        // on the first visit the devices come first, they show as well that FHEM is there
+        if (S.list) probe(); else House.load().then(probe, probe);
       }
     };
   })();
@@ -749,7 +772,8 @@
   var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE"];
   var LEAN_SETS = /^(on|off|toggle|pct|brightness|dim|bri|level|position|desired-temp|desiredTemperature|desired|up|down|open|close|opens|closes|stop|play|pause|scene|ct|color_temp)$/;
   var House = (function () {
-    var KEY = "fhthHouse:" + location.port + root, loading = null, saveTimer = 0, refreshTimer = 0, loadedAt = 0;
+    // FORMAT: count up when the copy is built differently, an update alone keeps it
+    var KEY = "fhthHouse:" + location.port + root, FORMAT = 1, loading = null, saveTimer = 0, refreshTimer = 0, loadedAt = 0;
     function index() {
       S.byRoom = {};
       S.facts = {};
@@ -803,12 +827,59 @@
         return loadSets(rest);
       });
     }
+    /* All devices in one short answer of a few lines of Perl: half the time of
+       jsonlist2 for FHEM. The first visit gets the set commands with it, the
+       open room first and no longer than FHEM may be busy with one question. */
+    function ask(withSets) {
+      var hex = Array.prototype.map.call(new window.TextEncoder().encode(S.room || urlParams.get("room") || ""), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+      return cmd(['{ my $room = pack("H*", "' + hex + '")', "my $t0 = gettimeofday()", "my (@out, %at)",
+        "my %A = map { $_ => 1 } qw(" + LEAN_A.join(" ") + ")", "my %R = map { $_ => 1 } qw(" + LEAN_R.join(" ") + ")",
+        // each text on its own: bytes and characters of Perl must not meet in one answer
+        'my $s = sub { my $v = "$_[0]";; utf8::encode($v) if(!$unicodeEncoding && utf8::is_utf8($v));; $v }',
+        'foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d))',
+        "my ($h, $a, $r) = ($defs{$d}, $attr{$d} || {}, $defs{$d}{READINGS} || {})", "my (%i, %a, %r)",
+        "foreach my $k (qw(" + LEAN_I.join(" ") + ")) { $i{$k} = $s->($h->{$k}) if(defined($h->{$k}) && !ref($h->{$k})) }",
+        "foreach my $k (keys %$a) { $a{$k} = $s->($a->{$k}) if($A{$k} && defined($a->{$k})) }",
+        "foreach my $k (keys %$r) { $r{$k} = [$s->($r->{$k}{VAL}), $s->($r->{$k}{TIME} // '')] if($R{$k} && ref($r->{$k}) eq 'HASH' && defined($r->{$k}{VAL})) }",
+        "$at{$d} = push(@out, [$d, \\%i, \\%a, \\%r]) - 1 }",
+        withSets ? 'foreach my $d (sort { $b->[1] <=> $a->[1] } map { [$_, (grep { $_ eq $room } split(",", $attr{$_}{room} // "")) ? 1 : 0] } sort keys %at) { last if(gettimeofday() - $t0 > 0.25)' +
+          ";; push(@{$out[$at{$d->[0]}]}, $s->(getAllSets($d->[0]))) }" : "",
+        "toJSON(\\@out) }"].filter(Boolean).join(";; ")).then(function (text) {
+        var res = null;
+        try { res = JSON.parse(text); } catch (e) { /* Perl is forbidden here, or an old FHEM */ }
+        if (!Array.isArray(res) || !res.length) return jsonlist([".*"].concat(LEAN_A, LEAN_R, LEAN_I).join(" "));
+        return res.map(function (x) {
+          var rd = {};
+          Object.keys(x[3]).forEach(function (k) { rd[k] = { Value: x[3][k][0], Time: x[3][k][1] }; });
+          return { Name: x[0], Internals: x[1], Attributes: x[2], Readings: rd, sets: x[4] };
+        });
+      });
+    }
+    /* First visit: the question is on its way while the browser still reads the page */
+    var ahead = null;
+    function early() {
+      if (localStorage.getItem(KEY)) return;
+      ahead = fetch(root + "?XHR=1", { credentials: "same-origin" }).then(function (r) {
+        S.csrf = S.csrf || r.headers.get("X-FHEM-csrfToken") || "";
+        return ask(true);
+      });
+      ahead.catch(function () { return null; });
+    }
     function load(ready) {
       if (loading) return loading;
-      var first = !loadedAt;
-      loading = jsonlist([".*"].concat(LEAN_A, LEAN_R, LEAN_I).join(" ")).then(function (res) {
+      var first = !loadedAt, asked = ahead || ask(first && !S.list);
+      ahead = null;
+      loading = asked.then(function (res) {
         var seen = {}, changed = false;
-        res.forEach(function (r) { seen[r.Name] = 1; if (merge(r)) changed = true; });
+        res.forEach(function (r) {
+          seen[r.Name] = 1;
+          if (merge(r)) changed = true;
+          if (r.sets === undefined) return;
+          var d = S.devices[r.Name];
+          d.sets = parseSets(r.sets);
+          d.hasSets = true;
+          finish(d);
+        });
         if (!res.length) return changed;
         Object.keys(S.devices).forEach(function (n) { if (!seen[n]) { delete S.devices[n]; changed = true; } });
         loadedAt = Date.now();
@@ -818,6 +889,7 @@
         var here = {};
         (S.byRoom[S.room] || []).forEach(function (n) { here[n] = 1; });
         missing.sort(function (a, b) { return (here[b] || 0) - (here[a] || 0); });
+        if (ready && S.list.some(function (d) { return d.hasSets; })) ready();
         return loadSets(missing, ready).then(function () { S.setsReady = true; return changed || missing.length > 0; });
       }).then(function (changed) {
         loading = null;
@@ -842,27 +914,28 @@
         Object.keys(d.sets).forEach(function (k) { if (LEAN_SETS.test(k) || web.indexOf(k) >= 0) sets[k] = d.sets[k]; });
         return [d.name, { TYPE: d.I.TYPE, STATE: String(d.I.STATE || "").slice(0, 400), FHEMPYTYPE: d.I.FHEMPYTYPE }, A, R, d.hasSets ? sets : 0, d.sig];
       });
-      try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, time: Date.now(), devs: devs, flags: S.flags, technical: S.technical, recent: S.recent })); } catch (e) { try { localStorage.removeItem(KEY); } catch (e2) { /* none */ } }
+      try { localStorage.setItem(KEY, JSON.stringify({ f: FORMAT, v: VERSION, time: Date.now(), devs: devs, flags: S.flags, technical: S.technical, recent: S.recent })); } catch (e) { try { localStorage.removeItem(KEY); } catch (e2) { /* none */ } }
     }
     /* the copy of the last visit; false without one */
     function restore() {
       var c = null;
       try { c = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { c = null; }
-      if (!c || c.v !== VERSION || !Array.isArray(c.devs)) return false;
+      if (!c || (c.f || 1) !== FORMAT || !Array.isArray(c.devs)) return false;
       var fresh = Date.now() - c.time < 86400000;
       c.devs.forEach(function (x) {
         var d = S.devices[x[0]] = { name: x[0], I: x[1], A: x[2], R: x[3], sets: x[4] || {}, hasSets: !!x[4] && fresh, attrsList: "", sig: x[5] || undefined };
         finish(d);
       });
       S.recent = c.recent || [];
-      S.flags = c.flags || {};
+      // what a module shows on its own pages may be new after an update
+      S.flags = c.v === VERSION && c.flags || {};
       S.technical = c.technical || [];
       S.setsReady = true;
       index();
       return true;
     }
     return {
-      load: load, restore: restore, store: store, save: save, index: index, finish: finish, merge: merge,
+      load: load, early: early, restore: restore, store: store, save: save, index: index, finish: finish, merge: merge,
       /* FHEM changed its configuration: read again, but not for every line of a long import */
       changed: function () { clearTimeout(refreshTimer); refreshTimer = setTimeout(function () { load().catch(function () { return null; }); }, Date.now() - loadedAt < 5000 ? 4000 : 1200); }
     };
@@ -1227,8 +1300,35 @@
     }
   }
   /* everything about some devices; the objects stay the same for all pages */
+  /* A finger or the mouse is on the way to a device: its values are asked for
+     now and are there when the page or the quick view opens. */
+  var nextDevice = { name: "", at: 0, answer: null };
+  function expect(name) {
+    if (!S.devices[name] || Net.off() || nextDevice.name === name && Date.now() - nextDevice.at < 3000) return;
+    nextDevice = { name: name, at: Date.now(), answer: jsonlist(name) };
+    nextDevice.answer.catch(function () { return null; });
+  }
+  function bindExpect() {
+    var timer = 0, last = null, nameOf = function (e) {
+      var n = e.target.closest && e.target.closest("#fhth [data-dev], #fhth a[href*='detail=']");
+      if (!n || e.target.closest("button, input, select, .fhth-dsi, .arranging")) return "";
+      return n.getAttribute("data-dev") || new URL(n.href, location.href).searchParams.get("detail") || "";
+    };
+    document.addEventListener("pointerdown", function (e) { var n = e.button === 0 && nameOf(e); if (n) expect(n); }, { capture: true, passive: true });
+    document.addEventListener("pointerover", function (e) {
+      if (e.pointerType !== "mouse") return;
+      var n = nameOf(e);
+      if (n === last) return;
+      last = n;
+      clearTimeout(timer);
+      // only where the mouse rests, not everything it passes
+      if (n) timer = setTimeout(expect, 90, n);
+    }, { passive: true });
+  }
   function loadDevices(spec) {
-    return jsonlist(spec).then(function (res) {
+    var known = nextDevice.name === spec && Date.now() - nextDevice.at < 3000 ? nextDevice.answer : null;
+    nextDevice = { name: "", at: 0, answer: null };
+    return (known || jsonlist(spec)).then(function (res) {
       return res.map(function (r) {
         var fresh = makeDevice(r), d = S.devices[fresh.name];
         if (!d) { d = S.devices[fresh.name] = fresh; d.room = d.A.room || ""; d.fhempy = d.I.FHEMPYTYPE || ""; }
@@ -1526,7 +1626,8 @@
       q(".fhth-tabbar", app).outerHTML = tabbar(phoneTab);
     }
     var active = q(".fhth-roomscroll .active", app);
-    if (active && phoneQuery.matches) { var sc = active.parentNode; sc.scrollLeft = Math.max(0, active.offsetLeft - (sc.clientWidth - active.offsetWidth) / 2); }
+    // measured with the finished page before it is painted: one layout instead of two
+    if (active && phoneQuery.matches) requestAnimationFrame(function () { var sc = active.parentNode; if (sc) sc.scrollLeft = Math.max(0, active.offsetLeft - (sc.clientWidth - active.offsetWidth) / 2); });
     watchSave();
     Net.draw();
     return q(".fhth-main > .fhth-content", app);
@@ -1611,6 +1712,7 @@
     if (u.href === location.href) replace = true;
     history[replace ? "replaceState" : "pushState"]({ fhthY: 0 }, "", u.href);
     show(0);
+    if (!replace) arrive();
   }
   /* a page FHEMWEB has to make: until it is there, its picture from the memory */
   function load(u) {
@@ -1645,6 +1747,14 @@
     readUrl();
     try { route(null); } catch (e) { if (window.console) console.error("fresh_ui", e); location.reload(); return; }
     window.scrollTo(0, y || 0);
+  }
+  /* a page the user opened comes in with a short movement, one that is only
+     drawn again does not */
+  function arrive() {
+    var box = q(".fhth-main > .fhth-content", app);
+    if (!box) return;
+    box.classList.add("fhth-in");
+    box.addEventListener("animationend", function (e) { if (e.target === box) box.classList.remove("fhth-in"); });
   }
   function onBack(e) {
     if (S.skipPop) { S.skipPop = false; return; }
@@ -1932,7 +2042,7 @@
     return out;
   }
   function degText(v) { return isNaN(v) ? "" : fmtNum1(v) + "°"; }
-  function fmtNum1(n) { return isNaN(n) ? "–" : n.toLocaleString(LANG === "DE" ? "de-DE" : "en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+  function fmtNum1(n) { return isNaN(n) ? "–" : numberFormat(1, 1).format(n); }
   /* values beside the rooms in the menu */
   var Rooms = {
     live: function (names) {
@@ -3353,7 +3463,7 @@
     if (S.early) return;
     Plots.mount(secBox);
     bindCards(secBox);
-    var ask = devs.filter(function (d) { return webItems(d).some(function (w) { return (w.kind === "select" || w.kind === "slider") && d.R[w.word] === undefined; }); }).map(function (d) { return d.name; });
+    var ask = devs.filter(function (d) { return !d.full && webItems(d).some(function (w) { return (w.kind === "select" || w.kind === "slider") && d.R[w.word] === undefined; }); }).map(function (d) { return d.name; });
     if (ask.length) loadDevices(ask.join(",")).then(function () { if (S.visit === visit && !box.classList.contains("arranging")) draw(); }, function () { return null; });
     var mine = {};
     devs.forEach(function (d) { mine[d.name] = 1; });
@@ -3639,8 +3749,15 @@
       if (!dev) { gone(); return; }
       if (content) { S.flags[typeKey(dev)] = modContent ? "own" : "plain"; House.save(); }
       if (refresh) refresh(); else refresh = drawDevice(dev);
-      if (content) return;
-      // does the module of this device show something of its own here?
+      var icon = dev.A.devStateIcon && !DSI[name];
+      if (content || S.looked[name] && !icon) return;
+      // does the module of this device show something of its own here? FHEM works
+      // long on this page: where the answer is most likely no, the curves come first
+      if (S.flags[typeKey(dev)] === "plain" && !icon) setTimeout(function () { if (S.visit === visit) look(dev); }, 1500);
+      else look(dev);
+    }, function () { if (!refresh && S.visit === visit) gone(); });
+    function look(dev) {
+      S.looked[name] = 1;
       classicPage("?detail=" + encodeURIComponent(name)).then(function (page) {
         if (!page) return;
         var special = !!detailModuleContent(page), cell = q("#ddtable td[informId]", page);
@@ -3649,7 +3766,7 @@
         if (special) { House.store(); location.reload(); return; }
         if (cell && dev.A.devStateIcon && !DSI[name]) { keepDsi(dev, document.importNode(cell, true)); refresh(true); }
       });
-    }, function () { if (!refresh && S.visit === visit) gone(); });
+    }
     function drawDevice(dev) {
       var uses = [];
       if (dsiCell) keepDsi(dev, dsiCell);
@@ -3924,8 +4041,8 @@
       }
       drawHead(); drawLeft(); drawSecs();
       if (S.early) return null;
-      // the long help texts last
-      var rest = function () { if (S.visit === visit) setTimeout(loadDocs, 0); };
+      // the long help texts last, they keep FHEM busy while the curves wait
+      var rest = function () { setTimeout(function () { if (S.visit === visit) loadDocs(); }, open.attrs || open.help ? 0 : 500); };
       own.then(rest, rest);
       History.load(dev).then(function () { if (S.visit === visit) drawReadings(); });
       var loadRaw = function () { cmd("list -r " + name).then(function (text) { rawDef = cleanRaw(text); drawRaw(); }, function () { return null; }); };
@@ -4100,7 +4217,7 @@
         content.classList.add("fhth-keep-hidden");
         app.appendChild(content);
       }
-      return function (light) { drawHead(); drawControl(); if (!light) drawSecs(); loadDocs(); };
+      return function (light) { drawHead(); drawControl(); if (!light) drawSecs(); rest(); };
     }
   }
   function sliderLabel(s) {
@@ -5007,8 +5124,7 @@
       '<table class="fhth-table"><thead><tr><th>' + esc(t("name")) + "</th><th>" + esc(t("type").replace(/\s*\(.*\)/, "")) + "</th><th>" + esc(t("room")) + "</th><th>" + esc(t("state")) + "</th></tr></thead><tbody></tbody></table></div>";
     var tbody = q("tbody", box);
     var names = Object.keys(rows).filter(function (n) { return !S.list || info[n]; }); // no temporary connections
-    var collator = new Intl.Collator(undefined, { sensitivity: "base" });
-    names.sort(function (a, b) { return collator.compare(String((info[a] || {}).alias || a), String((info[b] || {}).alias || b)); });
+    names.sort(function (a, b) { return byName(String((info[a] || {}).alias || a), String((info[b] || {}).alias || b)); });
     var rowOf = function (n) {
       var d = info[n] || { alias: "", type: "", room: "" };
       return '<tr class="link" data-name="' + esc(n) + '" data-type="' + esc(d.type) + '" data-text="' + esc((n + " " + d.alias + " " + d.type + " " + d.room).toLowerCase()) + '">' +
@@ -5482,6 +5598,15 @@
     }, { passive: true });
   }
 
+  /* the page before its devices are known: frame, title and grey rows */
+  function skeleton() {
+    var room = S.rooms.filter(function (r) { return r.name === S.room; })[0], title = S.detail || S.room && (room ? room.label : S.room) || (/^#fresh-(?!start)/.test(location.hash) ? "" : t("home"));
+    S.view = S.detail ? "device" : S.room ? "room" : "start";
+    var box = mount({ title: title, phoneTitle: S.detail ? "" : title, crumbs: crumbs({ icon: "house", items: [esc(title)] }), phoneExtra: Net.html() + '<span class="sp"></span>', beforeContent: S.room ? roomChips(S.room) : "" });
+    var rows = function (n) { return '<div class="fhth-ghost"><i class="h"></i>' + new Array(n + 1).join("<i></i>") + "</div>"; };
+    box.innerHTML = pageHead(title, "") + '<div aria-busy="true" class="fhth-ghosts">' + rows(5) + rows(7) + "</div>";
+  }
+
   function start() {
     var body = document.body;
     S.web = body.getAttribute("data-webName") || "";
@@ -5536,6 +5661,7 @@
     if (history.scrollRestoration) history.scrollRestoration = "manual";
     bindSwipe();
     bindHold();
+    bindExpect();
     Bubble.bind();
     // the f18 colour sheet (links, svg fill with !important) would override the theme
     var muteF18 = function () { qa("style#f18_css").forEach(function (st) { st.media = "not all"; }); };
@@ -5548,8 +5674,10 @@
     var shown = false;
     var visible = function () {
       html.classList.add("fhth-ready");
-      clearTimeout(bootTimer);
-      html.classList.remove("fhth-boot");
+      styled(function () {
+        clearTimeout(bootTimer);
+        html.classList.remove("fhth-boot");
+      });
     };
     var first = function (page) {
       if (shown) return;
@@ -5559,11 +5687,13 @@
       visible();
     };
     var whole = function () { release(); first(content); };
-    Net.start();
     // the picture of the last visit at once, the values of FHEM a moment later
     if (!House.restore()) {
-      release();
+      // first visit: the frame of the page at once, FHEMWEB starts its widgets behind it
       House.load(whole).then(whole, whole);
+      skeleton();
+      visible();
+      afterPaint(release);
     } else if (known()) {
       // FHEMWEB need not start its widgets for a page nobody sees
       if (content) content.remove();
@@ -5575,6 +5705,7 @@
       // plots and pages of modules: FHEMWEB starts them, then they move into the page
       afterPaint(function () { whole(); House.load(); });
     }
+    Net.start();
     window.addEventListener("pageshow", function (e) { if (e.persisted) show(window.scrollY); });
     S.houseListeners.push(function (changed) {
       if (!shown) return;
@@ -5585,6 +5716,7 @@
       else if (S.view === "room" && !q(".arranging", app) && !S.drag && !app.querySelector("#content") && canShow(new URL(location.href))) show(window.scrollY);
     });
   }
+  try { House.early(); } catch (e) { /* no storage: start() asks */ }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
