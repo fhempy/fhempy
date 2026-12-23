@@ -528,6 +528,12 @@ html.fhth.fhth-offline #fhth .fhth-content .s, html.fhth.fhth-offline #fhth .fht
 .fhth-row.warn > .i:first-child { color:var(--warn); } .fhth-row.warn .s, .fhth-row .n small { color:var(--bad-text); }
 .fhth-row .n { flex:1 1 90px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:450; }
 .fhth-row .n small { font-size:12px; font-weight:400; margin-left:9px; }
+.fhth-row:not(.warn) .n small { color:var(--muted); }
+.fhth-row .n small .ph { display:none; }
+@media (max-width:760px), (max-width:1000px) and (max-height:500px) { .fhth-row .n small .ph { display:inline; } .fhth-row .s.desk { display:none; } }
+a.fhth-chip { text-decoration:none; cursor:pointer; }
+a.fhth-chip:hover { background:color-mix(in srgb,var(--md-on-surface) 8%,transparent) !important; }
+a.fhth-chip.warn:hover { background:color-mix(in srgb,var(--on-warn-soft) 12%,var(--warn-soft)) !important; }
 .fhth-row .s { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; text-align:right; min-width:0; flex:0 1 auto; font-size:13.5px; }
 .fhth-row.on .s { color:var(--text); }
 /* name and state share one line; a long state moves to a line of its own */

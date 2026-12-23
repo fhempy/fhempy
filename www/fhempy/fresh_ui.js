@@ -27,7 +27,7 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
-  var CSS_HASH = "aee7b31808";
+  var CSS_HASH = "d1baa54df1";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -36,6 +36,7 @@
   CFG.instances = CFG.instances || {};
   CFG.favorites = CFG.favorites || [];
   CFG.pages = CFG.pages || [];
+  CFG.ignored = CFG.ignored || [];
 
   var DEFAULTS = { enabled: true, theme: "auto", accent: "blue", density: "comfortable" };
   var html = document.documentElement;
@@ -311,7 +312,7 @@
       rowSections: { light: "Licht", climate: "Klima", "switch": "Steckdosen", contact: "Fenster & Türen", blind: "Rollos", media: "Medien", safety: "Sicherheit", sensor: "Sensoren", more: "Weitere Geräte", auto: "Automatik", embed: "Diagramme & Ansichten" },
       nOfM: "{n} von {m} an", nOn: "{n} an", nOpen: "{n} offen", allClosed: "alle {n} zu", allShut: "alles zu", allUp: "alle {n} oben", allDown: "alle {n} unten", nUp: "{n} von {m} oben", nActive: "{n} aktiv",
       allOffBtn: "Alle aus", lightsOff: "Licht aus", showLess: "Weniger zeigen", restMore: "{n} weitere ohne Auffälligkeit", restAll: "{n} ohne Auffälligkeit", allTogether: "Alle zusammen", viewRows: "Kompakt", viewCards: "Karten",
-      needsYou: "Braucht dich", nMore: "{n} weitere", allFine: "Alles in Ordnung: kein Fenster offen, keine Batterie schwach, alle Geräte erreichbar.", allUnknown: "Wird geprüft …",
+      needsYou: "Braucht dich", listOn: "Eingeschaltete Lichter", listOpen: "Offen", listPower: "Stromverbrauch", listTemps: "Temperaturen", listNone: "Gerade kein Gerät.", nLeft: "{n} Geräte", ignore: "Ignorieren", ignoreTip: "Erst wieder melden, wenn das Gerät erreichbar war und erneut ausfällt", nowIgnored: "{d} wird ignoriert, bis es wieder erreichbar war", nIgnored: "{n} ignoriert", showAgain: "Wieder melden", fineElse: "Sonst alles in Ordnung.", nMore: "{n} weitere", allFine: "Alles in Ordnung: kein Fenster offen, keine Batterie schwach, alle Geräte erreichbar.", allUnknown: "Wird geprüft …",
       recentTitle: "Zuletzt passiert", recentNone: "Noch nichts, seit du hier bist.", byYou: "von dir", agoShort: "vor {t}", gone: "{d} gibt es nicht (mehr)."
     },
     EN: {
@@ -394,7 +395,7 @@
       rowSections: { light: "Lights", climate: "Climate", "switch": "Plugs", contact: "Windows & doors", blind: "Blinds", media: "Media", safety: "Safety", sensor: "Sensors", more: "More devices", auto: "Automation", embed: "Charts & views" },
       nOfM: "{n} of {m} on", nOn: "{n} on", nOpen: "{n} open", allClosed: "all {n} closed", allShut: "all closed", allUp: "all {n} up", allDown: "all {n} down", nUp: "{n} of {m} up", nActive: "{n} active",
       allOffBtn: "All off", lightsOff: "lights off", showLess: "Show less", restMore: "{n} more, nothing unusual", restAll: "{n}, nothing unusual", allTogether: "All together", viewRows: "Compact", viewCards: "Cards",
-      needsYou: "Needs you", nMore: "{n} more", allFine: "All fine: no window open, no battery low, all devices reachable.", allUnknown: "Checking …",
+      needsYou: "Needs you", listOn: "Lights on", listOpen: "Open", listPower: "Power consumption", listTemps: "Temperatures", listNone: "No device right now.", nLeft: "{n} devices", ignore: "Ignore", ignoreTip: "Report it again only after the device was reachable and is gone once more", nowIgnored: "{d} is ignored until it was reachable again", nIgnored: "{n} ignored", showAgain: "Report again", fineElse: "Everything else is fine.", nMore: "{n} more", allFine: "All fine: no window open, no battery low, all devices reachable.", allUnknown: "Checking …",
       recentTitle: "Last events", recentNone: "Nothing yet since you came here.", byYou: "by you", agoShort: "{t} ago", gone: "{d} does not exist (any more)."
     }
   };
@@ -524,7 +525,7 @@
   /* ---------- FHEMWEB access ---------- */
   var S = {
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
-    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(),
+    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), ignored: CFG.ignored.slice(),
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
     byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], houseListeners: [], visit: 0, setsReady: false
   };
@@ -1112,7 +1113,10 @@
     if (dev) {
       if (reading) {
         if (/^[A-Z]+$/.test(reading)) dev.I[reading] = d[1];
-        else dev.R[reading] = { v: String(d[1]), t: ts };
+        else {
+          dev.R[reading] = { v: String(d[1]), t: ts };
+          if (S.ignored.indexOf(name) >= 0 && /^(state|Activity|availability|reachable)$/.test(reading) && reachOf(dev) === "alive") S.ignored.splice(S.ignored.indexOf(name), 1);
+        }
       } else {
         dev.I.STATE = d[1];
         // FHEMWEB only looks for its icons on the page, not in what is kept for later
@@ -1619,10 +1623,31 @@
     var r = dev.R.contact || dev.R.window || dev.R.state;
     return r ? durText(ago(r.t)) : "";
   }
+  /* "dead", "alive" or "" (unknown); the same rules as reach() in fresh_ui.py */
+  function reachOf(dev) {
+    var r = dev.R, st = stateOf(dev), seen = ["Activity", "availability", "reachable"].filter(function (k) { return r[k]; });
+    if (/^(dead|unreachable)$/i.test(st) || r.Activity && /^dead/i.test(r.Activity.v) || r.availability && /^offline/i.test(r.availability.v) || r.reachable && /^(0|false|no)$/i.test(r.reachable.v)) return "dead";
+    var unsure = /^(unknown|unavailable|switchedoff|none|null|\?*|set[_ -].*)$/i;
+    return (seen.length ? seen.some(function (k) { return unsure.test(r[k].v.trim()); }) : unsure.test(st.trim())) ? "" : "alive";
+  }
+  /* gone for a longer time and the user knows it: no warning until it was
+     reachable again. fhempy keeps the list and takes the device off it then. */
+  function ignored(dev) { return S.ignored.indexOf(dev.name) >= 0 && reachOf(dev) === "dead"; }
+  function ignore(dev, on) {
+    return setModule(on ? "ignore" : "unignore", dev.name).then(function (res) {
+      if (String(res || "").trim()) { toast(String(res).trim(), true); return; }
+      S.ignored = S.ignored.filter(function (n) { return n !== dev.name; }).concat(on ? [dev.name] : []);
+      S.facts = {};
+      touch(dev.name);
+      if (on) toast(t("nowIgnored", { d: dev.alias }), false, function () { ignore(dev, false); });
+    }, function (e) { toast(whyText(e), true); });
+  }
+  /* what is wrong with a device and not ignored */
+  function alarm(dev) { return ignored(dev) ? "" : trouble(dev); }
   /* battery low or device gone: the things nobody should have to look for */
   function trouble(dev) {
     var low = false, r = dev.R;
-    if (/^(dead|unreachable)$/i.test(stateOf(dev)) || r.Activity && /^dead/i.test(r.Activity.v) || r.availability && /^offline/i.test(r.availability.v) || r.reachable && /^(0|false|no)$/i.test(r.reachable.v)) return t("troubleDead");
+    if (reachOf(dev) === "dead") return t("troubleDead");
     ["battery", "batteryState"].forEach(function (k) {
       if (!r[k]) return;
       if (/^(low|critical|empty|leer|schwach|replace)/i.test(r[k].v) || /^\d+\s*%$/.test(r[k].v) && num(r[k].v) <= 15) low = true;
@@ -1636,20 +1661,23 @@
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   }
   var CUR_TEMP = ["measured-temp", "temperature", "actual-temp", "measuredTemperature", "current"];
+  /* the temperature of a device that measures the one of its room */
+  function tempOf(d) { return d.kind === "thermostat" || d.kind === "sensor" ? num(rv(d, d.kind === "thermostat" ? CUR_TEMP : ["temperature"])) : NaN; }
+  // only what can be switched: a meter of the whole house would count everything twice
+  function consumes(d) { return d.sets.on !== undefined && !isNaN(wattsOf(d)); }
   /* the numbers of a room, of a section or of the house */
   function factsOf(devs) {
     var f = { temps: [], hums: [], lights: 0, lightsOn: 0, open: [], contacts: 0, power: 0, hasPower: false, trouble: [] };
     devs.forEach(function (d) {
       if (d.kind === "thermostat" || d.kind === "sensor") {
-        var tv = num(rv(d, d.kind === "thermostat" ? CUR_TEMP : ["temperature"])), hv = num(rv(d, ["humidity"]));
+        var tv = tempOf(d), hv = num(rv(d, ["humidity"]));
         if (!isNaN(tv)) f.temps.push(tv);
         if (!isNaN(hv)) f.hums.push(hv);
       }
       if (d.kind === "light") { f.lights++; if (isOn(d)) f.lightsOn++; }
       if (d.kind === "contact") { f.contacts++; if (isOpen(d)) f.open.push(d); }
-      // only what can be switched: a meter of the whole house would count everything twice
-      if (d.sets.on !== undefined && !isNaN(wattsOf(d))) { f.power += wattsOf(d); f.hasPower = true; }
-      if (trouble(d)) f.trouble.push(d);
+      if (consumes(d)) { f.power += wattsOf(d); f.hasPower = true; }
+      if (alarm(d)) f.trouble.push(d);
     });
     f.temp = median(f.temps);
     f.hum = median(f.hums);
@@ -1796,7 +1824,8 @@
   /* with stateFormat the user says what a device shows: only this, no values
      of Fresh UI. An icon of devStateIcon is how FHEMWEB draws it. */
   function formatted(dev) { return DSI[dev.name] && q("svg, img", DSI[dev.name]) ? "" : stateText(dev); }
-  function rowHtml(dev) {
+  /* note: { room, text }, the place and the value a list is about */
+  function rowHtml(dev, note) {
     var k = dev.kind, on = isOn(dev), phase = phaseOf(dev), bad = trouble(dev), s = "", ctl = "", cls = "", icon = iconOf(dev);
     var canSwitch = dev.sets.on !== undefined && dev.sets.off !== undefined;
     if (k === "light" || k === "switch" || k === "fan") {
@@ -1843,11 +1872,12 @@
       if (k === "contact") s = since ? t("sinceT", { t: since }) : "";
       else if (/^[^\s\d]+$/.test(s) && (k === "blind" || s === stateText(dev))) s = "";
     }
-    if (bad) { cls = " warn"; icon = "triangle-alert"; s = k === "light" || k === "switch" ? bad : bad + (s ? " · " + s : ""); }
+    if (note && note.text) s = note.text;
+    if (bad) { if (alarm(dev)) { cls = " warn"; icon = "triangle-alert"; } s = k === "light" || k === "switch" ? bad : bad + (s ? " · " + s : ""); }
     if (phase === "late" || phase === "err") s = dev.P.text;
     s = String(s).replace(/\s+/g, " ").slice(0, 80);
     var icons = dsiHtml(dev), bc = k === "blind" ? blindCmds(dev) : {}, web = webRow(dev, (canSwitch ? ["on", "off", "toggle"] : []).concat([bc.up, bc.down, bc.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
-    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + ic(icon) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
+    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + ic(icon) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
       '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + "</div>";
   }
   function groupHtml(icon, title, sum, rows, extra, cls) {
@@ -1956,7 +1986,7 @@
     body += webRow(dev, (dev.sets.on !== undefined && dev.sets.off !== undefined && (k === "light" || k === "switch" || k === "fan") ? ["on", "off", "toggle"] : []).concat([cb.up, cb.down, cb.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
     body += dsiHtml(dev);
     if (!body) cls += " flat";
-    if (bad) { if (!/ warn/.test(cls)) cls += " warn"; state = bad + (state ? " · " + state : ""); }
+    if (bad) { if (alarm(dev) && !/ warn/.test(cls)) cls += " warn"; state = bad + (state ? " · " + state : ""); }
     if (phase === "late" || phase === "err") state = dev.P.text;
     if (phase) cls += " p-" + phase;
     return '<div class="' + cls + '" data-dev="' + esc(dev.name) + '"><div class="row"><div class="ic">' + ic(iconOf(dev)) + '</div><div class="txt"><div class="name">' + name +
@@ -2803,7 +2833,7 @@
     return out.slice(0, 3).join(" · ") || String(devs.length);
   }
   function plain(d) {
-    if (d.P || trouble(d)) return false;
+    if (d.P || alarm(d)) return false;
     return d.kind === "contact" ? !isOpen(d) : d.kind === "blind" ? blindEnd(d) !== "" : d.kind === "automation" && d.A.disable !== "1";
   }
   /* groups where only the exception matters show the exception */
@@ -4363,11 +4393,61 @@
   function needsYou(devs) {
     var items = [];
     devs.forEach(function (d) {
-      var bad = trouble(d), room = (d.room.split(",").filter(function (r) { return !isTechnical(r.trim()); })[0] || "").trim();
+      var bad = alarm(d), room = placeOf(d);
       if (d.kind === "contact" && isOpen(d)) items.push({ d: d, room: room, text: openSince(d) ? t("openSince", { t: openSince(d) }) : t("open"), rank: 0, age: ago((d.R.contact || d.R.window || d.R.state || {}).t) });
-      if (bad) items.push({ d: d, room: room, text: bad, rank: bad === t("troubleDead") ? 1 : 2, age: 0 });
+      if (bad) items.push({ d: d, room: room, text: bad, rank: reachOf(d) === "dead" ? 1 : 2, age: 0 });
     });
     return items.sort(function (a, b) { return a.rank - b.rank || b.age - a.age || byName(a.d.alias, b.d.alias); });
+  }
+  /* the room a device is in, without the technical ones */
+  function placeOf(d) { return (d.room.split(",").filter(function (r) { return !isTechnical(r.trim()); })[0] || "").trim(); }
+  /* the rooms the start page is about: without one real room all of them */
+  function startRooms() {
+    var home = homeRooms();
+    return home.length ? home : S.rooms.filter(function (r) { return !pageOf(r.name); });
+  }
+  // warm rooms count, the garden does not
+  function warmRooms(rooms) { return rooms.filter(function (r) { return roomIcon(r.name) !== "trees"; }); }
+  /* the numbers on top of the start page and the devices behind them */
+  var LISTS = {
+    temps: { icon: "thermometer", title: "listTemps", has: function (d) { return !isNaN(tempOf(d)); }, text: function (d) { return fmtNum1(tempOf(d)) + " °C"; } },
+    on: { icon: "lightbulb", title: "listOn", has: function (d) { return d.kind === "light" && isOn(d); } },
+    open: { icon: "door-open", title: "listOpen", has: function (d) { return d.kind === "contact" && isOpen(d); } },
+    power: { icon: "zap", title: "listPower", has: function (d) { return consumes(d) && wattsOf(d) > 0; }, text: function (d) { return watts(wattsOf(d)); }, by: function (a, b) { return wattsOf(b) - wattsOf(a); } }
+  };
+  // a meter at 0.4 W is not off
+  function watts(w) { return fmtNum(w, w > 0 && w < 10 ? 1 : 0) + " W"; }
+  function renderList(kind) {
+    var list = LISTS[kind], title = t(list.title), stay = {};
+    S.view = "list";
+    var box = mount({ title: title, phoneTitle: title, tab: "start", crumbs: crumbs({ icon: "house", items: ['<a href="' + esc(fhemUrl("#fresh-start")) + '">' + esc(t("start")) + "</a>", esc(title)] }),
+      phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("start")) + '" href="' + esc(fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + '</a><span class="sp"></span>' });
+    var draw = function () {
+      var rooms = startRooms(), devs = homeDevs(kind === "temps" ? warmRooms(rooms) : rooms), now = devs.filter(list.has);
+      // what was just switched off stays until the page is left, to switch it on again
+      now.forEach(function (d) { stay[d.name] = 1; });
+      var shown = devs.filter(function (d) { return stay[d.name]; }).sort(function (a, b) { return list.by && list.by(a, b) || byName(placeOf(a), placeOf(b)) || byName(a.alias, b.alias); });
+      var sum = kind === "power" ? fmtNum(factsOf(now).power, 0) + " W" : t(kind === "on" ? "nOn" : kind === "open" ? "nOpen" : "nLeft", { n: now.length });
+      return pageHead(title, esc(sum)) + '<div class="fhth-g fhth-rows single">' + (shown.length ? shown.map(function (d) { return rowHtml(d, { room: placeOf(d), text: list.text && list.has(d) ? list.text(d) : "" }); }).join("") : '<div class="fhth-empty">' + esc(t("listNone")) + "</div>") + "</div>";
+    };
+    box.innerHTML = draw();
+    placeDsi(box);
+    bindCards(box);
+    S.redraw = function () { redrawInto(box, draw()); };
+    S.listeners.push(S.redraw);
+  }
+  function needRow(x) {
+    var icon = ic(x.rank ? "triangle-alert" : "door-open"), url = esc(detailUrl(x.d.name)), key = esc(x.d.name + x.rank), name = esc(x.d.alias) + (x.room ? "<small>" + esc(x.room) + "</small>" : ""), text = '<span class="s">' + esc(x.text) + "</span>";
+    if (x.rank !== 1) return '<a class="fhth-row warn" data-key="' + key + '" href="' + url + '">' + icon + '<span class="n">' + name + "</span>" + text + "</a>";
+    return '<div class="fhth-row warn" data-key="' + key + '" data-st="open" data-url="' + url + '">' + icon + deadName(x.d) + ignoreButton(x.d, true) + "</div>";
+  }
+  /* an unreachable device: on the phone the text stands below the name, the button needs the place */
+  function deadName(d) {
+    var room = placeOf(d), dead = esc(t("troubleDead"));
+    return '<a class="n" href="' + esc(detailUrl(d.name)) + '">' + esc(d.alias) + "<small>" + esc(room) + '<span class="ph">' + (room ? " · " : "") + dead + '</span></small></a><span class="s desk">' + dead + "</span>";
+  }
+  function ignoreButton(dev, on) {
+    return '<span class="c"><button type="button" class="fhth-rowbtn" data-st="' + (on ? "ignore" : "unignore") + '" data-name="' + esc(dev.name) + '" title="' + esc(t(on ? "ignoreTip" : "showAgain")) + '" aria-label="' + esc(dev.alias + ": " + t(on ? "ignore" : "showAgain")) + '">' + esc(t(on ? "ignore" : "showAgain")) + "</button></span>";
   }
   function recentHtml() {
     var word = { on: t("isOn"), off: t("isOff"), open: t("open"), closed: t("closed") };
@@ -4382,36 +4462,39 @@
     S.view = "start";
     var box = mount({ crumbs: crumbs({ icon: "house", items: [esc(t("overview"))] }), phoneTitle: t("home"), phoneExtra: Net.html() + '<span class="sp"></span>', tab: "start" });
     // never an empty room list: without one real room show all rooms and point to home_organizer
-    var organizer = findType("fhempy", "home_organizer"), unfold = false;
+    var organizer = findType("fhempy", "home_organizer"), unfold = false, showIgnored = false;
     var hidden = function () { try { return localStorage.getItem("fhthRoomHintHidden") === "1"; } catch (e) { return false; } };
     var often = null;
     var draw = function () {
       var home = homeRooms(), hint = "";
       if (!often || !often.length) often = Used.top(12);
       if (!home.length && S.rooms.length > pageRooms().length) {
-        home = S.rooms.filter(function (r) { return !pageOf(r.name); });
+        home = startRooms();
         if (!hidden()) hint = '<div class="fhth-empty fhth-roomhint">' + ic("info", "sm") + " <span>" + esc(t(organizer ? "organizerHint" : "allRoomsHint")) + "</span>" +
           ' <button class="fhth-btn" data-st="organizer">' + esc(t(organizer ? "openOrganizer" : "installOrganizer")) + "</button>" +
           '<button class="fhth-iconbtn" data-st="hidehint" title="' + esc(t("hideHint")) + '" aria-label="' + esc(t("hideHint")) + '">' + ic("x", "sm") + "</button></div>";
       }
       var devs = homeDevs(home), f = factsOf(devs), need = needsYou(devs), favs = favDevs(), last = recentHtml(), most = often.filter(function (d) { return favs.indexOf(d) < 0; }).slice(0, 6);
-      // warm rooms count, the garden does not
-      var inside = home.filter(function (r) { return roomIcon(r.name) !== "trees"; }).map(function (r) { return roomFacts(r.name).temp; }).filter(function (x) { return !isNaN(x); });
-      var chips = "", chip = function (icon, text, cls) { chips += '<span class="fhth-chip' + (cls || "") + '">' + ic(icon, "sm") + " <b>" + esc(text) + "</b></span>"; };
-      if (inside.length) chip("thermometer", fmtNum1(inside.reduce(function (a, b) { return a + b; }, 0) / inside.length) + " °C");
-      if (f.lights) chip("lightbulb", t("nOn", { n: f.lightsOn }), f.lightsOn ? " lit" : "");
-      if (f.contacts) chip(f.open.length ? "door-open" : "door-closed", f.open.length ? t("nOpen", { n: f.open.length }) : t("allShut"), f.open.length ? " warn" : "");
-      if (f.hasPower) chip("zap", fmtNum(f.power, 0) + " W");
-      var shown = unfold ? need : need.slice(0, 6);
+      var inside = warmRooms(home).map(function (r) { return roomFacts(r.name).temp; }).filter(function (x) { return !isNaN(x); });
+      var chips = "", chip = function (kind, icon, text, cls) { chips += '<a class="fhth-chip' + (cls || "") + '" data-key="' + kind + '" href="' + esc(fhemUrl("#fresh-list/" + kind)) + '" title="' + esc(t(LISTS[kind].title)) + '">' + ic(icon, "sm") + " <b>" + esc(text) + "</b></a>"; };
+      if (inside.length) chip("temps", "thermometer", fmtNum1(inside.reduce(function (a, b) { return a + b; }, 0) / inside.length) + " °C");
+      if (f.lights) chip("on", "lightbulb", t("nOn", { n: f.lightsOn }), f.lightsOn ? " lit" : "");
+      if (f.contacts) chip("open", f.open.length ? "door-open" : "door-closed", f.open.length ? t("nOpen", { n: f.open.length }) : t("allShut"), f.open.length ? " warn" : "");
+      if (f.hasPower) chip("power", "zap", fmtNum(f.power, 0) + " W");
+      var shown = unfold ? need : need.slice(0, 6), quietOnes = devs.filter(ignored);
       var needHtml = need.length ? shown.map(function (x) {
-        return '<a class="fhth-row warn" data-key="' + esc(x.d.name + x.rank) + '" href="' + esc(detailUrl(x.d.name)) + '">' + ic(x.rank ? "triangle-alert" : "door-open") + '<span class="n">' + esc(x.d.alias) + (x.room ? "<small>" + esc(x.room) + "</small>" : "") + '</span><span class="s">' + esc(x.text) + "</span></a>";
+        return needRow(x);
       }).join("") + (need.length > 6 ? '<button class="fhth-rest" data-st="unfold"><span>' + esc(unfold ? t("showLess") : t("nMore", { n: need.length - 6 })) + "</span>" + ic(unfold ? "chevron-up" : "chevron-down", "sm") + "</button>" : "")
-        : '<div class="fhth-allok">' + ic(Net.ok() ? "check" : "clock") + "<span>" + esc(Net.ok() ? t("allFine") : t("allUnknown")) + "</span></div>";
+        : '<div class="fhth-allok">' + ic(Net.ok() ? "check" : "clock") + "<span>" + esc(!Net.ok() ? t("allUnknown") : quietOnes.length ? t("fineElse") : t("allFine")) + "</span></div>";
+      if (quietOnes.length) needHtml += '<button class="fhth-rest" data-key="ignored" data-st="ignored" aria-expanded="' + showIgnored + '"><span>' + esc(t("nIgnored", { n: quietOnes.length })) + "</span>" + ic(showIgnored ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+        (showIgnored ? quietOnes.map(function (d) {
+          return '<div class="fhth-row" data-key="' + esc(d.name + "i") + '" data-st="open" data-url="' + esc(detailUrl(d.name)) + '">' + ic(iconOf(d)) + deadName(d) + ignoreButton(d, false) + "</div>";
+        }).join("") : "");
       return '<div class="fhth-pagehead room"><h1>' + esc(t("home")) + "</h1>" + Net.html() + '</div><div class="fhth-chips house">' + chips + '</div><div class="fhth-startgrid"><div>' +
-        (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(rowHtml).join("") + "</div>") : "") +
+        (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>") : "") +
         groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "") +
         groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home)) + "</div><div>" +
-        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + favs.map(rowHtml).join("") + "</div>" : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") +
+        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + favs.map(function (d) { return rowHtml(d); }).join("") + "</div>" : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") +
         groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>") + "</div></div>";
     };
     var redraw = function () { redrawInto(box, draw()); };
@@ -4423,7 +4506,10 @@
     S.timers.push(setInterval(redraw, 30000));
     box.addEventListener("click", function (e) {
       var b = e.target.closest("[data-st]"), what = b && b.getAttribute("data-st");
-      if (what === "unfold") { unfold = !unfold; redraw(); }
+      if (what === "ignore" || what === "unignore") { b.disabled = true; ignore(S.devices[b.getAttribute("data-name")], what === "ignore").then(function () { b.disabled = false; }); }
+      else if (what === "ignored") { showIgnored = !showIgnored; redraw(); }
+      else if (what === "open") { if (!e.target.closest("a[href]")) go(b.getAttribute("data-url")); }
+      else if (what === "unfold") { unfold = !unfold; redraw(); }
       else if (what === "hidehint") { try { localStorage.setItem("fhthRoomHintHidden", "1"); } catch (x) { /* private mode */ } redraw(); }
       else if (what === "organizer") { if (organizer) go(detailUrl(organizer.name)); else openInstaller({ id: "home_organizer" }); }
     });
@@ -4431,7 +4517,7 @@
   function renderFavorites() {
     S.view = "favorites";
     var box = mount({ crumbs: crumbs({ icon: "star", items: [esc(t("favorites"))] }), phoneTitle: t("favorites"), title: t("favorites"), tab: "start" });
-    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "") + '<div class="fhth-g fhth-rows single">' + (favs.length ? favs.map(rowHtml).join("") : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") + "</div>"; };
+    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "") + '<div class="fhth-g fhth-rows single">' + (favs.length ? favs.map(function (d) { return rowHtml(d); }).join("") : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") + "</div>"; };
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
@@ -4917,6 +5003,7 @@
     var page = hash.indexOf("fresh-") === 0 ? hash.slice(6).split("/")[0] : "";
     var pages = { start: renderStart, favorites: renderFavorites, rooms: renderRoomsPhone, more: renderMorePhone, log: renderLog, settings: renderSettings, automations: renderAutomations, charts: renderCharts };
     if (pages[page]) { pages[page](); return; }
+    if (page === "list" && LISTS[hash.split("/")[1]]) { renderList(hash.split("/")[1]); return; }
     if (S.cmd) { renderClassic(content); return; }
     if (S.detail) { S.view = "device"; renderDevice(content); return; }
     if (S.room === "all") { renderAll(content); return; }
