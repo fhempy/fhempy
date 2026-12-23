@@ -1263,9 +1263,9 @@ class timeline(generic.FhemModule):
     def query_why(self, device, now, limit=WHY_CHANGES):
         store = self.store
 
-        def find_action(name, ts):
+        def find_action(name, ts, value):
             rows = store.actions(ts - why.MATCH_BEFORE, ts + why.MATCH_AFTER, [name])
-            return why.find(why.index(rows), name, ts)
+            return why.find(why.index(rows), name, ts, value)
 
         def find_change(name, before):
             rows = store.last_events(name, before, 1, story_only=False)
@@ -1280,7 +1280,7 @@ class timeline(generic.FhemModule):
                     "value": value,
                     "text": story.entry_text(self.infos, device, reading, value),
                     "steps": why.chain(
-                        device, ts, find_action, find_change, self.infos
+                        device, ts, find_action, find_change, self.infos, value
                     ),
                 }
             )

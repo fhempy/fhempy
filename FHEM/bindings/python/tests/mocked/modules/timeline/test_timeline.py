@@ -943,6 +943,19 @@ def test_why_find_and_text():
     assert why.cause(None) is None
 
 
+def test_why_find_quick_commands():
+    off = (100.0, "light1", "off", "user", "FHEMWEB", "WEB", "")
+    on = (101.0, "light1", "on", "auto", "notify", "n_hall", "hall: motion")
+    dim = (110.0, "light1", "pct 50", "auto", "at", "at_dim", "timer")
+    indexed = why.index([off, on, dim])
+    # not the command which came after the change
+    assert why.find(indexed, "light1", 100.01) == off
+    # a slow device confirms both after the second command
+    assert why.find(indexed, "light1", 102, "off") == off
+    assert why.find(indexed, "light1", 103, "on") == on
+    assert why.find(indexed, "light1", 111, "dimmed") == dim
+
+
 def test_why_attach_and_chain():
     doif = (100.0, "light1", "on", "auto", "DOIF", "di_hall", "hall: motion")
     entries = [
@@ -973,7 +986,7 @@ def test_why_attach_and_chain():
     steps = why.chain(
         "light1",
         101.0,
-        lambda d, ts: actions.get(d),
+        lambda d, ts, value: actions.get(d),
         lambda d, before: changes.get(d) if changes.get(d)[0] < before else None,
         INFOS,
     )

@@ -1217,3 +1217,15 @@ html.fhth .fhn-pop :is(a,a:visited) { color:var(--accent-text) !important; } htm
   .fhth-content.picking { padding-bottom:140px; }
   .fhth-bulkpre .ln { grid-template-columns:minmax(0,1fr); gap:0; }
 }
+
+/* why did it switch */
+.fhth-whyrow { padding:10px 16px; background:var(--surface); border-radius:var(--ri); margin-top:2px; min-height:62px; font-size:var(--fs-m); }
+.fhth-why > .fhth-whyrow:last-child { border-radius:var(--ri) var(--ri) var(--r) var(--r); }
+.fhth-whyrow .hd { display:flex; align-items:baseline; gap:10px; } .fhth-whyrow .hd b { font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.fhth-whyrow time { margin-left:auto; flex:none; font-size:var(--fs-s); color:var(--muted); }
+.fhth-whyrow .st { display:flex; gap:6px; margin-top:3px; color:var(--muted); overflow-wrap:anywhere; } .fhth-whyrow .st .i { flex:none; margin-top:2px; } .fhth-whyrow .st span { min-width:0; }
+.fhth-why { margin-bottom:var(--gap,16px); } #fhth .fhth-whyrow a { color:var(--accent-text); }
+.fhth-why .fhth-allcmds { border:0 !important; padding:8px 16px !important; background:var(--surface) !important; margin-top:2px; border-radius:var(--ri) var(--ri) var(--r) var(--r) !important; min-height:42px; }
+.fhth-sheet .why { min-height:72px; } .fhth-sheet .why .fhth-whyrow { padding:8px 0; background:none; }
+/* the check mark after a command does not make the head higher */
+.fhth-devhead .fhth-pill .i { margin-block:-4px; }

@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "7dca52c8b3";
+  var CSS_HASH = "ae5073eab9";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -190,6 +190,7 @@
   var bootTimer = setTimeout(function () { html.classList.remove("fhth-boot"); }, 4000);
 
   var ICONS = {
+    "corner-down-right": "M535-163q0-12 9-21l141-141H260q-24.75 0-42.37-17.63Q200-360.25 200-385v-385q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v385h426L546-525q-9-9-9-21.5t8.61-21.5q9.39-9 21.39-9.5t21 8.5l191 191q5 5 7 10.13 2 5.14 2 11 0 5.87-2 10.87-2 5-7 10L587-142q-9.07 9-21.53 9-12.47 0-21.47-9-9-9-9-21Z",
     "arrow-right": "M686-450H190q-13 0-21.5-8.5T160-480q0-13 8.5-21.5T190-510h496L459-737q-9-9-9-21t9-21q9-9 21-9t21 9l278 278q5 5 7 10t2 11q0 6-2 11t-7 10L501-181q-9 9-21 9t-21-9q-9-9-9-21t9-21l227-227Z",
     "checklist": "m222-299 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-235q-9 9-21 9t-21-9L101-335q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm0-320 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-555q-9 9-21 9t-21-9L101-655q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm328 329q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Zm0-320q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Z",
     "house": "M220-180h150v-220q0-12.75 8.63-21.38Q387.25-430 400-430h160q12.75 0 21.38 8.62Q590-412.75 590-400v220h150v-390L480-765 220-570v390Zm-60 0v-390q0-14.25 6.38-27 6.37-12.75 17.62-21l260-195q15.68-12 35.84-12Q500-825 516-813l260 195q11.25 8.25 17.63 21 6.37 12.75 6.37 27v390q0 24.75-17.62 42.37Q764.75-120 740-120H560q-12.75 0-21.37-8.63Q530-137.25 530-150v-220H430v220q0 12.75-8.62 21.37Q412.75-120 400-120H220q-24.75 0-42.37-17.63Q160-155.25 160-180Zm320-293Z",
@@ -382,6 +383,8 @@
       nowIgnored: { unreachable: "{d} wird ignoriert, bis es wieder erreichbar war", open: "{d} wird ignoriert, bis es geschlossen war", battery: "{d} wird ignoriert, bis die Batterie wieder gut war", temperature: "{d} zählt nicht mehr für die Raumtemperatur" },
       tileIn: "Innentemperatur", tileOut: "Außentemperatur", tileMean: "Durchschnitt aller Räume", tileGarden: "Automatisch: Sensor in einem Außenraum", tileNone: "Kein Sensor gewählt", tileHide: "Nicht anzeigen", tileHidden: "Wird nicht angezeigt",
       tilePick: "Sensor auswählen", tileSearch: "Sensor suchen", tileLoad: "Sensoren werden gesucht …", tileNoHit: "Kein passender Sensor.", tileOnStart: "Auf der Startseite", tileDesc: "Welche Temperaturen oben auf der Startseite stehen", tileUseIn: "Als Innentemperatur auf der Startseite", tileUseOut: "Als Außentemperatur auf der Startseite",
+      why: "Warum?", whyMore: "Frühere Änderungen", whyLess: "Weniger", whyNone: "Noch keine Änderung aufgezeichnet", whyHand: "Von Hand über {m}", whyBy: "Durch {d}", whyTime: "nach Zeit", whyStarted: "ausgelöst durch {d}",
+      whySelf: "Vom Gerät selbst gemeldet, z. B. Taster oder eigene App", whyCode: "Durch einen Befehl ohne Absender, z. B. Perl-Code",
       bulk: "Mehrere ändern", bulkNone: "Geräte antippen", bulkN: "{n} ausgewählt", bulkAll: "Alle {n}", bulkClear: "Keine", bulkEnd: "Auswahl beenden", bulkAttr: "Attribut", bulkFor: "{a} für {n} Geräte",
       bulkSet: "Setzen", bulkAdd: "Ergänzen", bulkRemove: "Entfernen", bulkSwap: "Text ersetzen", bulkDelete: "Löschen", bulkFind: "Text suchen", bulkWith: "Ersetzen durch", bulkKnow: "{n} von {m} Geräten",
       bulkSame: "{n} bleiben gleich", bulkUnknown: "{n} kennen das Attribut nicht", bulkGo: "{n} ändern", bulkNothing: "Nichts zu ändern", bulkEmpty: "leer", bulkPreview: "Vorschau", bulkBusy: "{n} von {m} …", bulkDone: "{a}: {n} Geräte geändert", bulkBack: "{n} Geräte zurückgesetzt",
@@ -476,6 +479,8 @@
       nowIgnored: { unreachable: "{d} is ignored until it was reachable again", open: "{d} is ignored until it was closed", battery: "{d} is ignored until the battery was fine again", temperature: "{d} no longer counts for the room temperature" },
       tileIn: "Indoor temperature", tileOut: "Outdoor temperature", tileMean: "Average of all rooms", tileGarden: "Automatic: sensor in an outdoor room", tileNone: "No sensor chosen", tileHide: "Do not show", tileHidden: "Not shown",
       tilePick: "Choose a sensor", tileSearch: "Search a sensor", tileLoad: "Looking for sensors …", tileNoHit: "No matching sensor.", tileOnStart: "On the start page", tileDesc: "The temperatures on top of the start page", tileUseIn: "Use as indoor temperature on the start page", tileUseOut: "Use as outdoor temperature on the start page",
+      why: "Why?", whyMore: "Earlier changes", whyLess: "Less", whyNone: "No change recorded yet", whyHand: "By hand with {m}", whyBy: "By {d}", whyTime: "at its time", whyStarted: "started by {d}",
+      whySelf: "Reported by the device itself, e.g. a button or its own app", whyCode: "By a command without sender, e.g. Perl code",
       bulk: "Change several", bulkNone: "Tap devices", bulkN: "{n} selected", bulkAll: "All {n}", bulkClear: "None", bulkEnd: "End selection", bulkAttr: "Attribute", bulkFor: "{a} for {n} devices",
       bulkSet: "Set", bulkAdd: "Add", bulkRemove: "Remove", bulkSwap: "Replace text", bulkDelete: "Delete", bulkFind: "Find text", bulkWith: "Replace with", bulkKnow: "{n} of {m} devices",
       bulkSame: "{n} stay the same", bulkUnknown: "{n} do not know the attribute", bulkGo: "Change {n}", bulkNothing: "Nothing to change", bulkEmpty: "empty", bulkPreview: "Preview", bulkBusy: "{n} of {m} …", bulkDone: "{a}: {n} devices changed", bulkBack: "{n} devices set back",
@@ -2884,6 +2889,47 @@
     return { is: isPlot, hist: histHtml, card: cardHtml, bar: barHtml, mount: mountAll, read: read };
   })();
 
+  /* ---------- why ----------
+     The timeline records every set command with who sent it. Its last changes
+     of a device say what switched it and what started that. */
+  var Why = (function () {
+    var known = {};
+    // a sensor changes all the time by itself, nobody asks why
+    function asks(dev) { return !!History.timeline() && (Object.keys(dev.sets).length > 0 || /^(contact|lock|presence|motion)$/.test(dev.kind)); }
+    function load(dev) {
+      var tl = History.timeline();
+      if (!tl) return Promise.resolve([]);
+      return cmd("get " + tl.name + " why " + dev.name + " json", 10000).then(function (text) {
+        var a = null;
+        try { a = JSON.parse(text); } catch (e) { /* unknown device or an old version */ }
+        return known[dev.name] = a && a.changes || [];
+      });
+    }
+    function link(name, text, linked) { return linked && S.devices[name] ? '<a href="' + esc(detailUrl(name)) + '">' + esc(text) + "</a>" : esc(text); }
+    function insert(key, name, html) { return esc(t(key)).replace("{" + name + "}", function () { return html; }); }
+    function causeHtml(c, linked) {
+      if (!c) return esc(t("whySelf"));
+      if (c.source === "user") return insert("whyHand", "m", esc((c.module || "FHEM") + (c.trigger ? " (" + c.trigger + ")" : "")));
+      if (c.source === "auto" && !c.by && !c.module) return esc(t("whyCode"));
+      var type = c.source === "auto" && c.module ? c.module : "", who = c.by ? link(c.by, c.by_label || c.by, linked) : type ? "" : "fhempy";
+      return insert("whyBy", "d", esc(type) + (type && who ? " " : "") + who) + (c.trigger === "timer" ? ", " + esc(t("whyTime")) : c.trigger_device ? ", " + insert("whyStarted", "d", link(c.trigger_device, c.trigger_label || c.trigger, linked)) : "");
+    }
+    function whatText(x) { return x.reading === "state" ? trState(x.value) : x.reading + ": " + trState(x.value); }
+    function timeText(sec) {
+      var d = new Date(sec * 1000), clock = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      return d.toDateString() === new Date().toDateString() ? clock : d.toLocaleDateString(LANG === "DE" ? "de" : "en", { day: "numeric", month: "short" }) + " " + clock;
+    }
+    /* a change, below it what caused it and what caused that */
+    function row(x, linked) {
+      var steps = x.steps || [];
+      return '<div class="fhth-whyrow"><div class="hd"><b>' + esc(whatText(x)) + '</b><time title="' + esc(new Date(x.ts * 1000).toLocaleString()) + '">' + esc(timeText(x.ts)) + " · " + esc(sinceText(Date.now() / 1000 - x.ts)) + "</time></div>" +
+        (linked ? steps : steps.slice(0, 1)).map(function (st, i) {
+          return '<div class="st">' + (i ? ic("corner-down-right", "sm") + "<span>" + link(st.device, (S.devices[st.device] || {}).alias || st.device, linked) + ": " : "<span>") + causeHtml(st.cause, linked) + "</span></div>";
+        }).join("") + "</div>";
+    }
+    return { asks: asks, load: load, row: row, known: function (dev) { return known[dev.name]; } };
+  })();
+
   /* ---------- history of a reading ----------
      Every reading the timeline module records or a FileLog or DbLog writes has a
      history, no plot needed. The timeline comes first: it has all readings and
@@ -3053,7 +3099,7 @@
         return loadLogs().then(function () { return known ? "set " + name + " removeRegexpPart " + dev.name + ":" + part : "delete " + name; });
       });
     }
-    return { load: load, has: has, missing: missing, record: record, forget: function () { logs = asking = null; }, plot: plot };
+    return { timeline: timeline, load: load, has: has, missing: missing, record: record, forget: function () { logs = asking = null; }, plot: plot };
   })();
 
   /* ---------- quick view ----------
@@ -3073,7 +3119,7 @@
   function openSheet(dev) {
     closeLayers();
     var pushed = false, visit = S.visit;
-    var o = overlay('<div class="fhth-sheet" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><div class="fhth-grab"></div><header></header><div class="ctl"></div><div class="hist"></div><div class="vals"></div><a class="fhth-more" href="' + esc(detailUrl(dev.name)) + '">' + esc(t("allDetails")) + ic("chevron-right", "sm") + "</a></div>");
+    var o = overlay('<div class="fhth-sheet" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><div class="fhth-grab"></div><header></header><div class="ctl"></div><div class="hist"></div><div class="vals"></div>' + (Why.asks(dev) ? '<h3>' + esc(t("why")) + '</h3><div class="why"></div>' : "") + '<a class="fhth-more" href="' + esc(detailUrl(dev.name)) + '">' + esc(t("allDetails")) + ic("chevron-right", "sm") + "</a></div>");
     var ov = o.el, sheet = q(".fhth-sheet", ov), shut = ov.fhthClose;
     ov.classList.add("sheet");
     // "back" on the phone closes the sheet, the room below stays as it is
@@ -3095,7 +3141,16 @@
     };
     draw();
     placeDsi(sheet);
-    var listener = function (names) { if (names[dev.name]) draw(); };
+    // its place is kept free: nothing moves under the finger
+    var whyAt = q(".why", sheet), whyState = stateText(dev);
+    var drawWhy = function () { var list = Why.known(dev); if (whyAt && list) whyAt.innerHTML = list.length ? Why.row(list[0], false) : '<div class="fhth-whyrow"><div class="st"><span>' + esc(t("whyNone")) + "</span></div></div>"; };
+    var askWhy = function () { if (whyAt && ov.isConnected) Why.load(dev).then(drawWhy, function () { return null; }); }, whyLater = debounce(askWhy, 1200);
+    drawWhy(); askWhy();
+    var listener = function (names) {
+      if (!names[dev.name]) return;
+      draw();
+      if (stateText(dev) !== whyState) { whyState = stateText(dev); whyLater(); }
+    };
     S.listeners.push(listener);
     History.load(dev).then(function () { return dev.full ? null : loadDevices(dev.name); }).catch(function () { return null; }).then(function () {
       if (!ov.isConnected || S.visit !== visit) return;
@@ -4066,7 +4121,7 @@
       // header, page of the module (e.g. the plot of an SVG), control, then the
       // sections with "today" and "used in" beside them
       box.innerHTML = '<div class="fhth-devhead"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
-        '<div class="fhth-ctlslot"></div><div class="fhth-devcols"><div class="fhth-secs">' + SECS.map(function (x) { return '<section class="fhth-g" data-secbox="' + x[0] + '"></section>'; }).join("") + '</div><div class="fhth-devside"></div></div>';
+        '<div class="fhth-ctlslot"></div><section class="fhth-g fhth-why" hidden></section><div class="fhth-devcols"><div class="fhth-secs">' + SECS.map(function (x) { return '<section class="fhth-g" data-secbox="' + x[0] + '"></section>'; }).join("") + '</div><div class="fhth-devside"></div></div>';
       if (modContent) {
         var modCard = q(".fhth-modpage", box);
         if (Plots.is(dev)) {
@@ -4103,6 +4158,18 @@
         q(".fhth-devcols", box).classList.toggle("single", !side);
       }
       function drawLeft() { drawControl(); drawSide2(); }
+      // the last change and its cause, earlier ones on a tap
+      var whyOpen = false, whyState = stateText(dev);
+      function drawWhy() {
+        var at = q(".fhth-why", box), list = Why.known(dev), many = !!list && list.length > 1;
+        at.hidden = !Why.asks(dev) || !!list && !list.length;
+        if (at.hidden) return;
+        redrawInto(at, "<header>" + ic("circle-help") + "<h2>" + esc(t("why")) + "</h2></header>" + (list ? (whyOpen ? list : list.slice(0, 1)).map(function (x) { return Why.row(x, true); }).join("") : '<div class="fhth-whyrow wait"></div>') +
+          (many ? '<button class="fhth-allcmds" data-dact="why" aria-expanded="' + whyOpen + '">' + esc(t(whyOpen ? "whyLess" : "whyMore")) + ic(whyOpen ? "chevron-up" : "chevron-down", "sm") + "</button>" : ""));
+      }
+      function loadWhy() { if (S.visit === visit && Why.asks(dev)) Why.load(dev).then(function () { if (S.visit === visit) drawWhy(); }, function () { return null; }); }
+      // the cause is stored a moment after the change
+      var whyLater = debounce(loadWhy, 1200);
       function drawSec(id) { var at = q('[data-secbox="' + id + '"]', box); at.innerHTML = secHtml(SECS.filter(function (x) { return x[0] === id; })[0]); at.hidden = !at.firstChild; at.classList.toggle("closed", !open[id]); if (id === "values") Plots.mount(at); }
       function drawSecs() { SECS.forEach(function (x) { drawSec(x[0]); }); }
       function drawReadings() {
@@ -4124,8 +4191,9 @@
           if (open.help) drawSec("help");
         });
       }
-      drawHead(); drawLeft(); drawSecs();
+      drawHead(); drawLeft(); drawWhy(); drawSecs();
       if (S.early) return null;
+      own.then(loadWhy, function () { return null; });
       // the long help texts last, they keep FHEM busy while the curves wait
       var rest = function () { setTimeout(function () { if (S.visit === visit) loadDocs(); }, open.attrs || open.help ? 0 : 500); };
       own.then(rest, rest);
@@ -4149,6 +4217,7 @@
         if (!names[name]) return;
         drawHead();
         drawControl();
+        if (stateText(dev) !== whyState) { whyState = stateText(dev); whyLater(); }
         if (open.values) {
           drawReadings();
         }
@@ -4234,6 +4303,7 @@
         if (!a || !e.own && !app.contains(a)) return;
         var act = a.getAttribute("data-dact");
         if (act === "toggle") { setCommand(dev, isOn(dev) ? "off" : "on"); }
+        else if (act === "why") { whyOpen = !whyOpen; drawWhy(); }
         else if (act === "quick") {
           var qc = a.getAttribute("data-cmd"), qw = qc.split(" ")[0];
           if (qc.indexOf(" ") > 0 || direct(qw) || !dev.sets[qw]) setCommand(dev, qc);
