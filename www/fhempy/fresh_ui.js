@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "52cbd492d8";
+  var CSS_HASH = "7dca52c8b3";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -190,6 +190,8 @@
   var bootTimer = setTimeout(function () { html.classList.remove("fhth-boot"); }, 4000);
 
   var ICONS = {
+    "arrow-right": "M686-450H190q-13 0-21.5-8.5T160-480q0-13 8.5-21.5T190-510h496L459-737q-9-9-9-21t9-21q9-9 21-9t21 9l278 278q5 5 7 10t2 11q0 6-2 11t-7 10L501-181q-9 9-21 9t-21-9q-9-9-9-21t9-21l227-227Z",
+    "checklist": "m222-299 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-235q-9 9-21 9t-21-9L101-335q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm0-320 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-555q-9 9-21 9t-21-9L101-655q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm328 329q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Zm0-320q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Z",
     "house": "M220-180h150v-220q0-12.75 8.63-21.38Q387.25-430 400-430h160q12.75 0 21.38 8.62Q590-412.75 590-400v220h150v-390L480-765 220-570v390Zm-60 0v-390q0-14.25 6.38-27 6.37-12.75 17.62-21l260-195q15.68-12 35.84-12Q500-825 516-813l260 195q11.25 8.25 17.63 21 6.37 12.75 6.37 27v390q0 24.75-17.62 42.37Q764.75-120 740-120H560q-12.75 0-21.37-8.63Q530-137.25 530-150v-220H430v220q0 12.75-8.62 21.37Q412.75-120 400-120H220q-24.75 0-42.37-17.63Q160-155.25 160-180Zm320-293Z",
     "star": "m323-245 157-94 157 95-42-178 138-120-182-16-71-168-71 167-182 16 138 120-42 178Zm157-24L294-157q-8 5-17 4.5t-16-5.5q-7-5-10.5-13t-1.5-18l49-212-164-143q-8-7-9.5-15.5t.5-16.5q2-8 9-13.5t17-6.5l217-19 84-200q4-9 12-13.5t16-4.5q8 0 16 4.5t12 13.5l84 200 217 19q10 1 17 6.5t9 13.5q2 8 .5 16.5T826-544L662-401l49 212q2 10-1.5 18T699-158q-7 5-16 5.5t-17-4.5L480-269Zm0-206Z",
     "search": "M378-329q-108.16 0-183.08-75Q120-479 120-585t75-181q75-75 181.5-75t181 75Q632-691 632-584.85 632-542 618-502q-14 40-42 75l242 240q9 8.56 9 21.78T818-143q-9 9-22.22 9-13.22 0-21.78-9L533-384q-30 26-69.96 40.5Q423.08-329 378-329Zm-1-60q81.25 0 138.13-57.5Q572-504 572-585t-56.87-138.5Q458.25-781 377-781q-82.08 0-139.54 57.5Q180-666 180-585t57.46 138.5Q294.92-389 377-389Z",
@@ -380,6 +382,10 @@
       nowIgnored: { unreachable: "{d} wird ignoriert, bis es wieder erreichbar war", open: "{d} wird ignoriert, bis es geschlossen war", battery: "{d} wird ignoriert, bis die Batterie wieder gut war", temperature: "{d} zählt nicht mehr für die Raumtemperatur" },
       tileIn: "Innentemperatur", tileOut: "Außentemperatur", tileMean: "Durchschnitt aller Räume", tileGarden: "Automatisch: Sensor in einem Außenraum", tileNone: "Kein Sensor gewählt", tileHide: "Nicht anzeigen", tileHidden: "Wird nicht angezeigt",
       tilePick: "Sensor auswählen", tileSearch: "Sensor suchen", tileLoad: "Sensoren werden gesucht …", tileNoHit: "Kein passender Sensor.", tileOnStart: "Auf der Startseite", tileDesc: "Welche Temperaturen oben auf der Startseite stehen", tileUseIn: "Als Innentemperatur auf der Startseite", tileUseOut: "Als Außentemperatur auf der Startseite",
+      bulk: "Mehrere ändern", bulkNone: "Geräte antippen", bulkN: "{n} ausgewählt", bulkAll: "Alle {n}", bulkClear: "Keine", bulkEnd: "Auswahl beenden", bulkAttr: "Attribut", bulkFor: "{a} für {n} Geräte",
+      bulkSet: "Setzen", bulkAdd: "Ergänzen", bulkRemove: "Entfernen", bulkSwap: "Text ersetzen", bulkDelete: "Löschen", bulkFind: "Text suchen", bulkWith: "Ersetzen durch", bulkKnow: "{n} von {m} Geräten",
+      bulkSame: "{n} bleiben gleich", bulkUnknown: "{n} kennen das Attribut nicht", bulkGo: "{n} ändern", bulkNothing: "Nichts zu ändern", bulkEmpty: "leer", bulkPreview: "Vorschau", bulkBusy: "{n} von {m} …", bulkDone: "{a}: {n} Geräte geändert", bulkBack: "{n} Geräte zurückgesetzt",
+      bulkBad: "{n} Geräte nicht geändert: {d}", bulkRoom: "Raum: {r}", bulkGroup: "Gruppe", bulkMine: "Auswahl {n}", bulkPick: "Alle {n} auswählen", bulkMore: "Alle {n} zur Auswahl ({m})", bulkRead: "Aktuelle Werte werden gelesen …",
       logOpen: "Öffnen", tileSet: "{w}: {d}", outsideDeg: "{v} außen",
       tempNot: "Nicht für die Raumtemperatur verwenden", tempUse: "Für die Raumtemperatur verwenden", tempAgain: "{d} zählt wieder für die Raumtemperatur", tempOff: "{n} nicht verwendet", nIgnored: "{n} ignoriert", showAgain: "Wieder melden", fineElse: "Sonst alles in Ordnung.", nMore: "{n} weitere", allFine: "Alles in Ordnung: kein Fenster offen, keine Batterie schwach, alle Geräte erreichbar.", allUnknown: "Wird geprüft …",
       recentTitle: "Zuletzt passiert", recentNone: "Noch nichts, seit du hier bist.", byYou: "von dir", agoShort: "vor {t}", gone: "{d} gibt es nicht (mehr)."
@@ -470,6 +476,10 @@
       nowIgnored: { unreachable: "{d} is ignored until it was reachable again", open: "{d} is ignored until it was closed", battery: "{d} is ignored until the battery was fine again", temperature: "{d} no longer counts for the room temperature" },
       tileIn: "Indoor temperature", tileOut: "Outdoor temperature", tileMean: "Average of all rooms", tileGarden: "Automatic: sensor in an outdoor room", tileNone: "No sensor chosen", tileHide: "Do not show", tileHidden: "Not shown",
       tilePick: "Choose a sensor", tileSearch: "Search a sensor", tileLoad: "Looking for sensors …", tileNoHit: "No matching sensor.", tileOnStart: "On the start page", tileDesc: "The temperatures on top of the start page", tileUseIn: "Use as indoor temperature on the start page", tileUseOut: "Use as outdoor temperature on the start page",
+      bulk: "Change several", bulkNone: "Tap devices", bulkN: "{n} selected", bulkAll: "All {n}", bulkClear: "None", bulkEnd: "End selection", bulkAttr: "Attribute", bulkFor: "{a} for {n} devices",
+      bulkSet: "Set", bulkAdd: "Add", bulkRemove: "Remove", bulkSwap: "Replace text", bulkDelete: "Delete", bulkFind: "Find text", bulkWith: "Replace with", bulkKnow: "{n} of {m} devices",
+      bulkSame: "{n} stay the same", bulkUnknown: "{n} do not know the attribute", bulkGo: "Change {n}", bulkNothing: "Nothing to change", bulkEmpty: "empty", bulkPreview: "Preview", bulkBusy: "{n} of {m} …", bulkDone: "{a}: {n} devices changed", bulkBack: "{n} devices set back",
+      bulkBad: "{n} devices not changed: {d}", bulkRoom: "Room: {r}", bulkGroup: "Group", bulkMine: "Selection {n}", bulkPick: "Select all {n}", bulkMore: "Add all {n} to selection ({m})", bulkRead: "Reading the current values …",
       logOpen: "Open", tileSet: "{w}: {d}", outsideDeg: "{v} outside",
       tempNot: "Do not use for the room temperature", tempUse: "Use for the room temperature", tempAgain: "{d} counts for the room temperature again", tempOff: "{n} not used", nIgnored: "{n} ignored", showAgain: "Report again", fineElse: "Everything else is fine.", nMore: "{n} more", allFine: "All fine: no window open, no battery low, all devices reachable.", allUnknown: "Checking …",
       recentTitle: "Last events", recentNone: "Nothing yet since you came here.", byYou: "by you", agoShort: "{t} ago", gone: "{d} does not exist (any more)."
@@ -3377,7 +3387,7 @@
   }
   window.freshUiViewSwitch = viewSwitch; // for the page of the automations
   function roomTools() {
-    return viewSwitch() + '<button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>";
+    return viewSwitch() + '<button class="fhth-iconbtn" data-ract="bulk" title="' + esc(t("bulk")) + '" aria-label="' + esc(t("bulk")) + '">' + ic("checklist", "sm") + '</button><button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>";
   }
   function roomChips(room) {
     var chips = pageList(true).concat(pageList(false).filter(function (r) { return r.name === room; }));
@@ -3670,6 +3680,7 @@
       if (!b) return;
       var act = b.getAttribute("data-ract");
       if (act === "arrange") setMode(true);
+      else if (act === "bulk") Bulk.start(room);
       else if (act === "view") { setViewMode(b.getAttribute("data-view")); show(0); }
       else if (act === "cancel") location.reload();
       else if (act === "done") save();
@@ -4910,7 +4921,7 @@
       '<div class="fhth-palfoot"><span><span class="fhth-kbd">↑</span><span class="fhth-kbd">↓</span>' + esc(t("keySelect")) + '</span><span><span class="fhth-kbd">↵</span>' + esc(t("keyOpen")) +
       '</span><span><span class="fhth-kbd">Tab</span>' + esc(t("keyTab")) + '</span><span><span class="fhth-kbd">&gt;</span>' + esc(t("keyCmd")) + '</span><span style="margin-left:auto"><span class="fhth-kbd">Esc</span>' + esc(t("keyClose")) + "</span></div></div>");
     var input = q("input", o.el), list = q(".fhth-pallist", o.el), out = q(".fhth-palout", o.el);
-    var items = [], sel = 0, seq = 0;
+    var items = [], sel = 0, seq = 0, many = [];
     function recent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch (e) { return []; } }
     function remember(it) {
       if (it.kind === "complete") return;
@@ -4927,7 +4938,8 @@
         byKind[g].push(i);
       });
       list.innerHTML = groups.map(function (g) {
-        return '<div class="fhth-palgrp"><div class="gl">' + esc(groupLabel(g)) + "</div>" + byKind[g].map(function (i) {
+        var pick = g === "device" && many.length > 1 ? '<button class="fhth-rowbtn" data-pick="1">' + ic("checklist", "sm") + " " + esc(Bulk.count() ? t("bulkMore", { n: many.length, m: Bulk.count() }) : t("bulkPick", { n: many.length })) + "</button>" : "";
+        return '<div class="fhth-palgrp"><div class="gl">' + esc(groupLabel(g)) + pick + "</div>" + byKind[g].map(function (i) {
           var it = items[i];
           var icon = it.kind === "device" || it.kind === "action" ? (DEV_ICON[it.icon] || KIND_ICON[it.kind]) : KIND_ICON[it.kind] || "box";
           var st = String(it.state || "");
@@ -4943,6 +4955,7 @@
     var search = debounce(function () {
       var text = input.value;
       var query = text.charAt(0) === ">" ? text.slice(1).replace(/^\s+/, "") : text;
+      many = text.charAt(0) === ">" ? [] : Bulk.find(query);
       if (!query.trim()) {
         items = recent().map(function (r) { r.recent = true; return r; });
         sel = 0; draw(""); return;
@@ -5000,6 +5013,7 @@
         doSet(pd, on ? "off" : "on").then(function (ok) { if (ok) it.state = on ? "off" : "on"; else tg.classList.toggle("on", on); });
         return;
       }
+      if (e.target.closest("[data-pick]")) { var found = many; o.close(); Bulk.add(found); return; }
       var b = e.target.closest("[data-i]");
       if (b) choose(items[+b.getAttribute("data-i")]);
     });
@@ -5321,27 +5335,254 @@
     S.listeners.push(S.redraw);
     watchSave();
   }
+  /* ---------- change several devices at once ----------
+     Devices are picked in the table of all devices. A change is shown for
+     every device with its old and new value before FHEM gets it, FHEM is asked
+     for the result, and the old values are kept to take it back. */
+  var Bulk = (function () {
+    // the selection stays while pages and searches change, until it is ended
+    var wanted = "", mine = false, picked = {}, undo = null;
+    function names() { return Object.keys(picked).filter(function (n) { return S.devices[n]; }); }
+    function textOf(d) { return [d.name, d.alias, d.type, d.fhempy, d.room, d.group].join(" ").toLowerCase(); }
+    function fits(text, query) { return query.toLowerCase().split(/\s+/).every(function (w) { return text.indexOf(w) >= 0; }); }
+    function parts(v, sep) { return String(v === undefined ? "" : v).split(sep).map(function (x) { return x.trim(); }).filter(Boolean); }
+    /* names in questions of a length every FHEMWEB takes */
+    function groups(items, sizeOf) {
+      var out = [], size = 0;
+      items.forEach(function (x) {
+        var n = sizeOf(x);
+        if (!out.length || size + n > 3000) { out.push([]); size = 0; }
+        out[out.length - 1].push(x);
+        size += n;
+      });
+      return out;
+    }
+    function inTurn(list, fn) { return list.reduce(function (p, x) { return p.then(function () { return fn(x); }); }, Promise.resolve()); }
+    function valuesOf(names, attr) {
+      var now = {};
+      return inTurn(groups(names, function (n) { return n.length + 1; }), function (part) {
+        return jsonlist(part.join(",") + " " + attr).then(function (res) { res.forEach(function (x) { now[x.Name] = (x.Attributes || {})[attr]; }); });
+      }).then(function () { return now; });
+    }
+    function newValue(old, how, sep, a, b) {
+      var have = parts(old, sep || ","), given = parts(a, sep || ",");
+      if (how === "delete") return undefined;
+      if (how === "add") return have.concat(given.filter(function (x, i) { return have.indexOf(x) < 0 && given.indexOf(x) === i; })).join(sep);
+      // nothing of the list is left: FHEM has no empty attributes
+      if (how === "remove") { if (!given.some(function (x) { return have.indexOf(x) >= 0; })) return old; return have.filter(function (x) { return given.indexOf(x) < 0; }).join(sep) || undefined; }
+      if (how === "swap") return old === undefined || !a ? old : String(old).split(a).join(b).trim() || undefined;
+      return a.trim() || old;
+    }
+    /* changes: [{name, old, value}]; tells which of them FHEM really has now */
+    function write(attr, changes, step) {
+      var sent = 0, failed = null;
+      var cmds = changes.map(function (c) { return { c: c, text: c.value === undefined ? "deleteattr " + c.name + " " + attr : "attr " + c.name + " " + attr + " " + fhemArg(c.value) }; });
+      return inTurn(groups(cmds, function (x) { return encodeURIComponent(x.text).length; }), function (part) {
+        if (failed) return null;
+        return cmd(part.map(function (x) { return x.text; }).join(";")).then(function () { sent += part.length; step(sent); }, function (e) { failed = e; });
+      }).then(function () { return valuesOf(changes.map(function (c) { return c.name; }), attr); }).then(function (now) {
+        var same = function (a, b) { return String(a === undefined ? "" : a).trim() === String(b === undefined ? "" : b).trim(); };
+        var bad = changes.filter(function (c) { return !same(now[c.name], c.value); });
+        return House.load().catch(function () { return null; }).then(function () { return { done: changes.filter(function (c) { return bad.indexOf(c) < 0; }), bad: bad }; });
+      });
+    }
+    function table(box, onChange, onEnd) {
+      var last = null, busy = "";
+      var bar = el("div", { "class": "fhth-bulkbar", role: "toolbar", "aria-label": t("bulk") });
+      box.appendChild(bar);
+      box.classList.add("picking");
+      function rows() { return qa("tr[data-name]", box); }
+      function visible() { return rows().filter(function (tr) { return tr.style.display !== "none"; }); }
+      function mark() {
+        rows().forEach(function (tr) { var on = !!picked[tr.getAttribute("data-name")]; tr.classList.toggle("picked", on); q(".ck input", tr).checked = on; });
+      }
+      function draw() {
+        var n = names().length, seen = visible(), chip = q("[data-bulk=mine]", box);
+        chip.innerHTML = esc(t("bulkMine", { n: "" })) + "<b>" + n + "</b>";
+        var all = seen.length && seen.every(function (tr) { return picked[tr.getAttribute("data-name")]; });
+        bar.innerHTML = '<span class="cnt" role="status">' + esc(busy || (undo ? undo.text : n ? t("bulkN", { n: n }) : t("bulkNone"))) + "</span>" +
+          (undo && !busy ? '<button class="fhth-btn" data-b="undo">' + ic("rotate-ccw", "sm") + " " + esc(t("undo")) + "</button>" : "") +
+          '<button class="fhth-btn" data-b="all"' + (busy ? " disabled" : "") + ">" + esc(all ? t("bulkClear") : t("bulkAll", { n: seen.length })) + '</button><span class="sp"></span>' +
+          [["room", t("room")], ["group", t("bulkGroup")], ["", t("bulkAttr")]].map(function (x) { return '<button class="fhth-btn primary" data-b="attr" data-attr="' + x[0] + '"' + (n && !busy ? "" : " disabled") + ">" + esc(x[1]) + "</button>"; }).join("") +
+          '<button class="fhth-iconbtn" data-b="end" aria-label="' + esc(t("bulkEnd")) + '" title="' + esc(t("bulkEnd")) + '">' + ic("x", "sm") + "</button>";
+      }
+      function apply(attr, changes, back) {
+        undo = null;
+        busy = t("bulkBusy", { n: 0, m: changes.length });
+        draw();
+        return write(attr, changes, function (n) { busy = t("bulkBusy", { n: n, m: changes.length }); draw(); }).then(function (res) {
+          busy = "";
+          var seen = {};
+          changes.forEach(function (c) { seen[c.name] = 1; });
+          onChange(seen);
+          if (res.done.length) undo = back ? null : { text: t("bulkDone", { a: attr, n: res.done.length }), attr: attr, changes: res.done.map(function (c) { return { name: c.name, old: c.value, value: c.old }; }) };
+          if (res.bad.length) toast(t("bulkBad", { n: res.bad.length, d: res.bad.slice(0, 5).map(function (c) { return c.name; }).join(", ") }), true);
+          else if (back) toast(t("bulkBack", { n: res.done.length }));
+          draw();
+        }, function (e) { // what FHEM took before that can still be taken back
+          busy = "";
+          if (!back) undo = { text: whyText(e), attr: attr, changes: changes.map(function (c) { return { name: c.name, old: c.value, value: c.old }; }) };
+          toast(whyText(e), true);
+          draw();
+        });
+      }
+      bar.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-b]"), what = b && b.getAttribute("data-b");
+        if (!what) return;
+        e.stopPropagation();
+        if (what === "end") { picked = {}; undo = null; bar.remove(); box.classList.remove("picking"); mark(); onEnd(); }
+        else if (what === "undo") apply(undo.attr, undo.changes, true);
+        else if (what === "attr") dialog(names(), b.getAttribute("data-attr"), apply);
+        else if (what === "all") {
+          var seen = visible().map(function (tr) { return tr.getAttribute("data-name"); }), off = seen.every(function (n) { return picked[n]; });
+          seen.forEach(function (n) { if (off) delete picked[n]; else picked[n] = 1; });
+          undo = null;
+          mark();
+          draw();
+        }
+      });
+      mark();
+      draw();
+      return {
+        draw: draw, mark: mark,
+        toggle: function (tr, e) {
+          if (busy) return;
+          var n = tr.getAttribute("data-name"), on = !picked[n], seen = visible(), from = last && e.shiftKey ? seen.indexOf(last) : -1, to = seen.indexOf(tr);
+          (from < 0 ? [tr] : seen.slice(Math.min(from, to), Math.max(from, to) + 1)).forEach(function (x) { var k = x.getAttribute("data-name"); if (on) picked[k] = 1; else delete picked[k]; });
+          if (from >= 0) window.getSelection().removeAllRanges();
+          last = tr;
+          undo = null;
+          mark();
+          draw();
+        }
+      };
+    }
+    /* first the attribute, then what to do with it, with the result for every device */
+    function dialog(names, attr, apply) {
+      var kinds = {}, specs = {}, now = null, how = "set", ch = null, gone = false, changes = [], turn = 0;
+      names.forEach(function (n) { var k = typeKey(S.devices[n]); (kinds[k] = kinds[k] || []).push(n); });
+      var o = overlay('<div class="fhth-palette fhth-attrdlg fhth-bulkdlg" role="dialog" aria-modal="true" aria-label="' + esc(t("bulk")) + '"><div class="fhth-empty">' + esc(t("bulkRead")) + "</div></div>", function () { gone = true; });
+      var dlg = q(".fhth-bulkdlg", o.el), direct = !!attr;
+      // one device of each type knows the attributes of all of them
+      loadDevices(Object.keys(kinds).map(function (k) { return kinds[k][0]; }).join(",")).then(function () {
+        if (gone) return;
+        Object.keys(kinds).forEach(function (k) { specs[k] = attrSpecs(S.devices[kinds[k][0]]); });
+        if (attr) valueStep(attr); else pickStep();
+      }, function (e) { if (!gone) o.close(); toast(whyText(e), true); });
+      function knows(n, a) { return specs[typeKey(S.devices[n])][a] !== undefined || now && now[n] !== undefined; }
+      function count(a) { return Object.keys(kinds).reduce(function (sum, k) { return sum + (specs[k][a] === undefined ? 0 : kinds[k].length); }, 0); }
+      function pickStep() {
+        attr = "";
+        dlg.innerHTML = '<div class="fhth-palin">' + ic("search") + '<input type="text" autocomplete="off" placeholder="' + esc(t("attrSearch")) + '" aria-label="' + esc(t("attrSearch")) + '"><button class="fhth-iconbtn" data-a="close" aria-label="' + esc(t("cancel")) + '">' + ic("x", "sm") + '</button></div><div class="fhth-pallist"></div>';
+        drawList();
+        if (window.innerWidth > 820) q("input", dlg).focus();
+      }
+      function drawList() {
+        var low = q(".fhth-palin input", dlg).value.trim().toLowerCase(), all = {};
+        Object.keys(specs).forEach(function (k) { Object.keys(specs[k]).forEach(function (a) { all[a] = 1; }); });
+        var list = Object.keys(all).filter(function (a) { return !low || a.toLowerCase().indexOf(low) >= 0 || String(ATTR_HELP[LANG][a] || "").toLowerCase().indexOf(low) >= 0; });
+        var rank = function (a) { var i = ATTR_OFTEN.indexOf(a); return low && a.toLowerCase().indexOf(low) === 0 ? -1 : i < 0 ? 99 : i; };
+        list.sort(function (a, b) { return rank(a) - rank(b) || byName(a, b); });
+        q(".fhth-pallist", dlg).innerHTML = list.map(function (a) {
+          var n = count(a);
+          return '<button class="fhth-palitem" data-attr="' + esc(a) + '"><div class="tx"><div class="t">' + esc(a) + '</div><div class="d">' + esc(ATTR_HELP[LANG][a] || "") + "</div></div>" +
+            (n < names.length ? '<div class="r"><span class="now">' + esc(t("bulkKnow", { n: n, m: names.length })) + "</span></div>" : "") + ic("chevron-right", "sm") + "</button>";
+        }).join("") || '<div class="fhth-empty">' + esc(t("attrNone")) + "</div>";
+      }
+      function valueStep(a) {
+        var asked = ++turn, home = Object.keys(kinds).filter(function (k) { return specs[k][a] !== undefined; })[0] || Object.keys(kinds)[0];
+        attr = a;
+        how = "set";
+        now = null;
+        ch = attrChoices(S.devices[kinds[home][0]], a, specs[home][a] || "");
+        if (a === "group") { var seen = {}; S.list.forEach(function (d) { parts(d.A.group, ",").forEach(function (g) { seen[g] = 1; }); }); ch.items = Object.keys(seen).sort(byName); }
+        dlg.innerHTML = '<form><div class="fhth-attrhead">' + (direct ? "" : '<button type="button" class="fhth-iconbtn" data-a="back" aria-label="' + esc(t("back")) + '">' + ic("arrow-left", "sm") + "</button>") + "<div><h2>" + esc(t("bulkFor", { a: a, n: names.length })) + "</h2><p>" + esc(ATTR_HELP[LANG][a] || "") + '</p></div></div><div class="fhth-attrbody"><div class="fhth-chips fhth-bulkhow"></div>' +
+          '<input class="fhth-field" name="a" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"><input class="fhth-field" name="b" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(t("bulkWith")) + '" aria-label="' + esc(t("bulkWith")) + '"><div class="fhth-attrpick"></div>' +
+          '<div class="gl">' + esc(t("bulkPreview")) + '</div><div class="fhth-bulkpre" aria-live="polite"></div></div><div class="foot"><button type="button" class="fhth-btn" data-a="close">' + esc(t("cancel")) + '</button><button type="submit" class="fhth-btn primary" disabled></button></div></form>';
+        drawValue();
+        if (window.innerWidth > 820) field("a").focus();
+        valuesOf(names, a).then(function (v) { if (gone || turn !== asked) return; now = v; preview(); }, function (e) { if (!gone) o.close(); toast(whyText(e), true); });
+      }
+      function field(n) { return q("[name=" + n + "]", dlg); }
+      function drawValue() {
+        var list = ch.sep === "," || ch.sep === ":", hows = ["set"].concat(list ? ["add", "remove"] : [], ["swap", "delete"]), have = ch.sep ? parts(field("a").value, ch.sep) : [field("a").value];
+        q(".fhth-bulkhow", dlg).innerHTML = hows.map(function (h) { return '<button type="button" class="fhth-chip' + (h === how ? " active" : "") + '" aria-pressed="' + (h === how) + '" data-how="' + h + '">' + esc(t({ set: "bulkSet", add: "bulkAdd", remove: "bulkRemove", swap: "bulkSwap", "delete": "bulkDelete" }[h])) + "</button>"; }).join("");
+        field("a").hidden = how === "delete";
+        field("b").hidden = how !== "swap";
+        field("a").placeholder = t(how === "swap" ? "bulkFind" : "value");
+        field("a").setAttribute("aria-label", field("a").placeholder);
+        q(".fhth-attrpick", dlg).innerHTML = how === "swap" || how === "delete" || !ch.items.length ? "" : '<div class="fhth-chips">' + ch.items.map(function (v) { var on = have.indexOf(v) >= 0; return '<button type="button" class="fhth-chip' + (on ? " active" : "") + '" aria-pressed="' + on + '" data-v="' + esc(v) + '">' + (on ? ic("check", "sm") : "") + esc(v) + "</button>"; }).join("") + "</div>";
+        preview();
+      }
+      function preview() {
+        var pre = q(".fhth-bulkpre", dlg), btn = q("[type=submit]", dlg), unknown = 0, same = 0;
+        changes = [];
+        if (!now) { pre.innerHTML = '<div class="fhth-empty">' + esc(t("bulkRead")) + "</div>"; btn.textContent = t("bulkGo", { n: "" }); btn.disabled = true; return; }
+        names.forEach(function (n) {
+          if (!knows(n, attr)) { unknown++; return; }
+          var v = newValue(now[n], how, ch.sep, field("a").value, field("b").value);
+          if (v === now[n]) same++; else changes.push({ name: n, old: now[n], value: v });
+        });
+        var show = function (v) { return v === undefined ? "<i>" + esc(t("bulkEmpty")) + "</i>" : esc(v); };
+        pre.innerHTML = changes.map(function (c) { return '<div class="ln"><b>' + esc(S.devices[c.name].alias) + '</b><span><span class="old">' + show(c.old) + "</span> " + ic("arrow-right", "sm") + ' <span class="new">' + show(c.value) + "</span></span></div>"; }).join("") +
+          (same || unknown ? '<div class="rest">' + esc([same ? t("bulkSame", { n: same }) : "", unknown ? t("bulkUnknown", { n: unknown }) : ""].filter(Boolean).join(" · ")) + "</div>" : "");
+        btn.textContent = changes.length ? t("bulkGo", { n: changes.length }) : t("bulkNothing");
+        btn.disabled = !changes.length;
+      }
+      dlg.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-a], [data-attr], [data-v], [data-how]");
+        if (!b) return;
+        if (b.getAttribute("data-a") === "close") o.close();
+        else if (b.getAttribute("data-a") === "back") { turn++; pickStep(); }
+        else if (b.hasAttribute("data-attr")) valueStep(b.getAttribute("data-attr"));
+        else if (b.hasAttribute("data-how")) { how = b.getAttribute("data-how"); drawValue(); }
+        else {
+          var v = b.getAttribute("data-v"), f = field("a");
+          if (ch.sep) { var have = parts(f.value, ch.sep), i = have.indexOf(v); if (i < 0) have.push(v); else have.splice(i, 1); f.value = have.join(ch.sep); } else f.value = v;
+          drawValue();
+        }
+      });
+      dlg.addEventListener("input", function () { if (attr) drawValue(); else drawList(); });
+      dlg.addEventListener("submit", function (e) { e.preventDefault(); if (!changes.length) return; var a = attr, list = changes; o.close(); apply(a, list); });
+    }
+    return {
+      table: table,
+      start: function (room) { wanted = room; go(fhemUrl("?room=all")); },
+      /* what the selection was started with, once: a room or found devices */
+      begin: function () { var b = { room: wanted, mine: mine, on: !!wanted || mine || names().length > 0 }; wanted = ""; mine = false; return b; },
+      textOf: textOf, fits: fits, count: function () { return names().length; }, has: function (n) { return !!picked[n]; },
+      find: function (query) { return query.trim() ? (S.list || []).filter(function (d) { return fits(textOf(d), query.trim()); }).map(function (d) { return d.name; }) : []; },
+      add: function (list) { list.forEach(function (n) { picked[n] = 1; }); undo = null; mine = true; go(fhemUrl("?room=all")); },
+      inRoom: function (name, room) { var d = S.devices[name]; return !!d && (d.room ? d.room.split(",").map(function (x) { return x.trim(); }) : ["Unsorted"]).indexOf(room) >= 0; }
+    };
+  })();
   function renderAll(content) {
     S.view = "all";
     var rows = content ? classicRows(content) : {};
     if (!content) (S.list || []).forEach(function (d) { rows[d.name] = null; });
     var box = mount({ crumbs: crumbs({ icon: "layout-grid", items: [esc(t("allDevices"))] }), phoneTitle: t("allDevices"), title: t("allDevices"), wide: true });
+    var begin = Bulk.begin(), place = begin.room, own = begin.mine, picking = null;
     var types = {};
     (S.list || []).forEach(function (d) { if (rows[d.name] !== undefined) types[d.type] = (types[d.type] || 0) + 1; });
     var topTypes = Object.keys(types).sort(function (a, b) { return types[b] - types[a]; }).slice(0, 8);
     var info = {};
     (S.list || []).forEach(function (d) { info[d.name] = d; });
-    box.innerHTML = pageHead(t("allDevices"), esc(t("devicesN", { n: Object.keys(rows).filter(function (n) { return !S.list || info[n]; }).length }))) +
+    box.innerHTML = pageHead(t("allDevices"), esc(t("devicesN", { n: Object.keys(rows).filter(function (n) { return !S.list || info[n]; }).length })), S.list ? '<span class="sp"></span><button class="fhth-btn fhth-bulkbtn" data-bulk="on">' + ic("checklist", "sm") + " " + esc(t("bulk")) + "</button>" : "") +
       '<div class="fhth-card"><div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-f="text" placeholder="' + esc(t("filterDevices")) + '"></label>' +
+      (place ? '<button class="fhth-chip active" data-bulk="room">' + esc(t("bulkRoom", { r: place })) + " " + ic("x", "sm") + "</button>" : "") +
+      '<button class="fhth-chip' + (own ? " active" : "") + '" data-bulk="mine" aria-pressed="' + own + '"></button>' +
       '<button class="fhth-chip active" data-type="">' + esc(t("all")) + "</button>" + topTypes.map(function (ty) { return '<button class="fhth-chip" data-type="' + esc(ty) + '">' + esc(ty) + " <b>" + types[ty] + "</b></button>"; }).join("") + "</div>" +
-      '<table class="fhth-table"><thead><tr><th>' + esc(t("name")) + "</th><th>" + esc(t("type").replace(/\s*\(.*\)/, "")) + "</th><th>" + esc(t("room")) + "</th><th>" + esc(t("state")) + "</th></tr></thead><tbody></tbody></table></div>";
+      '<table class="fhth-table fhth-all"><thead><tr><th class="ck"></th><th>' + esc(t("name")) + "</th><th>" + esc(t("type").replace(/\s*\(.*\)/, "")) + "</th><th>" + esc(t("room")) + "</th><th>" + esc(t("state")) + "</th></tr></thead><tbody></tbody></table></div>";
     var tbody = q("tbody", box);
     var names = Object.keys(rows).filter(function (n) { return !S.list || info[n]; }); // no temporary connections
     names.sort(function (a, b) { return byName(String((info[a] || {}).alias || a), String((info[b] || {}).alias || b)); });
+    var nameOf = function (n, d) {
+      return '<div style="font-weight:600">' + esc(d.alias || n) + '</div><div class="faint" style="font-size:var(--fs-s)">' + esc(n) + '<span class="ph"> · ' + esc([d.type, String(d.room).replace(/,/g, ", ")].filter(Boolean).join(" · ")) + "</span></div>";
+    };
     var rowOf = function (n) {
       var d = info[n] || { alias: "", type: "", room: "" };
-      return '<tr class="link" data-name="' + esc(n) + '" data-type="' + esc(d.type) + '" data-text="' + esc((n + " " + d.alias + " " + d.type + " " + d.room).toLowerCase()) + '">' +
-        '<td><div style="font-weight:600">' + esc(d.alias || n) + '</div><div class="faint" style="font-size:var(--fs-s)">' + esc(n) + "</div></td><td>" + esc(d.type) + "</td><td>" + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st">' + (d.I ? esc(stateText(d).slice(0, 120)) : "") + "</td></tr>";
+      return '<tr class="link" data-name="' + esc(n) + '" data-type="' + esc(d.type) + '" data-text="' + esc(d.name ? Bulk.textOf(d) : n.toLowerCase()) + '">' + '<td class="ck"><input type="checkbox" aria-label="' + esc(d.alias || n) + '"></td>' +
+        '<td class="nm">' + nameOf(n, d) + '</td><td class="ty">' + esc(d.type) + '</td><td class="ro">' + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st">' + (d.I ? esc(stateText(d).slice(0, 120)) : "") + "</td></tr>";
     };
     // the first screen at once, the long rest right after it
     var added = 0, visit = S.visit;
@@ -5354,6 +5595,7 @@
         var row = rows[tr.getAttribute("data-name")], cell = row && row.querySelector("td[informId]"), st = q(".st", tr);
         if (cell) { st.textContent = ""; st.appendChild(cell.firstElementChild || cell); }
       });
+      if (picking) picking.mark();
     };
     var addAll = function () { if (added < names.length) add(names.length); };
     add(history.state && history.state.fhthY ? names.length : 40);
@@ -5361,18 +5603,39 @@
     var type = "";
     var filter = function () {
       addAll();
-      var text = q("[data-f=text]", box).value.toLowerCase();
+      var text = q("[data-f=text]", box).value.trim();
       qa("tr[data-name]", tbody).forEach(function (tr) {
-        tr.style.display = (!type || tr.getAttribute("data-type") === type) && (!text || tr.getAttribute("data-text").indexOf(text) >= 0) ? "" : "none";
+        tr.style.display = (!type || tr.getAttribute("data-type") === type) && (!place || Bulk.inRoom(tr.getAttribute("data-name"), place)) && (!own || !picking || Bulk.has(tr.getAttribute("data-name"))) && (!text || Bulk.fits(tr.getAttribute("data-text"), text)) ? "" : "none";
       });
+      if (picking) picking.draw();
     };
-    box.addEventListener("input", filter);
+    var pickMode = function () {
+      addAll();
+      picking = Bulk.table(box, function (changed) {
+        // only what an attribute can change, the state cell may belong to FHEMWEB
+        qa("tr[data-name]", tbody).forEach(function (tr) {
+          var n = tr.getAttribute("data-name"), d = changed[n] && S.devices[n];
+          if (!d) return;
+          q(".nm", tr).innerHTML = nameOf(n, d);
+          q(".ro", tr).textContent = String(d.room).replace(/,/g, ", ");
+          tr.setAttribute("data-text", Bulk.textOf(d));
+        });
+      }, function () { picking = null; own = false; filter(); });
+      filter();
+    };
+    box.addEventListener("input", function (e) { if (e.target.matches("[data-f=text]")) filter(); });
     box.addEventListener("click", function (e) {
+      var bulk = e.target.closest("[data-bulk]");
+      if (bulk && bulk.getAttribute("data-bulk") === "on") { pickMode(); return; }
+      if (bulk && bulk.getAttribute("data-bulk") === "mine") { own = !own; bulk.classList.toggle("active", own); bulk.setAttribute("aria-pressed", own); filter(); return; }
+      if (bulk && bulk.getAttribute("data-bulk") === "room") { place = ""; bulk.remove(); filter(); return; }
       var c = e.target.closest("[data-type]");
       if (c && c.tagName === "BUTTON") { type = c.getAttribute("data-type"); qa("[data-type]", box).forEach(function (b) { if (b.tagName === "BUTTON") b.classList.toggle("active", b === c); }); filter(); return; }
       var tr = e.target.closest("tr[data-name]");
+      if (tr && picking) { picking.toggle(tr, e); return; }
       if (tr && !e.target.closest("a")) go(detailUrl(tr.getAttribute("data-name")));
     });
+    if (begin.on) pickMode();
     // without the cells of FHEMWEB the state is written here
     if (!content) S.listeners.push(function (names) {
       qa("tr[data-name]", tbody).forEach(function (tr) { var n = tr.getAttribute("data-name"); if (names[n] && S.devices[n]) setText(q(".st", tr), stateText(S.devices[n]).slice(0, 120)); });
@@ -5753,7 +6016,8 @@
     if (act === "palette") openPalette();
     else if (act === "roommenu") popMenu(a, [
       { icon: viewMode() === "rows" ? "layout-grid" : "menu", label: t(viewMode() === "rows" ? "viewCards" : "viewRows"), fn: function () { setViewMode(viewMode() === "rows" ? "cards" : "rows"); show(0); } },
-      { icon: "pencil", label: t("arrange"), fn: function () { if (S.arrange) S.arrange(); } }
+      { icon: "pencil", label: t("arrange"), fn: function () { if (S.arrange) S.arrange(); } },
+      { icon: "checklist", label: t("bulk"), fn: function () { Bulk.start(S.room); } }
     ]);
     else if (act === "add") addDialog();
     else if (act === "save") saveDialog();
