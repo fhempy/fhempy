@@ -173,28 +173,33 @@ def opening(readings):
     return "bad" if is_open else "ok"
 
 
+def battery_reading(key, value):
+    """ "bad", "ok", "" (in between) or None (says nothing) of one reading"""
+    level = re.match(r"\d+(\.\d+)?", value)
+    if level:
+        if key not in BATTERY_LEVELS and not value.endswith("%"):
+            return None
+        number = float(level.group())
+        if number <= BATTERY_LOW:
+            return "bad"
+        return "ok" if number > BATTERY_FINE else ""
+    if not value or UNSURE_RE.fullmatch(value):
+        return None
+    return (
+        "bad" if re.match(r"low|critical|empty|leer|schwach|replace", value) else "ok"
+    )
+
+
 def battery(readings):
     """ "bad" (low), "ok" or "" (unknown or in between); the same rules as
     batteryOf() in fresh_ui.js"""
-    found = []
-    for key in (*BATTERY_TEXTS, *BATTERY_LEVELS):
-        value = str(readings.get(key) or "").strip().lower()
-        level = re.match(r"\d+(\.\d+)?", value)
-        if level and (key in BATTERY_LEVELS or value.endswith("%")):
-            number = float(level.group())
-            found.append(
-                "bad"
-                if number <= BATTERY_LOW
-                else "ok"
-                if number > BATTERY_FINE
-                else ""
-            )
-        elif value and not UNSURE_RE.fullmatch(value) and not level:
-            low = re.match(r"low|critical|empty|leer|schwach|replace", value)
-            found.append("bad" if low else "ok")
+    found = [
+        battery_reading(key, str(readings.get(key) or "").strip().lower())
+        for key in (*BATTERY_TEXTS, *BATTERY_LEVELS)
+    ]
     if "bad" in found:
         return "bad"
-    return "ok" if found and "" not in found else ""
+    return "ok" if "ok" in found and "" not in found else ""
 
 
 def problem(what, readings):

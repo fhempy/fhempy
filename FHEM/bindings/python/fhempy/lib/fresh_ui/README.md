@@ -54,7 +54,7 @@ Order and hiding of rooms and the start page are the FHEMWEB attributes `sortRoo
 | `disable <instance>` | Classic look for a FHEMWEB instance, e.g. `set fresh_ui disable WEBtablet` |
 | `favorite <device>` | Adds a device to the favourites on the start page or removes it |
 | `ignore <device> [what]`, `unignore <device> [what]` | Hides a problem from *Needs you* until it was over once, or reports it again. `what`: `unreachable` (default), `open` or `battery` |
-| `ignore <device> temperature`, `unignore <device> temperature` | The temperature of this sensor does not count for its room (e.g. a window contact in the sun), or counts again. Also with the eye in the list of temperatures and in the menu of the reading (right click or long press). The reading stays |
+| `ignore <device> temperature`, `unignore <device> temperature` | The temperature of this sensor does not count for its room (e.g. a window contact in the sun), or counts again. Also in the menu of the reading (right click or long press). The reading stays |
 | `page <device>` | Moves the page of a module (timeline, automations, heating control) to the top of the sidebar or back to *System* |
 
 ## Get

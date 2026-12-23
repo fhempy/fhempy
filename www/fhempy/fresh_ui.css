@@ -554,7 +554,6 @@ html.fhth.fhth-offline #fhth .fhth-content .s, html.fhth.fhth-offline #fhth .fht
 .fhth-row .n small { font-size:12px; font-weight:400; margin-left:9px; }
 .fhth-row:not(.warn) .n small { color:var(--muted); }
 .fhth-row .n small .ph { display:none; }
-#fhth .fhth-eye { flex:none; width:36px; height:36px; color:var(--muted); margin-right:-8px; }
 @media (max-width:760px), (max-width:1000px) and (max-height:500px) { .fhth-row .n small .ph { display:inline; } .fhth-row .s.desk { display:none; } }
 a.fhth-chip { text-decoration:none; cursor:pointer; }
 a.fhth-chip:hover { background:color-mix(in srgb,var(--md-on-surface) 8%,transparent) !important; }

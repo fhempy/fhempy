@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "1b53001ac5";
+  var CSS_HASH = "a21267eec0";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -2116,7 +2116,7 @@
     s = String(s).replace(/\s+/g, " ").slice(0, 80);
     var icons = dsiHtml(dev), bc = k === "blind" ? blindCmds(dev) : {}, web = webRow(dev, (canSwitch ? ["on", "off", "toggle"] : []).concat([bc.up, bc.down, bc.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
     return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + (icon === iconOf(dev) ? devIcon(dev) : ic(icon)) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
-      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + (note && note.act || "") + web + "</div>";
+      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + "</div>";
   }
   function groupHtml(icon, title, sum, rows, extra, cls) {
     return '<section class="fhth-g' + (cls ? " " + cls : "") + '"><header>' + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
@@ -4765,11 +4765,6 @@
     open: { icon: "door-open", title: "listOpen", has: function (d) { return d.kind === "contact" && isOpen(d); } },
     power: { icon: "zap", title: "listPower", has: function (d) { return consumes(d) && wattsOf(d) > 0; }, text: function (d) { return watts(wattsOf(d)); }, by: function (a, b) { return wattsOf(b) - wattsOf(a); } }
   };
-  /* the button of a sensor in the list of temperatures: use it for its room or not */
-  function tempButton(d, on) {
-    var tip = t(on ? "tempNot" : "tempUse");
-    return '<button type="button" class="fhth-iconbtn fhth-eye" data-temp="' + esc(d.name) + '"' + (on ? " data-off" : "") + ' title="' + esc(tip) + '" aria-label="' + esc(d.alias + ": " + tip) + '">' + ic(on ? "eye" : "eye-off", "sm") + "</button>";
-  }
   // a meter at 0.4 W is not off
   function watts(w) { return fmtNum(w, w > 0 && w < 10 ? 1 : 0) + " W"; }
   function renderList(kind) {
@@ -4781,21 +4776,16 @@
       var rooms = startRooms(), devs = homeDevs(kind === "temps" ? warmRooms(rooms) : rooms), now = devs.filter(list.has);
       // what was just switched off stays until the page is left, to switch it on again
       now.forEach(function (d) { stay[d.name] = 1; });
-      var shown = devs.filter(function (d) { return stay[d.name]; }).sort(function (a, b) { return list.by && list.by(a, b) || byName(placeOf(a), placeOf(b)) || byName(a.alias, b.alias); });
+      var shown = devs.filter(function (d) { return stay[d.name] && !(kind === "temps" && hushed(d, "temperature")); }).sort(function (a, b) { return list.by && list.by(a, b) || byName(placeOf(a), placeOf(b)) || byName(a.alias, b.alias); });
       var sum = kind === "power" ? fmtNum(factsOf(now).power, 0) + " W" : t(kind === "on" ? "nOn" : kind === "open" ? "nOpen" : "nLeft", { n: now.length });
-      return pageHead(title, esc(sum)) + '<div class="fhth-g fhth-rows single">' + (shown.length ? shown.map(function (d) { return rowHtml(d, { room: placeOf(d), text: list.text && list.has(d) ? list.text(d) : "", act: kind === "temps" ? tempButton(d, true) : "" }); }).join("") : '<div class="fhth-empty">' + esc(t("listNone")) + "</div>") + offHtml(kind === "temps" ? devs.filter(function (d) { return hushed(d, "temperature") && !isNaN(ownTemp(d)); }) : []) + "</div>";
+      return pageHead(title, esc(sum)) + '<div class="fhth-g fhth-rows single">' + (shown.length ? shown.map(function (d) { return rowHtml(d, { room: placeOf(d), text: list.text && list.has(d) ? list.text(d) : "" }); }).join("") : '<div class="fhth-empty">' + esc(t("listNone")) + "</div>") + offHtml(kind === "temps" ? devs.filter(function (d) { return hushed(d, "temperature") && !isNaN(ownTemp(d)); }) : []) + "</div>";
     };
     var offHtml = function (off) {
       return !off.length ? "" : '<button class="fhth-rest" data-key="off" data-tempoff aria-expanded="' + showOff + '"><span>' + esc(t("tempOff", { n: off.length })) + "</span>" + ic(showOff ? "chevron-up" : "chevron-down", "sm") + "</button>" +
-        (showOff ? off.map(function (d) { return rowHtml(d, { room: placeOf(d), text: fmtNum1(ownTemp(d)) + " °C", act: tempButton(d, false) }); }).join("") : "");
+        (showOff ? off.map(function (d) { return rowHtml(d, { room: placeOf(d), text: fmtNum1(ownTemp(d)) + " °C" }); }).join("") : "");
     };
     box.addEventListener("click", function (e) {
-      var b = e.target.closest("[data-temp]");
       if (e.target.closest("[data-tempoff]")) { showOff = !showOff; S.redraw(); }
-      if (!b) return;
-      e.preventDefault();
-      delete stay[b.getAttribute("data-temp")];
-      ignore(S.devices[b.getAttribute("data-temp")], "temperature", b.hasAttribute("data-off"));
     });
     box.innerHTML = draw();
     placeDsi(box);
