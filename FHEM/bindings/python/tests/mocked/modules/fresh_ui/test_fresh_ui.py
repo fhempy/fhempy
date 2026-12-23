@@ -104,7 +104,12 @@ WWW = Path(__file__).resolve().parents[7] / "www" / "fhempy"
 
 
 @pytest.mark.parametrize(
-    "name, file", [("CSS_HASH", "fresh_ui.css"), ("CODE_HASH", "fresh_ui_code.js")]
+    "name, file",
+    [
+        ("CSS_HASH", "fresh_ui.css"),
+        ("CODE_HASH", "fresh_ui_code.js"),
+        ("ICONS_HASH", "fresh_ui_icons.js"),
+    ],
 )
 def test_script_knows_hash_of_its_files(name, file):
     """the script loads its files with their hash in the url, so browsers
@@ -112,6 +117,39 @@ def test_script_knows_hash_of_its_files(name, file):
     digest = hashlib.sha256((WWW / file).read_bytes()).hexdigest()[:10]
     script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
     assert re.search(rf'var {name} = "([0-9a-f]{{10}})"', script).group(1) == digest
+
+
+DRAW = """
+global.window = {};
+require(process.argv[1]);
+const get = window.freshUiIcons.get;
+console.log(JSON.stringify(JSON.parse(process.argv[2]).map(get)));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_icons_of_fhem_are_drawn():
+    """every name of the lists and the names with a value give an icon"""
+    file = WWW / "fresh_ui_icons.js"
+    text = file.read_text(encoding="utf-8")
+    lists = re.findall(r'^    "[\w]+": \["([^"]+)"', text, re.M)
+    lists += re.findall(r'^    "\w+:?[\w.]*": "([^"]+)"', text, re.M)
+    names = [name for names in lists for name in names.split()]
+    assert len(names) > 500
+    assert len(names) == len(set(names))
+    names += [f"fts_shutter_{v}" for v in range(0, 101, 10)]
+    names += ["light_light_dim_00", "dim06%", "zisterne_100", "sani_heating_level_50"]
+    names += ["battery_0", "fts_garage_door_70", "vent_ventilation_level_2"]
+    run = subprocess.run(
+        ["node", "-e", DRAW, str(file), json.dumps([*names, "system_fhem"])],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    *icons, logo = json.loads(run.stdout)
+    assert logo is None
+    for name, icon in zip(names, icons, strict=True):
+        assert icon and not re.search("NaN|undefined|null", icon[1]), name
 
 
 FORMAT = """

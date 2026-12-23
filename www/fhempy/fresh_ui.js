@@ -27,7 +27,8 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
-  var CSS_HASH = "881d4cd029";
+  var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
+  var CSS_HASH = "ed5ec66208";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -719,7 +720,7 @@
      All devices with the few values rooms and the start page need, in one
      request, kept up to date by the live channel. Pages are drawn from here
      at once. A copy in the browser draws the first page before FHEM answered. */
-  var LEAN_A = "room alias group genericDeviceType devStateIcon stateFormat webCmd webCmdLabel sortby disable column fixedrange fixedoffset SVGcache title".split(" ");
+  var LEAN_A = "room alias group genericDeviceType icon devStateIcon stateFormat webCmd webCmdLabel cmdIcon sortby disable column fixedrange fixedoffset SVGcache title".split(" ");
   // the current power in W, the first one present counts (the same names as in the dashboard)
   var POWER_R = ["power", "cur_power", "current_power", "currentPower", "actPower", "ENERGY_Power"];
   var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 luminance illuminance energy pressure " +
@@ -1660,6 +1661,78 @@
   }
   again.next = function (url) { return House.load().catch(function () { return null; }).then(function () { go(url); }); };
 
+  /* a part of the script that is loaded with its first use */
+  var partFiles = {};
+  function partFile(file, hash, name) {
+    if (!partFiles[file]) {
+      partFiles[file] = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = root + "/fhempy/" + file + "?v=" + encodeURIComponent(VERSION) + "&h=" + hash;
+        s.onload = function () { resolve(window[name]); };
+        s.onerror = function () { delete partFiles[file]; reject(new Error(file)); };
+        document.head.appendChild(s);
+      });
+    }
+    return partFiles[file];
+  }
+
+  /* ---------- icons of FHEM ----------
+     The icons FHEMWEB draws (devStateIcon, other modules) and the attributes
+     icon and cmdIcon in the style of Material Design 3, from
+     fresh_ui_icons.js. Colours of the user stay, in a tone that is readable
+     on the ground. The file comes with the first icon; a browser that needed
+     it once asks for it at once, so the first picture has the new icons. */
+  var FhemIcons = (function () {
+    var USED = "fhthIcons", file = null, asked = false, shades = {}, paper = null, watcher = null;
+    /* tones of a CSS colour on light and dark ground, null for greys */
+    function shade(colour) {
+      if (shades[colour] === undefined) {
+        paper = paper || document.createElement("canvas").getContext("2d");
+        paper.fillStyle = "#010203";
+        paper.fillStyle = colour;
+        var hex = paper.fillStyle, seed = /^#[0-9a-f]{6}$/.test(hex) && hex !== "#010203" ? hueChroma(hex) : { c: 0 }, deg = seed.h * 180 / Math.PI;
+        // yellow turns to brown when it is as dark as the others
+        shades[colour] = seed.c < 0.04 ? null : [tone(seed.h, Math.min(seed.c, 0.19), deg > 55 && deg < 115 ? 56 : 48), tone(seed.h, Math.min(seed.c, 0.14), 76)];
+      }
+      return shades[colour];
+    }
+    function swapIn(node) {
+      qa("svg, img", node).forEach(function (n) { if (!n.parentNode.closest("svg")) file.swap(n, shade); });
+    }
+    function need() {
+      if (asked) return;
+      asked = true;
+      partFile("fresh_ui_icons.js", ICONS_HASH, "freshUiIcons").then(function (icons) {
+        file = icons;
+        try { localStorage.setItem(USED, "1"); } catch (e) { /* private window */ }
+        Object.keys(DSI).forEach(function (n) { swapIn(DSI[n]); });
+        qa("[data-icons]").forEach(swapIn);
+        Object.keys(S.devices).forEach(function (n) { var a = S.devices[n].A; if (a.icon || a.cmdIcon) touch(n); });
+      }, function () { asked = false; });
+    }
+    /* the icons in this node, also those FHEMWEB writes into it later */
+    function watch(node) {
+      var look = function (n) { if (q("svg, img", n)) { if (file) swapIn(n); else need(); } };
+      node.setAttribute("data-icons", "");
+      watcher = watcher || new MutationObserver(function (list) { list.forEach(function (m) { look(m.target); }); });
+      watcher.observe(node, { childList: true, subtree: true });
+      look(node);
+    }
+    /* the icon with this name as text, "" while there is none */
+    function html(name, cls) {
+      if (!name) return "";
+      if (!file) { need(); return ""; }
+      var bits = String(name).split("@"), icon = file.get(bits[0]), c = icon && bits[1] ? shade(/^[0-9a-f]{6}$/i.test(bits[1]) ? "#" + bits[1] : bits[1]) : null;
+      return icon ? '<svg class="i ' + (cls || "") + (c ? ' fhth-ms" style="--ms-l:' + c[0] + ";--ms-d:" + c[1] : "") + '" viewBox="' + icon[0] + '" aria-hidden="true">' + icon[1] + "</svg>" : "";
+    }
+    try { if (localStorage.getItem(USED)) need(); } catch (e) { /* private window */ }
+    return { watch: watch, html: html };
+  })();
+  /* the icon of a device: the attribute icon counts where Fresh UI only knows a general one */
+  function devIcon(dev, cls) {
+    return (/^(switch|generic|sensor|embed|automation)$/.test(dev.kind) ? FhemIcons.html(dev.A.icon, cls) : "") || ic(iconOf(dev), cls);
+  }
+
   /* ---------- devStateIcon ----------
      Commands a user put into devStateIcon (regexp:icon:command) are shown on
      cards and on the device page. Where FHEMWEB drew the state cell, the live
@@ -1724,6 +1797,7 @@
     var box = el("div", { "class": "fhth-dsicell" });
     box.appendChild(cell);
     DSI[dev.name] = box;
+    FhemIcons.watch(box);
   }
 
   /* ---------- what a device tells at a glance ---------- */
@@ -1892,6 +1966,8 @@
   function webItems(dev) {
     var labels = String(dev.A.webCmdLabel || "");
     labels = /^\s*\{/.test(labels) ? [] : labels.split(/[:\n]/);
+    var icons = {};
+    String(dev.A.cmdIcon || "").split(/\s+/).forEach(function (x) { var i = x.indexOf(":"); if (i > 0) icons[x.slice(0, i)] = x.slice(i + 1); });
     return String(dev.A.webCmd || "").split(":").map(function (c, i) {
       c = c.trim();
       var word = c.split(" ")[0], opts = String(dev.sets[word] || ""), kind = "button", list = null;
@@ -1900,7 +1976,7 @@
         else if (/^(colorpicker|time|textField|multiple|uzsu|widgetList|bitfield|sortable|iconRadio)/.test(opts)) kind = "ask";
         else { kind = "select"; list = opts.replace(/^(select|selectnumbers),/, "").split(","); if (list.length < 2) kind = "button"; }
       }
-      return { cmd: c, word: word, kind: kind, list: list, label: (labels[i] || "").trim() || c };
+      return { cmd: c, word: word, kind: kind, list: list, label: (labels[i] || "").trim() || c, icon: icons[c] };
     }).filter(function (w) { return w.cmd; });
   }
   function webHtml(dev, w, attr) {
@@ -1911,7 +1987,8 @@
         w.list.map(function (o) { return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + ">" + esc(o.replace(/#/g, " ")) + "</option>"; }).join("") + "</select></label>";
     }
     var on = now === w.cmd || w.cmd !== w.word && val !== undefined && w.word + " " + val === w.cmd;
-    return '<button class="fhth-webbtn' + (on ? " on" : "") + '" ' + attr + '="' + esc(w.cmd) + '" title="set ' + esc(dev.name + " " + w.cmd) + '">' + esc(w.label) + "</button>";
+    var pic = FhemIcons.html(w.icon);
+    return '<button class="fhth-webbtn' + (on ? " on" : "") + '" ' + attr + '="' + esc(w.cmd) + '" title="set ' + esc(dev.name + " " + w.cmd) + (pic ? '" aria-label="' + esc(w.label) : "") + '">' + (pic || esc(w.label)) + "</button>";
   }
   /* what webCmd offers beyond the controls the row has anyway */
   function webRow(dev, shown) {
@@ -1993,7 +2070,7 @@
     if (phase === "late" || phase === "err") s = dev.P.text;
     s = String(s).replace(/\s+/g, " ").slice(0, 80);
     var icons = dsiHtml(dev), bc = k === "blind" ? blindCmds(dev) : {}, web = webRow(dev, (canSwitch ? ["on", "off", "toggle"] : []).concat([bc.up, bc.down, bc.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
-    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + ic(icon) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
+    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + (icon === iconOf(dev) ? devIcon(dev) : ic(icon)) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
       '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + "</div>";
   }
   function groupHtml(icon, title, sum, rows, extra, cls) {
@@ -2105,14 +2182,14 @@
     if (bad) { if (alarm(dev) && !/ warn/.test(cls)) cls += " warn"; state = bad + (state ? " · " + state : ""); }
     if (phase === "late" || phase === "err") state = dev.P.text;
     if (phase) cls += " p-" + phase;
-    return '<div class="' + cls + '" data-dev="' + esc(dev.name) + '"><div class="row"><div class="ic">' + ic(iconOf(dev)) + '</div><div class="txt"><div class="name">' + name +
+    return '<div class="' + cls + '" data-dev="' + esc(dev.name) + '"><div class="row"><div class="ic">' + devIcon(dev) + '</div><div class="txt"><div class="name">' + name +
       "</div>" + (state ? '<div class="state">' + esc(state) + "</div>" : "") + "</div>" + '<span class="fhth-mark">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + (right ? (right.indexOf("fhth-toggle") >= 0 ? right : '<div class="right">' + right + "</div>") : "") + "</div>" + body + "</div>";
   }
   function embedCard(dev, node) {
     var card = el("div", { "class": "fhth-card fhth-dev embed", "data-dev": dev.name });
     card.innerHTML = '<div class="row"><h2>' + esc(dev.alias) + '</h2><div class="sp"></div><a class="fhth-btn sm ghost" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(dev.name))) + '">' + ic("chevron-right", "sm") + "</a></div>" +
       '<div class="embedbox"></div><div class="fhth-embednote">' + ic("layers", "sm") + " " + esc(t("embedNote", { t: dev.type })) + "</div>";
-    if (node) q(".embedbox", card).appendChild(node);
+    if (node) { q(".embedbox", card).appendChild(node); FhemIcons.watch(node); }
     return card;
   }
   /* clicks on rows and cards: controls act, the rest opens the device */
@@ -2696,7 +2773,7 @@
     var draw = function () {
       if (!ov.isConnected) return;
       var phase = phaseOf(dev), bad = trouble(dev), st = phase === "late" || phase === "err" ? dev.P.text : sheetState(dev);
-      redrawInto(q("header", sheet), '<span class="fhth-bigic' + (isOn(dev) ? " on" : dev.kind === "thermostat" ? " heat" : "") + '">' + ic(iconOf(dev)) + '</span><div class="n"><h2>' + esc(dev.alias) + '</h2><span class="s' + (phase ? " p-" + phase : "") + '">' + esc(st) + (bad ? " · " + esc(bad) : "") + '</span></div><button class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") + "</button>");
+      redrawInto(q("header", sheet), '<span class="fhth-bigic' + (isOn(dev) ? " on" : dev.kind === "thermostat" ? " heat" : "") + '">' + devIcon(dev) + '</span><div class="n"><h2>' + esc(dev.alias) + '</h2><span class="s' + (phase ? " p-" + phase : "") + '">' + esc(st) + (bad ? " · " + esc(bad) : "") + '</span></div><button class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") + "</button>");
       var parts = panelParts(dev);
       redrawInto(q(".ctl", sheet), (parts.items ? '<div class="fhth-ctlgrid">' + parts.items + "</div>" : "") + parts.quick);
       var drawn = mainReadings(dev), vals = sensorsOf(dev).map(function (r) { return r[0]; }).concat(["batteryPercent", "batteryState"]).filter(function (k, i, a) { return dev.R[k] && a.indexOf(k) === i && drawn.indexOf(k) < 0; }).slice(0, 6);
@@ -3473,7 +3550,7 @@
         if ((dev.kind === "light" || dev.kind === "switch")) st = on ? t("on") + (d && !isNaN(num(rv(dev, [d]))) ? " · " + dimText(dev) : "") : t("off");
         var phase = phaseOf(dev), bad = trouble(dev);
         if (phase === "late" || phase === "err") st = dev.P.text;
-        return '<div class="fhth-bigic' + cls + '">' + ic(iconOf(dev), "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
+        return '<div class="fhth-bigic' + cls + '">' + devIcon(dev, "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
           '</div><div class="facts">' + [dev.alias !== dev.name ? '<span class="mono">' + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + dev.fhempy : dev.type) + "</span>"].concat(rooms.map(function (r) {
             return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
           '<div class="actions"><span class="desk">' + Net.html() + '</span><button class="fhth-iconbtn' + (fav() ? " on" : "") + '" data-dact="fav" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic("star", "sm") + '</button><button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
@@ -4143,19 +4220,7 @@
     return out;
   }
   /* editor with colours for code (fresh_ui_code.js), loaded with the first attribute */
-  var codeFile = null;
-  function codeEditor() {
-    if (!codeFile) {
-      codeFile = new Promise(function (resolve, reject) {
-        var s = document.createElement("script");
-        s.src = root + "/fhempy/fresh_ui_code.js?v=" + encodeURIComponent(VERSION) + "&h=" + CODE_HASH;
-        s.onload = function () { resolve(window.freshUiCode); };
-        s.onerror = function () { codeFile = null; reject(new Error("fresh_ui_code.js")); };
-        document.head.appendChild(s);
-      });
-    }
-    return codeFile;
-  }
+  function codeEditor() { return partFile("fresh_ui_code.js", CODE_HASH, "freshUiCode"); }
   /* ---------- preview of devStateIcon ----------
      FHEMWEB draws the state cell with the text of the editor. The attribute
      holds it only while the cell is drawn (local), nothing is saved and no
@@ -4185,6 +4250,7 @@
         return;
       }
       pic.innerHTML = String(out[0] || "");
+      FhemIcons.watch(pic);
       qa("[id], [informId]", pic).forEach(function (n) { n.removeAttribute("id"); n.removeAttribute("informId"); });
       tell(q("svg, img", pic) || /\S/.test(shown) && /^\s*\{/.test(shown) ? "" : t("pvNone"));
     }
@@ -4677,7 +4743,7 @@
     return S.recent.filter(function (r) { return S.devices[r.n]; }).slice(0, 8).map(function (r) {
       var d = S.devices[r.n], at = new Date(r.t), age = (Date.now() - r.t) / 1000;
       var when = age < 60 ? t("justNow") : age < 43200 ? String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") : t("agoShort", { t: durText(age) });
-      return '<a class="fhth-row" data-key="' + esc(r.n + r.t) + '" href="' + esc(detailUrl(r.n)) + '">' + ic(iconOf(d)) + '<span class="n">' + esc(d.alias + " " + (word[r.s] || trState(r.s))) + '</span><span class="s">' + esc(when + (r.me ? " · " + t("byYou") : "")) + "</span></a>";
+      return '<a class="fhth-row" data-key="' + esc(r.n + r.t) + '" href="' + esc(detailUrl(r.n)) + '">' + devIcon(d) + '<span class="n">' + esc(d.alias + " " + (word[r.s] || trState(r.s))) + '</span><span class="s">' + esc(when + (r.me ? " · " + t("byYou") : "")) + "</span></a>";
     }).join("");
   }
   function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(Boolean); }
@@ -4711,7 +4777,7 @@
         : '<div class="fhth-allok">' + ic(Net.ok() ? "check" : "clock") + "<span>" + esc(!Net.ok() ? t("allUnknown") : quietOnes.length ? t("fineElse") : t("allFine")) + "</span></div>";
       if (quietOnes.length) needHtml += '<button class="fhth-rest" data-key="ignored" data-st="ignored" aria-expanded="' + showIgnored + '"><span>' + esc(t("nIgnored", { n: quietOnes.length })) + "</span>" + ic(showIgnored ? "chevron-up" : "chevron-down", "sm") + "</button>" +
         (showIgnored ? quietOnes.map(function (d) {
-          return '<div class="fhth-row" data-key="' + esc(d.name + "i") + '" data-st="open" data-url="' + esc(detailUrl(d.name)) + '">' + ic(iconOf(d)) + deadName(d) + ignoreButton(d, false) + "</div>";
+          return '<div class="fhth-row" data-key="' + esc(d.name + "i") + '" data-st="open" data-url="' + esc(detailUrl(d.name)) + '">' + devIcon(d) + deadName(d) + ignoreButton(d, false) + "</div>";
         }).join("") : "");
       return '<div class="fhth-pagehead room"><h1>' + esc(t("home")) + "</h1>" + Net.html() + '</div><div class="fhth-chips house">' + chips + '</div><div class="fhth-startgrid"><div>' +
         (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>") : "") +

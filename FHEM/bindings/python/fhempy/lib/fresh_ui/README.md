@@ -74,4 +74,8 @@ Pages are drawn from the copy of all devices in this browser before the scripts 
 
 FHEMWEB loads `www/fhempy/fresh_ui.js` on every page as extension (like the search module). The script loads `fresh_ui.css` (and `fresh_ui_code.js`, the code editor, with the first attribute you open), reads the few values it needs of all devices with one `jsonlist2` and keeps them up to date over the normal FHEMWEB update channel. Rooms, devices and the start page are drawn from there without loading a new page, and a copy in the browser shows the last known picture while FHEM answers. FHEMWEB is asked for the whole page only where it has something of its own to show: readingsGroups and pages of modules. Their original widgets stay in the page, which is why they keep working.
 
+## Icons
+
+Icons of FHEM (`devStateIcon`, `icon`, `cmdIcon`, icons in a readingsGroup) are shown in the style of Material Design 3. Icons with a value, such as `fts_shutter_40`, `light_light_dim_60` or `measure_battery_25`, show this value. A colour (`secur_locked@green`) stays, in a tone that is readable in light and dark; without a colour the icon is neutral. Logos, icons without a counterpart and your own icons stay as they are. Nothing changes in your attributes and in the classic look. The icons are in `www/fhempy/fresh_ui_icons.js`, loaded with the first icon of FHEM.
+
 Icons: [Material Symbols](https://fonts.google.com/icons) (Apache License 2.0). Font: [Roboto Flex](https://github.com/googlefonts/roboto-flex) (SIL Open Font License 1.1).
