@@ -597,3 +597,56 @@ def test_one_type_scale():
     assert {w.strip() for w in weights} <= {"400", "500", "600", "var(--fw-b)"}
     fonts = re.findall(r"font-family:\s*([^;}\"!]+)", css + script)
     assert {f.strip() for f in fonts} <= {"var(--font)", "var(--mono)", "inherit"}
+
+
+@pytest.mark.asyncio
+async def test_changes_recorded_and_taken_back(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mocker.patch.object(theme, "CHANGES_START", 0)
+    mocker.patch.object(theme, "CHANGES_DELAY", 0)
+    mocker.patch.object(fhem, "init_done", mocker.AsyncMock(return_value=1))
+    module, hash, fake = await define(mocker)
+    lamp = {"t": "dummy", "d": "", "a": {"room": "Hall"}}
+    ran = []
+
+    async def send(hash, cmd, fields=None):
+        if cmd == theme.ALL_NAMES:
+            return json.dumps(["lamp"])
+        if cmd.startswith("my %r"):
+            return json.dumps({"lamp": lamp})
+        if cmd.startswith("Command"):
+            ran.append(cmd)
+            lamp["a"]["room"] = "Hall"
+            return None
+        return await fake.send(hash, cmd)
+
+    async def rows(count):
+        for _ in range(200):
+            found = json.loads(await module.get_changes(hash, {"data": ""}))
+            if len(found["rows"]) >= count and not found.get("off"):
+                return found["rows"]
+            await asyncio.sleep(0.01)
+        raise AssertionError(found)
+
+    try:
+        assert json.loads(await module.get_changes(hash, {}))["off"]
+        assert await module.set_restore(hash, {"ids": "1"}) == "Unknown change"
+        mocker.patch.object(fhem, "sendCommandHash", send)
+        await rows(0)
+        for _ in range(200):
+            if module._changes.ready:
+                break
+            await asyncio.sleep(0.01)
+        lamp["a"]["room"] = "Kitchen"
+        await module.handle_global("global", "state", "ATTR lamp room Kitchen")
+        row = (await rows(1))[0]
+        assert (row["old"], row["new"]) == ("Hall", "Kitchen")
+        assert await module.set_restore(hash, {"ids": "x"}) == "Unknown change"
+        assert await module.set_restore(hash, {"ids": "99"}) == "Unknown change"
+        assert await module.set_restore(hash, {"ids": str(row["id"])}) == ""
+        assert ran == ["CommandAttr(undef, 'lamp room Hall')"]
+        found = await rows(2)
+        assert (found[0]["old"], found[0]["new"]) == ("Kitchen", "Hall")
+        assert "error" in json.loads(await module.get_changes(hash, {"data": "%"}))
+    finally:
+        await module.Undefine(hash)

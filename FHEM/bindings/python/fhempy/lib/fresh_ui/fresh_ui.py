@@ -21,6 +21,7 @@ import base64
 import difflib
 import functools
 import json
+import os
 import re
 import time
 
@@ -29,6 +30,7 @@ from ..core import catalog
 from ..search import engine
 from ..search.search import HIDDEN_ROOMS, build_catalog, search_fields
 from ..version import __version__
+from .changes import ALL_NAMES, Changes, config_command, undo_commands
 
 FWEXT_KEY = "/fresh_ui"
 SCRIPT = "/fhempy/fresh_ui.js"
@@ -84,6 +86,13 @@ CATALOG_MAX_AGE = 3600
 FIRST_WAIT = 2
 STATE_RESULTS = 12
 LOG_LINES = 300
+# history of definitions and attributes: FHEM first has other things to do
+# after a start, and commands of one action are looked at together
+CHANGES_START = 20
+CHANGES_DELAY = 1
+CHANGES_CHUNK = 100
+CHANGES_CLEANUP = 86400
+MAX_RESTORE = 500
 
 
 def decode(token):
@@ -316,6 +325,10 @@ class fresh_ui(generic.FhemModule):
         self._rebuild_task = None
         self._stopping = False
         self._watched = set()
+        self._changes = None
+        self._changed = set()
+        self._changes_task = None
+        self._changes_lock = asyncio.Lock()
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -363,6 +376,11 @@ class fresh_ui(generic.FhemModule):
                     "page: device or device:reading, none hides it, without "
                     "sensor it is chosen automatically.",
                 },
+                "restore": {
+                    "args": ["ids"],
+                    "help": "Takes changes of definitions and attributes back: "
+                    "their numbers from get changes, separated by commas.",
+                },
                 "settings": {
                     "args": ["data"],
                     "help": "Settings of an instance as base64url JSON (used by "
@@ -386,6 +404,12 @@ class fresh_ui(generic.FhemModule):
                     "config file and what save would write."
                 },
                 "settings": {"help": "Settings as JSON."},
+                "changes": {
+                    "args": ["data"],
+                    "params": {"data": {"optional": True, "default": ""}},
+                    "help": "Changed definitions and attributes with their old "
+                    "and new value as JSON.",
+                },
             }
         )
         await self.set_attr_config(
@@ -394,6 +418,12 @@ class fresh_ui(generic.FhemModule):
                     "default": "",
                     "options": ",DE,EN",
                     "help": "Language, default from attr global language.",
+                },
+                "changes_days": {
+                    "default": 365,
+                    "format": "int",
+                    "help": "Days changed definitions and attributes are kept to "
+                    "look them up and take them back, 0: not recorded.",
                 },
             }
         )
@@ -405,6 +435,7 @@ class fresh_ui(generic.FhemModule):
         await self.check_ignored(self.ignored_devices())
         await self.publish()
         await fhem.readingsSingleUpdate(self.hash, "state", "active", 1)
+        self.create_async_task(self.record_changes())
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
@@ -413,6 +444,8 @@ class fresh_ui(generic.FhemModule):
         for name in self._watched:
             fhem.unregister_event_listener(name, self.handle_ignored)
         self._watched = set()
+        if self._changes is not None:
+            await utils.run_blocking(functools.partial(self._changes.close))
         await self.unpublish()
         await super().Undefine(hash)
 
@@ -633,8 +666,15 @@ class fresh_ui(generic.FhemModule):
             self.schedule_rebuild()
             if action == "RENAMED" and first and second:
                 await self.renamed(first, second)
+                if self._changes is not None:
+                    await utils.run_blocking(
+                        functools.partial(self._changes.rename, first, second)
+                    )
             elif action == "DELETED" and first:
                 await self.deleted(first)
+            self.config_changed({second if action == "RENAMED" else first})
+        elif action == "REREADCFG":
+            self.config_changed({""})
         if (action, first, second) in (
             ("ATTR", "global", "language"),
             ("DELETEATTR", "global", "language"),
@@ -760,3 +800,121 @@ class fresh_ui(generic.FhemModule):
         except (TypeError, ValueError):
             return dumps({"error": str(answer)[:200]})
         return dumps(await utils.run_blocking(functools.partial(save_preview, data)))
+
+    # --- history of definitions and attributes ----------------------------
+
+    async def record_changes(self):
+        """keeps the copy of the configuration, see changes.py"""
+        await asyncio.sleep(CHANGES_START)
+        if self._attr_changes_days <= 0:
+            return
+        path = os.path.join(
+            os.getcwd(), ".fhempy", "fresh_ui", f"{self.hash['NAME']}.db"
+        )
+        changes = Changes(path)
+        try:
+            await utils.run_blocking(functools.partial(changes.open))
+        except Exception as exc:
+            self.logger.error(
+                f"Changes of definitions and attributes are not recorded: "
+                f"{utils.describe_exception(exc)}"
+            )
+            return
+        while not await fhem.init_done(self.hash):
+            await asyncio.sleep(CHANGES_START)
+        if self._stopping:
+            await utils.run_blocking(functools.partial(changes.close))
+            return
+        self._changes = changes
+        # changed while fhempy or FHEM was not running, e.g. in the config file
+        await self.compare_config(None, "start")
+        while True:
+            days = self._attr_changes_days
+            await utils.run_blocking(functools.partial(changes.cleanup, days))
+            await asyncio.sleep(CHANGES_CLEANUP)
+
+    def config_changed(self, names):
+        """names of devices, "": any"""
+        if self._changes is None or self._attr_changes_days <= 0:
+            return
+        self._changed |= names
+        if self._changes_task is not None and not self._changes_task.done():
+            return
+
+        async def later():
+            while self._changed:
+                await asyncio.sleep(CHANGES_DELAY)
+                names, self._changed = self._changed, set()
+                await self.compare_config(None if "" in names else sorted(names))
+
+        self._changes_task = self.create_async_task(later())
+
+    async def compare_config(self, names, how="live"):
+        async with self._changes_lock:
+            if not self._changes.ready:
+                names = None
+            try:
+                found = await self.read_config(names)
+            except (TypeError, ValueError):
+                # no answer: the next event or start finds the change
+                self.logger.debug("No configuration from FHEM", exc_info=True)
+                return
+            await utils.run_blocking(
+                functools.partial(self._changes.compare, found, names, how)
+            )
+
+    async def read_config(self, names):
+        if names is None:
+            names = json.loads(await fhem.sendCommandHash(self.hash, ALL_NAMES))
+        found = {}
+        for pos in range(0, len(names), CHANGES_CHUNK):
+            part = names[pos : pos + CHANGES_CHUNK]
+            answer = await fhem.sendCommandHash(self.hash, config_command(part))
+            found.update(json.loads(answer))
+        return found
+
+    async def get_changes(self, hash, params):
+        if self._changes is None:
+            return dumps({"rows": [], "more": False, "off": True})
+        try:
+            data = decode(params["data"]) if params.get("data") else {}
+            before = int(data.get("before") or 0)
+        except (AttributeError, TypeError, ValueError):
+            return dumps({"error": "invalid data"})
+        page = await utils.run_blocking(
+            functools.partial(
+                self._changes.page,
+                str(data.get("d") or ""),
+                str(data.get("q") or "")[:200],
+                before,
+            )
+        )
+        return dumps(page)
+
+    async def set_restore(self, hash, params):
+        """takes changes back: the old value of each of them"""
+        ids = str(params.get("ids", "")).split(",")
+        if self._changes is None or not all(i.isdecimal() for i in ids):
+            return "Unknown change"
+        rows = await utils.run_blocking(
+            functools.partial(self._changes.rows, [int(i) for i in ids[:MAX_RESTORE]])
+        )
+        errors = []
+        for row in rows:
+            errors += await self.take_back(row)
+        # not after the event: the page asks for the new list right away
+        await self.compare_config(sorted({row[2] for row in rows}))
+        if not rows:
+            return "Unknown change"
+        return "\n".join(errors[:5])
+
+    async def take_back(self, row):
+        """errors, empty if it worked"""
+        for command, argument in undo_commands(row):
+            error = await fhem.run_command(
+                self.hash, f"{command}(undef, {fhem.perlString(argument)})"
+            )
+            if error:
+                # the attributes of a device need the device
+                return [f"{row[2]}: {error}"]
+        return []
