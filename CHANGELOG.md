@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v2.36.4 (2026-12-23)
+
+### Bug Fixes
+
+- **fresh_ui**: Device page fits the phone screen, clearer list of attributes
+  ([#1431](https://github.com/fhempy/fhempy/pull/1431),
+  [`1085c0b`](https://github.com/fhempy/fhempy/commit/1085c0bc4b89a43328f281b4aed1a6f99f1ec5a9))
+
+### Features
+
+- **fresh_ui**: Curves of all readings from the timeline, record the history of a reading
+  ([#1433](https://github.com/fhempy/fhempy/pull/1433),
+  [`ee16c3c`](https://github.com/fhempy/fhempy/commit/ee16c3c9afc472f198fa3803f16077876543982b))
+
+- **fresh_ui**: Ignore every problem in "Needs you", leave sensors out of the room temperature
+  ([#1432](https://github.com/fhempy/fhempy/pull/1432),
+  [`b368d6d`](https://github.com/fhempy/fhempy/commit/b368d6dcb9b31fa9f227bbcb13997358039da86b))
+
+
 ## v2.36.3 (2026-12-23)
 
 ### Bug Fixes

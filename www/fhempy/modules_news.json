@@ -1,13 +1,12 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.36.3",
+  "version": "2.36.4",
   "date": "2026-12-23",
   "changes": [
-   "FHEM icons in the style of Material Design 3",
-   "Ignore unreachable devices, open the devices behind the numbers",
-   "Pages open faster, room filter, double-click edits, menu of a reading",
-   "Open search results again, recognize cur_power as watts, keep slider value visible"
+   "Curves of all readings from the timeline, record the history of a reading",
+   "Ignore every problem in \"Needs you\", leave sensors out of the room temperature",
+   "Device page fits the phone screen, clearer list of attributes"
   ],
   "added": {
    "version": "2.34.0",
