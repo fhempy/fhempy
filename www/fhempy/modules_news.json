@@ -1,5 +1,18 @@
 [
  {
+  "id": "fresh_ui",
+  "version": "2.37.2",
+  "date": "2026-12-24",
+  "changes": [
+   "Smaller bar at the bottom of the phone that never moves"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
   "id": "appliance_monitor",
   "version": "2.37.1",
   "date": "2026-12-24",
@@ -22,21 +35,6 @@
   "added": {
    "version": "0.1.506",
    "date": "2022-10-11"
-  },
-  "new": false
- },
- {
-  "id": "fresh_ui",
-  "version": "2.37.1",
-  "date": "2026-12-24",
-  "changes": [
-   "Command line for long commands and whole lists",
-   "Wider command line with times on the log page",
-   "Long commands run as a whole, no error dialog on device pages"
-  ],
-  "added": {
-   "version": "2.34.0",
-   "date": "2026-12-19"
   },
   "new": false
  },

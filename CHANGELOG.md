@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.37.2 (2026-12-24)
+
+### Bug Fixes
+
+- **fresh_ui**: Smaller bar at the bottom of the phone that never moves
+  ([#1473](https://github.com/fhempy/fhempy/pull/1473),
+  [`443e512`](https://github.com/fhempy/fhempy/commit/443e512fc700bee48808fcdd7d6f72dfa95693eb))
+
+
 ## v2.37.1 (2026-12-24)
 
 ### Bug Fixes
