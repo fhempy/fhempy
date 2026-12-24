@@ -851,6 +851,8 @@
       suggestions: "Vorschläge aus deinem Alltag", accept: "Übernehmen", reject: "Nein danke", habitModel: "Dieser Vorschlag entscheidet mit vielen Werten in habits und kann nur so übernommen werden", allAuto: "Deine Automations",
       f_all: "Alle", f_on: "Aktiv", f_off: "Aus", f_paused: "Pausiert", f_hint: "Mit Hinweisen", findAuto: "Name oder geschaltetes Gerät", byRoom: "Nach Raum", byDevice: "Nach Gerät", switches_: "Schaltet „{q}“", otherHits: "Weitere Treffer", switchesNone: "Schaltet kein Gerät", noHit: "Keine Automation gefunden", newAuto: "Neue Automation",
       r_empty: "Leer beginnen", r_emptyD: "Alles selbst zusammenstellen",
+      tplSave: "Als eigene Vorlage speichern", tplSaveD: "Die Automation erscheint unter Schnellstart, beim Anlegen fragt fhempy nach den Geräten.", tplTitle: "Name der Vorlage", tplDesc: "Beschreibung (optional)",
+      tplSaved: "Vorlage gespeichert", tplOwn: "Eigene Vorlage", tplDelQ: "Vorlage „{t}“ löschen? Automations, die damit angelegt wurden, bleiben.", tplCode: "Geräte in Code-Teilen bleiben in der Vorlage gleich.",
       r_motion: "Licht bei Bewegung", r_motionD: "Bewegung → Licht an, nach 3 Min. ohne Bewegung aus",
       r_schedule: "Zeitplan", r_scheduleD: "Werktags um 7:00 an, um 22:00 aus",
       r_window: "Fenster offen → Heizung", r_windowD: "Fenster 1 Min. offen → Thermostat runter, zu → wieder hoch",
@@ -924,6 +926,8 @@
       suggestions: "Suggestions from your daily routine", accept: "Accept", reject: "No thanks", habitModel: "This suggestion decides with many values in habits and can only be accepted as it is", allAuto: "Your automations",
       f_all: "All", f_on: "Active", f_off: "Off", f_paused: "Paused", f_hint: "With hints", findAuto: "Name or switched device", byRoom: "By room", byDevice: "By device", switches_: "Switches “{q}”", otherHits: "Other matches", switchesNone: "Switches no device", noHit: "No automation found", newAuto: "New automation",
       r_empty: "Start empty", r_emptyD: "Put it together yourself",
+      tplSave: "Save as own template", tplSaveD: "The automation appears under quick start, fhempy asks for the devices when you use it.", tplTitle: "Template name", tplDesc: "Description (optional)",
+      tplSaved: "Template saved", tplOwn: "Own template", tplDelQ: "Delete template “{t}”? Automations created with it stay.", tplCode: "Devices in code parts stay the same in the template.",
       r_motion: "Light on motion", r_motionD: "Motion → light on, off after 3 min without motion",
       r_schedule: "Schedule", r_scheduleD: "On at 7:00 on workdays, off at 22:00",
       r_window: "Window open → heating", r_windowD: "Window open for 1 min → thermostat down, closed → up again",
@@ -2293,6 +2297,7 @@
     Object.keys(a).filter(function (k) { return ["do", "checkall", "selftrigger", "timerWithWait", "initialize", "state", "startup"].indexOf(k) < 0; }).forEach(function (k) {
       h += '<div class="st-q"><span><b>' + esc(k) + '</b></span><input class="st-in" data-rattr="' + attr(k) + '" value="' + attr(a[k]) + '" style="width:150px"></div>';
     });
+    h += '<div class="st-f" style="margin-top:18px"><button type="button" class="st-btn sm" data-s="savetpl">' + icon("wand", "s") + esc(t("tplSave")) + '</button><div class="rg-mu rg-small" style="margin-top:6px">' + esc(t("tplSaveD")) + "</div></div>";
     return h;
   }
   function hl(code) {
@@ -2630,6 +2635,7 @@
         case "casesel": S.sel = { ci: ci, z: "case" }; S.phoneInsp = phone(); renderStudio(); break;
         case "addcase": addFromPalette("flow:case"); break;
         case "addelse": addFromPalette("flow:else"); break;
+        case "savetpl": saveTemplate(); break;
         case "nextmiss": nextMissing(); break;
         case "desel": S.sel = null; S.pick = false; S.phoneInsp = false; renderStudio(); break;
         case "del": if (S.sel) removeSel(); break;
@@ -2926,10 +2932,10 @@
     // a recipe uses the same device in several places (light on, light off)
     if (o._slot) {
       S.model.cases.forEach(function (c) {
-        walkLeaves(c.cond, function (l) { if (l !== o && l._slot === o._slot && !l.dev && l.t === o.t) { l.dev = name; if (o.t === "cmp" && o.reading && !l.reading) l.reading = o.reading; } });
+        walkLeaves(c.cond, function (l) { if (l !== o && l._slot === o._slot && (l._tpl || 0) === (o._tpl || 0) && !l.dev && l.t === o.t) { l.dev = name; if (o.t === "cmp" && o.reading && !l.reading) l.reading = o.reading; } });
         c.blocks.forEach(function (b) {
           b.cmds.forEach(function (cm) {
-            if (cm === o || cm._slot !== o._slot || cm.dev || cm.t !== "set") return;
+            if (cm === o || cm._slot !== o._slot || (cm._tpl || 0) !== (o._tpl || 0) || cm.dev || cm.t !== "set") return;
             cm.dev = name;
             if (!hasSet(devInfo(name), cm.cmd) && cm._slot !== "notify") { var f = smartAction(name); cm.cmd = f.cmd; cm.args = cm.args || f.args; }
           });
@@ -3014,6 +3020,56 @@
     });
   }
 
+  // own templates: the automation without its devices, every device gets a
+  // slot of its kind, places of the same device are filled together
+  var TPL_SLOTS = { light: "light", dimmer: "light", switch: "switch", fan: "switch", blind: "switch", contact: "contact", motion: "motion", thermostat: "thermostat", presence: "presence", notify: "notify" };
+  function templateModel() {
+    var ids = {}, n = 0;
+    function blank(o) {
+      if (!o.dev || o.dev === "$SELF" || o.dev === S.device) return;
+      if (!ids[o.dev]) ids[o.dev] = ++n;
+      var slot = TPL_SLOTS[devKind(o.dev)] || (o.t === "set" ? "switch" : "any");
+      if (o.t === "cmp" && o.reading && powerReading(devInfo(o.dev)) === o.reading) slot = "power";
+      o._slot = slot; o._tpl = ids[o.dev]; o.dev = "";
+    }
+    var m = clone({ cases: S.model.cases, attrs: S.model.attrs || {} });
+    m.cases.forEach(function (c) {
+      delete c.orig; delete c.cond_raw;
+      walkLeaves(c.cond, blank);
+      c.blocks.forEach(function (b) { delete b.raw; b.cmds.forEach(blank); });
+    });
+    return m;
+  }
+  function saveTemplate() {
+    var body = '<div class="st-f"><label>' + esc(t("tplTitle")) + '</label><input class="rg-input" data-tt value="' + attr(S.rule.attrs.alias || "") + '" style="width:100%"></div>' +
+      '<div class="st-f"><label>' + esc(t("tplDesc")) + '</label><input class="rg-input" data-td style="width:100%"></div>' +
+      '<p class="rg-mu rg-small">' + esc(t("tplSaveD")) + " " + esc(t("tplCode")) + "</p>";
+    modal(t("tplSave"), body, function ($b) {
+      var title = $b.find("[data-tt]").val().trim();
+      if (!title) { $b.find("[data-tt]").focus(); return false; }
+      setData("template_save", { title: title, desc: $b.find("[data-td]").val().trim(), model: templateModel() }, function (err, res) {
+        if (err) { toast(err); return; }
+        var list = (S.overview.templates || []).filter(function (x) { return x.id !== res.id; });
+        list.push({ id: res.id, title: title, desc: $b.find("[data-td]").val().trim(), model: templateModel() });
+        S.overview.templates = list;
+        toast(t("tplSaved"));
+      });
+    }, t("save"));
+  }
+  function newFromTemplate(id) {
+    var tp = (S.overview.templates || []).filter(function (x) { return x.id === id; })[0];
+    if (!tp) return;
+    withCatalog(function () {
+      var model = clone(tp.model);
+      S.rule = { name: "di_" + translit(tp.title).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: tp.title, room: "" }, isNew: true, versions: 0, readings: {} };
+      S.model = { mode: "fhem", def: "", error: "", cases: model.cases, attrs: model.attrs || {}, tail: "", name: "" };
+      S.now = null; S.sim = null; S.insp = "test";
+      studioState(); S.dirty = true;
+      renderStudio();
+      setTimeout(nextMissing, 50);
+    });
+  }
+
   // a suggestion of habits as new automation: changed here and saved, then
   // habits counts it as accepted (set <habits> adopted <n> <name>)
   function newFromHabit(dev, n) {
@@ -3043,6 +3099,8 @@
     var rules = S.overview.rules || [], words = plain(S.filter).split(/\s+/).filter(Boolean), byDevice = storageGet("group") === "device", health = S.overview.health || [], h = "", f = S.listFilter || "all";
     h += '<div class="hm-sec"><div class="hm-h"><b>' + esc(t("quick")) + "</b><span>" + esc(t("quickSub")) + '</span></div><div class="hm-rec">' + RECIPES.map(function (r) {
       return '<div class="hm-r" data-recipe="' + r + '"><div class="ic">' + icon(RECIPE_ICON[r]) + '</div><div class="n">' + esc(t("r_" + r)) + '</div><div class="d">' + esc(t("r_" + r + "D")) + "</div></div>";
+    }).join("") + (S.overview.templates || []).map(function (tp) {
+      return '<div class="hm-r hm-tpl" data-tpl="' + attr(tp.id) + '"><button type="button" class="rg-x" data-tpldel="' + attr(tp.id) + '" title="' + attr(t("del")) + '">' + icon("x", "s") + '</button><div class="ic">' + icon("wand") + '</div><div class="n">' + esc(tp.title) + '</div><div class="d">' + esc(tp.desc || t("tplOwn")) + "</div></div>";
     }).join("") + "</div></div>";
     var sugg = S.overview.habits || [];
     if (sugg.length) {
@@ -3135,6 +3193,7 @@
       ".rg .st-btn{height:30px;padding:0 12px;border-radius:15px;display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-m,13px);font-weight:600;border:1px solid var(--line);background:var(--card,#fff);color:var(--tx);cursor:pointer;font-family:inherit}" +
       ".rg .st-btn.p{background:var(--blue);border-color:var(--blue);color:var(--onblue,#fff)}" +
       ".hm-sec{margin-bottom:18px}.hm-h{display:flex;align-items:baseline;gap:10px;margin:4px 0 10px;flex-wrap:wrap}.hm-h b{font-size:var(--fs-l,16px);display:inline-flex;gap:6px;align-items:center}.hm-h span{color:var(--mu);font-size:var(--fs-m,13px)}" +
+      ".hm-tpl{position:relative}.hm-tpl .rg-x{position:absolute;top:6px;right:6px;opacity:.55}.hm-tpl .rg-x:hover{opacity:1}" +
       ".hm-rec{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.hm-r[data-recipe=empty]{border-style:dashed;background:transparent}" +
       ".hm-r{background:var(--card,#fff);border:1px solid var(--line);border-radius:16px;padding:12px;cursor:pointer;transition:transform .08s,box-shadow .12s}" +
       ".hm-r:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(16,24,40,.08);border-color:var(--blue3)}" +
@@ -3615,6 +3674,19 @@
   function bindList($root) {
     $root.on("click", "[data-tab]", function () { S.tab = $(this).data("tab"); storageSet("tab", S.tab); render(); });
     $root.on("click", "[data-recipe]", function () { newFromRecipe($(this).data("recipe")); });
+    $root.on("click", "[data-tpl]", function () { newFromTemplate($(this).attr("data-tpl")); });
+    $root.on("click", "[data-tpldel]", function (e) {
+      e.stopPropagation();
+      var id = $(this).attr("data-tpldel"), tp = (S.overview.templates || []).filter(function (x) { return x.id === id; })[0];
+      if (!tp) return;
+      modal(t("del"), '<p style="margin:0">' + esc(t("tplDelQ", { t: tp.title })) + "</p>", function () {
+        setCmd("template_delete " + id, function (err) {
+          if (err) { toast(err); return; }
+          S.overview.templates = S.overview.templates.filter(function (x) { return x.id !== id; });
+          render();
+        });
+      }, t("del"));
+    });
     $root.on("click", "[data-lf]", function () { S.listFilter = $(this).data("lf"); render(); });
     $root.on("click", "[data-by]", function () { storageSet("group", $(this).data("by")); render(); });
     $root.on("click", "[data-habit-edit]", function (e) {

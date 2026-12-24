@@ -58,6 +58,7 @@ ROOM_DELAY = 0.2
 ROOM_ATTRS = ("room", "genericDeviceType", "matterType")
 MAX_VERSIONS = 30
 MAX_CHANGES = 500
+MAX_TEMPLATES = 50
 SIMULATE_MAX_DAYS = 14
 FWEXT_KEY = "/fhempy_doif_editor"
 TEMP_SUFFIX = "_doif_editor_check"
@@ -221,6 +222,8 @@ class doif_editor(generic.FhemModule):
             "changes": [],
             # rule -> timestamp when a paused rule is switched on again
             "paused": {},
+            # own templates: [{id, title, desc, model}] (devices left empty)
+            "templates": [],
         }
         self._pause_task = None
         self._room_members = {}
@@ -301,6 +304,15 @@ class doif_editor(generic.FhemModule):
                 "value_delete": {
                     "args": ["name"],
                     "help": "Deletes a computed value.",
+                },
+                "template_save": {
+                    "args": ["data"],
+                    "help": "Saves an automation as own template (used by the "
+                    "detail page).",
+                },
+                "template_delete": {
+                    "args": ["id"],
+                    "help": "Deletes an own template.",
                 },
                 "input_save": {
                     "args": ["data"],
@@ -1162,6 +1174,7 @@ class doif_editor(generic.FhemModule):
                 "history": self._history is not None,
                 "rooms": rooms,
                 "paused": self.data["paused"],
+                "templates": self.data["templates"],
                 "habits": await self.habit_suggestions(),
                 "now": time.time(),
             }
@@ -2180,6 +2193,40 @@ class doif_editor(generic.FhemModule):
         await self.register_events()
         await self.compute_values()
         return dumps({"ok": True, "name": name})
+
+    async def set_template_save(self, hash, params):
+        return await self.with_reply(params, self.template_save)
+
+    async def template_save(self, data):
+        """own template: model of an automation without its devices, the
+        start page offers it like a recipe"""
+        title = str(data.get("title") or "").strip()[:80]
+        model = data.get("model")
+        if not title or not isinstance(model, dict) or not model.get("cases"):
+            return "title and model needed"
+        ident = values.reading_name(title) or "template"
+        items = [t for t in self.data["templates"] if t.get("id") != ident]
+        items.append(
+            {
+                "id": ident,
+                "title": title,
+                "desc": str(data.get("desc") or "").strip()[:120],
+                "model": {"cases": model["cases"], "attrs": model.get("attrs") or {}},
+            }
+        )
+        self.data["templates"] = items[-MAX_TEMPLATES:]
+        self._overview_generation += 1
+        await self.save_data()
+        return dumps({"ok": True, "id": ident})
+
+    async def set_template_delete(self, hash, params):
+        ident = params.get("id", "")
+        self.data["templates"] = [
+            t for t in self.data["templates"] if t.get("id") != ident
+        ]
+        self._overview_generation += 1
+        await self.save_data()
+        return ""
 
     async def delete_readings(self, name):
         for reading in (name, name + "_s"):

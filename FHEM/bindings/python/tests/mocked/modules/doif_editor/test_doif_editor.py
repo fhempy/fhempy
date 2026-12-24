@@ -637,6 +637,33 @@ async def test_module(mocker, tmp_path, monkeypatch):
     )
     assert stored["values"][0]["name"] == "Kochzeit"
 
+    template = {
+        "cases": [
+            {
+                "kind": "if",
+                "cond": {"t": "cmp", "dev": "", "op": "eq", "_slot": "motion"},
+                "blocks": [{"cmds": [{"t": "set", "dev": "", "cmd": "on"}]}],
+            }
+        ],
+        "attrs": {"do": "resetwait"},
+    }
+    saved = json.loads(
+        await module.set_template_save(
+            hash, {"data": b64({"title": "Flurlicht", "model": template})}
+        )
+    )
+    assert saved == {"ok": True, "id": "Flurlicht"}
+    assert (
+        await module.set_template_save(hash, {"data": b64({"title": "", "model": {}})})
+        == "title and model needed"
+    )
+    stored = json.loads(
+        (tmp_path / ".fhempy" / "doif_editor" / "regeln.json").read_text()
+    )
+    assert stored["templates"][0]["model"]["attrs"] == {"do": "resetwait"}
+    await module.set_template_delete(hash, {"id": "Flurlicht"})
+    assert module.data["templates"] == []
+
     simulate = json.loads(
         await module.get_simulate(hash, {"data": b64({"model": model})})
     )
