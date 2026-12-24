@@ -236,22 +236,15 @@ plugged in: *Washing machine*, *Dryer*, *Dishwasher* or *None of these*. The nam
 likely answer first. The answer is stored in attribute `appliances` (e.g. `Plug_basement:washer`), which can also be
 set by hand.
 
-Every program is learned as a power profile: the average power per minute and its pauses (the last 12 programs of
-each plug). A running program is compared with the learned ones by dynamic time warping, which allows a program to
-run a bit faster or slower than last time. This is a few additions per minute, no extra libraries, so it runs well on
-a Raspberry Pi. It tells
+Each appliance then gets a device of the module [appliance_monitor](../appliance_monitor/README.md) (`appliance_<plug>`), which
+learns its programs and tells program, remaining time and end in readings, so DOIFs and other modules can use them
+too. The dashboard only shows what these devices tell. Programs the dashboard learned before are taken over. In short:
 
-- **the end within 30 seconds**: when the learned programs end where the power drops, or the power is lower than in
-  any learned pause (switched off, standby). When the learned program pauses there (soaking, cooling, drying), the end
-  waits for that pause plus a margin. A dryer turns its drum all the time and ends after 30 seconds from the first
-  program on. Only the very first program of a washer or dishwasher, and programs which look like none learned so
-  far, still wait 10 minutes.
-- **the remaining time and the end** of the program which runs, e.g. a short 40 °C wash against a long 60 °C one. In
-  the first minutes, while all programs look alike, it is an average of the learned ones, after the heating phase it
-  usually is a few minutes off at most. A program not learned yet shows *New program, learning it*.
-
-The end is event based: there is no polling, each plug wakes up exactly when its program may be done. Short bursts
-afterwards, like a dryer turning the drum against creases, start no new program.
+- **the end within 30 seconds** when a learned program ends where the power drops, or the power is lower than in any
+  learned pause. Pauses of a learned program (soaking, cooling, a dishwasher drying without power) are waited for. When
+  the power comes back shortly after an end which was not sure, it was a pause: the end is taken back and learned.
+- **the remaining time and the end** of the program which runs. It gets better with every program: after each program
+  and every night the module replays all learned programs and keeps the settings which predicted them best.
 
 While a program runs, *Home* shows it with the time it runs, the remaining time and when it will be done. When it is
 done, all tablets chime and show a big full screen message with a picture of the appliance and a large *Done* button
@@ -261,12 +254,16 @@ message on their own screen.
 
 ![Appliance done](screenshot-appliance-done.png)
 
+**Program names**: the pencil next to a running or done appliance lists its learned programs (how often, how long) with
+a name field each, e.g. *Cotton 60* instead of *Program 2*. The names are kept by the appliance device (`set ...
+program_name`), so FHEM and the notification show them too. Also in the settings under *Washing machine & co.*.
+
 **Done by a device**: in the settings, *Washing machine & co.* chooses a device per appliance which sets it to done
 by itself, e.g. the door contact of the washing machine or a motion sensor in the laundry room. Contacts and motion
 sensors in the room of the appliance are suggested first. A contact counts when it opens or closes, a motion sensor
 when it sees somebody, any other device on any change. When the device reports somebody between the end of the
-program and the moment the end is sure, there is no message at all. This is stored in attribute
-`appliance_done_by` (e.g. `Plug_basement:Washer_door,Plug_kitchen:Motion_kitchen`), event based like everything else.
+program and the moment the end is sure, there is no message at all. This is stored in attribute `done_by` of the
+appliance device, event based like everything else.
 
 **Announcement**: *Announcement* in the settings of a tablet says *The washing machine is done.* out loud with the
 voice of the browser, in the language of the tablet. *Test* plays it once; browsers only speak after the page was
