@@ -754,49 +754,9 @@ class doctor(generic.FhemModule):
         lang = await self.language()
         errors, switched = [], []
         for name in names:
-            data = await self.read_presence(name)
-            info = {
-                "TYPE": data.get("TYPE"),
-                "disable": (data.get("attrs") or {}).get("disable", "0"),
-                "presence": data,
-            }
-            found = presence.candidates({name: info})
-            if not found:
-                errors.append(
-                    presence.text(
-                        lang, "failed", d=name, e=presence.text(lang, "changed")
-                    )
-                )
-                continue
-            device = dict(found[0], attrs=data.get("attrs") or {})
-            target, reason = await self.presence_target(device, lang)
-            if target is None:
-                errors.append(presence.text(lang, "failed", d=name, e=reason))
-                continue
-            error = await self.redefine(
-                name, f"fhempy {device['module']} {target}", device["attrs"]
-            )
-            if error:
-                errors.append(presence.text(lang, "failed", d=name, e=error))
-                continue
-            for attr, value in presence.copied_attrs(device):
-                error = await self.set_attr_quietly(name, attr, value)
-                if error:
-                    errors.append(
-                        f"{name}: "
-                        + presence.text(lang, "attr_failed", a=attr, e=error)
-                    )
-            self.presence_applied[name] = {
-                "module": device["module"],
-                "address": target,
-                "def": data.get("DEF", ""),
-                "attrs": device["attrs"],
-                "time": events.now_text(),
-            }
-            switched.append(device)
-            self.logger.info(
-                f"{name}: PRESENCE switched to {device['module']} {target}"
-            )
+            device = await self.switch_one_presence(name, lang, errors)
+            if device is not None:
+                switched.append(device)
         self.presence_errors = errors
         await self.save()
         if switched:
@@ -804,6 +764,45 @@ class doctor(generic.FhemModule):
             self.create_async_task(self.presence_module_attrs(switched, lang))
         await self.check()
         return ""
+
+    async def switch_one_presence(self, name, lang, errors):
+        """switched device or None (reason added to errors)"""
+        data = await self.read_presence(name)
+        info = {
+            "TYPE": data.get("TYPE"),
+            "disable": (data.get("attrs") or {}).get("disable", "0"),
+            "presence": data,
+        }
+        found = presence.candidates({name: info})
+        if not found:
+            reason = presence.text(lang, "changed")
+            errors.append(presence.text(lang, "failed", d=name, e=reason))
+            return None
+        device = dict(found[0], attrs=data.get("attrs") or {})
+        target, reason = await self.presence_target(device, lang)
+        if target is None:
+            errors.append(presence.text(lang, "failed", d=name, e=reason))
+            return None
+        error = await self.redefine(
+            name, f"fhempy {device['module']} {target}", device["attrs"]
+        )
+        if error:
+            errors.append(presence.text(lang, "failed", d=name, e=error))
+            return None
+        for attr, value in presence.copied_attrs(device):
+            error = await self.set_attr_quietly(name, attr, value)
+            if error:
+                text = presence.text(lang, "attr_failed", a=attr, e=error)
+                errors.append(f"{name}: {text}")
+        self.presence_applied[name] = {
+            "module": device["module"],
+            "address": target,
+            "def": data.get("DEF", ""),
+            "attrs": device["attrs"],
+            "time": events.now_text(),
+        }
+        self.logger.info(f"{name}: PRESENCE switched to {device['module']} {target}")
+        return device
 
     async def redefine(self, name, definition, attrs):
         """delete + define under the same name, the old one back on errors"""
@@ -822,22 +821,17 @@ class doctor(generic.FhemModule):
         )
         return str(await fhem.sendCommandHash(self.hash, cmd) or "").strip()
 
-    async def presence_module_attrs(self, devices, lang, wait=PRESENCE_ATTR_WAIT):
+    async def presence_module_attrs(self, devices, lang):
         pending = {
             d["name"]: presence.module_attrs(d)
             + ([("disable", "1")] if d["disabled"] else [])
             for d in devices
         }
-        deadline = time.monotonic() + wait
+        deadline = time.monotonic() + PRESENCE_ATTR_WAIT
         last = {}
         while pending:
             for name in list(pending):
-                left = []
-                for attr, value in pending[name]:
-                    error = await self.set_attr_quietly(name, attr, value)
-                    if error:
-                        left.append((attr, value))
-                        last[f"{name} {attr}"] = error
+                left = await self.try_attrs(name, pending[name], last)
                 if left:
                     pending[name] = left
                 else:
@@ -854,6 +848,16 @@ class doctor(generic.FhemModule):
                     )
                 )
         await self.check()
+
+    async def try_attrs(self, name, attrs, last):
+        """attributes FHEM refused (yet), their errors in last"""
+        left = []
+        for attr, value in attrs:
+            error = await self.set_attr_quietly(name, attr, value)
+            if error:
+                left.append((attr, value))
+                last[f"{name} {attr}"] = error
+        return left
 
     async def undo_presence(self, names):
         errors = []
