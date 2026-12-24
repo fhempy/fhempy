@@ -7,7 +7,9 @@
     DE: {
       title: "Automations", rules: "Automations", values: "Werte", map: "Zusammenhänge", plan: "Tagesplan", changes: "Änderungen",
       newRule: "Neue Regel", search: "Suchen…", edit: "Bearbeiten", back: "Zurück", save: "Speichern", saved: "Gespeichert",
-      cancel: "Abbrechen", ok: "Übernehmen", del: "Löschen", code: "Code", visual: "Ansicht", test: "Testen",
+      cancel: "Abbrechen", ok: "Übernehmen",
+      copyDevs: "Für andere Geräte übernehmen", copyDevsHelp: "Wähle für jedes Gerät, welches in der Kopie verwendet wird. Die Kopie wird erst beim Speichern angelegt.", copyName: "Name", copy_: "Kopie",
+      copyKeep: "gleich lassen", copyFor: "Statt {d}", copyNone: "Wähle mindestens ein anderes Gerät.", copyCreate: "Kopie anlegen", copyDone: "Kopie erstellt, noch nicht gespeichert", del: "Löschen", code: "Code", visual: "Ansicht", test: "Testen",
       when: "WENN", and: "UND", or: "ODER", then: "DANN", elseif: "SONST WENN", else: "SONST", oneOf: "eine davon",
       allOf: "alle davon", caseN: "Fall {n}", comment: "Beschreibung (optional)", addCond: "Bedingung", addGroup: "Gruppe",
       addCmd: "Befehl", addStep: "Danach", addCase: "Sonst-wenn-Fall", addElse: "Sonst-Fall", wait: "nach {t}",
@@ -87,7 +89,9 @@
     EN: {
       title: "Automations", rules: "Automations", values: "Values", map: "Relations", plan: "Day plan", changes: "Changes",
       newRule: "New rule", search: "Search…", edit: "Edit", back: "Back", save: "Save", saved: "Saved",
-      cancel: "Cancel", ok: "Apply", del: "Delete", code: "Code", visual: "Visual", test: "Test",
+      cancel: "Cancel", ok: "Apply",
+      copyDevs: "Use for other devices", copyDevsHelp: "Choose for each device which one the copy uses. The copy is only created when you save it.", copyName: "Name", copy_: "copy",
+      copyKeep: "keep", copyFor: "Instead of {d}", copyNone: "Choose at least one other device.", copyCreate: "Create copy", copyDone: "Copy created, not saved yet", del: "Delete", code: "Code", visual: "Visual", test: "Test",
       when: "WHEN", and: "AND", or: "OR", then: "THEN", elseif: "ELSE IF", else: "ELSE", oneOf: "one of",
       allOf: "all of", caseN: "Case {n}", comment: "Description (optional)", addCond: "Condition", addGroup: "Group",
       addCmd: "Command", addStep: "Then", addCase: "Else-if case", addElse: "Else case", wait: "after {t}",
@@ -1810,6 +1814,7 @@
       (S.model && S.model.mode === "fhem" && !S.model.error ? '<button class="st-btn sm hide-s' + (S.pro ? " on" : "") + '" data-s="pro" title="' + attr(t("proHelp")) + ' (Ctrl+E)">' + icon("code", "s") + esc(S.pro ? t("proOff") : t("proOn")) + "</button>" : "") +
       '<button class="st-ib hide-s" data-s="undo" title="' + attr(t("undo")) + ' (Ctrl+Z)"' + (S.undo.length ? "" : " disabled") + ">" + icon("undo") + "</button>" +
       '<button class="st-ib hide-s" data-s="redo" title="' + attr(t("redo")) + ' (Ctrl+Y)"' + (S.redo.length ? "" : " disabled") + ">" + icon("redo") + "</button>" +
+      (S.model && S.model.mode === "fhem" && !S.model.error && usedDevices().length ? '<button type="button" class="st-ib" data-s="copydevs" title="' + attr(t("copyDevs")) + '">' + icon("copy") + "</button>" : "") +
       (r.isNew ? "" : pausedUntil(r.name) ? '<span class="st-pill a">' + esc(t("pausedUntil", { t: ago(pausedUntil(r.name)) })) + '</span><button type="button" class="st-btn sm" data-s="resume">' + esc(t("resume")) + "</button>" :
         isDisabled() ? "" : '<button type="button" class="st-ib" data-s="pause" title="' + attr(t("pause")) + '">' + icon("pause") + "</button>") +
       (r.isNew ? "" : '<button class="st-tg' + (isDisabled() ? "" : " on") + '" data-s="enable" title="' + attr(isDisabled() ? t("disabled") : t("enabled")) + '"></button>') +
@@ -2614,6 +2619,65 @@
     (S.model.cases || []).forEach(function (c) { walkLeaves(c.cond, function (l) { if (l.dev && devs.indexOf(l.dev) < 0) devs.push(l.dev); }); });
     devs.slice(0, 8).forEach(function (d) { fetchRecent(d); });
   }
+  // the same automation for other devices (e.g. for every room): copy of
+  // the rule with devices replaced, opened as new unsaved automation
+  function usedDevices() {
+    var out = [];
+    function add(d) { if (d && d !== "$SELF" && d !== S.device && out.indexOf(d) < 0) out.push(d); }
+    (S.model.cases || []).forEach(function (c) {
+      walkLeaves(c.cond, function (l) { add(l.dev); });
+      c.blocks.forEach(function (b) { b.cmds.forEach(function (cm) { add(cm.dev); }); });
+    });
+    return out;
+  }
+  // only references to devices are replaced: [dev], [?dev:...], set dev,
+  // fhem_set"dev ...", setreading dev; texts and comments stay as they are
+  function nameRe(name) { return new RegExp("(\\[\\??|\\bset\\s+|\\bsetreading\\s+|\\bfhem_set\\s*\\(?\\s*[\"'])" + name.replace(/[.$]/g, "\\$&") + "(?![A-Za-z0-9._])", "g"); }
+  function replaceDevices(value, map) {
+    if (typeof value === "string") {
+      Object.keys(map).forEach(function (old) { value = value.replace(nameRe(old), function (m, pre) { return pre + "\u0000" + old + "\u0000"; }); });
+      return value.replace(/\u0000([^\u0000]*)\u0000/g, function (m, old) { return map[old]; });
+    }
+    if (Array.isArray(value)) return value.map(function (v) { return replaceDevices(v, map); });
+    if (value && typeof value === "object") {
+      var out = {};
+      Object.keys(value).forEach(function (k) {
+        if (k === "dev" && map[value[k]]) out[k] = map[value[k]];
+        else out[k] = k === "orig" ? value[k] : replaceDevices(value[k], map);
+      });
+      return out;
+    }
+    return value;
+  }
+  function copyForDevices() {
+    var devs = usedDevices(), map = {};
+    if (!devs.length) return;
+    var title = (S.rule.attrs.alias || S.rule.name) + " (" + t("copy_") + ")";
+    var body = '<p class="rg-mu" style="margin-top:0">' + esc(t("copyDevsHelp")) + '</p><div class="rg-q"><span>' + esc(t("copyName")) + '</span><input class="rg-input" data-cn value="' + attr(title) + '" style="flex:1"></div>' +
+      devs.map(function (d, i) {
+        return '<div class="rg-q" style="gap:10px"><span style="flex:1"><b>' + esc(devLabel(d)) + '</b> <span class="rg-mu">' + esc(d) + '</span></span>' + icon("flow", "s") +
+          '<button type="button" class="rg-btn" data-swap="' + i + '" style="flex:1">' + esc(t("copyKeep")) + "</button></div>";
+      }).join("");
+    var $m = modal(t("copyDevs"), body, function ($b) {
+      if (!Object.keys(map).length) { toast(t("copyNone")); return false; }
+      var alias = $b.find("[data-cn]").val().trim() || title, model = replaceDevices(clone(S.model), map);
+      model.name = "";
+      delete model.def;
+      S.rule = { name: "di_" + translit(alias).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: alias, room: roomOf(S.rule.attrs.room) }, isNew: true, versions: 0, readings: {} };
+      S.model = model; S.code = null; S.now = null; S.sim = null; S.sel = null; S.insp = "test";
+      studioState(); S.dirty = true;
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* ignore */ }
+      renderStudio();
+      toast(t("copyDone"));
+    }, t("copyCreate"));
+    $m.on("click", "[data-swap]", function () {
+      var $btn = $(this), old = devs[+$btn.attr("data-swap")];
+      pickDevice(function (n) {
+        if (n === old) delete map[old]; else map[old] = n;
+        $btn.text(map[old] ? devLabel(n) + " (" + n + ")" : t("copyKeep")).toggleClass("p", !!map[old]);
+      }, { title: t("copyFor", { d: devLabel(old) }) });
+    });
+  }
   function closeRule() {
     S.rule = null; S.model = null; S.sel = null;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* ignore */ }
@@ -2697,6 +2761,7 @@
         case "casesel": S.sel = { ci: ci, z: "case" }; S.phoneInsp = phone(); renderStudio(); break;
         case "addcase": addFromPalette("flow:case"); break;
         case "addelse": addFromPalette("flow:else"); break;
+        case "copydevs": copyForDevices(); break;
         case "addopposite": addOpposite(); break;
         case "nextmiss": nextMissing(); break;
         case "desel": S.sel = null; S.pick = false; S.phoneInsp = false; renderStudio(); break;
