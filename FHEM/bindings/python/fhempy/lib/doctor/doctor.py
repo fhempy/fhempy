@@ -811,13 +811,21 @@ class doctor(generic.FhemModule):
             f" CommandAttr(undef, {fhem.perlString(f'{name} {a} {v}')});"
             for a, v in sorted(attrs.items(), key=lambda x: x[0] != "userattr")
         )
+        # structure (and others) drop a deleted member from their DEF: their
+        # DEF is put back after the new device exists
         cmd = (
-            f"my $h = $defs{{{quoted}}}; return 'gone' if (!$h);"
-            f" my $old = $h->{{TYPE}} . ' ' . ($h->{{DEF}} // '');"
-            f" my $e = CommandDelete(undef, {quoted}); return $e if ($e);"
+            f"my $d = {quoted}; my $h = $defs{{$d}}; return 'gone' if (!$h);"
+            " my $old = $h->{TYPE} . ' ' . ($h->{DEF} // '');"
+            " my %before = map { $_ => $defs{$_}{DEF} } grep { $_ ne $d"
+            " && defined($defs{$_}{DEF}) && $defs{$_}{DEF} =~ /\\b\\Q$d\\E\\b/ }"
+            " keys %defs;"
+            " my $e = CommandDelete(undef, $d); return $e if ($e);"
             f" $e = CommandDefine(undef, {fhem.perlString(f'{name} {definition}')});"
-            f" if ($e) {{ CommandDefine(undef, {quoted} . ' ' . $old);{restore}"
-            " return $e } return ''"
+            f" if ($e) {{ CommandDefine(undef, $d . ' ' . $old);{restore} }}"
+            " foreach my $o (sort keys %before) { next if (!$defs{$o}"
+            " || ($defs{$o}{DEF} // '') eq $before{$o});"
+            ' CommandModify(undef, "$o $before{$o}") }'
+            " return $e // ''"
         )
         return str(await fhem.sendCommandHash(self.hash, cmd) or "").strip()
 

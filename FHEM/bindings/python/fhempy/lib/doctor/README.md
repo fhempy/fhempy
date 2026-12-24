@@ -58,7 +58,7 @@ FHEM's PRESENCE module runs every check of the modes `local-bluetooth` and `lan-
 
 The doctor lists these devices; *Switch all and save CPU* (or *Switch* for one) moves them:
 
-- FHEM can't change the type of a device, so the PRESENCE device is deleted and defined again under the **same name** as `fhempy bt_presence <MAC>` or `fhempy arp_presence <IP>`. It is not renamed on purpose: notify, DOIF, watchdog and FileLog follow a rename and would then point to the old device. Rules, rooms and logs keep working with the name.
+- FHEM can't change the type of a device, so the PRESENCE device is deleted and defined again under the **same name** as `fhempy bt_presence <MAC>` or `fhempy arp_presence <IP>`. It is not renamed on purpose: a structure follows a rename and would then list the old device. A structure drops a deleted member, so its definition is put back right after the new device exists. Rules, structures, rooms and logs keep working with the name.
 - All attributes are taken over (room, alias, group, icons, event-on-…, userattr …), the interval (`absentInterval`/`presentInterval` for Bluetooth, the shorter of both as `interval` for arp), `absenceThreshold`/`presenceThreshold` for Bluetooth, and `disable`. PRESENCE-only attributes (pingCount, powerCmd, timeouts …) are left out and listed in the finding.
 - arp_presence only sees devices in fhempy's own network: addresses behind a router are skipped with a note, host names are resolved to an IPv4 address. It has no threshold, a phone saving power may show absent briefly more often.
 - The state can change briefly while switching and trigger rules.

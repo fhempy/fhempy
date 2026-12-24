@@ -157,7 +157,7 @@ class PresenceFhem(FakeFhem):
         if "CommandDelete(undef" in cmd and "CommandDefine(undef" in cmd:
             assert_valid_perl(cmd)
             self.commands.append(cmd)
-            name = re.search(r"\$defs\{'([^']+)'\}", cmd).group(1)
+            name = re.search(r"my \$d = '([^']+)'", cmd).group(1)
             definition = re.search(r"CommandDefine\(undef, '([^']+)'\)", cmd).group(1)
             self.devices.pop(name)
             self.define(name, definition.split(" ", 1)[1])

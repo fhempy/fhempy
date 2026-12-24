@@ -12,8 +12,9 @@ The doctor lists these devices and switches them with one click: FHEM can't
 change the TYPE of a device with modify/defmod, so the old device is deleted
 and the new one defined under the same name with its attributes, interval
 and disable (the old definition and attributes are kept for undo). Not
-renamed on purpose: notify, DOIF, watchdog and FileLog follow a rename and
-would then point to the old device. Pure functions, doctor.py talks to FHEM.
+renamed on purpose: structure follows a rename and would then list the old
+device; it drops a deleted member, so doctor.py puts such DEFs back after
+the new device exists. Pure functions, doctor.py talks to FHEM.
 """
 
 import ipaddress
