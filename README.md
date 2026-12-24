@@ -255,7 +255,7 @@ Click a category to see its modules. Each module's README explains its options, 
 </details>
 
 <details>
-<summary><b>🧰 Information & tools</b> (32)</summary>
+<summary><b>🧰 Information & tools</b> (33)</summary>
 
 |Module | Description|
 |-------|------------|
@@ -283,6 +283,7 @@ Click a category to see its modules. Each module's README explains its options, 
 |[push](FHEM/bindings/python/fhempy/lib/push/README.md)|Push notifications to phones and tablets (Android, iPhone), no app and no account, replaces Pushbullet|
 |[remote_access](FHEM/bindings/python/fhempy/lib/remote_access/README.md)|FHEM on your phone from anywhere: https address with password via Tailscale Funnel, no VPN app or port forwarding|
 |[search](FHEM/bindings/python/fhempy/lib/search/README.md)|One search box for everything in FHEM (Ctrl+K on every page): devices, rooms, readings, commands with suggestions, "kitchen light off" switches right away|
+|[system_monitor](FHEM/bindings/python/fhempy/lib/system_monitor/README.md)|CPU load, temperature, real clock history, memory, SD card and the processes which use the CPU, warnings for heat, under-voltage and a full disk; replaces SYSMON without forking FHEM, also on fhempy peers|
 |[system_update](FHEM/bindings/python/fhempy/lib/system_update/README.md)|Keeps the Raspberry Pi up to date: security updates every night, backup before and health check after each update, critical packages only on your click|
 |[timeline](FHEM/bindings/python/fhempy/lib/timeline/README.md)|What happened at home, e.g. during the holidays: all events as readable story per day, without technical noise|
 |[voice_assistant](FHEM/bindings/python/fhempy/lib/voice_assistant/README.md)|Talk to FHEM by voice or text: questions, switching and automations with Gemini, Claude or Ollama, microphone button in FHEMWEB and the dashboard|

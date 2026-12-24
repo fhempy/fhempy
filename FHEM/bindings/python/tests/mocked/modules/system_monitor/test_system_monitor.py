@@ -1,0 +1,296 @@
+import logging
+
+import pytest
+from tests.utils import mock_fhem
+
+from fhempy.lib.system_monitor import sysinfo
+from fhempy.lib.system_monitor import system_monitor as mod
+
+logger = logging.getLogger(__name__)
+
+NAME = "sysmon"
+MB = 1024 * 1024
+
+
+class FakeSystem:
+    """a fake / with proc and sys like on a Raspberry Pi"""
+
+    def __init__(self, root):
+        self.root = root
+        self.write("proc/loadavg", "0.52 0.40 0.30 1/200 1234\n")
+        self.write("proc/uptime", "93784.12 300000.00\n")
+        self.meminfo(used_mb=1000)
+        self.stat(user=1000, idle=9000)
+        self.write("sys/class/thermal/thermal_zone0/type", "cpu-thermal\n")
+        self.temp(52.3)
+        self.write("sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "1800000\n")
+        self.clock({600: 1000, 1800: 100})
+        self.throttled("0x0")
+        self.write("sys/class/net/eth0/statistics/rx_bytes", str(100 * MB))
+        self.write("sys/class/net/eth0/statistics/tx_bytes", str(20 * MB))
+        self.write("sys/class/net/eth0/speed", "1000")
+        self.process(100, "perl", 1000, "perl\0fhem.pl\0fhem.cfg")
+        self.process(200, "python3", 500, "python3\0-m\0fhempy.lib.fhem_pythonbinding")
+        self.process(300, "kworker/0:1-events", 10)
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def meminfo(self, used_mb, total_mb=4000):
+        available = (total_mb - used_mb) * 1024
+        self.write(
+            "proc/meminfo",
+            f"MemTotal: {total_mb * 1024} kB\nMemFree: 100 kB\n"
+            f"MemAvailable: {available} kB\nSwapTotal: {1024 * 100} kB\n"
+            f"SwapFree: {1024 * 75} kB\n",
+        )
+
+    def stat(self, user, idle):
+        self.write(
+            "proc/stat",
+            f"cpu  {user} 0 0 {idle} 0 0 0 0 0 0\n"
+            f"cpu0 {user} 0 0 {idle} 0 0 0 0 0 0\n"
+            f"cpu1 0 0 0 0 0 0 0 0 0 0\nbtime 1766000000\n",
+        )
+
+    def temp(self, celsius):
+        self.write("sys/class/thermal/thermal_zone0/temp", f"{int(celsius * 1000)}\n")
+
+    def clock(self, ticks):
+        lines = "".join(f"{mhz * 1000} {t}\n" for mhz, t in ticks.items())
+        self.write("sys/devices/system/cpu/cpufreq/policy0/stats/time_in_state", lines)
+
+    def throttled(self, value):
+        self.write("sys/devices/platform/soc/soc:firmware/get_throttled", value + "\n")
+
+    def process(self, pid, comm, ticks, cmdline=""):
+        fields = ["S"] + ["0"] * 10 + [str(ticks), "0"] + ["0"] * 8 + ["1000"]
+        self.write(f"proc/{pid}/stat", f"{pid} ({comm}) " + " ".join(fields) + "\n")
+        self.write(f"proc/{pid}/cmdline", cmdline)
+
+
+@pytest.fixture
+def system(tmp_path):
+    return FakeSystem(tmp_path)
+
+
+def test_sysinfo_reads_proc_and_sys(system):
+    root = str(system.root)
+    assert sysinfo.loadavg(root) == (0.52, 0.40, 0.30)
+    assert sysinfo.boot_time(root) == 1766000000
+    assert sysinfo.cpu_temperature(root) == pytest.approx(52.3)
+    assert sysinfo.cpu_frequency(root) == 1800
+    assert sysinfo.time_in_state(root) == {600: 1000, 1800: 100}
+    total, used, free = sysinfo.memory(root)["ram"]
+    assert total == 4000 * MB and used == 1000 * MB
+    assert sysinfo.memory(root)["swap"][1] == 25 * MB
+    assert sysinfo.throttling(root) == {
+        "undervoltage": False,
+        "throttled": False,
+        "undervoltage_boot": False,
+        "throttled_boot": False,
+    }
+    system.throttled("0x50005")
+    state = sysinfo.throttling(root)
+    assert state["undervoltage"] and state["throttled"] and state["undervoltage_boot"]
+    assert sysinfo.network(root, "eth0") == (100 * MB, 20 * MB, 1000)
+    assert sysinfo.network(root, "wlan0") is None
+    names = {name for name, _, _ in sysinfo.processes(root).values()}
+    assert names == {"FHEM", "fhempy", "kworker"}
+
+
+def test_hwmon_undervoltage(tmp_path):
+    (tmp_path / "sys/class/hwmon/hwmon1").mkdir(parents=True)
+    (tmp_path / "sys/class/hwmon/hwmon1/name").write_text("rpi_volt\n")
+    (tmp_path / "sys/class/hwmon/hwmon1/in0_lcrit_alarm").write_text("1\n")
+    assert sysinfo.throttling(str(tmp_path)) == {"undervoltage": True}
+    assert sysinfo.throttling(str(tmp_path / "nothing")) is None
+
+
+def test_shares_and_usage():
+    shares = sysinfo.clock_shares({600: 1000, 1800: 100}, {600: 1300, 1800: 200})
+    assert shares == {600: 75.0, 1800: 25.0}
+    assert sysinfo.average_clock(shares) == 900
+    before = {1: ("FHEM", 100, 0), 2: ("fhempy", 50, 0)}
+    after = {1: ("FHEM", 160, 10), 2: ("fhempy", 60, 5), 3: ("new", 20, 1)}
+    rows = sysinfo.process_usage(before, after, 2.0, 100)
+    assert rows[0] == ("FHEM", 30.0, 10)
+    assert ("new", 10.0, 1) in rows and ("fhempy", 5.0, 5) in rows
+
+
+def test_parse_attributes():
+    assert mod.parse_filesystems("fs_root:/:Root,/boot, /media/usb1") == [
+        ("fs_root", "/"),
+        ("fs_boot", "/boot"),
+        ("fs_media_usb1", "/media/usb1"),
+    ]
+    assert mod.parse_interfaces("ethernet:eth0:Ethernet,wlan0") == [
+        ("ethernet", "eth0"),
+        ("wlan0", "wlan0"),
+    ]
+    assert mod.filesystem_text((1000 * MB, 250 * MB, 700 * MB), "/") == (
+        "Total: 1000 MB, Used: 250 MB, 27 %, Available: 700 MB at /"
+    )
+
+
+@pytest.fixture
+def setup(mocker, system):
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop(NAME, None)
+    mock_fhem.attributes[NAME] = {"filesystems": "fs_root:/"}
+    mock_fhem.attributes["global"] = {"language": "DE"}
+
+    async def no_loop(self):
+        return None
+
+    mocker.patch.object(mod.system_monitor, "measure_loop", no_loop)
+    published = []
+
+    async def publish(hash, key, title, message="", **fields):
+        published.append(("publish", key, title))
+
+    async def withdraw(hash, key):
+        published.append(("withdraw", key))
+
+    mocker.patch("fhempy.lib.core.notify.publish", publish)
+    mocker.patch("fhempy.lib.core.notify.withdraw", withdraw)
+    system.published = published
+    disk = {"value": (10000 * MB, 5000 * MB, 5000 * MB)}
+    mocker.patch.object(sysinfo, "filesystem", lambda path: disk["value"])
+    system.disk = disk
+    yield system
+    mock_fhem.attributes.pop(NAME, None)
+
+
+async def define(system):
+    device = mod.system_monitor(logger)
+    await device.Define(
+        {"NAME": NAME, "FHEMPYTYPE": "system_monitor"},
+        [NAME, "fhempy", "system_monitor"],
+        {},
+    )
+    device.root = str(system.root)
+    device.current = device.collect()
+    return device
+
+
+async def step(device, seconds=60):
+    device.previous = device.current
+    device.current = device.collect()
+    device.current["time"] = device.previous["time"] + seconds
+    await device.report()
+    return dict(mock_fhem.readings.get(NAME, {}))
+
+
+@pytest.mark.asyncio
+async def test_readings_like_sysmon(setup):
+    system = setup
+    device = await define(system)
+    # 60 s: cpu0 busy 1500 of 6000 ticks (2 cores), clock 3/4 at 600 MHz
+    system.stat(user=2500, idle=13500)
+    system.clock({600: 1000 + 4500, 1800: 100 + 1500})
+    system.process(100, "perl", 1000 + 1200, "perl\0fhem.pl")
+    system.process(200, "python3", 500 + 300, "python3\0-m\0fhempy")
+    readings = await step(device)
+    assert readings["cpu_percent"] == "25"
+    assert readings["stat_cpu_percent"].split()[0] == "25.00"
+    assert readings["cpu_temp"] == "52.3"
+    assert readings["cpu_freq"] == "900"
+    assert readings["cpu_freq_max_percent"] == "25"
+    assert readings["loadavg"] == "0.52 0.40 0.30"
+    assert readings["ram"] == (
+        "Total: 4000.00 MB, Used: 1000.00 MB, 25.00 %, Free: 3000.00 MB"
+    )
+    assert readings["ram_used_percent"] == "25"
+    assert readings["swap"].startswith("Total: 100.00 MB, Used: 25.00 MB,  25.00 %")
+    assert readings["fs_root"] == (
+        "Total: 10000 MB, Used: 5000 MB, 50 %, Available: 5000 MB at /"
+    )
+    assert readings["fhem_cpu"] == "20" and readings["fhempy_cpu"] == "5"
+    assert readings["top_cpu"] == "FHEM 20 %, fhempy 5 %"
+    assert readings["undervoltage"] == "no"
+    assert readings["cpu_core_count"] == "2"
+    assert readings["starttime"] == "1766000000"
+    assert readings["warnings"] == "none"
+    assert readings["state"] == "CPU 25 %, 52.3 °C, 900 MHz"
+    assert "eth0" not in readings
+
+
+def advance(device, seconds=60):
+    device.previous = device.current
+    device.current = device.collect()
+    device.current["time"] = device.previous["time"] + seconds
+    return device.readings()
+
+
+@pytest.mark.asyncio
+async def test_small_changes_cause_no_events(setup):
+    system = setup
+    device = await define(system)
+    system.stat(user=2500, idle=13500)
+    await step(device)
+    # a bit warmer, a bit more load and memory: nothing worth an event
+    system.temp(52.6)
+    system.stat(user=2500 + 1560, idle=13500 + 4440)
+    system.meminfo(used_mb=1010)
+    out = advance(device)
+    assert "cpu_temp" not in out and "cpu_percent" not in out and "ram" not in out
+    system.temp(55.0)
+    out = advance(device)
+    assert out["cpu_temp"] == "55.0"
+
+
+@pytest.mark.asyncio
+async def test_warnings(setup):
+    system = setup
+    device = await define(system)
+    system.temp(81.0)
+    system.throttled("0x50005")
+    system.disk["value"] = (10000 * MB, 9500 * MB, 300 * MB)
+    readings = await step(device)
+    assert "81 °C" in readings["warnings"]
+    assert "Unterspannung" in readings["warnings"]
+    assert "fs_root" in readings["warnings"]
+    assert readings["undervoltage"] == "yes" and readings["throttled"] == "yes"
+    keys = {p[1] for p in system.published if p[0] == "publish"}
+    assert keys == {"temp", "undervoltage", "fs:fs_root"}
+    assert "⚠" in readings["state"]
+    # cooler, but within the hysteresis: still warned, no new notification
+    system.temp(72.0)
+    system.throttled("0x50000")
+    count = len(system.published)
+    readings = await step(device)
+    assert "°C" in readings["warnings"] and "Unterspannung" not in readings["warnings"]
+    assert system.published[count:] == [("withdraw", "undervoltage")]
+    system.temp(60.0)
+    system.disk["value"] = (10000 * MB, 5000 * MB, 5000 * MB)
+    readings = await step(device)
+    assert readings["warnings"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_gets(setup):
+    system = setup
+    device = await define(system)
+    system.clock({600: 1000 + 4500, 1800: 100 + 1500})
+    system.process(100, "perl", 1000 + 1200, "perl\0fhem.pl")
+    await step(device)
+    processes = await device.get_processes(device.hash, {})
+    assert processes.splitlines()[1].startswith("FHEM")
+    clock = await device.get_clock(device.hash, {})
+    assert "1800" in clock and "25.0 %" in clock and "900 MHz" in clock
+    assert await device.get_uptime(device.hash, {}) == "1 days, 02 hours, 03 minutes"
+
+
+@pytest.mark.asyncio
+async def test_network_when_asked(setup):
+    system = setup
+    mock_fhem.attributes[NAME]["network-interfaces"] = "ethernet:eth0"
+    device = await define(system)
+    system.write("sys/class/net/eth0/statistics/rx_bytes", str(110 * MB))
+    readings = await step(device)
+    assert readings["ethernet"] == "RX: 110.00 MB, TX: 20.00 MB, Total: 130.00 MB"
+    assert readings["ethernet_diff"] == "RX: 10.00 MB, TX: 0.00 MB, Total: 10.00 MB"
+    assert readings["ethernet_speed"] == "1000"

@@ -1,0 +1,76 @@
+# System monitor (system_monitor)
+
+Shows how the computer fhempy runs on is doing: CPU load, temperature, the real clock history, memory, SD card or disk, network and which processes use the CPU. Warns about heat, under-voltage of a Raspberry Pi, a full disk and full memory, also in the notification center.
+
+It replaces FHEM's SYSMON and keeps its reading names, so plots, rules and readingGroups keep working. The [health check](../doctor/README.md) offers to switch an existing SYSMON with one click.
+
+```
+define sysmon fhempy system_monitor
+```
+
+## Why not SYSMON?
+
+- **No copy of FHEM.** SYSMON collects its values with BlockingCall: every interval FHEM forks its whole Perl process (often several hundred MB) and the child runs `cat`, `df` and others. system_monitor reads `/proc` and `/sys` directly inside fhempy, in a background thread, without starting any program.
+- **Fewer events.** A reading only changes when its value moved noticeably (CPU 3 points, temperature 0.5 °C, memory and disk 1 point, clock 50 MHz). Readings which stay the same cause no event, so notify, DOIF and FileLog have less to do.
+- **Real values instead of snapshots.** CPU load is the average over the interval. With cpufreq statistics (Raspberry Pi OS and most Linux systems), `cpu_freq` is the average clock over the interval, and `cpu_freq_max_percent` tells how much of the time the CPU ran at its highest clock, instead of one random moment.
+- **Which process uses the CPU**, FHEM and fhempy separately.
+- **Warnings** for heat, under-voltage, throttling, full disk and full memory.
+
+## Readings
+
+| Reading | Meaning |
+|---|---|
+| `state` | e.g. `CPU 12 %, 52.3 °C, 900 MHz`, with ⚠ and the warnings |
+| `cpu_percent` | CPU busy in percent over the interval (all cores) |
+| `stat_cpu_percent`, `stat_cpu_text` | user, nice, sys, idle, iowait, irq, softirq in percent (like SYSMON) |
+| `cpu_temp`, `cpu_temp_avg` | CPU temperature in °C and its smoothed value (like SYSMON) |
+| `cpu_freq` | clock in MHz: average over the interval if the kernel counts it, else the current clock |
+| `cpu_freq_max_percent` | percent of the interval at the highest clock |
+| `cpu_core_count` | number of cores |
+| `loadavg` | load average 1, 5 and 15 minutes (like SYSMON) |
+| `ram`, `swap` | `Total: … MB, Used: … MB, … %, Free: … MB` (like SYSMON, used without buffers and cache) |
+| `ram_used_percent`, `swap_used_percent` | the percentage alone, easier for rules and plots |
+| file systems | one reading per entry of attribute `filesystems`, e.g. `fs_root`: `Total: … MB, Used: … MB, … %, Available: … MB at /` (like SYSMON) |
+| network | per entry of attribute `network-interfaces`, e.g. `ethernet`, `ethernet_diff`, `ethernet_speed` (like SYSMON) |
+| `fhem_cpu`, `fhempy_cpu` | CPU of FHEM and of all fhempy processes, in percent of one core |
+| `top_cpu` | the three processes with the most CPU, e.g. `FHEM 12 %, fhempy 5 %, mosquitto 2 %` |
+| `undervoltage`, `throttled` | Raspberry Pi: under-voltage now, clock capped or throttled now (yes/no) |
+| `undervoltage_since_boot`, `throttled_since_boot` | the same since the start |
+| `starttime`, `starttime_text` | when the system started |
+| `warnings` | the current warnings or `none` |
+
+Not taken over from SYSMON: `uptime`, `uptime_text`, `fhemuptime`, `idletime` (they changed every interval; `get sysmon uptime` shows the running time), user-defined commands (`user-defined`, `user-fn`), FRITZ!Box values and telnet/ssh mode.
+
+## Get
+
+| Command | Result |
+|---|---|
+| `get sysmon processes` | the 15 processes with the most CPU in the last interval and their memory |
+| `get sysmon clock` | percent of time at each clock, last interval and since the start |
+| `get sysmon uptime` | running time |
+
+## Attributes
+
+| Attribute | Default | Meaning |
+|---|---|---|
+| `interval` | 60 | seconds between two measurements |
+| `filesystems` | `fs_root:/:Root` | like SYSMON: `<reading>:<mount point>[:<comment>],…`, e.g. `fs_root:/,fs_boot:/boot/firmware,fs_usb:/media/usb` |
+| `network-interfaces` | empty | like SYSMON: `<reading>:<interface>[:<comment>],…`, e.g. `ethernet:eth0,wlan:wlan0`. Off by default, because traffic changes every interval |
+| `processes` | on | readings `top_cpu`, `fhem_cpu`, `fhempy_cpu` |
+| `temp_warning` | 75 | warn from this CPU temperature in °C, 0 = never |
+| `disk_warning` | 90 | warn when a file system is this full (%), 0 = never |
+| `ram_warning` | 90 | warn when memory is this full (%), 0 = never |
+| `notifications` | on | warnings also in the [notification center](../notifications/README.md) (and as push to phones) |
+
+A warning goes away a bit below its limit (temperature 5 °C, memory 5 points, disk 2 points), so it doesn't come and go every minute. Under-voltage always warns, it can damage the SD card.
+
+## Another computer (fhempy peer)
+
+system_monitor measures the computer its fhempy runs on. For a second computer with its own fhempy ([peer](../../../../../../docs/peers.md), FHEM creates a `fhempy_peer_<IP>` device for it), define a second one and set its IODev to that peer:
+
+```
+define sysmon_garage fhempy system_monitor
+attr sysmon_garage IODev fhempy_peer_192.168.1.30
+```
+
+Linux only (it reads `/proc` and `/sys`).

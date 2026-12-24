@@ -140,6 +140,7 @@ class PresenceFhem(FakeFhem):
         if (
             "qw(MODE ADDRESS INTERVAL_NORMAL INTERVAL_PRESENT)" in cmd
             and "attrs =>" in cmd
+            and "structChangeHist" not in cmd
         ):
             assert_valid_perl(cmd)
             self.commands.append(cmd)
