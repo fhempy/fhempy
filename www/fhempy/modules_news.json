@@ -1,5 +1,18 @@
 [
  {
+  "id": "system_monitor",
+  "version": "2.38.0",
+  "date": "2026-12-24",
+  "changes": [
+   "New module replaces SYSMON without forking FHEM, doctor offers the switch"
+  ],
+  "added": {
+   "version": "2.38.0",
+   "date": "2026-12-24"
+  },
+  "new": true
+ },
+ {
   "id": "fresh_ui",
   "version": "2.37.2",
   "date": "2026-12-24",
@@ -481,19 +494,6 @@
   "added": {
    "version": "0.1.463",
    "date": "2022-09-16"
-  },
-  "new": false
- },
- {
-  "id": "ddnssde",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while ddnss.de or the IP check fail"
-  ],
-  "added": {
-   "version": "0.1.425",
-   "date": "2022-08-20"
   },
   "new": false
  }

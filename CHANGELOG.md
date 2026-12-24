@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.38.0 (2026-12-24)
+
+### Features
+
+- **system_monitor**: New module replaces SYSMON without forking FHEM, doctor offers the switch
+  ([#1474](https://github.com/fhempy/fhempy/pull/1474),
+  [`a691856`](https://github.com/fhempy/fhempy/commit/a69185671bdb3b79a8e13471484a234830fa4d21))
+
+
 ## v2.37.2 (2026-12-24)
 
 ### Bug Fixes
