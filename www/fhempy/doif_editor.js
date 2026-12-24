@@ -7,7 +7,9 @@
     DE: {
       title: "Automations", rules: "Automations", values: "Werte", map: "Zusammenhänge", plan: "Tagesplan", changes: "Änderungen",
       newRule: "Neue Regel", search: "Suchen…", edit: "Bearbeiten", back: "Zurück", save: "Speichern", saved: "Gespeichert",
-      cancel: "Abbrechen", ok: "Übernehmen", del: "Löschen", code: "Code", visual: "Ansicht", test: "Testen",
+      cancel: "Abbrechen", ok: "Übernehmen",
+      copyDevs: "Für andere Geräte übernehmen", copyDevsHelp: "Wähle für jedes Gerät, welches in der Kopie verwendet wird. Die Kopie wird erst beim Speichern angelegt.", copyName: "Name", copy_: "Kopie",
+      copyKeep: "gleich lassen", copyFor: "Statt {d}", copyNone: "Wähle mindestens ein anderes Gerät.", copyCreate: "Kopie anlegen", copyDone: "Kopie erstellt, noch nicht gespeichert", del: "Löschen", code: "Code", visual: "Ansicht", test: "Testen",
       when: "WENN", and: "UND", or: "ODER", then: "DANN", elseif: "SONST WENN", else: "SONST", oneOf: "eine davon",
       allOf: "alle davon", caseN: "Fall {n}", comment: "Beschreibung (optional)", addCond: "Bedingung", addGroup: "Gruppe",
       addCmd: "Befehl", addStep: "Danach", addCase: "Sonst-wenn-Fall", addElse: "Sonst-Fall", wait: "nach {t}",
@@ -22,7 +24,9 @@
       command: "Befehl", args: "Wert / Parameter", setreading: "Reading setzen", fhemcmd: "FHEM-Befehl", perl: "Perl",
       cmdKind: "Art des Befehls", k_set: "Gerät schalten", k_setreading: "Reading setzen", k_fhem: "FHEM-Befehl",
       k_perl: "Perl-Code", advanced: "Erweitert", nowQ: "Was würde jetzt passieren?", nowWould: "Jetzt würde {c} ausgeführt.",
-      nowNothing: "Jetzt würde nichts ausgeführt.", nowBlocked: "{c} ist schon ausgeführt worden, DOIF wiederholt ihn nicht (siehe Erweitert).",
+      nowNothing: "Jetzt würde nichts ausgeführt.",
+      whatIf: "Was wäre wenn?", whatIfD: "Werte annehmen und sehen, welcher Fall greifen würde. Leere Felder behalten den aktuellen Wert.", whatIfTime: "Uhrzeit", whatIfRun: "Prüfen", whatIfReset: "Zurücksetzen",
+      whatIfWould: "Dann würde {c} ausgeführt.", whatIfNothing: "Dann würde nichts ausgeführt.", whatIfBlocked: "Dann würde {c} zutreffen, ist aber schon ausgeführt worden (DOIF wiederholt ihn nicht).", nowBlocked: "{c} ist schon ausgeführt worden, DOIF wiederholt ihn nicht (siehe Erweitert).",
       nowUnknown: "Ein Teil ist Perl-Code und kann hier nicht ausgewertet werden.", nowDisabled: "Die Regel ist ausgeschaltet.",
       waiting: "Wartet: {t}", lastTrigger: "Zuletzt ausgelöst durch: {t}", simulate: "Was wäre passiert?",
       simDays: "letzte {n} Tage", simNone: "In diesem Zeitraum wäre nichts ausgeführt worden.",
@@ -87,7 +91,9 @@
     EN: {
       title: "Automations", rules: "Automations", values: "Values", map: "Relations", plan: "Day plan", changes: "Changes",
       newRule: "New rule", search: "Search…", edit: "Edit", back: "Back", save: "Save", saved: "Saved",
-      cancel: "Cancel", ok: "Apply", del: "Delete", code: "Code", visual: "Visual", test: "Test",
+      cancel: "Cancel", ok: "Apply",
+      copyDevs: "Use for other devices", copyDevsHelp: "Choose for each device which one the copy uses. The copy is only created when you save it.", copyName: "Name", copy_: "copy",
+      copyKeep: "keep", copyFor: "Instead of {d}", copyNone: "Choose at least one other device.", copyCreate: "Create copy", copyDone: "Copy created, not saved yet", del: "Delete", code: "Code", visual: "Visual", test: "Test",
       when: "WHEN", and: "AND", or: "OR", then: "THEN", elseif: "ELSE IF", else: "ELSE", oneOf: "one of",
       allOf: "all of", caseN: "Case {n}", comment: "Description (optional)", addCond: "Condition", addGroup: "Group",
       addCmd: "Command", addStep: "Then", addCase: "Else-if case", addElse: "Else case", wait: "after {t}",
@@ -102,7 +108,9 @@
       command: "Command", args: "Value / parameters", setreading: "Set reading", fhemcmd: "FHEM command", perl: "Perl",
       cmdKind: "Kind of command", k_set: "Switch device", k_setreading: "Set reading", k_fhem: "FHEM command",
       k_perl: "Perl code", advanced: "Advanced", nowQ: "What would happen now?", nowWould: "Now {c} would be executed.",
-      nowNothing: "Now nothing would be executed.", nowBlocked: "{c} was already executed, DOIF doesn't repeat it (see Advanced).",
+      nowNothing: "Now nothing would be executed.",
+      whatIf: "What if?", whatIfD: "Assume values and see which case would apply. Empty fields keep the current value.", whatIfTime: "Time", whatIfRun: "Check", whatIfReset: "Reset",
+      whatIfWould: "Then {c} would be executed.", whatIfNothing: "Then nothing would be executed.", whatIfBlocked: "Then {c} would apply, but it was executed already (DOIF doesn't repeat it).", nowBlocked: "{c} was already executed, DOIF doesn't repeat it (see Advanced).",
       nowUnknown: "A part is Perl code and can't be evaluated here.", nowDisabled: "The rule is switched off.",
       waiting: "Waiting: {t}", lastTrigger: "Last triggered by: {t}", simulate: "What would have happened?",
       simDays: "last {n} days", simNone: "Nothing would have been executed in this period.",
@@ -819,6 +827,7 @@
       wk_time: "Uhrzeit", wk_sun: "Sonnenauf-/untergang", wk_cmp: "Gerät meldet / hat Wert", wk_range: "Nur zwischen Uhrzeiten",
       s_when: "wenn", s_soon: "sobald", s_each: "jeweils nur wenn",
       z_onlySub: "wird dann geprüft", z_then: "DANN", z_else: "SONST", z_elseSub: "wenn keiner der Fälle davor zutrifft",
+      emptyThen: "Nichts tun ()", emptyThenElse: "ist gültig: DOIF merkt sich nur, dass keiner der Fälle davor zutrifft. So führt der Fall davor beim nächsten Mal wieder aus.", emptyThenCase: "ist gültig: DOIF merkt sich nur, dass dieser Fall zutrifft, und führt keinen Befehl aus.",
       drop_when: "Auslöser hierher ziehen oder tippen", drop_only: "Bedingung (optional)", drop_then: "Aktion hierher ziehen oder tippen",
       tap_when: "Auslöser hinzufügen", tap_only: "Bedingung hinzufügen (optional)", tap_then: "Aktion hinzufügen", missing1: "Noch 1 Angabe fehlt",
       pal_cmp: "Gerät meldet", pal_change: "Gerät ändert sich", pal_time: "Uhrzeit", pal_sun: "Sonnenauf-/untergang",
@@ -826,10 +835,13 @@
       pal_crange: "Nur zwischen Uhrzeiten", pal_presence: "Anwesenheit", pal_code: "Perl-Ausdruck",
       pal_set: "Gerät schalten", pal_wait: "Warten", pal_notify: "Nachricht senden", pal_setreading: "Reading setzen",
       pal_fhem: "FHEM-Befehl", pal_perl: "Perl-Code", pal_case: "Weiterer Fall", pal_else: "Sonst-Fall",
+      oppositeBtn: "Sonst: {a}", oppositeHelp: "Fügt einen Sonst-Fall hinzu, der das Gegenteil schaltet, wenn die Bedingung nicht mehr zutrifft",
       pald_cmp: "Bewegung, Tür, Taster …", pald_change: "jede Änderung", pald_time: "z. B. 07:00 an Werktagen",
       pald_sun: "mit Versatz", pald_range: "Start und Ende", pald_every: "alle 15 Minuten", pald_event: "für Profis",
       pald_ccmp: "dunkel, warm, an …", pald_crange: "z. B. 22–6 Uhr", pald_presence: "jemand da / alle weg",
       pald_code: "für Profis", pald_set: "Licht, Steckdose, Rollladen …", pald_wait: "Verzögerung, Nachlauf",
+      pal_afterrun: "Nachlauf", pald_afterrun: "ein, aus nach einer Zeit ohne neues Auslösen", afterrunTag: "Nachlauf", s_afterIdle: "nach {t} ohne neues Auslösen",
+      afterrunInfo: "Jedes neue Auslösen startet die Wartezeit neu. Erst wenn so lange nichts mehr kommt, geht es weiter.",
       pald_notify: "Push, Telegram …", pald_setreading: "Wert merken", pald_fhem: "beliebiger Befehl", pald_perl: "für Profis",
       pald_case: "sonst wenn …", pald_else: "wenn nichts davon zutrifft",
       trigOn: "Startet die Automation", trigOnSub: "Aus: wird nur geprüft, wenn etwas anderes startet",
@@ -850,6 +862,8 @@
       suggestions: "Vorschläge aus deinem Alltag", accept: "Übernehmen", reject: "Nein danke", habitModel: "Dieser Vorschlag entscheidet mit vielen Werten in habits und kann nur so übernommen werden", allAuto: "Deine Automations",
       f_all: "Alle", f_on: "Aktiv", f_off: "Aus", f_paused: "Pausiert", f_hint: "Mit Hinweisen", findAuto: "Name oder geschaltetes Gerät", byRoom: "Nach Raum", byDevice: "Nach Gerät", switches_: "Schaltet „{q}“", otherHits: "Weitere Treffer", switchesNone: "Schaltet kein Gerät", noHit: "Keine Automation gefunden", newAuto: "Neue Automation",
       r_empty: "Leer beginnen", r_emptyD: "Alles selbst zusammenstellen",
+      tplSave: "Als eigene Vorlage speichern", tplSaveD: "Die Automation erscheint unter Schnellstart, beim Anlegen fragt fhempy nach den Geräten.", tplTitle: "Name der Vorlage", tplDesc: "Beschreibung (optional)",
+      tplSaved: "Vorlage gespeichert", tplOwn: "Eigene Vorlage", tplDelQ: "Vorlage „{t}“ löschen? Automations, die damit angelegt wurden, bleiben.", tplCode: "Geräte in Code-Teilen bleiben in der Vorlage gleich.",
       r_motion: "Licht bei Bewegung", r_motionD: "Bewegung → Licht an, nach 3 Min. ohne Bewegung aus",
       r_schedule: "Zeitplan", r_scheduleD: "Werktags um 7:00 an, um 22:00 aus",
       r_window: "Fenster offen → Heizung", r_windowD: "Fenster 1 Min. offen → Thermostat runter, zu → wieder hoch",
@@ -891,6 +905,7 @@
       wk_time: "Time", wk_sun: "Sunrise / sunset", wk_cmp: "Device reports / has value", wk_range: "Only between times",
       s_when: "if", s_soon: "as soon as", s_each: "in each case only if",
       z_onlySub: "is checked then", z_then: "THEN", z_else: "ELSE", z_elseSub: "if none of the cases before applies",
+      emptyThen: "Do nothing ()", emptyThenElse: "is valid: DOIF only remembers that none of the cases before applies. So the case before runs again next time.", emptyThenCase: "is valid: DOIF only remembers that this case applies and runs no command.",
       drop_when: "Drag a trigger here or tap", drop_only: "Condition (optional)", drop_then: "Drag an action here or tap",
       tap_when: "Add trigger", tap_only: "Add condition (optional)", tap_then: "Add action", missing1: "1 detail missing",
       pal_cmp: "Device reports", pal_change: "Device changes", pal_time: "Time", pal_sun: "Sunrise/sunset",
@@ -898,10 +913,13 @@
       pal_crange: "Only between times", pal_presence: "Presence", pal_code: "Perl expression",
       pal_set: "Switch device", pal_wait: "Wait", pal_notify: "Send message", pal_setreading: "Set reading",
       pal_fhem: "FHEM command", pal_perl: "Perl code", pal_case: "Another case", pal_else: "Else case",
+      oppositeBtn: "Else: {a}", oppositeHelp: "Adds an else case which switches the opposite when the condition no longer applies",
       pald_cmp: "motion, door, button …", pald_change: "any change", pald_time: "e.g. 07:00 on workdays",
       pald_sun: "with offset", pald_range: "start and end", pald_every: "every 15 minutes", pald_event: "for pros",
       pald_ccmp: "dark, warm, on …", pald_crange: "e.g. 10 pm–6 am", pald_presence: "someone home / all away",
       pald_code: "for pros", pald_set: "light, plug, blind …", pald_wait: "delay, run-on",
+      pal_afterrun: "Run-on", pald_afterrun: "on, off after a time without new trigger", afterrunTag: "run-on", s_afterIdle: "after {t} without new trigger",
+      afterrunInfo: "Every new trigger restarts the waiting time. Only when nothing comes for that long, it goes on.",
       pald_notify: "push, Telegram …", pald_setreading: "remember a value", pald_fhem: "any command", pald_perl: "for pros",
       pald_case: "else if …", pald_else: "if nothing of it applies",
       trigOn: "Starts the automation", trigOnSub: "Off: only checked when something else starts it",
@@ -922,6 +940,8 @@
       suggestions: "Suggestions from your daily routine", accept: "Accept", reject: "No thanks", habitModel: "This suggestion decides with many values in habits and can only be accepted as it is", allAuto: "Your automations",
       f_all: "All", f_on: "Active", f_off: "Off", f_paused: "Paused", f_hint: "With hints", findAuto: "Name or switched device", byRoom: "By room", byDevice: "By device", switches_: "Switches “{q}”", otherHits: "Other matches", switchesNone: "Switches no device", noHit: "No automation found", newAuto: "New automation",
       r_empty: "Start empty", r_emptyD: "Put it together yourself",
+      tplSave: "Save as own template", tplSaveD: "The automation appears under quick start, fhempy asks for the devices when you use it.", tplTitle: "Template name", tplDesc: "Description (optional)",
+      tplSaved: "Template saved", tplOwn: "Own template", tplDelQ: "Delete template “{t}”? Automations created with it stay.", tplCode: "Devices in code parts stay the same in the template.",
       r_motion: "Light on motion", r_motionD: "Motion → light on, off after 3 min without motion",
       r_schedule: "Schedule", r_scheduleD: "On at 7:00 on workdays, off at 22:00",
       r_window: "Window open → heating", r_windowD: "Window open for 1 min → thermostat down, closed → up again",
@@ -1070,6 +1090,7 @@
     c.blocks[bi - 1].cmds = c.blocks[bi - 1].cmds.concat(c.blocks[bi].cmds);
     c.blocks.splice(bi, 1);
   }
+  function hasCmd(c) { return c.blocks.some(function (b) { return b.cmds.length; }); }
   function cleanBlocks(m) {
     (m.cases || []).forEach(function (c) {
       c.blocks = c.blocks.filter(function (b, bi) { return bi === 0 || b.cmds.length; });
@@ -1338,8 +1359,6 @@
           })(c.cond, []);
         }
       }
-      var steps = flatSteps(c);
-      if (!steps.some(function (s) { return s.type === "cmd"; })) out.push({ ci: ci, z: "then", add: true });
       c.blocks.forEach(function (b, bi) { b.cmds.forEach(function (cm, k) { if (cmdMissing(cm)) out.push({ ci: ci, z: "then", bi: bi, k: k }); }); });
     });
     return out;
@@ -1511,9 +1530,10 @@
         s += ", " + t("s_then") + " ";
       }
       var acts = [];
+      if (!hasCmd(c) && !c.blocks.some(function (b) { return b.wait && String(b.wait) !== "0"; })) { out.push(s + t("s_nothing") + "."); return; }
       c.blocks.forEach(function (b, bi) {
         var cm = b.cmds.map(function (x) { return partsText(cmdParts(x)); }).join(", ");
-        if (b.wait && String(b.wait) !== "0") acts.push(t("s_after") + " " + waitWords(b.wait) + " " + (cm || "…"));
+        if (b.wait && String(b.wait) !== "0") acts.push((resetwait() ? t("s_afterIdle", { t: waitWords(b.wait) }) : t("s_after") + " " + waitWords(b.wait)) + " " + (cm || "…"));
         else acts.push(cm || "…");
       });
       var line = s + (acts.join(", ") || t("s_nothing"));
@@ -1655,6 +1675,8 @@
       ".st-join button{height:22px;padding:0 10px;border-radius:11px;border:1px solid var(--line);background:var(--card,#fff);font-size:var(--fs-s,11.5px);font-weight:var(--fw-b,800);color:var(--mu);cursor:pointer;letter-spacing:.05em;text-transform:uppercase}" +
       ".st-join button:hover{border-color:var(--blue);color:var(--blue)}" +
       ".st-add{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;border:1.5px dashed var(--line3,#CCD3DC);border-radius:13px;color:var(--mu);font-size:var(--fs-m,13px);cursor:pointer;margin-top:6px;background:var(--cardt,rgba(255,255,255,.6))}" +
+      ".st-empty{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-radius:11px;background:var(--cardt,rgba(255,255,255,.6));color:var(--mu);font-size:var(--fs-s,12px);line-height:1.4}.st-empty b{color:var(--ink,inherit);font-weight:600}" +
+      ".st-tag{margin-left:8px;padding:1px 7px;border-radius:99px;background:var(--violet2,#EEEAFB);color:var(--violet,#6D4AD8);font-size:var(--fs-xs,11px);font-weight:600}" +
       ".st-add:hover{border-color:var(--blue);color:var(--blue);background:var(--blue2)}" +
       ".z-only .st-add{min-height:36px}.st-add.miss{border-color:var(--red3,#E3A39F);color:var(--red)}" +
       ".st-z.over .st-add,.st-z.over{background:var(--blue2)}.st-z.over .st-add{border-color:var(--blue);color:var(--blue)}" +
@@ -1800,6 +1822,7 @@
       (S.model && S.model.mode === "fhem" && !S.model.error ? '<button class="st-btn sm hide-s' + (S.pro ? " on" : "") + '" data-s="pro" title="' + attr(t("proHelp")) + ' (Ctrl+E)">' + icon("code", "s") + esc(S.pro ? t("proOff") : t("proOn")) + "</button>" : "") +
       '<button class="st-ib hide-s" data-s="undo" title="' + attr(t("undo")) + ' (Ctrl+Z)"' + (S.undo.length ? "" : " disabled") + ">" + icon("undo") + "</button>" +
       '<button class="st-ib hide-s" data-s="redo" title="' + attr(t("redo")) + ' (Ctrl+Y)"' + (S.redo.length ? "" : " disabled") + ">" + icon("redo") + "</button>" +
+      (S.model && S.model.mode === "fhem" && !S.model.error && usedDevices().length ? '<button type="button" class="st-ib" data-s="copydevs" title="' + attr(t("copyDevs")) + '">' + icon("copy") + "</button>" : "") +
       (r.isNew ? "" : pausedUntil(r.name) ? '<span class="st-pill a">' + esc(t("pausedUntil", { t: ago(pausedUntil(r.name)) })) + '</span><button type="button" class="st-btn sm" data-s="resume">' + esc(t("resume")) + "</button>" :
         isDisabled() ? "" : '<button type="button" class="st-ib" data-s="pause" title="' + attr(t("pause")) + '">' + icon("pause") + "</button>") +
       (r.isNew ? "" : '<button class="st-tg' + (isDisabled() ? "" : " on") + '" data-s="enable" title="' + attr(isDisabled() ? t("disabled") : t("enabled")) + '"></button>') +
@@ -1823,7 +1846,7 @@
     ["when", "cmp", "zap"], ["when", "change", "repeat"], ["when", "time", "clock"], ["when", "sun", "sun"], ["when", "every", "repeat"],
     ["when", "range", "range"], ["when", "event", "code"],
     ["only", "ccmp", "filter"], ["only", "crange", "range"], ["only", "presence", "person"], ["only", "code", "code"],
-    ["then", "set", "plug"], ["then", "wait", "clock"], ["then", "notify", "msg"], ["then", "setreading", "edit"], ["then", "fhem", "code"], ["then", "perl", "code"],
+    ["then", "set", "plug"], ["then", "wait", "clock"], ["then", "afterrun", "hist"], ["then", "notify", "msg"], ["then", "setreading", "edit"], ["then", "fhem", "code"], ["then", "perl", "code"],
     ["flow", "case", "flow"], ["flow", "else", "flow"]
   ];
   function palAllowed(zone) {
@@ -2022,18 +2045,19 @@
           var wsel = { ci: ci, z: "wait", bi: it.bi };
           var w0 = waitWords(c.blocks[it.bi].wait) === t("noWaitLabel");
           h += '<div class="st-w st-item' + (w0 ? " zero" : "") + (sameSel(wsel, S.sel) ? " sel" : "") + '" data-sel="' + attr(JSON.stringify(wsel)) + '" data-idx="' + flat + '">' +
-            (w0 ? icon("down", "s") + esc(t("thenDirect")) : icon("clock", "s") + esc(t("s_wait", { t: waitWords(c.blocks[it.bi].wait) }))) + "</div>";
+            (w0 ? icon("down", "s") + esc(t("thenDirect")) : icon(resetwait() ? "hist" : "clock", "s") + esc(t("s_wait", { t: waitWords(c.blocks[it.bi].wait) })) + (resetwait() ? '<span class="st-tag">' + esc(t("afterrunTag")) + "</span>" : "")) + "</div>";
         } else {
           var cm = c.blocks[it.bi].cmds[it.k];
           h += blockHtml({ ci: ci, z: "then", bi: it.bi, k: it.k, flat: flat }, cmdIcon(cm), cmdParts(cm), cmdMissing(cm), "");
         }
       });
-      var noCmd = !flatSteps(c).some(function (s) { return s.type === "cmd"; });
-      h += '</div><div class="st-add' + (noCmd ? " miss" : "") + '" data-s="add" data-ci="' + ci + '" data-z="then">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "then")) + "</div></div></div>";
+      if (!hasCmd(c)) h += '<div class="st-empty">' + icon("check", "s") + "<span><b>" + esc(t("emptyThen")) + "</b> " + esc(t(isElse ? "emptyThenElse" : "emptyThenCase")) + "</span></div>";
+      h += '</div><div class="st-add" data-s="add" data-ci="' + ci + '" data-z="then">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "then")) + "</div></div></div>";
     });
     var hasElse = m.cases.length > 1 && !m.cases[m.cases.length - 1].cond;
     h += '<div class="st-more"><button class="st-btn sm" data-s="addcase">' + icon("plus", "s") + esc(t("pal_case")) + "</button>" +
-      (hasElse ? "" : '<button class="st-btn sm" data-s="addelse">' + icon("plus", "s") + esc(t("pal_else")) + "</button>") + "</div>";
+      (hasElse ? "" : '<button class="st-btn sm" data-s="addelse">' + icon("plus", "s") + esc(t("pal_else")) + "</button>") +
+      (hasElse || !oppositeCmds().length ? "" : '<button class="st-btn sm" data-s="addopposite" title="' + attr(t("oppositeHelp")) + '">' + icon("flow", "s") + esc(t("oppositeBtn", { a: oppositeCmds().map(function (x) { return partsText(cmdParts(x)); }).join(", ") })) + "</button>") + "</div>";
     $c.html(h + "</div>");
   }
   function perlHtml() {
@@ -2224,6 +2248,7 @@
       }).join("") + "</select></div>";
     }
     h += '<div class="st-f"><label>' + esc(t("code")) + '</label><input class="st-in" data-f="waitraw" value="' + attr(/^\d*$/.test(w) ? "" : w) + '" placeholder="[device:reading]"></div>';
+    h += '<div class="st-sw" data-s="attrtoggle" data-attr="do" data-on="resetwait"><div class="t"><b>' + esc(t("pal_afterrun")) + "</b><span>" + esc(t("afterrunInfo")) + '</span></div><button class="st-tg' + (resetwait() ? " on" : "") + '"></button></div>';
     return h + "</div>";
   }
   function caseInspector(ci) {
@@ -2256,13 +2281,70 @@
       if (now.cmd_event) h += '<div class="rg-mu rg-small">' + esc(t("lastTrigger", { t: now.cmd_event })) + "</div>";
       (now.hints || []).forEach(function (p) {
         h += '<div class="st-hint">' + icon("warn") + "<span style=\"flex:1\">" + esc(t("p_" + p.kind, { c: (p["case"] || 0) + 1, d: devLabel(p.device) })) + "</span>" +
-          (p.fix === "do_always" ? '<div class="st-row"><button class="st-btn sm" data-s="fixelse">' + esc(t("fixElse")) + '</button><button class="st-btn sm" data-s="fixalways">' + esc(t("fixAlways")) + "</button></div>" : "") + "</div>";
+          (p.fix === "do_always" ? '<div class="st-row">' + (oppositeCmds().length ? '<button class="st-btn sm" data-s="addopposite">' + esc(t("oppositeBtn", { a: oppositeCmds().map(function (x) { return partsText(cmdParts(x)); }).join(", ") })) + "</button>" : "") + '<button class="st-btn sm" data-s="fixelse">' + esc(t("fixElse")) + '</button><button class="st-btn sm" data-s="fixalways">' + esc(t("fixAlways")) + "</button></div>" : "") + "</div>";
       });
     }
-    h += '</div><div class="st-f"><label>' + esc(t("simulate")) + '</label><div class="st-row"><select data-s2="simdays" style="flex:1">' + [1, 3, 7, 14].map(function (d) {
+    h += "</div>" + whatIfHtml();
+    h += '<div class="st-f"><label>' + esc(t("simulate")) + '</label><div class="st-row"><select data-s2="simdays" style="flex:1">' + [1, 3, 7, 14].map(function (d) {
       return '<option value="' + d + '"' + ((S.simDays || 7) === d ? " selected" : "") + ">" + esc(t("simDays", { n: d })) + "</option>";
     }).join("") + '</select><button class="st-btn sm" data-s="simulate">' + icon("play", "s") + esc(t("test")) + "</button></div>" + simHtml() + "</div>";
     return h;
+  }
+  // what if: assume other values or another time, see which case applies
+  function whatIfInputs() {
+    var out = [], seen = {};
+    S.model.cases.forEach(function (c) {
+      walkLeaves(c.cond, function (l) {
+        if (l.t !== "cmp" || !l.dev) return;
+        var key = l.dev + "\t" + (l.reading || "state");
+        if (seen[key]) return;
+        seen[key] = 1;
+        out.push({ dev: l.dev, reading: l.reading || "state", key: key });
+      });
+    });
+    return out;
+  }
+  function hasTimeLeaf() {
+    var found = false;
+    S.model.cases.forEach(function (c) { walkLeaves(c.cond, function (l) { if (l.t === "time" || l.t === "range" || l.t === "every") found = true; }); });
+    return found;
+  }
+  function whatIfHtml() {
+    var W = S.whatIf || {}, vals = W.vals || {}, cur = (S.now && S.now.values) || {}, rows = whatIfInputs(), timed = hasTimeLeaf();
+    if (!rows.length && !timed) return "";
+    var h = '<div class="st-f st-wi"><label>' + esc(t("whatIf")) + '</label><div class="rg-mu rg-small" style="margin-bottom:8px">' + esc(t("whatIfD")) + "</div>";
+    rows.forEach(function (r, i) {
+      var now = cur[(r.dev === "$SELF" ? S.rule.name : r.dev) + ":" + r.reading];
+      h += '<div class="st-q"><span>' + esc(devLabel(r.dev)) + (r.reading !== "state" ? ' <span class="rg-mu">' + esc(r.reading) + "</span>" : "") + '</span><input class="st-in" data-wi="' + i + '" list="stWi' + i + '" value="' + attr(vals[r.key] !== undefined ? vals[r.key] : "") + '" placeholder="' + attr(now !== undefined ? now : "–") + '" style="width:130px"><datalist id="stWi' + i + '">' +
+        valueSuggestions(r.dev, r.reading === "state" ? "" : r.reading) + "</datalist></div>";
+    });
+    if (timed) h += '<div class="st-q"><span>' + esc(t("whatIfTime")) + '</span><input class="st-in" type="time" data-wit value="' + attr(W.at || "") + '" style="width:130px"></div>';
+    h += '<div class="st-row" style="margin-top:8px"><button type="button" class="st-btn sm p" data-s="whatif">' + icon("play", "s") + esc(t("whatIfRun")) + "</button>" +
+      (W.res ? '<button type="button" class="st-btn sm" data-s="whatifreset">' + esc(t("whatIfReset")) + "</button>" : "") + "</div>";
+    if (W.loading) h += '<div class="rg-mu rg-small" style="margin-top:8px">' + esc(t("loading")) + "</div>";
+    else if (W.res) {
+      var r = W.res, ok = typeof r.case === "number" && !r.blocked;
+      h += '<div class="st-hint ' + (ok ? "ok" : "info") + '" style="margin-top:8px">' + esc(whatIfText(r)) + "</div>";
+    }
+    return h + "</div>";
+  }
+  function whatIfText(r) {
+    if (r.case === "unknown") return t("nowUnknown");
+    if (typeof r.case !== "number") return t("whatIfNothing");
+    return t(r.blocked ? "whatIfBlocked" : "whatIfWould", { c: caseLabel(r.case) });
+  }
+  function runWhatIf() {
+    var rows = whatIfInputs(), W = S.whatIf = S.whatIf || {}, assume = [];
+    W.vals = {};
+    $("#fhempyStudio [data-wi]").each(function () {
+      var r = rows[+$(this).attr("data-wi")], v = this.value.trim();
+      if (r && v !== "") { W.vals[r.key] = v; assume.push([r.dev, r.reading, v]); }
+    });
+    W.at = ($("#fhempyStudio [data-wit]").val() || "").trim();
+    W.loading = true; renderInspector();
+    getJSON("now " + b64({ model: JSON.parse(strip(S.model)), assume: assume, at: W.at }), function (data) {
+      W.loading = false; W.res = data; if (S.rule) renderInspector();
+    });
   }
   function caseLabel(i) { var c = S.model.cases[i]; return c && c.comment ? "„" + c.comment + "“" : t("caseN", { n: i + 1 }); }
   function simHtml() {
@@ -2290,6 +2372,7 @@
     Object.keys(a).filter(function (k) { return ["do", "checkall", "selftrigger", "timerWithWait", "initialize", "state", "startup"].indexOf(k) < 0; }).forEach(function (k) {
       h += '<div class="st-q"><span><b>' + esc(k) + '</b></span><input class="st-in" data-rattr="' + attr(k) + '" value="' + attr(a[k]) + '" style="width:150px"></div>';
     });
+    h += '<div class="st-f" style="margin-top:18px"><button type="button" class="st-btn sm" data-s="savetpl">' + icon("wand", "s") + esc(t("tplSave")) + '</button><div class="rg-mu rg-small" style="margin-top:6px">' + esc(t("tplSaveD")) + "</div></div>";
     return h;
   }
   function hl(code) {
@@ -2345,6 +2428,7 @@
       var steps = flatSteps(c);
       if (at === undefined) at = steps.length;
       if (kind === "wait") { var bi = insertWait(c, at, "60"); sel = { ci: ci, z: "wait", bi: bi }; }
+      else if (kind === "afterrun") { sel = addAfterrun(ci); }
       else { var cm = newPalCmd(kind); insertCmd(c, at, cm); sel = findCmd(c, ci, cm); }
     } else {
       if (ci > 0 && !c.cond) { c = null; for (var i = m.cases.length - 1; i >= 0; i--) if (m.cases[i].cond) { ci = i; c = m.cases[i]; break; } if (!c) return; }
@@ -2357,7 +2441,64 @@
     S.phoneInsp = phone(); S.sheet = null;
     changed(true);
   }
+  // run-on (do resetwait): on, wait, off; every new trigger restarts the
+  // waiting time, see "on-for-timer" in the DOIF command reference
+  function resetwait() { return /(^|\s)resetwait(\s|$)/.test((S.model.attrs || {})["do"] || ""); }
+  var OPPOSITE = { on: "off", off: "on", open: "close", close: "open", up: "down", down: "up", lock: "unlock", unlock: "lock", start: "stop", play: "stop" };
+  function opposite(dev, cmdName) {
+    var o = OPPOSITE[cmdName];
+    if (!o) return "";
+    var d = devInfo(dev);
+    if (!d || !d.sets || !d.sets.length || hasSet(d, o)) return o;
+    if (o === "close" && hasSet(d, "closed")) return "closed";
+    return "";
+  }
+  function addAfterrun(ci) {
+    var m = S.model, c = m.cases[ci];
+    var on = { t: "set", dev: "", cmd: "on", args: "", _slot: "switch" }, off = { t: "set", dev: "", cmd: "off", args: "", _slot: "switch", _after: 1 };
+    if (!c.blocks.length) c.blocks.push({ cmds: [], wait: "" });
+    c.blocks[c.blocks.length - 1].cmds.push(on);
+    c.blocks.push({ cmds: [off], wait: "300" });
+    m.attrs = m.attrs || {};
+    if (!resetwait()) m.attrs["do"] = ((m.attrs["do"] || "") + " resetwait").trim();
+    return findCmd(c, ci, on);
+  }
   function needsPick(o) { return !!o && (LEAF_DEV.indexOf(o.t) >= 0 || o.t === "set") && !o.dev; }
+  // "else: the opposite": switches the devices of the cases before back
+  var OPPOSITE_CMD = { on: "off", off: "on", open: "close", close: "open", up: "down", down: "up", lock: "unlock", unlock: "lock", start: "stop" };
+  function oppositeOf(dev, cmdName) {
+    var o = OPPOSITE_CMD[cmdName], d = devInfo(dev);
+    if (!o) return "";
+    if (!d || !d.sets || !d.sets.length || hasSet(d, o)) return o;
+    if (o === "close" && hasSet(d, "closed")) return "closed";
+    return "";
+  }
+  function oppositeCmds() {
+    var m = S.model, first = {}, seen = {}, out = [];
+    if (!m || m.mode !== "fhem" || !m.cases.length) return out;
+    m.cases.forEach(function (c) {
+      c.blocks.forEach(function (b) {
+        b.cmds.forEach(function (cm) {
+          if (cm.t !== "set" || !cm.dev || devKind(cm.dev) === "notify") return;
+          (seen[cm.dev] = seen[cm.dev] || []).push(cm.cmd);
+          if (!first[cm.dev]) first[cm.dev] = cm;
+        });
+      });
+    });
+    Object.keys(first).forEach(function (dev) {
+      var cm = first[dev], o = oppositeOf(dev, cm.cmd);
+      // a device switched both ways already (on, wait, off) has no opposite
+      if (!o || seen[dev].indexOf(o) >= 0) return;
+      out.push({ t: "set", dev: dev, cmd: o, args: "" });
+    });
+    return out;
+  }
+  function addOpposite() {
+    var cmds = oppositeCmds();
+    if (!cmds.length) return;
+    S.model.cases.push({ kind: "else", cond: null, blocks: [{ cmds: cmds, wait: "" }], comment: S.lang === "DE" ? "Sonst zurück" : "Else back", attrs: {} });
+    fixKinds(); S.sel = null; changed(true);
+  }
   function findCmd(c, ci, cm) {
     for (var bi = 0; bi < c.blocks.length; bi++) for (var k = 0; k < c.blocks[bi].cmds.length; k++) if (c.blocks[bi].cmds[k] === cm) return { ci: ci, z: "then", bi: bi, k: k };
     return null;
@@ -2527,7 +2668,7 @@
         S.rule = data;
         S.model = data.model ? clone(data.model) : null;
         S.code = { def: data.def, attrs: data.attrs };
-        S.now = null; S.sim = null; S.dirty = false;
+        S.now = null; S.sim = null; S.whatIf = null; S.dirty = false;
         if (!keepInsp) S.insp = "test";
         studioState();
         try { history.replaceState(null, "", "#rule=" + encodeURIComponent(name)); } catch (e) { /* ignore */ }
@@ -2543,6 +2684,65 @@
     var devs = [];
     (S.model.cases || []).forEach(function (c) { walkLeaves(c.cond, function (l) { if (l.dev && devs.indexOf(l.dev) < 0) devs.push(l.dev); }); });
     devs.slice(0, 8).forEach(function (d) { fetchRecent(d); });
+  }
+  // the same automation for other devices (e.g. for every room): copy of
+  // the rule with devices replaced, opened as new unsaved automation
+  function usedDevices() {
+    var out = [];
+    function add(d) { if (d && d !== "$SELF" && d !== S.device && out.indexOf(d) < 0) out.push(d); }
+    (S.model.cases || []).forEach(function (c) {
+      walkLeaves(c.cond, function (l) { add(l.dev); });
+      c.blocks.forEach(function (b) { b.cmds.forEach(function (cm) { add(cm.dev); }); });
+    });
+    return out;
+  }
+  // only references to devices are replaced: [dev], [?dev:...], set dev,
+  // fhem_set"dev ...", setreading dev; texts and comments stay as they are
+  function nameRe(name) { return new RegExp("(\\[\\??|\\bset\\s+|\\bsetreading\\s+|\\bfhem_set\\s*\\(?\\s*[\"'])" + name.replace(/[.$]/g, "\\$&") + "(?![A-Za-z0-9._])", "g"); }
+  function replaceDevices(value, map) {
+    if (typeof value === "string") {
+      Object.keys(map).forEach(function (old) { value = value.replace(nameRe(old), function (m, pre) { return pre + "\u0000" + old + "\u0000"; }); });
+      return value.replace(/\u0000([^\u0000]*)\u0000/g, function (m, old) { return map[old]; });
+    }
+    if (Array.isArray(value)) return value.map(function (v) { return replaceDevices(v, map); });
+    if (value && typeof value === "object") {
+      var out = {};
+      Object.keys(value).forEach(function (k) {
+        if (k === "dev" && map[value[k]]) out[k] = map[value[k]];
+        else out[k] = k === "orig" ? value[k] : replaceDevices(value[k], map);
+      });
+      return out;
+    }
+    return value;
+  }
+  function copyForDevices() {
+    var devs = usedDevices(), map = {};
+    if (!devs.length) return;
+    var title = (S.rule.attrs.alias || S.rule.name) + " (" + t("copy_") + ")";
+    var body = '<p class="rg-mu" style="margin-top:0">' + esc(t("copyDevsHelp")) + '</p><div class="rg-q"><span>' + esc(t("copyName")) + '</span><input class="rg-input" data-cn value="' + attr(title) + '" style="flex:1"></div>' +
+      devs.map(function (d, i) {
+        return '<div class="rg-q" style="gap:10px"><span style="flex:1"><b>' + esc(devLabel(d)) + '</b> <span class="rg-mu">' + esc(d) + '</span></span>' + icon("flow", "s") +
+          '<button type="button" class="rg-btn" data-swap="' + i + '" style="flex:1">' + esc(t("copyKeep")) + "</button></div>";
+      }).join("");
+    var $m = modal(t("copyDevs"), body, function ($b) {
+      if (!Object.keys(map).length) { toast(t("copyNone")); return false; }
+      var alias = $b.find("[data-cn]").val().trim() || title, model = replaceDevices(clone(S.model), map);
+      model.name = "";
+      delete model.def;
+      S.rule = { name: "di_" + translit(alias).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: alias, room: roomOf(S.rule.attrs.room) }, isNew: true, versions: 0, readings: {} };
+      S.model = model; S.code = null; S.now = null; S.sim = null; S.sel = null; S.insp = "test";
+      studioState(); S.dirty = true;
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* ignore */ }
+      renderStudio();
+      toast(t("copyDone"));
+    }, t("copyCreate"));
+    $m.on("click", "[data-swap]", function () {
+      var $btn = $(this), old = devs[+$btn.attr("data-swap")];
+      pickDevice(function (n) {
+        if (n === old) delete map[old]; else map[old] = n;
+        $btn.text(map[old] ? devLabel(n) + " (" + n + ")" : t("copyKeep")).toggleClass("p", !!map[old]);
+      }, { title: t("copyFor", { d: devLabel(old) }) });
+    });
   }
   function closeRule() {
     S.rule = null; S.model = null; S.sel = null;
@@ -2627,9 +2827,14 @@
         case "casesel": S.sel = { ci: ci, z: "case" }; S.phoneInsp = phone(); renderStudio(); break;
         case "addcase": addFromPalette("flow:case"); break;
         case "addelse": addFromPalette("flow:else"); break;
+        case "savetpl": saveTemplate(); break;
+        case "copydevs": copyForDevices(); break;
+        case "addopposite": addOpposite(); break;
         case "nextmiss": nextMissing(); break;
         case "desel": S.sel = null; S.pick = false; S.phoneInsp = false; renderStudio(); break;
         case "del": if (S.sel) removeSel(); break;
+        case "whatif": runWhatIf(); break;
+        case "whatifreset": S.whatIf = null; renderInspector(); break;
         case "dup": if (S.sel) dupSel(); break;
         case "repick": S.pick = true; S.pickQ = ""; S.pickAll = false; S.pickFocus = true; renderInspector(); break;
         case "pickall": S.pickAll = true; if (S.sheet) renderPalette(); else renderInspector(); break;
@@ -2923,11 +3128,12 @@
     // a recipe uses the same device in several places (light on, light off)
     if (o._slot) {
       S.model.cases.forEach(function (c) {
-        walkLeaves(c.cond, function (l) { if (l !== o && l._slot === o._slot && !l.dev && l.t === o.t) { l.dev = name; if (o.t === "cmp" && o.reading && !l.reading) l.reading = o.reading; } });
+        walkLeaves(c.cond, function (l) { if (l !== o && l._slot === o._slot && (l._tpl || 0) === (o._tpl || 0) && !l.dev && l.t === o.t) { l.dev = name; if (o.t === "cmp" && o.reading && !l.reading) l.reading = o.reading; } });
         c.blocks.forEach(function (b) {
           b.cmds.forEach(function (cm) {
-            if (cm === o || cm._slot !== o._slot || cm.dev || cm.t !== "set") return;
+            if (cm === o || cm._slot !== o._slot || (cm._tpl || 0) !== (o._tpl || 0) || cm.dev || cm.t !== "set") return;
             cm.dev = name;
+            if (cm._after && opposite(name, o.cmd)) { cm.cmd = opposite(name, o.cmd); cm.args = ""; return; }
             if (!hasSet(devInfo(name), cm.cmd) && cm._slot !== "notify") { var f = smartAction(name); cm.cmd = f.cmd; cm.args = cm.args || f.args; }
           });
         });
@@ -3003,11 +3209,61 @@
       var tpl = recipe(name), title = name === "empty" ? "" : t("r_" + name);
       S.rule = { name: "di_" + translit(title || "Automation").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: title, room: "" }, isNew: true, versions: 0, readings: {} };
       S.model = { mode: "fhem", def: "", error: "", cases: tpl.cases, attrs: tpl.attrs || {}, tail: "", name: "" };
-      S.now = null; S.sim = null; S.insp = "test";
+      S.now = null; S.sim = null; S.whatIf = null; S.insp = "test";
       studioState();
       S.dirty = true;
       renderStudio();
       if (name !== "empty") setTimeout(nextMissing, 50);
+    });
+  }
+
+  // own templates: the automation without its devices, every device gets a
+  // slot of its kind, places of the same device are filled together
+  var TPL_SLOTS = { light: "light", dimmer: "light", switch: "switch", fan: "switch", blind: "switch", contact: "contact", motion: "motion", thermostat: "thermostat", presence: "presence", notify: "notify" };
+  function templateModel() {
+    var ids = {}, n = 0;
+    function blank(o) {
+      if (!o.dev || o.dev === "$SELF" || o.dev === S.device) return;
+      if (!ids[o.dev]) ids[o.dev] = ++n;
+      var slot = TPL_SLOTS[devKind(o.dev)] || (o.t === "set" ? "switch" : "any");
+      if (o.t === "cmp" && o.reading && powerReading(devInfo(o.dev)) === o.reading) slot = "power";
+      o._slot = slot; o._tpl = ids[o.dev]; o.dev = "";
+    }
+    var m = clone({ cases: S.model.cases, attrs: S.model.attrs || {} });
+    m.cases.forEach(function (c) {
+      delete c.orig; delete c.cond_raw;
+      walkLeaves(c.cond, blank);
+      c.blocks.forEach(function (b) { delete b.raw; b.cmds.forEach(blank); });
+    });
+    return m;
+  }
+  function saveTemplate() {
+    var body = '<div class="st-f"><label>' + esc(t("tplTitle")) + '</label><input class="rg-input" data-tt value="' + attr(S.rule.attrs.alias || "") + '" style="width:100%"></div>' +
+      '<div class="st-f"><label>' + esc(t("tplDesc")) + '</label><input class="rg-input" data-td style="width:100%"></div>' +
+      '<p class="rg-mu rg-small">' + esc(t("tplSaveD")) + " " + esc(t("tplCode")) + "</p>";
+    modal(t("tplSave"), body, function ($b) {
+      var title = $b.find("[data-tt]").val().trim();
+      if (!title) { $b.find("[data-tt]").focus(); return false; }
+      setData("template_save", { title: title, desc: $b.find("[data-td]").val().trim(), model: templateModel() }, function (err, res) {
+        if (err) { toast(err); return; }
+        var list = (S.overview.templates || []).filter(function (x) { return x.id !== res.id; });
+        list.push({ id: res.id, title: title, desc: $b.find("[data-td]").val().trim(), model: templateModel() });
+        S.overview.templates = list;
+        toast(t("tplSaved"));
+      });
+    }, t("save"));
+  }
+  function newFromTemplate(id) {
+    var tp = (S.overview.templates || []).filter(function (x) { return x.id === id; })[0];
+    if (!tp) return;
+    withCatalog(function () {
+      var model = clone(tp.model);
+      S.rule = { name: "di_" + translit(tp.title).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: tp.title, room: "" }, isNew: true, versions: 0, readings: {} };
+      S.model = { mode: "fhem", def: "", error: "", cases: model.cases, attrs: model.attrs || {}, tail: "", name: "" };
+      S.now = null; S.sim = null; S.insp = "test";
+      studioState(); S.dirty = true;
+      renderStudio();
+      setTimeout(nextMissing, 50);
     });
   }
 
@@ -3025,7 +3281,7 @@
           var title = draft.title || "Habit";
           S.rule = { name: "di_" + translit(title).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: title, room: "", comment: draft.comment || "" }, isNew: true, versions: 0, readings: {}, habit: { device: dev, n: n } };
           S.model = data.model;
-          S.now = null; S.sim = null; S.insp = "test";
+          S.now = null; S.sim = null; S.whatIf = null; S.insp = "test";
           studioState();
           S.dirty = true;
           renderStudio();
@@ -3040,6 +3296,8 @@
     var rules = S.overview.rules || [], words = plain(S.filter).split(/\s+/).filter(Boolean), byDevice = storageGet("group") === "device", health = S.overview.health || [], h = "", f = S.listFilter || "all";
     h += '<div class="hm-sec"><div class="hm-h"><b>' + esc(t("quick")) + "</b><span>" + esc(t("quickSub")) + '</span></div><div class="hm-rec">' + RECIPES.map(function (r) {
       return '<div class="hm-r" data-recipe="' + r + '"><div class="ic">' + icon(RECIPE_ICON[r]) + '</div><div class="n">' + esc(t("r_" + r)) + '</div><div class="d">' + esc(t("r_" + r + "D")) + "</div></div>";
+    }).join("") + (S.overview.templates || []).map(function (tp) {
+      return '<div class="hm-r hm-tpl" data-tpl="' + attr(tp.id) + '"><button type="button" class="rg-x" data-tpldel="' + attr(tp.id) + '" title="' + attr(t("del")) + '">' + icon("x", "s") + '</button><div class="ic">' + icon("wand") + '</div><div class="n">' + esc(tp.title) + '</div><div class="d">' + esc(tp.desc || t("tplOwn")) + "</div></div>";
     }).join("") + "</div></div>";
     var sugg = S.overview.habits || [];
     if (sugg.length) {
@@ -3132,6 +3390,7 @@
       ".rg .st-btn{height:30px;padding:0 12px;border-radius:15px;display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-m,13px);font-weight:600;border:1px solid var(--line);background:var(--card,#fff);color:var(--tx);cursor:pointer;font-family:inherit}" +
       ".rg .st-btn.p{background:var(--blue);border-color:var(--blue);color:var(--onblue,#fff)}" +
       ".hm-sec{margin-bottom:18px}.hm-h{display:flex;align-items:baseline;gap:10px;margin:4px 0 10px;flex-wrap:wrap}.hm-h b{font-size:var(--fs-l,16px);display:inline-flex;gap:6px;align-items:center}.hm-h span{color:var(--mu);font-size:var(--fs-m,13px)}" +
+      ".hm-tpl{position:relative}.hm-tpl .rg-x{position:absolute;top:6px;right:6px;opacity:.55}.hm-tpl .rg-x:hover{opacity:1}" +
       ".hm-rec{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.hm-r[data-recipe=empty]{border-style:dashed;background:transparent}" +
       ".hm-r{background:var(--card,#fff);border:1px solid var(--line);border-radius:16px;padding:12px;cursor:pointer;transition:transform .08s,box-shadow .12s}" +
       ".hm-r:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(16,24,40,.08);border-color:var(--blue3)}" +
@@ -3612,6 +3871,19 @@
   function bindList($root) {
     $root.on("click", "[data-tab]", function () { S.tab = $(this).data("tab"); storageSet("tab", S.tab); render(); });
     $root.on("click", "[data-recipe]", function () { newFromRecipe($(this).data("recipe")); });
+    $root.on("click", "[data-tpl]", function () { newFromTemplate($(this).attr("data-tpl")); });
+    $root.on("click", "[data-tpldel]", function (e) {
+      e.stopPropagation();
+      var id = $(this).attr("data-tpldel"), tp = (S.overview.templates || []).filter(function (x) { return x.id === id; })[0];
+      if (!tp) return;
+      modal(t("del"), '<p style="margin:0">' + esc(t("tplDelQ", { t: tp.title })) + "</p>", function () {
+        setCmd("template_delete " + id, function (err) {
+          if (err) { toast(err); return; }
+          S.overview.templates = S.overview.templates.filter(function (x) { return x.id !== id; });
+          render();
+        });
+      }, t("del"));
+    });
     $root.on("click", "[data-lf]", function () { S.listFilter = $(this).data("lf"); render(); });
     $root.on("click", "[data-by]", function () { storageSet("group", $(this).data("by")); render(); });
     $root.on("click", "[data-habit-edit]", function (e) {

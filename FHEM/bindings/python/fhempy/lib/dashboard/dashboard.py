@@ -58,8 +58,6 @@ PIN_WAIT = 5 * 60
 CALENDAR_INTERVAL = 300
 # seconds to wait for more events of the same update before reading STATE
 FHEM_STATE_DELAY = 0.1
-# "Laundry done" stays this long on Home unless somebody ticks it off
-APPLIANCE_DONE_HOURS = 12
 ATTRS_TEXT = (
     "devices",
     "hidden_devices",
@@ -140,6 +138,7 @@ LOCKED_MESSAGES = ARRANGE_MESSAGES + (
     "notice",
     "appliance",
     "appliance_done_by",
+    "appliance_program_name",
     "energy_price",
     "may_open",
 )
@@ -452,18 +451,20 @@ class dashboard(generic.FhemModule):
         # device -> reading time of a notice ticked off on a tablet
         self.dismissed = {}
 
-        # device -> model.ApplianceWatch of plugs which report their power
+        # device -> model.ApplianceWatch of plugs which may be an appliance
         self.watches = {}
-        # learned: durations of programs, done time, plugs to ask about
-        # runs: learned power profiles of the programs, see model.ApplianceWatch
-        self.appliance_data = {"cycles": {}, "done": {}, "ask": [], "runs": {}}
-        # "done by" device: when it last said somebody is there
-        self._done_by_seen = {}
+        # first program of plugs nobody told about yet: durations, plugs to
+        # ask about, power profiles (taken over by the appliance device)
+        self.appliance_data = {"cycles": {}, "ask": [], "runs": {}}
+        # plug -> device of the module appliance_monitor and what it tells (.status)
+        self.appliance_devices = {}
+        self.appliance_status = {}
+        # plugs whose appliance device this dashboard defined
+        self._appliance_defined = set()
         # device -> event which wakes its watch_timer up
         self._watch_wakes = {}
         # devices whose STATE is read again after an event, see schedule_fhem_state
         self._fhem_state_tasks = {}
-        self._done_task = None
         self.ca_pem = ""
         # covers of the presets of music players, learned while they play
         self.preset_art = {}
@@ -576,15 +577,16 @@ class dashboard(generic.FhemModule):
                 "help": "Plugs of a washing machine, dryer or dishwasher, e.g. "
                 "Plug_basement:washer,Plug_kitchen:dishwasher (none: no "
                 "appliance). The tablets ask after the first program found by "
-                "the power, this is set by their answer.",
+                "the power, this is set by their answer. Each appliance gets a "
+                "device of the module appliance_monitor (appliance_<plug>), which "
+                "learns its programs.",
             },
             "appliance_done_by": {
                 "default": "",
-                "help": "Device which sets a done appliance to done, e.g. "
-                "Plug_basement:Washer_door,Plug_kitchen:Motion_kitchen: the "
-                "door contact opens or the motion sensor sees somebody and "
-                "the big message on the tablets is gone. Also set on the "
-                "tablet.",
+                "help": "Old place of the attribute done_by of the appliance "
+                "devices (taken over once), e.g. Plug_basement:Washer_door. "
+                "Set on the tablet or as attribute done_by of the appliance "
+                "device.",
             },
             "alarm_system": {
                 "default": "",
@@ -649,7 +651,6 @@ class dashboard(generic.FhemModule):
         self.ready = True
         self.create_async_task(self.start_cameras())
         self.create_async_task(self.calendar_loop, restart=True)
-        self.arm_done_expiry()
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
@@ -918,11 +919,16 @@ class dashboard(generic.FhemModule):
 
     def set_attr_appliances(self, hash):
         if self.ready:
-            self.schedule_header()
+            self.create_async_task(self.appliances_changed())
 
     def set_attr_appliance_done_by(self, hash):
         if self.ready:
             self.schedule_header()
+
+    async def appliances_changed(self):
+        await self.sync_appliances()
+        await self.register_events(list(self.infos))
+        self.schedule_header()
 
     def set_attr_keep_on(self, hash):
         self.schedule_reload()
@@ -1207,6 +1213,7 @@ class dashboard(generic.FhemModule):
         self.apply_may_open()
         self.doorbells = self.find_doorbells()
         self.sun = await self.fetch_sun()
+        await self.sync_appliances()
         self.head = self.make_header()
         # FHEM defines and deletes helper devices (at, notify) all the time,
         # the tablets only draw everything again when something they show
@@ -1268,6 +1275,7 @@ class dashboard(generic.FhemModule):
         for name in self._listening:
             fhem.unregister_event_listener(name, self.handle_event)
             fhem.unregister_event_listener(name, self.handle_global_event)
+        names = names + [d for d in self.appliance_devices.values() if d not in names]
         for name in names:
             fhem.register_event_listener(name, self.handle_event)
         fhem.register_event_listener("global", self.handle_global_event)
@@ -1286,6 +1294,8 @@ class dashboard(generic.FhemModule):
         needs: every event of global, doorbells and push devices, of the
         others only the readings the tiles and the header use and state"""
         everything = ["global"] + [b["id"] for b in self.doorbells]
+        # .status of the appliance devices
+        everything += list(self.appliance_devices.values())
         # notices may use any reading
         everything += [n["device"] for n in self.notices() if n["device"] in self.infos]
         everything += [
@@ -1305,6 +1315,11 @@ class dashboard(generic.FhemModule):
         return f"^(?:(?:{devices}):|[^:]+:(?:{readings}): |[^:]+:(?!.*: ))"
 
     async def handle_event(self, device, reading, value):
+        plug = self.appliance_plug(device)
+        if plug is not None:
+            await self.appliance_event(plug, reading, value)
+            if device not in self.infos:
+                return
         info = self.infos.get(device)
         if info is None:
             return
@@ -1338,9 +1353,7 @@ class dashboard(generic.FhemModule):
             if "fhem" in item["state"]:
                 state["fhem"] = item["state"]["fhem"]
             if state != item["state"]:
-                before = item["state"]
                 item["state"] = state
-                await self.done_by_event(item, before, state)
                 if state.get("on") is False and device in self.timers:
                     # switched off by hand or by the timer: the timer is done
                     await self.cancel_timer(item, send=False)
@@ -1351,6 +1364,11 @@ class dashboard(generic.FhemModule):
         self.schedule_header()
 
     # --- washing machine, dryer and dishwasher ---
+    # Each appliance is a device of the module appliance_monitor, which learns its
+    # programs and tells running, time left and done in its reading .status.
+    # The dashboard creates them for the plugs of the attribute appliances
+    # and shows what they tell. It only watches plugs nobody told it about
+    # yet, to ask on the tablets after the first program what they are.
 
     def appliances(self):
         return model.parse_appliances(getattr(self, "_attr_appliances", ""))
@@ -1362,7 +1380,7 @@ class dashboard(generic.FhemModule):
         except ValueError:
             data = {}
         if isinstance(data, dict):
-            for key, empty in (("cycles", {}), ("done", {}), ("ask", []), ("runs", {})):
+            for key, empty in (("cycles", {}), ("ask", []), ("runs", {})):
                 if isinstance(data.get(key), type(empty)):
                     self.appliance_data[key] = data[key]
 
@@ -1371,25 +1389,104 @@ class dashboard(generic.FhemModule):
             self.hash, ".appliances", json.dumps(self.appliance_data), 0
         )
 
+    async def find_appliance_devices(self):
+        """{plug: (device, status)} of all devices of the module appliance_monitor"""
+        result = await fhem.sendCommandHash(
+            self.hash,
+            "join(\"\\n\", map { my @d = split(/\\s+/, $defs{$_}{DEF} // '');"
+            " $_ . \"\\t\" . ($d[1] // '') . \"\\t\" . ReadingsVal($_, '.status', '') }"
+            " grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'appliance_monitor' } sort keys %defs)",
+        )
+        found = {}
+        if not isinstance(result, str) or result.startswith("Exception"):
+            return found
+        for line in result.split("\n"):
+            parts = line.split("\t", 2)
+            if len(parts) < 2 or not parts[1]:
+                continue
+            try:
+                status = json.loads(parts[2]) if len(parts) > 2 and parts[2] else {}
+            except ValueError:
+                status = {}
+            found.setdefault(parts[1], (parts[0], status))
+        return found
+
+    async def sync_appliances(self):
+        """an appliance device for every plug which is a washer, dryer or
+        dishwasher (it takes over what the dashboard learned before)"""
+        found = await self.find_appliance_devices()
+        for plug, what in self.appliances().items():
+            if what not in model.APPLIANCES or plug in found:
+                continue
+            if plug in self._appliance_defined or plug not in self.infos:
+                continue
+            self._appliance_defined.add(plug)
+            device = model.appliance_device_name(plug)
+            error = await fhem.CommandDefine(
+                self.hash, f"{device} fhempy appliance_monitor {plug} {what}"
+            )
+            if error:
+                self.logger.error(f"Failed to define {device}: {error}")
+                continue
+            alias = (self.data["tiles"].get(plug) or {}).get("name")
+            if alias:
+                await fhem.CommandAttr(self.hash, f"{device} alias {alias}")
+            self.logger.info(f"{device} learns the programs of {plug}")
+            found[plug] = (device, {})
+        self.appliance_devices = {plug: device for plug, (device, _) in found.items()}
+        for plug, (_, status) in found.items():
+            if status or plug not in self.appliance_status:
+                self.appliance_status[plug] = status
+        for plug in list(self.appliance_status):
+            if plug not in found:
+                del self.appliance_status[plug]
+
+    def appliance_plug(self, device):
+        for plug, name in self.appliance_devices.items():
+            if name == device:
+                return plug
+        return None
+
+    async def appliance_event(self, plug, reading, value):
+        if reading != ".status":
+            return
+        try:
+            status = json.loads(value)
+        except ValueError:
+            return
+        if not isinstance(status, dict):
+            return
+        before = self.appliance_status.get(plug) or {}
+        self.appliance_status[plug] = status
+        if status.get("state") == "done" and before.get("state") in (
+            "running",
+            "paused",
+        ):
+            item = self.data["tiles"].get(plug)
+            await self.broadcast(
+                {
+                    "type": "appliance_done",
+                    "id": plug,
+                    "what": status.get("what") or self.appliances().get(plug),
+                    "name": item["name"] if item else plug,
+                }
+            )
+        self.schedule_header()
+
     async def watch_power(self, item, value):
+        """only plugs without appliance device: is it an appliance?"""
         if item["kind"] not in ("switch", "outlet"):
             return
-        if self.appliances().get(item["id"]) == "none":
-            return
         name = item["id"]
+        if name in self.appliances() or name in self.appliance_devices:
+            self.watches.pop(name, None)
+            return
         watch = self.watches.get(name)
         if watch is None:
             runs = self.appliance_data["runs"].setdefault(name, [])
             watch = self.watches[name] = model.ApplianceWatch(runs=runs)
-        watch.what = self.appliances().get(name)
-        minutes = len(watch.bins)
-        idle = watch.idle_since
         result = watch.feed(model.kinds.number(value), time.time())
         await self.appliance_result(name, watch, result)
-        if watch.running and (len(watch.bins) != minutes or watch.idle_since != idle):
-            # a new minute of the profile or a pause: the remaining time
-            # may change
-            self.schedule_header()
         self.arm_watch(name, watch)
 
     def arm_watch(self, name, watch):
@@ -1417,77 +1514,22 @@ class dashboard(generic.FhemModule):
                 del self._watch_wakes[name]
 
     async def appliance_result(self, name, watch, result):
-        if result is None:
+        if result != "done":
             return
         data = self.appliance_data
-        what = self.appliances().get(name)
-        if result == "start":
-            if data["done"].pop(name, None) is not None:
-                await self.save_appliances()
-            self.schedule_header()
+        if name in self.appliances() or name in data["ask"]:
             return
-        if result == "short":
-            self.schedule_header()
-            return
-        if what in model.APPLIANCES:
-            cycles = data["cycles"].setdefault(name, [])
-            cycles.append(int(watch.seconds))
-            del cycles[: -model.APPLIANCE_KEEP]
-            if self.seen_since(name, watch.ended):
-                # the door was opened before the end was sure: nothing to tell
-                self.logger.info(f"{name} done, already seen")
-                await self.save_appliances()
-                self.schedule_header()
-                return
-            data["done"][name] = time.time()
-            self.arm_done_expiry()
-            item = self.data["tiles"].get(name)
-            await self.broadcast(
-                {
-                    "type": "appliance_done",
-                    "id": name,
-                    "what": what,
-                    "name": item["name"] if item else name,
-                }
-            )
-        elif what is None and name not in data["ask"]:
-            # the first program of an unknown plug: the tablets ask once
-            data["ask"].append(name)
-            data["cycles"].setdefault(name, []).append(int(watch.seconds))
+        # the first program of an unknown plug: the tablets ask once
+        data["ask"].append(name)
+        data["cycles"].setdefault(name, []).append(int(watch.seconds))
         await self.save_appliances()
         self.schedule_header()
-
-    def arm_done_expiry(self):
-        """a done appliance is shown APPLIANCE_DONE_HOURS at most"""
-        if self._done_task is not None and not self._done_task.done():
-            if self._done_task is not asyncio.current_task():
-                self._done_task.cancel()
-        done = self.appliance_data["done"]
-        if not done:
-            return
-
-        async def later():
-            await asyncio.sleep(
-                max(0.0, min(done.values()) + APPLIANCE_DONE_HOURS * 3600 - time.time())
-                + 1
-            )
-            now = time.time()
-            old = [n for n, t in done.items() if now - t >= APPLIANCE_DONE_HOURS * 3600]
-            for name in old:
-                done.pop(name)
-            if old:
-                await self.save_appliances()
-                self.schedule_header()
-            self.arm_done_expiry()
-
-        self._done_task = self.create_async_task(later())
 
     def appliance_header(self):
         """running and done appliances, plugs to ask about"""
         known = self.appliances()
         tiles = self.data["tiles"]
         data = self.appliance_data
-        done_by = self.appliance_done_by()
         result = {"running": [], "done": [], "ask": [], "known": []}
         for name, what in sorted(known.items()):
             item = tiles.get(name)
@@ -1499,34 +1541,32 @@ class dashboard(generic.FhemModule):
                 "what": what,
                 "room": (item["rooms"] or [""])[0],
             }
-            watch = self.watches.get(name)
-            if watch is not None and watch.running:
+            status = self.appliance_status.get(name) or {}
+            state = status.get("state")
+            if state in ("running", "paused") and status.get("since"):
                 running = {
                     **base,
-                    "since": int(watch.start),
-                    "typical": model.typical_seconds(data["cycles"].get(name)),
+                    "since": status["since"],
+                    "typical": status.get("typical"),
                 }
-                if watch.idle_since is not None:
-                    # no power: a pause or the end, not "26 min left"
-                    running["idle"] = int(watch.idle_since)
-                guess = watch.predict(time.time())
-                if guess is not None:
-                    running["end"] = guess["end"]
-                    running["like"] = guess["like"]
-                elif watch.runs:
-                    # programs are learned, but none is like this one
-                    running["typical"] = None
-                    running["new"] = True
+                for key in ("idle", "end", "like", "new", "program", "program_name"):
+                    if key in status:
+                        running[key] = status[key]
                 result["running"].append(running)
-            elif name in data["done"]:
-                result["done"].append({**base, "at": int(data["done"][name])})
-            by = done_by.get(name)
+            elif state == "done" and status.get("at"):
+                done = {**base, "at": status["at"]}
+                for key in ("program", "program_name"):
+                    if key in status:
+                        done[key] = status[key]
+                result["done"].append(done)
+            by = status.get("by") or ""
             by_item = tiles.get(by) if by else None
             result["known"].append(
                 {
                     **base,
-                    "by": by or "",
-                    "by_name": by_item["name"] if by_item else by or "",
+                    "by": by,
+                    "by_name": by_item["name"] if by_item else by,
+                    "programs": status.get("programs") or [],
                 }
             )
         for name in data["ask"]:
@@ -1562,76 +1602,72 @@ class dashboard(generic.FhemModule):
         self._attr_appliances = value
         if name in self.appliance_data["ask"]:
             self.appliance_data["ask"].remove(name)
+        self.watches.pop(name, None)
+        wake = self._watch_wakes.get(name)
+        if wake is not None:
+            wake.set()
         if what == "none":
-            self.watches.pop(name, None)
-            wake = self._watch_wakes.get(name)
-            if wake is not None:
-                wake.set()
             self.appliance_data["cycles"].pop(name, None)
             self.appliance_data["runs"].pop(name, None)
         await self.save_appliances()
+        if what != "none":
+            await self.sync_appliances()
+            await self.register_events(list(self.infos))
         await self.update_header()
 
     async def appliance_seen(self, message):
-        if self.appliance_data["done"].pop(str(message.get("id", "")), None):
-            await self.save_appliances()
-            await self.update_header()
-
-    def appliance_done_by(self):
-        return model.parse_done_by(getattr(self, "_attr_appliance_done_by", ""))
+        """Erledigt on a tablet: the appliance device is set to seen"""
+        name = str(message.get("id", ""))
+        device = self.appliance_devices.get(name)
+        status = self.appliance_status.get(name)
+        if device is None or not status or status.get("state") != "done":
+            return
+        status["state"] = "off"
+        status.pop("at", None)
+        await fhem.sendCommandHash(
+            self.hash, "CommandSet(undef, " + fhem.perlString(f"{device} seen") + ")"
+        )
+        await self.update_header()
 
     async def set_appliance_done_by(self, tablet, message):
         """the tablet chooses the device which sets an appliance to done,
-        empty: none"""
+        empty: none (attribute done_by of the appliance device)"""
         name = str(message.get("id", ""))
         by = str(message.get("by") or "")
-        if self.appliances().get(name) not in model.APPLIANCES:
+        device = self.appliance_devices.get(name)
+        if self.appliances().get(name) not in model.APPLIANCES or device is None:
             return
         if by and (by == name or by not in self.infos):
             return
-        done_by = self.appliance_done_by()
-        if by:
-            done_by[name] = by
-        else:
-            done_by.pop(name, None)
-        value = model.format_done_by(done_by)
         self.logger.info(f"{tablet['name']}: {name} done by {by or 'nobody'}")
-        if value:
-            code = "CommandAttr(undef, " + fhem.perlString(
-                f"{self.hash['NAME']} appliance_done_by {value}"
-            )
+        if by:
+            code = "CommandAttr(undef, " + fhem.perlString(f"{device} done_by {by}")
         else:
-            code = "CommandDeleteAttr(undef, " + fhem.perlString(
-                f"{self.hash['NAME']} appliance_done_by"
-            )
+            code = "CommandDeleteAttr(undef, " + fhem.perlString(f"{device} done_by")
         await fhem.sendCommandHash(self.hash, code + ")")
-        self._attr_appliance_done_by = value
+        self.appliance_status.setdefault(name, {})["by"] = by
         await self.update_header()
 
-    def seen_since(self, name, since):
-        """the "done by" device of this appliance said somebody was there
-        after since"""
-        by = self.appliance_done_by().get(name)
-        return since is not None and self._done_by_seen.get(by, 0) >= since
-
-    async def done_by_event(self, item, before, after):
-        """the door of the washing machine opens, somebody walks by: the
-        done appliances which wait for this device are done"""
-        done_by = self.appliance_done_by()
-        if item["id"] not in done_by.values():
+    async def set_appliance_program_name(self, tablet, message):
+        """the tablet names a learned program of an appliance, empty: no name
+        (set program_name of the appliance device)"""
+        name = str(message.get("id", ""))
+        device = self.appliance_devices.get(name)
+        try:
+            program = int(message.get("program"))
+        except (TypeError, ValueError):
             return
-        if not model.done_by_triggers(item["kind"], before, after):
+        if device is None or program < 1:
             return
-        self._done_by_seen[item["id"]] = time.time()
-        done = self.appliance_data["done"]
-        plugs = [n for n, by in done_by.items() if by == item["id"] and n in done]
-        if not plugs:
+        known = (self.appliance_status.get(name) or {}).get("programs") or []
+        if not any(entry.get("program") == program for entry in known):
             return
-        for name in plugs:
-            done.pop(name, None)
-            self.logger.info(f"{name} set to done by {item['id']}")
-        await self.save_appliances()
-        await self.update_header()
+        text = " ".join(str(message.get("name") or "").split())[:40]
+        self.logger.info(f"{tablet['name']}: {name} program {program} is {text!r}")
+        command = f"{device} program_name {program}" + (f" {text}" if text else "")
+        await fhem.sendCommandHash(
+            self.hash, "CommandSet(undef, " + fhem.perlString(command) + ")"
+        )
 
     def schedule_header(self):
         """build the header again soon: busy homes send hundreds of events per
@@ -3110,6 +3146,8 @@ class dashboard(generic.FhemModule):
             await self.appliance_seen(message)
         elif kind == "appliance_done_by" and not tablet.get("readonly"):
             await self.set_appliance_done_by(tablet, message)
+        elif kind == "appliance_program_name" and not tablet.get("readonly"):
+            await self.set_appliance_program_name(tablet, message)
         elif kind == "setup":
             place = message.get("place")
             if place in PLACES:
