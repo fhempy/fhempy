@@ -157,7 +157,7 @@ yt-dlp = "==2026.12.12"
 zxing-cpp = "==3.2.2"
 
 [tool.poetry.group.dev.dependencies]
-tox = "4.68.4"
+tox = "4.71.0"
 pytest = "9.2.0"
 pytest-env = "1.8.8"
 pytest-mock = "3.17.0"
