@@ -530,6 +530,15 @@
   "icon": "🔄"
  },
  {
+  "id": "ventilation",
+  "title": "Ventilation hints",
+  "description": "Tells when airing a room helps (humidity inside against outside, CO2, cooling) and when not, and warns about windows open too long. Finds sensors and windows by itself",
+  "category": "home",
+  "name": "lueften",
+  "single": true,
+  "icon": "🪟"
+ },
+ {
   "id": "esphome",
   "title": "ESPHome",
   "description": "Installs and starts the ESPHome dashboard for easy ESPHome device management",
@@ -597,6 +606,26 @@
     "label": "Bluetooth address (MAC)",
     "placeholder": "AA:BB:CC:DD:EE:FF",
     "help": "Bluetooth address, e.g. A4:C1:38:12:34:56. Autodiscovery finds most devices on its own."
+   }
+  ]
+ },
+ {
+  "id": "esphome_device",
+  "title": "ESPHome device",
+  "description": "ESPHome devices directly in FHEM without MQTT: sensors, relays, lights, blinds, thermostats",
+  "category": "home",
+  "name": "esp",
+  "logo": "esphome.png",
+  "params": [
+   {
+    "label": "Host",
+    "placeholder": "my-esp.local",
+    "help": "Hostname or IP of the ESP, autodiscovery finds it on its own"
+   },
+   {
+    "label": "Encryption key",
+    "help": "API encryption key of the ESPHome YAML (api: encryption: key:), empty if none",
+    "optional": true
    }
   ]
  },

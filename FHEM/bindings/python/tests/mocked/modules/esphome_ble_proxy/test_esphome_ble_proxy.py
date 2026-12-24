@@ -43,6 +43,12 @@ class FakeCli:
     async def device_info(self):
         return device_info()
 
+    async def list_entities_services(self):
+        return [], []
+
+    async def disconnect(self):
+        """the connection is closed"""
+
     def advertise(self, address=THERMOSTAT, rssi=-60, data=ADV_DATA):
         from aioesphomeapi.api_pb2 import (
             BluetoothLERawAdvertisement,
@@ -383,16 +389,17 @@ async def test_ble_monitor_parses_proxy_advertisements(mocker):
 @pytest.mark.asyncio
 async def test_define_registers_proxy(proxy_env, mocker):
     ble_proxy, _ = proxy_env
+    from fhempy.lib.core import esphome_api
     from fhempy.lib.esphome_ble_proxy import esphome_ble_proxy as module
 
     mock_fhem.readings.pop("testproxy", None)
     cli = FakeCli()
-    mocker.patch.object(module, "APIClient", return_value=cli)
+    mocker.patch.object(esphome_api, "APIClient", return_value=cli)
     reconnect = mocker.MagicMock()
     reconnect.start = mocker.AsyncMock()
     reconnect.stop = mocker.AsyncMock()
-    logic = mocker.patch.object(module, "ReconnectLogic", return_value=reconnect)
-    mocker.patch.object(module.zeroconf, "get_instance")
+    logic = mocker.patch.object(esphome_api, "ReconnectLogic", return_value=reconnect)
+    mocker.patch.object(esphome_api.zeroconf, "get_instance")
     hash = {"NAME": "testproxy", "FHEMPYTYPE": "esphome_ble_proxy"}
     device = module.esphome_ble_proxy(logger)
 
@@ -425,15 +432,16 @@ async def test_define_registers_proxy(proxy_env, mocker):
 
 @pytest.mark.asyncio
 async def test_define_with_padded_base64_key(proxy_env, mocker):
+    from fhempy.lib.core import esphome_api
     from fhempy.lib.esphome_ble_proxy import esphome_ble_proxy as module
 
     mock_fhem.readings.pop("testproxy", None)
-    client = mocker.patch.object(module, "APIClient", return_value=FakeCli())
+    client = mocker.patch.object(esphome_api, "APIClient", return_value=FakeCli())
     reconnect = mocker.MagicMock()
     reconnect.start = mocker.AsyncMock()
     reconnect.stop = mocker.AsyncMock()
-    mocker.patch.object(module, "ReconnectLogic", return_value=reconnect)
-    mocker.patch.object(module.zeroconf, "get_instance")
+    mocker.patch.object(esphome_api, "ReconnectLogic", return_value=reconnect)
+    mocker.patch.object(esphome_api.zeroconf, "get_instance")
     hash = {"NAME": "testproxy", "FHEMPYTYPE": "esphome_ble_proxy"}
     device = module.esphome_ble_proxy(logger)
     key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
@@ -452,28 +460,25 @@ async def test_define_with_padded_base64_key(proxy_env, mocker):
 
 
 def test_define_usage():
-    from fhempy.lib.esphome_ble_proxy.esphome_ble_proxy import (
-        _encryption_key,
-        _parse_host,
-        esphome_ble_proxy,
-    )
+    from fhempy.lib.core.esphome_api import encryption_key, parse_host
+    from fhempy.lib.esphome_ble_proxy.esphome_ble_proxy import esphome_ble_proxy
 
     assert esphome_ble_proxy.validate_define(["a", "fhempy", "x"], {})
     assert esphome_ble_proxy.validate_define(["a", "fhempy", "x", "host"], {}) is None
-    assert _parse_host("bt-proxy.local") == ("bt-proxy.local", 6053)
+    assert parse_host("bt-proxy.local") == ("bt-proxy.local", 6053)
 
     base = ["a", "fhempy", "esphome_ble_proxy", "host"]
     key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
     # FHEM's parseParams() moves words containing "=" into argsh
     argsh = {key[:-1]: ""}
     assert esphome_ble_proxy.validate_define(base, argsh) is None
-    assert _encryption_key(base, argsh) == key
-    assert _encryption_key(base, {"abc": "="}) == "abc=="
-    assert _encryption_key(base + ["plainkey"], {}) == "plainkey"
-    assert _encryption_key(base, {}) is None
+    assert encryption_key(base, argsh) == key
+    assert encryption_key(base, {"abc": "="}) == "abc=="
+    assert encryption_key(base + ["plainkey"], {}) == "plainkey"
+    assert encryption_key(base, {}) is None
     assert esphome_ble_proxy.validate_define(base + ["k"], {"x": ""})
     assert esphome_ble_proxy.validate_define(base, {"x": "", "y": ""})
-    assert _parse_host("192.168.1.5:6054") == ("192.168.1.5", 6054)
+    assert parse_host("192.168.1.5:6054") == ("192.168.1.5", 6054)
 
 
 def test_proxy_stays_in_fhempy_process(tmp_path):

@@ -50,7 +50,8 @@ Settings work with iO brushes. Older brushes only show their values.
 | `pressure` | normal, high or none (not brushing) |
 | `sector`, `sectors` | Pacer sector while brushing and number of sectors |
 | `smiley` | Face on the display after brushing |
-| `sessions_today` | Brushing sessions today (at least 10 seconds) |
+| `sessions_today` | Brushing sessions today (at least 10 seconds). A session fhempy didn't receive is counted when it is read from the brush (only the last one is stored) |
+| `last_brushed` | End of the last brushing session |
 | `batteryPercent`, `battery` | Battery in % and ok/low |
 | `battery_runtime` | Brushing minutes left on this charge (iO) |
 | `last_session_start`, `last_session_duration`, `last_session_target`, `last_session_mode`, `last_session_high_pressure`, `last_session_battery` | The last session stored in the brush (iO): start, seconds brushed, target, mode, seconds with too much pressure, battery at the end |

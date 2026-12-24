@@ -1,5 +1,49 @@
 [
  {
+  "id": "fresh_ui",
+  "version": "2.36.7",
+  "date": "2026-12-24",
+  "changes": [
+   "Change several devices at once",
+   "History of definitions and attributes with undo",
+   "Why did a device switch",
+   "One type scale and the same structure on all pages"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
+  "id": "esphome_device",
+  "version": "2.36.0",
+  "date": "2026-12-22",
+  "changes": [
+   "ESPHome devices directly in FHEM without MQTT"
+  ],
+  "added": {
+   "version": "2.36.0",
+   "date": "2026-12-22"
+  },
+  "new": true
+ },
+ {
+  "id": "oralb",
+  "version": "2.35.2",
+  "date": "2026-12-22",
+  "changes": [
+   "No empty last session, versions don't alternate, modes keep off",
+   "Sessions_today counts sessions fhempy didn't receive",
+   "Settings stuck while the brush shows state 9, report weak signal"
+  ],
+  "added": {
+   "version": "2.35.0",
+   "date": "2026-12-21"
+  },
+  "new": false
+ },
+ {
   "id": "ble_monitor",
   "version": "2.35.1",
   "date": "2026-12-21",
@@ -111,19 +155,6 @@
   "new": false
  },
  {
-  "id": "fresh_ui",
-  "version": "2.35.1",
-  "date": "2026-12-21",
-  "changes": [
-   "Rooms at a glance, pages without reload, confirmed commands"
-  ],
-  "added": {
-   "version": "2.34.0",
-   "date": "2026-12-19"
-  },
-  "new": false
- },
- {
   "id": "matter",
   "version": "2.35.1",
   "date": "2026-12-21",
@@ -135,19 +166,6 @@
    "date": "2026-10-16"
   },
   "new": false
- },
- {
-  "id": "oralb",
-  "version": "2.35.0",
-  "date": "2026-12-21",
-  "changes": [
-   "New module for Oral-B Bluetooth toothbrushes"
-  ],
-  "added": {
-   "version": "2.35.0",
-   "date": "2026-12-21"
-  },
-  "new": true
  },
  {
   "id": "openwrt",
@@ -472,20 +490,6 @@
   "added": {
    "version": "0.1.301",
    "date": "2022-05-01"
-  },
-  "new": false
- },
- {
-  "id": "goodwe",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the inverter doesn't answer",
-   "Drop unused import"
-  ],
-  "added": {
-   "version": "0.1.629",
-   "date": "2023-03-12"
   },
   "new": false
  }

@@ -5,6 +5,7 @@ import importlib
 import inspect
 import logging
 import os
+import re
 import secrets
 import socket
 import sys
@@ -923,7 +924,27 @@ def _convert_command_params(configs, params):
     return params
 
 
+_NAMED_ARGUMENT = re.compile(r"^\w+$")
+
+
+def _restore_split_values(args, argsh):
+    # FHEM's parseParams turns every word with "=" into a named argument, so
+    # a URL like https://host/?a=b arrives as {"https://host/?a": "b"}. Only
+    # word keys can be real named arguments; give the rest back as values.
+    named = {}
+    values = []
+    for key, value in argsh.items():
+        if _NAMED_ARGUMENT.match(str(key)):
+            named[key] = value
+        else:
+            values.append(f"{key}={value}")
+    if not values:
+        return args, argsh
+    return list(args) + values, named
+
+
 async def _handle_command(command_type, command_config, obj, hash, args, argsh):
+    args, argsh = _restore_split_values(args, argsh or {})
     if len(args) < 2 or (not argsh and args[1] == "?"):
         return _command_options(command_config)
 

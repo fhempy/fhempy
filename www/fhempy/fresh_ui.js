@@ -1,12 +1,14 @@
 /* Fresh UI (fhempy module fresh_ui).
    FHEMWEB loads this script on every page as extension (FWEXT). It draws a
    new layout around the page FHEMWEB delivered: sidebar, rooms as cards,
-   device pages with tabs, command bar (Ctrl+K), event monitor and settings.
+   clear device pages, own plots, command bar (Ctrl+K), event monitor and settings.
    Data comes from FHEMWEB itself (jsonlist2, set/attr commands, its
    longpoll), so the module only gives the settings in the script url and
    answers the command bar. Pages this script does not know are shown as
    FHEMWEB made them, inside the new layout. ?fresh_ui=off shows a page classic.
-   Icons: Lucide (ISC license, https://lucide.dev). */
+   Look: Material Design 3, all colours come from one accent colour.
+   Icons: Material Symbols (Apache License 2.0, https://fonts.google.com/icons).
+   Font: Roboto Flex (SIL Open Font License 1.1). */
 /* global FW_widgets, FW_longpoll, FW_replaceWidgets */
 (function () {
   "use strict";
@@ -24,7 +26,9 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CSS_HASH = "df79952c80";
+  var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
+  var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
+  var CSS_HASH = "3b025b2993";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -32,6 +36,9 @@
   } catch (e) { /* defaults */ }
   CFG.instances = CFG.instances || {};
   CFG.favorites = CFG.favorites || [];
+  CFG.pages = CFG.pages || [];
+  // the lists of devices behind "set <fresh_ui> ignore <device> <what>"
+  var IGNORE = { unreachable: "ignored", open: "ignored_open", battery: "ignored_battery", temperature: "no_temp" };
 
   var DEFAULTS = { enabled: true, theme: "auto", accent: "blue", density: "comfortable" };
   var html = document.documentElement;
@@ -48,143 +55,275 @@
   if (guess && guess.enabled === false) return;
   html.classList.add("fhth", "fhth-boot");
   var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  var phoneQuery = window.matchMedia ? window.matchMedia("(max-width: 760px)") : { matches: false };
+  var phoneQuery = window.matchMedia ? window.matchMedia("(max-width:760px), (max-width:1000px) and (max-height:500px)") : { matches: false };
+  var ACCENT_COLORS = { blue: "#3462f0", violet: "#7c5cff", teal: "#0d9488", green: "#16a34a", orange: "#ea580c", pink: "#db2777" };
+  function accentHex(accent) { return ACCENT_COLORS[accent] || (/^#[0-9a-f]{6}$/i.test(accent) ? accent : ACCENT_COLORS.blue); }
+  /* Material Design 3: every colour is a tone (0 black .. 100 white) of the accent
+     colour. Text and its ground are at least 50 tones apart, which keeps it
+     readable with any accent. Computed in OKLCH, the tone is the L* of CIELAB. */
+  var TONES = {
+    // name: [palette, tone in light, tone in dark]
+    "primary": ["p", 40, 80], "on-primary": ["p", 100, 20], "primary-container": ["p", 90, 30], "on-primary-container": ["p", 30, 90],
+    "secondary-container": ["s", 90, 30], "on-secondary-container": ["s", 30, 90], "tertiary-container": ["t", 90, 30], "on-tertiary-container": ["t", 30, 90],
+    "surface": ["n", 98, 6], "lowest": ["n", 100, 4], "low": ["n", 96, 10], "container": ["n", 94, 12], "high": ["n", 92, 17], "highest": ["n", 90, 22],
+    "on-surface": ["n", 10, 90], "on-surface-variant": ["v", 30, 80], "outline": ["v", 50, 60], "outline-variant": ["v", 80, 30], "second": ["q", 50, 75]
+  };
+  function linear(x) { return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }
+  function hueChroma(hex) {
+    var c = [1, 3, 5].map(function (i) { return linear(parseInt(hex.slice(i, i + 2), 16) / 255); });
+    var l = Math.cbrt(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]), m = Math.cbrt(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]), s = Math.cbrt(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]);
+    var a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return { h: Math.atan2(b, a), c: Math.sqrt(a * a + b * b) };
+  }
+  function toneRgb(L, chroma, hue) {
+    var a = chroma * Math.cos(hue), b = chroma * Math.sin(hue);
+    var l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3), m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3), s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  }
+  function tone(hue, chroma, T) {
+    var want = T > 8 ? Math.pow((T + 16) / 116, 3) : T / 903.3, rgb = [0, 0, 0];
+    // as colourful as the screen can show at this tone
+    for (var c = chroma, i = 0; i < 40; i++, c *= 0.9) {
+      var lo = 0, hi = 1.1;
+      for (var k = 0; k < 18; k++) {
+        var mid = (lo + hi) / 2;
+        rgb = toneRgb(mid, c, hue);
+        if (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] < want) lo = mid; else hi = mid;
+      }
+      if (Math.min.apply(null, rgb) > -0.002 && Math.max.apply(null, rgb) < 1.002) break;
+    }
+    return "#" + rgb.map(function (x) {
+      x = Math.min(1, Math.max(0, x));
+      x = Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055));
+      return (x < 16 ? "0" : "") + x.toString(16);
+    }).join("");
+  }
+  function schemeOf(accent, dark) {
+    var seed = hueChroma(accentHex(accent)), grey = seed.c < 0.03, out = {};
+    var chroma = { p: grey ? seed.c : Math.max(0.19, seed.c), s: grey ? 0.004 : 0.035, t: grey ? 0.01 : 0.07, q: 0.14, n: grey ? 0.001 : 0.008, v: grey ? 0.002 : 0.016 };
+    Object.keys(TONES).forEach(function (k) { var x = TONES[k]; out[k] = tone(seed.h + (x[0] === "t" ? 1.05 : x[0] === "q" ? Math.PI : 0), chroma[x[0]], x[dark ? 2 : 1]); });
+    return out;
+  }
+  var painted = "", barColour = "";
+  function paint(accent, dark) {
+    if (painted === accent + dark) return;
+    painted = accent + dark;
+    var scheme = schemeOf(accent, dark), bar = document.querySelector("meta[name=theme-color]");
+    Object.keys(scheme).forEach(function (k) { html.style.setProperty("--md-" + k, scheme[k]); });
+    // the bar of the phone's browser
+    if (!bar) { bar = document.createElement("meta"); bar.name = "theme-color"; document.head.appendChild(bar); }
+    bar.content = barColour = scheme[dark ? "surface" : "low"];
+  }
   function applyLook(inst) {
     inst = Object.assign({}, DEFAULTS, inst || {});
     var dark = inst.theme === "dark" || (inst.theme === "auto" && darkQuery && darkQuery.matches);
     html.classList.toggle("fhth-dark", !!dark);
-    ["violet", "teal", "green", "orange", "pink"].forEach(function (a) { html.classList.toggle("fhth-accent-" + a, inst.accent === a); });
+    paint(inst.accent, !!dark);
     html.classList.toggle("fhth-compact", inst.density === "compact");
   }
   applyLook(guess);
+  /* The style of FHEMWEB sets the viewport and the colour of the phone's status
+     bar only in its ready function: too late for the first picture and with its
+     own colour. The tags of Fresh UI come first and stay the only ones. */
+  var headTags = (function () {
+    var own = document.querySelector("meta[name=viewport]");
+    if (!own) {
+      own = document.createElement("meta");
+      own.name = "viewport";
+      own.content = "width=device-width, initial-scale=1.0, user-scalable=1";
+      document.head.appendChild(own);
+    }
+    function tidy() {
+      if (!html.classList.contains("fhth")) return;
+      document.querySelectorAll("meta[name=viewport]").forEach(function (m) { if (m !== own) m.remove(); });
+      var bars = document.querySelectorAll("meta[name=theme-color]");
+      if (bars.length === 1 && bars[0].content === barColour) return;
+      bars.forEach(function (m, i) { if (i) m.remove(); else m.content = barColour; });
+    }
+    var watch = new MutationObserver(tidy);
+    watch.observe(document.head, { childList: true });
+    return watch;
+  })();
+  /* The ready functions of FHEMWEB and other modules take most of the time until
+     the first picture. They wait until the page of Fresh UI is painted. */
+  var release = (function () {
+    var held = !!(window.jQuery && window.jQuery.holdReady && !window.jQuery.isReady);
+    if (!held) return function () { return null; };
+    window.jQuery.holdReady(true);
+    // whatever happens to this script, FHEMWEB starts
+    var timer = null;
+    function letGo() {
+      if (!held) return;
+      held = false;
+      clearTimeout(timer);
+      window.jQuery.holdReady(false);
+    }
+    document.addEventListener("DOMContentLoaded", function () { timer = setTimeout(letGo, 1000); });
+    return letGo;
+  })();
+  /* fn after the next picture is on the screen (at once in a hidden tab) */
+  function afterPaint(fn) {
+    var done = false, run = function () { if (!done) { done = true; fn(); } };
+    if (document.hidden) { run(); return; }
+    requestAnimationFrame(function () { setTimeout(run, 0); });
+    setTimeout(run, 250);
+  }
   var root = (document.head && document.head.getAttribute("root")) || "/fhem";
   var cssLink = document.createElement("link");
   cssLink.rel = "stylesheet";
   cssLink.href = root + "/fhempy/fresh_ui.css?v=" + encodeURIComponent(VERSION) + "&h=" + CSS_HASH;
   document.head.appendChild(cssLink);
+  // the style sheet names the font: asked for now it is there with the first text
+  var fontLink = document.createElement("link");
+  fontLink.rel = "preload";
+  fontLink.as = "font";
+  fontLink.type = "font/woff2";
+  fontLink.crossOrigin = "anonymous";
+  fontLink.href = root + "/fhempy/fresh_ui.woff2";
+  document.head.appendChild(fontLink);
+  /* fn as soon as the page has its style */
+  function styled(fn) {
+    if (cssLink.sheet) { fn(); return; }
+    cssLink.addEventListener("load", fn);
+    cssLink.addEventListener("error", fn);
+  }
   var bootTimer = setTimeout(function () { html.classList.remove("fhth-boot"); }, 4000);
 
   var ICONS = {
-    "house": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-    "star": '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/>',
-    "search": '<path d="m21 21-4.34-4.34"/> <circle cx="11" cy="11" r="8"/>',
-    "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1"/> <rect width="7" height="7" x="14" y="3" rx="1"/> <rect width="7" height="7" x="14" y="14" rx="1"/> <rect width="7" height="7" x="3" y="14" rx="1"/>',
-    "workflow": '<rect width="8" height="8" x="3" y="3" rx="2"/> <path d="M7 11v4a2 2 0 0 0 2 2h4"/> <rect width="8" height="8" x="13" y="13" rx="2"/>',
-    "activity": '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
-    "chart-line": '<path d="M3 3v16a2 2 0 0 0 2 2h16"/> <path d="m19 9-5 5-4-4-3 3"/>',
-    "settings": '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/> <circle cx="12" cy="12" r="3"/>',
-    "sun-moon": '<path d="M12 2v2"/> <path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/> <path d="M16 12a4 4 0 0 0-4-4"/> <path d="m19 5-1.256 1.256"/> <path d="M20 12h2"/>',
-    "sun": '<circle cx="12" cy="12" r="4"/> <path d="M12 2v2"/> <path d="M12 20v2"/> <path d="m4.93 4.93 1.41 1.41"/> <path d="m17.66 17.66 1.41 1.41"/> <path d="M2 12h2"/> <path d="M20 12h2"/> <path d="m6.34 17.66-1.41 1.41"/> <path d="m19.07 4.93-1.41 1.41"/>',
-    "moon": '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
-    "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/> <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
-    "plus": '<path d="M5 12h14"/> <path d="M12 5v14"/>',
-    "chevron-right": '<path d="m9 18 6-6-6-6"/>',
-    "chevron-down": '<path d="m6 9 6 6 6-6"/>',
-    "chevron-left": '<path d="m15 18-6-6 6-6"/>',
-    "chevron-up": '<path d="m18 15-6-6-6 6"/>',
-    "ellipsis": '<circle cx="12" cy="12" r="1"/> <circle cx="19" cy="12" r="1"/> <circle cx="5" cy="12" r="1"/>',
-    "pencil": '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/> <path d="m15 5 4 4"/>',
-    "copy": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/> <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
-    "trash-2": '<path d="M10 11v6"/> <path d="M14 11v6"/> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/> <path d="M3 6h18"/> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
-    "lightbulb": '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/> <path d="M9 18h6"/> <path d="M10 22h4"/>',
-    "lamp-floor": '<path d="M12 10v12"/> <path d="M17.929 7.629A1 1 0 0 1 17 9H7a1 1 0 0 1-.928-1.371l2-5A1 1 0 0 1 9 2h6a1 1 0 0 1 .928.629z"/> <path d="M9 22h6"/>',
-    "blinds": '<path d="M3 3h18"/> <path d="M20 7H8"/> <path d="M20 11H8"/> <path d="M10 19h10"/> <path d="M8 15h12"/> <path d="M4 3v14"/> <circle cx="4" cy="19" r="2"/>',
-    "thermometer": '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0"/>',
-    "droplets": '<path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05"/> <path d="M12.56 6.6A11 11 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"/>',
-    "door-open": '<path d="M10 21H2"/> <path d="M10 3H7a2 2 0 0 0-2 2v16"/> <path d="M14 12h.01"/> <path d="M19 21V5a2 2 0 0 0-1.675-1.974l-6.163-1.013A1 1 0 0 0 10 3v18a1 1 0 0 0 1.124.992z"/> <path d="M22 21h-3"/>',
-    "door-closed": '<path d="M19 21V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v16"/> <path d="M2 21h20"/> <path d="M9 12h.01"/>',
-    "wind": '<path d="M12.8 19.6A2 2 0 1 0 14 16H2"/> <path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/> <path d="M9.8 4.4A2 2 0 1 1 11 8H2"/>',
-    "plug": '<path d="M12 22v-5"/> <path d="M15 8V2"/> <path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/> <path d="M9 8V2"/>',
-    "zap": '<path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/>',
-    "speaker": '<rect width="16" height="20" x="4" y="2" rx="2"/> <path d="M12 6h.01"/> <circle cx="12" cy="14" r="4"/> <path d="M12 14h.01"/>',
-    "tv": '<path d="m17 2-5 5-5-5"/> <rect width="20" height="15" x="2" y="7" rx="2"/>',
-    "power": '<path d="M12 2v10"/> <path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
-    "sofa": '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/> <path d="M2 16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/> <path d="M4 18v2"/> <path d="M20 18v2"/> <path d="M12 4v9"/>',
-    "cooking-pot": '<path d="M2 12h20"/> <path d="M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8"/> <path d="m4 8 16-4"/> <path d="m8.86 6.78-.45-1.81a2 2 0 0 1 1.45-2.43l1.94-.48a2 2 0 0 1 2.43 1.46l.45 1.8"/>',
-    "bed-double": '<path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8"/> <path d="M4 10V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4"/> <path d="M12 4v6"/> <path d="M2 18h20"/>',
-    "bath": '<path d="M10 4 8 6"/> <path d="M17 19v2"/> <path d="M2 12h20"/> <path d="M7 19v2"/> <path d="M9 5 7.621 3.621A2.121 2.121 0 0 0 4 5v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>',
-    "briefcase": '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/> <rect width="20" height="14" x="2" y="6" rx="2"/>',
-    "trees": '<path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0"/> <path d="M7 16v6"/> <path d="M13 19v3"/> <path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5"/>',
-    "car": '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/> <circle cx="7" cy="17" r="2"/> <path d="M9 17h6"/> <circle cx="17" cy="17" r="2"/>',
-    "baby": '<path d="M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5"/> <path d="M15 12h.01"/> <path d="M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"/> <path d="M9 12h.01"/>',
-    "warehouse": '<path d="M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11"/> <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z"/> <path d="M6 13h12"/> <path d="M6 17h12"/>',
-    "sliders-horizontal": '<path d="M10 5H3"/> <path d="M12 19H3"/> <path d="M14 3v4"/> <path d="M16 17v4"/> <path d="M21 12h-9"/> <path d="M21 19h-5"/> <path d="M21 5h-7"/> <path d="M8 10v4"/> <path d="M8 12H3"/>',
-    "history": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/> <path d="M3 3v5h5"/> <path d="M12 7v5l4 2"/>',
-    "code": '<path d="m16 18 6-6-6-6"/> <path d="m8 6-6 6 6 6"/>',
-    "circle-help": '<circle cx="12" cy="12" r="10"/> <path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"/> <path d="M12 17h.01"/>',
-    "refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/> <path d="M21 3v5h-5"/> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/> <path d="M8 16H3v5"/>',
-    "play": '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
-    "pause": '<rect x="14" y="3" width="5" height="18" rx="1"/> <rect x="5" y="3" width="5" height="18" rx="1"/>',
-    "clock": '<circle cx="12" cy="12" r="10"/> <path d="M12 6v6l4 2"/>',
-    "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/> <path d="M14 2v5a1 1 0 0 0 1 1h5"/> <path d="M10 9H8"/> <path d="M16 13H8"/> <path d="M16 17H8"/>',
-    "external-link": '<path d="M15 3h6v6"/> <path d="M10 14 21 3"/> <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
-    "terminal": '<path d="M12 19h8"/> <path d="m4 17 6-6-6-6"/>',
-    "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/> <path d="M12 9v4"/> <path d="M12 17h.01"/>',
-    "list-filter": '<path d="M2 5h20"/> <path d="M6 12h12"/> <path d="M9 19h6"/>',
-    "user": '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/> <circle cx="12" cy="7" r="4"/>',
-    "layers": '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>',
-    "info": '<circle cx="12" cy="12" r="10"/> <path d="M12 16v-4"/> <path d="M12 8h.01"/>',
-    "palette": '<path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/> <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/> <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/> <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/> <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>',
-    "lock": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/> <path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-    "house-plug": '<path d="M10 12V8.964"/> <path d="M14 12V8.964"/> <path d="M15 12a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-2a1 1 0 0 1 1-1z"/> <path d="M8.5 21H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2v-2"/>',
-    "download": '<path d="M12 15V3"/> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/> <path d="m7 10 5 5 5-5"/>',
-    "shield-check": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/> <path d="m9 12 2 2 4-4"/>',
-    "cpu": '<path d="M12 20v2"/> <path d="M12 2v2"/> <path d="M17 20v2"/> <path d="M17 2v2"/> <path d="M2 12h2"/> <path d="M2 17h2"/> <path d="M2 7h2"/> <path d="M20 12h2"/> <path d="M20 17h2"/> <path d="M20 7h2"/> <path d="M7 20v2"/> <path d="M7 2v2"/> <rect x="4" y="4" width="16" height="16" rx="2"/> <rect x="8" y="8" width="8" height="8" rx="1"/>',
-    "keyboard": '<path d="M10 8h.01"/> <path d="M12 12h.01"/> <path d="M14 8h.01"/> <path d="M16 12h.01"/> <path d="M18 8h.01"/> <path d="M6 8h.01"/> <path d="M7 16h10"/> <path d="M8 12h.01"/> <rect width="20" height="16" x="2" y="4" rx="2"/>',
-    "monitor": '<rect width="20" height="14" x="2" y="3" rx="2"/> <line x1="8" x2="16" y1="21" y2="21"/> <line x1="12" x2="12" y1="17" y2="21"/>',
-    "grip-vertical": '<circle cx="9" cy="12" r="1"/> <circle cx="9" cy="5" r="1"/> <circle cx="9" cy="19" r="1"/> <circle cx="15" cy="12" r="1"/> <circle cx="15" cy="5" r="1"/> <circle cx="15" cy="19" r="1"/>',
-    "eye": '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/> <circle cx="12" cy="12" r="3"/>',
-    "eye-off": '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/> <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/> <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/> <path d="m2 2 20 20"/>',
-    "sparkles": '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/> <path d="M20 2v4"/> <path d="M22 4h-4"/> <circle cx="4" cy="20" r="2"/>',
-    "x": '<path d="M18 6 6 18"/> <path d="m6 6 12 12"/>',
-    "check": '<path d="M20 6 9 17l-5-5"/>',
-    "wifi": '<path d="M12 20h.01"/> <path d="M2 8.82a15 15 0 0 1 20 0"/> <path d="M5 12.859a10 10 0 0 1 14 0"/> <path d="M8.5 16.429a5 5 0 0 1 7 0"/>',
-    "wifi-off": '<path d="M12 20h.01"/> <path d="M8.5 16.429a5 5 0 0 1 7 0"/> <path d="M5 12.859a10 10 0 0 1 5.17-2.69"/> <path d="M19 12.859a10 10 0 0 0-2.007-1.523"/> <path d="M2 8.82a15 15 0 0 1 4.177-2.643"/> <path d="M22 8.82a15 15 0 0 0-11.288-3.764"/> <path d="m2 2 20 20"/>',
-    "gauge": '<path d="m12 14 4-4"/> <path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
-    "flame": '<path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/>',
-    "fan": '<path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618z"/> <path d="M12 12v.01"/>',
-    "music": '<path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"/> <circle cx="18" cy="16" r="3"/> <circle cx="6" cy="19" r="3"/>',
-    "save": '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/> <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/> <path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
-    "menu": '<path d="M4 5h16"/> <path d="M4 12h16"/> <path d="M4 19h16"/>',
-    "radar": '<path d="M19.07 4.93A10 10 0 0 0 6.99 3.34"/> <path d="M4 6h.01"/> <path d="M2.29 9.62a10 10 0 1 0 19.02-1.27"/> <path d="M16.24 7.76a6 6 0 1 0-8.01 8.91"/> <path d="M12 18h.01"/> <path d="M17.99 11.66a6 6 0 0 1-2.22 5.01"/> <circle cx="12" cy="12" r="2"/> <path d="m13.41 10.59 5.66-5.66"/>',
-    "shield": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
-    "box": '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/> <path d="m3.3 7 8.7 5 8.7-5"/> <path d="M12 22V12"/>',
-    "corner-down-left": '<path d="M20 4v7a4 4 0 0 1-4 4H4"/> <path d="m9 10-5 5 5 5"/>',
-    "arrow-up": '<path d="m5 12 7-7 7 7"/> <path d="M12 19V5"/>',
-    "arrow-down": '<path d="M12 5v14"/> <path d="m19 12-7 7-7-7"/>',
-    "square": '<rect width="18" height="18" x="3" y="3" rx="2"/>',
-    "utensils": '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/> <path d="M7 2v20"/> <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7"/>',
-    "shirt": '<path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23"/>',
-    "gamepad-2": '<line x1="6" x2="10" y1="11" y2="11"/> <line x1="8" x2="8" y1="9" y2="13"/> <line x1="15" x2="15.01" y1="12" y2="12"/> <line x1="18" x2="18.01" y1="10" y2="10"/> <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5"/>',
-    "sprout": '<path d="M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3"/> <path d="M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4"/> <path d="M5 21h14"/>',
-    "package-plus": '<path d="M12 22V12"/> <path d="M16 17h6"/> <path d="M19 14v6"/> <path d="M21 10.535V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.675-.955"/> <path d="M3.29 7 12 12l8.71-5"/> <path d="m7.5 4.27 8.997 5.148"/>',
-    "scan-search": '<path d="M3 7V5a2 2 0 0 1 2-2h2"/> <path d="M17 3h2a2 2 0 0 1 2 2v2"/> <path d="M21 17v2a2 2 0 0 1-2 2h-2"/> <path d="M7 21H5a2 2 0 0 1-2-2v-2"/> <circle cx="12" cy="12" r="3"/> <path d="m16 16-1.9-1.9"/>',
-    "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/> <path d="M3 3v5h5"/>',
-    "lock-open": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/> <path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
-    "battery-low": '<path d="M22 14v-4"/> <path d="M6 14v-4"/> <rect x="2" y="6" width="16" height="12" rx="2"/>',
-    "arrow-left": '<path d="m12 19-7-7 7-7"/> <path d="M19 12H5"/>'
+    "corner-down-right": "M535-163q0-12 9-21l141-141H260q-24.75 0-42.37-17.63Q200-360.25 200-385v-385q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v385h426L546-525q-9-9-9-21.5t8.61-21.5q9.39-9 21.39-9.5t21 8.5l191 191q5 5 7 10.13 2 5.14 2 11 0 5.87-2 10.87-2 5-7 10L587-142q-9.07 9-21.53 9-12.47 0-21.47-9-9-9-9-21Z",
+    "arrow-right": "M686-450H190q-13 0-21.5-8.5T160-480q0-13 8.5-21.5T190-510h496L459-737q-9-9-9-21t9-21q9-9 21-9t21 9l278 278q5 5 7 10t2 11q0 6-2 11t-7 10L501-181q-9 9-21 9t-21-9q-9-9-9-21t9-21l227-227Z",
+    "checklist": "m222-299 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-235q-9 9-21 9t-21-9L101-335q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm0-320 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-555q-9 9-21 9t-21-9L101-655q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm328 329q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Zm0-320q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Z",
+    "house": "M220-180h150v-220q0-12.75 8.63-21.38Q387.25-430 400-430h160q12.75 0 21.38 8.62Q590-412.75 590-400v220h150v-390L480-765 220-570v390Zm-60 0v-390q0-14.25 6.38-27 6.37-12.75 17.62-21l260-195q15.68-12 35.84-12Q500-825 516-813l260 195q11.25 8.25 17.63 21 6.37 12.75 6.37 27v390q0 24.75-17.62 42.37Q764.75-120 740-120H560q-12.75 0-21.37-8.63Q530-137.25 530-150v-220H430v220q0 12.75-8.62 21.37Q412.75-120 400-120H220q-24.75 0-42.37-17.63Q160-155.25 160-180Zm320-293Z",
+    "star": "m323-245 157-94 157 95-42-178 138-120-182-16-71-168-71 167-182 16 138 120-42 178Zm157-24L294-157q-8 5-17 4.5t-16-5.5q-7-5-10.5-13t-1.5-18l49-212-164-143q-8-7-9.5-15.5t.5-16.5q2-8 9-13.5t17-6.5l217-19 84-200q4-9 12-13.5t16-4.5q8 0 16 4.5t12 13.5l84 200 217 19q10 1 17 6.5t9 13.5q2 8 .5 16.5T826-544L662-401l49 212q2 10-1.5 18T699-158q-7 5-16 5.5t-17-4.5L480-269Zm0-206Z",
+    "search": "M378-329q-108.16 0-183.08-75Q120-479 120-585t75-181q75-75 181.5-75t181 75Q632-691 632-584.85 632-542 618-502q-14 40-42 75l242 240q9 8.56 9 21.78T818-143q-9 9-22.22 9-13.22 0-21.78-9L533-384q-30 26-69.96 40.5Q423.08-329 378-329Zm-1-60q81.25 0 138.13-57.5Q572-504 572-585t-56.87-138.5Q458.25-781 377-781q-82.08 0-139.54 57.5Q180-666 180-585t57.46 138.5Q294.92-389 377-389Z",
+    "layout-grid": "M180-510q-24.75 0-42.37-17.63Q120-545.25 120-570v-210q0-24.75 17.63-42.38Q155.25-840 180-840h210q24.75 0 42.38 17.62Q450-804.75 450-780v210q0 24.75-17.62 42.37Q414.75-510 390-510H180Zm0 390q-24.75 0-42.37-17.63Q120-155.25 120-180v-210q0-24.75 17.63-42.38Q155.25-450 180-450h210q24.75 0 42.38 17.62Q450-414.75 450-390v210q0 24.75-17.62 42.37Q414.75-120 390-120H180Zm390-390q-24.75 0-42.37-17.63Q510-545.25 510-570v-210q0-24.75 17.63-42.38Q545.25-840 570-840h210q24.75 0 42.38 17.62Q840-804.75 840-780v210q0 24.75-17.62 42.37Q804.75-510 780-510H570Zm0 390q-24.75 0-42.37-17.63Q510-155.25 510-180v-210q0-24.75 17.63-42.38Q545.25-450 570-450h210q24.75 0 42.38 17.62Q840-414.75 840-390v210q0 24.75-17.62 42.37Q804.75-120 780-120H570ZM180-570h210v-210H180v210Zm390 0h210v-210H570v210Zm0 390h210v-210H570v210Zm-390 0h210v-210H180v210Zm390-390Zm0 180Zm-180 0Zm0-180Z",
+    "workflow": "M604-180v-65h-94q-24.75 0-42.37-17.63Q450-280.25 450-305v-350h-93v70q0 24.75-17.62 42.37Q321.75-525 297-525H140q-24.75 0-42.37-17.63Q80-560.25 80-585v-195q0-24.75 17.63-42.38Q115.25-840 140-840h157q24.75 0 42.38 17.62Q357-804.75 357-780v65h247v-65q0-24.75 17.63-42.38Q639.25-840 664-840h156q24.75 0 42.38 17.62Q880-804.75 880-780v195q0 24.75-17.62 42.37Q844.75-525 820-525H664q-24.75 0-42.37-17.63Q604-560.25 604-585v-70h-94v350h94v-70q0-24.75 17.63-42.38Q639.25-435 664-435h156q24.75 0 42.38 17.62Q880-399.75 880-375v195q0 24.75-17.62 42.37Q844.75-120 820-120H664q-24.75 0-42.37-17.63Q604-155.25 604-180ZM140-780v195-195Zm524 405v195-195Zm0-405v195-195Zm0 195h156v-195H664v195Zm0 405h156v-195H664v195ZM140-585h157v-195H140v195Z",
+    "activity": "M128.5-128.63Q120-137.25 120-150v-46q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v46q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Zm165 0Q285-137.25 285-150v-206q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v206q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Zm165 0Q450-137.25 450-150v-146q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v146q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Zm165 0Q615-137.25 615-150v-246q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v246q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Zm165 0Q780-137.25 780-150v-366q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v366q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63ZM559.5-499q-11.5 0-22.46-4.7-10.97-4.69-20.04-13.3L400-634 172-407q-9.07 9-21.53 8.5-12.47-.5-21.34-9.5-8.13-9-8.63-21t8.5-21l229-227q9.07-8.87 20.04-12.93Q389-694 400-694t22.34 4.07Q433.68-685.87 442-677l118 118 229-229q9-9 21-9t20.87 9q8.13 9 8.63 21t-8.5 21L602-517q-8 9-19.5 13.5t-23 4.5Z",
+    "chart-line": "M93-266q0-13 10-23l234-234q17-17 42.5-17.5T422-523l118 118 278-312q8-9 20.5-10t21.5 8q8 8 8.5 20t-7.5 21L582-363q-17 20-43 20.5T495-360L380-474 149-243q-10 10-23 10t-23-10q-10-10-10-23Z",
+    "settings": "M421-80q-14 0-25-9t-13-23l-15-94q-19-7-40-19t-37-25l-86 40q-14 6-28 1.5T155-226L97-330q-8-13-4.5-27t15.5-23l80-59q-2-9-2.5-20.5T185-480q0-9 .5-20.5T188-521l-80-59q-12-9-15.5-23t4.5-27l58-104q8-13 22-17.5t28 1.5l86 40q16-13 37-25t40-18l15-95q2-14 13-23t25-9h118q14 0 25 9t13 23l15 94q19 7 40.5 18.5T669-710l86-40q14-6 27.5-1.5T804-734l59 104q8 13 4.5 27.5T852-580l-80 57q2 10 2.5 21.5t.5 21.5q0 10-.5 21t-2.5 21l80 58q12 8 15.5 22.5T863-330l-58 104q-8 13-22 17.5t-28-1.5l-86-40q-16 13-36.5 25.5T592-206l-15 94q-2 14-13 23t-25 9H421Zm15-60h88l14-112q33-8 62.5-25t53.5-41l106 46 40-72-94-69q4-17 6.5-33.5T715-480q0-17-2-33.5t-7-33.5l94-69-40-72-106 46q-23-26-52-43.5T538-708l-14-112h-88l-14 112q-34 7-63.5 24T306-642l-106-46-40 72 94 69q-4 17-6.5 33.5T245-480q0 17 2.5 33.5T254-413l-94 69 40 72 106-46q24 24 53.5 41t62.5 25l14 112Zm44-210q54 0 92-38t38-92q0-54-38-92t-92-38q-54 0-92 38t-38 92q0 54 38 92t92 38Zm0-130Z",
+    "sun-moon": "M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80t-156-31.5ZM500-140q137-10 228.5-106T820-480q0-138-91.5-234T500-820v680Z",
+    "sun": "M579-380.76q41-40.77 41-99Q620-538 579.24-579q-40.77-41-99-41Q422-620 381-579.24q-41 40.77-41 99Q340-422 380.76-381q40.77 41 99 41Q538-340 579-380.76ZM338.5-338.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM70-450q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32Q57.25-510 70-510h100q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H70Zm720 0q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h100q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H790ZM458.5-768.63Q450-777.25 450-790v-100q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v100q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Zm0 720Q450-57.25 450-70v-100q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v100q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63ZM240-678l-57-56q-9-9-8.63-21.6.37-12.61 8.53-21.5 8.89-8.9 21.5-8.9 12.6 0 21.6 9l56 57q8 9 8 21t-8 20.5q-8 8.5-20.5 8.5t-21.5-8Zm494 495-56-57q-8-9-8-21.38 0-12.37 8.5-20.62 8.5-9 20.5-9t21 9l57 56q9 9 8.63 21.6-.37 12.61-8.53 21.5-8.89 8.9-21.5 8.9-12.6 0-21.6-9Zm-56-495q-9-9-9-21t9-21l56-57q9-9 21.6-8.63 12.61.37 21.5 8.53 8.9 8.89 8.9 21.5 0 12.6-9 21.6l-57 56q-8 8-20.36 8-12.37 0-21.64-8ZM182.9-182.9q-8.9-8.89-8.9-21.5 0-12.6 9-21.6l57-56q8.8-9 20.9-9 12.1 0 20.71 9 9.39 9 9.39 21t-9 21l-56 57q-9 9-21.6 8.63-12.61-.37-21.5-8.53ZM480-480Z",
+    "moon": "M480-120q-150 0-255-105T120-480q0-135 79.5-229T408-830q20-5 34-1t22 15q8 10 7.5 25t-8.5 35q-9 23-14 47t-5 49q0 90 63 153t153 63q25 0 48.5-4.5T754-461q22-8 38-7t26 9q10 8 13 23t-2 36q-27 121-121 200.5T480-120Zm0-60q109 0 190-67.5T771-406q-25 11-53.5 16.5T660-384q-115 0-195.5-80.5T384-660q0-24 5-51.5t18-62.5q-98 27-162.5 109.5T180-480q0 125 87.5 212.5T480-180Zm-4-297Z",
+    "bell": "M190-200q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h50v-304q0-84 49.5-150.5T420-798v-22q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v22q81 17 130.5 83.5T720-564v304h50q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H190Zm290-302Zm0 422q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM300-260h360v-304q0-75-52.5-127.5T480-744q-75 0-127.5 52.5T300-564v304Z",
+    "expand": "M150-120q-12.75 0-21.37-8.63Q120-137.25 120-150v-240q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v168l558-558H570q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h240q12.75 0 21.38 8.62Q840-822.75 840-810v240q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-168L222-180h168q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Z",
+    "plus": "M450-450H230q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h220v-220q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v220h220q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H510v220q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-220Z",
+    "chevron-right": "M530-481 353-658q-9-9-8.5-21t9.5-21q9-9 21.5-9t21.5 9l198 198q5 5 7 10t2 11q0 6-2 11t-7 10L396-261q-9 9-21 8.5t-21-9.5q-9-9-9-21.5t9-21.5l176-176Z",
+    "chevron-down": "M469-358q-5-2-10-7L261-563q-9-9-8.5-21.5T262-606q9-9 21.5-9t21.5 9l175 176 176-176q9-9 21-8.5t21 9.5q9 9 9 21.5t-9 21.5L501-365q-5 5-10 7t-11 2q-6 0-11-2Z",
+    "chevron-left": "m406-481 177 177q9 9 8.5 21t-9.5 21q-9 9-21.5 9t-21.5-9L341-460q-5-5-7-10t-2-11q0-6 2-11t7-10l199-199q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L406-481Z",
+    "chevron-up": "M480-554 304-378q-9 9-21 8.5t-21-9.5q-9-9-9-21.5t9-21.5l197-197q9-9 21-9t21 9l198 198q9 9 9 21t-9 21q-9 9-21.5 9t-21.5-9L480-554Z",
+    "ellipsis": "M479.86-160Q460-160 446-174.14t-14-34Q432-228 446.14-242t34-14Q500-256 514-241.86t14 34Q528-188 513.86-174t-34 14Zm0-272Q460-432 446-446.14t-14-34Q432-500 446.14-514t34-14Q500-528 514-513.86t14 34Q528-460 513.86-446t-34 14Zm0-272Q460-704 446-718.14t-14-34Q432-772 446.14-786t34-14Q500-800 514-785.86t14 34Q528-732 513.86-718t-34 14Z",
+    "pencil": "M180-180h44l472-471-44-44-472 471v44Zm-30 60q-13 0-21.5-8.5T120-150v-73q0-12 5-23.5t13-19.5l557-556q8-8 19-12.5t23-4.5q11 0 22 4.5t20 12.5l44 44q9 9 13 20t4 22q0 11-4.5 22.5T823-694L266-138q-8 8-19.5 13t-23.5 5h-73Zm629-617-41-41 41 41Zm-105 64-22-22 44 44-22-22Z",
+    "copy": "M300-200q-24 0-42-18t-18-42v-560q0-24 18-42t42-18h440q24 0 42 18t18 42v560q0 24-18 42t-42 18H300Zm0-60h440v-560H300v560ZM180-80q-24 0-42-18t-18-42v-590q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v590h470q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32Q662.75-80 650-80H180Zm120-180v-560 560Z",
+    "trash-2": "M261-120q-24.75 0-42.37-17.63Q201-155.25 201-180v-570h-11q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h158q0-13 8.63-21.5 8.62-8.5 21.37-8.5h204q12.75 0 21.38 8.62Q612-822.75 612-810h158q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-11v570q0 24.75-17.62 42.37Q723.75-120 699-120H261Zm438-630H261v570h438v-570ZM418.5-274.63q8.5-8.62 8.5-21.37v-339q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v339q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63Zm166 0q8.5-8.62 8.5-21.37v-339q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v339q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63ZM261-750v570-570Z",
+    "lightbulb": "M422.5-103.5Q399-127 399-161h162q0 34-23.5 57.5T480-80q-34 0-57.5-23.5ZM348-223q-13 0-21.5-8.5T318-253q0-13 8.5-21.5T348-283h264q13 0 21.5 8.5T642-253q0 13-8.5 21.5T612-223H348Zm-25-121q-66-43-104.5-107.5T180-597q0-122 89-211t211-89q122 0 211 89t89 211q0 81-38 145.5T637-344H323Z",
+    "lamp-floor": "M459.5-208.63Q451-217.25 451-230v-290H228q-15.45 0-24.73-12.5Q194-545 199-559l86-279q6.11-18.75 22.13-30.38Q323.16-880 343-880h276q19.84 0 35.87 11.62Q670.89-856.75 677-838l86 279q5 14-4.27 26.5Q749.45-520 734-520H511v290q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63ZM268-580h426l-74-240H342l-74 240Zm93 500q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h240q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32Q613.75-80 601-80H361Zm120-620Z",
+    "blinds": "M160-180v-600q0-24.75 17.63-42.38Q195.25-840 220-840h520q24.75 0 42.38 17.62Q800-804.75 800-780v600h50q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H110q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32Q97.25-180 110-180h50Zm60-495h355v-105H220v105Zm0 165h355v-105H220v105Zm0 330h520v-270H635v88q14 8 22 21.5t8 30.5q0 24.86-17.6 42.43T604.9-250q-24.9 0-42.4-17.57T545-310q0-17 8-30.5t22-21.5v-88H220v270Zm415-495h105v-105H635v105Zm0 165h105v-105H635v105Z",
+    "thermometer": "M338.5-138.5Q280-197 280-280q0-51 23-96t68-67v-328q0-45.42 32-77.21Q435-880 480-880t77 31.79q32 31.79 32 77.21v328q45 22 68 67t23 96q0 83-58.5 141.5T480-80q-83 0-141.5-58.5ZM431-515h98v-53h-49v-39h49v-87h-49v-38.5h49V-771q0-20.83-14.12-34.91-14.13-14.09-35-14.09Q459-820 445-805.91q-14 14.08-14 34.91v256Z",
+    "droplets": "M615.5-264.62q14.5-14.62 14.5-35.5 0-20.88-14.62-35.38-14.62-14.5-35.5-14.5-20.88 0-35.38 14.62-14.5 14.62-14.5 35.5 0 20.88 14.62 35.38 14.62 14.5 35.5 14.5 20.88 0 35.38-14.62ZM378-268q12 0 21-9l204-204q9-9 9-21t-9.05-21q-9.06-9-21.5-9-12.45 0-21.45 9L357-319q-9 8.8-9 20.9 0 12.1 9 21.1 9 9 21 9Zm37.5-196.62q14.5-14.62 14.5-35.5 0-20.88-14.62-35.38-14.62-14.5-35.5-14.5-20.88 0-35.38 14.62-14.5 14.62-14.5 35.5 0 20.88 14.62 35.38 14.62 14.5 35.5 14.5 20.88 0 35.38-14.62ZM251.5-174Q160-268 160-408q0-64 29-127.04 29-63.04 72.5-121t94-108.46Q406-815 450-854q7-6 14.57-8.5t15.5-2.5q7.93 0 15.43 2.5T510-854q44 39 94.62 89.7 50.61 50.7 94 108.5Q742-598 771-535q29 63 29 127 0 140-91.5 234T480-80q-137 0-228.5-94ZM666-216.5q74-76.5 74-191.82 0-78.68-66.5-179.18T480-800Q353-688 286.5-587.5T220-408.32Q220-293 294-216.5T480-140q112 0 186-76.5ZM480-480Z",
+    "door-open": "M150-120q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h50v-590q0-24.75 17.63-42.38Q235.25-830 260-830h440q24.75 0 42.38 17.62Q760-794.75 760-770v590h50q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Zm550-60v-590H526v-14q32 5 53 30.5t21 57.5v466q0 21.66-14.18 38.46Q571.64-174.73 550-171v-9h150ZM440.5-450q12.5 0 21-9t8.5-21.5q0-12.5-8.62-21-8.63-8.5-21.38-8.5-12 0-21 8.62-9 8.63-9 21.38 0 12 9 21t21.5 9Z",
+    "door-closed": "M150-120q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h50v-600q0-24 18-42t42-18h440q24 0 42 18t18 42v600h50q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Zm110-60h440v-600H260v600Zm307-269q14.45 0 24.22-9.77Q601-468.55 601-483q0-14.45-9.78-24.23Q581.45-517 567-517t-24.22 9.77Q533-497.45 533-483q0 14.45 9.78 24.23Q552.55-449 567-449ZM260-780v600-600Z",
+    "wind": "M461-160q-38 0-69-22t-41-59q-3-13 6.5-23t23.5-10q11 0 19 7.5t13 18.5q6 14 19.5 21t28.5 7q23 0 38.5-15.5T515-274q0-23-15.5-38.5T461-328H110q-13 0-21.5-8.5T80-358q0-13 8.5-21.5T110-388h351q48 0 81 33t33 81q0 48-33 81t-81 33ZM110-568q-13 0-21.5-8.5T80-598q0-13 8.5-21.5T110-628h513q32 0 54-22t22-54q0-32-22-54t-54-22q-23 0-42 12t-26 33q-4 11-12.5 19t-19.5 8q-14 0-22.5-9.5T495-740q11-45 46.5-72.5T623-840q57 0 96.5 39.5T759-704q0 57-39.5 96.5T623-568H110Zm670 321q-13 2-22.5-6.5T748-276q0-11 8-19.5t19-12.5q22-7 33.5-26t11.5-42q0-30-21-51t-51-21H110q-13 0-21.5-8.5T80-478q0-13 8.5-21.5T110-508h638q55 0 93.5 38.5T880-376q0 47-27.5 83T780-247Z",
+    "plug": "M442-180h76v-82l142-156v-191H300v191l142 155.7v82.3Zm-60 30v-88L256-377q-7.65-7.86-11.83-18.21Q240-405.57 240-417v-192q0-24.75 17.63-42.38Q275.25-669 300-669h72l-30 30v-171q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v141h156v-141q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v171l-30-30h72q24.75 0 42.38 17.62Q720-633.75 720-609v192q0 11.43-4.17 21.79Q711.65-384.86 704-377L578-238v88q0 12.75-8.62 21.37Q560.75-120 548-120H412q-12.75 0-21.37-8.63Q382-137.25 382-150Zm98-245Z",
+    "tag": "M140-160q-24.75 0-42.37-17.63Q80-195.25 80-220v-520q0-24.75 17.63-42.38Q115.25-800 140-800h471q14.25 0 27 6.37 12.75 6.38 21 17.63l195 260q12 15.68 12 35.84Q866-460 854-444L660-184q-8.25 11.25-21 17.62-12.75 6.38-27 6.38H140Zm0-60h471l195-260-195-260H140v520Zm333-260Z",
+    "zap": "m393-165 279-335H492l36-286-253 366h154l-36 255Zm-33-195H217q-18 0-26.5-16t2.5-31l338-488q8-11 20-15t24 1q12 5 19 16t5 24l-39 309h176q19 0 27 17t-4 32L388-66q-8 10-20.5 13T344-55q-11-5-17.5-16T322-95l38-265Zm113-115Z",
+    "speaker": "M700-80H260q-24.75 0-42.37-17.63Q200-115.25 200-140v-680q0-24.75 17.63-42.38Q235.25-880 260-880h440q24.75 0 42.38 17.62Q760-844.75 760-820v680q0 24.75-17.62 42.37Q724.75-80 700-80Zm0-60v-680H260v680h440ZM535-626q22-22 22-54t-22-54q-22-22-54-22t-54 22q-22 22-22 54t22 54q22 22 54 22t54-22Zm61.5 382.5Q644-291 644-360t-47.5-116.5Q549-524 480-524t-116.5 47.5Q316-429 316-360t47.5 116.5Q411-196 480-196t116.5-47.5Zm-190-43.07q-30.5-30.57-30.5-73.5t30.57-73.43q30.57-30.5 73.5-30.5t73.43 30.57q30.5 30.57 30.5 73.5t-30.57 73.43q-30.57 30.5-73.5 30.5t-73.43-30.57ZM260-820v680-680Z",
+    "tv": "M140-200q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h680q24 0 42 18t18 42v520q0 24-18 42t-42 18H630v50q0 12.75-8.62 21.37Q612.75-120 600-120H360q-12.75 0-21.37-8.63Q330-137.25 330-150v-50H140Zm0-60h680v-520H140v520Zm0 0v-520 520Z",
+    "power": "M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-75 26-142t72-120q9-11 21-10.5t20 8.5q8 8 10.5 20t-8.5 24q-38 45-59.5 101T140-480q0 141 99.5 240.5T480-140q142 0 241-99.5T820-480q0-63-21-119t-59-101q-11-12-9-24t10-20q8-8 20-8.5t21 10.5q46 53 72 120t26 142q0 82-31.5 155T763-197.5q-54 54.5-127 86T480-80Zm-21.5-368.5Q450-457 450-470v-380q0-13 8.5-21.5T480-880q13 0 21.5 8.5T510-850v380q0 13-8.5 21.5T480-440q-13 0-21.5-8.5Z",
+    "sofa": "M193-120q-12 0-21-9t-9-21v-42h-13q-45.83 0-77.92-32.08Q40-256.17 40-302v-244q0-51 31-77.5t73-26.5v-86q0-46 29-75t75-29h465q46 0 74.5 29t28.5 75v86q42 0 73 26.5t31 77.5v244q0 45.83-32.08 77.92Q855.83-192 810-192h-13v42q0 12-9 21t-21 9q-12 0-21-9t-9-21v-42H223v42q0 12-9 21t-21 9Zm-43-132h660q20 0 35-15t15-35v-244q0-20-12-32t-32-12q-20 0-32 12t-12 32v176H188v-176q0-20-12-32t-32-12q-20 0-32 12t-12 32v244q0 20 15 35t35 15Zm98-178h464v-116q0-31 14-51.5t30-32.5v-106q0-20-12-32t-31.74-12H247.74Q228-780 216-768t-12 32v106q16 12 30 32.5t14 51.5v116Zm232 0Zm0 178Zm0-118Z",
+    "cooking-pot": "M140-692q-21-31-30.5-58.5T101-810q0-13 8.5-21.5T131-840q11 0 19 8.5t8 20.5q1 26 10 48.5t31 53.5q21 31 31 58.5t8 61.5q-1 12-10 20.5t-22 8.5q-11 0-18.5-8.5T180-589q0-26-9.5-49T140-692Zm170 0q-21-31-31-58.5t-9-59.5q0-13 9-21.5t22-8.5q11 0 19 8.5t8 20.5q1 26 10 48.5t31 53.5q21 31 30.5 58.5T407-589q-1 12-9.5 20.5T376-560q-11 0-18.5-8.5T350-589q0-26-9.5-49T310-692Zm170 0q-21-31-31-58.5t-9-59.5q0-13 9-21.5t22-8.5q11 0 19 8.5t8 20.5q1 26 10 48.5t31 53.5q21 31 30.5 58.5T577-589q-1 12-9.5 20.5T546-560q-11 0-18.5-8.5T520-589q0-26-9.5-49T480-692ZM200-160q-51 0-85.5-34.5T80-280v-169q0-13 9-22t22-9h549q0-32 16-58.5t45-36.5l161-54q12-4 23 1.5t15 17.5q4 12-1.5 23T901-572l-161 53q-11 4-15.5 15.5T720-480v200q0 50-34.5 85T600-160H200Zm0-60h400q26 0 43-17.5t17-42.5v-140H140v140q0 26 17 43t43 17Zm200-100Z",
+    "bed-double": "M80-230v-225q0-25 10-47t30-36v-116q0-45 30.5-75.5T226-760h180q22 0 41 10t33 27q14-17 32.5-27t40.5-10h180q45 0 76 30.5t31 75.5v116q20 14 30 36t10 47v225q0 13-8.5 21.5T850-200q-13 0-21.5-8.5T820-230v-50H140v50q0 13-8.5 21.5T110-200q-13 0-21.5-8.5T80-230Zm430-325h270v-99q0-20-13.5-33T733-700H550q-17 0-28.5 14T510-654v99Zm-330 0h270v-99q0-18-11.5-32T410-700H226q-19 0-32.5 13.5T180-654v99Zm-40 215h680v-115q0-17-11.5-28.5T780-495H180q-17 0-28.5 11.5T140-455v115Zm680 0H140h680Z",
+    "bath": "M221.5-620.42q-21.5-21.42-21.5-51.5t21.42-51.58q21.42-21.5 51.5-21.5t51.58 21.42q21.5 21.42 21.5 51.5t-21.42 51.58q-21.42 21.5-51.5 21.5t-51.58-21.42ZM185.82-80Q168-80 154-91.5T140-120q-24.75 0-42.37-17.63Q80-155.25 80-180v-230q0-12.75 8.63-21.38Q97.25-440 110-440h90v-27.79Q200-503 225-528t60.38-25q18.62 0 35.62 7 17 7 30 21l52 59q7 8 14.5 14.5T433-440h307v-334q0-18.94-12.5-32.47Q715-820 696-820q-9.88 0-18.94 2T661-809l-52 52q5 17 1.5 34.5T598-689l-102-97q16.43-10.93 35.22-13.96Q550-803 568-796l52-51q15-15 34.54-24t41.46-9q43.79 0 73.89 31Q800-818 800-774v334h50q12.75 0 21.38 8.62Q880-422.75 880-410v230q0 24.75-17.62 42.37Q844.75-120 820-120q0 17-14 28.5T773-80H185.82ZM140-180h680v-200H140v200Zm0 0h680-680Z",
+    "briefcase": "M140-120q-24 0-42-18t-18-42v-480q0-24 18-42t42-18h180v-100q0-24 18-42t42-18h200q24 0 42 18t18 42v100h180q24 0 42 18t18 42v480q0 24-18 42t-42 18H140Zm0-60h680v-480H140v480Zm240-540h200v-100H380v100ZM140-180v-480 480Z",
+    "trees": "M423-229H177q-18 0-27-16t2-31l157-227h-37q-18 0-27-16t2-31l208-295q5-6 11.5-9.5T480-858q7 0 13.5 3.5T505-845l208 295q11 15 2 31t-27 16h-36l156 227q11 15 2 31t-27 16H538v119q0 13-8.5 21.5T508-80h-55q-13 0-21.5-8.5T423-110v-119Zm-187-60h189-90 290-89 189-489Zm0 0h489L536-563h89L480-769 335-563h90L236-289Z",
+    "car": "M200-204v44q0 16.67-11.74 28.33Q176.53-120 159.76-120q-16.76 0-28.26-11.67Q120-143.33 120-160v-304q0-4.67.5-9.33.5-4.67 2.5-9.67l78-236q6-19 21.75-30T258-760h444q19.5 0 35.25 11T759-719l78 236q2 5 2.5 9.67.5 4.66.5 9.33v304q0 16.67-11.74 28.33Q816.53-120 799.76-120q-16.76 0-28.26-11.67Q760-143.33 760-160v-44H200Zm3-330h554l-55-166H258l-55 166Zm-23 60v210-210Zm105.76 160q23.24 0 38.74-15.75Q340-345.5 340-368q0-23.33-15.75-39.67Q308.5-424 286-424q-23.33 0-39.67 16.26Q230-391.47 230-368.24q0 23.24 16.26 38.74 16.27 15.5 39.5 15.5ZM675-314q23.33 0 39.67-15.75Q731-345.5 731-368q0-23.33-16.26-39.67Q698.47-424 675.24-424q-23.24 0-38.74 16.26-15.5 16.27-15.5 39.5 0 23.24 15.75 38.74Q652.5-314 675-314Zm-495 50h600v-210H180v210Z",
+    "baby": "M552-515q-13-13-13-32t13-32q13-13 32-13t32 13q13 13 13 32t-13 32q-13 13-32 13t-32-13Zm-209 0q-13-13-13-32t13-32q13-13 32-13t32 13q13 13 13 32t-13 32q-13 13-32 13t-32-13Zm35 199q-46-30-72-79h348q-26 49-72 79t-102 30q-56 0-102-30Zm-37.5 167.5Q275-177 226-226t-77.5-114.5Q120-406 120-480t28.5-139.5Q177-685 226-734t114.5-77.5Q406-840 480-840t139.5 28.5Q685-783 734-734t77.5 114.5Q840-554 840-480t-28.5 139.5Q783-275 734-226t-114.5 77.5Q554-120 480-120t-139.5-28.5Zm351-119Q780-355 780-478t-87-215q-87-92-215-92h-18q-7 0-18 1-2 8-3.5 19t-1.5 19q0 25 16.5 41.5T495-688q12 0 20-1.5t15-1.5q10 0 17 5t7 15q0 16-15 24.5t-44 8.5q-46 0-77-31t-31-77q0-5 .5-13t2.5-13q-91 33-150.5 110T180-482q0 123 88.5 212.5T480-180q123 0 211.5-87.5ZM480-482Z",
+    "warehouse": "M498.91-822q8.92 3 17.09 9l260 195q11.25 8.25 17.63 21 6.37 12.75 6.37 27v420q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-420L480-765 220-570v420q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-420q0-14.25 6.38-27 6.37-12.75 17.62-21l260-195q8.3-6 17.34-9 9.05-3 18.86-3 9.8 0 18.71 3ZM340-180h280v-110H340v110Zm0-170h280v-110H340v110Zm-30 230q-12.75 0-21.37-8.63Q280-137.25 280-150v-340q0-12.75 8.63-21.38Q297.25-520 310-520h340q12.75 0 21.38 8.62Q680-502.75 680-490v340q0 12.75-8.62 21.37Q662.75-120 650-120H310Z",
+    "sliders-horizontal": "M435.5-128.63Q427-137.25 427-150v-165q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v53h323q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H487v52q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63ZM150-202q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h187q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Zm165.5-174.63Q307-385.25 307-398v-52H150q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h157v-54q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v166q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63ZM457-450q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h353q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H457Zm144.5-173.63Q593-632.25 593-645v-165q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v52h157q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H653v53q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63ZM150-698q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h353q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Z",
+    "history": "M477-120q-142 0-243.5-95.5T121-451q-1-12 7.5-21t21.5-9q12 0 20.5 8.5T181-451q11 115 95 193t201 78q127 0 215-89t88-216q0-124-89-209.5T477-780q-68 0-127.5 31T246-667h75q13 0 21.5 8.5T351-637q0 13-8.5 21.5T321-607H172q-13 0-21.5-8.5T142-637v-148q0-13 8.5-21.5T172-815q13 0 21.5 8.5T202-785v76q52-61 123.5-96T477-840q75 0 141 28t115.5 76.5Q783-687 811.5-622T840-482q0 75-28.5 141t-78 115Q684-177 618-148.5T477-120Zm34-374 115 113q9 9 9 21.5t-9 21.5q-9 9-21 9t-21-9L460-460q-5-5-7-10.5t-2-11.5v-171q0-13 8.5-21.5T481-683q13 0 21.5 8.5T511-653v159Z",
+    "code": "m166-482 176 176q9 9 8.5 21t-9.5 21q-9 9-21.5 9t-21.5-9L101-461q-5-5-7-10t-2-11q0-6 2-11t7-10l200-200q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L166-482Zm628 0L618-658q-9-9-8.5-21t9.5-21q9-9 21.5-9t21.5 9l197 197q5 5 7 10t2 11q0 6-2 11t-7 10L659-261q-9 9-21 8.5t-21-9.5q-9-9-9-21.5t9-21.5l177-177Z",
+    "circle-help": "M511-258.03q11-11.03 11-27T510.97-312q-11.03-11-27-11T457-311.97q-11 11.03-11 27T457.03-258q11.03 11 27 11T511-258.03ZM480.27-80q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Zm2.77-180Q513-660 536-641.5q23 18.5 23 47.2 0 26.3-15.65 45.73Q527.7-529.14 508-512q-23 19-40 42.38-17 23.39-17 52.62 0 11 8.4 17.5T479-393q12 0 19.88-8 7.87-8 10.12-20 3-21 16-38t30.23-30.78Q580-510 596-537q16-27 16-58.61 0-50.39-37.5-83.89T485.55-713Q450-713 417-698t-54 44q-7 10-6.5 21.5t9.47 18.5q11.41 8 23.65 5 12.23-3 20.38-14 12.75-17.9 31.88-27.45Q461-660 482.77-660Z",
+    "refresh-cw": "M480-160q-133 0-226.5-93.5T160-480q0-133 93.5-226.5T480-800q85 0 149 34.5T740-671v-99q0-13 8.5-21.5T770-800q13 0 21.5 8.5T800-770v194q0 13-8.5 21.5T770-546H576q-13 0-21.5-8.5T546-576q0-13 8.5-21.5T576-606h138q-38-60-97-97t-137-37q-109 0-184.5 75.5T220-480q0 109 75.5 184.5T480-220q75 0 140-39.5T717-366q5-11 16.5-16.5t22.5-.5q12 5 16 16.5t-1 23.5q-39 84-117.5 133.5T480-160Z",
+    "play": "M320-258v-450q0-14 9-22t21-8q4 0 8 1t8 3l354 226q7 5 10.5 11t3.5 14q0 8-3.5 14T720-458L366-232q-4 2-8 3t-8 1q-12 0-21-8t-9-22Z",
+    "pause": "M615-200q-24.75 0-42.37-17.63Q555-235.25 555-260v-440q0-24.75 17.63-42.38Q590.25-760 615-760h55q24.75 0 42.38 17.62Q730-724.75 730-700v440q0 24.75-17.62 42.37Q694.75-200 670-200h-55Zm-325 0q-24.75 0-42.37-17.63Q230-235.25 230-260v-440q0-24.75 17.63-42.38Q265.25-760 290-760h55q24.75 0 42.38 17.62Q405-724.75 405-700v440q0 24.75-17.62 42.37Q369.75-200 345-200h-55Z",
+    "clock": "M513-492v-171q0-13-8.5-21.5T483-693q-13 0-21.5 8.5T453-663v183q0 6 2 11t6 10l144 149q9 10 22.5 9.5T650-310q9-9 9-22t-9-22L513-492ZM480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-82 31.5-155t86-127.5Q252-817 325-848.5T480-880q82 0 155 31.5t127.5 86Q817-708 848.5-635T880-480q0 82-31.5 155t-86 127.5Q708-143 635-111.5T480-80Zm0-400Zm0 340q140 0 240-100t100-240q0-140-100-240T480-820q-140 0-240 100T140-480q0 140 100 240t240 100Z",
+    "file-text": "M349-250h262q12.75 0 21.38-8.68 8.62-8.67 8.62-21.5 0-12.82-8.62-21.32-8.63-8.5-21.38-8.5H349q-12.75 0-21.37 8.68-8.63 8.67-8.63 21.5 0 12.82 8.63 21.32 8.62 8.5 21.37 8.5Zm0-170h262q12.75 0 21.38-8.68 8.62-8.67 8.62-21.5 0-12.82-8.62-21.32-8.63-8.5-21.38-8.5H349q-12.75 0-21.37 8.68-8.63 8.67-8.63 21.5 0 12.82 8.63 21.32 8.62 8.5 21.37 8.5ZM220-80q-24 0-42-18t-18-42v-680q0-24 18-42t42-18h336q12.44 0 23.72 5T599-862l183 183q8 8 13 19.28 5 11.28 5 23.72v496q0 24-18 42t-42 18H220Zm331-584v-156H220v680h520v-494H581q-12.75 0-21.37-8.63Q551-651.25 551-664ZM220-820v186-186 680-680Z",
+    "external-link": "M180-120q-24 0-42-18t-18-42v-600q0-24 18-42t42-18h249q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H180v600h600v-249q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v249q0 24-18 42t-42 18H180Zm600-617L403-360q-9 9-21 8.5t-21-9.5q-9-9-9-21t9-21l377-377H549q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h261q12.75 0 21.38 8.62Q840-822.75 840-810v261q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-188Z",
+    "terminal": "M140-160q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h680q24 0 42 18t18 42v520q0 24-18 42t-42 18H140Zm0-60h680v-436H140v436Zm221-218-83-83q-9-9-8.5-21t9.5-21q9-9 21-9t21 9l104 104q9 9 9 21t-9 21L321-313q-9 9-21 9t-21-9q-9-9-9-21t9-21l82-83Zm159 150q-13 0-21.5-8.5T490-318q0-13 8.5-21.5T520-348h160q13 0 21.5 8.5T710-318q0 13-8.5 21.5T680-288H520Z",
+    "triangle-alert": "M92-120q-9 0-15.5-4T66-135q-4-7-4.5-14.5T66-165l388-670q5-8 11.5-11.5T480-850q8 0 14.5 3.5T506-835l388 670q5 8 4.5 15.5T894-135q-4 7-10.5 11t-15.5 4H92Zm413.5-125.5Q514-254 514-267t-8.5-21.5Q497-297 484-297t-21.5 8.5Q454-280 454-267t8.5 21.5Q471-237 484-237t21.5-8.5Zm0-111Q514-365 514-378v-164q0-13-8.5-21.5T484-572q-13 0-21.5 8.5T454-542v164q0 13 8.5 21.5T484-348q13 0 21.5-8.5Z",
+    "list-filter": "M430-240q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h100q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H430ZM270-450q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h420q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H270ZM150-660q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h660q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Z",
+    "user": "M372-523q-42-42-42-108t42-108q42-42 108-42t108 42q42 42 42 108t-42 108q-42 42-108 42t-108-42ZM160-220v-34q0-38 19-65t49-41q67-30 128.5-45T480-420q62 0 123 15.5T731-360q31 14 50 41t19 65v34q0 25-17.5 42.5T740-160H220q-25 0-42.5-17.5T160-220Zm60 0h520v-34q0-16-9.5-30.5T707-306q-64-31-117-42.5T480-360q-57 0-111 11.5T252-306q-14 7-23 21.5t-9 30.5v34Zm324.5-346.5Q570-592 570-631t-25.5-64.5Q519-721 480-721t-64.5 25.5Q390-670 390-631t25.5 64.5Q441-541 480-541t64.5-25.5ZM480-631Zm0 411Z",
+    "layers": "M151-386q-12-8.94-11.5-23.47T152.08-433q8.3-6 18.11-6 9.81 0 17.81 6l292 227 292-227q8.32-6 18.16-6t18.09 5.97q12 8.95 12.38 23.49Q821-395 809-386L517-159q-16.5 13-36.75 13T443-159L151-386Zm292 75L181-515q-23-17.88-23-46.94T181-609l262-204q16.5-13 36.75-13T517-813l262 204q23 17.88 23 46.94T779-515L517-311q-16.5 13-36.75 13T443-311Zm37-47 262-204-262-204-262 204 262 204Zm0-204Z",
+    "info": "M504.5-288.63q8.5-8.62 8.5-21.37v-180q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v180q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63Zm-1-314.57q9.5-9.2 9.5-22.8 0-14.45-9.48-24.22-9.48-9.78-23.5-9.78t-23.52 9.78Q447-640.45 447-626q0 13.6 9.48 22.8 9.48 9.2 23.5 9.2t23.52-9.2ZM480.27-80q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z",
+    "palette": "M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-85 32-158t87.5-127q55.5-54 130-84.5T489-880q79 0 150 26.5T763.5-780q53.5 47 85 111.5T880-527q0 108-63 170.5T650-294h-75q-18 0-31 14t-13 31q0 27 14.5 46t14.5 44q0 38-21 58.5T480-80Zm0-400Zm-198 11q15-15 15-35t-15-35q-15-15-35-15t-35 15q-15 15-15 35t15 35q15 15 35 15t35-15Zm126-170q15-15 15-35t-15-35q-15-15-35-15t-35 15q-15 15-15 35t15 35q15 15 35 15t35-15Zm214 0q15-15 15-35t-15-35q-15-15-35-15t-35 15q-15 15-15 35t15 35q15 15 35 15t35-15Zm131 170q15-15 15-35t-15-35q-15-15-35-15t-35 15q-15 15-15 35t15 35q15 15 35 15t35-15ZM480-140q11 0 15.5-4.5T500-159q0-14-14.5-26T471-238q0-46 30-81t76-35h73q76 0 123-44.5T820-527q0-132-100-212.5T489-820q-146 0-247.5 98.5T140-480q0 141 99.5 240.5T480-140Z",
+    "lock": "M220-80q-24.75 0-42.37-17.63Q160-115.25 160-140v-434q0-24.75 17.63-42.38Q195.25-634 220-634h70v-96q0-78.85 55.61-134.42Q401.21-920 480.11-920q78.89 0 134.39 55.58Q670-808.85 670-730v96h70q24.75 0 42.38 17.62Q800-598.75 800-574v434q0 24.75-17.62 42.37Q764.75-80 740-80H220Zm0-60h520v-434H220v434Zm314.5-162.03Q557-324.06 557-355q0-30-22.67-54.5t-54.5-24.5q-31.83 0-54.33 24.5t-22.5 55q0 30.5 22.67 52.5t54.5 22q31.83 0 54.33-22.03ZM350-634h260v-96q0-54.17-37.88-92.08-37.88-37.92-92-37.92T388-822.08q-38 37.91-38 92.08v96ZM220-140v-434 434Z",
+    "house-plug": "M220-180h150v-220q0-12.75 8.63-21.38Q387.25-430 400-430h160q12.75 0 21.38 8.62Q590-412.75 590-400v220h150v-390L480-765 220-570v390Zm-60 0v-390q0-14.25 6.38-27 6.37-12.75 17.62-21l260-195q15.68-12 35.84-12Q500-825 516-813l260 195q11.25 8.25 17.63 21 6.37 12.75 6.37 27v390q0 24.75-17.62 42.37Q764.75-120 740-120H560q-12.75 0-21.37-8.63Q530-137.25 530-150v-220H430v220q0 12.75-8.62 21.37Q412.75-120 400-120H220q-24.75 0-42.37-17.63Q160-155.25 160-180Zm320-293Z",
+    "download": "M469-327q-5-2-10-7L308-485q-9-9.27-8.5-21.64.5-12.36 9.11-21.36 9.39-9 21.89-9t21.5 9l98 99v-341q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v341l99-99q8.8-9 20.9-8.5 12.1.5 21.49 9.5 8.61 9 8.61 21.5t-9 21.5L501-334q-5 5-10.13 7-5.14 2-11 2-5.87 0-10.87-2ZM220-160q-24 0-42-18t-18-42v-113q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v113h520v-113q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v113q0 24-18 42t-42 18H220Z",
+    "shield-check": "m439-433-79-79q-9-9-22-9t-22 9q-9 9-9 21.83 0 12.84 9 22.17l99 100q9 9 21 9t21-9l186-186q9-9.07 9-21.53 0-12.47-8.5-20.47-8.5-8-21.5-7.5t-21 8.5L439-433Zm31.12 348q-4.56-1-9.12-3-139-47-220-168.5t-81-266.61V-719q0-19.26 10.88-34.66Q181.75-769.07 199-776l260-97q11-4 21-4t21 4l260 97q17.25 6.93 28.13 22.34Q800-738.26 800-719v195.89Q800-378 719-256.5T499-88q-4.56 2-9.12 3T480-84q-5.32 0-9.88-1Zm9.88-58q115-38 187.5-143.5T740-523v-196l-260-98-260 98v196q0 131 72.5 236.5T480-143Zm0-337Z",
+    "cpu": "M377-407v-145q0-12.75 8.63-21.38Q394.25-582 407-582h145q12.75 0 21.38 8.62Q582-564.75 582-552v145q0 12.75-8.62 21.37Q564.75-377 552-377H407q-12.75 0-21.37-8.63Q377-394.25 377-407Zm60-30h85v-85h-85v85Zm-77 287v-50H260q-24 0-42-18t-18-42v-100h-50q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h50v-124h-50q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h50v-100q0-24 18-42t42-18h100v-46q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v46h124v-46q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v46h100q24 0 42 18t18 42v100h46q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-46v124h46q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-46v100q0 24-18 42t-42 18H604v50q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-50H420v50q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37Zm344-110v-444H260v444h444ZM480-480Z",
+    "keyboard": "M140-200q-24 0-42-18.5T80-260v-440q0-24 18-42t42-18h680q24 0 42 18t18 42v440q0 23-18 41.5T820-200H140Zm0-60h680v-440H140v440Zm190-65h300q12.75 0 21.38-8.68 8.62-8.67 8.62-21.5 0-12.82-8.62-21.32-8.63-8.5-21.38-8.5H330q-12.75 0-21.37 8.68-8.63 8.67-8.63 21.5 0 12.82 8.63 21.32 8.62 8.5 21.37 8.5Zm-190 65v-440 440Zm114.5-323.68q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm124 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm123 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm124 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm123 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm-494 125q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm124 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm123 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm124 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm123 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Z",
+    "monitor": "M420-180v-100H140q-24 0-42-18t-18-42v-440q0-24 18-42t42-18h680q24 0 42 18t18 42v440q0 24-18 42t-42 18H540v100h56q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H364q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h56ZM140-340h680v-440H140v440Zm0 0v-440 440Z",
+    "grip-vertical": "M349.91-160q-28.91 0-49.41-20.59-20.5-20.59-20.5-49.5t20.59-49.41q20.59-20.5 49.5-20.5t49.41 20.59q20.5 20.59 20.5 49.5t-20.59 49.41q-20.59 20.5-49.5 20.5Zm260 0q-28.91 0-49.41-20.59-20.5-20.59-20.5-49.5t20.59-49.41q20.59-20.5 49.5-20.5t49.41 20.59q20.5 20.59 20.5 49.5t-20.59 49.41q-20.59 20.5-49.5 20.5Zm-260-250q-28.91 0-49.41-20.59-20.5-20.59-20.5-49.5t20.59-49.41q20.59-20.5 49.5-20.5t49.41 20.59q20.5 20.59 20.5 49.5t-20.59 49.41q-20.59 20.5-49.5 20.5Zm260 0q-28.91 0-49.41-20.59-20.5-20.59-20.5-49.5t20.59-49.41q20.59-20.5 49.5-20.5t49.41 20.59q20.5 20.59 20.5 49.5t-20.59 49.41q-20.59 20.5-49.5 20.5Zm-260-250q-28.91 0-49.41-20.59-20.5-20.59-20.5-49.5t20.59-49.41q20.59-20.5 49.5-20.5t49.41 20.59q20.5 20.59 20.5 49.5t-20.59 49.41q-20.59 20.5-49.5 20.5Zm260 0q-28.91 0-49.41-20.59-20.5-20.59-20.5-49.5t20.59-49.41q20.59-20.5 49.5-20.5t49.41 20.59q20.5 20.59 20.5 49.5t-20.59 49.41q-20.59 20.5-49.5 20.5Z",
+    "eye": "M600.5-379.62q49.5-49.62 49.5-120.5T600.38-620.5Q550.76-670 479.88-670T359.5-620.38Q310-570.76 310-499.88t49.62 120.38q49.62 49.5 120.5 49.5t120.38-49.62Zm-200-41.12q-32.5-32.73-32.5-79.5 0-46.76 32.74-79.26 32.73-32.5 79.5-32.5 46.76 0 79.26 32.74 32.5 32.73 32.5 79.5 0 46.76-32.74 79.26-32.73 32.5-79.5 32.5-46.76 0-79.26-32.74ZM234.5-276Q124-352 57-470q-4-7.13-6-14.65-2-7.52-2-15.43 0-7.92 2-15.38 2-7.47 6-14.54 67-118 177.5-194T480-800q135 0 245.5 76T903-530q4 7.12 6 14.65 2 7.52 2 15.43 0 7.92-2 15.38-2 7.47-6 14.54-67 118-177.5 194T480-200q-135 0-245.5-76ZM480-500Zm222.5 174.5Q804-391 857-500q-53-109-154.33-174.5Q601.34-740 480.17-740T257.5-674.5Q156-609 102-500q54 109 155.33 174.5Q358.66-260 479.83-260t222.67-65.5Z",
+    "eye-off": "M600-620q29 29 42.5 71.5T647-464q0 13-8.5 21.5T617-434q-13 0-21.5-8.5T587-464q11-34 2.5-64.5T559-580q-21-22-52-30t-64 3q-13 0-21.5-8.5T413-637q0-13 8.5-21.5T443-667q42-9 85 4.5t72 42.5ZM490-740q-32 0-64 3t-63 13q-12 4-24-1t-17-16q-5-11 0-22.5t16-15.5q35-11 72-16t75-5q137 0 249.5 75.5T907-526q3 6 5 12.5t2 13.5q0 7-1.5 13.5T908-474q-23 49-55 90.5T779-307q-9 8-20 5.5T741-313q-7-9-5.5-20t10.5-19q36-30 65-66.5t46-81.5q-49-109-148-174.5T490-740Zm-10 540q-136 0-247.5-76T55-472q-4-7-5.5-13.5T48-500q0-8 2-14.5t5-13.5q24-48 55.5-90.5T182-696L77-801q-9-9-8.5-21t8.5-21q9-9 21.5-9t21.5 9l716 716q8 8 8 19.5T836-87q-8 10-20.5 10T794-86L648-229q-41 15-83 22t-85 7ZM223-654q-41 29-72 68t-49 86q52 112 156.5 176T488-260q29 0 58-1.5t55-14.5l-64-64q-14 6-28.5 8t-28.5 2q-71 0-120.5-49.5T310-500q0-14 2.5-28.5T320-557l-97-97Zm305 142Zm-116 58Z",
+    "sparkles": "m654-454-91 147q-8 13-22.5 10T522-314l-33-133-306 305q-9 9-21 9t-21-9q-9-9-9-21t9-21l305-305-133-33q-14-4-17-18.5t10-22.5l147-92-12-172q-1-15 12.5-22t24.5 3l132 111 160-64q14-5 24 5t5 24l-65 160 111 132q10 11 3.5 24.5T827-441l-173-13ZM131-721q-5-5-5-11t5-11l46-46q5-5 11-5t11 5l45 45q5 5 5 11t-5 11l-46 46q-5 5-11 5t-11-5l-45-45Zm428 307 63-102 120 9-78-92 45-111-111 45-92-78 9 120-102 64 117 29 29 116Zm163 283-46-46q-5-5-4.5-11t5.5-11l45-45q5-5 11-5t11 5l46 46q5 5 4.5 11t-5.5 11l-45 45q-5 5-11 5t-11-5ZM578-579Z",
+    "x": "M480-438 270-228q-9 9-21 9t-21-9q-9-9-9-21t9-21l210-210-210-210q-9-9-9-21t9-21q9-9 21-9t21 9l210 210 210-210q9-9 21-9t21 9q9 9 9 21t-9 21L522-480l210 210q9 9 9 21t-9 21q-9 9-21 9t-21-9L480-438Z",
+    "check": "m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z",
+    "wifi": "M417-154q-27-27-27-63t27-63q27-27 63-27t63 27q27 27 27 63t-27 63q-27 27-63 27t-63-27Zm209-378.5Q694-505 757-451q14 12 15 30.5T759-388q-14 14-32 13t-33-13q-53-44-106.5-63T480-470q-54 0-107.5 19T266-388q-15 12-33 13t-32-13q-14-14-13-32.5t15-30.5q63-54 131-81.5T480-560q78 0 146 27.5Zm95.5-219Q835-703 926-622q14 13 15.5 31.5T929-558q-14 14-33.5 13.5T861-558q-83-70-178-111t-203-41q-108 0-203 41T99-558q-15 13-34 13.5T32-558q-14-14-13-32.5T34-622q91-81 204.5-129.5T480-800q128 0 241.5 48.5Z",
+    "wifi-off": "M784-91 411-463q-42 10-78 29.5T267-389q-15 12-33.5 13.5T201-388q-14-14-13-32.5t15-31.5q29-26 62-46t75-37L229-646q-35 18-68.5 40.5T98-558q-15 13-34 13.5T31-558q-14-14-12.5-32.5T34-622q30-27 62-50t65-41l-71-71q-9-9-9-21.5t9-21.5q9-9 21.5-9t21.5 9l694 694q9 9 9 21t-9 21q-9 9-21.5 9T784-91Zm-367-63q-27-27-27-63t27-63q27-27 63-27t63 27q27 27 27 63t-27 63q-27 27-63 27t-63-27Zm343-235q-14 14-33 14t-34-13q-32-27-71.5-57T549-500l-12-9q-15-11-7-29t28-14q57 11 104.5 35.5T754-454q15 13 17.5 32T760-389Zm169-169q-14 14-33.5 13.5T861-558q-83-70-178-111t-203-41q-37 0-71 4.5T352-693q-18 6-34.5-2.5T295-722q-6-18 2.5-35.5T324-780q36-11 75.5-15.5T480-800q128 0 241.5 48.5T926-622q14 13 15.5 31.5T929-558Z",
+    "gauge": "M473.5-303.5Q517-305 537-336l179-280q7-11-1.5-19.5T695-637L418-456q-30 20-32 64t21 67q23 23 66.5 21.5ZM478-799q45 0 94.5 12t97.5 39q11 7 15 19.31 4 12.31-4 23.5t-20.5 12.69Q648-691 636-697q-41-22-83.5-32T478-739q-140.48 0-239.24 100.22Q140-538.57 140-396.02 140-351 152.5-305q12.5 46 35.5 85h579q22-36 35-84t13-94q0-35-9-75.5T776-551q-7-11-5.5-24t12.5-20q10.64-8 23.32-4T825-583q23 45 35.5 89.5T875-404q2 60-12 113t-41 98q-12 23-25.5 28t-33.5 5H192q-17 0-33.5-8.5T134-193q-26-48-40-97.5T80-396q0-83 31.5-156.5t85.5-128Q251-735 323.68-767T478-799Zm-9 331Z",
+    "flame": "M253-173q-93-93-93-227 0-116 71.5-225T428-811q17-11 34.5-.5T480-780v72q0 34 23.5 57t57.5 23q18 0 33.5-7.5T622-658q8-9 18-12.5t19 2.5q66 45 103.5 116T800-400q0 134-93 227T480-80q-134 0-227-93Zm-33-227q0 63 28.5 118.5T328-189q-4-12-6-24.5t-2-24.5q0-32 12-60t35-51l113-111 113 111q23 23 35 51t12 60q0 12-2 24.5t-6 24.5q51-37 79.5-92.5T740-400q0-54-23-105.5T651-600q-21 15-44 23.5t-46 8.5q-61 0-101-41.5T420-714v-20q-92 66-146 156.5T220-400Zm260 24-71 70q-14 14-21.5 31t-7.5 37q0 41 29 69.5t71 28.5q42 0 71-28.5t29-69.5q0-20-7.5-37T551-306l-71-70Z",
+    "fan": "M424-80q-51 0-77.5-30.5T320-180q0-26 11.5-50.5T367-271q22-14 36.5-37.5T425-373q-1 0-1-.5t-2-1.5l-116 41q-17 6-33 10t-33 4q-63 0-111.5-55T80-536q0-51 30.5-77.5T179-640q26 0 51 11.5t41 35.5q14 22 39.5 37.5T373-535q.67-1 1.33-2 .67-1 .67-2l-41-115q-6-17-10-33t-4-32q0-64 55-112.5T536-880q51 0 77.5 30.5T640-781q0 26-11.5 51T593-689q-26 17-40.5 45T536-586q1 1 1.5.5t1.5 1.5l115-43q17-6 32.5-9.5T719-640q81 0 121 67t40 149q0 51-32 77.5T777-320q-25 0-48.5-11.5T689-367q-14-22-37.5-36.5T587-426q-1 2-1.6 3.06-.6 1.06-1.4 1.94l42 115q6 16 10 30.5t4 30.5q1 65-54 115T424-80Zm56-340q25 0 42.5-17.5T540-480q0-25-17.5-42.5T480-540q-25 0-42.5 17.5T420-480q0 25 17.5 42.5T480-420Zm-58-165q12-5 26-9t28-6q8-45 29.5-81t54.5-58q10-7 15-17.5t5-24.5q0-16.42-10.5-27.71T536-820q-43 0-98.5 20.55-55.5 20.54-57.5 80.32 0 11.21 2.5 21.17T388-680l34 95ZM240-380q14 0 40-8l95-34q-8-14-11.5-28t-3.5-26q-45-8-81-29.5T221-560q-7-10-19-15t-23-5q-19 0-29 10.5T140-536q0 61.94 25.63 108.97Q191.25-380 240-380Zm184 240q53.13 0 104.57-23Q580-186 580-242q0-11-2-19t-6-19l-34-95q-13 6-26.5 10t-27.5 5q-8 45-29.5 81T400-221q-9 6-14.5 18.5T380-179q1 15 11 27t33 12Zm353-240q16.83 0 29.91-9.17Q820-398.33 820-424q0-44-20.5-99t-81.33-57q-11.17 0-20.67 2-9.5 2-17.5 5l-95 35q5 8 10 25.5t5 28.5q45 8 81 29.5t58 54.5q6 8 16.67 14 10.66 6 21.33 6ZM600-484ZM476-600ZM360-476Zm124 116Z",
+    "music": "M286.5-163.5Q243-207 243-270t43.5-106.5Q330-420 393-420q28 0 50.5 8t39.5 22v-420q0-13 8.5-21.5T513-840h174q13 0 21.5 8.5T717-810v75q0 13-8.5 21.5T687-705H543v435q0 63-43.5 106.5T393-120q-63 0-106.5-43.5Z",
+    "save": "M180-120q-24 0-42-18t-18-42v-600q0-24 18-42t42-18h478q12.44 0 23.72 5T701-822l121 121q8 8 13 19.28 5 11.28 5 23.72v478q0 24-18 42t-42 18H180Zm600-536L656-780H180v600h600v-476ZM553.5-275.26q30.5-30.27 30.5-73.5 0-43.24-30.26-73.74-30.27-30.5-73.5-30.5-43.24 0-73.74 30.26-30.5 30.27-30.5 73.5 0 43.24 30.26 73.74 30.27 30.5 73.5 30.5 43.24 0 73.74-30.26ZM263-584h298q12.75 0 21.38-8.63Q591-601.25 591-614v-83q0-12.75-8.62-21.38Q573.75-727 561-727H263q-12.75 0-21.37 8.62Q233-709.75 233-697v83q0 12.75 8.63 21.37Q250.25-584 263-584Zm-83-72v476-600 124Z",
+    "menu": "M150-240q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h660q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Zm0-210q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h660q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Zm0-210q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h660q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Z",
+    "radar": "M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80t-156-31.5ZM480-140q63 0 118.5-20.5T699-219l-72-71q-31 23-68 36.5T480-240q-100 0-170-70t-70-170q0-100 70-170t170-70q100 0 170 70t70 170q0 42-13.5 79T670-333l71 71q37-45 58-100t21-118q0-142-99-241t-241-99q-142 0-241 99t-99 241q0 142 99 241t241 99Zm0-160q29 0 55.5-8.5T584-333l-74-73q-7 3-14.5 4.5T480-400q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 8-2 16t-5 16l74 72q16-22 24.5-48.5T660-480q0-75-52.5-127.5T480-660q-75 0-127.5 52.5T300-480q0 75 52.5 127.5T480-300Z",
+    "shield": "M470.12-85q-4.56-1-9.12-3-139-47-220-168.5t-81-266.61V-719q0-19.26 10.88-34.66Q181.75-769.07 199-776l260-97q11-4 21-4t21 4l260 97q17.25 6.93 28.13 22.34Q800-738.26 800-719v195.89Q800-378 719-256.5T499-88q-4.56 2-9.12 3T480-84q-5.32 0-9.88-1Zm9.88-58q115-38 187.5-143.5T740-523v-196l-260-98-260 98v196q0 131 72.5 236.5T480-143Zm0-337Z",
+    "box": "M450-154v-309L180-619v309l270 156Zm60 0 270-156v-310L510-463.16V-154Zm-30-360 266-155-266-154-267 154 267 155ZM150-258q-14.25-8.43-22.12-22.21Q120-294 120-310v-340q0-16 7.88-29.79Q135.75-693.57 150-702l300-173q14.33-8 30.16-8 15.84 0 29.84 8l300 173q14.25 8.43 22.13 22.21Q840-666 840-650v340q0 16-7.87 29.79Q824.25-266.43 810-258L510-85q-14.33 8-30.16 8Q464-77 450-85L150-258Zm330-222Z",
+    "corner-down-left": "m236-449 145 145q9 9 8.5 21t-9.5 21q-9 9-21.5 9t-21.5-9L141-458q-5-5-7-10t-2-11q0-6 2-11t7-10l197-197q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L235-508h545v-142q0-13 8.5-21.5T810-680q13 0 21.5 8.5T840-650v141q0 25-17.5 42.5T780-449H236Z",
+    "arrow-up": "M450-686 223-459q-9 9-21 9t-21-9q-9-9-9-21t9-21l278-278q5-5 10-7t11-2q6 0 11 2t10 7l278 278q9 9 9 21t-9 21q-9 9-21 9t-21-9L510-686v496q0 13-8.5 21.5T480-160q-13 0-21.5-8.5T450-190v-496Z",
+    "arrow-down": "M450-274v-496q0-13 8.5-21.5T480-800q13 0 21.5 8.5T510-770v496l227-227q9-9 21-9t21 9q9 9 9 21t-9 21L501-181q-5 5-10 7t-11 2q-6 0-11-2t-10-7L181-459q-9-9-9-21t9-21q9-9 21-9t21 9l227 227Z",
+    "square": "M240-300v-360q0-24.75 17.63-42.38Q275.25-720 300-720h360q24.75 0 42.38 17.62Q720-684.75 720-660v360q0 24.75-17.62 42.37Q684.75-240 660-240H300q-24.75 0-42.37-17.63Q240-275.25 240-300Z",
+    "utensils": "M285-600v-250q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v250h65v-250q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v249.73q0 58.27-36.5 99.77Q397-459 345-448v338q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Q285-97.25 285-110v-338q-52-11-88.5-52.5T160-600.27V-850q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v250h65Zm415 200h-85q-12.75 0-21.37-8.63Q585-417.25 585-430v-275q0-69 42.5-122t98.5-53q14 0 24 10.13T760-846v736q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Q700-97.25 700-110v-290Z",
+    "shirt": "m188-561 112-62v225q-15 2-30.5 6.5T240-380v-141l-49 27q-11 6-23 3t-18-14L60-662q-6-11-3-23t14-18l214-123q11-7 23.5-10.5T334-840q12 0 21.5 7t14.5 18q17 38 44 66.5t66 28.5q39 0 66-28.5t44-66.5q5-11 15-18t22-7q13 0 25 3.5t23 10.5l214 123q11 6 14 18t-3 23l-90 157q-6 11-18 14t-23-3l-49-27v216l-60 51v-369l113 62 59-104-188-110q-26 53-70 84t-94 31q-49 0-93.5-31T316-775L127-665l61 104Zm292-99ZM167-212q-8-10-7-22.5t11-20.5l56-47q23-19 51-29t57-10q29 0 56.5 10t50.5 29l116 99q14 12 31.5 17.5T626-180q18 0 36-5.5t32-17.5l56-49q10-8 22.5-7t20.5 11q8 10 7 22.5T789-205l-56 47q-23 19-50.5 28.5T626-120q-29 0-57-9.5T518-158l-115-99q-14-12-32-17.5t-36-5.5q-19 0-36.5 5.5T267-257l-57 49q-10 8-22.5 7T167-212Z",
+    "gamepad-2": "M147-200q-38 0-59.5-25.5T72-296l48-335q8-53 49.5-91t94.5-38h433q53 0 94.5 38t49.5 91l47 335q6 45-15.5 70.5T813-200q-23 0-39-7.5T747-226L643-330H317L213-226q-11 11-27 18.5t-39 7.5Zm18-64 126-126h378l126 126q5 5 18 9 9 0 13.5-9t2.5-18l-48-339q-5-35-29.5-57T697-700H263q-30 0-54.5 22T179-621l-48 339q-2 9 2.5 18t13.5 9q7 0 18-9Zm563-188q12-12 12-28t-12-28q-12-12-28-12t-28 12q-12 12-12 28t12 28q12 12 28 12t28-12Zm-85-130q12-12 12-28t-12-28q-12-12-28-12t-28 12q-12 12-12 28t12 28q12 12 28 12t28-12ZM480-478Zm-180-42v50q0 11 7 18t18 7q11 0 18-7t7-18v-50h50q11 0 18-7t7-18q0-11-7-18t-18-7h-50v-50q0-11-7-18t-18-7q-11 0-18 7t-7 18v50h-50q-11 0-18 7t-7 18q0 11 7 18t18 7h50Z",
+    "sprout": "M317-140h326l48-190H269l48 190Zm0 60q-20 0-36.29-12.54Q264.43-105.08 259-125l-52-205h546l-52 205q-5.43 19.92-21.71 32.46Q663-80 643-80H317ZM180-390h600v-100H180v100Zm300-251q5-88 67-150t149-83q4.23-1 7.62-.5 3.38.5 6.38 3.5t4 6.54q1 3.53 0 7.46-17 79-71 138t-133 73.74V-550h300q12.75 0 21.38 8.62Q840-532.75 840-520v130q0 24.75-17.62 42.37Q804.75-330 780-330H180q-24.75 0-42.37-17.63Q120-365.25 120-390v-130q0-12.75 8.63-21.38Q137.25-550 150-550h300v-95q-79-15-133-74t-71-138q-1-3.93 0-7.46 1-3.54 4-6.54t6.38-4q3.39-1 7.62 0 88 20 150 83t66 151Z",
+    "package-plus": "M561.5-386.63q8.5-8.62 8.5-21.37v-102h102q12.75 0 21.38-8.68 8.62-8.67 8.62-21.5 0-12.82-8.62-21.32-8.63-8.5-21.38-8.5H570v-102q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v102H408q-12.75 0-21.37 8.68-8.63 8.67-8.63 21.5 0 12.82 8.63 21.32 8.62 8.5 21.37 8.5h102v102q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63ZM260-200q-24 0-42-18t-18-42v-560q0-24 18-42t42-18h560q24 0 42 18t18 42v560q0 24-18 42t-42 18H260Zm0-60h560v-560H260v560ZM140-80q-24 0-42-18t-18-42v-590q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v590h590q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32Q742.75-80 730-80H140Zm120-740v560-560Z",
+    "scan-search": "M378-329q-108.16 0-183.08-75Q120-479 120-585t75-181q75-75 181.5-75t181 75Q632-691 632-584.85 632-542 618-502q-14 40-42 75l242 240q9 8.56 9 21.78T818-143q-9 9-22.22 9-13.22 0-21.78-9L533-384q-30 26-69.96 40.5Q423.08-329 378-329Zm-1-60q81.25 0 138.13-57.5Q572-504 572-585t-56.87-138.5Q458.25-781 377-781q-82.08 0-139.54 57.5Q180-666 180-585t57.46 138.5Q294.92-389 377-389Z",
+    "rotate-ccw": "M289-200q-13 0-21.5-8.5T259-230q0-13 8.5-21.5T289-260h280q70 0 120.5-46.5T740-422q0-69-50.5-115.5T569-584H274l93 93q9 9 9 21t-9 21q-9 9-21 9t-21-9L181-593q-5-5-7-10t-2-11q0-6 2-11t7-10l144-144q9-9 21-9t21 9q9 9 9 21t-9 21l-93 93h294q95 0 163.5 64T800-422q0 94-68.5 158T568-200H289Z",
+    "lock-open": "M220-80q-24.75 0-42.37-17.63Q160-115.25 160-140v-434q0-24.75 17.63-42.38Q195.25-634 220-634h390v-96q0-54.17-37.92-92.08Q534.17-860 480-860q-47.6 0-83.3 30-35.7 30-44.7 75-2 11-11 18t-20.72 7Q307-730 299-740q-8-10-6-23 11-67 63.5-112T480-920q78.85 0 134.42 55.58Q670-808.85 670-730v96h70q24.75 0 42.38 17.62Q800-598.75 800-574v434q0 24.75-17.62 42.37Q764.75-80 740-80H220Zm0-60h520v-434H220v434Zm314.5-162.03Q557-324.06 557-355q0-30-22.67-54.5t-54.5-24.5q-31.83 0-54.33 24.5t-22.5 55q0 30.5 22.67 52.5t54.5 22q31.83 0 54.33-22.03ZM220-140v-434 434Z",
+    "battery-low": "M174-280q-12.75 0-21.37-8.63Q144-297.25 144-310v-90h-34q-12.75 0-21.37-8.63Q80-417.25 80-430v-100q0-12.75 8.63-21.38Q97.25-560 110-560h34v-90q0-12.75 8.63-21.38Q161.25-680 174-680h676q12.75 0 21.38 8.62Q880-662.75 880-650v340q0 12.75-8.62 21.37Q862.75-280 850-280H174Zm30-60h496v-280H204v280Z",
+    "arrow-left": "m274-450 227 227q9 9 9 21t-9 21q-9 9-21 9t-21-9L181-459q-5-5-7-10t-2-11q0-6 2-11t7-10l278-278q9-9 21-9t21 9q9 9 9 21t-9 21L274-510h496q13 0 21.5 8.5T800-480q0 13-8.5 21.5T770-450H274Z"
   };
 
 
   /* ---------- texts ---------- */
   var T = {
     DE: {
-      home: "Zuhause", devices: "Geräte", device: "Gerät", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
+      home: "Zuhause", devices: "Geräte", device: "Gerät", searchTab: "Suche", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
       favorites: "Favoriten", rooms: "Räume", system: "System", allDevices: "Alle Geräte", automations: "Automationen",
       events: "Ereignisse & Log", charts: "Diagramme", settings: "Einstellungen", more: "Mehr", log: "Log",
-      addDevice: "Gerät hinzufügen", save: "Änderungen speichern", copied: "Kopiert", copyFailed: "Kopieren nicht möglich, bitte markieren und Strg+C drücken", moreRooms: "Weitere",
+      pageUp: "Nach oben verschieben", pageDown: "Nach unten zu System", pageHold: "Lange drücken zum Verschieben",
+      addDevice: "Gerät hinzufügen", save: "Änderungen speichern", copied: "Kopiert", copyFailed: "Kopieren nicht möglich, bitte markieren und Strg+C drücken", moreRooms: "Weitere", pages: "Seiten",
       arrange: "Anordnen",
       open: "offen", closed: "zu", on: "Ein", off: "Aus", heating: "Heizt", target: "Soll",
       sections: { light: "Licht", "switch": "Schalter & Steckdosen", blind: "Beschattung", thermostat: "Klima",
         sensor: "Sensoren", contact: "Fenster & Türen", media: "Medien", automation: "Automationen",
         embed: "Diagramme & Ansichten", scene: "Szenen", generic: "Weitere Geräte", lock: "Schlösser",
         presence: "Anwesenheit", motion: "Bewegung", fan: "Lüfter" },
-      openPct: "{n} % offen", playing: "Spielt", paused: "Pausiert", embedNote: "{t} aus FHEM, unverändert eingebettet",
-      control: "Steuerung", allCmds: "Alle Befehle", allCmdsHint: "Klick füllt die Befehlszeile", run: "Ausführen",
+      playing: "Spielt", paused: "Pausiert", embedNote: "{t} aus FHEM, unverändert eingebettet",
+      attrGroups: ["Anzeige", "Werte und Ereignisse", "Gerät"], control: "Steuerung", refresh: "Neu laden", allCmds: "Alle Befehle", lessCmds: "Weniger Befehle", cmdDirect: "Befehle", cmdValue: "Befehle mit Auswahl oder Wert", cmdTimer: "Zeitschaltung", cmdHelp: "Hilfe zu diesem Befehl", cmdSure: "„{c}“ wirklich ausführen?", run: "Ausführen",
       today: "Heute", usedIn: "Verwendet in", values: "Werte", attributes: "Attribute", internals: "Internals",
       definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf", filterValues: "Werte filtern …",
-      helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert", addAttr: "Attribut",
-      attrHint: "mit Erklärung, Autovervollständigung beim Hinzufügen", rawDef: "Roh-Definition", likeCfg: "wie in fhem.cfg",
+      helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert",
+      attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrHintDbl: "Doppelklick auf einen Wert ändert ihn",
+      readCopy: "Wert kopieren", readDel: "Reading löschen …", readDelAsk: "Reading „{r}“ löschen? Sendet das Gerät es wieder, kommt es zurück.", readDelDone: "„{r}“ gelöscht", readDelNot: "FHEM hat „{r}“ nicht gelöscht",
+      eocrOn: "Ereignis nur bei Änderung", eocrOff: "Ereignis bei jeder Aktualisierung", eocrEdit: "event-on-change-reading ändern …", eocrOnDone: "„{r}“ meldet nur noch Änderungen", eocrOffDone: "„{r}“ meldet jede Aktualisierung", eocrNot: "FHEM hat die Änderung nicht übernommen", histRec: "Verlauf aufzeichnen", histRecDone: "„{r}“ wird ab dem nächsten Wert aufgezeichnet", roomFind: "Gerät filtern …", roomFindNone: "Kein Gerät in diesem Raum passt zu „{q}“.", attrAdd: "Attribut festlegen", attrSearch: "Was möchtest du einstellen?",
+      attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
+      attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
+      pvTitle: "Vorschau", pvState: "Zustand {s}", pvRun: "Vorschau ausführen", pvAsk: "Der Code führt Befehle aus, darum erst auf Knopfdruck.", pvLine: "Zeile {n}: {e}", pvSlow: "Der Code braucht zu lange.", pvNone: "Kein Symbol, FHEM zeigt den Zustand als Text.", pvOff: "FHEM kann hier keine Vorschau zeichnen.",
+      edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", edErr_open: "Zeile {n}: {c} wird nicht geschlossen", edErr_wrong: "Zeile {n}: {c} passt nicht zur Klammer davor", edErr_extra: "Zeile {n}: {c} ist zu viel", edErr_text: "Zeile {n}: Text wird nicht beendet",
+      yes: "Ja", no: "Nein", back: "Zurück",
+      helpTitle: "Hilfe", helpNone: "Für {t} gibt es in FHEM keinen Hilfetext.", helpNoAttr: "FHEM hat zu diesem Attribut keinen Hilfetext.", helpLoading: "Hilfe wird geladen …", helpFailed: "Die Hilfe konnte nicht geladen werden.", rawDef: "Roh-Definition",
       copy: "Kopieren", edit: "Bearbeiten", rename: "Umbenennen", favorite: "Favorit", delete: "Löschen",
       classic: "Klassische Ansicht", eventMonitor: "Event-Monitor (gefiltert)", selectIcon: "Symbol wählen",
       noEvents: "Noch keine Ereignisse seit dem Öffnen der Seite.", noHistory: "Für dieses Gerät gibt es kein FileLog.",
@@ -197,7 +336,7 @@
       onlyChanges: "nur Änderungen", pause: "Pause", resume: "Weiter", commandLine: "Befehlszeile", tabCompletes: "Tab vervollständigt",
       enterCmd: "Befehl eingeben …", level: "Stufe", logSub: "Live-Ereignisse, Logdateien und Befehlszeile an einem Ort",
       didYouMean: "Meintest du {w}?", look: "Darstellung", lookDesc: "Gilt für diese FHEMWEB-Instanz. Andere Instanzen (z. B. für Tablets) können eigene Einstellungen haben.",
-      light: "Hell", dark: "Dunkel", auto: "Auto", accent: "Akzentfarbe", density: "Dichte", densityHint: "Kompakt zeigt mehr Geräte pro Zeile",
+      light: "Hell", dark: "Dunkel", auto: "Auto", accent: "Akzentfarbe", ownColour: "Eigene Farbe", density: "Dichte", densityHint: "Kompakt zeigt mehr Geräte pro Zeile",
       comfortable: "Bequem", compact: "Kompakt", navigation: "Navigation", navDesc: "Reihenfolge per Ziehen, Auge blendet einen Raum aus.",
       theme: "Theme", themeOn: "Fresh UI aktiv", themeOnHint: "Aus = klassisches FHEMWEB, nichts geht verloren",
       themeInfo: "Wird von fhempy (Gerät {d}) als FHEMWEB-Erweiterung geladen, an FHEMWEB selbst ändert sich nichts. Seiten anderer Module (Plots, readingsGroup, DOIF …) funktionieren weiter.",
@@ -214,6 +353,10 @@
       installOrganizer: "home_organizer installieren", openOrganizer: "home_organizer öffnen", hideHint: "Hinweis ausblenden",
       room: "Raum", state: "Zustand", filterDevices: "Geräte filtern …", noAutodiscovery: "Die Autodiscovery ist nicht eingerichtet.",
       setUp: "Einrichten", active: "aktiv", openEditor: "Im Editor öffnen", noAutomations: "Keine Automationen gefunden.",
+      allDetails: "Alle Details", closeIt: "Schließen", histNow: "Bis jetzt", last24: "Letzte 24 Stunden", oftenUsed: "Oft benutzt",
+      plotDay: "Tag", plotWeek: "Woche", plotMonth: "Monat", plotYear: "Jahr", plotNow: "Jetzt", plotThisWeek: "Diese Woche", plotThisMonth: "Dieser Monat", plotThisYear: "Dieses Jahr", yesterday: "Gestern", plotLastWeek: "Letzte Woche", plotWeeks: "Wochen",
+      bigOpen: "Groß anzeigen", bigBack: "Zoom zurücksetzen", bigHintTouch: "Zwei Finger zoomen, ein Finger liest Werte ab", bigHintMouse: "Bereich aufziehen oder Mausrad zum Zoomen", cmp: "Vergleichen", cmpFind: "Gerät oder Reading suchen", cmpSame: "Passt dazu", cmpAll: "Alle", cmpNone: "Für {r} gibt es in diesem Zeitraum keine Werte", cmpNoHit: "Kein passendes Reading mit Verlauf", cmpDrop: "Entfernen", cmpMax: "Mehr als {n} Kurven werden unübersichtlich",
+      plotPrev: "Früher", plotNext: "Später", plotNone: "Keine Daten in diesem Zeitraum", plotRange: "Kleinster und größter Wert", offlineShort: "FHEM antwortet nicht",
       noCharts: "Keine Diagramme (SVG) gefunden.", connectedPill: "verbunden", disconnectedPill: "getrennt",
       shortcutsList: [["Strg K", "Befehlsleiste öffnen"], ["/", "Befehlsleiste öffnen"], [">", "FHEM-Befehl in der Befehlsleiste"],
         ["Tab", "Befehl vervollständigen"], ["Esc", "schließen"], ["g dann r", "Räume"], ["g dann l", "Ereignisse & Log"]],
@@ -234,30 +377,53 @@
       actFailed: "Fehler", actLate: "wartet auf das Gerät", actNone: "nicht bestätigt", actNoneLong: "{d} hat den Befehl nicht bestätigt. Angezeigt wird der Zustand, den FHEM kennt.", actNotRun: "nicht ausgeführt", actNotSent: "Der Befehl wurde nicht ausgeführt.",
       allSent: "{t} ({n}) …", allDone: "{t} ({n}), bestätigt", allSome: "{t}: {n} von {m} bestätigt, offen: {d}", undo: "Rückgängig",
       day1: "1 Tag", days: "{n} Tage", troubleDead: "nicht erreichbar", troubleBattery: "Batterie schwach", isOn: "an", isOff: "aus", heats: "heizt", autoOff: "abgeschaltet",
-      openSince: "seit {t} offen", blindIsUp: "oben", blindIsDown: "unten", blindUp: "Hoch", blindDown: "Runter", blindStop: "Stopp",
+      openSince: "seit {t} offen", sinceT: "seit {t}", blindIsUp: "oben", blindIsDown: "unten", blindUp: "Hoch", blindDown: "Runter", blindStop: "Stopp",
       rowSections: { light: "Licht", climate: "Klima", "switch": "Steckdosen", contact: "Fenster & Türen", blind: "Rollos", media: "Medien", safety: "Sicherheit", sensor: "Sensoren", more: "Weitere Geräte", auto: "Automatik", embed: "Diagramme & Ansichten" },
       nOfM: "{n} von {m} an", nOn: "{n} an", nOpen: "{n} offen", allClosed: "alle {n} zu", allShut: "alles zu", allUp: "alle {n} oben", allDown: "alle {n} unten", nUp: "{n} von {m} oben", nActive: "{n} aktiv",
       allOffBtn: "Alle aus", lightsOff: "Licht aus", showLess: "Weniger zeigen", restMore: "{n} weitere ohne Auffälligkeit", restAll: "{n} ohne Auffälligkeit", allTogether: "Alle zusammen", viewRows: "Kompakt", viewCards: "Karten",
-      needsYou: "Braucht dich", nMore: "{n} weitere", allFine: "Alles in Ordnung: kein Fenster offen, keine Batterie schwach, alle Geräte erreichbar.", allUnknown: "Wird geprüft …",
+      needsYou: "Braucht dich", listOn: "Eingeschaltete Lichter", listOpen: "Offen", listPower: "Stromverbrauch", listTemps: "Temperaturen", listNone: "Gerade kein Gerät.", nLeft: "{n} Geräte", ignore: "Ignorieren", ignoreTip: { unreachable: "Erst wieder melden, wenn das Gerät erreichbar war und erneut ausfällt", open: "Erst wieder melden, wenn geschlossen und erneut geöffnet wurde", battery: "Erst wieder melden, wenn die Batterie gut war und erneut schwach wird" },
+      nowIgnored: { unreachable: "{d} wird ignoriert, bis es wieder erreichbar war", open: "{d} wird ignoriert, bis es geschlossen war", battery: "{d} wird ignoriert, bis die Batterie wieder gut war", temperature: "{d} zählt nicht mehr für die Raumtemperatur" },
+      tileIn: "Innentemperatur", tileOut: "Außentemperatur", tileMean: "Durchschnitt aller Räume", tileGarden: "Automatisch: Sensor in einem Außenraum", tileNone: "Kein Sensor gewählt", tileHide: "Nicht anzeigen", tileHidden: "Wird nicht angezeigt",
+      tilePick: "Sensor auswählen", tileSearch: "Sensor suchen", tileLoad: "Sensoren werden gesucht …", tileNoHit: "Kein passender Sensor.", tileOnStart: "Auf der Startseite", tileDesc: "Welche Temperaturen oben auf der Startseite stehen", tileUseIn: "Als Innentemperatur auf der Startseite", tileUseOut: "Als Außentemperatur auf der Startseite",
+      chg: "Änderungen", chgSub: "Geänderte Definitionen und Attribute, mit altem und neuem Wert", chgFind: "Gerät, Attribut oder Wert", chgNone: "Noch keine Änderung aufgezeichnet. Ab jetzt steht hier jede neue.", chgNoHit: "Keine Änderung gefunden", chgWait: "Die Aufzeichnung startet kurz nach fhempy. Mit attr {d} changes_days 0 ist sie abgeschaltet.",
+      chgBack: "Zurücknehmen", chgBackAll: "Alle zurücknehmen", chgIsBack: "zurückgenommen", chgAsk: "Änderung zurücknehmen?", chgAskN: "{n} Änderungen zurücknehmen?", chgDone: "Zurückgenommen", chgDoneN: "{n} Änderungen zurückgenommen", chgDef: "Definition", chgNew: "Angelegt", chgDeleted: "Gelöscht", chgRenamed: "Umbenannt", chgRestore: "Wiederherstellen",
+      chgAskNew: "{d} wiederherstellen?", chgAttrs: "{n} Attribute", chgAt: "{a} bei {n} Geräten", chgStart: "beim Start bemerkt", chgOlder: "Ältere laden", chgUnset: "nicht gesetzt", chgEmpty: "leer", chgNow: "Jetzt", chgThen: "Danach", chgReadings: "Definition und Attribute kommen zurück, die Readings nicht.", chgDevs: "{n} Geräte",
+      why: "Warum?", whyMore: "Frühere Änderungen", whyLess: "Weniger", whyNone: "Noch keine Änderung aufgezeichnet", whyHand: "Von Hand über {m}", whyBy: "Durch {d}", whyTime: "nach Zeit", whyStarted: "ausgelöst durch {d}",
+      whySelf: "Vom Gerät selbst gemeldet, z. B. Taster oder eigene App", whyCode: "Durch einen Befehl ohne Absender, z. B. Perl-Code",
+      bulk: "Mehrere ändern", bulkNone: "Geräte antippen", bulkN: "{n} ausgewählt", bulkAll: "Alle {n}", bulkClear: "Keine", bulkEnd: "Auswahl beenden", bulkAttr: "Attribut", bulkFor: "{a} für {n} Geräte",
+      bulkSet: "Setzen", bulkAdd: "Ergänzen", bulkRemove: "Entfernen", bulkSwap: "Text ersetzen", bulkDelete: "Löschen", bulkFind: "Text suchen", bulkWith: "Ersetzen durch", bulkKnow: "{n} von {m} Geräten",
+      bulkSame: "{n} bleiben gleich", bulkUnknown: "{n} kennen das Attribut nicht", bulkGo: "{n} ändern", bulkNothing: "Nichts zu ändern", bulkEmpty: "leer", bulkPreview: "Vorschau", bulkBusy: "{n} von {m} …", bulkDone: "{a}: {n} Geräte geändert", bulkBack: "{n} Geräte zurückgesetzt",
+      bulkBad: "{n} Geräte nicht geändert: {d}", bulkRoom: "Raum: {r}", bulkGroup: "Gruppe", bulkMine: "Auswahl {n}", bulkPick: "Alle {n} auswählen", bulkMore: "Alle {n} zur Auswahl ({m})", bulkRead: "Aktuelle Werte werden gelesen …",
+      logOpen: "Öffnen", tileSet: "{w}: {d}", outsideDeg: "{v} außen",
+      tempNot: "Nicht für die Raumtemperatur verwenden", tempUse: "Für die Raumtemperatur verwenden", tempAgain: "{d} zählt wieder für die Raumtemperatur", tempOff: "{n} nicht verwendet", nIgnored: "{n} ignoriert", showAgain: "Wieder melden", fineElse: "Sonst alles in Ordnung.", nMore: "{n} weitere", allFine: "Alles in Ordnung: kein Fenster offen, keine Batterie schwach, alle Geräte erreichbar.", allUnknown: "Wird geprüft …",
       recentTitle: "Zuletzt passiert", recentNone: "Noch nichts, seit du hier bist.", byYou: "von dir", agoShort: "vor {t}", gone: "{d} gibt es nicht (mehr)."
     },
     EN: {
-      home: "Home", devices: "devices", device: "Device", search: "Search, command …", start: "Start", overview: "Overview",
+      home: "Home", devices: "devices", device: "Device", searchTab: "Search", search: "Search, command …", start: "Start", overview: "Overview",
       favorites: "Favorites", rooms: "Rooms", system: "System", allDevices: "All devices", automations: "Automations",
       events: "Events & log", charts: "Charts", settings: "Settings", more: "More", log: "Log",
-      addDevice: "Add device", save: "Save changes", copied: "Copied", copyFailed: "Copying is not possible, please select the text and press Ctrl+C", moreRooms: "More",
+      pageUp: "Move to the top", pageDown: "Move down to System", pageHold: "Press and hold to move",
+      addDevice: "Add device", save: "Save changes", copied: "Copied", copyFailed: "Copying is not possible, please select the text and press Ctrl+C", moreRooms: "More", pages: "Pages",
       arrange: "Arrange",
       open: "open", closed: "closed", on: "On", off: "Off", heating: "Heating", target: "Target",
       sections: { light: "Lights", "switch": "Switches & plugs", blind: "Blinds", thermostat: "Climate",
         sensor: "Sensors", contact: "Windows & doors", media: "Media", automation: "Automations",
         embed: "Charts & views", scene: "Scenes", generic: "More devices", lock: "Locks",
         presence: "Presence", motion: "Motion", fan: "Fans" },
-      openPct: "{n} % open", playing: "Playing", paused: "Paused", embedNote: "{t} from FHEM, embedded as is",
-      control: "Control", allCmds: "All commands", allCmdsHint: "A click fills the command line", run: "Run",
+      playing: "Playing", paused: "Paused", embedNote: "{t} from FHEM, embedded as is",
+      attrGroups: ["Display", "Values and events", "Device"], control: "Control", refresh: "Reload", allCmds: "All commands", lessCmds: "Fewer commands", cmdDirect: "Commands", cmdValue: "Commands with a choice or value", cmdTimer: "Timers", cmdHelp: "Help for this command", cmdSure: "Really run \"{c}\"?", run: "Run",
       today: "Today", usedIn: "Used in", values: "Values", attributes: "Attributes", internals: "Internals",
       definition: "Definition", eventsTab: "Events", history: "History", filterValues: "Filter values …",
-      helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed", addAttr: "Attribute",
-      attrHint: "with explanation, completion when adding", rawDef: "Raw definition", likeCfg: "as in fhem.cfg",
+      helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed",
+      attrHint: "Tap the pencil to change a value", attrHintDbl: "Double-click a value to change it",
+      readCopy: "Copy the value", readDel: "Delete the reading …", readDelAsk: "Delete the reading “{r}”? It comes back if the device sends it again.", readDelDone: "“{r}” deleted", readDelNot: "FHEM has not deleted “{r}”",
+      eocrOn: "Event only on change", eocrOff: "Event on every update", eocrEdit: "Change event-on-change-reading …", eocrOnDone: "“{r}” reports only changes now", eocrOffDone: "“{r}” reports every update", eocrNot: "FHEM has not taken the change", histRec: "Record history", histRecDone: "“{r}” is recorded from the next value on", roomFind: "Filter devices …", roomFindNone: "No device in this room matches “{q}”.", attrAdd: "Set an attribute", attrSearch: "What do you want to set?",
+      attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
+      attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
+      pvTitle: "Preview", pvState: "State {s}", pvRun: "Run preview", pvAsk: "The code runs commands, so it waits for your tap.", pvLine: "Line {n}: {e}", pvSlow: "The code takes too long.", pvNone: "No icon, FHEM shows the state as text.", pvOff: "FHEM can't draw a preview here.",
+      edFormat: "Format", edLine: "1 line", edLines: "{n} lines", edErr_open: "Line {n}: {c} is never closed", edErr_wrong: "Line {n}: {c} does not fit the bracket before", edErr_extra: "Line {n}: one {c} too many", edErr_text: "Line {n}: the text has no end",
+      yes: "Yes", no: "No", back: "Back",
+      helpTitle: "Help", helpNone: "FHEM has no help text for {t}.", helpNoAttr: "FHEM has no help text for this attribute.", helpLoading: "Loading help …", helpFailed: "The help could not be loaded.", rawDef: "Raw definition",
       copy: "Copy", edit: "Edit", rename: "Rename", favorite: "Favorite", delete: "Delete",
       classic: "Classic view", eventMonitor: "Event monitor (filtered)", selectIcon: "Select icon",
       noEvents: "No events since the page was opened.", noHistory: "There is no FileLog for this device.",
@@ -270,7 +436,7 @@
       onlyChanges: "changes only", pause: "Pause", resume: "Resume", commandLine: "Command line", tabCompletes: "Tab completes",
       enterCmd: "Type a command …", level: "Level", logSub: "Live events, log files and the command line in one place",
       didYouMean: "Did you mean {w}?", look: "Appearance", lookDesc: "Applies to this FHEMWEB instance. Other instances (e.g. for tablets) can have their own settings.",
-      light: "Light", dark: "Dark", auto: "Auto", accent: "Accent colour", density: "Density", densityHint: "Compact shows more devices per row",
+      light: "Light", dark: "Dark", auto: "Auto", accent: "Accent colour", ownColour: "Your own colour", density: "Density", densityHint: "Compact shows more devices per row",
       comfortable: "Comfortable", compact: "Compact", navigation: "Navigation", navDesc: "Drag to sort, the eye hides a room.",
       theme: "Theme", themeOn: "Fresh UI on", themeOnHint: "Off = classic FHEMWEB, nothing is lost",
       themeInfo: "Loaded by fhempy (device {d}) as FHEMWEB extension, FHEMWEB itself is not changed. Pages of other modules (plots, readingsGroup, DOIF …) keep working.",
@@ -287,6 +453,10 @@
       installOrganizer: "Install home_organizer", openOrganizer: "Open home_organizer", hideHint: "Hide hint",
       room: "Room", state: "State", filterDevices: "Filter devices …", noAutodiscovery: "Autodiscovery is not set up.",
       setUp: "Set up", active: "active", openEditor: "Open in editor", noAutomations: "No automations found.",
+      allDetails: "All details", closeIt: "Close", histNow: "Until now", last24: "Last 24 hours", oftenUsed: "Used often",
+      plotDay: "Day", plotWeek: "Week", plotMonth: "Month", plotYear: "Year", plotNow: "Now", plotThisWeek: "This week", plotThisMonth: "This month", plotThisYear: "This year", yesterday: "Yesterday", plotLastWeek: "Last week", plotWeeks: "weeks",
+      bigOpen: "Show large", bigBack: "Reset the zoom", bigHintTouch: "Two fingers zoom, one finger reads values", bigHintMouse: "Drag over a range or use the wheel to zoom", cmp: "Compare", cmpFind: "Search a device or reading", cmpSame: "Fits", cmpAll: "All", cmpNone: "There are no values of {r} in this period", cmpNoHit: "No matching reading with a history", cmpDrop: "Remove", cmpMax: "More than {n} curves are hard to read",
+      plotPrev: "Earlier", plotNext: "Later", plotNone: "No data in this period", plotRange: "Lowest and highest value", offlineShort: "FHEM does not answer",
       noCharts: "No charts (SVG) found.", connectedPill: "connected", disconnectedPill: "disconnected",
       shortcutsList: [["Ctrl K", "Open the command bar"], ["/", "Open the command bar"], [">", "FHEM command in the command bar"],
         ["Tab", "Complete a command"], ["Esc", "Close"], ["g then r", "Rooms"], ["g then l", "Events & log"]],
@@ -307,38 +477,62 @@
       actFailed: "error", actLate: "waiting for the device", actNone: "not confirmed", actNoneLong: "{d} did not confirm the command. Shown is the state FHEM knows.", actNotRun: "not run", actNotSent: "The command was not run.",
       allSent: "{t} ({n}) …", allDone: "{t} ({n}), confirmed", allSome: "{t}: {n} of {m} confirmed, open: {d}", undo: "Undo",
       day1: "1 day", days: "{n} days", troubleDead: "not reachable", troubleBattery: "battery low", isOn: "on", isOff: "off", heats: "heating", autoOff: "disabled",
-      openSince: "open for {t}", blindIsUp: "up", blindIsDown: "down", blindUp: "Up", blindDown: "Down", blindStop: "Stop",
+      openSince: "open for {t}", sinceT: "for {t}", blindIsUp: "up", blindIsDown: "down", blindUp: "Up", blindDown: "Down", blindStop: "Stop",
       rowSections: { light: "Lights", climate: "Climate", "switch": "Plugs", contact: "Windows & doors", blind: "Blinds", media: "Media", safety: "Safety", sensor: "Sensors", more: "More devices", auto: "Automation", embed: "Charts & views" },
       nOfM: "{n} of {m} on", nOn: "{n} on", nOpen: "{n} open", allClosed: "all {n} closed", allShut: "all closed", allUp: "all {n} up", allDown: "all {n} down", nUp: "{n} of {m} up", nActive: "{n} active",
       allOffBtn: "All off", lightsOff: "lights off", showLess: "Show less", restMore: "{n} more, nothing unusual", restAll: "{n}, nothing unusual", allTogether: "All together", viewRows: "Compact", viewCards: "Cards",
-      needsYou: "Needs you", nMore: "{n} more", allFine: "All fine: no window open, no battery low, all devices reachable.", allUnknown: "Checking …",
+      needsYou: "Needs you", listOn: "Lights on", listOpen: "Open", listPower: "Power consumption", listTemps: "Temperatures", listNone: "No device right now.", nLeft: "{n} devices", ignore: "Ignore", ignoreTip: { unreachable: "Report it again only after the device was reachable and is gone once more", open: "Report it again only after it was closed and is opened once more", battery: "Report it again only after the battery was fine and is low once more" },
+      nowIgnored: { unreachable: "{d} is ignored until it was reachable again", open: "{d} is ignored until it was closed", battery: "{d} is ignored until the battery was fine again", temperature: "{d} no longer counts for the room temperature" },
+      tileIn: "Indoor temperature", tileOut: "Outdoor temperature", tileMean: "Average of all rooms", tileGarden: "Automatic: sensor in an outdoor room", tileNone: "No sensor chosen", tileHide: "Do not show", tileHidden: "Not shown",
+      tilePick: "Choose a sensor", tileSearch: "Search a sensor", tileLoad: "Looking for sensors …", tileNoHit: "No matching sensor.", tileOnStart: "On the start page", tileDesc: "The temperatures on top of the start page", tileUseIn: "Use as indoor temperature on the start page", tileUseOut: "Use as outdoor temperature on the start page",
+      chg: "Changes", chgSub: "Changed definitions and attributes with their old and new value", chgFind: "Device, attribute or value", chgNone: "No change recorded yet. Every new one is listed here from now on.", chgNoHit: "No change found", chgWait: "Recording starts shortly after fhempy. With attr {d} changes_days 0 it is switched off.",
+      chgBack: "Take back", chgBackAll: "Take all back", chgIsBack: "taken back", chgAsk: "Take the change back?", chgAskN: "Take {n} changes back?", chgDone: "Taken back", chgDoneN: "{n} changes taken back", chgDef: "Definition", chgNew: "Defined", chgDeleted: "Deleted", chgRenamed: "Renamed", chgRestore: "Restore",
+      chgAskNew: "Restore {d}?", chgAttrs: "{n} attributes", chgAt: "{a} of {n} devices", chgStart: "noticed at the start", chgOlder: "Load older ones", chgUnset: "not set", chgEmpty: "empty", chgNow: "Now", chgThen: "Then", chgReadings: "Definition and attributes come back, the readings do not.", chgDevs: "{n} devices",
+      why: "Why?", whyMore: "Earlier changes", whyLess: "Less", whyNone: "No change recorded yet", whyHand: "By hand with {m}", whyBy: "By {d}", whyTime: "at its time", whyStarted: "started by {d}",
+      whySelf: "Reported by the device itself, e.g. a button or its own app", whyCode: "By a command without sender, e.g. Perl code",
+      bulk: "Change several", bulkNone: "Tap devices", bulkN: "{n} selected", bulkAll: "All {n}", bulkClear: "None", bulkEnd: "End selection", bulkAttr: "Attribute", bulkFor: "{a} for {n} devices",
+      bulkSet: "Set", bulkAdd: "Add", bulkRemove: "Remove", bulkSwap: "Replace text", bulkDelete: "Delete", bulkFind: "Find text", bulkWith: "Replace with", bulkKnow: "{n} of {m} devices",
+      bulkSame: "{n} stay the same", bulkUnknown: "{n} do not know the attribute", bulkGo: "Change {n}", bulkNothing: "Nothing to change", bulkEmpty: "empty", bulkPreview: "Preview", bulkBusy: "{n} of {m} …", bulkDone: "{a}: {n} devices changed", bulkBack: "{n} devices set back",
+      bulkBad: "{n} devices not changed: {d}", bulkRoom: "Room: {r}", bulkGroup: "Group", bulkMine: "Selection {n}", bulkPick: "Select all {n}", bulkMore: "Add all {n} to selection ({m})", bulkRead: "Reading the current values …",
+      logOpen: "Open", tileSet: "{w}: {d}", outsideDeg: "{v} outside",
+      tempNot: "Do not use for the room temperature", tempUse: "Use for the room temperature", tempAgain: "{d} counts for the room temperature again", tempOff: "{n} not used", nIgnored: "{n} ignored", showAgain: "Report again", fineElse: "Everything else is fine.", nMore: "{n} more", allFine: "All fine: no window open, no battery low, all devices reachable.", allUnknown: "Checking …",
       recentTitle: "Last events", recentNone: "Nothing yet since you came here.", byYou: "by you", agoShort: "{t} ago", gone: "{d} does not exist (any more)."
     }
   };
-  function byName(a, b) { return a.localeCompare(b, undefined, { sensitivity: "base" }); }
+  // made once: a new one for every number or name is what made long lists slow
+  var byName = new Intl.Collator(undefined, { sensitivity: "base" }).compare;
   function t(key, vars) {
     if (key === "devicesN" && vars && Number(vars.n) === 1) key = "devices1";
     var text = T[LANG][key] !== undefined ? T[LANG][key] : (T.EN[key] !== undefined ? T.EN[key] : key);
     if (typeof text !== "string") return text;
     return text.replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] !== undefined ? vars[k] : m; });
   }
+  // commands FHEM adds to nearly every switch, no module explains them
+  var SET_HELP = {
+    DE: { on: "Einschalten", off: "Ausschalten", toggle: "Umschalten", "on-for-timer": "Einschalten, nach so vielen Sekunden wieder aus", "off-for-timer": "Ausschalten, nach so vielen Sekunden wieder ein",
+      "on-till": "Einschalten bis zu dieser Uhrzeit (HH:MM)", "off-till": "Ausschalten bis zu dieser Uhrzeit (HH:MM)", "on-till-overnight": "Einschalten bis zu dieser Uhrzeit, auch über Mitternacht (HH:MM)", "off-till-overnight": "Ausschalten bis zu dieser Uhrzeit, auch über Mitternacht (HH:MM)",
+      intervals: "Zu diesen Zeiten einschalten, z. B. 08:00-12:00 18:00-22:00", blink: "Blinken: Anzahl und Sekunden, z. B. 3 1", attrTemplate: "Attribute nach einer Vorlage setzen" },
+    EN: { on: "Switch on", off: "Switch off", toggle: "Switch over", "on-for-timer": "Switch on, off again after this many seconds", "off-for-timer": "Switch off, on again after this many seconds",
+      "on-till": "Switch on until this time (HH:MM)", "off-till": "Switch off until this time (HH:MM)", "on-till-overnight": "Switch on until this time, also past midnight (HH:MM)", "off-till-overnight": "Switch off until this time, also past midnight (HH:MM)",
+      intervals: "On at these times, e.g. 08:00-12:00 18:00-22:00", blink: "Blink: how often and seconds, e.g. 3 1", attrTemplate: "Set attributes from a template" }
+  };
   var ATTR_HELP = {
     DE: { alias: "Anzeigename", room: "Raum (mehrere mit Komma)", group: "Gruppe im Raum", devStateIcon: "Symbol je Zustand",
       webCmd: "Schnellbefehle", "event-on-change-reading": "Nur Änderungen als Ereignis", "event-on-update-reading": "Ereignis bei jeder Aktualisierung",
-      "event-min-interval": "Mindestabstand von Ereignissen", stateFormat: "Darstellung des Zustands", icon: "Symbol des Geräts",
+      "event-min-interval": "Mindestabstand von Ereignissen", "event-aggregator": "Werte über einen Zeitraum zusammenfassen", stateFormat: "Darstellung des Zustands", icon: "Symbol des Geräts",
       sortby: "Sortierung im Raum", verbose: "Log-Stufe (0-5)", disable: "Gerät abschalten", comment: "Kommentar",
-      eventMap: "Befehle/Ereignisse umbenennen", userReadings: "Berechnete Readings", setList: "Befehle des Dummys",
-      readingList: "Readings des Dummys", genericDeviceType: "Geräteart für Sprachassistenten", IODev: "Gateway",
+      eventMap: "Befehle/Ereignisse umbenennen", userReadings: "Berechnete Readings", setList: "Befehle des Geräts",
+      readingList: "Readings des Geräts", genericDeviceType: "Geräteart für Sprachassistenten", IODev: "Gateway",
       widgetOverride: "Andere Bedienelemente", webCmdLabel: "Beschriftung der Schnellbefehle", cmdIcon: "Symbole für Befehle",
       devStateStyle: "CSS des Zustands", userattr: "Eigene Attribute", suppressReading: "Readings unterdrücken",
       "timestamp-on-change-reading": "Zeitstempel nur bei Änderung", oldreadings: "Vorherige Werte merken",
       interval: "Abfrageintervall", useSetExtensions: "Zusatzbefehle wie on-for-timer", showtime: "Zeit statt Zustand zeigen" },
     EN: { alias: "Display name", room: "Room (several with comma)", group: "Group in the room", devStateIcon: "Icon per state",
       webCmd: "Quick commands", "event-on-change-reading": "Events only on change", "event-on-update-reading": "Event on every update",
-      "event-min-interval": "Minimum event interval", stateFormat: "How the state is shown", icon: "Icon of the device",
+      "event-min-interval": "Minimum event interval", "event-aggregator": "Combine values over a period", stateFormat: "How the state is shown", icon: "Icon of the device",
       sortby: "Sort key in the room", verbose: "Log level (0-5)", disable: "Disable the device", comment: "Comment",
-      eventMap: "Rename commands/events", userReadings: "Calculated readings", setList: "Commands of the dummy",
-      readingList: "Readings of the dummy", genericDeviceType: "Device type for voice assistants", IODev: "Gateway",
+      eventMap: "Rename commands/events", userReadings: "Calculated readings", setList: "Commands of the device",
+      readingList: "Readings of the device", genericDeviceType: "Device type for voice assistants", IODev: "Gateway",
       widgetOverride: "Other controls", webCmdLabel: "Labels of the quick commands", cmdIcon: "Icons for commands",
       devStateStyle: "CSS of the state", userattr: "Own attributes", suppressReading: "Suppress readings",
       "timestamp-on-change-reading": "Timestamp only on change", oldreadings: "Keep previous values",
@@ -346,13 +540,47 @@
   };
 
   /* ---------- helpers ---------- */
+  /* a value with HTML is drawn as such: <html>...</html> as it is, like FHEMWEB
+     does it. Other values with tags may come from anywhere, so they only keep
+     the tags for text and tables and links to web pages. */
+  var RICH = /<(?:b|i|u|em|strong|small|big|sub|sup|span|font|div|p|br|hr|a|ul|ol|li|table|thead|tbody|tr|td|th|pre|code|h[1-6])\b[^<>]*>/i,
+    RICH_KEEP = /^(?:B|I|U|EM|STRONG|SMALL|BIG|SUB|SUP|SPAN|FONT|DIV|P|BR|HR|A|UL|OL|LI|TABLE|THEAD|TBODY|TR|TD|TH|PRE|CODE|H[1-6])$/,
+    RICH_BLOCK = /<(?:div|p|br|hr|ul|ol|table|pre|img|svg|h[1-6])\b/i;
+  function isHtml(v) { return /^\s*<html>[^]*<\/html>\s*$/i.test(v); }
+  function safeHtml(text) {
+    var body = new DOMParser().parseFromString(text, "text/html").body;
+    qa("*", body).forEach(function (n) {
+      if (/^(?:SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(n.tagName)) { n.remove(); return; }
+      if (!RICH_KEEP.test(n.tagName)) { n.replaceWith.apply(n, Array.from(n.childNodes)); return; }
+      Array.from(n.attributes).forEach(function (a) {
+        var link = a.name === "href" && /^https?:\/\//i.test(a.value);
+        if (!link && !/^(?:color|colspan|rowspan|align|title)$/.test(a.name)) n.removeAttribute(a.name);
+      });
+      if (n.tagName === "A") { n.target = "_blank"; n.rel = "noopener noreferrer"; }
+    });
+    return body.innerHTML;
+  }
+  function valueHtml(v) {
+    v = String(v === undefined || v === null ? "" : v);
+    var own = isHtml(v);
+    if (!own && !RICH.test(v)) return esc(v);
+    return '<div class="fhth-rich' + (RICH_BLOCK.test(v) ? " fhth-richbox" : "") + '">' + (own ? v.trim().slice(6, -7) : safeHtml(v)) + "</div>";
+  }
+  /* the text of such a value, for one line, the filter and the order */
+  function plainValue(v) {
+    v = String(v === undefined || v === null ? "" : v);
+    if (!isHtml(v) && !RICH.test(v)) return v;
+    var body = new DOMParser().parseFromString(v.replace(/<(?=\/?(?:div|p|br|tr|td|th|li|h[1-6])\b)/gi, " <"), "text/html").body;
+    qa("script, style", body).forEach(function (n) { n.remove(); });
+    return body.textContent.replace(/\s+/g, " ").trim();
+  }
   function esc(v) {
     return String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
   function ic(name, cls) {
-    return '<svg class="i ' + (cls || "") + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || ICONS.box) + "</svg>";
+    return '<svg class="i ' + (cls || "") + '" viewBox="0 -960 960 960" aria-hidden="true"><path d="' + (ICONS[name] || ICONS.box) + '"/></svg>';
   }
   function el(tag, attrs, inner) {
     var e = document.createElement(tag);
@@ -368,9 +596,14 @@
     var m = String(v === undefined || v === null ? "" : v).match(/-?\d+(?:[.,]\d+)?/);
     return m ? parseFloat(m[0].replace(",", ".")) : NaN;
   }
+  var numberFormats = {};
+  function numberFormat(min, max) {
+    var key = min + "-" + max;
+    return numberFormats[key] || (numberFormats[key] = new Intl.NumberFormat(LANG === "DE" ? "de-DE" : "en-US", { minimumFractionDigits: min, maximumFractionDigits: max }));
+  }
   function fmtNum(n, digits) {
     if (isNaN(n)) return "";
-    return n.toLocaleString(LANG === "DE" ? "de-DE" : "en-US", { maximumFractionDigits: digits === undefined ? 1 : digits });
+    return numberFormat(0, digits === undefined ? 1 : digits).format(n);
   }
   function q(sel, ctx) { return (ctx || document).querySelector(sel); }
   function qa(sel, ctx) { return Array.prototype.slice.call((ctx || document).querySelectorAll(sel)); }
@@ -379,13 +612,6 @@
     return function () { var a = arguments, me = this; clearTimeout(timer); timer = setTimeout(function () { fn.apply(me, a); }, ms); };
   }
   function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
-  function timeOf(ts) {
-    if (!ts) return "";
-    var today = new Date().toISOString().slice(0, 10);
-    var local = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    var day = String(ts).slice(0, 10);
-    return day === today || day === local ? String(ts).slice(11, 19) : String(ts).slice(0, 16);
-  }
   function ago(ts) {
     var d = Date.parse(String(ts).replace(" ", "T"));
     return isNaN(d) ? Infinity : (Date.now() - d) / 1000;
@@ -439,9 +665,9 @@
   /* ---------- FHEMWEB access ---------- */
   var S = {
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
-    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(),
+    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), quiet: {},
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
-    byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], houseListeners: [], visit: 0, setsReady: false
+    byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
   };
   function fhemUrl(query) { return root + (query || ""); }
   function noAnswer(kind) { var e = new Error(kind); e.fhth = kind; return e; }
@@ -466,6 +692,8 @@
     });
   }
   function cmd(command, timeout) {
+    // a change: what was asked for in advance is no longer true
+    if (!/^(jsonlist2|get|\{)/.test(command)) nextDevice.at = 0;
     return post(command, timeout).then(function (r) {
       if (r.status !== 400) return r;
       return newToken().then(function (fresh) { return fresh ? post(command, timeout) : r; });
@@ -589,7 +817,8 @@
         document.addEventListener("visibilitychange", function () { if (!document.hidden && Date.now() - last > 5000) probe(); });
         window.addEventListener("online", probe);
         window.addEventListener("offline", function () { show("off", "offline"); plan(); });
-        probe();
+        // on the first visit the devices come first, they show as well that FHEM is there
+        if (S.list) probe(); else House.load().then(probe, probe);
       }
     };
   })();
@@ -598,13 +827,21 @@
      All devices with the few values rooms and the start page need, in one
      request, kept up to date by the live channel. Pages are drawn from here
      at once. A copy in the browser draws the first page before FHEM answered. */
-  var LEAN_A = "room alias group genericDeviceType devStateIcon webCmd sortby disable column".split(" ");
-  var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 power luminance illuminance energy pressure " +
+  var LEAN_A = "room alias group genericDeviceType icon devStateIcon stateFormat webCmd webCmdLabel cmdIcon sortby disable column fixedrange fixedoffset SVGcache title logtype".split(" ");
+  // the current power in W, the first one present counts (the same names as in the dashboard)
+  var POWER_R = ["power", "cur_power", "current_power", "currentPower", "actPower", "ENERGY_Power"];
+  var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 luminance illuminance energy pressure " +
     "battery batteryState batteryPercent battery_level Activity availability reachable position pct level brightness dim bri desired-temp desiredTemperature desired " +
-    "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion").split(" ");
+    "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion").split(" ").concat(POWER_R);
+  // the readings chosen for the start page can have any name
+  function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
+  keepReading(S.tiles.inside);
+  keepReading(S.tiles.outside);
+  var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE", "currentlogfile"];
   var LEAN_SETS = /^(on|off|toggle|pct|brightness|dim|bri|level|position|desired-temp|desiredTemperature|desired|up|down|open|close|opens|closes|stop|play|pause|scene|ct|color_temp)$/;
   var House = (function () {
-    var KEY = "fhthHouse:" + location.port + root, loading = null, saveTimer = 0, refreshTimer = 0, loadedAt = 0;
+    // FORMAT: count up when the copy is built differently, an update alone keeps it
+    var KEY = "fhthHouse:" + location.port + root, FORMAT = 1, loading = null, saveTimer = 0, refreshTimer = 0, loadedAt = 0;
     function index() {
       S.byRoom = {};
       S.facts = {};
@@ -626,7 +863,7 @@
       if (!d) d = S.devices[r.Name] = { name: r.Name, sets: {}, attrsList: "", I: {}, R: {}, A: {} };
       else changed = !sameKeys(d.A, a);
       LEAN_A.forEach(function (k) { if (a[k] === undefined) delete d.A[k]; else d.A[k] = a[k]; });
-      ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY"].forEach(function (k) { if (i[k] === undefined) delete d.I[k]; else d.I[k] = i[k]; });
+      LEAN_I.forEach(function (k) { if (i[k] === undefined) delete d.I[k]; else d.I[k] = i[k]; });
       LEAN_R.forEach(function (k) { if (rd[k] === undefined) delete d.R[k]; else d.R[k] = { v: String(rd[k].Value), t: rd[k].Time }; });
       finish(d);
       return changed;
@@ -658,12 +895,59 @@
         return loadSets(rest);
       });
     }
+    /* All devices in one short answer of a few lines of Perl: half the time of
+       jsonlist2 for FHEM. The first visit gets the set commands with it, the
+       open room first and no longer than FHEM may be busy with one question. */
+    function ask(withSets) {
+      var hex = Array.prototype.map.call(new window.TextEncoder().encode(S.room || urlParams.get("room") || ""), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+      return cmd(['{ my $room = pack("H*", "' + hex + '")', "my $t0 = gettimeofday()", "my (@out, %at)",
+        "my %A = map { $_ => 1 } qw(" + LEAN_A.join(" ") + ")", "my %R = map { $_ => 1 } qw(" + LEAN_R.join(" ") + ")",
+        // each text on its own: bytes and characters of Perl must not meet in one answer
+        'my $s = sub { my $v = "$_[0]";; utf8::encode($v) if(!$unicodeEncoding && utf8::is_utf8($v));; $v }',
+        'foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d))',
+        "my ($h, $a, $r) = ($defs{$d}, $attr{$d} || {}, $defs{$d}{READINGS} || {})", "my (%i, %a, %r)",
+        "foreach my $k (qw(" + LEAN_I.join(" ") + ")) { $i{$k} = $s->($h->{$k}) if(defined($h->{$k}) && !ref($h->{$k})) }",
+        "foreach my $k (keys %$a) { $a{$k} = $s->($a->{$k}) if($A{$k} && defined($a->{$k})) }",
+        "foreach my $k (keys %$r) { $r{$k} = [$s->($r->{$k}{VAL}), $s->($r->{$k}{TIME} // '')] if($R{$k} && ref($r->{$k}) eq 'HASH' && defined($r->{$k}{VAL})) }",
+        "$at{$d} = push(@out, [$d, \\%i, \\%a, \\%r]) - 1 }",
+        withSets ? 'foreach my $d (sort { $b->[1] <=> $a->[1] } map { [$_, (grep { $_ eq $room } split(",", $attr{$_}{room} // "")) ? 1 : 0] } sort keys %at) { last if(gettimeofday() - $t0 > 0.25)' +
+          ";; push(@{$out[$at{$d->[0]}]}, $s->(getAllSets($d->[0]))) }" : "",
+        "toJSON(\\@out) }"].filter(Boolean).join(";; ")).then(function (text) {
+        var res = null;
+        try { res = JSON.parse(text); } catch (e) { /* Perl is forbidden here, or an old FHEM */ }
+        if (!Array.isArray(res) || !res.length) return jsonlist([".*"].concat(LEAN_A, LEAN_R, LEAN_I).join(" "));
+        return res.map(function (x) {
+          var rd = {};
+          Object.keys(x[3]).forEach(function (k) { rd[k] = { Value: x[3][k][0], Time: x[3][k][1] }; });
+          return { Name: x[0], Internals: x[1], Attributes: x[2], Readings: rd, sets: x[4] };
+        });
+      });
+    }
+    /* First visit: the question is on its way while the browser still reads the page */
+    var ahead = null;
+    function early() {
+      if (localStorage.getItem(KEY)) return;
+      ahead = fetch(root + "?XHR=1", { credentials: "same-origin" }).then(function (r) {
+        S.csrf = S.csrf || r.headers.get("X-FHEM-csrfToken") || "";
+        return ask(true);
+      });
+      ahead.catch(function () { return null; });
+    }
     function load(ready) {
       if (loading) return loading;
-      var first = !loadedAt;
-      loading = jsonlist([".*"].concat(LEAN_A, LEAN_R, ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY"]).join(" ")).then(function (res) {
+      var first = !loadedAt, asked = ahead || ask(first && !S.list);
+      ahead = null;
+      loading = asked.then(function (res) {
         var seen = {}, changed = false;
-        res.forEach(function (r) { seen[r.Name] = 1; if (merge(r)) changed = true; });
+        res.forEach(function (r) {
+          seen[r.Name] = 1;
+          if (merge(r)) changed = true;
+          if (r.sets === undefined) return;
+          var d = S.devices[r.Name];
+          d.sets = parseSets(r.sets);
+          d.hasSets = true;
+          finish(d);
+        });
         if (!res.length) return changed;
         Object.keys(S.devices).forEach(function (n) { if (!seen[n]) { delete S.devices[n]; changed = true; } });
         loadedAt = Date.now();
@@ -673,6 +957,7 @@
         var here = {};
         (S.byRoom[S.room] || []).forEach(function (n) { here[n] = 1; });
         missing.sort(function (a, b) { return (here[b] || 0) - (here[a] || 0); });
+        if (ready && S.list.some(function (d) { return d.hasSets; })) ready();
         return loadSets(missing, ready).then(function () { S.setsReady = true; return changed || missing.length > 0; });
       }).then(function (changed) {
         loading = null;
@@ -695,29 +980,30 @@
         LEAN_R.forEach(function (k) { if (d.R[k]) R[k] = d.R[k]; });
         var web = String(d.A.webCmd || "").split(":");
         Object.keys(d.sets).forEach(function (k) { if (LEAN_SETS.test(k) || web.indexOf(k) >= 0) sets[k] = d.sets[k]; });
-        return [d.name, { TYPE: d.I.TYPE, STATE: String(d.I.STATE || "").slice(0, 400), FHEMPYTYPE: d.I.FHEMPYTYPE }, A, R, d.hasSets ? sets : 0, d.sig];
+        return [d.name, { TYPE: d.I.TYPE, STATE: String(d.I.STATE || "").slice(0, 400), FHEMPYTYPE: d.I.FHEMPYTYPE, currentlogfile: d.I.currentlogfile }, A, R, d.hasSets ? sets : 0, d.sig];
       });
-      try { localStorage.setItem(KEY, JSON.stringify({ v: VERSION, time: Date.now(), devs: devs, flags: S.flags, technical: S.technical, recent: S.recent })); } catch (e) { try { localStorage.removeItem(KEY); } catch (e2) { /* none */ } }
+      try { localStorage.setItem(KEY, JSON.stringify({ f: FORMAT, v: VERSION, time: Date.now(), devs: devs, flags: S.flags, technical: S.technical, recent: S.recent })); } catch (e) { try { localStorage.removeItem(KEY); } catch (e2) { /* none */ } }
     }
     /* the copy of the last visit; false without one */
     function restore() {
       var c = null;
       try { c = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { c = null; }
-      if (!c || c.v !== VERSION || !Array.isArray(c.devs)) return false;
+      if (!c || (c.f || 1) !== FORMAT || !Array.isArray(c.devs)) return false;
       var fresh = Date.now() - c.time < 86400000;
       c.devs.forEach(function (x) {
         var d = S.devices[x[0]] = { name: x[0], I: x[1], A: x[2], R: x[3], sets: x[4] || {}, hasSets: !!x[4] && fresh, attrsList: "", sig: x[5] || undefined };
         finish(d);
       });
       S.recent = c.recent || [];
-      S.flags = c.flags || {};
+      // what a module shows on its own pages may be new after an update
+      S.flags = c.v === VERSION && c.flags || {};
       S.technical = c.technical || [];
       S.setsReady = true;
       index();
       return true;
     }
     return {
-      load: load, restore: restore, store: store, save: save, index: index, finish: finish, merge: merge,
+      load: load, early: early, restore: restore, store: store, save: save, index: index, finish: finish, merge: merge,
       /* FHEM changed its configuration: read again, but not for every line of a long import */
       changed: function () { clearTimeout(refreshTimer); refreshTimer = setTimeout(function () { load().catch(function () { return null; }); }, Date.now() - loadedAt < 5000 ? 4000 : 1200); }
     };
@@ -788,6 +1074,7 @@
   /* send: a promise with FHEM's answer, shared when one command is for several devices */
   function doSet(dev, args, send) {
     if (dev.P) clearTimeout(dev.P.timer);
+    if (!send) Used.count(dev.name, String(args).split(" ")[0]);
     var p = dev.P = { id: ++actionSeq, aim: aimOf(dev, args), phase: "send", args: args };
     touch(dev.name);
     var result = new Promise(function (resolve) { p.done = resolve; });
@@ -802,7 +1089,7 @@
       var ask = function (last) {
         return function () {
           if (dev.P !== p) return;
-          jsonlist(dev.name + " " + LEAN_A.concat(LEAN_R, ["TYPE", "STATE", "FHEMPYTYPE"]).join(" ")).then(function (res) {
+          jsonlist(dev.name + " " + LEAN_A.concat(LEAN_R, LEAN_I).join(" ")).then(function (res) {
             if (dev.P !== p) return;
             if (res[0]) unaimed(dev, function () { House.merge(res[0]); });
             if (p.aim.any || unaimed(dev, p.aim.ok)) settle(dev, p, "ok");
@@ -898,8 +1185,27 @@
     var s = String(v), k = s.trim().toLowerCase().replace(/[\s_-]/g, "");
     return LANG === "DE" && STATE_DE[k] ? STATE_DE[k] : s;
   }
-  function stateText(dev) { return trState(String(dev.I.STATE !== undefined ? dev.I.STATE : stateOf(dev)).replace(/<[^>]*>/g, "")); }
+  /* a FileLog: the file it writes to and a button for each way to show it.
+     FHEMWEB has a table of all files for it, they are on its own page. */
+  function logFile(dev) { return String(dev.I.currentlogfile || "").replace(/^.*\//, ""); }
+  function logHtml(dev) {
+    var file = logFile(dev);
+    if (dev.type !== "FileLog" || !file) return "";
+    return String(dev.A.logtype || "text").split(",").map(function (x) {
+      var type = x.split(":")[0].trim(), name = type === "text" ? t("logOpen") : x.split(":")[1] || type;
+      return type ? '<a class="fhth-rowbtn" href="' + esc(root + "/FileLog_logWrapper&dev=" + encodeURIComponent(dev.name) + "&type=" + encodeURIComponent(type) + "&file=" + encodeURIComponent(file)) + '" title="' + esc(file) + '" aria-label="' + esc(dev.alias + ": " + name) + '">' + esc(name) + "</a>" : "";
+    }).join("");
+  }
+  function stateText(dev) {
+    var s = String(dev.I.STATE !== undefined ? dev.I.STATE : stateOf(dev));
+    // stateFormat is the text of the user: as it is, only without HTML
+    if (dev.A.stateFormat) return s.replace(/<(style|script)[^>]*>[^]*?<\/\1>/gi, "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&deg;/g, "°").replace(/\s+/g, " ").trim();
+    s = s.replace(/<[^>]*>/g, "");
+    if (dev.type === "FileLog" && s === "active") return logFile(dev);
+    return dev.kind === "contact" && /^(true|false|1|0)$/i.test(s.trim()) ? t(isOpen(dev) ? "open" : "closed") : trState(s);
+  }
   var EMBED_TYPES = { SVG: 1, weblink: 1, readingsGroup: 1, readingsHistory: 1, FLOORPLAN: 1, InfoPanel: 1, Spotify: 0 };
+  var EDITOR_TYPES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
   var AUTO_TYPES = { DOIF: 1, notify: 1, at: 1, watchdog: 1, sequence: 1, WeekdayTimer: 1, DOIFtools: 1, Heating_Control: 1, MSwitch: 1 };
   var LIGHT_TYPES = { HUEDevice: 1, LIGHTIFY: 1, WifiLight: 1, Shelly: 0, milight: 1, tradfri: 1 };
   var SENSOR_READINGS = [["temperature", "thermometer", "°C"], ["measured-temp", "thermometer", "°C"], ["humidity", "droplets", "%"],
@@ -925,13 +1231,20 @@
     if (dev.R.contact || dev.R.window || /^(open|closed|tilted|offen|geschlossen)$/i.test(stateOf(dev))) return "contact";
     if (dev.R.presence && !Object.keys(s).length) return "presence";
     if (dev.R.motion && !Object.keys(s).length) return "motion";
-    for (var i = 0; i < SENSOR_READINGS.length; i++) if (dev.R[SENSOR_READINGS[i][0]]) return "sensor";
-    return "generic";
+    return sensed(dev).length ? "sensor" : "generic";
   }
-  function sensorReading(dev) {
-    for (var i = 0; i < SENSOR_READINGS.length; i++) if (dev.R[SENSOR_READINGS[i][0]]) return SENSOR_READINGS[i];
-    return null;
+  function powerReading(dev) { return POWER_R.filter(function (r) { return dev.R[r]; })[0] || ""; }
+  /* the current power in W, NaN without one */
+  function wattsOf(dev) {
+    var r = powerReading(dev), v = r ? dev.R[r].v : "";
+    return num(v) * (/\d\s*kW$/i.test(String(v).trim()) ? 1000 : 1);
   }
+  /* the values of SENSOR_READINGS a device has: [reading, icon, unit] */
+  function sensed(dev) { return SENSOR_READINGS.map(function (r) { return r[0] === "power" ? [powerReading(dev), r[1], r[2]] : r; }).filter(function (r) { return dev.R[r[0]]; }); }
+  // without a temperature the user does not want to see
+  function sensorsOf(dev) { return sensed(dev).filter(function (r) { return r[0] !== "temperature" || !hushed(dev, r[0]); }); }
+  function sensorValue(dev, r) { return r[2] === "W" ? wattsOf(dev) : num(dev.R[r[0]].v); }
+  function sensorReading(dev) { return sensorsOf(dev)[0] || null; }
   function dimSet(dev) {
     var names = ["pct", "brightness", "dim", "bri", "level"];
     for (var i = 0; i < names.length; i++) if (dev.sets[names[i]] !== undefined) return names[i];
@@ -966,6 +1279,7 @@
     if (k === "media") return /tv|fernseh/i.test(dev.alias) ? "tv" : "speaker";
     if (k === "sensor") { var r = sensorReading(dev); return r ? r[1] : "gauge"; }
     if (k === "automation") return "workflow";
+    if (dev.type === "FileLog" || dev.type === "DbLog") return "file-text";
     if (k === "embed") return "chart-line";
     if (k === "scene") return "sparkles";
     if (k === "lock") return isOn(dev) ? "lock-open" : "lock";
@@ -974,7 +1288,12 @@
     if (k === "motion") return "radar";
     return "box";
   }
-  function isOpen(dev) { return /^(open|opened|tilted|offen|gekippt|on|true|1)/i.test(rv(dev, ["contact", "window"]) || stateOf(dev)); }
+  // contact true: the magnet touches, so it is closed (zigbee2mqtt, Matter). window true: the window is open
+  function isOpen(dev) {
+    var v = rv(dev, ["contact"]), w = v ? "" : rv(dev, ["window"]);
+    if (!w && /^(true|false)$/i.test(v || stateOf(dev))) return /^false$/i.test(v || stateOf(dev));
+    return /^(open|opened|tilted|offen|gekippt|on|true|1)/i.test(v || w || stateOf(dev));
+  }
   function roomIcon(name) {
     var n = String(name).toLowerCase();
     var map = [[/wohn|living|lounge/, "sofa"], [/küche|kueche|kitchen/, "cooking-pot"], [/schlaf|bed/, "bed-double"],
@@ -1004,7 +1323,10 @@
     if (dev) {
       if (reading) {
         if (/^[A-Z]+$/.test(reading)) dev.I[reading] = d[1];
-        else dev.R[reading] = { v: String(d[1]), t: ts };
+        else {
+          dev.R[reading] = { v: String(d[1]), t: ts };
+          problemsOver(dev);
+        }
       } else {
         dev.I.STATE = d[1];
         // FHEMWEB only looks for its icons on the page, not in what is kept for later
@@ -1033,7 +1355,8 @@
     var parts = rooms.length ? ["room=(" + rooms.map(function (r) { return safe(r.name); }).join("|") + ")"] : [];
     var covered = {};
     rooms.forEach(function (r) { (S.byRoom[r.name] || []).forEach(function (n) { covered[n] = 1; }); });
-    S.favorites.concat(S.detail ? [S.detail] : []).forEach(function (n) { if (S.devices[n] && !covered[n]) parts.push(n); });
+    var shown = [S.tiles.inside, S.tiles.outside].map(function (x) { return String(x || "").split(":")[0]; });
+    S.favorites.concat(shown, S.detail ? [S.detail] : []).forEach(function (n) { if (S.devices[n] && !covered[n]) parts.push(n); });
     return parts.join(",") || ".*";
   }
   function listen(filter) {
@@ -1059,8 +1382,35 @@
     }
   }
   /* everything about some devices; the objects stay the same for all pages */
+  /* A finger or the mouse is on the way to a device: its values are asked for
+     now and are there when the page or the quick view opens. */
+  var nextDevice = { name: "", at: 0, answer: null };
+  function expect(name) {
+    if (!S.devices[name] || Net.off() || nextDevice.name === name && Date.now() - nextDevice.at < 3000) return;
+    nextDevice = { name: name, at: Date.now(), answer: jsonlist(name) };
+    nextDevice.answer.catch(function () { return null; });
+  }
+  function bindExpect() {
+    var timer = 0, last = null, nameOf = function (e) {
+      var n = e.target.closest && e.target.closest("#fhth [data-dev], #fhth a[href*='detail=']");
+      if (!n || e.target.closest("button, input, select, .fhth-dsi, .arranging")) return "";
+      return n.getAttribute("data-dev") || new URL(n.href, location.href).searchParams.get("detail") || "";
+    };
+    document.addEventListener("pointerdown", function (e) { var n = e.button === 0 && nameOf(e); if (n) expect(n); }, { capture: true, passive: true });
+    document.addEventListener("pointerover", function (e) {
+      if (e.pointerType !== "mouse") return;
+      var n = nameOf(e);
+      if (n === last) return;
+      last = n;
+      clearTimeout(timer);
+      // only where the mouse rests, not everything it passes
+      if (n) timer = setTimeout(expect, 90, n);
+    }, { passive: true });
+  }
   function loadDevices(spec) {
-    return jsonlist(spec).then(function (res) {
+    var known = nextDevice.name === spec && Date.now() - nextDevice.at < 3000 ? nextDevice.answer : null;
+    nextDevice = { name: "", at: 0, answer: null };
+    return (known || jsonlist(spec)).then(function (res) {
       return res.map(function (r) {
         var fresh = makeDevice(r), d = S.devices[fresh.name];
         if (!d) { d = S.devices[fresh.name] = fresh; d.room = d.A.room || ""; d.fhempy = d.I.FHEMPYTYPE || ""; }
@@ -1122,6 +1472,141 @@
     if (S.technical.indexOf(String(room).toLowerCase()) >= 0) return true;
     return TECHNICAL.test(room);
   }
+  /* a room with only the timeline, the automations editor or the heating
+     control is no room of the home but a page of this module: FHEMWEB shows
+     the module on the whole page there (fhempy_summaryFn), so does Fresh UI */
+  var PAGES = { timeline: "history", doif_editor: "workflow", heating_control: "flame" };
+  function pageOf(room) {
+    var names = S.byRoom[room] || [], d = names.length === 1 && S.devices[names[0]];
+    return d && d.type === "fhempy" && PAGES[d.fhempy] ? d : null;
+  }
+  function pageRooms() { return S.rooms.filter(function (r) { return pageOf(r.name); }); }
+  /* the pages stand under System, a long press moves them up to Start and
+     Favorites (reading .settings, so the same on phone and laptop) */
+  function pageList(up) {
+    var at = function (r) { return S.pages.indexOf(pageOf(r.name).name); };
+    var list = pageRooms().filter(function (r) { return up ? at(r) >= 0 : at(r) < 0; });
+    return up ? list.sort(function (x, y) { return at(x) - at(y); }) : list;
+  }
+  function pageLinks(list, link) {
+    return list.map(function (r) {
+      var d = pageOf(r.name);
+      return link(roomUrl(r.name), PAGES[d.fhempy], r.label, S.view === "room" && S.room === r.name, ' data-page="' + esc(d.name) + '" title="' + esc(t("pageHold")) + '"');
+    }).join("");
+  }
+  /* a second entry for the automations is only needed if there are types the
+     editor doesn't list */
+  function hasEditor() {
+    return pageRooms().some(function (r) { return pageOf(r.name).fhempy === "doif_editor"; }) &&
+      !(S.list || []).some(function (d) { return AUTO_TYPES[d.type] && !EDITOR_TYPES[d.type]; });
+  }
+  function movePage(name) {
+    var flip = function () {
+      var i = S.pages.indexOf(name);
+      if (i >= 0) S.pages.splice(i, 1); else S.pages.push(name);
+      drawSide();
+      var chips = q(".fhth-before .fhth-roomscroll", app);
+      if (chips) chips.outerHTML = roomChips(S.room);
+      if (S.redraw) S.redraw();
+    };
+    flip(); // right away, back again if FHEM says no
+    setModule("page", name).then(function (out) {
+      out = String(out || "").trim();
+      if (!out) return;
+      flip();
+      toast(out, true);
+    }, function (e) { flip(); toast(whyText(e), true); });
+  }
+  function pageMenu(anchor) {
+    var name = anchor.getAttribute("data-page"), up = S.pages.indexOf(name) >= 0;
+    popMenu(anchor, [{ icon: up ? "chevron-down" : "chevron-up", label: t(up ? "pageDown" : "pageUp"), fn: function () { movePage(name); } }]);
+  }
+  /* event-on-change-reading for one reading. Once it is set, FHEM sends no events
+     at all for readings that are in neither attribute: event-on-update-reading
+     then gets all others, as in fhempy doctor (plan_attrs in events.py). */
+  var Eocr = (function () {
+    var OTHERS = /^\(\?!\(\?:(.*)\)\$\)\.\*$/;
+    function rest(item) { return item.trim() === ".*" || OTHERS.test(item); }
+    function list(v) { return String(v || "").split(",").filter(function (x) { return x.trim(); }); }
+    function safe(reading) { return reading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+    function fits(item, reading) { try { return new RegExp("^(?:" + item.trim() + ")$").test(reading); } catch (e) { return false; } }
+    function own(item) { return item.replace(/:.*$/, "").trim(); }
+    function read(dev, reading) {
+      var change = list(dev.A["event-on-change-reading"]), update = list(dev.A["event-on-update-reading"]), name = safe(reading);
+      var mine = function (x) { return own(x) === name || own(x) === reading; };
+      return { change: change, update: update, name: name, mine: mine, exact: change.some(mine), covered: change.some(function (x) { return fits(own(x), reading); }), forced: update.some(function (x) { return fits(x, reading); }) };
+    }
+    /* "on" only for this reading, "off", or "other": set by a pattern the user has to change */
+    function state(dev, reading) {
+      var s = read(dev, reading), blocked = s.update.some(function (x) { return !rest(x) && !s.mine(x) && fits(x, reading); });
+      if (s.covered && !s.forced) return s.exact && s.change.filter(function (x) { return !s.mine(x); }).every(function (x) { return !fits(own(x), reading); }) ? "on" : "other";
+      return blocked ? "other" : "off";
+    }
+    /* the new values of both attributes */
+    function plan(dev, reading, on) {
+      var s = read(dev, reading), others = s.update.filter(rest)[0], names = ((others || "").match(OTHERS) || ["", ""])[1].split("|").filter(Boolean);
+      var change = s.change.filter(function (x) { return !s.mine(x); }), update = s.update.filter(function (x) { return x !== others && !s.mine(x); });
+      names = names.filter(function (n) { return n !== s.name; });
+      if (on) { change.push(s.name); names.push(s.name); }
+      var spread = others || !s.change.length && !s.update.length;
+      if (spread) { if (change.length || update.length) update.push(names.length ? "(?!(?:" + names.join("|") + ")$).*" : ".*"); }
+      // the user's own lists without "all others": the reading would send nothing at all
+      else if (!on) update.push(s.name);
+      return { "event-on-update-reading": update.join(","), "event-on-change-reading": change.join(",") };
+    }
+    function store(dev, values) {
+      // first the one that keeps events coming
+      return Object.keys(values).reduce(function (before, a) {
+        return before.then(function (bad) {
+          if (bad || String(dev.A[a] || "") === values[a]) return bad;
+          return run(values[a] ? "attr " + dev.name + " " + a + " " + fhemArg(values[a]) : "deleteattr " + dev.name + " " + a, true);
+        });
+      }, Promise.resolve(""));
+    }
+    return { state: state, plan: plan, store: store };
+  })();
+  /* long press with finger or mouse, right click or the menu key */
+  function bindHold() {
+    var link = null, x = 0, y = 0, timer = 0, held = false;
+    var pageAt = function (e) { return e.target.closest && e.target.closest("[data-page], [data-hold]"); };
+    var stop = function () { clearTimeout(timer); link = null; };
+    var open = function (a) {
+      stop();
+      if (held) return;
+      held = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      if (a.hasAttribute("data-page")) pageMenu(a);
+      else if (S.onHold) S.onHold(a, x, y);
+    };
+    document.addEventListener("pointerdown", function (e) {
+      stop();
+      held = false;
+      link = e.button === 0 ? pageAt(e) : null;
+      x = e.clientX; y = e.clientY;
+      // the mouse marks text of a reading, it has the right button for the menu
+      if (link && e.pointerType === "mouse" && link.hasAttribute("data-hold")) link = null;
+      if (!link) return;
+      timer = setTimeout(open, 500, link);
+    }, true);
+    document.addEventListener("pointermove", function (e) { if (link && Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 12) stop(); }, true);
+    ["pointerup", "pointercancel", "scroll"].forEach(function (n) { document.addEventListener(n, stop, true); });
+    // the finger goes up: no tap on the link and none that closes the menu
+    document.addEventListener("touchend", function (e) { if (held && pageAt(e)) e.preventDefault(); }, { capture: true, passive: false });
+    document.addEventListener("click", function (e) {
+      if (!held || !pageAt(e)) return;
+      held = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    document.addEventListener("contextmenu", function (e) {
+      var a = pageAt(e);
+      if (!a) return;
+      e.preventDefault();
+      open(a);
+      if (e.button !== 0) held = false; // no click follows a right click
+    }, true);
+    document.addEventListener("dragstart", function (e) { if (e.target.closest && e.target.closest("[data-page]")) e.preventDefault(); }, true);
+  }
   function roomCount(room) { return (S.byRoom[room] || []).length || ""; }
 
   function navLink(href, icon, label, active, count, extra, alert) {
@@ -1129,8 +1614,8 @@
       ' <span class="t">' + esc(label) + "</span>" + (count !== undefined && (count !== "" || extra) ? '<span class="cnt">' + esc(count) + "</span>" : "") + "</a>";
   }
   function sidebar() {
-    var home = S.rooms.filter(function (r) { return !isTechnical(r.name); });
-    var tech = S.rooms.filter(function (r) { return isTechnical(r.name); });
+    if (phoneQuery.matches) return '<aside class="fhth-side"></aside>'; // not on the screen of a phone
+    var home = homeRooms(), tech = techRooms();
     var total = S.list ? S.list.length : "";
     // the temperature says more about a room than the number of its devices
     var roomLink = function (r, icon) {
@@ -1138,13 +1623,14 @@
       return navLink(roomUrl(r.name), icon, r.label, roomActive(r), degText(f.temp), ' data-nroom="' + esc(r.name) + '"', f.open.length + f.trouble.length > 0 && !isTechnical(r.name));
     };
     var roomActive = function (r) { return S.view === "room" && S.room === r.name; };
+    var pageNav = function (href, icon, label, on, extra) { return navLink(href, icon, label, on, undefined, extra); };
     var anyTechActive = tech.some(roomActive);
     return '<aside class="fhth-side">' +
       '<a class="fhth-brand" href="' + esc(fhemUrl("#fresh-start")) + '"><div class="fhth-logo">F</div><div><b>FHEM</b><small>' + esc(t("home")) +
       (total ? " · " + total + " " + esc(t("devices")) : "") + "</small></div></a>" +
       '<button class="fhth-searchbtn" data-act="palette">' + ic("search", "sm") + " " + esc(t("search")) + ' <span class="fhth-kbd">' + (/Mac/.test(navigator.platform) ? "⌘ K" : "Strg K".replace("Strg", LANG === "DE" ? "Strg" : "Ctrl")) + "</span></button>" +
       navLink(fhemUrl("#fresh-start"), "house", t("start"), S.view === "start") +
-      navLink(fhemUrl("#fresh-favorites"), "star", t("favorites"), S.view === "favorites", S.favorites.length || "") +
+      navLink(fhemUrl("#fresh-favorites"), "star", t("favorites"), S.view === "favorites", S.favorites.length || "") + pageLinks(pageList(true), pageNav) +
       '<div class="fhth-navlabel">' + esc(t("rooms")) + "</div>" +
       home.map(function (r) { return roomLink(r, roomIcon(r.name)); }).join("") +
       (tech.length ? '<button class="fhth-nav" data-act="morerooms">' + ic(anyTechActive ? "chevron-down" : "chevron-right") + ' <span class="t">' + esc(t("moreRooms")) + '</span><span class="cnt">' + tech.length + "</span></button>" +
@@ -1152,9 +1638,11 @@
         tech.map(function (r) { return navLink(roomUrl(r.name), "layers", r.label, roomActive(r), roomCount(r.name)); }).join("") + "</div>" : "") +
       '<div class="fhth-navlabel">' + esc(t("system")) + "</div>" +
       navLink(fhemUrl("?room=all"), "layout-grid", t("allDevices"), S.view === "all", total) +
-      navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount()) +
+      pageLinks(pageList(false), pageNav) +
+      (hasEditor() ? "" : navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount())) +
       navLink(fhemUrl("#fresh-log"), "activity", t("events"), S.view === "log") +
       navLink(fhemUrl("#fresh-charts"), "chart-line", t("charts"), S.view === "charts") +
+      navLink(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg"), S.view === "changes") +
       navLink(fhemUrl("#fresh-settings"), "settings", t("settings"), S.view === "settings") +
       '<div class="grow"></div>' +
       '<button class="fhth-save fhth-keep-hidden" data-act="save">' + ic("save", "sm") + " " + esc(t("save")) + "</button>" +
@@ -1181,7 +1669,7 @@
     };
     return '<nav class="fhth-tabbar">' + item(fhemUrl("#fresh-start"), "house", t("start"), "start") +
       item(fhemUrl("#fresh-rooms"), "layout-grid", t("rooms"), "rooms") +
-      '<button data-act="palette"><span class="fab">' + ic("search") + "</span></button>" +
+      '<button data-act="palette" data-label="' + esc(t("searchTab")) + '"><span class="fab">' + ic("search") + "</span></button>" +
       item(fhemUrl("#fresh-log"), "activity", t("log"), "log") + item(fhemUrl("#fresh-more"), "settings", t("more"), "more") + "</nav>";
   }
   function crumbRoom(room) {
@@ -1199,6 +1687,7 @@
       app = el("div", { id: "fhth" });
       document.body.appendChild(app);
     }
+    if (!opts.page) closePage();
     var phoneTab = opts.tab || (S.view === "room" || S.view === "device" ? "rooms" : S.view === "log" ? "log" : S.view === "start" ? "start" : "more");
     var cls = "fhth-content" + (opts.wide ? " wide" : "") + (opts.classic ? " classic-wrap" : "");
     qa(":scope > #content", app).forEach(function (n) { n.remove(); });
@@ -1220,7 +1709,8 @@
       q(".fhth-tabbar", app).outerHTML = tabbar(phoneTab);
     }
     var active = q(".fhth-roomscroll .active", app);
-    if (active && phoneQuery.matches) { var sc = active.parentNode; sc.scrollLeft = Math.max(0, active.offsetLeft - (sc.clientWidth - active.offsetWidth) / 2); }
+    // measured with the finished page before it is painted: one layout instead of two
+    if (active && phoneQuery.matches) requestAnimationFrame(function () { var sc = active.parentNode; if (sc) sc.scrollLeft = Math.max(0, active.offsetLeft - (sc.clientWidth - active.offsetWidth) / 2); });
     watchSave();
     Net.draw();
     return q(".fhth-main > .fhth-content", app);
@@ -1229,7 +1719,7 @@
     var side = q(".fhth-side", app);
     if (!side) return;
     var open = q(".fhth-more-rooms.open", side), next = el("div", {}, sidebar()).firstChild;
-    if (open) q(".fhth-more-rooms", next).classList.add("open");
+    if (open && q(".fhth-more-rooms", next)) q(".fhth-more-rooms", next).classList.add("open");
     morph(side, next);
     Net.draw();
     watchSave();
@@ -1260,7 +1750,7 @@
   function watchSave() {
     var check = q("#saveCheck");
     if (!check || !app) return;
-    var update = function () { qa(".fhth-save", app).forEach(function (btn) { btn.classList.toggle("fhth-keep-hidden", check.style.visibility === "hidden" || getComputedStyle(check).visibility === "hidden"); }); };
+    var update = function () { qa(".fhth-save", app).forEach(function (btn) { btn.classList.toggle("fhth-keep-hidden", (check.style.visibility || getComputedStyle(check).visibility) === "hidden"); }); };
     update();
     if (saveObserver) saveObserver.disconnect();
     saveObserver = new MutationObserver(update);
@@ -1278,39 +1768,91 @@
   function roomFlag(room) { return S.flags["r:" + room] || {}; }
   function typeKey(dev) { return "t:" + dev.type + (dev.fhempy ? ":" + dev.fhempy : ""); }
   function roomSign(room) { return (S.byRoom[room] || []).slice().sort().join(","); }
-  function isEmbedDev(d) { return d.kind === "embed" || d.kind === "generic" && /<(table|embed|iframe|canvas|select|object)\b/i.test(String(d.I.STATE || "")); }
+  function isEmbedDev(d) { return d.kind === "embed" && d.type !== "SVG" || d.kind === "generic" && /<(table|embed|iframe|canvas|select|object)\b/i.test(String(d.I.STATE || "")); }
   function canShow(u) {
     var p = new URLSearchParams(u.search);
     if (p.get("cmd") || p.get("fresh_ui") || !S.list) return false;
     if (/^#fresh-/.test(u.hash)) return true;
     var detail = p.get("detail"), room = p.get("room");
-    if (detail) return !!S.devices[detail] && S.flags[typeKey(S.devices[detail])] !== "own";
+    if (detail) {
+      var dev = S.devices[detail], own = dev && S.flags[typeKey(dev)];
+      // scripts of fhempy modules add their part only to a page of FHEMWEB: "plain" is known after the first one
+      return !!dev && own !== "own" && (own === "plain" || !dev.fhempy);
+    }
     if (room === "all") return true;
     if (!room || !S.byRoom[room]) return false;
+    if (pageOf(room)) return true;
     var f = roomFlag(room);
     return !(f.embed && f.sign === roomSign(room)) && !devsOf(room).some(isEmbedDev);
   }
   function go(url, replace) {
-    var u = new URL(url, location.href);
+    var u = new URL(url, location.href), sheet = q(".fhth-overlay.sheet", app || document);
+    // the page takes the place of the quick view in the history
+    if (sheet) { sheet.fhthClose(true); replace = true; }
     closeLayers();
-    if (u.origin !== location.origin || u.pathname !== location.pathname || !canShow(u)) { House.store(); location.href = u.href; return; }
+    if (u.origin !== location.origin || u.pathname !== location.pathname || !canShow(u)) { load(u); return; }
     try { history.replaceState({ fhthY: window.scrollY }, ""); } catch (e) { /* none */ }
     if (u.href === location.href) replace = true;
     history[replace ? "replaceState" : "pushState"]({ fhthY: 0 }, "", u.href);
     show(0);
+    if (!replace) arrive();
+  }
+  /* a page FHEMWEB has to make: until it is there, its picture from the memory */
+  function load(u) {
+    var p = new URLSearchParams(u.search), room = p.get("room") || "", detail = p.get("detail") || "";
+    var here = u.origin === location.origin && u.pathname === location.pathname && u.href !== location.href;
+    if (!here || u.hash || p.get("cmd") || p.get("fresh_ui") || !S.list || !(detail ? S.devices[detail] : S.byRoom[room])) { location.href = u.href; return; }
+    try {
+      history.replaceState({ fhthY: window.scrollY }, "");
+      history.pushState({ fhthY: 0 }, "", u.href);
+    } catch (e) { location.href = u.href; return; }
+    readUrl();
+    early();
+    window.scrollTo(0, 0);
+    afterPaint(function () { if (location.href === u.href) location.replace(u.href); });
+  }
+  /* only drawn: asks FHEM nothing, the whole page follows */
+  function early() {
+    S.early = true;
+    try { route(null); } catch (e) { if (window.console) console.error("fresh_ui", e); } finally { S.early = false; }
+  }
+  /* pages of FHEMWEB with an address of their own, e.g. the text of a log file */
+  function otherPage() { return location.pathname.replace(/\/+$/, "") !== root; }
+  /* is all of this page in the memory, so what FHEMWEB made is not needed? */
+  function known() {
+    if (S.pageNode || S.cmd || otherPage() || !S.setsReady) return false;
+    if (/^#fresh-/.test(location.hash)) return true;
+    var icon = function (d) { return d.A.devStateIcon && !DSI[d.name]; };
+    if (S.detail) { var d = S.devices[S.detail]; return !!d && S.flags[typeKey(d)] === "plain" && !icon(d); }
+    if (S.room === "all" || !S.room || !S.byRoom[S.room]) return false;
+    var f = roomFlag(S.room), devs = devsOf(S.room);
+    return !f.embed && f.sign === roomSign(S.room) && !devs.some(isEmbedDev) && !devs.some(icon);
   }
   function show(y) {
     readUrl();
     try { route(null); } catch (e) { if (window.console) console.error("fresh_ui", e); location.reload(); return; }
     window.scrollTo(0, y || 0);
   }
+  /* a page the user opened comes in with a short movement, one that is only
+     drawn again does not */
+  function arrive() {
+    var box = q(".fhth-main > .fhth-content", app);
+    if (!box) return;
+    box.classList.add("fhth-in");
+    box.addEventListener("animationend", function (e) { if (e.target === box) box.classList.remove("fhth-in"); });
+  }
   function onBack(e) {
+    if (S.skipPop) { S.skipPop = false; return; }
+    var layer = qa(".fhth-overlay", app || document).filter(function (o) { return o.fhthPushed; }).pop();
+    if (layer) { layer.fhthClose(true); return; }
     closeLayers();
     if (!canShow(new URL(location.href))) { location.reload(); return; }
     show(e.state && e.state.fhthY);
   }
   function closeLayers() {
-    qa(".fhth-overlay", app || document).forEach(function (o) { if (o.fhthClose) o.fhthClose(); });
+    var back = 0;
+    qa(".fhth-overlay", app || document).reverse().forEach(function (o) { if (o.fhthPushed) back++; if (o.fhthClose) o.fhthClose(true); });
+    if (back) { S.skipPop = true; history.go(-back); }
     qa(".fhth-menu", app || document).forEach(function (m) { m.remove(); });
   }
   function onLink(e) {
@@ -1321,6 +1863,17 @@
     if (!u.search && !u.hash) return;
     e.preventDefault();
     go(u.href);
+  }
+  /* When it starts, FHEMWEB makes every link on the page load a whole new page,
+     also those Fresh UI has already drawn: they stay links of onLink. Links with
+     a command and those in devStateIcon are still FHEMWEB's. */
+  function ownLinks() {
+    var orig = window.FW_replaceLink;
+    if (typeof orig !== "function") return;
+    window.FW_replaceLink = function (a) {
+      if (app && app.contains(a) && a.hasAttribute("href") && !a.closest(".fhth-dsi") && !/[?&]cmd/.test(a.getAttribute("href"))) return undefined;
+      return orig.apply(this, arguments);
+    };
   }
   /* what FHEMWEB would show for this address (without running its scripts) */
   function classicPage(query) {
@@ -1335,6 +1888,78 @@
     });
   }
   again.next = function (url) { return House.load().catch(function () { return null; }).then(function () { go(url); }); };
+
+  /* a part of the script that is loaded with its first use */
+  var partFiles = {};
+  function partFile(file, hash, name) {
+    if (!partFiles[file]) {
+      partFiles[file] = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = root + "/fhempy/" + file + "?v=" + encodeURIComponent(VERSION) + "&h=" + hash;
+        s.onload = function () { resolve(window[name]); };
+        s.onerror = function () { delete partFiles[file]; reject(new Error(file)); };
+        document.head.appendChild(s);
+      });
+    }
+    return partFiles[file];
+  }
+
+  /* ---------- icons of FHEM ----------
+     The icons FHEMWEB draws (devStateIcon, other modules) and the attributes
+     icon and cmdIcon in the style of Material Design 3, from
+     fresh_ui_icons.js. Colours of the user stay, in a tone that is readable
+     on the ground. The file comes with the first icon; a browser that needed
+     it once asks for it at once, so the first picture has the new icons. */
+  var FhemIcons = (function () {
+    var USED = "fhthIcons", file = null, asked = false, shades = {}, paper = null, watcher = null;
+    /* tones of a CSS colour on light and dark ground, null for greys */
+    function shade(colour) {
+      if (shades[colour] === undefined) {
+        paper = paper || document.createElement("canvas").getContext("2d");
+        paper.fillStyle = "#010203";
+        paper.fillStyle = colour;
+        var hex = paper.fillStyle, seed = /^#[0-9a-f]{6}$/.test(hex) && hex !== "#010203" ? hueChroma(hex) : { c: 0 }, deg = seed.h * 180 / Math.PI;
+        // yellow turns to brown when it is as dark as the others
+        shades[colour] = seed.c < 0.04 ? null : [tone(seed.h, Math.min(seed.c, 0.19), deg > 55 && deg < 115 ? 56 : 48), tone(seed.h, Math.min(seed.c, 0.14), 76)];
+      }
+      return shades[colour];
+    }
+    function swapIn(node) {
+      qa("svg, img", node).forEach(function (n) { if (!n.parentNode.closest("svg")) file.swap(n, shade); });
+    }
+    function need() {
+      if (asked) return;
+      asked = true;
+      partFile("fresh_ui_icons.js", ICONS_HASH, "freshUiIcons").then(function (icons) {
+        file = icons;
+        try { localStorage.setItem(USED, "1"); } catch (e) { /* private window */ }
+        Object.keys(DSI).forEach(function (n) { swapIn(DSI[n]); });
+        qa("[data-icons]").forEach(swapIn);
+        Object.keys(S.devices).forEach(function (n) { var a = S.devices[n].A; if (a.icon || a.cmdIcon) touch(n); });
+      }, function () { asked = false; });
+    }
+    /* the icons in this node, also those FHEMWEB writes into it later */
+    function watch(node) {
+      var look = function (n) { if (q("svg, img", n)) { if (file) swapIn(n); else need(); } };
+      node.setAttribute("data-icons", "");
+      watcher = watcher || new MutationObserver(function (list) { list.forEach(function (m) { look(m.target); }); });
+      watcher.observe(node, { childList: true, subtree: true });
+      look(node);
+    }
+    /* the icon with this name as text, "" while there is none */
+    function html(name, cls) {
+      if (!name) return "";
+      if (!file) { need(); return ""; }
+      var bits = String(name).split("@"), icon = file.get(bits[0]), c = icon && bits[1] ? shade(/^[0-9a-f]{6}$/i.test(bits[1]) ? "#" + bits[1] : bits[1]) : null;
+      return icon ? '<svg class="i ' + (cls || "") + (c ? ' fhth-ms" style="--ms-l:' + c[0] + ";--ms-d:" + c[1] : "") + '" viewBox="' + icon[0] + '" aria-hidden="true">' + icon[1] + "</svg>" : "";
+    }
+    try { if (localStorage.getItem(USED)) need(); } catch (e) { /* private window */ }
+    return { watch: watch, html: html };
+  })();
+  /* the icon of a device: the attribute icon counts where Fresh UI only knows a general one */
+  function devIcon(dev, cls) {
+    return (/^(switch|generic|sensor|embed|automation)$/.test(dev.kind) ? FhemIcons.html(dev.A.icon, cls) : "") || ic(iconOf(dev), cls);
+  }
 
   /* ---------- devStateIcon ----------
      Commands a user put into devStateIcon (regexp:icon:command) are shown on
@@ -1360,8 +1985,34 @@
   function dsiHtml(dev) {
     if (!dev.A.devStateIcon) return "";
     if (DSI[dev.name]) return '<div class="fhth-dsi" data-dsi="' + esc(dev.name) + '"></div>';
+    askDsi(dev.name);
     var cmds = dsiCommands(dev);
     return cmds.length ? '<div class="cmds fhth-dsi">' + cmds.map(function (c) { return '<button class="fhth-mini-btn" data-act="cmd" data-cmd="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>" : "";
+  }
+  /* the state cells no page of FHEMWEB showed yet (start page, favourites,
+     search): one question for all, FHEMWEB draws them as in its rooms. Rooms
+     and device pages read them from their own page. */
+  var dsiAsked = {}, dsiWanted = [];
+  function askDsi(name) {
+    if (dsiAsked[name] || S.view === "room" || S.view === "device") return;
+    dsiAsked[name] = 1;
+    if (dsiWanted.push(name) === 1) setTimeout(loadDsi, 0);
+  }
+  function loadDsi() {
+    var names = dsiWanted.filter(function (n) { return /^[A-Za-z0-9._]+$/.test(n); });
+    dsiWanted = [];
+    if (!names.length) return;
+    // not with map: Perl in devStateIcon may write to $_, a name of the list then
+    cmd("{ my @c;; foreach my $d (qw(" + names.join(" ") + ")) { push(@c, $defs{$d} ? (FW_devState($d, ''))[2] : '') } toJSON(\\@c) }").then(function (text) {
+      var cells = JSON.parse(text);
+      names.forEach(function (n, i) {
+        if (!S.devices[n] || DSI[n] || !cells[i] || typeof cells[i] !== "string") return;
+        var cell = el("td", { informId: n });
+        cell.innerHTML = cells[i];
+        keepDsi(S.devices[n], cell);
+        touch(n);
+      });
+    }).catch(function () { names.forEach(function (n) { delete dsiAsked[n]; }); });
   }
   function placeDsi(root) {
     qa("[data-dsi]", root).forEach(function (slot) {
@@ -1374,6 +2025,7 @@
     var box = el("div", { "class": "fhth-dsicell" });
     box.appendChild(cell);
     DSI[dev.name] = box;
+    FhemIcons.watch(box);
   }
 
   /* ---------- what a device tells at a glance ---------- */
@@ -1389,16 +2041,64 @@
     var r = dev.R.contact || dev.R.window || dev.R.state;
     return r ? durText(ago(r.t)) : "";
   }
+  // says nothing, e.g. after a restart or while a command is on its way
+  var UNSURE = /^(unknown|unavailable|switchedoff|none|null|\?*|set[_ -].*)$/i;
+  /* "dead", "alive" or "" (unknown); the same rules as reach() in fresh_ui.py */
+  function reachOf(dev) {
+    var r = dev.R, st = stateOf(dev), seen = ["Activity", "availability", "reachable"].filter(function (k) { return r[k]; });
+    if (/^(dead|unreachable)$/i.test(st) || r.Activity && /^dead/i.test(r.Activity.v) || r.availability && /^offline/i.test(r.availability.v) || r.reachable && /^(0|false|no)$/i.test(r.reachable.v)) return "dead";
+    return (seen.length ? seen.some(function (k) { return UNSURE.test(r[k].v.trim()); }) : UNSURE.test(st.trim())) ? "" : "alive";
+  }
+  /* "bad" (open), "ok" (closed) or "" (unknown); the same rules as opening() in fresh_ui.py */
+  function openingOf(dev) {
+    var v = String(rv(dev, ["contact"]) || rv(dev, ["window"]) || stateOf(dev)).trim();
+    return !v || UNSURE.test(v) || reachOf(dev) === "dead" ? "" : isOpen(dev) ? "bad" : "ok";
+  }
+  /* "bad" (low), "ok" or "" (unknown or in between); the same rules as battery() in fresh_ui.py */
+  function batteryOf(dev) {
+    var found = [];
+    ["battery", "batteryState", "batteryPercent", "battery_level"].forEach(function (k, i) {
+      var v = dev.R[k] ? dev.R[k].v.trim() : "", n = /^\d/.test(v);
+      if (n && (i > 1 || /%$/.test(v))) found.push(num(v) <= 15 ? "bad" : num(v) > 20 ? "ok" : "");
+      else if (v && !n && !UNSURE.test(v)) found.push(/^(low|critical|empty|leer|schwach|replace)/i.test(v) ? "bad" : "ok");
+    });
+    return found.indexOf("bad") >= 0 ? "bad" : found.length && found.indexOf("") < 0 ? "ok" : "";
+  }
+  /* A problem the user knows: no warning until it was over once. fhempy keeps
+     the lists and takes a device off then. "temperature" stays until the user
+     takes it back: the sensor does not measure the temperature of its room. */
+  Object.keys(IGNORE).forEach(function (what) { S.quiet[what] = (CFG[IGNORE[what]] || []).slice(); });
+  function hushed(dev, what) { return S.quiet[what].indexOf(dev.name) >= 0; }
+  function problemsOver(dev) {
+    [["unreachable", reachOf, "alive"], ["open", openingOf, "ok"], ["battery", batteryOf, "ok"]].forEach(function (p) {
+      if (hushed(dev, p[0]) && p[1](dev) === p[2]) S.quiet[p[0]].splice(S.quiet[p[0]].indexOf(dev.name), 1);
+    });
+  }
+  /* the problems of a device: [what, text] */
+  function problemsOf(dev) {
+    var out = [], since = openSince(dev), bad = trouble(dev);
+    if (dev.kind === "contact" && !isDisabled(dev) && isOpen(dev)) out.push(["open", since ? t("openSince", { t: since }) : t("open")]);
+    if (bad) out.push([reachOf(dev) === "dead" ? "unreachable" : "battery", bad]);
+    return out;
+  }
+  function ignore(dev, what, on) {
+    return setModule(on ? "ignore" : "unignore", dev.name + " " + what).then(function (res) {
+      if (String(res || "").trim()) { toast(String(res).trim(), true); return; }
+      S.quiet[what] = S.quiet[what].filter(function (n) { return n !== dev.name; }).concat(on ? [dev.name] : []);
+      S.facts = {};
+      touch(dev.name);
+      if (on) toast(t("nowIgnored")[what].replace("{d}", dev.alias), false, function () { ignore(dev, what, false); });
+      else if (what === "temperature") toast(t("tempAgain", { d: dev.alias }));
+    }, function (e) { toast(whyText(e), true); });
+  }
+  /* what is wrong with a device and not ignored */
+  function alarm(dev) { return hushed(dev, reachOf(dev) === "dead" ? "unreachable" : "battery") ? "" : trouble(dev); }
+  /* switched off with the attribute disable: broken, stored away ... Its values are
+     old, it counts nowhere and needs nobody. */
+  function isDisabled(dev) { return dev.A.disable === "1"; }
   /* battery low or device gone: the things nobody should have to look for */
   function trouble(dev) {
-    var low = false, r = dev.R;
-    if (/^(dead|unreachable)$/i.test(stateOf(dev)) || r.Activity && /^dead/i.test(r.Activity.v) || r.availability && /^offline/i.test(r.availability.v) || r.reachable && /^(0|false|no)$/i.test(r.reachable.v)) return t("troubleDead");
-    ["battery", "batteryState"].forEach(function (k) {
-      if (!r[k]) return;
-      if (/^(low|critical|empty|leer|schwach|replace)/i.test(r[k].v) || /^\d+\s*%$/.test(r[k].v) && num(r[k].v) <= 15) low = true;
-    });
-    ["batteryPercent", "battery_level"].forEach(function (k) { if (r[k] && num(r[k].v) <= 15) low = true; });
-    return low ? t("troubleBattery") : "";
+    return isDisabled(dev) ? "" : reachOf(dev) === "dead" ? t("troubleDead") : batteryOf(dev) === "bad" ? t("troubleBattery") : "";
   }
   function median(a) {
     if (!a.length) return NaN;
@@ -1406,20 +2106,25 @@
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   }
   var CUR_TEMP = ["measured-temp", "temperature", "actual-temp", "measuredTemperature", "current"];
+  /* the temperature of a device that measures the one of its room */
+  function tempOf(d) { return hushed(d, "temperature") ? NaN : ownTemp(d); }
+  function ownTemp(d) { return d.kind === "thermostat" || d.kind === "sensor" ? num(rv(d, d.kind === "thermostat" ? CUR_TEMP : ["temperature"])) : NaN; }
+  // only what can be switched: a meter of the whole house would count everything twice
+  function consumes(d) { return d.sets.on !== undefined && !isNaN(wattsOf(d)); }
   /* the numbers of a room, of a section or of the house */
   function factsOf(devs) {
     var f = { temps: [], hums: [], lights: 0, lightsOn: 0, open: [], contacts: 0, power: 0, hasPower: false, trouble: [] };
     devs.forEach(function (d) {
+      if (isDisabled(d)) return;
       if (d.kind === "thermostat" || d.kind === "sensor") {
-        var tv = num(rv(d, d.kind === "thermostat" ? CUR_TEMP : ["temperature"])), hv = num(rv(d, ["humidity"]));
+        var tv = tempOf(d), hv = num(rv(d, ["humidity"]));
         if (!isNaN(tv)) f.temps.push(tv);
         if (!isNaN(hv)) f.hums.push(hv);
       }
       if (d.kind === "light") { f.lights++; if (isOn(d)) f.lightsOn++; }
       if (d.kind === "contact") { f.contacts++; if (isOpen(d)) f.open.push(d); }
-      // only what can be switched: a meter of the whole house would count everything twice
-      if (d.R.power && d.sets.on !== undefined && !isNaN(num(d.R.power.v))) { f.power += num(d.R.power.v); f.hasPower = true; }
-      if (trouble(d)) f.trouble.push(d);
+      if (consumes(d)) { f.power += wattsOf(d); f.hasPower = true; }
+      if (alarm(d)) f.trouble.push(d);
     });
     f.temp = median(f.temps);
     f.hum = median(f.hums);
@@ -1427,14 +2132,15 @@
   }
   function devsOf(room) { return (S.byRoom[room] || []).map(function (n) { return S.devices[n]; }).filter(Boolean); }
   function roomFacts(room) { return S.facts[room] || (S.facts[room] = factsOf(devsOf(room))); }
-  function homeRooms() { return S.rooms.filter(function (r) { return !isTechnical(r.name); }); }
+  function homeRooms() { return S.rooms.filter(function (r) { return !isTechnical(r.name) && !pageOf(r.name); }); }
+  function techRooms() { return S.rooms.filter(function (r) { return isTechnical(r.name) && !pageOf(r.name); }); }
   function homeDevs(rooms) {
     var seen = {}, out = [];
-    rooms.forEach(function (r) { devsOf(r.name).forEach(function (d) { if (!seen[d.name]) { seen[d.name] = 1; out.push(d); } }); });
+    rooms.forEach(function (r) { devsOf(r.name).forEach(function (d) { if (!seen[d.name] && !isDisabled(d)) { seen[d.name] = 1; out.push(d); } }); });
     return out;
   }
   function degText(v) { return isNaN(v) ? "" : fmtNum1(v) + "°"; }
-  function fmtNum1(n) { return isNaN(n) ? "–" : n.toLocaleString(LANG === "DE" ? "de-DE" : "en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+  function fmtNum1(n) { return isNaN(n) ? "–" : numberFormat(1, 1).format(n); }
   /* values beside the rooms in the menu */
   var Rooms = {
     live: function (names) {
@@ -1512,13 +2218,69 @@
     var b = function (cmdName, icon, cls, title) { return '<button ' + attr + '="' + esc(cmdName) + '"' + (cmdName ? "" : " disabled") + ' aria-label="' + esc(label + " " + title) + '" title="' + esc(title) + '">' + ic(icon, "sm" + cls) + "</button>"; };
     return '<span class="fhth-ud">' + b(c.down, "chevron-down", "", t("blindDown")) + (c.stop ? b(c.stop, "square", "", t("blindStop")) : "") + b(c.up, "chevron-up", "", t("blindUp")) + "</span>";
   }
+  /* webCmd: the commands the user wants at hand, in their order, with the names
+     of webCmdLabel. A command without value whose set has a list is a selection. */
+  function webItems(dev) {
+    var labels = String(dev.A.webCmdLabel || "");
+    labels = /^\s*\{/.test(labels) ? [] : labels.split(/[:\n]/);
+    var icons = {};
+    String(dev.A.cmdIcon || "").split(/\s+/).forEach(function (x) { var i = x.indexOf(":"); if (i > 0) icons[x.slice(0, i)] = x.slice(i + 1); });
+    return String(dev.A.webCmd || "").split(":").map(function (c, i) {
+      c = c.trim();
+      var word = c.split(" ")[0], opts = String(dev.sets[word] || ""), kind = "button", list = null;
+      if (c === word && opts && opts !== "noArg") {
+        if (/^(slider|knob)|^colorpicker,CT/.test(opts)) kind = "slider";
+        else if (/^(colorpicker|time|textField|multiple|uzsu|widgetList|bitfield|sortable|iconRadio)/.test(opts)) kind = "ask";
+        else { kind = "select"; list = opts.replace(/^(select|selectnumbers),/, "").split(","); if (list.length < 2) kind = "button"; }
+      }
+      return { cmd: c, word: word, kind: kind, list: list, label: (labels[i] || "").trim() || c, icon: icons[c] };
+    }).filter(function (w) { return w.cmd; });
+  }
+  function webHtml(dev, w, attr) {
+    var now = stateOf(dev), val = rv(dev, [w.word]);
+    if (w.kind === "select") {
+      var cur = val !== undefined ? String(val) : now;
+      return '<label class="fhth-websel">' + (w.label !== w.cmd ? "<span>" + esc(w.label) + "</span>" : "") + '<select data-websel="' + esc(w.word) + '" aria-label="' + esc(dev.alias + " " + w.label) + '">' + (w.list.indexOf(cur) < 0 ? '<option value="" selected>' + esc(w.word) + "</option>" : "") +
+        w.list.map(function (o) { return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + ">" + esc(o.replace(/#/g, " ")) + "</option>"; }).join("") + "</select></label>";
+    }
+    var on = now === w.cmd || w.cmd !== w.word && val !== undefined && w.word + " " + val === w.cmd;
+    var pic = FhemIcons.html(w.icon);
+    return '<button class="fhth-webbtn' + (on ? " on" : "") + '" ' + attr + '="' + esc(w.cmd) + '" title="set ' + esc(dev.name + " " + w.cmd) + (pic ? '" aria-label="' + esc(w.label) : "") + '">' + (pic || esc(w.label)) + "</button>";
+  }
+  /* what webCmd offers beyond the controls the row has anyway */
+  function webRow(dev, shown) {
+    var items = webItems(dev).filter(function (w) { return shown.indexOf(w.cmd) < 0 && w.kind !== "ask" && (w.kind !== "slider" || /^(slider|knob)/.test(dev.sets[w.word])); });
+    return items.length ? '<span class="w">' + items.map(function (w) {
+      if (w.kind === "slider") {
+        var rg = range(dev.sets[w.word]), v = num(rv(dev, [w.word]));
+        return '<label class="fhth-websl"><span>' + esc(w.label) + '</span><input type="range" class="fhth-range" data-plain="1" data-act="dim" data-set="' + esc(w.word) + '" aria-label="' + esc(dev.alias + " " + w.label) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(v) ? rg.min : v) + '" style="--p:' + (isNaN(v) ? 0 : (v - rg.min) / (rg.max - rg.min) * 100) + '%"></label>';
+      }
+      return webHtml(dev, w, 'data-act="cmd" data-cmd'); }).join("") + "</span>" : "";
+  }
   /* one device, one line: what it is, how it is, what can be done */
-  function rowHtml(dev) {
+  /* does the icon of the user (devStateIcon) tell the state? Not if it is the
+     same for every state or FHEMWEB has only text for this one */
+  function iconTells(dev) {
+    var cell = DSI[dev.name], spec = String(dev.A.devStateIcon || "").trim(), st = String(dev.I.STATE);
+    if (!cell || !q("svg, img", cell)) return false;
+    if (/^\{/.test(spec)) return true;
+    return spec.split(/\s+/).some(function (part) {
+      try {
+        var re = new RegExp("^" + part.split(":")[0] + "$");
+        return re.test(st) && !re.test("any other state");
+      } catch (e) { return false; }
+    });
+  }
+  /* with stateFormat the user says what a device shows: only this, no values
+     of Fresh UI. An icon of devStateIcon is how FHEMWEB draws it. */
+  function formatted(dev) { return DSI[dev.name] && q("svg, img", DSI[dev.name]) ? "" : stateText(dev); }
+  /* note: { room, text }, the place and the value a list is about */
+  function rowHtml(dev, note) {
     var k = dev.kind, on = isOn(dev), phase = phaseOf(dev), bad = trouble(dev), s = "", ctl = "", cls = "", icon = iconOf(dev);
     var canSwitch = dev.sets.on !== undefined && dev.sets.off !== undefined;
     if (k === "light" || k === "switch" || k === "fan") {
       if (on) cls = " on";
-      var pw = k !== "light" && dev.R.power ? num(dev.R.power.v) : NaN;
+      var pw = k !== "light" ? wattsOf(dev) : NaN;
       s = on ? (dimSet(dev) && dimText(dev)) || (!isNaN(pw) ? fmtNum(pw, 0) + " W" : t("isOn")) : t("isOff");
       ctl = (dimSet(dev) ? dimHtml(dev, on) : "") + (canSwitch ? toggleHtml(on, dev.alias) : "");
     } else if (k === "blind") {
@@ -1532,14 +2294,13 @@
       if (valve > 0) cls = " heat";
       ctl = setName ? '<span class="fhth-step"><button data-act="temp" data-set="' + esc(setName) + '" data-step="-1" aria-label="' + esc(dev.alias + " −") + '">−</button><b>' + (isNaN(target) ? "–" : fmtNum1(target) + "°") +
         '</b><button data-act="temp" data-set="' + esc(setName) + '" data-step="1" aria-label="' + esc(dev.alias + " +") + '">+</button></span>' : "";
-      if (valve > 0) ctl = '<span class="fhth-heats" title="' + esc(t("heats") + " " + fmtNum(valve, 0) + " %") + '">' + ic("flame", "sm") + "</span>" + ctl;
     } else if (k === "contact") {
       var o = isOpen(dev), since = o ? openSince(dev) : "";
       s = o ? (since ? t("openSince", { t: since }) : t("open")) : t("closed");
       if (o) cls = " warn";
     } else if (k === "sensor") {
-      s = SENSOR_READINGS.filter(function (r) { return dev.R[r[0]] && r[0] !== "battery"; }).slice(0, 2).map(function (r) {
-        var v = num(dev.R[r[0]].v);
+      s = sensorsOf(dev).filter(function (r) { return r[0] !== "battery"; }).slice(0, 2).map(function (r) {
+        var v = sensorValue(dev, r);
         return isNaN(v) ? trState(dev.R[r[0]].v) : (r[2] === "°C" ? fmtNum1(v) : fmtNum(v, r[2] === "kWh" ? 1 : 0)) + " " + r[2];
       }).join(" · ") || stateText(dev);
     } else if (k === "media") {
@@ -1552,15 +2313,24 @@
       s = stateText(dev);
       if (k !== "automation") {
         if (canSwitch) { if (on) cls = " on"; ctl = toggleHtml(on, dev.alias); }
-        ctl = String(dev.A.webCmd || "").split(":").filter(function (c) { return c && !(canSwitch && /^(on|off)$/.test(c)) && (/ /.test(c) || !/^(slider|knob|colorpicker)/.test(dev.sets[c] || "")); }).slice(0, 3).map(function (c) {
-          return '<button class="fhth-mini-btn" data-act="cmd" data-cmd="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + ctl;
-      } else if (dev.A.disable === "1") s = t("autoOff");
+        else if ((ctl = logHtml(dev)) && s === logFile(dev)) s = ""; // the name needs the place
+      }
     }
-    if (bad) { cls = " warn"; icon = "triangle-alert"; s = k === "light" || k === "switch" ? bad : bad + (s ? " · " + s : ""); }
+    if (dev.A.stateFormat) s = formatted(dev);
+    // not a second time what the switch or the icon next to it shows
+    if (/fhth-toggle/.test(ctl) && (s === t("isOn") || s === t("isOff") || /^(on|off)$/i.test(s) || /^(on|off)$/i.test(stateOf(dev)) && s === trState(stateOf(dev)))) s = "";
+    else if (s && iconTells(dev)) {
+      if (k === "contact") s = since ? t("sinceT", { t: since }) : "";
+      else if (/^[^\s\d]+$/.test(s) && (k === "blind" || s === stateText(dev))) s = "";
+    }
+    if (note && note.text) s = note.text;
+    if (isDisabled(dev)) { s = t("autoOff"); cls = ""; }
+    if (bad) { if (alarm(dev)) { cls = " warn"; icon = "triangle-alert"; } s = k === "light" || k === "switch" ? bad : bad + (s ? " · " + s : ""); }
     if (phase === "late" || phase === "err") s = dev.P.text;
     s = String(s).replace(/\s+/g, " ").slice(0, 80);
-    return '<div class="fhth-row' + cls + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + ic(icon) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
-      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + dsiHtml(dev) + (ctl ? '<span class="c">' + ctl + "</span>" : "") + "</div>";
+    var icons = dsiHtml(dev), bc = k === "blind" ? blindCmds(dev) : {}, web = webRow(dev, (canSwitch ? ["on", "off", "toggle"] : []).concat([bc.up, bc.down, bc.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
+    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + (icon === iconOf(dev) ? devIcon(dev) : ic(icon)) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
+      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + "</div>";
   }
   function groupHtml(icon, title, sum, rows, extra, cls) {
     return '<section class="fhth-g' + (cls ? " " + cls : "") + '"><header>' + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
@@ -1604,7 +2374,7 @@
       if (on) cls += " on";
       var d = dimSet(dev);
       var val = d ? num(rv(dev, [d])) : NaN;
-      state = on ? t("on") + (!isNaN(val) ? " · " + dimText(dev) : "") : t("off");
+      state = on && !isNaN(val) ? dimText(dev) : on && k === "switch" && !isNaN(wattsOf(dev)) ? fmtNum(wattsOf(dev), 0) + " W" : ""; // the switch shows on and off
       right = '<button class="fhth-toggle' + (on ? " on" : "") + '" data-act="toggle" aria-label="' + esc(t("on")) + '"></button>';
       if (d) {
         var rg = range(dev.sets[d]);
@@ -1615,7 +2385,7 @@
     } else if (k === "blind") {
       var pos = num(rv(dev, ["position", "pct", "level"]));
       if (isNaN(pos)) pos = num(state);
-      state = isNaN(pos) ? state : t("openPct", { n: fmtNum(pos, 0) });
+      if (!isNaN(pos)) state = ""; // stands between the buttons
       var down = ["down", "close", "closes"].filter(function (c) { return dev.sets[c] !== undefined; })[0];
       var up = ["up", "open", "opens"].filter(function (c) { return dev.sets[c] !== undefined; })[0];
       body = '<div class="fhth-seg"><button data-act="cmd" data-cmd="' + esc(down || "") + '"' + (down ? "" : " disabled") + ">" + ic("chevron-down", "sm") +
@@ -1629,17 +2399,19 @@
       var valve = rv(dev, ["actuator", "ValvePosition", "valveposition", "valve"]);
       state = valve !== undefined ? t("heating") + " · " + (LANG === "DE" ? "Ventil " : "Valve ") + String(valve).replace(/\s*%?$/, " %") :
         !isNaN(target) ? t("target") + " " + fmtNum(target, 1) + " °C" : stateText(dev);
-      body = '<div class="fhth-tempctl"><div class="fhth-big">' + (isNaN(cur) ? "–" : fmtNum(cur, 1)) + '<small>°C</small></div><div class="sp"></div>' +
-        (setName ? '<button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="-1">−</button><div style="font-weight:650">' + (isNaN(target) ? "–" : fmtNum(target, 1)) + '°</div><button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="1">+</button>' : "") + "</div>";
+      body = '<div class="fhth-tempctl">' + (dev.A.stateFormat ? "" : '<div class="fhth-big">' + (isNaN(cur) ? "–" : fmtNum(cur, 1)) + "<small>°C</small></div>") + '<div class="sp"></div>' +
+        (setName ? '<button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="-1">−</button><div style="font-weight:600">' + (isNaN(target) ? "–" : fmtNum(target, 1)) + '°</div><button class="pm" data-act="temp" data-set="' + esc(setName) + '" data-step="1">+</button>' : "") + "</div>";
     } else if (k === "sensor") {
       var sr = sensorReading(dev);
-      var v = num(rv(dev, [sr[0]]));
+      var v = sensorValue(dev, sr);
+      if (state === "???") state = ""; // FHEM: no state yet
       if (sr[0] === "co2") { cls += v < 1000 ? " okc" : " warn"; state = "CO₂ · " + (v < 1000 ? (LANG === "DE" ? "gut" : "good") : (LANG === "DE" ? "lüften" : "ventilate")); }
       body = '<div class="fhth-big">' + (isNaN(v) ? esc(rv(dev, [sr[0]])) : fmtNum(v, sr[2] === "°C" ? 1 : 0)) + "<small>" + sr[2] + "</small></div>";
     } else if (k === "contact") {
       var o = isOpen(dev);
       cls += o ? " warn" : " okc";
-      right = '<span class="fhth-pill ' + (o ? "warn" : "ok") + '">' + esc(o ? t("open") : t("closed")) + "</span>";
+      state = o && openSince(dev) ? t("sinceT", { t: openSince(dev) }) : "";
+      if (!iconTells(dev)) right = '<span class="fhth-pill ' + (o ? "warn" : "ok") + '">' + esc(o ? t("open") : t("closed")) + "</span>";
     } else if (k === "media") {
       var playing = /play/i.test(stateOf(dev)) && !/pause|stop/i.test(stateOf(dev));
       if (playing) cls += " on";
@@ -1647,43 +2419,56 @@
       state = (playing ? t("playing") : stateText(dev)) + (rv(dev, ["title", "currentTitle", "station"]) ? " · " + rv(dev, ["title", "currentTitle", "station"]) : "");
       right = vol !== undefined ? '<span class="fhth-pill ' + (playing ? "on" : "") + '">' + esc(fmtNum(num(vol), 0)) + " %</span>" : "";
     } else if (k === "automation") {
-      right = '<span class="fhth-pill ' + (dev.A.disable === "1" ? "" : "acc") + '">' + esc(state.slice(0, 24)) + "</span>";
+      right = '<span class="fhth-pill ' + (isDisabled(dev) ? "" : "acc") + '">' + esc(state.slice(0, 24)) + "</span>";
       state = dev.type;
     } else if (k === "scene") {
       right = '<span class="fhth-pill acc">' + esc(state) + "</span>";
       state = dev.type;
     } else {
       if (on) cls += " on";
-      var webCmd = String(dev.A.webCmd || "").split(":").filter(Boolean).slice(0, 3);
-      if (webCmd.length) body = '<div class="cmds">' + webCmd.map(function (c) { return '<button class="fhth-mini-btn" data-act="cmd" data-cmd="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>";
+      if (/^[^\s\d]+$/.test(state) && iconTells(dev)) state = "";
+      var logs = logHtml(dev);
+      if (logs) body = '<div class="cmds">' + logs + "</div>";
     }
+    if (dev.A.stateFormat) {
+      state = formatted(dev);
+      if (right.indexOf("fhth-toggle") < 0) right = "";
+      else if (/^(on|off)$/i.test(state)) state = "";
+      if (k === "sensor") body = "";
+    }
+    var cb = k === "blind" ? blindCmds(dev) : {};
+    body += webRow(dev, (dev.sets.on !== undefined && dev.sets.off !== undefined && (k === "light" || k === "switch" || k === "fan") ? ["on", "off", "toggle"] : []).concat([cb.up, cb.down, cb.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
     body += dsiHtml(dev);
     if (!body) cls += " flat";
-    if (bad) { if (!/ warn/.test(cls)) cls += " warn"; state = bad + (k === "contact" ? "" : " · " + state); }
+    if (bad) { if (alarm(dev) && !/ warn/.test(cls)) cls += " warn"; state = bad + (state ? " · " + state : ""); }
+    if (isDisabled(dev)) { state = t("autoOff"); cls = cls.replace(/ (on|warn|heat)\b/g, ""); }
     if (phase === "late" || phase === "err") state = dev.P.text;
     if (phase) cls += " p-" + phase;
-    return '<div class="' + cls + '" data-dev="' + esc(dev.name) + '"><div class="row"><div class="ic">' + ic(iconOf(dev)) + '</div><div class="txt"><div class="name">' + name +
-      '</div><div class="state">' + esc(state) + "</div></div>" + '<span class="fhth-mark">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + (right ? (right.indexOf("fhth-toggle") >= 0 ? right : '<div class="right">' + right + "</div>") : "") + "</div>" + body + "</div>";
+    return '<div class="' + cls + '" data-dev="' + esc(dev.name) + '"><div class="row"><div class="ic">' + devIcon(dev) + '</div><div class="txt"><div class="name">' + name +
+      "</div>" + (state ? '<div class="state">' + esc(state) + "</div>" : "") + "</div>" + '<span class="fhth-mark">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + (right ? (right.indexOf("fhth-toggle") >= 0 ? right : '<div class="right">' + right + "</div>") : "") + "</div>" + body + "</div>";
   }
   function embedCard(dev, node) {
     var card = el("div", { "class": "fhth-card fhth-dev embed", "data-dev": dev.name });
     card.innerHTML = '<div class="row"><h2>' + esc(dev.alias) + '</h2><div class="sp"></div><a class="fhth-btn sm ghost" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(dev.name))) + '">' + ic("chevron-right", "sm") + "</a></div>" +
       '<div class="embedbox"></div><div class="fhth-embednote">' + ic("layers", "sm") + " " + esc(t("embedNote", { t: dev.type })) + "</div>";
-    if (node) q(".embedbox", card).appendChild(node);
+    if (node) { q(".embedbox", card).appendChild(node); FhemIcons.watch(node); }
     return card;
   }
   /* clicks on rows and cards: controls act, the rest opens the device */
   function bindCards(container) {
     var devOf = function (node) {
       var card = node.closest("[data-dev]");
-      return card && container.contains(card) && !card.classList.contains("embed") ? S.devices[card.getAttribute("data-dev")] : null;
+      return card && container.contains(card) && !card.classList.contains("embed") && !card.hasAttribute("data-plot") ? S.devices[card.getAttribute("data-dev")] : null;
     };
     container.addEventListener("click", function (e) {
       if (e.defaultPrevented) return;
       var dev = devOf(e.target), hit = e.target.closest("[data-act]");
+      // the name and the row open the quick view; with Ctrl or the middle button the page
+      var nameLink = e.target.closest("a.n, .name a");
+      if (dev && !hit && (nameLink ? !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) : !e.target.closest("a[href], input, button, select, .c, .w, .fhth-dsi")) && !container.closest(".arranging") && !container.classList.contains("arranging") && quickable(dev)) { e.preventDefault(); openSheet(dev); return; }
       // links work as links; those of devStateIcon run their command themselves
       if (!dev || e.target.closest("a[href]") || e.target.closest(".fhth-dsi") && !hit) return;
-      if (!hit) { if (!e.target.closest("input, button, .c")) go(detailUrl(dev.name)); return; }
+      if (!hit) { if (!e.target.closest("input, button, select, .c, .w")) go(detailUrl(dev.name)); return; }
       var what = hit.getAttribute("data-act");
       e.preventDefault();
       e.stopPropagation();
@@ -1696,8 +2481,49 @@
         doSetSoon(dev, setName + " " + Math.round(next * 100) / 100);
       } else if (what === "open") go(detailUrl(dev.name));
     });
+    container.addEventListener("change", function (e) {
+      var dev = e.target.matches("[data-websel]") && devOf(e.target);
+      if (dev && e.target.value) doSet(dev, e.target.getAttribute("data-websel") + " " + e.target.value);
+    });
     bindRanges(container, function (r) { var dev = r.getAttribute("data-act") === "dim" && devOf(r); if (dev) doSet(dev, r.getAttribute("data-set") + " " + r.value); });
   }
+  /* the value of a slider as people read it: percent also for lamps that run to 254 */
+  function sliderText(set, val, rg, ct) {
+    if (isNaN(val)) return "–";
+    if (ct) return val > 0 && val < 1000 ? fmtNum(Math.round(1e6 / val / 100) * 100, 0) + " K" : fmtNum(val, 0) + (val >= 1000 ? " K" : "");
+    if (/pct|brightness|dim|position|volume|level/.test(set) && rg.max >= 100) return fmtNum(rg.max > 100 ? (val - rg.min) / (rg.max - rg.min) * 100 : val, 0) + " %";
+    return fmtNum(val, 1) + (/temp/.test(set) ? " °C" : "");
+  }
+  function rangeText(r) {
+    var val = num(r.value);
+    if (r.closest(".fhth-cmdform")) return fmtNum(val, 1); // a command shows what it sends
+    return sliderText(r.getAttribute("data-set") || "", val, { min: +r.min, max: +r.max }, r.classList.contains("ct"));
+  }
+  /* while a slider moves its value stands above the handle, never on top of
+     the name and the value the card shows */
+  var Bubble = (function () {
+    var node = null, timer = 0;
+    function show(r) {
+      clearTimeout(timer);
+      if (!node) node = el("div", { "class": "fhth-bubble", "aria-hidden": "true" });
+      if (!node.isConnected) app.appendChild(node);
+      node.textContent = rangeText(r);
+      node.classList.add("on");
+      var box = r.getBoundingClientRect(), half = node.offsetWidth / 2, x = box.left + 2 + (r.value - r.min) / (r.max - r.min || 1) * (box.width - 4);
+      node.style.left = Math.round(Math.max(half + 4, Math.min(x, document.documentElement.clientWidth - half - 4))) + "px";
+      var card = r.closest(".fhth-ctl, .fhth-dev"), head = card && q(".fhth-ctlhead, .row", card);
+      var bottom = Math.min(box.top + box.height / 2 - 26, head ? head.getBoundingClientRect().top - 2 : Infinity);
+      node.style.top = Math.round(Math.max(4, bottom - node.offsetHeight)) + "px";
+    }
+    function hide() { clearTimeout(timer); timer = setTimeout(function () { if (node) node.classList.remove("on"); }, 500); }
+    function bind() {
+      var isRange = function (e) { return e.target.matches && e.target.matches(".fhth-range"); };
+      document.addEventListener("input", function (e) { if (isRange(e)) show(e.target); });
+      document.addEventListener("pointerdown", function (e) { if (isRange(e) && e.pointerType === "mouse" && !e.button) show(e.target); });
+      ["change", "pointerup", "pointercancel", "touchend", "touchcancel", "focusout"].forEach(function (n) { document.addEventListener(n, hide, { passive: true }); });
+    }
+    return { bind: bind };
+  })();
   /* sliders: while the finger is down nothing redraws them */
   function bindRanges(container, done) {
     container.addEventListener("input", function (e) {
@@ -1705,8 +2531,9 @@
       if (!r.matches || !r.matches(".fhth-range")) return;
       S.drag = r;
       r.style.setProperty("--p", ((r.value - r.min) / (r.max - r.min) * 100) + "%");
-      var row = r.closest(".fhth-row"), s = row && q(".s", row);
-      if (s) s.textContent = Math.round((r.value - r.min) / (r.max - r.min) * 100) + " %";
+      var row = r.closest(".fhth-row, .fhth-dev"), s = row && q(".s, .state", row), head = r.closest(".fhth-ctl"), b = head && q(".fhth-ctlhead b", head);
+      if (s && !r.hasAttribute("data-plain")) s.textContent = rangeText(r);
+      if (b) b.textContent = rangeText(r);
     });
     container.addEventListener("change", function (e) {
       if (!e.target.matches(".fhth-range")) return;
@@ -1714,6 +2541,1177 @@
       done(e.target);
     });
   }
+
+  /* ---------- plots ----------
+     FHEM does the work that needs FHEM (log files, databases, functions and
+     labels of the .gplot file) and answers with its SVG. It is asked for in a
+     large size and only read: the lines with their scale, the names, the ticks.
+     Everything visible is drawn here, in the size and the colours of this page.
+     Values with different scales get their own field below each other instead
+     of two scales left and right of the same lines. */
+  var Plots = (function () {
+    var cache = {}, state = { zoom: "day", off: 0 }, seq = 0, NS = "http://www.w3.org/2000/svg";
+    var ZOOMS = [["qday", "6 h"], ["day", "plotDay"], ["week", "plotWeek"], ["month", "plotMonth"], ["year", "plotYear"]];
+    // colour family the user picked in the plot editor (l0 red, l1 green ...)
+    var COLOR = { l0: "red", l1: "green", l2: "blue", l3: "magenta", l4: "orange", l5: "ink", l6: "aqua", l7: "grey", l8: "yellow" }, ORDER = ["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"];
+    function isPlot(d) { return !!d && d.type === "SVG"; }
+    function urlOf(dev, st) {
+      var i = dev.I, big = !(S.devices[S.web] || { A: {} }).A.SVGcache;
+      return fhemUrl("/SVG_showLog?dev=" + encodeURIComponent(dev.name) + "&logdev=" + encodeURIComponent(i.LOGDEVICE || "") + "&gplotfile=" + encodeURIComponent(i.GPLOTFILE || "") +
+        "&logfile=" + encodeURIComponent(i.LOGFILE || "CURRENT") + "&pos=" + encodeURIComponent("zoom=" + st.zoom + ";off=" + st.off) + (big ? "&plotsize=2400,1200" : ""));
+    }
+    function pairs(text) {
+      var n = String(text || "").match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi) || [], out = [];
+      for (var i = 0; i + 1 < n.length; i += 2) out.push([+n[i], +n[i + 1]]);
+      return out;
+    }
+    function at(n, name) { return parseFloat(n.getAttribute(name)); }
+    /* the SVG of FHEM as data */
+    function read(text) {
+      var svg = new DOMParser().parseFromString(text, "text/html").querySelector("svg"), border = svg && q("rect.border", svg);
+      if (!svg) return { error: "" };
+      if (!border) return { error: (q("text", svg) || {}).textContent || "" };
+      var p = { x: at(border, "x"), y: at(border, "y"), w: at(border, "width"), h: at(border, "height"), title: (q("#svg_title", svg) || {}).textContent || "", series: [], axes: [], t0: NaN, tmul: 0 };
+      var info = {};
+      qa("text[line_id]", svg).forEach(function (n) {
+        var tip = q("title", n), m = tip && tip.textContent.match(/Min:(\S+) Max:(\S+) Last:(\S+)$/);
+        info[n.getAttribute("line_id")] = { name: n.firstChild ? n.firstChild.nodeValue : "", min: m && m[1], max: m && m[2], last: m && m[3] };
+      });
+      var byId = {};
+      qa("[y_mul]", svg).forEach(function (n) {
+        var cls = n.getAttribute("class") || "", st = cls.match(/\bl(\d)(\w*)/), id = n.getAttribute("id") || "line_" + n.getAttribute("title") + cls;
+        var s = byId[id];
+        if (!s) {
+          s = byId[id] = { id: id, name: (info[id] || {}).name || n.getAttribute("title") || "", info: info[id] || {}, style: st ? "l" + st[1] : "", fill: !!st && /^fill/.test(st[2]), dot: !!st && st[2] === "dot",
+            step: /\b(steps|fsteps|histeps)\b/.test(cls), min: at(n, "y_min"), mul: at(n, "y_mul"), yh: at(n, "y_h"), log: n.getAttribute("scale") === "log", marks: [], pts: [] };
+          p.series.push(s);
+        }
+        if (n.hasAttribute("t_mul")) { p.t0 = at(n, "x_off"); p.tmul = at(n, "t_mul"); } else { p.x0 = at(n, "x_off"); p.xmul = at(n, "x_mul"); }
+        var tag = n.tagName.toLowerCase(), css = n.getAttribute("style") || "";
+        if (tag === "path") {
+          var d = (n.getAttribute("d") || "").trim();
+          if (!d) return;
+          var closed = /Z\s*$/.test(d), line = closed ? d.replace(/^M\s*\S+\s+L\s*(\S+)/, "M $1").replace(/\s*L\s*\S+\s*Z\s*$/, "") : d;
+          s.marks.push({ line: line, area: closed ? d : "" });
+          var pp = pairs(line), by = /C/.test(line) ? 3 : /Q/.test(line) ? 2 : 1;
+          pp.forEach(function (x, i) { if (!(i % by)) s.pts.push(x); });
+        } else if (tag === "polyline") {
+          var pl = pairs(n.getAttribute("points")), str = function (l) { return l.length ? "M " + l.map(function (x) { return x.join(","); }).join(" L ") : ""; };
+          if (!pl.length) return;
+          var both = /stroke:\s*none/.test(css), only = /fill:\s*none/.test(css), inner = s.fill && !both && !only ? pl.slice(1, -1) : s.fill && only ? pl.slice(1) : pl;
+          s.marks.push({ line: both ? "" : str(inner), area: s.fill && !only ? str(pl) + " Z" : "" });
+          if (!both) s.pts = s.pts.concat(inner);
+        } else if (tag === "rect" && !(Math.abs(at(n, "width") - at(n, "height")) < 0.01 && at(n, "width") < 30)) {
+          var b = { x: at(n, "x"), y: at(n, "y"), w: at(n, "width"), h: at(n, "height") };
+          s.bar = true;
+          if (b.w > 0) { s.marks.push({ bar: b }); s.pts.push([b.x + b.w, b.y]); }
+        } else if (tag === "line" && /horizontalLine/.test(cls)) {
+          var y1 = at(n, "y1"), a = [at(n, "x1"), y1], z = [at(n, "x2"), y1];
+          s.step = true; s.marks.push({ line: "M " + a + " L " + z }); s.pts.push(a, z);
+        } else {
+          var c = tag === "circle" ? [at(n, "cx"), at(n, "cy")] : tag === "rect" ? [at(n, "x") + at(n, "width") / 2, at(n, "y") + at(n, "height") / 2] : null;
+          if (!c) {
+            var pt = tag === "line" ? [[at(n, "x1"), at(n, "y1")], [at(n, "x2"), at(n, "y2")]] : pairs(n.getAttribute("points"));
+            c = [0, 1].map(function (k) { return pt.reduce(function (sum, v) { return sum + v[k]; }, 0) / (pt.length || 1); });
+          }
+          s.marks.push({ dot: c }); s.pts.push(c);
+        }
+      });
+      p.series.reverse();
+      p.series.forEach(function (s, i) { s.pts = s.pts.filter(function (x) { return x[0] >= p.x - 1 && x[0] <= p.x + p.w + 1; }).sort(function (a, b) { return a[0] - b[0]; }); s.color = COLOR[s.style] || ORDER[i % ORDER.length]; });
+      qa("g", svg).forEach(function (g) {
+        var ticks = qa("text.ylabel", g).map(function (n) { return { y: at(n, "y") - 4, text: n.textContent.trim(), right: at(n, "x") > p.x + p.w / 2 }; });
+        if (ticks.length) p.axes.push({ ticks: ticks, right: ticks[0].right });
+      });
+      var side = function (c) { return qa("text." + c + "[transform]", svg).map(function (n) { return n.textContent.trim(); }); };
+      var labels = { left: side("ylabel"), right: side("y2label") };
+      // an axis without data has a label but no ticks
+      p.axes.forEach(function (a, i) { a.label = labels[a.right ? "right" : "left"][p.axes.slice(0, i).filter(function (b) { return b.right === a.right; }).length] || ""; });
+      p.xticks = p.tmul ? [] : qa("text.ylabel[text-anchor=middle]:not([transform])", svg).filter(function (n) { return n.parentNode === svg; }).map(function (n) { return { x: at(n, "x"), text: n.textContent.trim() }; });
+      p.fields = fieldsOf(p);
+      return p;
+    }
+    function valueOf(s, y) { var v = s.min + (s.yh - y - 0.5) / s.mul; return s.log ? Math.pow(10, v) : v; }
+    /* one field for every scale, with the ticks FHEM made for it */
+    function fieldsOf(p) {
+      var list = [], used = {};
+      p.series.forEach(function (s) {
+        var f = list.filter(function (x) { return Math.abs(x.min - s.min) < 1e-9 && Math.abs(x.mul - s.mul) < 1e-9 && x.log === s.log; })[0];
+        if (!f) list.push(f = { min: s.min, mul: s.mul, yh: s.yh, log: s.log, series: [] });
+        f.series.push(s);
+      });
+      list.forEach(function (f) {
+        var fits = function (a) { return a.ticks.every(function (k) { var v = parseFloat(k.text); return !isNaN(v) && Math.abs(v - valueOf(f, k.y)) <= Math.max(1.6 / f.mul, Math.abs(v) * 0.02); }); };
+        var i = p.axes.map(function (a, n) { return n; }).filter(function (n) { return !used[n] && fits(p.axes[n]); })[0];
+        if (i !== undefined) { used[i] = 1; f.ticks = p.axes[i].ticks; f.label = p.axes[i].label; }
+      });
+      list.forEach(function (f) {
+        if (f.ticks) return;
+        var i = p.axes.map(function (a, n) { return n; }).filter(function (n) { return !used[n] && p.axes[n].ticks.some(function (k) { return isNaN(parseFloat(k.text)); }); })[0];
+        if (i !== undefined) { used[i] = 1; f.ticks = p.axes[i].ticks; f.label = p.axes[i].label; f.words = f.ticks.length < 5; }
+      });
+      return list;
+    }
+    function two(n) { return String(n).padStart(2, "0"); }
+    function when(sec, long) {
+      var d = new Date(sec * 1000), day = LANG === "DE" ? two(d.getDate()) + "." + two(d.getMonth() + 1) + "." : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      return long ? day + " " + two(d.getHours()) + ":" + two(d.getMinutes()) : day;
+    }
+    /* times worth a label for this width */
+    function timeTicks(from, to, width) {
+      var H = 3600, D = 86400, span = to - from, max = Math.max(2, Math.floor(width / (span > 2 * D && span < 8.1 * D ? 82 : 62))), out = [], d = new Date(from * 1000), step = [300, 600, 900, 1800, H, 2 * H, 3 * H, 4 * H, 6 * H, 12 * H, D, 2 * D, 3 * D, 7 * D].filter(function (x) { return span / x <= max; })[0];
+      if (step) {
+        d.setHours(0, 0, 0, 0);
+        for (var i = 0; i < 9000; i++) {
+          var sec = d.getTime() / 1000;
+          if (sec > to) break;
+          if (sec >= from - 1) out.push({ t: sec, text: step >= D || d.getHours() + d.getMinutes() === 0 && span > 1.2 * D ? (span <= 8 * D ? d.toLocaleDateString(LANG === "DE" ? "de" : undefined, { weekday: "short" }) + " " : "") + when(sec) : two(d.getHours()) + ":" + two(d.getMinutes()) });
+          if (step >= D) d.setDate(d.getDate() + step / D); else d.setMinutes(d.getMinutes() + step / 60);
+        }
+        return out;
+      }
+      var months = [1, 2, 3, 6, 12].filter(function (m) { return span / (30.4 * D * m) <= max; })[0] || 24;
+      d = new Date(d.getFullYear(), 0, 1);
+      while (d.getTime() / 1000 <= to) {
+        if (d.getTime() / 1000 >= from - 1) out.push({ t: d.getTime() / 1000, text: months >= 12 || d.getMonth() === 0 && span > 400 * D ? String(d.getFullYear()) : d.toLocaleDateString(LANG === "DE" ? "de" : undefined, { month: "short" }) });
+        d.setMonth(d.getMonth() + months);
+      }
+      return out;
+    }
+    function node(name, attrs, parent, text) {
+      var n = document.createElementNS(NS, name);
+      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+      if (text !== undefined) n.textContent = text;
+      if (parent) parent.appendChild(n);
+      return n;
+    }
+    function show(v, s) {
+      if (s.words) return s.words(v);
+      var fine = Math.max(0, Math.min(2, Math.floor(Math.log(s.mul) / Math.LN10)));
+      return fmtNum(Number(v.toFixed(fine)), fine);
+    }
+    /* draws one plot into its card */
+    function paint(card, p) {
+      var host = q(".fhth-plotbox", card), width = Math.floor(host.clientWidth);
+      if (!width) return;
+      var off = card.fhthOff || (card.fhthOff = {}), fields = p.fields, small = fields.length > 1, id = "fhthp" + (++seq);
+      var H = fields.map(function (f) { return f.words ? 54 : small ? 130 : width < 500 ? 170 : 200; }), gap = small ? (fields.some(function (f) { return f.label; }) ? 38 : 24) : 0, top = 10;
+      // the big chart fills its place
+      if (card.fhthFill) {
+        var room = host.clientHeight - top - 24 - gap * (fields.length - 1) - (fields.some(function (f) { return f.label; }) ? 16 : 0), wordy = H.filter(function (h, i) { return fields[i].words; }).length;
+        H = fields.map(function (f) { return f.words && wordy < fields.length ? 54 : Math.max(f.words ? 54 : 90, Math.floor(f.words ? Math.min(160, room / wordy) : (room - wordy * 54) / (fields.length - wordy))); });
+      }
+      var longest = 2;
+      fields.forEach(function (f) { (f.ticks || []).forEach(function (k) { longest = Math.max(longest, k.text.length); }); });
+      var left = Math.min(90, longest * 6.6 + 8), W = width - left - 10, total = top + H.reduce(function (a, b) { return a + b + gap; }, 0) - gap + 24;
+      if (fields.some(function (f) { return f.label; })) { top += 16; total += 16; }
+      var X = function (x) { return left + (x - p.x) / p.w * W; };
+      var svg = node("svg", { "class": "fhth-chart", width: width, height: total, viewBox: "0 0 " + width + " " + total, style: "width:" + width + "px;height:" + total + "px", role: "img", tabindex: "0", "aria-label": card.getAttribute("data-title") || "" });
+      var xt = p.tmul ? timeTicks(p.t0, p.t0 + p.w / p.tmul, W).map(function (k) { return { x: p.x + (k.t - p.t0) * p.tmul, text: k.text }; }) : p.xticks, y0 = top, dots = [];
+      fields.forEach(function (f, i) {
+        var h = H[i], y1 = y0, base = y0 + h, Y = function (y) { return y1 + (y - p.y) / p.h * h; }, box = node("clipPath", { id: id + i }, svg);
+        node("rect", { x: left, y: y0 - 2, width: W + 2, height: h + 4 }, box);
+        if (f.label) node("text", { x: 0, y: y0 - 11, "class": "lab" }, svg, f.label);
+        var last = -99;
+        (f.ticks || []).slice().sort(function (a, b) { return b.y - a.y; }).forEach(function (k) {
+          var y = Y(k.y);
+          if (y < y0 - 1 || y > base + 1) return;
+          node("line", { x1: left, x2: left + W, y1: y, y2: y, "class": "grid" }, svg);
+          if (last !== -99 && last - y < 15) return;
+          last = y;
+          node("text", { x: left - 7, y: y + 4, "class": "tick", "text-anchor": "end" }, svg, !f.own && LANG === "DE" && /^-?\d+\.\d+$/.test(k.text) ? k.text.replace(".", ",") : k.text);
+        });
+        xt.forEach(function (k) { var x = X(k.x); if (x > left + 1 && x < left + W) node("line", { x1: x, x2: x, y1: y0, y2: base, "class": "grid v" }, svg); });
+        node("line", { x1: left, x2: left + W, y1: base, y2: base, "class": "base" }, svg);
+        var move = function (d) { return d.replace(/(-?\d+(?:\.\d+)?)[ ,]+(-?\d+(?:\.\d+)?)/g, function (m, x, y) { return X(+x).toFixed(1) + "," + Y(+y).toFixed(1); }); };
+        var names = f.words && f.ticks;
+        f.series.forEach(function (s) {
+          s.words = names ? function (v) { var best = names.slice().sort(function (a, b) { return Math.abs(valueOf(f, a.y) - v) - Math.abs(valueOf(f, b.y) - v); })[0]; return best.text; } : null;
+          s.Y = Y;
+          if (off[s.id]) return;
+          var g = node("g", { "clip-path": "url(#" + id + i + ")", "class": "ser c-" + s.color + (s.dot ? " dot" : "") }, svg);
+          // more values than the line can show: the span they cover and their mean
+          if (!s.bar && !s.words && s.pts.length > W * 1.3 && !s.marks.some(function (m) { return m.dot; })) {
+            var slots = [], n = Math.floor(W / 3);
+            s.pts.forEach(function (v) { if (v[0] < p.x || v[0] > p.x + p.w) return; var k = Math.min(n, Math.max(0, Math.floor((v[0] - p.x) / p.w * n))), o = slots[k] || (slots[k] = { x: (k + 0.5) / n * W + left, a: v[1], z: v[1], sum: 0, n: 0 }); o.a = Math.min(o.a, v[1], v[3] === undefined ? v[1] : v[3]); o.z = Math.max(o.z, v[1], v[4] === undefined ? v[1] : v[4]); o.sum += v[1]; o.n++; });
+            slots = slots.filter(Boolean);
+            var xy = function (y) { return function (o) { return o.x.toFixed(1) + "," + Y(y(o)).toFixed(1); }; };
+            node("path", { d: "M" + slots.map(xy(function (o) { return o.a; })).concat(slots.slice().reverse().map(xy(function (o) { return o.z; }))).join("L") + "Z", "class": "area band" }, g);
+            node("path", { d: "M" + slots.map(xy(function (o) { return o.sum / o.n; })).join("L"), "class": "line" }, g);
+          } else s.marks.forEach(function (m, i) {
+            // FHEM gives the bars of a year the width of days: not over the neighbour
+            var gap = m.bar && Math.min.apply(null, [s.marks[i - 1], s.marks[i + 1]].map(function (o) { return o && o.bar && Math.abs(o.bar.x - m.bar.x) || 1e9; }));
+            if (m.band) node("path", { d: move(m.band), "class": "area band" }, g);
+            if (m.area) node("path", { d: move(m.area), "class": "area" }, g);
+            if (m.line) node("path", { d: move(m.line), "class": "line" + (s.pts.length > 700 ? " thin" : "") }, g);
+            if (m.dot) node("circle", { cx: X(m.dot[0]).toFixed(1), cy: Y(m.dot[1]).toFixed(1), r: 3, "class": "pt" }, g);
+            if (m.bar) {
+              var bw = Math.max(1, Math.min(m.bar.w, gap) / p.w * W), thin = bw > 5 ? 2 : bw > 2 ? 0.6 : 0, w2 = Math.min(24, bw - thin), zero = Math.max(y1, Math.min(base, Y(s.yh + (s.log ? 0 : s.min * s.mul)))), ye = Y(m.bar.y), yb = Math.max(zero, ye), yt = Math.max(y1, Math.min(zero, ye)), r = ye <= zero ? Math.min(3, w2 / 2, Math.max(0, yb - yt)) : 0, xb = X(m.bar.x) + (bw - w2) / 2;
+              if (yb - yt > 0.2) node("path", { d: "M" + xb + "," + yb + "V" + (yt + r) + "q0,-" + r + " " + r + ",-" + r + "h" + (w2 - 2 * r) + "q" + r + ",0 " + r + "," + r + "V" + yb + "Z", "class": "bar" }, g);
+            }
+          });
+          dots.push({ s: s, n: node("circle", { r: 4, "class": "hit c-" + s.color, cx: -9, cy: -9 }, svg) });
+        });
+        y0 = base + gap;
+      });
+      var bottom = y0 - gap;
+      xt.forEach(function (k) { var x = X(k.x); if (x < left - 1 || x > left + W + 1) return; node("text", { x: Math.max(left, x), y: bottom + 17, "class": "tick", "text-anchor": x < left + 14 ? "start" : x > left + W - 16 ? "end" : "middle" }, svg, k.text); });
+      var cross = node("line", { "class": "cross", x1: -9, x2: -9, y1: top, y2: bottom }, svg), tip = el("div", { "class": "fhth-ptip" }), xs = [], cur = -1, hideAt = 0;
+      dots.forEach(function (d) { d.s.pts.forEach(function (v) { if (v[0] >= p.x - 1 && v[0] <= p.x + p.w + 1) xs.push(v[0]); }); });
+      xs = xs.sort(function (a, b) { return a - b; }).filter(function (v, i, a) { return !i || v !== a[i - 1]; });
+      // the big chart on the phone: the values stand in the legend, nothing covers the curves
+      var above = card.fhthFill && (width < 600 || window.innerHeight < 500), legend = q(".fhth-legend", card);
+      var tell = function (id, text) { var b = qa("[data-series]", legend).filter(function (n) { return n.getAttribute("data-series") === id; })[0]; b = b && q("b", b); if (b) b.textContent = text === null ? b.getAttribute("data-now") : text; };
+      var hide = function () { svg.classList.remove("hot"); tip.classList.remove("on"); cur = -1; if (above) dots.forEach(function (d) { tell(d.s.id, null); }); };
+      var focus = function (i) {
+        if (i < 0 || i >= xs.length) return;
+        cur = i;
+        var x = xs[i], px = X(x);
+        cross.setAttribute("x1", px); cross.setAttribute("x2", px);
+        tip.textContent = "";
+        tip.appendChild(el("b", {})).textContent = p.tmul ? when(p.t0 + (x - p.x) / p.tmul, true) : fmtNum(p.x0 + (x - p.x) / (p.xmul || 1), 2);
+        dots.forEach(function (d) {
+          // the value that counted at this moment
+          var l = d.s.pts, a = 0, z = l.length - 1;
+          while (a < z) { var m = (a + z + 1) >> 1; if (l[m][0] <= x) a = m; else z = m - 1; }
+          var v = l.length && (l[a][0] <= x + 1) ? l[a] : null;
+          d.n.setAttribute("cx", v ? X(d.s.step ? x : v[0]) : -9); d.n.setAttribute("cy", v ? d.s.Y(v[1]) : -9);
+          if (!v) { if (above) tell(d.s.id, "–"); return; }
+          var text = show(v.length > 2 ? v[2] : valueOf(d.s, v[1]), d.s) + (d.s.unit && !d.s.words ? " " + d.s.unit : "");
+          if (above) { tell(d.s.id, text); return; }
+          var row = tip.appendChild(el("div", {}));
+          row.appendChild(el("i", { "class": "c-" + d.s.color }));
+          row.appendChild(el("strong", {})).textContent = text;
+          row.appendChild(el("span", {})).textContent = d.s.name;
+        });
+        svg.classList.add("hot"); tip.classList.add("on");
+        var tw = tip.offsetWidth;
+        if (above) tip.style.left = Math.max(0, Math.min(width - tw, px - tw / 2)) + "px";
+        else tip.style.left = Math.max(0, Math.min(width - tw, px > width / 2 ? px - tw - 12 : px + 12)) + "px";
+      };
+      var point = function (e) {
+        if (!xs.length) return;
+        var x = p.x + (e.clientX - svg.getBoundingClientRect().left - left) / W * p.w, a = 0, z = xs.length - 1;
+        while (a < z) { var m = (a + z) >> 1; if (xs[m] < x) a = m + 1; else z = m; }
+        if (a && x - xs[a - 1] < xs[a] - x) a--;
+        clearTimeout(hideAt);
+        focus(a);
+      };
+      var step = function (by) { focus(cur < 0 ? xs.length - 1 : cur + by); };
+      card.fhthDraw = { left: left, width: W, point: point, step: step, hide: hide, later: function () { hideAt = setTimeout(hide, 2500); } };
+      if (!card.fhthFill) svg.addEventListener("pointerdown", point);
+      svg.addEventListener("pointermove", point);
+      svg.addEventListener("pointerleave", function (e) { if (e.pointerType === "touch") hideAt = setTimeout(hide, 2500); else hide(); });
+      svg.addEventListener("blur", hide);
+      svg.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        e.stopPropagation();
+        step(e.key === "ArrowLeft" ? -1 : 1);
+      });
+      card.classList.remove("none");
+      card.classList.add("drawn");
+      card.classList.toggle("tall", !!card.fhthFill && total > host.clientHeight + 1);
+      host.textContent = "";
+      host.appendChild(svg);
+      host.appendChild(tip);
+      legend.innerHTML = p.series.map(function (s) {
+        var f = function (v) { return v === null || v === undefined || v === "" ? "" : s.words ? s.words(+v) : fmtNum(+v, 2); }, now = f(s.info.last), lo = f(s.info.min), hi = f(s.info.max);
+        return '<button type="button" data-series="' + esc(s.id) + '" aria-pressed="' + !off[s.id] + '" class="' + (off[s.id] ? "off" : "") + '"><i class="c-' + s.color + (s.bar || s.fill ? " box" : s.dot ? " dot" : "") + '"></i>' + esc(s.name) + (now || above ? ' <b data-now="' + esc(now) + '">' + esc(now) + "</b>" : "") +
+          (lo && hi && !s.words && lo !== hi ? ' <small title="' + esc(t("plotRange")) + '">' + esc(lo) + " – " + esc(hi) + "</small>" : "") + "</button>" +
+          (s.drop ? '<button type="button" class="drop" data-drop="' + esc(s.id) + '" title="' + esc(t("cmpDrop")) + '" aria-label="' + esc(t("cmpDrop") + ": " + s.name) + '">' + ic("x", "sm") + "</button>" : "");
+      }).join("");
+    }
+    function note(card, text) { card.classList.add("none"); q(".fhth-legend", card).textContent = ""; q(".fhth-plotbox", card).innerHTML = '<div class="fhth-empty">' + esc(text) + "</div>"; }
+    function draw(card) {
+      var dev = S.devices[card.getAttribute("data-plot")], hit = cache[card.fhthUrl];
+      if (!dev || !hit) return;
+      if (hit.hist) { if (hit.series.length) paint(card, hit); else note(card, t("plotNone")); return; }
+      if (hit.img) { q(".fhth-plotbox", card).innerHTML = '<img alt="" src="' + esc(card.fhthUrl) + '">'; return; }
+      if (hit.error !== undefined) { note(card, hit.error || t("plotNone")); return; }
+      var named = String(hit.title).trim();
+      q(".fhth-plotsub", card).textContent = /<L\d+>|\.log$|<TL>/.test(named) || named === dev.alias ? "" : named;
+      if (!hit.series.some(function (s) { return s.pts.length; })) { note(card, t("plotNone")); return; }
+      paint(card, hit);
+    }
+    function fetchPlot(url) {
+      return fetch(url, { credentials: "same-origin" }).then(function (r) {
+        if (/image\/png/.test(r.headers.get("content-type") || "")) return { img: true };
+        return r.text().then(read);
+      });
+    }
+    function load(card, force) {
+      var dev = S.devices[card.getAttribute("data-plot")];
+      if (!dev) return;
+      var hist = card.getAttribute("data-hist");
+      // the snapshot of an older version does not know where the values come from
+      if (!hist && dev.I.LOGDEVICE === undefined && !card.fhthAsked) { card.fhthAsked = true; loadDevices(dev.name).then(function () { load(card, force); }, function () { note(card, t("offlineShort")); }); return; }
+      var span = hist && { qday: 6, day: 24, week: 168, month: 720, year: 720 }[card.hasAttribute("data-fixed") ? "day" : state.zoom] * 3600, shift = hist && (card.hasAttribute("data-fixed") ? 0 : state.off);
+      var url = hist ? "hist:" + dev.name + ":" + hist + ":" + span + ":" + shift : urlOf(dev, state);
+      card.fhthUrl = url;
+      if (cache[url]) draw(card);
+      if (cache[url] && !force && Date.now() - cache[url].time < 60000) { card.classList.remove("busy"); return; }
+      card.classList.add("busy");
+      (hist ? History.plot(dev, hist.split(","), Date.now() / 1000 + (shift - 1) * span, Date.now() / 1000 + shift * span) : fetchPlot(url)).then(function (p) {
+        p.time = Date.now();
+        var keys = Object.keys(cache);
+        if (keys.length > 60) keys.sort(function (a, b) { return cache[a].time - cache[b].time; }).slice(0, 20).forEach(function (k) { delete cache[k]; });
+        cache[url] = p;
+        if (card.fhthUrl !== url) return;
+        card.classList.remove("busy");
+        if (card.isConnected) draw(card);
+      }, function () { card.classList.remove("busy"); if (!cache[url]) note(card, t("offlineShort")); });
+    }
+    function rangeText(st) {
+      var d = new Date(), o = st.off, de = LANG === "DE", loc = de ? "de" : undefined;
+      if (!o) return t({ qday: "plotNow", day: "today", week: "plotThisWeek", month: "plotThisMonth", year: "plotThisYear" }[st.zoom]);
+      if (st.zoom === "qday") return o * 6 + " h";
+      if (st.zoom === "day") { d.setDate(d.getDate() + o); return o === -1 ? t("yesterday") : d.toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "short" }); }
+      if (st.zoom === "week") return o === -1 ? t("plotLastWeek") : o + " " + t("plotWeeks");
+      if (st.zoom === "month") return new Date(d.getFullYear(), d.getMonth() + o, 1).toLocaleDateString(loc, { month: "long", year: "numeric" });
+      return String(d.getFullYear() + o);
+    }
+    function pastText() {
+      var span = { qday: 6, day: 24, week: 168, month: 720, year: 720 }[state.zoom] * 3600, now = Date.now() / 1000;
+      return when(now + (state.off - 1) * span, state.zoom === "qday" || state.zoom === "day") + " –";
+    }
+    function barHtml(hist) {
+      return '<div class="fhth-plotbar' + (hist ? ' hist' : "") + '"><span class="fhth-segm">' + ZOOMS.filter(function (z) { return !hist || z[0] !== "year"; }).map(function (z) { return '<button type="button" data-pzoom="' + z[0] + '" class="' + (state.zoom === z[0] ? "on" : "") + '">' + esc(z[1].indexOf("plot") ? z[1] : t(z[1])) + "</button>"; }).join("") + '</span><span class="nav"><button type="button" class="fhth-iconbtn" data-poff="-1" aria-label="' + esc(t("plotPrev")) + '">' + ic("chevron-left", "sm") +
+        '</button><button type="button" class="now" data-poff="0">' + esc(!hist ? rangeText(state) : state.off ? pastText() : t("histNow")) + '</button><button type="button" class="fhth-iconbtn" data-poff="1" aria-label="' + esc(t("plotNext")) + '"' + (state.off >= 0 ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span></div>";
+    }
+    function expandHtml() { return '<button type="button" class="fhth-iconbtn expand" data-big title="' + esc(t("bigOpen")) + '" aria-label="' + esc(t("bigOpen")) + '">' + ic("expand", "sm") + "</button>"; }
+    function cardHtml(dev, link) {
+      return '<div class="fhth-plotcard" data-keep="1" data-dev="' + esc(dev.name) + '" data-plot="' + esc(dev.name) + '" data-title="' + esc(dev.alias) + '"><div class="phead">' + (link ? '<a href="' + esc(detailUrl(dev.name)) + '">' + esc(dev.alias) + "</a>" : "") + '<span class="fhth-plotsub"></span></div>' + expandHtml() + '<div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>';
+    }
+    /* the history of readings, without a plot device */
+    function histHtml(dev, readings, fixed) {
+      return (fixed ? "" : barHtml(true)) + '<div class="fhth-plotcard hist" data-keep="1" data-plot="' + esc(dev.name) + '" data-hist="' + esc(readings.join(",")) + '"' + (fixed ? " data-fixed" : "") + ' data-title="' + esc(dev.alias) + '"><div class="phead"><span class="fhth-plotsub"></span></div>' + expandHtml() + '<div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>';
+    }
+    /* cards below root get their plot as soon as they come into view */
+    function mountAll(root) {
+      var cards = qa("[data-plot]", root).filter(function (c) { return !c.fhthOn; });
+      if (!cards.length) return;
+      var see = new window.IntersectionObserver(function (list) { list.forEach(function (e) { e.target.fhthSeen = e.isIntersecting; if (e.isIntersecting && e.target.fhthDue) { e.target.fhthDue = false; load(e.target); } }); }, { rootMargin: "300px" });
+      var size = new window.ResizeObserver(function (list) { list.forEach(function (e) { var w = Math.round(e.contentRect.width); if (e.target.fhthW !== undefined && e.target.fhthW !== w) draw(e.target.closest("[data-plot]")); e.target.fhthW = w; }); });
+      cards.forEach(function (c) {
+        c.fhthOn = c.fhthDue = true;
+        see.observe(c);
+        size.observe(q(".fhth-plotbox", c));
+        var down = null;
+        c.addEventListener("pointerdown", function (e) { down = [e.clientX, e.clientY]; });
+        c.addEventListener("click", function (e) {
+          var b = e.target.closest("[data-series]");
+          // a tap opens it, a finger that reads values along the line does not
+          if (e.target.closest("[data-big]") || e.target.closest(".fhth-chart") && !(down && Math.abs(e.clientX - down[0]) + Math.abs(e.clientY - down[1]) > 10)) { e.stopPropagation(); BigChart.open(c); return; }
+          if (!b) return;
+          var k = b.getAttribute("data-series");
+          c.fhthOff = c.fhthOff || {};
+          c.fhthOff[k] = !c.fhthOff[k];
+          draw(c);
+        });
+      });
+    }
+    /* a part of a plot, between two times */
+    function part(p, from, to) {
+      var x = p.x + (from - p.t0) * p.tmul, w = (to - from) * p.tmul, all = from <= p.t0 + 1 && w >= p.w - 1;
+      var cut = function (s) {
+        var a = 0, z = s.pts.length;
+        while (a < z && s.pts[a][0] < x) a++;
+        while (z > a && s.pts[z - 1][0] > x + w) z--;
+        return Object.assign({}, s, { pts: s.pts.slice(Math.max(0, a - 1), z + 1), info: all ? s.info : { last: s.info.last } });
+      };
+      var fields = p.fields.map(function (f) { return Object.assign({}, f, { series: f.series.map(cut) }); });
+      return Object.assign({}, p, { x: x, w: w, t0: from, fields: fields, series: p.series.map(function (s) { return fields.reduce(function (hit, f) { return hit || f.series.filter(function (o) { return o.id === s.id; })[0]; }, null) || s; }) });
+    }
+    function again(force) { qa("[data-plot]", app || document).forEach(function (c) { if (c.fhthSeen) load(c, force); else c.fhthDue = true; }); }
+    document.addEventListener("click", function (e) {
+      var z = e.target.closest && e.target.closest("[data-pzoom]"), o = e.target.closest && e.target.closest("[data-poff]");
+      if (!z && !o) return;
+      e.preventDefault();
+      if (z) { state.zoom = z.getAttribute("data-pzoom"); state.off = 0; } else { var by = +o.getAttribute("data-poff"); state.off = by ? Math.min(0, state.off + by) : 0; }
+      qa(".fhth-plotbar", app).forEach(function (b) { b.outerHTML = barHtml(b.classList.contains("hist")); });
+      again();
+    });
+    // the newest values, only while somebody looks at them
+    setInterval(function () { if (!document.hidden && !state.off && app && q("[data-plot]", app)) again(true); }, 300000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden && !state.off && app) again(); });
+    return { is: isPlot, hist: histHtml, card: cardHtml, bar: barHtml, mount: mountAll, read: read, paint: paint, note: note, when: when, two: two, fetch: function (dev, st) { return fetchPlot(urlOf(dev, st)); }, part: part, range: rangeText, zooms: ZOOMS, colors: ORDER, state: state };
+  })();
+
+  /* ---------- changes of definitions and attributes ----------
+     The module compares the configuration after every change (changes.py), here
+     it is listed and taken back: on the page of a device and for all. */
+  var Edits = (function () {
+    function value(v) { return v === null || v === undefined ? '<i class="none">' + esc(t("chgUnset")) + "</i>" : v === "" ? '<i class="none">' + esc(t("chgEmpty")) + "</i>" : esc(v); }
+    function arrow(a, b) { return '<span class="old">' + value(a) + "</span>" + ic("arrow-right", "sm") + '<span class="new">' + value(b) + "</span>"; }
+    function nameOf(c) { return (S.devices[c.d] || {}).alias || c.alias || c.d; }
+    function what(c) { return c.k === "attr" ? c.n : c.k === "def" ? t("chgDef") : t(c.k === "new" ? "chgNew" : c.k === "deleted" ? "chgDeleted" : "chgRenamed"); }
+    function body(c) {
+      if (c.k === "new" || c.k === "deleted") return '<div class="v">' + esc((c.n + " " + (c.def || "")).trim()) + (c.attrs ? " · " + esc(t("chgAttrs", { n: c.attrs })) : "") + "</div>";
+      return c.diff && c.diff.length ? '<pre class="fhth-code fhth-diff">' + diffLines(c.diff) + "</pre>" : '<div class="v">' + arrow(c.old, c.new) + "</div>";
+    }
+    function button(ids, label) { return '<button class="fhth-rowbtn" data-chg="' + ids.join(",") + '">' + ic("rotate-ccw", "sm") + " " + esc(t(label)) + "</button>"; }
+    function row(c, named) {
+      var d = S.devices[c.d], back = !c.undo && (c.k === "attr" || c.k === "def") && c.now !== undefined;
+      return '<div class="fhth-chgrow"><div class="hd"><b>' + (named ? (d ? '<a href="' + esc(detailUrl(c.d)) + '">' + esc(d.alias) + "</a>" : esc(nameOf(c))) + ' <span class="w">' + esc(what(c)) + "</span>" : esc(what(c))) + '</b><time title="' + esc(new Date(c.ts * 1000).toLocaleString()) + '">' + esc(clock(c.ts, !named)) + (c.how === "start" ? " · " + esc(t("chgStart")) : "") + "</time></div>" +
+        '<div class="bd">' + body(c) + (c.undo ? button([c.id], c.k === "deleted" ? "chgRestore" : "chgBack") : back ? '<span class="fhth-pill">' + esc(t("chgIsBack")) + "</span>" : "") + "</div></div>";
+    }
+    function day(ts) { return new Date(ts * 1000).toLocaleDateString(LANG === "DE" ? "de" : "en", { weekday: "short", day: "numeric", month: "short" }); }
+    function clock(ts, long) {
+      var d = new Date(ts * 1000), hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      return long && d.toDateString() !== new Date().toDateString() ? d.toLocaleDateString(LANG === "DE" ? "de" : "en", { day: "numeric", month: "short" }) + " " + hm : hm;
+    }
+    /* one action on several devices is one line */
+    function groups(rows) {
+      var out = [];
+      rows.forEach(function (c) {
+        var g = out[out.length - 1];
+        if (g && /^(attr|new|deleted)$/.test(c.k) && g[0].k === c.k && g[0].ts === c.ts && (c.k !== "attr" || g[0].n === c.n)) g.push(c); else out.push([c]);
+      });
+      return out;
+    }
+    function groupHtml(g) {
+      if (g.length < 3) return g.map(function (c) { return row(c, true); }).join("");
+      var ids = g.filter(function (c) { return c.undo; }).map(function (c) { return c.id; }), same = g[0].k === "attr" && g.every(function (c) { return c.old === g[0].old && c.new === g[0].new; });
+      return '<details class="fhth-chgrow many"><summary><div class="hd"><b>' + esc(g[0].k !== "attr" ? what(g[0]) + ": " + t("chgDevs", { n: g.length }) : t("chgAt", { a: g[0].n, n: g.length })) + "</b><time>" + esc(clock(g[0].ts)) + '</time></div><div class="bd"><div class="v">' + (same ? arrow(g[0].old, g[0].new) : esc(g.slice(0, 4).map(function (c) { return nameOf(c); }).join(", ")) + (g.length > 4 ? " …" : "")) + "</div>" +
+        (ids.length ? button(ids, "chgBackAll") : "") + "</div></summary>" + g.map(function (c) { return row(c, true); }).join("") + "</details>";
+    }
+    function days(rows) {
+      var html = "", last = "";
+      groups(rows).forEach(function (g) {
+        var at = day(g[0].ts);
+        if (at !== last) html += (last ? "</section>" : "") + '<section class="fhth-g"><header>' + ic("history") + "<h2>" + esc(at) + "</h2></header>";
+        last = at;
+        html += groupHtml(g);
+      });
+      return html + (last ? "</section>" : "");
+    }
+    /* what it is now and what it will be, then all of them at once */
+    function takeBack(list, after) {
+      var one = list[0], lost = one.k === "deleted", many = list.length > 1;
+      var lines = list.slice(0, 30).map(function (c) {
+        var now = c.now !== undefined ? c.now : c.new;
+        // a long value: the lines which change, removed ones come back
+        if (!many && !lost && c.now === undefined && c.diff && c.diff.length) return '<pre class="fhth-code fhth-diff">' + diffLines(c.diff.map(function (l) { return l.indexOf("@@") === 0 ? l : l.replace(/^[-+]/, function (x) { return x === "-" ? "+" : "-"; }); })) + "</pre>";
+        return '<div class="ln">' + (many ? "<b>" + esc(nameOf(c)) + "</b>" : "") + (lost ? '<div class="v">' + esc(c.n + " " + (c.def || "")) + "</div>" : many ? '<div class="v">' + arrow(now, c.old) + "</div>" :
+          "<h3>" + esc(t("chgNow")) + '</h3><div class="v">' + value(now) + "</div><h3>" + esc(t("chgThen")) + '</h3><div class="v">' + value(c.old) + "</div>") + "</div>";
+      }).join("") + (list.length > 30 ? '<div class="ln">…</div>' : "");
+      var title = lost && !many ? t("chgAskNew", { d: nameOf(one) }) : many ? t("chgAskN", { n: list.length }) : t("chgAsk");
+      var o = overlay('<div class="fhth-dialog fhth-chgdlg"><h2>' + esc(title) + '</h2><div class="sub">' + esc(lost ? t("chgReadings") : many ? "" : nameOf(one) + " · " + what(one)) + '</div><div class="fhth-chglist">' + lines + '</div><div class="foot"><button class="fhth-btn" data-r="0">' + esc(t("cancel")) + '</button><button class="fhth-btn primary" data-r="1">' + esc(t(lost ? "chgRestore" : "chgBack")) + "</button></div></div>");
+      o.el.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-r]");
+        if (!b || b.disabled) return;
+        if (b.getAttribute("data-r") === "0") { o.close(); return; }
+        b.disabled = true;
+        setModule("restore", list.map(function (c) { return c.id; }).join(",")).then(function (out) {
+          o.close();
+          out = String(out || "").trim();
+          toast(out || (many ? t("chgDoneN", { n: list.length }) : t("chgDone")), !!out);
+          after(list);
+        }, function (e2) { o.close(); toast(whyText(e2), true); });
+      });
+    }
+    /* the list in a box: of one device or of all, with a filter */
+    function list(at, device, after) {
+      var rows = [], more = false, off = false, query = "", seq = 0, loaded = false;
+      function draw() {
+        if (!loaded) { at.innerHTML = '<div class="fhth-chgrow wait"></div>'; return; }
+        at.innerHTML = rows.length ? (device ? rows.map(function (c) { return row(c, false); }).join("") : days(rows)) + (more ? '<button class="fhth-allcmds" data-chgmore>' + esc(t("chgOlder")) + ic("chevron-down", "sm") + "</button>" : "") :
+          '<div class="fhth-chgrow"><span class="none">' + esc(off ? t("chgWait", { d: DEV }) : t(query ? "chgNoHit" : "chgNone")) + "</span></div>";
+      }
+      function load(older) {
+        var mine = ++seq;
+        return module("changes", { d: device || "", q: query, before: older && rows.length ? rows[rows.length - 1].id : 0 }).then(function (res) {
+          if (mine !== seq || !at.isConnected) return;
+          if (!res || res.error) throw new Error(res && res.error || t("error"));
+          rows = older ? rows.concat(res.rows) : res.rows;
+          more = res.more; off = !!res.off; loaded = true;
+          draw();
+        }).catch(function (e) { if (mine === seq && at.isConnected) at.innerHTML = '<div class="fhth-chgrow"><span class="none">' + esc(whyText(e)) + "</span></div>"; });
+      }
+      at.onclick = function (e) {
+        if (e.target.closest("[data-chgmore]")) { load(true); return; }
+        var b = e.target.closest("[data-chg]");
+        if (!b) return;
+        e.preventDefault();
+        var ids = b.getAttribute("data-chg").split(",");
+        takeBack(rows.filter(function (c) { return ids.indexOf(String(c.id)) >= 0; }), function (done) { load(); after(done); });
+      };
+      // back from another tab or app, where something may have been changed
+      var again = function () {
+        if (!at.isConnected) document.removeEventListener("visibilitychange", again);
+        else if (!document.hidden && rows.length <= 60) load();
+      };
+      document.addEventListener("visibilitychange", again);
+      draw();
+      load();
+      return { load: load, find: function (text) { query = text.trim(); load(); } };
+    }
+    return { list: list };
+  })();
+  function renderChanges() {
+    S.view = "changes";
+    var box = mount({ crumbs: crumbs({ icon: "history", items: [esc(t("chg"))] }), phoneTitle: t("chg") });
+    box.innerHTML = pageHead(t("chg"), esc(t("chgSub")), '<label class="fhth-input fhth-chgfind">' + ic("search", "sm") + '<input type="search" placeholder="' + esc(t("chgFind")) + '" aria-label="' + esc(t("chgFind")) + '"></label>') + '<div class="fhth-chgs"></div>';
+    var list = Edits.list(q(".fhth-chgs", box), "", function (done) { loadDevices(done.map(function (c) { return c.d; }).join(",")).catch(function () { return null; }); });
+    q(".fhth-chgfind input", box).addEventListener("input", debounce(function (e) { list.find(e.target.value); }, 250));
+  }
+
+  /* ---------- why ----------
+     The timeline records every set command with who sent it. Its last changes
+     of a device say what switched it and what started that. */
+  var Why = (function () {
+    var known = {};
+    // a sensor changes all the time by itself, nobody asks why
+    function asks(dev) { return !!History.timeline() && (Object.keys(dev.sets).length > 0 || /^(contact|lock|presence|motion)$/.test(dev.kind)); }
+    function load(dev) {
+      var tl = History.timeline();
+      if (!tl) return Promise.resolve([]);
+      return cmd("get " + tl.name + " why " + dev.name + " json", 10000).then(function (text) {
+        var a = null;
+        try { a = JSON.parse(text); } catch (e) { /* unknown device or an old version */ }
+        return known[dev.name] = a && a.changes || [];
+      });
+    }
+    function link(name, text, linked) { return linked && S.devices[name] ? '<a href="' + esc(detailUrl(name)) + '">' + esc(text) + "</a>" : esc(text); }
+    function insert(key, name, html) { return esc(t(key)).replace("{" + name + "}", function () { return html; }); }
+    function causeHtml(c, linked) {
+      if (!c) return esc(t("whySelf"));
+      if (c.source === "user") return insert("whyHand", "m", esc((c.module || "FHEM") + (c.trigger ? " (" + c.trigger + ")" : "")));
+      if (c.source === "auto" && !c.by && !c.module) return esc(t("whyCode"));
+      var type = c.source === "auto" && c.module ? c.module : "", who = c.by ? link(c.by, c.by_label || c.by, linked) : type ? "" : "fhempy";
+      return insert("whyBy", "d", esc(type) + (type && who ? " " : "") + who) + (c.trigger === "timer" ? ", " + esc(t("whyTime")) : c.trigger_device ? ", " + insert("whyStarted", "d", link(c.trigger_device, c.trigger_label || c.trigger, linked)) : "");
+    }
+    function whatText(x) { return x.reading === "state" ? trState(x.value) : x.reading + ": " + trState(x.value); }
+    function timeText(sec) {
+      var d = new Date(sec * 1000), clock = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      return d.toDateString() === new Date().toDateString() ? clock : d.toLocaleDateString(LANG === "DE" ? "de" : "en", { day: "numeric", month: "short" }) + " " + clock;
+    }
+    /* a change, below it what caused it and what caused that */
+    function row(x, linked) {
+      var steps = x.steps || [];
+      return '<div class="fhth-whyrow"><div class="hd"><b>' + esc(whatText(x)) + '</b><time title="' + esc(new Date(x.ts * 1000).toLocaleString()) + '">' + esc(timeText(x.ts)) + " · " + esc(sinceText(Date.now() / 1000 - x.ts)) + "</time></div>" +
+        (linked ? steps : steps.slice(0, 1)).map(function (st, i) {
+          return '<div class="st">' + (i ? ic("corner-down-right", "sm") + "<span>" + link(st.device, (S.devices[st.device] || {}).alias || st.device, linked) + ": " : "<span>") + causeHtml(st.cause, linked) + "</span></div>";
+        }).join("") + "</div>";
+    }
+    return { asks: asks, load: load, row: row, known: function (dev) { return known[dev.name]; } };
+  })();
+
+  /* ---------- history of a reading ----------
+     Every reading the timeline module records or a FileLog or DbLog writes has a
+     history, no plot needed. The timeline comes first: it has all readings and
+     answers fast. The logs have what it does not record and the time before. */
+  var History = (function () {
+    var logs = null, asking = null, YES = "(on|open|opened|present|true|yes|motion|playing|an|offen)", NO = "(off|closed|absent|false|no|no_?motion|stopped|paused|aus|zu)", ON = new RegExp("^" + YES + "$", "i"), OFF = new RegExp("^" + NO + "$", "i");
+    var lines = {};
+    function timeline() { return S.list.filter(function (d) { return d.I.FHEMPYTYPE === "timeline" && d.R.state && d.R.state.v === "recording"; })[0]; }
+    /* the logs and what the timeline has of this device */
+    function load(dev) { return Promise.all([loadLogs(), recorded(dev)]); }
+    function answerOf(text) { try { return JSON.parse(text) || {}; } catch (e) { return {}; } }
+    function recorded(dev) {
+      var tl = timeline(), old = lines[dev.name];
+      if (!tl) { delete lines[dev.name]; return Promise.resolve(); }
+      if (old && Date.now() - old.at < 300000) return Promise.resolve();
+      return cmd("get " + tl.name + " recorded " + dev.name, 10000).then(function (text) {
+        var a = answerOf(text), skip = null;
+        if (!a.readings) return;
+        try { skip = new RegExp(a.skip.replace(/\(\?i:/g, "(?:"), "i"); } catch (e) { /* Perl only */ }
+        lines[dev.name] = { at: Date.now(), readings: a.readings, skip: skip };
+      }).catch(function () { return null; });
+    }
+    function skipped(dev, reading) { var l = lines[dev.name]; return !!l.skip && l.skip.test(dev.name + ":" + reading + ": " + dev.R[reading].v); }
+    function inTimeline(dev, reading) {
+      var l = lines[dev.name], r = dev.R[reading];
+      return !!l && !!r && drawable(r.v) && l.readings.indexOf(reading) >= 0 && !skipped(dev, reading);
+    }
+    function loadLogs() {
+      if (logs) return Promise.resolve(logs);
+      return asking || (asking = jsonlist("TYPE=(FileLog|DbLog) TYPE REGEXP logfile disable").then(function (res) {
+        logs = res.map(function (r) {
+          var i = r.Internals || {}, re = null;
+          try { re = new RegExp("^(?:" + i.REGEXP + ")$"); } catch (e) { /* Perl only */ }
+          return re && (r.Attributes || {}).disable !== "1" ? { name: r.Name, type: i.TYPE, re: re, file: i.logfile || "" } : null;
+        }).filter(Boolean).sort(function (a, b) { return a.type < b.type ? 1 : -1; });
+        return logs;
+      }, function () { asking = null; return []; }));
+    }
+    function numeric(v) { return /^\s*-?\d+(\.\d+)?(\s*[^\s\d:.-]\S*)?\s*$/.test(String(v)); }
+    function drawable(v) { return numeric(v) || ON.test(String(v).trim()) || OFF.test(String(v).trim()); }
+    /* the logs that write this reading (after load) */
+    function logsOf(dev, reading) {
+      var r = dev.R[reading];
+      if (!logs || !r || !drawable(r.v)) return [];
+      var text = reading === "state" ? r.v : reading + ": " + r.v;
+      return logs.filter(function (l) { return l.re.test(dev.name) || l.re.test(dev.name + ":" + text); });
+    }
+    function stamp(sec) { var d = new Date(sec * 1000); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace("T", "_"); }
+    /* a log with a file per day or month is asked file by file */
+    function parts(file, from, to) {
+      var out = [], at = new Date(from * 1000), unit = /%[djVWUu]/.test(file) ? "day" : /%[mbB]/.test(file) ? "month" : "year", a = from;
+      for (var i = 0; i < 40 && a < to; i++) {
+        var next = unit === "day" ? new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1) : unit === "month" ? new Date(at.getFullYear(), at.getMonth() + 1, 1) : new Date(at.getFullYear() + 1, 0, 1);
+        out.push([a, Math.min(to, next.getTime() / 1000 - 1)]);
+        at = next; a = next.getTime() / 1000;
+      }
+      return out;
+    }
+    function numberOf(v) { v = String(v).trim(); return ON.test(v) ? 1 : OFF.test(v) ? 0 : parseFloat(v); }
+    /* a long range is prepared in the background, FHEM must not wait for it */
+    function askTimeline(dev, reading, from, to, wait) {
+      var tl = timeline();
+      if (!tl) return Promise.resolve(null);
+      return cmd("get " + tl.name + " history " + dev.name + ":" + reading + " " + Math.floor(from) + " " + Math.ceil(to), 30000).then(function (text) {
+        var a = answerOf(text);
+        if (a.loading && wait < 8000) return new Promise(function (next) { setTimeout(next, wait); }).then(function () { return askTimeline(dev, reading, from, to, wait * 1.6); });
+        return a.values ? a : null;
+      });
+    }
+    /* values: [{t, v}], hourly ones with their lowest and highest value */
+    function values(dev, reading, from, to) {
+      if (!inTimeline(dev, reading)) return ask(dev, reading, from, to);
+      return askTimeline(dev, reading, from, to, 400).catch(function () { return null; }).then(function (a) {
+        if (!a || a.since === null) return ask(dev, reading, from, to);
+        var list = a.hours.map(function (h) { return { t: h[0] + 1800, v: h[3], lo: h[1], hi: h[2] }; }).concat(a.values.map(function (x) { return { t: x[0], v: numberOf(x[1]) }; })).filter(function (x) { return !isNaN(x.v); });
+        if (a.since <= from) return list;
+        return Promise.resolve(ask(dev, reading, from, Math.min(to, a.since - 1))).then(function (older) { return older.concat(list); }, function () { return list; });
+      });
+    }
+    function points(text) {
+      var out = [];
+      String(text || "").split("\n").forEach(function (l) {
+        var m = l.match(/^(\d{4})-(\d\d)-(\d\d)[_ ](\d\d):(\d\d):(\d\d)\S*\s+(\S+)/);
+        if (!m) return;
+        var v = numberOf(m[7]);
+        if (!isNaN(v)) out.push({ t: new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() / 1000, v: v });
+      });
+      return out;
+    }
+    function ask(dev, reading, from, to) {
+      var list = logsOf(dev, reading), re = function (x) { return regexEscape(x).replace(/:/g, "\\x3a"); };
+      var one = function (i) {
+        var l = list[i], all = [];
+        if (!l) return [];
+        // a FileLog only returns numbers, so words are asked for as 1 and 0
+        var line = "\\s" + re(dev.name) + "\\s" + (reading === "state" ? "" : re(reading) + "\\x3a\\s"), col = reading === "state" ? 3 : 4;
+        var spec = l.type === "DbLog" ? dev.name + ":" + reading : numeric(dev.R[reading].v) ? col + ":" + line + (reading === "state" ? "[^\\x3a]*$" : "") + "::" :
+          '"1":(?i)' + line + YES + "\\s*$:: \"0\":(?i)" + line + NO + "\\s*$::";
+        return (l.type === "DbLog" ? [[from, to]] : parts(l.file, from, to)).reduce(function (p, x) {
+          return p.then(function () { return cmd("get " + l.name + (l.type === "DbLog" ? " - - " : " CURRENT - ") + stamp(x[0]) + " " + stamp(x[1]) + " " + spec, 30000); }).then(function (text) { all = all.concat(points(text)); });
+        }, Promise.resolve()).then(function () { return all.length ? all : one(i + 1); });
+      };
+      return Promise.resolve(one(0));
+    }
+    function scale(lo, hi) {
+      if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+      var raw = (hi - lo) / 4, p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), step = [1, 2, 5, 10].map(function (x) { return x * p; }).filter(function (x) { return x >= raw * 0.9; })[0];
+      return { min: Math.floor(lo / step + 1e-9) * step, max: Math.ceil(hi / step - 1e-9) * step, step: step };
+    }
+    function plot(dev, readings, from, to) {
+      return plotAll(readings.map(function (r, i) { return { dev: dev, reading: r, id: r, name: r === "state" ? t("state") : r, color: ["accent", "second", "aqua"][i % 3] }; }), from, to);
+    }
+    /* values are kept with their item: a smaller part of them needs no question */
+    function valuesOf(item, from, to) {
+      var h = item.have;
+      if (h && h.from <= from && h.to >= to && (Date.now() - h.at < 60000 || to < h.at / 1000 - 60) && (!h.wide || h.to - h.from === to - from)) return Promise.resolve(h.list);
+      return Promise.resolve(values(item.dev, item.reading, from, to)).then(function (list) {
+        list.sort(function (a, b) { return a.t - b.t; });
+        item.have = { from: from, to: to, at: Date.now(), list: list, wide: list.some(function (x) { return x.hi !== undefined; }) };
+        return list;
+      });
+    }
+    /* items: {dev, reading, id, name, color, group}. Items of a group have the
+       same unit and share a scale. The frame is the place of a plot of FHEM
+       they are added to. */
+    function plotAll(items, from, to, frame) {
+      var devs = items.map(function (x) { return x.dev; }).filter(function (d, i, a) { return a.indexOf(d) === i; });
+      return Promise.all(devs.map(load)).then(function () { return Promise.all(items.map(function (x) { return valuesOf(x, from, to); })); }).then(function (res) {
+        frame = frame || { x: 0, y: 0, w: 2400, h: 1000 };
+        var H = frame.h, base = frame.y + H, p = { hist: true, x: frame.x, y: frame.y, w: frame.w, h: H, t0: from, tmul: frame.w / (to - from), series: [], fields: [], xticks: [], title: "" }, groups = [];
+        items.forEach(function (item, i) {
+          var list = res[i], now = item.dev.R[item.reading], bool = !!now && !numeric(now.v);
+          // the last value before this time still counts at its start
+          var before = list.filter(function (x) { return x.t < from; }).pop();
+          list = list.filter(function (x) { return x.t >= from && x.t <= to; });
+          if (before) list.unshift({ t: from, v: before.v });
+          if (!list.length) return;
+          // hourly values end before the current one
+          var at = now ? Date.now() / 1000 - ago(now.t) : 0, newest = list[list.length - 1];
+          if (at > newest.t && at <= to && !isNaN(numberOf(now.v))) list.push({ t: at, v: numberOf(now.v) });
+          var seen = {}, lo = Infinity, hi = -Infinity, wide = false;
+          list = list.filter(function (x) { var k = x.t + ":" + x.v; if (seen[k]) return false; seen[k] = 1; return true; });
+          list.forEach(function (x) { lo = Math.min(lo, x.lo === undefined ? x.v : x.lo); hi = Math.max(hi, x.hi === undefined ? x.v : x.hi); wide = wide || x.hi > x.lo; });
+          var g = !bool && item.group && groups.filter(function (x) { return x.group === item.group; })[0];
+          if (!g) groups.push(g = { group: bool ? "" : item.group, bool: bool, now: now, lo: lo, hi: hi, of: [] });
+          g.lo = Math.min(g.lo, lo); g.hi = Math.max(g.hi, hi);
+          g.of.push({ item: item, list: list, lo: lo, hi: hi, wide: wide });
+        });
+        groups.forEach(function (g) {
+          var bool = g.bool, sc = bool ? { min: -0.1, max: 1.1, step: 1 } : scale(g.lo, g.hi), mul = H / (sc.max - sc.min), yOf = function (v) { return base - (v - sc.min) * mul; };
+          var f = { min: sc.min, mul: mul, yh: base, log: false, own: true, ticks: [], words: bool, series: [] };
+          if (g.of[0].item.unit) f.label = g.of[0].item.unit;
+          for (var v = bool ? 0 : sc.min; v <= sc.max + 1e-9; v += sc.step) f.ticks.push({ y: yOf(v), text: bool ? trState(wordOf(g.now.v, !!v)) : fmtNum(v, sc.step < 1 ? 1 - Math.floor(Math.log(sc.step) / Math.LN10 + 1e-9) - 1 : 0) });
+          g.of.forEach(function (o) {
+            var list = o.list, last = list[list.length - 1], x = o.item;
+            var s = { id: x.id, name: x.name, unit: x.unit || "", drop: !!x.added, info: { last: last.v, min: o.lo, max: o.hi }, color: x.color, fill: bool, step: bool, min: f.min, mul: mul, yh: base, log: false, marks: [], pts: [] };
+            // the last two: the span of an hour
+            s.pts = list.map(function (x) { return [frame.x + (x.t - from) * p.tmul, yOf(x.v), x.v, yOf(x.hi === undefined ? x.v : x.hi), yOf(x.lo === undefined ? x.v : x.lo)]; });
+            // a value counts until the next one comes
+            var end = frame.x + (Math.min(to, Date.now() / 1000) - from) * p.tmul;
+            if (end > s.pts[s.pts.length - 1][0]) s.pts.push([end, s.pts[s.pts.length - 1][1], last.v]);
+            var d = "M", zero = yOf(0), side = function (i) { return function (x) { return x[0].toFixed(1) + "," + (x[i] === undefined ? x[1] : x[i]).toFixed(1); }; };
+            if (o.wide && !bool) s.marks.push({ band: "M" + s.pts.map(side(3)).concat(s.pts.slice().reverse().map(side(4))).join("L") + "Z" });
+            s.pts.forEach(function (x, n) { d += (n ? "L" : "") + (bool && n ? x[0].toFixed(1) + "," + s.pts[n - 1][1].toFixed(1) + "L" : "") + x[0].toFixed(1) + "," + x[1].toFixed(1); });
+            s.marks.push({ line: d, area: bool ? "M" + s.pts[0][0].toFixed(1) + "," + zero.toFixed(1) + "L" + d.slice(1) + "L" + end.toFixed(1) + "," + zero.toFixed(1) + "Z" : "" });
+            f.series.push(s); p.series.push(s);
+          });
+          p.fields.push(f);
+        });
+        return p;
+      });
+    }
+    function wordOf(now, on) {
+      var pairs = [["on", "off"], ["open", "closed"], ["present", "absent"], ["motion", "nomotion"], ["true", "false"], ["playing", "stopped"]];
+      now = String(now).trim().toLowerCase();
+      var hit = pairs.filter(function (x) { return x.indexOf(now) >= 0; })[0] || (/^(opened|offen|zu)$/.test(now) ? pairs[1] : pairs[0]);
+      return hit[on ? 0 : 1];
+    }
+    function has(dev, reading) { return inTimeline(dev, reading) || logsOf(dev, reading).length > 0; }
+    /* could have a history, asked before its device is loaded */
+    function likely(dev, reading, value) {
+      if (!drawable(value)) return false;
+      if (timeline() && !(lines[dev.name] && lines[dev.name].readings.indexOf(reading) < 0)) return true;
+      var text = reading === "state" ? value : reading + ": " + value;
+      return !!logs && logs.some(function (l) { return l.re.test(dev.name) || l.re.test(dev.name + ":" + text); });
+    }
+    /* nothing records this reading, a FileLog could */
+    function missing(dev, reading) {
+      var r = dev.R[reading];
+      return !!logs && !!r && dev.I.TYPE !== "FileLog" && dev.I.TYPE !== "DbLog" && drawable(r.v) && !has(dev, reading) && (!lines[dev.name] || skipped(dev, reading));
+    }
+    /* a FileLog of the device writes this reading from now on; answers with the
+       command that takes it back */
+    function record(dev, reading) {
+      var name = "FileLog_" + dev.name, part = reading === "state" ? "[^:]+" : reading + ":.*", known = logs.filter(function (l) { return l.name === name && l.type === "FileLog"; })[0];
+      while (!known && S.devices[name]) name += "_2";
+      return cmd(known ? "set " + name + " addRegexpPart " + dev.name + " " + part : "define " + name + " FileLog %L/" + dev.name + "-%Y-%m.log " + dev.name + ":" + part).then(function (out) {
+        logs = asking = null;
+        if (String(out || "").trim()) throw new Error(String(out).trim());
+        return loadLogs().then(function () { return known ? "set " + name + " removeRegexpPart " + dev.name + ":" + part : "delete " + name; });
+      });
+    }
+    return { timeline: timeline, load: load, has: has, missing: missing, record: record, forget: function () { logs = asking = null; }, plot: plot, plotAll: plotAll, likely: likely, logs: loadLogs, numeric: numeric };
+  })();
+
+  /* ---------- big chart ----------
+     A tap on a chart shows it on the whole screen: any part of its time, exact
+     values, and readings of other devices next to it. */
+  var BigChart = (function () {
+    var SPAN = { qday: 6, day: 24, week: 168, month: 720 }, HOUR = 3600, MIN = 300, MAX = 40 * 24 * HOUR, MOST = 8, KEY = "fhthCompare:" + location.port + root;
+    function kept() { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } }
+    function keep(key, list) {
+      var all = kept();
+      if (list.length) all[key] = list; else delete all[key];
+      try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* private mode */ }
+    }
+    /* the unit in the value, else the usual one of such a reading */
+    function unitOf(reading, value) {
+      var m = String(value).match(/^\s*-?\d+(?:\.\d+)?\s*([^\s\d:.-]\S*)\s*$/);
+      if (m) return /^(C|°C|deg|celsius)$/i.test(m[1]) ? "°C" : m[1];
+      if (!History.numeric(value)) return "";
+      if (/temp(erature)?$|^current$|^desired|^temp|dewpoint/i.test(reading)) return "°C";
+      if (/humidity/i.test(reading)) return "%";
+      if (POWER_R.indexOf(reading) >= 0) return "W";
+      return (SENSOR_READINGS.filter(function (r) { return r[0] === reading; })[0] || [])[2] || "";
+    }
+    function readingName(r) { return r === "state" ? t("state") : r; }
+    function itemOf(dev, reading, added) {
+      var unit = unitOf(reading, dev.R[reading].v);
+      return { dev: dev, reading: reading, id: added ? dev.name + ":" + reading : reading, unit: unit, group: unit || "r:" + reading, added: added };
+    }
+    function open(card) {
+      var dev = S.devices[card.getAttribute("data-plot")], hist = card.getAttribute("data-hist"), key = dev && dev.name + (hist ? ":" + hist : "");
+      if (!dev || q(".fhth-bigchart", app)) return;
+      var st = card.hasAttribute("data-fixed") ? { zoom: "day", off: 0 } : { zoom: Plots.state.zoom, off: Plots.state.off };
+      var items = hist ? hist.split(",").filter(function (r) { return dev.R[r]; }).map(function (r) { return itemOf(dev, r, false); }) : [];
+      // plot: what FHEM drew; shown: what is painted now; win: its time; home: the time before the first zoom
+      var plot = null, shown = null, win = null, home = null, turn = 0, frame = 0, wait = 0, touch = !mouse();
+      var o = overlay('<div class="fhth-bigchart fhth-plotcard" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><header><h2>' + esc(dev.alias) + '</h2><button type="button" class="fhth-btn cmp">' + ic("plus", "sm") + "<span>" + esc(t("cmp")) + '</span></button><button type="button" class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") +
+        '</button></header><div class="fhth-plotbar"></div><div class="fhth-legend"></div><div class="fhth-plotbox" tabindex="-1"></div><p class="hint">' + esc(t(touch ? "bigHintTouch" : "bigHintMouse")) + "</p></div>", function () { clearInterval(live); size.disconnect(); clearTimeout(wait); });
+      var close = backCloses(o.el), big = q(".fhth-bigchart", o.el), box = q(".fhth-plotbox", big), bar = q(".fhth-plotbar", big);
+      o.el.classList.add("big");
+      big.fhthFill = true;
+      var span = function () { return win[1] - win[0]; };
+      var now = function () { return Date.now() / 1000; };
+      function standard() { var to = now() + st.off * SPAN[st.zoom] * HOUR; return [to - SPAN[st.zoom] * HOUR, to]; }
+      function spanText(a, b) {
+        var A = new Date(a * 1000), B = new Date(b * 1000), clock = function (d) { return Plots.two(d.getHours()) + ":" + Plots.two(d.getMinutes()); };
+        if (b - a > 4 * 24 * HOUR) return Plots.when(a) + " – " + Plots.when(b);
+        return Plots.when(a, true) + " – " + (A.toDateString() === B.toDateString() ? clock(B) : Plots.when(b, true));
+      }
+      function drawBar() {
+        var atEnd = hist ? win && win[1] >= now() - 90 : !st.off && !home;
+        bar.innerHTML = '<span class="fhth-segm">' + Plots.zooms.filter(function (z) { return !hist || SPAN[z[0]]; }).map(function (z) { return '<button type="button" data-bzoom="' + z[0] + '" class="' + (!home && st.zoom === z[0] ? "on" : "") + '">' + esc(z[1].indexOf("plot") ? z[1] : t(z[1])) + "</button>"; }).join("") + '</span><span class="nav">' +
+          (home ? '<button type="button" class="fhth-iconbtn" data-bhome title="' + esc(t("bigBack")) + '" aria-label="' + esc(t("bigBack")) + '">' + ic("rotate-ccw", "sm") + "</button>" : "") +
+          '<button type="button" class="fhth-iconbtn" data-bstep="-1" aria-label="' + esc(t("plotPrev")) + '">' + ic("chevron-left", "sm") + '</button><button type="button" class="now" data-bnow>' + esc(win && (hist || home) ? spanText(win[0], win[1]) : Plots.range(st)) + '</button><button type="button" class="fhth-iconbtn" data-bstep="1" aria-label="' + esc(t("plotNext")) + '"' + (atEnd ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span>";
+        q(".cmp", big).hidden = !hist && !(plot && plot.tmul);
+        big.classList.toggle("zoomed", !!home);
+      }
+      function paintNow() {
+        frame = 0;
+        if (!o.el.isConnected || !shown) return;
+        var p = shown.tmul && win ? Plots.part(shown, win[0], win[1]) : shown;
+        if (p.series.some(function (s) { return s.pts.length; })) Plots.paint(big, p); else Plots.note(big, t("plotNone"));
+      }
+      function paintSoon() { if (!frame) frame = requestAnimationFrame(paintNow); }
+      function named() {
+        var one = items.every(function (x) { return x.dev === dev; }) && (hist || !items.length);
+        items.forEach(function (x) { x.name = one ? readingName(x.reading) : x.dev.alias + " · " + readingName(x.reading); });
+      }
+      // a curve keeps its colour as long as it is shown
+      function colored() {
+        var used = items.map(function (x) { return x.color; }).concat(plot ? plot.series.map(function (s) { return s.color; }) : []);
+        items.forEach(function (x) { if (!x.color) { x.color = Plots.colors.filter(function (c) { return used.indexOf(c) < 0; })[0] || Plots.colors[0]; used.push(x.color); } });
+      }
+      /* exact values of the time on the screen */
+      function settle() {
+        clearTimeout(wait);
+        var mine = ++turn, a = win && win[0], z = win && win[1];
+        named(); colored(); drawBar();
+        big.classList.add("busy");
+        var base = plot && plot.tmul && win ? Plots.part(plot, a, z) : plot;
+        return (items.length && win ? History.plotAll(items, a, z, base) : Promise.resolve(null)).then(function (p) {
+          if (mine !== turn || !o.el.isConnected) return p;
+          big.classList.remove("busy");
+          shown = !base ? p : p ? Object.assign({}, base, { series: base.series.concat(p.series), fields: base.fields.concat(p.fields) }) : base;
+          paintNow();
+          return p;
+        }, function () { if (mine === turn && o.el.isConnected) { big.classList.remove("busy"); if (!shown) Plots.note(big, t("offlineShort")); } });
+      }
+      function settleSoon(ms) { clearTimeout(wait); wait = setTimeout(settle, ms); }
+      /* the plot of FHEM for the chosen time */
+      function loadPlot() {
+        var mine = ++turn;
+        home = null;
+        drawBar();
+        big.classList.add("busy");
+        return Plots.fetch(dev, st).then(function (p) {
+          if (mine !== turn || !o.el.isConnected) return;
+          if (p.img || p.error !== undefined) { big.classList.remove("busy"); shown = plot = win = null; Plots.note(big, p.error || t("plotNone")); drawBar(); return; }
+          plot = p;
+          win = p.tmul ? [p.t0, p.t0 + p.w / p.tmul] : null;
+          return settle();
+        }, function () { if (mine === turn && o.el.isConnected) { big.classList.remove("busy"); Plots.note(big, t("offlineShort")); } });
+      }
+      function reset() { home = null; if (hist) { win = standard(); settle(); } else loadPlot(); }
+      /* the borders of what can be shown */
+      function look(a, b) {
+        var lo = hist ? -Infinity : plot.t0, hi = hist ? now() : plot.t0 + plot.w / plot.tmul, len = Math.max(MIN, Math.min(hist ? MAX : hi - lo, b - a));
+        if (b - a !== len) { var mid = (a + b) / 2; a = mid - len / 2; }
+        a = Math.max(lo, Math.min(hi - len, a));
+        if (!home) home = win;
+        win = [a, a + len];
+        if (!hist && len >= hi - lo - 1) home = null;
+        drawBar();
+        paintSoon();
+      }
+      function step(by) {
+        if (!hist && !home) { st.off = Math.min(0, st.off + by); loadPlot(); return; }
+        if (hist && !home) { st.off = by > 0 && win[1] + span() > now() ? 0 : st.off + by; win = standard(); settle(); return; }
+        look(win[0] + by * span(), win[1] + by * span());
+        settle();
+      }
+      function zoomAt(at, factor) { look(at - (at - win[0]) * factor, at + (win[1] - at) * factor); }
+      function timeAt(x) { var d = big.fhthDraw; return win[0] + Math.max(0, Math.min(1, (x - box.getBoundingClientRect().left - d.left) / d.width)) * span(); }
+
+      /* fingers, mouse and wheel */
+      var fingers = {}, pinch = null, drag = null, brush = null, tap = { at: 0, x: 0 }, moved = false;
+      var ready = function () { return !!win && !!shown && !!big.fhthDraw && !!q(".fhth-chart", box); };
+      var list = function () { return Object.keys(fingers).map(function (k) { return fingers[k]; }); };
+      box.addEventListener("pointerdown", function (e) {
+        if (!shown || !big.fhthDraw || e.button) return;
+        if (e.pointerType === "touch") {
+          fingers[e.pointerId] = { x: e.clientX, y: e.clientY };
+          var f = list();
+          if (f.length === 1) { moved = false; big.fhthDraw.point(e); }
+          if (f.length === 2 && ready()) { moved = true; big.fhthDraw.hide(); pinch = { dist: Math.max(30, Math.abs(f[0].x - f[1].x)), a: timeAt((f[0].x + f[1].x) / 2), span: span() }; }
+        } else if (ready()) drag = { x: e.clientX, id: e.pointerId };
+        try { box.setPointerCapture(e.pointerId); } catch (x) { /* gone already */ }
+      });
+      box.addEventListener("pointermove", function (e) {
+        if (!big.fhthDraw) return;
+        var f = fingers[e.pointerId], left = box.getBoundingClientRect().left;
+        if (f) {
+          if (Math.abs(e.clientX - f.x) + Math.abs(e.clientY - f.y) > 8) moved = true;
+          f.x = e.clientX; f.y = e.clientY;
+          var two = list();
+          if (pinch && two.length === 2) {
+            var len = pinch.span * pinch.dist / Math.max(30, Math.abs(two[0].x - two[1].x)), d = big.fhthDraw, rel = ((two[0].x + two[1].x) / 2 - left - d.left) / d.width;
+            len = Math.max(MIN, Math.min(hist ? MAX : plot.w / plot.tmul, len));
+            look(pinch.a - rel * len, pinch.a + (1 - rel) * len);
+          } else if (!pinch) big.fhthDraw.point(e);
+        } else if (drag) {
+          if (!brush && Math.abs(e.clientX - drag.x) > 6) { brush = box.appendChild(el("div", { "class": "brush" })); big.fhthDraw.hide(); }
+          if (brush) {
+            var x0 = big.fhthDraw.left, x1 = x0 + big.fhthDraw.width, at = function (x) { return Math.max(x0, Math.min(x1, x - left)); }, a = Math.min(at(drag.x), at(e.clientX)), b = Math.max(at(drag.x), at(e.clientX));
+            brush.style.left = a + "px"; brush.style.width = b - a + "px"; brush.style.height = q(".fhth-chart", box).clientHeight - 24 + "px";
+          } else big.fhthDraw.point(e);
+        }
+      });
+      var up = function (e) {
+        if (fingers[e.pointerId]) {
+          delete fingers[e.pointerId];
+          if (pinch) { if (list().length < 2) { pinch = null; settle(); } return; }
+          if (big.fhthDraw) big.fhthDraw.later();
+          if (moved || e.type === "pointercancel") return;
+          var twice = Date.now() - tap.at < 320 && Math.abs(e.clientX - tap.x) < 40;
+          tap = { at: twice ? 0 : Date.now(), x: e.clientX };
+          if (twice) double(e);
+        } else if (drag) {
+          var from = drag.x;
+          drag = null;
+          if (!brush) return;
+          brush.remove(); brush = null;
+          if (e.type === "pointercancel" || Math.abs(e.clientX - from) < 12) return;
+          look(Math.min(timeAt(from), timeAt(e.clientX)), Math.max(timeAt(from), timeAt(e.clientX)));
+          settle();
+        }
+      };
+      function double(e) { if (!ready()) return; if (home) reset(); else { zoomAt(timeAt(e.clientX), 0.4); settle(); } }
+      box.addEventListener("pointerup", up);
+      box.addEventListener("pointercancel", up);
+      box.addEventListener("dblclick", function (e) { if (!touch) double(e); });
+      box.addEventListener("wheel", function (e) {
+        if (!ready()) return;
+        e.preventDefault();
+        var unit = e.deltaMode ? 30 : 1;
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) { var by = (e.deltaX || e.deltaY) * unit / big.fhthDraw.width * span(); look(win[0] + by, win[1] + by); }
+        else zoomAt(timeAt(e.clientX), Math.exp(Math.max(-120, Math.min(120, e.deltaY * unit)) * 0.0022));
+        settleSoon(220);
+      }, { passive: false });
+      big.addEventListener("keydown", function (e) {
+        if (e.ctrlKey || e.metaKey || e.altKey || !big.fhthDraw) return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); big.fhthDraw.step(e.key === "ArrowLeft" ? -1 : 1); }
+        else if ((e.key === "+" || e.key === "-") && ready()) { zoomAt((win[0] + win[1]) / 2, e.key === "+" ? 0.6 : 1.6); settleSoon(220); }
+        else if (e.key === "0" && home) reset();
+      });
+      big.addEventListener("click", function (e) {
+        var b = e.target.closest("button"), id;
+        e.stopPropagation();
+        if (!b) return;
+        if (b.hasAttribute("data-close")) close();
+        else if (b.classList.contains("cmp")) add();
+        else if (b.hasAttribute("data-bzoom")) { st = { zoom: b.getAttribute("data-bzoom"), off: 0 }; reset(); }
+        else if (b.hasAttribute("data-bhome")) reset();
+        else if (b.hasAttribute("data-bstep")) step(+b.getAttribute("data-bstep"));
+        else if (b.hasAttribute("data-bnow")) { st.off = 0; reset(); }
+        else if ((id = b.getAttribute("data-drop"))) { items = items.filter(function (x) { return x.id !== id; }); remember(); if (win) settle(); }
+        else if ((id = b.getAttribute("data-series"))) { big.fhthOff = big.fhthOff || {}; big.fhthOff[id] = !big.fhthOff[id]; paintNow(); }
+      });
+
+      /* readings of other devices */
+      function remember() { keep(key, items.filter(function (x) { return x.added; }).map(function (x) { return x.id; })); }
+      function count() { return items.length + (plot ? plot.series.length : 0); }
+      function add() {
+        if (count() >= MOST) { toast(t("cmpMax", { n: MOST })); return; }
+        var units = items.map(function (x) { return x.group; }).concat(plot ? plot.fields.map(function (f) { return (String(f.label).match(/°C|%|kWh|W\b|lx|hPa/) || [""])[0]; }) : []);
+        pick(units, items, function (d, r) {
+          if (items.some(function (x) { return x.dev === d && x.reading === r; })) return;
+          var item = itemOf(d, r, true);
+          items.push(item);
+          settle().then(function (p) {
+            if (!p || !o.el.isConnected) return;
+            if (p.series.some(function (s) { return s.id === item.id; })) { remember(); return; }
+            items = items.filter(function (x) { return x !== item; });
+            toast(t("cmpNone", { r: d.alias + " · " + readingName(r) }), true);
+          });
+        });
+      }
+      function restore() {
+        var list = (kept()[key] || []).map(function (x) { var i = x.indexOf(":"); return [S.devices[x.slice(0, i)], x.slice(i + 1)]; }).filter(function (x) { return x[0]; });
+        return Promise.all(list.map(function (x) { return x[0].R[x[1]] ? null : loadDevices(x[0].name).catch(function () { return null; }); })).then(function () {
+          list.forEach(function (x) { if (x[0].R[x[1]]) items.push(itemOf(x[0], x[1], true)); });
+        });
+      }
+
+      var size = new window.ResizeObserver(function () { paintSoon(); });
+      size.observe(box);
+      var live = setInterval(function () {
+        if (document.hidden || home || st.off || !shown || Object.keys(fingers).length || drag) return;
+        if (hist) { win = standard(); settle(); } else loadPlot();
+      }, 120000);
+      if (hist) win = standard();
+      drawBar();
+      box.focus({ preventScroll: true });
+      restore().then(function () { if (o.el.isConnected) { if (hist) settle(); else loadPlot(); } });
+    }
+
+    /* every reading with a number or on and off, as [device, reading, value] */
+    function readings() {
+      var few = function () {
+        var out = [];
+        S.list.forEach(function (d) { Object.keys(d.R).forEach(function (k) { out.push([d.name, k, d.R[k].v]); }); });
+        return out;
+      };
+      return cmd('{ my @out;; foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d));; my $r = $defs{$d}{READINGS} || {};; foreach my $k (sort keys %$r) {' +
+        " next if(ref($r->{$k}) ne 'HASH');; my $v = $r->{$k}{VAL} // '';; push(@out, [$d, $k, $v]) if($v =~ m/^\\s*(-?[0-9]+([.][0-9]+)?\\s*[^0-9\\s]{0,6}|[a-z_]{2,9})\\s*$/i) } } toJSON(\\@out) }").then(function (text) {
+        var res = JSON.parse(text);
+        return Array.isArray(res) ? res : few();
+      }).catch(few);
+    }
+    function pick(units, have, done) {
+      var all = null, found = [], gone = false;
+      var o = overlay('<div class="fhth-palette fhth-attrdlg" role="dialog" aria-modal="true" aria-label="' + esc(t("cmp")) + '"><div class="fhth-palin">' + ic("search") + '<input type="text" autocomplete="off" placeholder="' + esc(t("cmpFind")) + '" aria-label="' + esc(t("cmpFind")) + '"><button class="fhth-iconbtn" data-a="close" aria-label="' + esc(t("cancel")) + '">' + ic("x", "sm") +
+        '</button></div><div class="fhth-pallist"><div class="fhth-empty">' + esc(t("loading")) + "</div></div></div>", function () { gone = true; });
+      var dlg = q(".fhth-attrdlg", o.el), field = q("input", dlg), list = q(".fhth-pallist", dlg);
+      var row = function (x) {
+        var i = found.push(x) - 1;
+        return '<button type="button" class="fhth-palitem" data-i="' + i + '"><div class="tx"><div class="t">' + esc(x.dev.alias) + '</div><div class="d">' + esc([readingName(x.reading), placeOf(x.dev)].filter(Boolean).join(" · ")) + '</div></div><div class="r"><span class="now">' + esc(History.numeric(x.v) ? fmtNum(parseFloat(x.v), 2) + (x.unit ? " " + x.unit : "") : trState(x.v)) + "</span></div></button>";
+      };
+      var draw = function () {
+        if (gone || !all) return;
+        var words = field.value.toLowerCase().split(/\s+/).filter(Boolean), hits = all.filter(function (x) { return words.every(function (w) { return x.text.indexOf(w) >= 0; }); }), fits = hits.filter(function (x) { return x.fits; }), rest = hits.filter(function (x) { return !x.fits; });
+        var part = function (label, l, n) { return l.length ? '<div class="fhth-palgrp"><div class="gl">' + esc(t(label)) + "</div>" + l.slice(0, n).map(row).join("") + "</div>" + (l.length > n ? '<div class="fhth-empty">' + esc(t("nMore", { n: l.length - n })) + "</div>" : "") : ""; };
+        found = [];
+        list.innerHTML = part("cmpSame", fits, 60) + part("cmpAll", rest, 60) || '<div class="fhth-empty">' + esc(t("cmpNoHit")) + "</div>";
+      };
+      Promise.all([readings(), History.logs()]).then(function (res) {
+        var taken = {};
+        have.forEach(function (x) { taken[x.dev.name + ":" + x.reading] = 1; });
+        all = res[0].filter(function (x) { var d = S.devices[x[0]]; return d && !isDisabled(d) && !taken[x[0] + ":" + x[1]] && x[1].charAt(0) !== "." && History.likely(d, x[1], x[2]); }).map(function (x) {
+          var d = S.devices[x[0]], unit = unitOf(x[1], x[2]);
+          return { dev: d, reading: x[1], v: x[2], unit: unit, fits: units.indexOf(unit || "r:" + x[1]) >= 0, text: [d.name, d.alias, d.room, x[1], readingName(x[1]), d.type].join(" ").toLowerCase() };
+        });
+        all.sort(function (a, b) { return byName(placeOf(a.dev), placeOf(b.dev)) || byName(a.dev.alias, b.dev.alias) || byName(a.reading, b.reading); });
+        draw();
+      });
+      field.addEventListener("input", draw);
+      if (window.innerWidth > 820) field.focus(); // no keyboard over the list on the phone
+      dlg.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (e.target.closest("[data-a=close]")) { o.close(); return; }
+        var b = e.target.closest("[data-i]"), x = b && found[+b.getAttribute("data-i")];
+        if (!x) return;
+        o.close();
+        (x.dev.R[x.reading] ? Promise.resolve() : loadDevices(x.dev.name)).then(function () { if (x.dev.R[x.reading]) done(x.dev, x.reading); }, function () { toast(t("offlineShort"), true); });
+      });
+    }
+    return { open: open };
+  })();
+
+  /* ---------- quick view ----------
+     A tap on a device in a room: its controls and the last 24 hours, without
+     leaving the room. Everything else is one tap further. */
+  var SHEET_KINDS = /^(light|switch|blind|thermostat|fan|media|sensor|contact|lock|presence|motion)$/;
+  function quickable(dev) {
+    return !!dev && S.flags[typeKey(dev)] !== "own" && (SHEET_KINDS.test(dev.kind) || dev.kind === "generic" && (webItems(dev).length > 0 || dev.sets.on !== undefined && dev.sets.off !== undefined));
+  }
+  function mainReadings(dev) {
+    var has = function (k) { return dev.R[k] && History.has(dev, k); };
+    var temps = CUR_TEMP.filter(has).slice(0, 1);
+    var list = dev.kind === "thermostat" ? temps : dev.kind === "sensor" ? sensorsOf(dev).map(function (r) { return r[0]; }).filter(has).slice(0, 2) :
+      dev.kind === "blind" ? ["position", "pct", "level"].filter(has).slice(0, 1) : dev.kind === "switch" ? POWER_R.filter(has).slice(0, 1) : [];
+    return list.length ? list : has("state") ? ["state"] : temps;
+  }
+  function openSheet(dev) {
+    closeLayers();
+    var visit = S.visit;
+    var o = overlay('<div class="fhth-sheet" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><div class="fhth-grab"></div><header></header><div class="ctl"></div><div class="hist"></div><div class="vals"></div>' + (Why.asks(dev) ? '<h3>' + esc(t("why")) + '</h3><div class="why"></div>' : "") + '<a class="fhth-more" href="' + esc(detailUrl(dev.name)) + '">' + esc(t("allDetails")) + ic("chevron-right", "sm") + "</a></div>");
+    var ov = o.el, sheet = q(".fhth-sheet", ov), close = backCloses(ov);
+    ov.classList.add("sheet");
+    var draw = function () {
+      if (!ov.isConnected) return;
+      var phase = phaseOf(dev), bad = trouble(dev), st = phase === "late" || phase === "err" ? dev.P.text : sheetState(dev);
+      redrawInto(q("header", sheet), '<span class="fhth-bigic' + (isOn(dev) ? " on" : dev.kind === "thermostat" ? " heat" : "") + '">' + devIcon(dev) + '</span><div class="n"><h2>' + esc(dev.alias) + '</h2><span class="s' + (phase ? " p-" + phase : "") + '">' + esc(st) + (bad ? " · " + esc(bad) : "") + '</span></div><button class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") + "</button>");
+      var parts = panelParts(dev);
+      redrawInto(q(".ctl", sheet), (parts.items ? '<div class="fhth-ctlgrid">' + parts.items + "</div>" : "") + parts.quick);
+      var drawn = mainReadings(dev), vals = sensorsOf(dev).map(function (r) { return r[0]; }).concat(["batteryPercent", "batteryState"]).filter(function (k, i, a) { return dev.R[k] && a.indexOf(k) === i && drawn.indexOf(k) < 0; }).slice(0, 6);
+      redrawInto(q(".vals", sheet), dev.kind === "sensor" || dev.kind === "thermostat" ? vals.map(function (k) { return '<div class="fhth-row"><span class="n">' + esc(k) + '</span><span class="s">' + esc(plainValue(dev.R[k].v)) + "</span></div>"; }).join("") : "");
+    };
+    draw();
+    placeDsi(sheet);
+    // its place is kept free: nothing moves under the finger
+    var whyAt = q(".why", sheet), whyState = stateText(dev);
+    var drawWhy = function () { var list = Why.known(dev); if (whyAt && list) whyAt.innerHTML = list.length ? Why.row(list[0], false) : '<div class="fhth-whyrow"><div class="st"><span>' + esc(t("whyNone")) + "</span></div></div>"; };
+    var askWhy = function () { if (whyAt && ov.isConnected) Why.load(dev).then(drawWhy, function () { return null; }); }, whyLater = debounce(askWhy, 1200);
+    drawWhy(); askWhy();
+    var listener = function (names) {
+      if (!names[dev.name]) return;
+      draw();
+      if (stateText(dev) !== whyState) { whyState = stateText(dev); whyLater(); }
+    };
+    S.listeners.push(listener);
+    History.load(dev).then(function () { return dev.full ? null : loadDevices(dev.name); }).catch(function () { return null; }).then(function () {
+      if (!ov.isConnected || S.visit !== visit) return;
+      draw();
+      var list = mainReadings(dev), at = q(".hist", sheet);
+      if (!list.length) return;
+      at.innerHTML = "<h3>" + esc(t("last24")) + "</h3>" + Plots.hist(dev, list, true);
+      Plots.mount(at);
+    });
+    bindRanges(sheet, function (r) { doSet(dev, r.getAttribute("data-set") + " " + r.value); });
+    sheet.addEventListener("change", function (e) { if (e.target.matches("[data-websel]") && e.target.value) doSet(dev, e.target.getAttribute("data-websel") + " " + e.target.value); });
+    sheet.addEventListener("click", function (e) {
+      if (e.target.closest("[data-close]")) { close(); return; }
+      var hit = e.target.closest("[data-dact], [data-act=cmd]");
+      if (!hit) return;
+      e.stopPropagation();
+      var what = hit.getAttribute("data-dact");
+      if (what === "toggle") doSet(dev, isOn(dev) ? "off" : "on");
+      else if (what === "quick" || hit.hasAttribute("data-act")) doSet(dev, hit.getAttribute("data-cmd"));
+    });
+    // pull the sheet down
+    var y0 = null;
+    sheet.addEventListener("touchstart", function (e) { e.stopPropagation(); y0 = sheet.scrollTop <= 0 && !e.target.closest("input, select, .fhth-chart") ? e.touches[0].clientY : null; }, { passive: true });
+    sheet.addEventListener("touchmove", function (e) { if (y0 !== null) sheet.style.transform = "translateY(" + Math.max(0, e.touches[0].clientY - y0) + "px)"; }, { passive: true });
+    sheet.addEventListener("touchend", function (e) { var far = y0 !== null && e.changedTouches[0].clientY - y0 > 90; y0 = null; if (far) close(); else sheet.style.transform = ""; });
+    q("[data-close]", sheet).focus({ preventScroll: true });
+  }
+  function sheetState(dev) {
+    if (dev.kind === "light" || dev.kind === "switch") {
+      var w = dev.kind === "switch" && !dev.A.stateFormat ? wattsOf(dev) : NaN;
+      return isOn(dev) ? (dimSet(dev) && dimText(dev) || t("isOn")) + (isNaN(w) ? "" : " · " + fmtNum(w, 0) + " W") : t("isOff");
+    }
+    if (dev.kind === "contact") return isOpen(dev) ? t("open") : t("closed");
+    if (dev.kind === "thermostat" && !dev.A.stateFormat) { var c = num(rv(dev, CUR_TEMP)); return isNaN(c) ? stateText(dev) : fmtNum1(c) + " °C"; }
+    return stateText(dev).slice(0, 60);
+  }
+
+  /* ---------- used most ----------
+     What is switched in this browser, and when: kept here, never sent. */
+  var Used = (function () {
+    var KEY = "fhthUsed:" + location.port + root, data = null;
+    function get() { if (!data) { try { data = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { data = {}; } } return data; }
+    function day() { return Math.floor(Date.now() / 86400000); }
+    function part() { return Math.floor(new Date().getHours() / 6); }
+    function faded(u) { return Math.pow(0.95, Math.max(0, day() - u.d)); }
+    return {
+      count: function (name, command) {
+        var all = get(), u = all[name] || (all[name] = { d: day(), n: [0, 0, 0, 0] }), f = faded(u);
+        u.n = u.n.map(function (x) { return Math.round(x * f * 100) / 100; });
+        u.d = day();
+        u.n[part()]++;
+        var c = u.c || (u.c = {});
+        Object.keys(c).forEach(function (k) { c[k] = Math.round(c[k] * f * 100) / 100; if (c[k] < 0.3) delete c[k]; });
+        c[command] = (c[command] || 0) + 1;
+        var names = Object.keys(all);
+        if (names.length > 80) names.sort(function (a, b) { return all[a].d - all[b].d; }).slice(0, 20).forEach(function (n) { delete all[n]; });
+        try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* full */ }
+      },
+      /* commands of a device used at least twice, with how often */
+      commands: function (name) {
+        var u = get()[name], out = {};
+        if (u && u.c) Object.keys(u.c).forEach(function (k) { var x = u.c[k] * faded(u); if (x >= 1.5) out[k] = x; });
+        return out;
+      },
+      /* now counts three times as much as the rest of the day */
+      top: function (n) {
+        var all = get(), p = part();
+        var score = function (u) { return (u.n[p] * 2 + u.n.reduce(function (a, b) { return a + b; }, 0)) * faded(u); };
+        return Object.keys(all).filter(function (k) { return S.devices[k] && score(all[k]) >= 2; }).sort(function (a, b) { return score(all[b]) - score(all[a]); }).slice(0, n).map(function (k) { return S.devices[k]; });
+      }
+    };
+  })();
 
   /* ---------- room page ---------- */
   function classicRows(content) {
@@ -1755,6 +3753,7 @@
     return { parts: parts, order: order, zoom: zoom };
   }
   function needsEmbed(dev, tr) {
+    if (Plots.is(dev) || dev.type === "FileLog") return false; // drawn here
     if (dev.kind === "embed") return true;
     if (!tr) return false;
     var cell = tr.querySelector("td[informId]") || tr.cells[1];
@@ -1777,7 +3776,6 @@
   var AUTO_SECTION = { light: "light", "switch": "light", blind: "climate", thermostat: "climate", fan: "climate",
     sensor: "sensors", contact: "sensors", lock: "sensors", presence: "sensors", motion: "sensors", embed: "sensors",
     media: "more", generic: "more", automation: "auto", scene: "auto" };
-  var SECTION_ORDER = ["light", "climate", "sensors", "more", "auto"];
   var SECTION_ICON = { light: "lightbulb", "switch": "plug", blind: "blinds", thermostat: "thermometer", sensor: "gauge", contact: "door-closed",
     media: "speaker", automation: "workflow", embed: "chart-line", scene: "sparkles", generic: "box", lock: "lock", presence: "user", motion: "radar", fan: "fan",
     climate: "thermometer", sensors: "gauge", more: "box", auto: "workflow" };
@@ -1799,13 +3797,7 @@
       if (!groups[key]) { groups[key] = { key: key, title: g, auto: !g, devs: [] }; order.push(key); }
       groups[key].devs.push(d);
     });
-    order.sort(function (a, b) {
-      var ga = a.indexOf("g:") === 0, gb = b.indexOf("g:") === 0;
-      if (ga && gb) return groupOrder.indexOf(a.slice(2)) - groupOrder.indexOf(b.slice(2));
-      if (ga !== gb) return ga ? -1 : 1;
-      return SECTION_ORDER.indexOf(a.slice(2)) - SECTION_ORDER.indexOf(b.slice(2));
-    });
-    return order.map(function (k) {
+    return sortGroups(order.map(function (k) {
       var s = groups[k], counts = {};
       s.devs.forEach(function (d) { counts[d.kind] = (counts[d.kind] || 0) + 1; });
       var kinds = Object.keys(counts);
@@ -1819,22 +3811,36 @@
       }
       s.icon = kinds.length === 1 ? SECTION_ICON[kinds[0]] : SECTION_ICON[s.auto ? k.slice(2) : kinds.sort(function (a, b) { return counts[b] - counts[a]; })[0]] || "box";
       return s;
-    });
+    }), groupOrder);
   }
   var KIND_RANK = ["light", "switch", "thermostat", "blind", "fan", "sensor", "contact", "lock", "presence", "motion", "embed", "media", "generic", "scene", "automation"];
   // in the compact view every kind of device has its own small group
   var ROW_SECTION = { light: "light", "switch": "switch", fan: "climate", thermostat: "climate", blind: "blind", contact: "contact", media: "media",
     sensor: "sensor", lock: "safety", presence: "safety", motion: "safety", generic: "more", scene: "auto", automation: "auto", embed: "embed" };
-  var ROW_ORDER = ["light", "climate", "switch", "contact", "blind", "media", "safety", "sensor", "more", "auto", "embed"];
   var ROW_ICON = { light: "lightbulb", climate: "thermometer", "switch": "zap", contact: "door-closed", blind: "blinds", media: "speaker", safety: "shield-check", sensor: "gauge", more: "box", auto: "workflow", embed: "chart-line" };
   function rowKind(d) { return d.kind === "sensor" && (d.R.temperature || d.R.humidity) ? "climate" : ROW_SECTION[d.kind] || "more"; }
-  /* attribute column of the FHEMWEB instance: the user ordered the groups of this room */
-  function hasColumn(room) {
-    var a = String(((S.devices[S.web] || {}).A || {}).column || "");
-    return a.split(/\s+/).some(function (p) {
-      var i = p.indexOf(":");
-      if (i < 1) return false;
-      try { return new RegExp("^(?:" + p.slice(0, i).replace(/%20/g, " ") + ")$").test(room); } catch (e) { return false; }
+  /* attribute column of the FHEMWEB instance: the user ordered the groups of
+     this room. Returns the names (regexps) of the groups or null. */
+  function columnOf(room) {
+    var match = function (re, text) { try { return new RegExp("^(?:" + re.replace(/%20/g, " ") + ")$").test(text); } catch (e) { return false; } };
+    var part = String(((S.devices[S.web] || {}).A || {}).column || "").split(/\s+/).filter(function (p) { var i = p.indexOf(":"); return i > 0 && match(p.slice(0, i), room); })[0];
+    return part ? { has: function (group) { return part.slice(part.indexOf(":") + 1).split(/[|,]/).some(function (g) { return match(g, group); }); } } : null;
+  }
+  /* FHEMWEB leaves out groups the attribute column does not name, e.g. a group
+     that is newer than the order: here they follow after the ordered ones */
+  function withNewGroups(room, names) {
+    var col = columnOf(room);
+    return !col ? names : names.concat((S.byRoom[room] || []).filter(function (n) {
+      var groups = String(((S.devices[n] || {}).A || {}).group || "").split(",").map(function (g) { return g.trim(); }).filter(Boolean);
+      return groups.length && names.indexOf(n) < 0 && !groups.some(col.has);
+    }));
+  }
+  /* groups are in alphabetical order, unless the user ordered them */
+  function sortGroups(list, groupOrder) {
+    var own = !!columnOf(S.room), at = function (s) { var i = s.auto ? -1 : groupOrder.indexOf(s.title); return i < 0 ? Infinity : i; };
+    return list.sort(function (a, b) {
+      var x = own ? at(a) : 0, y = own ? at(b) : 0;
+      return x === y ? byName(a.title, b.title) : x - y;
     });
   }
   function rowSections(devs, groupOrder) {
@@ -1842,8 +3848,9 @@
     devs.forEach(function (d) {
       var g = String(d.A.group || "").split(",")[0].trim();
       if (!g && hasScenes(d)) return;
-      var kind = rowKind(d), key = g ? "g:" + g : "k:" + kind;
-      if (!groups[key]) list.push(groups[key] = { key: key, title: g || t("rowSections")[kind], auto: !g, kind: g ? "" : kind, devs: [] });
+      // devices without a kind of their own are grouped by TYPE like in FHEMWEB
+      var kind = rowKind(d), type = !g && kind === "more" ? d.type : "", key = g ? "g:" + g : "k:" + kind + (type ? ":" + type : "");
+      if (!groups[key]) list.push(groups[key] = { key: key, title: g || type || t("rowSections")[kind], auto: !g, kind: g ? "" : kind, devs: [] });
       groups[key].devs.push(d);
     });
     list.forEach(function (s) {
@@ -1855,19 +3862,13 @@
         s.devs.forEach(function (d) { var k = rowKind(d); count[k] = (count[k] || 0) + 1; });
         s.kind = Object.keys(count).sort(function (a, b) { return count[b] - count[a]; })[0];
       }
-      s.icon = ROW_ICON[s.kind];
+      s.icon = s.devs.every(function (d) { return iconOf(d) === "file-text"; }) ? "file-text" : ROW_ICON[s.kind];
     });
-    // what is used most comes first in every room, unless the user ordered the groups
-    var own = hasColumn(S.room), at = function (s) { var i = groupOrder.indexOf(s.title); return i < 0 ? 999 : i; };
-    return list.sort(function (a, b) {
-      if (own && a.auto !== b.auto) return a.auto ? 1 : -1;
-      if (own && !a.auto) return at(a) - at(b);
-      return ROW_ORDER.indexOf(a.kind) - ROW_ORDER.indexOf(b.kind) || at(a) - at(b);
-    });
+    return sortGroups(list, groupOrder);
   }
   /* what the group says in one line */
   function sumHtml(devs) {
-    var f = factsOf(devs), out = [], of = function (k) { return devs.filter(function (d) { return d.kind === k; }); };
+    var f = factsOf(devs), out = [], of = function (k) { return devs.filter(function (d) { return d.kind === k && (k === "automation" || !isDisabled(d)); }); };
     var sw = of("switch"), blinds = of("blind"), autos = of("automation");
     if (!f.hasPower && f.lights && sw.length) out.push(esc(t("nOfM", { n: f.lightsOn + sw.filter(isOn).length, m: f.lights + sw.length })));
     else if (f.lights) out.push(esc(t("nOfM", { n: f.lightsOn, m: f.lights })));
@@ -1879,12 +3880,12 @@
       var up = blinds.filter(function (d) { return blindEnd(d) === "up"; }).length, down = blinds.filter(function (d) { return blindEnd(d) === "down"; }).length;
       out.push(esc(up === blinds.length ? t("allUp", { n: up }) : down === blinds.length ? t("allDown", { n: down }) : t("nUp", { n: up, m: blinds.length })));
     }
-    if (autos.length) out.push(esc(t("nActive", { n: autos.filter(function (d) { return d.A.disable !== "1"; }).length })));
+    if (autos.length) out.push(esc(t("nActive", { n: autos.filter(function (d) { return !isDisabled(d); }).length })));
     return out.slice(0, 3).join(" · ") || String(devs.length);
   }
   function plain(d) {
-    if (d.P || trouble(d)) return false;
-    return d.kind === "contact" ? !isOpen(d) : d.kind === "blind" ? blindEnd(d) !== "" : d.kind === "automation" && d.A.disable !== "1";
+    if (d.P || alarm(d)) return false;
+    return d.kind === "contact" ? !isOpen(d) : d.kind === "blind" ? blindEnd(d) !== "" : d.kind === "automation" && !isDisabled(d);
   }
   /* groups where only the exception matters show the exception */
   function quiet(devs) {
@@ -1895,7 +3896,7 @@
   }
   function sameEnd(devs) { var e = blindEnd(devs[0]); return e !== "" && devs.every(function (d) { return blindEnd(d) === e; }); }
   function sectionHtml(s, view, room, all) {
-    var embeds = s.devs.some(function (d) { return S.embeds[d.name]; }), rows = view === "rows";
+    var plots = s.devs.some(Plots.is), embeds = plots || s.devs.some(function (d) { return S.embeds[d.name]; }), rows = view === "rows";
     var lights = s.devs.filter(function (d) { return d.kind === "light" && d.sets.off !== undefined; }), blinds = s.devs.filter(function (d) { return d.kind === "blind"; });
     var head = "", body = "", foot = "", shown = s.devs, openKey = room + "|" + s.key;
     if (lights.length > 1 && lights.some(isOn)) head = '<button class="fhth-rowbtn" data-sact="off">' + esc(t("allOffBtn")) + "</button>";
@@ -1910,28 +3911,86 @@
       if (blinds.every(function (d) { return d.sets[c.up] !== undefined && d.sets[c.down] !== undefined; }))
         body = '<div class="fhth-row all"><span class="n">' + esc(t("allTogether")) + '</span><span class="c">' + segHtml(c, "data-sall", t("allTogether")) + "</span></div>";
     }
+    if (plots) body += Plots.bar();
     body += '<div class="fhth-grid">' + shown.map(function (d) {
+      if (Plots.is(d)) return Plots.card(d, true);
       if (S.embeds[d.name]) return '<div data-keep="1" data-dev="' + esc(d.name) + '" data-embed="1"></div>';
       return rows ? rowHtml(d) : cardHtml(d);
     }).join("") + "</div>";
     return '<section class="fhth-section' + (embeds ? " wide" : "") + '" data-key="' + esc(s.key) + '" data-title="' + esc(s.title) + '" data-auto="' + (s.auto ? "1" : "") + '"><div class="fhth-sechead"><span class="fhth-grip">' + ic("grip-vertical", "sm") + "</span>" + ic(s.icon) +
       "<h2>" + esc(s.title) + '</h2><span class="sum">' + sumHtml(s.devs) + '</span>' + head + '<span class="fhth-zoomslot" data-keep="1"></span></div>' + body + foot + "</section>";
   }
+  function mouse() { return !!window.matchMedia && window.matchMedia("(hover:hover) and (pointer:fine)").matches; }
   function viewMode() { try { return localStorage.getItem("fhthRoomView") === "cards" ? "cards" : "rows"; } catch (e) { return "rows"; } }
-  function setViewMode(v) { try { localStorage.setItem("fhthRoomView", v); } catch (e) { /* private mode */ } }
-  function roomTools() {
+  function setViewMode(v) { try { localStorage.setItem("fhthRoomView", v); } catch (e) { /* private mode */ } markView(); }
+  // the lists of module pages follow the same choice
+  function markView() { html.classList.toggle("fhth-listview", viewMode() === "rows"); }
+  function viewSwitch() {
     var v = viewMode();
-    return '<span class="fhth-segm">' + [["rows", "viewRows"], ["cards", "viewCards"]].map(function (x) { return '<button class="' + (v === x[0] ? "on" : "") + '" data-ract="view" data-view="' + x[0] + '">' + esc(t(x[1])) + "</button>"; }).join("") +
-      '</span><button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>";
+    return '<span class="fhth-segm">' + [["rows", "viewRows"], ["cards", "viewCards"]].map(function (x) { return '<button type="button" class="' + (v === x[0] ? "on" : "") + '" data-ract="view" data-view="' + x[0] + '">' + esc(t(x[1])) + "</button>"; }).join("") + "</span>";
+  }
+  window.freshUiViewSwitch = viewSwitch; // for the page of the automations
+  function roomTools() {
+    return viewSwitch() + '<button class="fhth-iconbtn" data-ract="bulk" title="' + esc(t("bulk")) + '" aria-label="' + esc(t("bulk")) + '">' + ic("checklist", "sm") + '</button><button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>";
   }
   function roomChips(room) {
+    var chips = pageList(true).concat(pageList(false).filter(function (r) { return r.name === room; }));
     return '<div class="fhth-roomscroll">' + homeRooms().map(function (r) {
       return '<a class="fhth-chip' + (r.name === room ? " active" : "") + '" href="' + esc(roomUrl(r.name)) + '">' + ic(roomIcon(r.name), "sm") + " " + esc(r.label) + "</a>";
-    }).join("") + "</div>";
+    }).join("") + pageLinks(chips, function (href, icon, label, on, extra) { return '<a class="fhth-chip' + (on ? " active" : "") + '" href="' + esc(href) + '"' + extra + ">" + ic(icon, "sm") + " " + esc(label) + "</a>"; }) + "</div>";
+  }
+  /* the page of a module over the whole width. FHEMWEB starts the module
+     itself on a full page load: its node only moves here (nothing runs twice) */
+  function startedPage(content) {
+    var mark = q("#fhempyTimelineRoom, #fhempyRegelnRoom, #fhcRoom", content), node = mark, top = mark;
+    if (!mark) return null;
+    for (var n = mark; n && n !== content; n = n.parentNode) if (n.tagName === "TABLE") top = n;
+    // the timeline looks for this node when its script has arrived
+    if (mark.id === "fhempyTimelineRoom") node = q("#fhempyTimeline", content) || el("div", { id: "fhempyTimeline", "class": "ftlRoom" });
+    if (mark.id === "fhempyRegelnRoom") node = top.previousElementSibling;
+    // out of the cell of the device: live values are written there
+    if (node) content.appendChild(node);
+    return node;
+  }
+  function startPage(dev, box, failed) {
+    if (dev.fhempy === "timeline") {
+      box.appendChild(el("div", { id: "fhempyTimeline", "class": "ftlRoom" }));
+      // (without its script this name is the node above, by its id)
+      if (typeof window.fhempyTimeline === "function") window.fhempyTimeline(dev.name);
+      else window.jQuery.getScript(root + "/fhempy/timeline.js", function () { if (box.isConnected) window.fhempyTimeline(dev.name); }).fail(failed);
+      return;
+    }
+    if (dev.fhempy === "doif_editor" && typeof window.fhempyRegeln === "function") {
+      box.appendChild(el("div", { id: "fhempyRegeln" }));
+      window.fhempyRegeln(dev.name);
+      return;
+    }
+    cmd("get " + dev.name + " page", 20000).then(function (page) { if (box.isConnected) window.jQuery(box).html(page); }, failed);
+  }
+  function renderPage(dev, label, content) {
+    // drawn again (new devices, new names): a page that runs stays as it is
+    var same = app && qa(".fhth-page", app).filter(function (n) { return n.getAttribute("data-dev") === dev.name; })[0];
+    var box = mount({ wide: true, page: same, tab: S.pages.indexOf(dev.name) >= 0 ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(S.room),
+      phoneExtra: Net.html() + '<span class="sp"></span><a class="fhth-iconbtn" aria-label="' + esc(t("settings")) + '" href="' + esc(detailUrl(dev.name)) + '">' + ic("settings") + "</a>" });
+    var node = content && S.pageNode, page = same || el("div", { "class": "fhth-page", "data-dev": dev.name });
+    box.appendChild(page);
+    if (same) return;
+    if (node) {
+      page.appendChild(node);
+      window.jQuery(window).trigger("resize"); // it may have measured itself in the hidden page
+    } else startPage(dev, page, function (e) { page.innerHTML = '<div class="fhth-empty">' + esc(whyText(e)) + "</div>"; });
+  }
+  /* what a module page put over the page (its editor and dialogs) */
+  function closePage() {
+    qa("#fhempyStudio, .rg-modal-dim, #fhempyTimelineTip").forEach(function (n) { n.remove(); });
+    qa("#fhempyTimelineDetails, #fhempyTimelineDevice, #fhempyTimelineCurve").forEach(function (n) { if (n.classList.contains("ui-dialog-content")) window.jQuery(n).dialog("close"); });
   }
   function renderRoom(content) {
     var room = S.room, visit = S.visit;
     var label = (S.rooms.filter(function (r) { return r.name === room; })[0] || {}).label || room;
+    var asPage = pageOf(room);
+    if (asPage && S.early) { S.view = "page"; mount({ wide: true, page: true, tab: "more", crumbs: crumbs({ icon: PAGES[asPage.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(room) }); return; }
+    if (asPage && (!content || S.pageNode)) { renderPage(asPage, label, content); return; }
     var rows = content ? classicRows(content) : {}, flag = roomFlag(room);
     var pageEnd = content ? pageEndParts(content) : { parts: {}, order: [], zoom: null };
     var names, groupOrder;
@@ -1943,15 +4002,19 @@
       var skip = flag.skip || [];
       names = (S.byRoom[room] || []).filter(function (n) { return skip.indexOf(n) < 0; });
     }
-    // devices FHEMWEB lists but the memory does not know yet
-    if (names.some(function (n) { return !S.devices[n]; }) && !renderRoom.waited) {
+    // devices FHEMWEB lists but the memory does not know yet, or a group that
+    // changed: FHEMWEB leaves out what the memory still has in an ordered group
+    var col = content && columnOf(room), old = col && (S.byRoom[room] || []).some(function (n) { return names.indexOf(n) < 0 && String((S.devices[n] || { A: {} }).A.group || "").split(",").some(function (g) { return g.trim() && col.has(g.trim()); }); });
+    if (!S.early && (old || names.some(function (n) { return !S.devices[n]; })) && !renderRoom.waited) {
       renderRoom.waited = true;
       House.load().catch(function () { return null; }).then(function () { if (S.visit === visit) renderRoom(content); renderRoom.waited = false; });
       return;
     }
+    names = withNewGroups(room, names);
     var box = mount({ crumbs: crumbs({ icon: "house", items: ['<a href="' + esc(fhemUrl("#fresh-start")) + '">' + esc(t("rooms")) + "</a>", esc(label)] }), phoneTitle: label, title: label,
       phoneExtra: Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-act="roommenu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis") + "</button>", beforeContent: roomChips(room) });
-    box.innerHTML = '<div class="fhth-pagehead room"><h1>' + esc(label) + "</h1>" + Net.html() + '<div class="sp"></div><div class="fhth-headtools"></div></div><div class="fhth-scenes-slot"></div><div class="fhth-sections"></div>';
+    var many = names.length > 20;
+    box.innerHTML = '<div class="fhth-pagehead room"><h1>' + esc(label) + "</h1>" + Net.html() + '<div class="sp"></div>' + (many ? '<label class="fhth-input fhth-roomfind">' + ic("search", "sm") + '<input type="search" autocomplete="off" spellcheck="false" placeholder="' + esc(t("roomFind")) + '" aria-label="' + esc(t("roomFind")) + '"></label>' : "") + '<div class="fhth-headtools"></div></div><div class="fhth-scenes-slot"></div><div class="fhth-sections"></div>';
     var devs = names.map(function (n) { return S.devices[n]; }).filter(Boolean);
     if (!devs.length) {
       q(".fhth-sections", box).innerHTML = '<div class="fhth-card fhth-classic fhth-empty">' + esc(t("none")) + "</div>";
@@ -1959,20 +4022,51 @@
       return;
     }
     S.embeds = {};
+    if (S.early) devs.forEach(function (d) { if (!Plots.is(d) && (isEmbedDev(d) || (flag.embeds || []).indexOf(d.name) >= 0)) S.embeds[d.name] = 1; });
     devs.forEach(function (d) {
-      if (pageEnd.parts[d.name] || content && needsEmbed(d, rows[d.name])) S.embeds[d.name] = 1;
+      if (!Plots.is(d) && (pageEnd.parts[d.name] || content && needsEmbed(d, rows[d.name]))) S.embeds[d.name] = 1;
       else if (rows[d.name]) keepDsi(d, rows[d.name].querySelector("td[informId]"));
     });
-    if (content) learnRoom(room, names, groupOrder, Object.keys(S.embeds).length > 0);
+    if (content) learnRoom(room, names, groupOrder, Object.keys(S.embeds).length > 0, Object.keys(S.embeds));
     var secBox = q(".fhth-sections", box), slot = q(".fhth-scenes-slot", box);
+    // the filter of a long room hides what does not fit, it changes nothing else
+    var find = q(".fhth-roomfind input", box), wanted = [], sifted = false;
+    var sift = function () {
+      if (!wanted.length && !sifted) return;
+      sifted = !!wanted.length;
+      var hits = 0, hide = function (n, yes) { n.classList.toggle("fhth-sifted", yes); };
+      box.classList.toggle("sifting", sifted);
+      qa(".fhth-section", secBox).forEach(function (sec) {
+        var here = 0;
+        qa("[data-dev]", q(".fhth-grid", sec)).forEach(function (n) {
+          var d = S.devices[n.getAttribute("data-dev")];
+          if (!d) return;
+          var text = [d.name, d.alias, d.type, d.A.group].join(" ").toLowerCase(), fits = wanted.every(function (w) { return text.indexOf(w) >= 0; });
+          hide(n, !fits);
+          if (fits) here++;
+        });
+        hide(sec, sifted && !here);
+        hits += here;
+      });
+      var none = q(".fhth-findnone", box);
+      if (none) none.remove();
+      if (sifted && !hits) secBox.before(el("div", { "class": "fhth-card fhth-empty fhth-findnone" }, esc(t("roomFindNone", { q: find.value.trim() }))));
+    };
+    if (find) {
+      var search = function () { wanted = find.value.toLowerCase().split(/\s+/).filter(Boolean); draw(); };
+      find.addEventListener("input", search);
+      find.addEventListener("keydown", function (e) { if (e.key === "Escape" && find.value) { e.stopPropagation(); find.value = ""; search(); } });
+    }
     var htmlNow = function () {
       var view = viewMode();
-      return (view === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder)).map(function (s) { return sectionHtml(s, view, room, box.classList.contains("arranging")); }).join("");
+      return (view === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder)).map(function (s) { return sectionHtml(s, view, room, box.classList.contains("arranging") || !!wanted.length); }).join("");
     };
     var draw = function () {
       secBox.classList.toggle("fhth-rows", viewMode() === "rows");
       redrawInto(slot, scenesRow(devs));
       redrawInto(secBox, htmlNow());
+      sift();
+      Plots.mount(secBox);
     };
     secBox.classList.toggle("fhth-rows", viewMode() === "rows");
     slot.innerHTML = scenesRow(devs);
@@ -1994,7 +4088,11 @@
       at.replaceWith(card);
     });
     placeDsi(secBox);
+    if (S.early) return;
+    Plots.mount(secBox);
     bindCards(secBox);
+    var ask = devs.filter(function (d) { return !d.full && webItems(d).some(function (w) { return (w.kind === "select" || w.kind === "slider") && d.R[w.word] === undefined; }); }).map(function (d) { return d.name; });
+    if (ask.length) loadDevices(ask.join(",")).then(function () { if (S.visit === visit && !box.classList.contains("arranging")) draw(); }, function () { return null; });
     var mine = {};
     devs.forEach(function (d) { mine[d.name] = 1; });
     S.listeners.push(function (touched) {
@@ -2028,8 +4126,8 @@
     if (flag.sign === roomSign(room) && !devs.some(function (d) { return d.A.devStateIcon && !DSI[d.name]; })) return;
     classicPage("?room=" + encodeURIComponent(room)).then(function (page) {
       if (!page) return;
-      var r = classicRows(page), ends = pageEndParts(page), list = Object.keys(r).concat(ends.order), order = qa(".devType", page).map(function (d) { return linkText(d); });
-      var own = ends.order.length > 0 || Object.keys(r).some(function (n) { return S.devices[n] && needsEmbed(S.devices[n], r[n]); });
+      var r = classicRows(page), ends = pageEndParts(page), list = withNewGroups(room, Object.keys(r).concat(ends.order)), order = qa(".devType", page).map(function (d) { return linkText(d); });
+      var own = ends.order.some(function (n) { return !Plots.is(S.devices[n]); }) || Object.keys(r).some(function (n) { return S.devices[n] && needsEmbed(S.devices[n], r[n]); });
       learnRoom(room, list, order, own);
       Object.keys(r).forEach(function (n) { var td = r[n].querySelector("td[informId]"); if (S.devices[n] && td && !DSI[n]) keepDsi(S.devices[n], document.importNode(td, true)); });
       if (S.visit !== visit) return;
@@ -2038,8 +4136,8 @@
       draw();
     });
   }
-  function learnRoom(room, names, groups, embed) {
-    S.flags["r:" + room] = { sign: roomSign(room), groups: groups, embed: embed, skip: (S.byRoom[room] || []).filter(function (n) { return names.indexOf(n) < 0; }) };
+  function learnRoom(room, names, groups, embed, embeds) {
+    S.flags["r:" + room] = { sign: roomSign(room), groups: groups, embed: embed, embeds: embeds, skip: (S.byRoom[room] || []).filter(function (n) { return names.indexOf(n) < 0; }) };
     House.save();
   }
 
@@ -2082,8 +4180,10 @@
       var after = snapshot().filter(function (s) { return s.devs.length; });
       var was = {}, wasOrder = {};
       before.forEach(function (s) { wasOrder[s.key] = s.devs.join(","); s.devs.forEach(function (d) { was[d] = s.key; }); });
-      var keysBefore = before.filter(function (s) { return s.devs.length; }).map(function (s) { return s.key; }).join("|");
-      var orderChanged = after.map(function (s) { return s.key; }).join("|") !== keysBefore;
+      // a section that is empty now does not change the order of the others
+      var keysAfter = after.map(function (s) { return s.key; });
+      var keysBefore = before.map(function (s) { return s.key; }).filter(function (k) { return keysAfter.indexOf(k) >= 0; });
+      var orderChanged = keysAfter.join("|") !== keysBefore.join("|");
       var cmds = [];
       after.forEach(function (s) {
         var movedIn = s.devs.some(function (d) { return was[d] !== s.key; });
@@ -2124,6 +4224,7 @@
       if (!b) return;
       var act = b.getAttribute("data-ract");
       if (act === "arrange") setMode(true);
+      else if (act === "bulk") Bulk.start(room);
       else if (act === "view") { setViewMode(b.getAttribute("data-view")); show(0); }
       else if (act === "cancel") location.reload();
       else if (act === "done") save();
@@ -2217,8 +4318,8 @@
   function connectivity(dev) {
     var v = rv(dev, ["connection", "availability", "presence", "alive", "network", "Connection", "online"]);
     if (v === undefined) return "";
-    var ok = /^(connected|online|ok|alive|present|true|1|on|available|opened)$/i.test(v);
-    return '<span class="fhth-pill ' + (ok ? "ok" : "err") + '">' + ic(ok ? "wifi" : "wifi-off", "sm") + " " + esc(ok ? t("connectedPill") : t("disconnectedPill")) + "</span>";
+    if (!/^(disconnected|offline|dead|absent|unreachable|false|0|closed|error|failed)$/i.test(v)) return "";
+    return '<span class="fhth-pill err">' + ic("wifi-off", "sm") + " " + esc(t("disconnectedPill")) + "</span>";
   }
   function usesOf(name) {
     return jsonlist("DEF=.*" + regexEscape(name) + ".* TYPE alias DEF").then(function (res) {
@@ -2233,6 +4334,31 @@
     if (type === "structure") return ["layers", LANG === "DE" ? "Gruppe" : "Group"];
     return ["box", type];
   }
+  /* switch, sliders and the commands of webCmd */
+  function panelParts(dev) {
+    var setNames = Object.keys(dev.sets);
+    var web = webItems(dev);
+    var items = "", first = web.filter(function (w) { return w.kind === "slider"; }).map(function (w) { return w.word; });
+    if (dev.sets.on !== undefined && dev.sets.off !== undefined)
+      items += '<div class="fhth-ctl"><div class="fhth-lbl">' + esc(t("on")) + " / " + esc(t("off")) + '</div><button class="fhth-toggle' + (isOn(dev) ? " on" : "") + '" data-dact="toggle"></button></div>';
+    var sliders = setNames.filter(function (s) { return /^(slider|knob)/.test(dev.sets[s]) || (/colorpicker,CT/.test(dev.sets[s])); }).filter(function (s) { return first.indexOf(s) < 0; });
+    sliders = first.concat(sliders).slice(0, 4);
+    sliders.forEach(function (s) {
+      var ct = /colorpicker,CT/.test(dev.sets[s]);
+      var rg = ct ? (function () { var m = dev.sets[s].match(/CT,(\d+),(\d+),(\d+)/); return m ? { min: +m[1], step: +m[2], max: +m[3] } : { min: 153, step: 1, max: 500 }; })() : range(dev.sets[s]);
+      var val = num(rv(dev, [s]));
+      var shown = sliderText(s, val, rg, ct);
+      var p = isNaN(val) ? 0 : (val - rg.min) / (rg.max - rg.min) * 100;
+      items += '<div class="fhth-ctl stack"><div class="fhth-ctlhead"><div class="fhth-lbl">' + esc(sliderLabel(dev.kind === "blind" && s === "pct" ? "position" : s)) + "</div><b>" + esc(shown) + '</b></div><input type="range" class="fhth-range' + (ct ? " ct" : /temp/.test(s) ? " acc" : "") +
+        '" data-dact="slide" data-set="' + esc(s) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(val) ? rg.min : val) + '" style="--p:' + p + '%"></div>';
+    });
+    var both = dev.sets.on !== undefined && dev.sets.off !== undefined;
+    var quick = web.filter(function (w) { return w.kind !== "slider" && !(both && /^(on|off|toggle)$/.test(w.cmd)); });
+    var quickHtml = quick.length ? '<div class="fhth-quick">' + quick.map(function (w) { return webHtml(dev, w, 'data-dact="quick" data-cmd'); }).join("") + "</div>" : "";
+    var dsi = dsiHtml(dev);
+    if (dsi) quickHtml = '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("stateIcons")) + "</span>" + dsi + "</div>" + quickHtml;
+    return { items: items, quick: quickHtml };
+  }
   function renderDevice(content) {
     var name = S.detail;
     var modContent = detailModuleContent(content);
@@ -2243,24 +4369,33 @@
       go(fhemUrl("#fresh-start"), true);
     };
     // known devices are drawn from memory, the details follow
-    var refresh = S.devices[name] ? drawDevice(S.devices[name]) : null;
-    loadDevices(name).then(function (list) {
+    if (S.early) { drawDevice(S.devices[name]); return; }
+    // its own values are the first question to FHEM, which answers one by one
+    var own = loadDevices(name), refresh = S.devices[name] ? drawDevice(S.devices[name]) : null;
+    own.then(function (list) {
       if (S.visit !== visit) return;
       var dev = list[0];
       if (!dev) { gone(); return; }
       if (content) { S.flags[typeKey(dev)] = modContent ? "own" : "plain"; House.save(); }
       if (refresh) refresh(); else refresh = drawDevice(dev);
-      if (content) return;
-      // does the module of this device show something of its own here?
+      var icon = dev.A.devStateIcon && !DSI[name];
+      if (content || S.looked[name] && !icon) return;
+      // does the module of this device show something of its own here? FHEM works
+      // long on this page: where the answer is most likely no, the curves come first
+      if (S.flags[typeKey(dev)] === "plain" && !icon) setTimeout(function () { if (S.visit === visit) look(dev); }, 1500);
+      else look(dev);
+    }, function () { if (!refresh && S.visit === visit) gone(); });
+    function look(dev) {
+      S.looked[name] = 1;
       classicPage("?detail=" + encodeURIComponent(name)).then(function (page) {
         if (!page) return;
-        var own = !!detailModuleContent(page), cell = q("#ddtable td[informId]", page);
-        S.flags[typeKey(dev)] = own ? "own" : "plain";
+        var special = !!detailModuleContent(page), cell = q("#ddtable td[informId]", page);
+        if (special || !dev.fhempy) S.flags[typeKey(dev)] = special ? "own" : "plain";
         if (S.visit !== visit) return;
-        if (own) { House.store(); location.reload(); return; }
+        if (special) { House.store(); location.reload(); return; }
         if (cell && dev.A.devStateIcon && !DSI[name]) { keepDsi(dev, document.importNode(cell, true)); refresh(true); }
       });
-    }, function () { if (!refresh && S.visit === visit) gone(); });
+    }
     function drawDevice(dev) {
       var uses = [];
       if (dsiCell) keepDsi(dev, dsiCell);
@@ -2271,7 +4406,8 @@
       var box = mount({ title: dev.alias, crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
         phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-dact="fav">' + ic("star") + '</button><button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
       var fav = function () { return S.favorites.indexOf(name) >= 0; };
-      var tab = "values", attrEdit = null, devEvents = [];
+      var open = { values: true }, docs = null, docsWhy = "", devEvents = [];
+      try { open = JSON.parse(localStorage.getItem("fhthDevOpen") || "null") || open; } catch (e) { /* defaults */ }
       function headHtml() {
         var on = isOn(dev);
         var cls = (dev.kind === "light" || dev.kind === "switch" || dev.kind === "media") && on ? " on" : dev.kind === "thermostat" ? " heat" : dev.kind === "contact" && !isOpen(dev) ? " okc" : "";
@@ -2280,57 +4416,82 @@
         if ((dev.kind === "light" || dev.kind === "switch")) st = on ? t("on") + (d && !isNaN(num(rv(dev, [d]))) ? " · " + dimText(dev) : "") : t("off");
         var phase = phaseOf(dev), bad = trouble(dev);
         if (phase === "late" || phase === "err") st = dev.P.text;
-        return '<div class="fhth-bigic' + cls + '">' + ic(iconOf(dev), "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta"><span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) +
-          '</span>' + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + '<span class="desk">' + Net.html() + '</span><span class="mono muted">' + esc(dev.name) + '</span><span class="fhth-pill">' + esc(dev.type) + "</span>" +
-          rooms.map(function (r) { return '<a class="fhth-pill" href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + ic(roomIcon(r), "sm") + " " + esc(r) + "</a>"; }).join("") +
-          connectivity(dev) + "</div></div>" +
-          '<div class="actions"><button class="fhth-btn sm' + (fav() ? " on" : "") + '" data-dact="fav">' + ic("star", "sm") + " " + esc(t("favorite")) + '</button><button class="fhth-btn sm" data-dact="rename">' + ic("pencil", "sm") + " " + esc(t("rename")) +
-          '</button><button class="fhth-btn sm" data-dact="copy">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="menu">' + ic("ellipsis", "sm") + "</button></div>";
+        return '<div class="fhth-bigic' + cls + '">' + devIcon(dev, "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
+          '</div><div class="facts">' + [dev.alias !== dev.name ? "<span>" + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + dev.fhempy : dev.type) + "</span>"].concat(rooms.map(function (r) {
+            return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
+          '<div class="actions"><span class="desk">' + Net.html() + '</span><button class="fhth-iconbtn' + (fav() ? " on" : "") + '" data-dact="fav" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic("star", "sm") + '</button><button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
-      var setNames = Object.keys(dev.sets);
-      var selected = dimSet(dev) || setNames.filter(function (s) { return dev.sets[s] !== "noArg"; })[0] || setNames[0];
-      // one compact card above the tabs: switch, sliders, the quick commands of
-      // webCmd and one command line with all set commands in a list
+      var cmdOpen = false, cmdSel = "", cmdInfo = "", cmdLast = "";
+      var often = Used.commands(name); // read once: nothing moves under the finger
+      // one card above the sections: switch, sliders and the quick commands of
+      // webCmd, then the commands of the module: a tap runs one without a
+      // value, one with a value opens its input and its help
       function controlHtml() {
-        setNames = Object.keys(dev.sets);
-        if (!selected || dev.sets[selected] === undefined) selected = dimSet(dev) || setNames.filter(function (s) { return dev.sets[s] !== "noArg"; })[0] || setNames[0];
-        if (!setNames.length) return "";
-        var items = "";
-        if (dev.sets.on !== undefined && dev.sets.off !== undefined)
-          items += '<div class="fhth-ctl"><div class="fhth-lbl">' + esc(t("on")) + " / " + esc(t("off")) + '<small>set on · off</small></div><button class="fhth-toggle' + (isOn(dev) ? " on" : "") + '" data-dact="toggle"></button></div>';
-        var sliders = setNames.filter(function (s) { return /^(slider|knob)/.test(dev.sets[s]) || (/colorpicker,CT/.test(dev.sets[s])); }).slice(0, 4);
-        sliders.forEach(function (s) {
-          var ct = /colorpicker,CT/.test(dev.sets[s]);
-          var rg = ct ? (function () { var m = dev.sets[s].match(/CT,(\d+),(\d+),(\d+)/); return m ? { min: +m[1], step: +m[2], max: +m[3] } : { min: 153, step: 1, max: 500 }; })() : range(dev.sets[s]);
-          var val = num(rv(dev, [s]));
-          var shown = isNaN(val) ? "–" : (ct && val > 0 && val < 1000 ? fmtNum(Math.round(1e6 / val / 100) * 100, 0) + " K" : fmtNum(val, 1) + (/pct|brightness|dim|position|volume|level/.test(s) ? " %" : /temp/.test(s) ? " °C" : ""));
-          var p = isNaN(val) ? 0 : (val - rg.min) / (rg.max - rg.min) * 100;
-          items += '<div class="fhth-ctl stack"><div class="fhth-ctlhead"><div class="fhth-lbl">' + esc(sliderLabel(s)) + "</div><b>" + esc(shown) + '</b></div><input type="range" class="fhth-range' + (ct ? " ct" : /temp/.test(s) ? " acc" : "") +
-            '" data-dact="slide" data-set="' + esc(s) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(val) ? rg.min : val) + '" style="--p:' + p + '%"></div>';
-        });
-        var quick = String(dev.A.webCmd || "").split(":").map(function (c) { return c.trim(); }).filter(function (c) {
-          var w = c.split(" ")[0];
-          return c && dev.sets[w] !== undefined && sliders.indexOf(w) < 0 && !(dev.sets.on !== undefined && dev.sets.off !== undefined && (w === "on" || w === "off"));
-        });
-        var quickHtml = quick.length ? '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("quickCmds")) + "</span>" + quick.map(function (c) {
-          return '<button class="fhth-btn sm" data-dact="quick" data-cmd="' + esc(c) + '">' + esc(c) + "</button>";
-        }).join("") + "</div>" : "";
-        var dsi = dsiHtml(dev);
-        if (dsi) quickHtml = '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("stateIcons")) + "</span>" + dsi + "</div>" + quickHtml;
-        return '<div class="fhth-card fhth-panel fhth-control"><h2>' + ic("sliders-horizontal", "sm") + " " + esc(t("control")) + "</h2>" +
-          (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + quickHtml + cmdFormHtml() + "</div>";
+        var setNames = Object.keys(dev.sets), parts = panelParts(dev), items = parts.items, quickHtml = parts.quick;
+        if (!setNames.length && !items && !quickHtml) return "";
+        return '<section class="fhth-g fhth-control"><header>' + ic("sliders-horizontal") + "<h2>" + esc(t("control")) + "</h2></header>" +
+          (items || quickHtml ? '<div class="body">' + (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + quickHtml + "</div>" : "") + commandsHtml(setNames, !items && !quickHtml) + "</section>";
       }
-      function argNeeded(w) { var o = String(dev.sets[w] || ""); return o !== "noArg" && o !== ""; }
-      function cmdFormHtml() {
-        var opts = String(dev.sets[selected] || "");
-        var field;
-        var list = opts.replace(/^(select|multiple|multiple-strict|uzsuToggle|uzsuSelect|selectnumbers),?/, "");
-        if (opts === "noArg") field = "";
-        else if (/^(slider|knob|colorpicker|time|textField)/.test(opts) || !opts) field = '<input class="val" data-dact="val" placeholder="' + esc(t("value")) + '" value="' + esc(rv(dev, [selected]) !== undefined ? num(rv(dev, [selected])) || rv(dev, [selected]) : "") + '">';
-        else field = '<select class="val" data-dact="val">' + list.split(",").map(function (o) { return '<option value="' + esc(o) + '">' + esc(o) + "</option>"; }).join("") + "</select>";
-        return '<div class="fhth-cmdform"><span class="mono">set ' + esc(dev.name) + '</span><select class="cmd" data-dact="pickset" title="' + esc(t("command")) + '">' +
-          setNames.slice().sort(byName).map(function (s) { return '<option value="' + esc(s) + '"' + (s === selected ? " selected" : "") + ">" + esc(s) + "</option>"; }).join("") + "</select>" +
-          field + '<div class="sp"></div><button class="fhth-btn sm primary" data-dact="run">' + ic("play", "sm") + " " + esc(t("run")) + "</button></div>";
+      // names without a widget: FHEM does not say if they need a value
+      var PLAIN = /^(on|off|toggle|up|down|stop|open|close|start|play|pause|next|previous|mute|unmute|lock|unlock)$/, TIMER = /^((on|off)-(for-timer|till|till-overnight)|intervals|blink|attrTemplate)$/;
+      var RISKY = /^(reboot|restart|shutdown|factory|reset|delete|remove|clear|erase|unpair|unregister|format)/i;
+      function direct(c) { return dev.sets[c] === "noArg" || (!dev.sets[c] && PLAIN.test(c)); }
+      function commandsHtml(names, alone) {
+        if (!names.length) return "";
+        // what the card shows above is repeated only in the full list
+        var shown = {}, both = dev.sets.on !== undefined && dev.sets.off !== undefined;
+        webItems(dev).forEach(function (w) { shown[w.word] = true; });
+        qa("[data-set]", el("div", {}, panelParts(dev).items)).forEach(function (n) { shown[n.getAttribute("data-set")] = true; });
+        if (both) shown.on = shown.off = shown.toggle = true;
+        // the ones used most come first, also timers
+        names = names.slice().sort(function (a, b) { return (often[b] || 0) - (often[a] || 0) || byName(a, b); });
+        var timer = function (c) { return TIMER.test(c) && !often[c]; };
+        var rest = names.filter(function (c) { return !shown[c] && !timer(c); });
+        var tiles = rest.filter(direct), rows = rest.filter(function (c) { return !direct(c); }), timers = [];
+        var few = tiles.slice(0, 6), fewRows = rows.slice(0, 4), more = names.length - few.length - fewRows.length;
+        if (cmdOpen) {
+          tiles = names.filter(function (c) { return direct(c) && !timer(c); });
+          rows = names.filter(function (c) { return !direct(c) && !timer(c); });
+          timers = names.filter(timer);
+        } else { tiles = few; rows = fewRows; }
+        var part = function (title, html) { return html ? '<div class="fhth-cmds">' + (title ? '<h3>' + esc(title) + "</h3>" : "") + html + "</div>" : ""; };
+        return part(alone && !rows.length ? "" : t("cmdDirect"), tiles.length ? '<div class="fhth-cmdgrid">' + tiles.map(tileHtml).join("") + "</div>" : "") +
+          part(t("cmdValue"), rows.map(cmdRowHtml).join("")) + part(t("cmdTimer"), timers.map(cmdRowHtml).join("")) +
+          (more > 0 ? '<button class="fhth-allcmds' + (cmdOpen ? " open" : "") + '" data-dact="allcmds" aria-expanded="' + cmdOpen + '">' + esc(t(cmdOpen ? "lessCmds" : "allCmds")) + (cmdOpen ? "" : " <em>" + names.length + "</em>") + ic(cmdOpen ? "chevron-up" : "chevron-down", "sm") + "</button>" : "");
+      }
+      function cmdHelp(c) { return docs ? docs.cmd(c) : { html: "", short: SET_HELP[LANG][c] || "" }; }
+      function cmdPhase(c) { return cmdLast === c ? phaseOf(dev) : ""; }
+      function tileHtml(c) {
+        var h = cmdHelp(c), phase = cmdPhase(c), info = h.html && h.html.replace(/<[^>]*>/g, "").length > h.short.length + c.length + 24;
+        return '<div class="fhth-cmdtile' + (phase ? " p-" + phase : "") + (info ? " info" : "") + '" data-key="t:' + esc(c) + '"><button class="go" data-dact="direct" data-cmd="' + esc(c) + '" title="set ' + esc(dev.name + " " + c) + '"><span class="ic">' + ic(phase === "done" ? "check" : "play", "sm") + '</span><span class="tx"><b>' + esc(c) + "</b>" + (h.short ? "<small>" + esc(h.short) + "</small>" : "") + "</span></button>" +
+          (info ? '<button class="q" data-dact="cmdinfo" data-cmd="' + esc(c) + '" aria-expanded="' + (cmdInfo === c) + '" aria-label="' + esc(t("cmdHelp")) + '" title="' + esc(t("cmdHelp")) + '">' + ic("circle-help", "sm") + "</button>" : "") + "</div>" +
+          (info && cmdInfo === c ? '<div class="fhth-doc" data-key="d:' + esc(c) + '">' + h.html + "</div>" : "");
+      }
+      function cmdRowHtml(c) {
+        var h = cmdHelp(c), isSel = cmdSel === c, now = rv(dev, [c]), phase = cmdPhase(c);
+        return '<div class="fhth-cmdrow' + (isSel ? " open" : "") + (phase ? " p-" + phase : "") + '" data-key="c:' + esc(c) + '"><button class="hd" data-dact="cmdsel" data-cmd="' + esc(c) + '" aria-expanded="' + isSel + '"><span class="tx"><b>' + esc(c) + "</b>" + (h.short ? "<small>" + esc(h.short) + "</small>" : "") + "</span>" +
+          (phase === "done" ? ic("check", "sm") : "") + (now !== undefined && String(now).length < 40 ? '<span class="now">' + esc(now) + "</span>" : "") + ic(isSel ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+          (isSel ? '<div class="fhth-cmdform" data-cmd="' + esc(c) + '">' + cmdFieldHtml(c, now) + (h.html ? '<div class="fhth-doc">' + h.html + "</div>" : "") + "</div>" : "") + "</div>";
+      }
+      function cmdFieldHtml(c, now) {
+        var opts = String(dev.sets[c] || ""), word = opts.split(",")[0], cur = now === undefined ? "" : String(now);
+        var send = '<button class="fhth-btn primary" data-dact="run">' + esc(t("run")) + "</button>", input = function (type, value) { return '<div class="ln"><input class="fhth-field val" type="' + type + '" placeholder="' + esc(t("value")) + '" aria-label="' + esc(c) + '" autocapitalize="off" autocomplete="off" value="' + esc(value) + '">' + send + "</div>"; };
+        if (/^(slider|knob)/.test(opts) || /^colorpicker,(CT|BRI|HUE),/.test(opts)) {
+          var m = opts.match(/^colorpicker,\w+,(-?[\d.]+),([\d.]+),(-?[\d.]+)/), rg = m ? { min: +m[1], step: +m[2], max: +m[3] } : range(opts), v = num(cur);
+          return '<div class="ln"><input type="range" class="fhth-range" data-plain="1" data-set="' + esc(c) + '" aria-label="' + esc(c) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(v) ? rg.min : v) + '" style="--p:' + (isNaN(v) ? 0 : (v - rg.min) / (rg.max - rg.min) * 100) + '%"><output>' + esc(isNaN(v) ? "–" : fmtNum(v, 1)) + "</output></div>";
+        }
+        if (/^colorpicker/.test(word)) return input("color", "#" + (/^#?[0-9a-f]{6}$/i.test(cur) ? cur.replace("#", "") : "ffffff"));
+        if (word === "time") return input("time", /^\d\d:\d\d/.test(cur) ? cur.slice(0, 5) : "");
+        if (!opts || /^(textField|multiple|sortable|uzsu|widgetList|bitfield|icon|noArg)/.test(word)) return input("text", cur);
+        if (word === "selectnumbers") return input("text", cur);
+        var list = opts.replace(/^select,/, "").split(",").filter(Boolean);
+        // a few choices: one tap on the choice is the command
+        if (list.length <= 12) return '<div class="fhth-chips">' + list.map(function (o) { return '<button class="fhth-chip' + (o === cur ? " active" : "") + '" data-dact="direct" data-cmd="' + esc(c + " " + o) + '">' + (o === cur ? ic("check", "sm") : "") + esc(o.replace(/#/g, " ")) + "</button>"; }).join("") + "</div>";
+        return '<div class="ln"><select class="fhth-field val" aria-label="' + esc(c) + '">' + list.map(function (o) { return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + ">" + esc(o.replace(/#/g, " ")) + "</option>"; }).join("") + "</select>" + send + "</div>";
+      }
+      function runCommand(c) {
+        var send = function (ok) { if (ok) { cmdLast = c.split(" ")[0]; setCommand(dev, c); } };
+        if (RISKY.test(c)) confirmBox(t("cmdSure", { c: c }), t("run"), true).then(send); else send(true);
       }
       function usesHtml() {
         var items = uses.map(function (u) {
@@ -2341,7 +4502,7 @@
         });
         if (fav()) items.push('<a class="fhth-ctlrow" href="' + esc(fhemUrl("#fresh-favorites")) + '"><span class="ic">' + ic("star", "sm") + '</span><div class="fhth-lbl">' + esc(t("favorites")) + "<small>" + esc(t("start")) + '</small></div><span class="sp"></span><span class="faint">' + ic("chevron-right", "sm") + "</span></a>");
         if (!items.length) return "";
-        return '<div class="fhth-card fhth-panel fhth-uses"><h2>' + ic("workflow", "sm") + " " + esc(t("usedIn")) + "</h2>" + items.join("") + "</div>";
+        return '<section class="fhth-g fhth-uses"><header>' + ic("workflow") + "<h2>" + esc(t("usedIn")) + '</h2><span class="sum">' + items.length + "</span></header>" + items.join("") + "</section>";
       }
       var fileLog = null;
       var historyLines = null;
@@ -2362,20 +4523,23 @@
             bars.push('<i class="' + (last ? "" : "off") + '" style="height:' + (last ? 100 : 40) + '%"></i>');
           }
         }
-        return '<div class="fhth-card fhth-panel"><h2>' + ic("history", "sm") + " " + esc(t("today")) + "</h2>" +
-          (bars.length ? '<div class="fhth-hist">' + bars.join("") + '</div><div style="display:flex;justify-content:space-between;font-size:11px;color:var(--faint);margin-top:6px"><span>00:00</span><span>12:00</span><span>24:00</span></div>' +
-            '<div style="margin-top:12px;font-size:13px" class="muted">' + esc(t("onFor", { t: fmtNum(onHours, 1) + " h" })) + " · " + stateLines.length + " " + esc(t("eventsTab")) + "</div>"
-            : '<div class="muted" style="font-size:13px">' + stateLines.length + " " + esc(t("eventsTab")) + " · " + esc(stateLines[stateLines.length - 1].ev) + "</div>") + "</div>";
+        return '<section class="fhth-g"><header>' + ic("history") + "<h2>" + esc(t("today")) + '</h2></header><div class="body">' +
+          (bars.length ? '<div class="fhth-hist">' + bars.join("") + '</div><div style="display:flex;justify-content:space-between;font-size:var(--fs-s);color:var(--faint);margin-top:6px"><span>00:00</span><span>12:00</span><span>24:00</span></div>' +
+            '<div style="margin-top:12px;font-size:var(--fs-m)" class="muted">' + esc(t("onFor", { t: fmtNum(onHours, 1) + " h" })) + " · " + stateLines.length + " " + esc(t("eventsTab")) + "</div>"
+            : '<div class="muted" style="font-size:var(--fs-m)">' + stateLines.length + " " + esc(t("eventsTab")) + " · " + esc(stateLines[stateLines.length - 1].ev) + "</div>") + "</div></section>";
       }
       // sortable by name, value or time of the last change (newest first)
       var rsort = "name", rdir = 1;
       try { var saved = JSON.parse(localStorage.getItem("fhthReadingSort") || "null"); if (saved && /^(name|value|changed)$/.test(saved.c)) { rsort = saved.c; rdir = saved.d === -1 ? -1 : 1; } } catch (e) { /* defaults */ }
+      // every row is one line, a long value is cut and opens with a click
+      var opened = {};
+      function openAttrs(key, cls) { return 'class="' + (cls ? cls + " " : "") + "line" + (opened[key] ? " open" : "") + '" data-dact="open" data-k="' + esc(key) + '"'; }
       function readingsTable(filter) {
-        var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || String(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); });
+        var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || plainValue(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); });
         keys.sort(function (a, b) {
           var r;
           if (rsort === "changed") r = String(dev.R[a].t || "").localeCompare(String(dev.R[b].t || ""));
-          else if (rsort === "value") r = String(dev.R[a].v).localeCompare(String(dev.R[b].v), undefined, { numeric: true, sensitivity: "base" });
+          else if (rsort === "value") r = plainValue(dev.R[a].v).localeCompare(plainValue(dev.R[b].v), undefined, { numeric: true, sensitivity: "base" });
           else r = 0;
           return (r || byName(a, b)) * rdir;
         });
@@ -2385,66 +4549,98 @@
           return '<th class="sortable' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-dact="rsort" data-col="' + col + '" title="' + esc(t("sortBy", { c: label })) + '">' + esc(label) +
             (on ? ic(rdir === 1 ? "chevron-up" : "chevron-down", "sm") : "") + "</th>";
         };
-        return '<table class="fhth-table fhth-readings"><colgroup><col class="ck"><col><col class="ct"></colgroup><tr>' + head("name", t("reading")) + head("value", t("value")) + head("changed", t("changed"), "t") + "</tr>" +
-          keys.map(function (k) {
-            return '<tr class="' + (ago(dev.R[k].t) < 60 ? "fresh" : "") + '"><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.R[k].v) +
-              '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(timeOf(dev.R[k].t)) + "</td></tr>";
+        return '<table class="fhth-table fhth-readings"><tr>' + head("name", t("reading")) + head("value", t("value"), "v") + head("changed", t("changed"), "t") + "</tr>" +
+          keys.map(function (k, i) {
+            var hist = History.has(dev, k);
+            return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + ' data-hold="' + esc(k) + '"><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + valueHtml(dev.R[k].v) +
+              '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(String(dev.R[k].t || "").slice(0, 19)) + "</td></tr>" + (hist && opened["r:" + k] ? '<tr class="hist" data-key="h:' + esc(k) + '" data-keep="1"><td colspan="3">' + Plots.hist(dev, [k], false) + "</td></tr>" : "");
           }).join("") + "</table>";
       }
       function attrRows() {
-        var help = ATTR_HELP[LANG];
-        var rowsHtml = Object.keys(dev.A).sort(byName).map(function (a) {
-          if (attrEdit === a) return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><input class="fhth-field" data-dact="attrval" value="' + esc(dev.A[a]) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave" data-attr="' + esc(a) + '">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
-          return '<div class="fhth-attrrow"><div class="k" title="' + esc(a) + '">' + esc(a) + '</div><div><span class="fhth-attrval">' + esc(dev.A[a]) + "</span>" + (help[a] ? ' <span class="help">· ' + esc(help[a]) + "</span>" : "") +
-            '</div><div class="tools"><button title="' + esc(t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
+        var helpOf = function (a) { return docs ? docs.short(a) : ATTR_HELP[LANG][a]; };
+        var names = Object.keys(dev.A).sort(byName), parts = [[], [], []];
+        names.forEach(function (a) { parts[ATTR_SHOW.test(a) ? 0 : ATTR_EVENTS.test(a) ? 1 : 2].push(a); });
+        // a few attributes need no headings
+        var heads = names.length > 5 && parts.filter(function (p) { return p.length; }).length > 1;
+        var rowsHtml = parts.map(function (p, i) {
+          return (heads && p.length ? '<h3 class="fhth-attrgroup">' + esc(t("attrGroups")[i]) + "</h3>" : "") + p.map(function (a) {
+            var val = String(dev.A[a]), code = /^\s*\{|\n|[{;$]/.test(val);
+            return "<div " + openAttrs("a:" + a, "fhth-attrrow") + '><div class="k" title="' + esc(a) + '"><b>' + esc(a) + "</b>" + (helpOf(a) ? ' <span class="help">' + esc(helpOf(a)) + "</span>" : "") +
+              '</div><div class="v' + (code ? " code" : "") + '"><span class="fhth-attrval">' + esc(val) + '</span></div><div class="tools"><button title="' + esc(t("edit")) + '" aria-label="' + esc(a + ": " + t("edit")) + '" data-dact="attredit" data-attr="' + esc(a) + '">' + ic("pencil", "sm") + '</button><button title="deleteattr" aria-label="deleteattr ' + esc(a) + '" data-dact="attrdel" data-attr="' + esc(a) + '">' + ic("trash-2", "sm") + "</button></div></div>";
+          }).join("");
         }).join("");
-        if (attrEdit === "+") {
-          var names = String(dev.attrsList).split(" ").map(function (w) { return w.split(":")[0]; }).filter(Boolean);
-          rowsHtml += '<div class="fhth-attrrow"><input class="fhth-field" list="fhth-attrnames" data-dact="attrname" placeholder="' + esc(t("addAttr")) + '"><datalist id="fhth-attrnames">' +
-            names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(help[n] || "") + "</option>"; }).join("") + '</datalist><input class="fhth-field" data-dact="attrval" placeholder="' + esc(t("value")) + '"><div class="tools"><button class="fhth-btn sm primary" data-dact="attrsave">' + ic("check", "sm") + '</button><button class="fhth-btn sm" data-dact="attrcancel">' + ic("x", "sm") + "</button></div></div>";
-        }
         return rowsHtml || '<div class="fhth-empty">–</div>';
       }
       var rawDef = "";
       // list -r also prints setstate lines (reading values), the definition card shows only define and attr
       function cleanRaw(text) { return String(text || "").split("\n").filter(function (l) { return !/^setstate\s/.test(l); }).join("\n").trim(); }
+      // without the backslashes that only fhem.cfg needs at the end of a line
       function rawHtml() {
-        return esc(rawDef).replace(/^(defmod|define|attr|setstate|setreading)\s+(\S+)/gm, '<span class="kw">$1</span> <span class="nm">$2</span>')
-          .replace(/^(<span class="kw">attr<\/span> <span class="nm">\S+<\/span>\s+\S+)\s+(.+)$/gm, '$1 <span class="st">$2</span>');
+        var more = false, value = false;
+        return rawDef.split("\n").map(function (line) {
+          var text = line.replace(/\\$/, ""), m = !more && text.match(/^(defmod|define|attr|setreading)(\s+)(\S+)(\s+\S+)?([^]*)$/), out;
+          if (m) {
+            value = m[1] === "attr";
+            out = '<span class="kw">' + m[1] + "</span>" + m[2] + '<span class="nm">' + esc(m[3]) + "</span>" + esc(m[4] || "") + (value ? '<span class="st">' + esc(m[5]) + "</span>" : esc(m[5]));
+          } else out = value ? '<span class="st">' + esc(text) + "</span>" : esc(text);
+          more = text !== line;
+          return out;
+        }).join("\n");
       }
-      function tabContent() {
-        if (tab === "values") return '<div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label><button class="fhth-btn sm" data-dact="refresh">' + ic("refresh-cw", "sm") + '</button><a class="fhth-btn sm ghost" target="_blank" href="' + esc(fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type)) + '">' + ic("circle-help", "sm") + " " + esc(t("helpFor", { t: dev.type })) + '</a></div><div class="fhth-rtable">' + readingsTable("") + "</div>";
-        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("addAttr")) + "</button></div>" + attrRows();
-        if (tab === "internals") return '<table class="fhth-table fhth-readings"><colgroup><col class="ck"><col></colgroup><tr><th>' + esc(t("internals")) + "</th><th>" + esc(t("value")) + "</th></tr>" +
-          Object.keys(dev.I).sort(byName).map(function (k) { return '<tr><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + esc(dev.I[k]) + "</td></tr>"; }).join("") + "</table>";
-        if (tab === "def") return '<div class="fhth-tabtools"><span class="faint" style="font-size:12px">' + esc(t("likeCfg")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre>";
-        if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(ev.value) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
+      function secBody(tab) {
+        if (tab === "values") return (Object.keys(dev.R).length < 9 ? "" : '<div class="fhth-tabtools">' + '<label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label>' + '<button class="fhth-btn sm" data-dact="refresh" title="' + esc(t("refresh")) + '" aria-label="' + esc(t("refresh")) + '">' + ic("refresh-cw", "sm") + '</button><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed" title="' + esc(t("sortBy", { c: t("changed") })) + '" aria-label="' + esc(t("sortBy", { c: t("changed") })) + '">' + ic("clock", "sm") + '</button></div>') + '<div class="fhth-rtable">' + readingsTable("") + "</div>";
+        if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:var(--fs-s)">' + esc(t(mouse() ? "attrHintDbl" : "attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("attrAdd")) + "</button></div>" + attrRows();
+        if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
+          Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + (isHtml(dev.I[k]) ? valueHtml(dev.I[k]) : esc(dev.I[k])) + "</td></tr>"; }).join("") + "</table>";
+        if (tab === "def") return '<div class="fhth-defbox"><div class="fhth-deftools"><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre></div>";
+        if (tab === "help") return '<div class="fhth-doc">' + (docs ? docs.html || "<p>" + esc(t("helpNone", { t: dev.fhempy || dev.type })) + "</p>" : "<p>" + esc(docsWhy || t("helpLoading")) + "</p>") + "</div>";
+        if (tab === "changes") return '<div class="fhth-chgs"></div>';
+        if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(plainValue(ev.value)) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
         return "";
       }
-      function tabsHtml() {
-        var tabs = [["values", t("values"), Object.keys(dev.R).length], ["attrs", t("attributes"), Object.keys(dev.A).length], ["internals", t("internals")],
-          ["def", ic("code", "sm") + " " + esc(t("definition"))], ["events", t("eventsTab")], ["history", t("history")]];
-        return '<div class="fhth-tabs">' + tabs.map(function (x) { return '<button class="' + (tab === x[0] ? "on" : "") + '" data-dact="tab" data-tab="' + x[0] + '">' + (x[0] === "def" ? x[1] : esc(x[1])) + (x[2] !== undefined ? " <em>" + x[2] + "</em>" : "") + "</button>"; }).join("") + "</div>";
+      // like the groups of a room: a bar with a name, below it one line per value
+      var SECS = [["values", "activity", "values"], ["attrs", "tag", "attributes"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["internals", "info", "internals"], ["def", "code", "definition"], ["changes", "history", "chg"], ["help", "circle-help", "helpTitle"]];
+      function secHtml(x) {
+        var n = x[0] === "values" ? Object.keys(dev.R).length : x[0] === "attrs" ? Object.keys(dev.A).length : x[0] === "internals" ? Object.keys(dev.I).length : x[0] === "help" ? esc(dev.fhempy || dev.type) : "";
+        if (x[0] === "values" && !n) return "";
+        if (x[0] === "history" && !(historyLines && historyLines.length)) return "";
+        return '<button class="fhth-sech" data-dact="sec" data-sec="' + x[0] + '" aria-expanded="' + !!open[x[0]] + '">' + ic(x[1]) + "<h2>" + esc(t(x[2])) + '</h2><span class="sum">' + n + "</span>" + ic(open[x[0]] ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+          (open[x[0]] ? '<div class="fhth-secbody">' + secBody(x[0]) + "</div>" : "");
       }
       // header, page of the module (e.g. the plot of an SVG), control, then the
-      // tabs with "today" and "used in" beside them; attributes and the raw
-      // definition live in their tabs only
-      box.innerHTML = '<div class="fhth-card fhth-devhead"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
-        '<div class="fhth-ctlslot"></div><div class="fhth-devcols"><div class="fhth-card fhth-tabcard" style="overflow:hidden"></div><div class="fhth-devside"></div></div>';
+      // sections with "today" and "used in" beside them
+      box.innerHTML = '<div class="fhth-devhead"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
+        '<div class="fhth-ctlslot"></div><section class="fhth-g fhth-why" hidden></section><div class="fhth-devcols"><div class="fhth-secs">' + SECS.map(function (x) { return '<section class="fhth-g" data-secbox="' + x[0] + '"></section>'; }).join("") + '</div><div class="fhth-devside"></div></div>';
       if (modContent) {
         var modCard = q(".fhth-modpage", box);
+        if (Plots.is(dev)) {
+          // the plot is drawn here, the plot editor of FHEMWEB stays below it
+          qa(".SVGplot, .SVGlabel, [data-name$=svgZoomControl]", modContent).forEach(function (n) { if (!n.closest("form")) n.remove(); });
+          modCard.innerHTML = Plots.bar() + Plots.card(dev, false);
+          modCard.classList.add("plot");
+        }
         modCard.appendChild(modContent);
-        // fhempy devices bring only hidden help and scripts: no empty card
-        requestAnimationFrame(function () { if (modContent.getBoundingClientRect().height < 6) modCard.remove(); });
+        Plots.mount(modCard);
+        // fhempy devices often bring only hidden help and scripts, others fill their part later: no card while it is empty
+        var fill = function () { modCard.classList.toggle("empty", modContent.getBoundingClientRect().height < 6); };
+        if (window.ResizeObserver) new window.ResizeObserver(fill).observe(modContent);
+        requestAnimationFrame(fill);
       }
       function drawHead() { redrawInto(q(".fhth-devhead", box), headHtml()); }
       // the command line keeps what was typed
       function drawControl() {
-        var slot = q(".fhth-ctlslot", box), form = q(".fhth-cmdform", slot), typed = form && q(".val", form), keep = typed && slot.contains(document.activeElement) && document.activeElement.closest(".fhth-cmdform");
+        var slot = q(".fhth-ctlslot", box), form = q(".fhth-cmdform", slot), typed = form && q(".val, .fhth-range", form), keep = typed && slot.contains(document.activeElement) && document.activeElement.closest(".fhth-cmdform");
         if (keep) form.setAttribute("data-keep", "1");
         redrawInto(slot, controlHtml());
         if (keep) form.removeAttribute("data-keep");
+      }
+      function pickCmd(c) {
+        cmdSel = c;
+        if (document.activeElement && document.activeElement.closest(".fhth-cmdform")) document.activeElement.blur();
+        drawControl();
+        var v = c && window.innerWidth > 820 && q(".fhth-cmdform .val", box);
+        if (v) v.focus();
       }
       function drawSide2() {
         var side = todayHtml() + usesHtml();
@@ -2452,11 +4648,48 @@
         q(".fhth-devcols", box).classList.toggle("single", !side);
       }
       function drawLeft() { drawControl(); drawSide2(); }
-      function drawTabs() { q(".fhth-tabcard", box).innerHTML = tabsHtml() + '<div class="fhth-tabbody">' + tabContent() + "</div>"; }
-      function drawAttrs() { if (tab === "attrs") drawTabs(); }
-      function drawRaw() { if (tab === "def") drawTabs(); }
-      function focusAttrInput() { var inp = q(".fhth-tabbody .fhth-attrrow input", box); if (inp) inp.focus(); }
-      drawHead(); drawLeft(); drawTabs();
+      // the last change and its cause, earlier ones on a tap
+      var whyOpen = false, whyState = stateText(dev);
+      function drawWhy() {
+        var at = q(".fhth-why", box), list = Why.known(dev), many = !!list && list.length > 1;
+        at.hidden = !Why.asks(dev) || !!list && !list.length;
+        if (at.hidden) return;
+        redrawInto(at, "<header>" + ic("circle-help") + "<h2>" + esc(t("why")) + "</h2></header>" + (list ? (whyOpen ? list : list.slice(0, 1)).map(function (x) { return Why.row(x, true); }).join("") : '<div class="fhth-whyrow wait"></div>') +
+          (many ? '<button class="fhth-allcmds" data-dact="why" aria-expanded="' + whyOpen + '">' + esc(t(whyOpen ? "whyLess" : "whyMore")) + ic(whyOpen ? "chevron-up" : "chevron-down", "sm") + "</button>" : ""));
+      }
+      function loadWhy() { if (S.visit === visit && Why.asks(dev)) Why.load(dev).then(function () { if (S.visit === visit) drawWhy(); }, function () { return null; }); }
+      // the cause is stored a moment after the change
+      var whyLater = debounce(loadWhy, 1200);
+      function drawSec(id) { var at = q('[data-secbox="' + id + '"]', box); at.innerHTML = secHtml(SECS.filter(function (x) { return x[0] === id; })[0]); at.hidden = !at.firstChild; at.classList.toggle("closed", !open[id]); if (id === "values") Plots.mount(at); if (id === "changes") drawChanges(at); }
+      var edits = null;
+      function drawChanges(at) { edits = open.changes && !S.early ? Edits.list(q(".fhth-chgs", at), name, function () { reloadDev(); }) : null; }
+      function drawSecs() { SECS.forEach(function (x) { drawSec(x[0]); }); }
+      function drawReadings() {
+        var at = q(".fhth-rtable", box), f = q("[data-dact=rfilter]", box);
+        if (!at) return;
+        redrawInto(at, readingsTable(f ? f.value.toLowerCase() : ""));
+        Plots.mount(at);
+      }
+      function drawAttrs() { drawSec("attrs"); }
+      function drawRaw() { if (open.def) drawSec("def"); }
+      // the help is read from FHEM when a section needs it
+      function loadDocs() {
+        if (docs || !(open.attrs || open.help || Object.keys(dev.sets).length)) return;
+        docsWhy = "";
+        Help.of(dev).then(function (d) { docs = d; }, function () { docsWhy = t("helpFailed"); }).then(function () {
+          if (S.visit !== visit) return;
+          drawControl();
+          if (open.attrs) drawAttrs();
+          if (open.help) drawSec("help");
+        });
+      }
+      drawHead(); drawLeft(); drawWhy(); drawSecs();
+      if (S.early) return null;
+      own.then(loadWhy, function () { return null; });
+      // the long help texts last, they keep FHEM busy while the curves wait
+      var rest = function () { setTimeout(function () { if (S.visit === visit) loadDocs(); }, open.attrs || open.help ? 0 : 500); };
+      own.then(rest, rest);
+      History.load(dev).then(function () { if (S.visit === visit) drawReadings(); });
       var loadRaw = function () { cmd("list -r " + name).then(function (text) { rawDef = cleanRaw(text); drawRaw(); }, function () { return null; }); };
       loadRaw();
       usesOf(name).then(function (list) {
@@ -2469,73 +4702,156 @@
         cmd("get " + fileLog.Name + " - - " + day + " " + day + "_24:00:00 4:" + name + "\\x3a.*").then(function () { return cmd("get " + fileLog.Name + " - - " + day + " " + day + "_24:00:00"); }).then(function (text) {
           historyLines = String(text || "").split("\n").filter(function (l) { return l.indexOf(" " + name + " ") > 0; });
           drawSide2();
-          if (tab === "history") drawTabs();
+          drawSec("history");
         });
       }).catch(function () { return null; });
       S.listeners.push(function (names) {
         if (!names[name]) return;
         drawHead();
         drawControl();
-        if (tab === "values") {
-          var f = q("[data-dact=rfilter]", box);
-          redrawInto(q(".fhth-rtable", box), readingsTable(f ? f.value.toLowerCase() : ""));
+        if (stateText(dev) !== whyState) { whyState = stateText(dev); whyLater(); }
+        if (open.values) {
+          drawReadings();
         }
       });
       S.eventListeners.push(function (ev) {
         if (ev.name !== name) return;
         devEvents.unshift(ev);
-        if (tab === "events") drawTabs();
+        if (open.events) drawSec("events");
       });
       box.addEventListener("input", function (e) {
-        if (e.target.matches("[data-dact=rfilter]")) q(".fhth-rtable", box).innerHTML = readingsTable(e.target.value.toLowerCase());
+        if (e.target.matches("[data-dact=rfilter]")) drawReadings();
+        if (e.target.matches(".fhth-cmdform .fhth-range")) q("output", e.target.parentNode).textContent = fmtNum(num(e.target.value), 1);
       });
       bindRanges(box, function (r) { setCommand(dev, r.getAttribute("data-set") + " " + r.value); });
       box.addEventListener("change", function (e) {
-        if (e.target.matches("[data-dact=pickset]")) {
-          selected = e.target.value;
-          var form = q(".fhth-cmdform", box), tmp = el("div", {}, cmdFormHtml());
-          form.replaceWith(tmp.firstChild);
-          var v = q(".fhth-cmdform .val", box); if (v) v.focus(); else q(".fhth-cmdform .cmd", box).focus();
-        }
+        if (e.target.matches("[data-websel]") && e.target.value) setCommand(dev, e.target.getAttribute("data-websel") + " " + e.target.value);
       });
       box.addEventListener("keydown", function (e) {
-        if (e.key === "Enter" && e.target.matches(".fhth-cmdform .val")) q("[data-dact=run]", box).click();
-        if (e.key === "Enter" && e.target.matches(".fhth-attrrow input")) { var b = q("[data-dact=attrsave]", box); if (b) b.click(); }
-        if (e.key === "Escape" && e.target.matches(".fhth-attrrow input")) { attrEdit = null; drawAttrs(); }
+        if (e.key === "Enter" && e.target.matches(".fhth-cmdform .val")) q("[data-dact=run]", e.target.closest(".fhth-cmdform")).click();
       });
+      // the module looks at a change a moment later
+      var editsLater = debounce(function () { if (S.visit === visit && edits) edits.load(); }, 2500);
       function reloadDev() {
-        return loadDevices(name).then(function () { drawHead(); drawLeft(); drawTabs(); loadRaw(); }, function (e) { toast(whyText(e), true); });
+        return loadDevices(name).then(function () { drawHead(); drawLeft(); drawSecs(); loadRaw(); editsLater(); }, function (e) { toast(whyText(e), true); });
       }
+      // right click or long press on a reading
+      S.onHold = function (row, x, y) {
+        var r = row.getAttribute("data-hold"), at = { getBoundingClientRect: function () { return { top: y, bottom: y, right: x + 260 }; } };
+        if (!dev.R[r]) return;
+        var how = Eocr.state(dev, r), items = [{ icon: "copy", label: t("readCopy"), fn: function () { copyText(String(dev.R[r].v)); } }];
+        if (/(^|\s)event-on-change-reading(:|\s|$)/.test(dev.attrsList)) items.push(how === "other" ? { icon: "zap", label: t("eocrEdit"), fn: function () { attrDialog(dev, "event-on-change-reading", reloadDev); } }
+          : { icon: "zap", label: t(how === "on" ? "eocrOff" : "eocrOn"), fn: function () { switchEocr(r, how !== "on"); } });
+        if (!isNaN(ownTemp(dev)) && (dev.kind === "thermostat" ? CUR_TEMP : ["temperature"]).filter(function (k) { return dev.R[k]; })[0] === r) {
+          var off = hushed(dev, "temperature");
+          items.push({ icon: "thermometer", label: t(off ? "tempUse" : "tempNot"), fn: function () { ignore(dev, "temperature", !off); } });
+        }
+        if (Tiles.measures(r, dev.R[r].v)) ["inside", "outside"].forEach(function (w) {
+          if (S.tiles[w] !== name + ":" + r) items.push({ icon: "house", label: t(w === "inside" ? "tileUseIn" : "tileUseOut"), fn: function () { Tiles.choose(w, name + ":" + r); } });
+        });
+        if (History.missing(dev, r)) items.push({ icon: "chart-line", label: t("histRec"), fn: function () { recordReading(r); } });
+        items.push({ icon: "trash-2", danger: true, label: t("readDel"), fn: function () { deleteReading(r); } });
+        window.getSelection().removeAllRanges();
+        popMenu(at, items);
+      };
+      function switchEocr(r, on) {
+        var old = {};
+        ["event-on-update-reading", "event-on-change-reading"].forEach(function (a) { old[a] = String(dev.A[a] || ""); });
+        Eocr.store(dev, Eocr.plan(dev, r, on)).then(function (bad) {
+          return reloadDev().then(function () {
+            if (bad) toast(bad, true);
+            else if (Eocr.state(dev, r) !== (on ? "on" : "off")) toast(t("eocrNot"), true);
+            else toast(t(on ? "eocrOnDone" : "eocrOffDone", { r: r }), false, function () { Eocr.store(dev, old).then(function (b) { if (b) toast(b, true); reloadDev(); }); });
+          });
+        });
+      }
+      function recordReading(r) {
+        var redraw = function () { return History.load(dev).then(function () { if (S.visit === visit) drawReadings(); }); };
+        History.record(dev, r).then(function (undo) {
+          return redraw().then(function () {
+            toast(t("histRecDone", { r: r }), false, function () { cmd(undo).then(function (out) { if (String(out || "").trim()) toast(out, true); History.forget(); redraw(); }, function (e) { toast(whyText(e), true); }); });
+          });
+        }).catch(function (e) { toast(e.message || whyText(e), true); });
+      }
+      function deleteReading(r) {
+        confirmBox(t("readDelAsk", { r: r }), t("delete"), true).then(function (ok) {
+          if (!ok) return;
+          run("deletereading " + name + " " + r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), true).then(function (out) {
+            if (!/^Deleted reading/m.test(out)) { toast(out || t("readDelNot", { r: r }), true); return; }
+            reloadDev().then(function () { toast(t("readDelDone", { r: r })); });
+          });
+        });
+      }
+      var toggled = "";
+      box.addEventListener("dblclick", function (e) {
+        var row = e.target.closest(".fhth-attrrow"), rk = row && row.getAttribute("data-k");
+        if (!rk || !mouse() || e.target.closest(".tools")) return;
+        // the first of the two clicks has opened or closed the line
+        if (toggled === rk) { opened[rk] = !opened[rk]; row.classList.toggle("open", opened[rk]); }
+        toggled = "";
+        window.getSelection().removeAllRanges();
+        attrDialog(dev, rk.slice(2), reloadDev);
+      });
       S.onPageClick = function (e) {
         var a = e.target.closest("[data-dact]");
-        if (!a || !app.contains(a)) return;
+        if (!a || !e.own && !app.contains(a)) return;
         var act = a.getAttribute("data-dact");
         if (act === "toggle") { setCommand(dev, isOn(dev) ? "off" : "on"); }
+        else if (act === "why") { whyOpen = !whyOpen; drawWhy(); }
         else if (act === "quick") {
           var qc = a.getAttribute("data-cmd"), qw = qc.split(" ")[0];
-          if (qc.indexOf(" ") > 0 || !argNeeded(qw)) setCommand(dev, qc);
-          else { selected = qw; drawControl(); var v = q(".fhth-cmdform .val", box); if (v) v.focus(); }
+          if (qc.indexOf(" ") > 0 || direct(qw) || !dev.sets[qw]) setCommand(dev, qc);
+          else { cmdOpen = true; pickCmd(qw); }
+        }
+        else if (act === "open") {
+          if (e.target.closest(".fhth-rich a, .fhth-rich button, .fhth-rich input, .fhth-rich select, .fhth-rich [onclick]")) return; // the value's own
+          if (e.detail > 1) return; // double click
+          toggled = "";
+          if (String(window.getSelection()).length) return; // copying a value
+          var rk = a.getAttribute("data-k");
+          toggled = rk;
+          opened[rk] = !opened[rk];
+          a.classList.toggle("open", opened[rk]);
+          if (rk.indexOf("r:") === 0) drawReadings();
         }
         else if (act === "rsort") {
           var col = a.getAttribute("data-col");
           if (rsort === col) rdir = -rdir; else { rsort = col; rdir = col === "changed" ? -1 : 1; }
           try { localStorage.setItem("fhthReadingSort", JSON.stringify({ c: rsort, d: rdir })); } catch (e2) { /* full */ }
-          var rf = q("[data-dact=rfilter]", box);
-          q(".fhth-rtable", box).innerHTML = readingsTable(rf ? rf.value.toLowerCase() : "");
+          var bt = q(".fhth-bytime", box);
+          if (bt) bt.classList.toggle("on", rsort === "changed");
+          drawReadings();
         }
-        else if (act === "run") { var val = q(".fhth-cmdform .val", box); setCommand(dev, selected + (val && val.value !== "" ? " " + val.value : "")); }
-        else if (act === "tab") { tab = a.getAttribute("data-tab"); drawTabs(); }
+        else if (act === "direct") runCommand(a.getAttribute("data-cmd"));
+        else if (act === "cmdsel") pickCmd(cmdSel === a.getAttribute("data-cmd") ? "" : a.getAttribute("data-cmd"));
+        else if (act === "cmdinfo") { cmdInfo = cmdInfo === a.getAttribute("data-cmd") ? "" : a.getAttribute("data-cmd"); drawControl(); }
+        else if (act === "run") {
+          var cf = a.closest(".fhth-cmdform"), val = q(".val", cf), given = val ? val.value.trim() : "";
+          if (val && val.type === "color") given = given.replace("#", "");
+          runCommand(cf.getAttribute("data-cmd") + (given ? " " + given : ""));
+        }
+        else if (act === "allcmds") { cmdOpen = !cmdOpen; drawControl(); }
+        else if (act === "sec") {
+          var sn = a.getAttribute("data-sec");
+          open[sn] = !open[sn];
+          try { localStorage.setItem("fhthDevOpen", JSON.stringify(open)); } catch (e3) { /* full */ }
+          drawSec(sn);
+          loadDocs();
+        }
+        else if (act === "help") {
+          open.help = true;
+          drawSec("help");
+          loadDocs();
+          q('[data-secbox="help"]', box).scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        else if (act === "doc") {
+          var part = q('[data-doc="' + a.getAttribute("data-to") + '"]', box);
+          if (part) part.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
         else if (act === "refresh") reloadDev();
-        else if (act === "attredit") { attrEdit = a.getAttribute("data-attr"); drawAttrs(); focusAttrInput(); }
-        else if (act === "attradd") { attrEdit = "+"; tab = "attrs"; drawTabs(); focusAttrInput(); }
-        else if (act === "attrcancel") { attrEdit = null; drawAttrs(); }
-        else if (act === "attrsave") {
-          var row = a.closest(".fhth-attrrow");
-          var attrName = a.getAttribute("data-attr") || (q("[data-dact=attrname]", row) || {}).value;
-          var attrVal = (q("[data-dact=attrval]", row) || {}).value || "";
-          if (!attrName) return;
-          run("attr " + name + " " + attrName + " " + attrVal).then(function (out) { if (!isError(out)) { attrEdit = null; reloadDev(); } });
-        } else if (act === "attrdel") {
+        else if (act === "attredit") attrDialog(dev, a.getAttribute("data-attr"), reloadDev);
+        else if (act === "attradd") attrDialog(dev, "", reloadDev);
+        else if (act === "attrdel") {
           var an = a.getAttribute("data-attr");
           confirmBox("deleteattr " + name + " " + an + "?", t("delete"), true).then(function (ok) { if (ok) run("deleteattr " + name + " " + an).then(reloadDev); });
         } else if (act === "fav") {
@@ -2545,17 +4861,16 @@
             drawHead(); drawLeft();
             qa("[data-dact=fav]", app).forEach(function (b) { b.classList.toggle("on", fav()); });
           });
-        } else if (act === "rename") renameDialog(dev);
-        else if (act === "copy") copyDialog(dev);
+        }
         else if (act === "copydef") { copyText(rawDef); }
-        else if (act === "editdef") editDefDialog(dev, rawDef, reloadDev);
+        else if (act === "editdef") editDefDialog(dev, reloadDev);
         else if (act === "menu") deviceMenu(a, dev);
       };
       if (content) {
         content.classList.add("fhth-keep-hidden");
         app.appendChild(content);
       }
-      return function (light) { drawHead(); drawControl(); if (!light && !attrEdit) drawTabs(); };
+      return function (light) { drawHead(); drawControl(); if (!light) drawSecs(); rest(); };
     }
   }
   function sliderLabel(s) {
@@ -2589,11 +4904,23 @@
   }
 
   /* ---------- dialogs ---------- */
+  /* "back" on the phone closes this layer, the page below stays as it is */
+  function backCloses(ov) {
+    var shut = ov.fhthClose;
+    try { history.pushState({ fhthSheet: true, fhthY: window.scrollY }, "", location.href); ov.fhthPushed = true; } catch (e) { /* none */ }
+    var close = function (byBack) {
+      if (!ov.isConnected) return;
+      shut();
+      if (ov.fhthPushed && byBack !== true) { S.skipPop = true; history.back(); }
+    };
+    return ov.fhthClose = close;
+  }
+  function topLayer() { return qa(".fhth-overlay", app || document).pop(); }
   function overlay(inner, onClose) {
     var ov = el("div", { "class": "fhth-overlay" }, inner);
     (app || document.body).appendChild(ov);
     var close = function () { ov.remove(); document.removeEventListener("keydown", key, true); if (onClose) onClose(); };
-    var key = function (e) { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+    var key = function (e) { if (e.key === "Escape" && topLayer() === ov) { e.preventDefault(); e.stopImmediatePropagation(); ov.fhthClose(); } };
     document.addEventListener("keydown", key, true);
     ov.fhthClose = close;
     ov.addEventListener("mousedown", function (e) { if (e.target === ov) close(); });
@@ -2624,6 +4951,413 @@
     if (first) { first.focus(); if (first.select) first.select(); }
     return o;
   }
+  /* ---------- help texts ----------
+     FHEM knows the help of every module ("help <TYPE>") and of the common
+     attributes (commandref_frame), a fhempy module brings its README and the
+     help of its attributes with the page of the device. Read when needed and
+     kept until the page is loaded again. Only plain text elements are taken. */
+  var Help = (function () {
+    var kept = {};
+    var KEEP = { P: 1, UL: 1, OL: 1, LI: 1, B: 1, STRONG: 1, I: 1, EM: 1, CODE: 1, PRE: 1, H3: 1, H4: 1, TABLE: 1, THEAD: 1, TBODY: 1, TR: 1, TH: 1, TD: 1, DL: 1, DT: 1, DD: 1, BLOCKQUOTE: 1 };
+    var DROP = { SCRIPT: 1, STYLE: 1, IMG: 1, SVG: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, FORM: 1, INPUT: 1, BUTTON: 1, SELECT: 1, TEXTAREA: 1 };
+    var PART = /-(define|set|get|attr|attributes|readings|events)$/i;
+    function parse(text) { return new DOMParser().parseFromString(text, "text/html").body; }
+    function once(key, load) {
+      if (!kept[key]) kept[key] = load().catch(function (e) { delete kept[key]; throw e; });
+      return kept[key];
+    }
+    function page(path) {
+      return fetch(root + path, { credentials: "same-origin" }).then(function (r) { if (!r.ok) throw noAnswer("refused"); return r.text(); });
+    }
+    function clean(node) {
+      var out = "";
+      node.childNodes.forEach(function (n) {
+        if (n.nodeType === 3) { out += esc(n.nodeValue); return; }
+        if (n.nodeType !== 1) return;
+        var tag = n.nodeName.toUpperCase();
+        if (DROP[tag]) return;
+        if (tag === "BR") { out += "<br>"; return; }
+        if (tag === "A") {
+          var id = n.id || n.getAttribute("name") || "", href = n.getAttribute("href") || "";
+          if (id) out += '<span data-doc="' + esc(id) + '"></span>';
+          if (href.charAt(0) === "#") href = fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html" + href);
+          out += /^(https?:\/\/|\/)/i.test(href) ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + clean(n) + "</a>" : clean(n);
+          return;
+        }
+        if (tag === "H1" || tag === "H2") tag = "H3";
+        var name = tag.toLowerCase();
+        out += KEEP[tag] ? "<" + name + ">" + clean(n) + "</" + name + ">" : clean(n);
+      });
+      return out;
+    }
+    /* the texts of FHEM for this visit of the browser */
+    function stored(key, load) {
+      var id = "fhthHelp:" + root + ":" + LANG + ":" + key, text = null;
+      try { text = sessionStorage.getItem(id); } catch (e) { /* private mode */ }
+      if (text) return Promise.resolve(text);
+      return load().then(function (got) {
+        try { if (got) sessionStorage.setItem(id, got); } catch (e) { /* full */ }
+        return got;
+      });
+    }
+    function moduleDoc(type) {
+      return once("m:" + type, function () {
+        return stored(type, function () { return cmd("help " + type + " " + LANG); }).then(function (text) {
+          return /^(<html>)?\s*(No help found|Module .* not found|Unknown command)/i.test(text) || /No help found for module/i.test(text) ? null : parse(text);
+        });
+      });
+    }
+    function frame() {
+      return once("frame", function () { return stored("*", function () { return page("/docs/commandref_frame" + (LANG === "DE" ? "_DE" : "") + ".html"); }).then(parse); });
+    }
+    /* README and attribute texts of a fhempy module, out of the script of its page */
+    function fhempyDoc(dev) {
+      return once("f:" + dev.fhempy, function () {
+        return page("?detail=" + encodeURIComponent(dev.name) + "&fresh_ui=off").then(function (text) {
+          var readme = text.match(/#fhempyReadme"\)\.html\((".*")\);\s*$/m), conf = text.match(/var helpConfig = (\{.*\});\s*$/m), out = { body: null, attr: {}, set: {} };
+          try { if (readme) out.body = parse(JSON.parse(readme[1])); } catch (e) { /* no README */ }
+          try { if (conf) { var texts = JSON.parse(conf[1]); out.attr = texts.attr || {}; out.set = texts.set || {}; } } catch (e) { /* no texts */ }
+          return out;
+        });
+      });
+    }
+    /* older texts have no mark for every command: the list entry of the part
+       "Set" that starts with its name */
+    function listed(body, type, kind, name) {
+      var marks = qa("a[id], a[name]", body), of = function (a) { var m = (a.id || a.getAttribute("name")).slice(type.length).match(/^-?(define|set|get|attr|attributes|readings|events)$/i); return m && m[1].toLowerCase(); };
+      var from = marks.filter(function (a) { return of(a) === kind; })[0];
+      if (!from) return null;
+      var after = function (a, b) { return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); };
+      var to = marks.filter(function (a) { return after(from, a) && of(a) && of(a) !== kind; })[0];
+      return qa("li", body).filter(function (li) {
+        if (!after(from, li) || (to && !after(li, to))) return false;
+        var words = li.textContent.trim().split(/[\s:,(\[<]+/);
+        return words[0] === name || (words[0] === kind && words[2] === name);
+      })[0] || null;
+    }
+    /* the list entry of an attribute or a command, found like FHEMWEB does it */
+    function entry(body, type, attr, kind) {
+      if (!body) return null;
+      var safe = function (v) { return v.replace(/[^a-z0-9_-]/ig, "_"); }, list = qa("a[id], a[name]", body), hit = null;
+      (kind === "set" ? [type + "-set-" + attr, type + attr] : [type + "-attr-" + attr, type + attr, attr]).some(function (want) {
+        want = safe(want);
+        hit = list.filter(function (a) { return a.id === want || a.getAttribute("name") === want; })[0];
+        return !!hit;
+      });
+      if (!hit) hit = list.filter(function (a) {
+        var p = a.getAttribute("data-pattern");
+        try { return p && a.id.indexOf(type + "-" + (kind || "attr") + "-") === 0 && new RegExp("^(?:" + p + ")$").test(attr); } catch (e) { return false; }
+      })[0];
+      if (!hit) return kind && type ? listed(body, type, kind, attr) : null;
+      var isLi = function (n) { return n && n.nodeName === "LI"; }, next = hit.nextElementSibling;
+      while (next && next.nodeName === "A" && !next.textContent) next = next.nextElementSibling;
+      return isLi(next) ? next : isLi(hit.parentNode) ? hit.parentNode : isLi(hit.parentNode.nextElementSibling) ? hit.parentNode.nextElementSibling : null;
+    }
+    function plain(html) { return parse(html.replace(/<(br|li|p|ul|pre)>/g, " ")).textContent.replace(/\s+/g, " ").trim(); }
+    /* the entry without its first line, where that is only the name */
+    function withoutName(html, name) {
+      var i = html.indexOf("<br>");
+      return i >= 0 && plain(html.slice(0, i)).replace(/:$/, "") === name ? html.slice(i + 4).trim() : html;
+    }
+    function sentence(html, name) {
+      var i = html.indexOf("<br>"), head = i < 0 ? "" : plain(html.slice(0, i));
+      // the first line may be the syntax: "name <value>"
+      var text = head.split(/[\s:]/)[0] === name && plain(html.slice(i)) ? plain(html.slice(i)) : plain(html), end = /[.!?:](?=\s+[A-ZÄÖÜ]|\s*$)/g, m;
+      if (text.indexOf(name + " ") === 0 || text.indexOf(name + ":") === 0) text = text.slice(name.length).replace(/^[\s:,.–-]+/, "");
+      while ((m = end.exec(text))) if (!/(^|[\s(])(z\.\s?B|z\.\s?Bsp|bzw|ca|e\.g|i\.e|d\.h|etc)$/i.test(text.slice(0, m.index))) return text.slice(0, m.index);
+      return text;
+    }
+    function of(dev) {
+      var skip = function () { return null; };
+      return Promise.all([dev.fhempy ? fhempyDoc(dev) : moduleDoc(dev.type), frame().catch(skip), moduleDoc("FHEMWEB").catch(skip)]).then(function (d) {
+        var own = dev.fhempy ? d[0].body : d[0], cache = {};
+        function find(attr, set) {
+          var key = (set ? "s:" : "a:") + attr;
+          if (cache[key]) return cache[key];
+          var text = dev.fhempy ? d[0][set ? "set" : "attr"][attr] : "";
+          var mine = text ? parse(text) : dev.fhempy ? null : entry(own, dev.type, attr, set ? "set" : "attr");
+          // an entry with only the name is a link to the common text
+          var says = function (n) { return n && n.textContent.trim() !== attr ? n : null; };
+          var at = says(mine) || (set ? null : says(entry(d[1], "", attr)) || says(entry(d[2], "FHEMWEB", attr))), html = at ? withoutName(clean(at).trim(), attr) : "";
+          var known = (set ? SET_HELP : ATTR_HELP)[LANG][attr];
+          return (cache[key] = { own: !!mine, html: html, short: set ? sentence(html, attr) || known || "" : known || sentence(html, attr) });
+        }
+        var html = own ? clean(own).trim() : "";
+        return {
+          html: html ? jumps(own) + html : "",
+          cmd: function (c) { return find(c, true); },
+          full: function (a) { return find(a).html; },
+          short: function (a) { return find(a).short; },
+          own: function (a) { return find(a).own; }
+        };
+      });
+    }
+    /* Define, Set, Get ... of a long text with one tap */
+    function jumps(body) {
+      var seen = {}, list = qa("a[id], a[name]", body).filter(function (a) {
+        var m = (a.id || a.getAttribute("name")).match(PART), k = m && m[1].toLowerCase().replace("attributes", "attr");
+        if (!k || seen[k]) return false;
+        return (seen[k] = true);
+      }).map(function (a) {
+        var id = a.id || a.getAttribute("name"), k = id.match(PART)[1].toLowerCase().replace("attributes", "attr");
+        return '<button class="fhth-chip" data-dact="doc" data-to="' + esc(id) + '">' + esc({ define: "Define", set: "Set", get: "Get", attr: t("attributes"), readings: "Readings", events: t("eventsTab") }[k]) + "</button>";
+      });
+      return list.length > 1 ? '<div class="fhth-chips">' + list.join("") + "</div>" : "";
+    }
+    return { of: of };
+  })();
+
+  /* ---------- set an attribute ----------
+     First what (list with explanations, search in names and texts), then the
+     value with the fitting input, suggestions and the help text of FHEM. */
+  // the parts of the list of attributes: how a device is shown, its values and events, all others
+  var ATTR_SHOW = /^(alias|room|group|icon|devStateIcon|devStateStyle|stateFormat|webCmd|webCmdLabel|cmdIcon|sortby|widgetOverride|showtime|column|genericDeviceType|comment)$/;
+  var ATTR_EVENTS = /^(event-|timestamp-on-|DbLog|userReadings$|oldreadings|suppressReading$|verbose$)/;
+  var ATTR_OFTEN = ["alias", "room", "group", "icon", "webCmd", "devStateIcon", "stateFormat", "event-on-change-reading", "comment", "sortby"];
+  function attrSpecs(dev) {
+    var specs = {};
+    String(dev.attrsList).split(/\s+/).filter(Boolean).forEach(function (w) {
+      var i = w.indexOf(":");
+      specs[i < 0 ? w : w.slice(0, i)] = i < 0 ? "" : w.slice(i + 1);
+    });
+    return specs;
+  }
+  /* choices of an attribute: fixed ones of its widget or suggestions from this house */
+  function attrChoices(dev, attr, spec) {
+    if (!spec && /^(disable|useSetExtensions|showtime)$/.test(attr)) spec = "0,1"; // some modules name no choices
+    var word = spec.split(",")[0], list = spec.split(",").filter(Boolean), out = { items: [], sep: "", fixed: false, long: /^textField-long/.test(spec) };
+    var readings = Object.keys(dev.R).filter(function (r) { return r.charAt(0) !== "."; }).sort(byName);
+    if (attr === "room") { out.items = Object.keys(S.byRoom).filter(function (r) { return !isTechnical(r); }).sort(byName); out.sep = ","; }
+    else if (attr === "group") {
+      var seen = {}, rooms = String(dev.A.room || "").split(",");
+      rooms.forEach(function (r) { (S.byRoom[r.trim()] || []).forEach(function (n) { String((S.devices[n] || { A: {} }).A.group || "").split(",").forEach(function (g) { if (g.trim()) seen[g.trim()] = true; }); }); });
+      out.items = Object.keys(seen).sort(byName);
+      out.sep = ",";
+    }
+    else if (attr === "webCmd") { out.items = Object.keys(dev.sets).sort(byName); out.sep = ":"; }
+    else if (attr === "stateFormat") { out.items = readings; out.sep = " "; }
+    else if (/^(event-on-(change|update)-reading|timestamp-on-change-reading|oldreadings|event-aggregator)$/.test(attr)) {
+      if (attr !== "event-aggregator") { out.items = [".*"].concat(readings); out.sep = ","; }
+    }
+    else if (/^multiple(-strict)?$/.test(word)) { out.items = list.slice(1); out.sep = ","; }
+    else if (/^(select|selectnumbers|uzsuToggle|uzsuSelect)$/.test(word)) { if (word !== "selectnumbers") { out.items = list.slice(1); out.fixed = true; } }
+    else if (spec && !/^(textField|slider|knob|colorpicker|time|sortable|bitfield|widgetList|iconRadio|iconButtons|iconLabel|iconSwitch|noArg|uzsu)/.test(word)) { out.items = list; out.fixed = true; }
+    return out;
+  }
+  /* editor with colours for code (fresh_ui_code.js), loaded with the first attribute */
+  function codeEditor() { return partFile("fresh_ui_code.js", CODE_HASH, "freshUiCode"); }
+  /* ---------- preview of devStateIcon ----------
+     FHEMWEB draws the state cell with the text of the editor. The attribute
+     holds it only while the cell is drawn (local), nothing is saved and no
+     event is sent. Code gets one second, its errors come back instead of
+     going to the log. */
+  // unfinished code must not switch anything just because someone types
+  var RUNS = /`|\bqx\b|\b(?:fhem|system|exec|unlink|kill|open|DoSet|DoTrigger|Command\w+|Analyze\w*Command\w*|HttpUtils_\w+|BlockingCall|InternalTimer|FileWrite|readings(?:Single|Bulk)Update\w*|setKeyValue)\s*\(|\b(?:fhem|system|exec|unlink)\s+["'$]/;
+  function askPreview(name, value) {
+    return cmd(fhemArg("{ my ($n, $v) = ('" + name + "', '" + value.replace(/[\\']/g, "\\$&") + "'); my ($h, @e) = ('');" +
+      " { no warnings; local $attr{$n}{devStateIcon} = $v; local *main::Log3 = sub { push(@e, $_[2]) if($_[1] < 2) }; local *main::Log = sub { push(@e, $_[1]) if($_[0] < 2) };" +
+      " local $SIG{ALRM} = sub { die(\"timeout\\n\") }; alarm(1); $h = eval { (FW_devState($n, ''))[2] }; push(@e, $@) if($@); alarm(0); }" +
+      " toJSON([$h, @e]) }")).then(function (text) { return JSON.parse(text); });
+  }
+  function dsiPreview(dev, stored, read, mark) {
+    var box = el("div", { "class": "fhth-pv", role: "status" }, '<div class="hd"><b>' + esc(t("pvTitle")) + '</b><span></span></div><div class="pic" inert></div><div class="msg"></div><button type="button" class="fhth-chip" hidden>' + esc(t("pvRun")) + "</button>");
+    var pic = q(".pic", box), msg = q(".msg", box), btn = q("button", box), timer = 0, busy = false, again = false, slow = "", shown = null, before = 0;
+    function tell(text, wrong, lines) { msg.textContent = text; box.classList.toggle("bad", !!wrong); mark(lines || []); }
+    function draw(out) {
+      var err = String(out[1] || "").replace(/^devStateIcon \S+: /, "").trim(), at = /^([\s\S]*?) at \(eval \d+\) line (\d+)/.exec(err);
+      if (err === "timeout") { slow = shown; tell(t("pvSlow"), true); btn.hidden = false; return; }
+      slow = "";
+      // the last good picture stays, FHEMWEB only sends the default icon here
+      if (err) {
+        // the answer belongs to the text that was sent, spaces before it were cut off
+        var lines = (err.match(/at \(eval \d+\) line \d+/g) || []).map(function (m) { return +/\d+$/.exec(m)[0] + before; });
+        tell(at ? t("pvLine", { n: +at[2] + before, e: at[1] }) : err.split("\n")[0], true, lines);
+        return;
+      }
+      pic.innerHTML = String(out[0] || "");
+      FhemIcons.watch(pic);
+      qa("[id], [informId]", pic).forEach(function (n) { n.removeAttribute("id"); n.removeAttribute("informId"); });
+      tell(q("svg, img", pic) || /\S/.test(shown) && /^\s*\{/.test(shown) ? "" : t("pvNone"));
+    }
+    function ask(force) {
+      clearTimeout(timer);
+      if (!box.isConnected) { stop(); return; }
+      var text = read(), value = text.trim(), now = S.devices[dev.name] || dev;
+      q(".hd span", box).textContent = t("pvState", { s: String(now.I.STATE || "–") });
+      btn.hidden = true;
+      if (!value) { pic.textContent = ""; tell(""); return; }
+      // stored code is run by FHEMWEB with every page anyway
+      if (!force && value !== stored() && (slow || RUNS.test(value))) { if (!slow) tell(t("pvAsk")); btn.hidden = false; return; }
+      if (busy) { again = true; return; }
+      busy = true;
+      shown = value;
+      before = /^\s*/.exec(text)[0].split("\n").length - 1;
+      if (!box.classList.contains("bad")) tell("");
+      askPreview(dev.name, value).then(draw, function () { tell(t("pvOff"), true); }).then(function () {
+        busy = false;
+        if (again) { again = false; ask(); }
+      });
+    }
+    function live(names) { if (names[dev.name]) soon(); }
+    function soon() { clearTimeout(timer); timer = setTimeout(ask, 350); }
+    function stop() { clearTimeout(timer); S.listeners = S.listeners.filter(function (fn) { return fn !== live; }); }
+    btn.addEventListener("click", function () { ask(true); });
+    S.listeners.push(live);
+    setTimeout(ask, 0);
+    return { el: box, soon: soon };
+  }
+  // FHEM itself reads these with line breaks, other modules say it with textField-long
+  var ATTR_LINES = /^(devStateIcon|stateFormat|userReadings|eventMap|Css)$/;
+  function attrDialog(dev, attr, after) {
+    var specs = attrSpecs(dev), names = Object.keys(specs), docs = null, picked = 0, found = [], gone = false;
+    var wide = window.innerWidth > 820; // no keyboard over the list on the phone
+    var o = overlay('<div class="fhth-palette fhth-attrdlg" role="dialog" aria-modal="true" aria-label="' + esc(t("attrAdd")) + '"></div>', function () { gone = true; });
+    var dlg = q(".fhth-attrdlg", o.el);
+    Help.of(dev).then(function (d) { docs = d; if (!gone) { if (attr) drawHelp(); else drawList(); } }, function () { if (!gone && attr) drawHelp(true); });
+    codeEditor().catch(function () { return null; }); // without it the plain field stays
+    function short(a) { return docs ? docs.short(a) : ATTR_HELP[LANG][a] || ""; }
+
+    function pickStep() {
+      attr = "";
+      dlg.innerHTML = '<div class="fhth-palin">' + ic("search") + '<input type="text" autocomplete="off" placeholder="' + esc(t("attrSearch")) + '" aria-label="' + esc(t("attrSearch")) + '"><button class="fhth-iconbtn" data-a="close" aria-label="' + esc(t("cancel")) + '">' + ic("x", "sm") + '</button></div><div class="fhth-pallist"></div>';
+      picked = 0;
+      drawList();
+      if (wide) q("input", dlg).focus();
+    }
+    function drawList() {
+      var text = q(".fhth-palin input", dlg).value.trim(), low = text.toLowerCase(), groups;
+      var rank = function (a) { var n = a.toLowerCase(); return n === low ? 0 : n.indexOf(low) === 0 ? 1 : n.indexOf(low) > 0 ? 2 : short(a).toLowerCase().indexOf(low) >= 0 ? 3 : docs && docs.full(a).toLowerCase().indexOf(low) >= 0 ? 4 : 9; };
+      if (low) {
+        groups = [["", names.filter(function (a) { return rank(a) < 9; }).sort(function (a, b) { return rank(a) - rank(b) || byName(a, b); })]];
+        if (!groups[0][1].length && /^[\w.-]+$/.test(text)) groups = [[t("attrNone"), [text]]];
+      } else {
+        var often = ATTR_OFTEN.filter(function (a) { return names.indexOf(a) >= 0; }), rest = names.filter(function (a) { return often.indexOf(a) < 0; }).sort(byName);
+        var own = rest.filter(function (a) { return docs && docs.own(a); });
+        groups = [[t("attrOften"), often], [t("attrOwn", { t: dev.fhempy || dev.type }), own], [t("attrOther"), rest.filter(function (a) { return own.indexOf(a) < 0; })]];
+      }
+      found = [];
+      var html = groups.filter(function (g) { return g[1].length; }).map(function (g) {
+        return '<div class="fhth-palgrp">' + (g[0] ? '<div class="gl">' + esc(g[0]) + "</div>" : "") + g[1].map(function (a) {
+          var i = found.push(a) - 1, now = dev.A[a];
+          return '<button class="fhth-palitem' + (low && i === picked ? " sel" : "") + '" data-attr="' + esc(a) + '"><div class="tx"><div class="t">' + esc(specs[a] === undefined ? t("attrUse", { a: a }) : a) + '</div><div class="d">' + esc(short(a)) + "</div></div>" +
+            (now !== undefined ? '<div class="r"><span class="now">' + esc(now) + "</span></div>" : "") + ic("chevron-right", "sm") + "</button>";
+        }).join("") + "</div>";
+      }).join("");
+      q(".fhth-pallist", dlg).innerHTML = html || '<div class="fhth-empty">' + esc(t("attrNone")) + "</div>";
+    }
+
+    var ch = null, own = false, ed = null, pv = null;
+    /* the plain field becomes the large editor when the value is code or long */
+    function useEditor(a, now) {
+      codeEditor().then(function (code) {
+        var f = field();
+        if (gone || attr !== a || !f || ed || (code.lang(a, f.value) === "text" && f.nodeName !== "TEXTAREA")) return;
+        var active = document.activeElement === f, typed = f.value !== now, box = el("div");
+        f.replaceWith(box);
+        ed = code.editor(box, { attr: a, value: f.value, label: t("value"), say: t });
+        dlg.classList.add("code");
+        field().placeholder = f.placeholder;
+        drawPick();
+        if (a === "devStateIcon") {
+          var kept = code.format(now, code.lang(a, now), a);
+          pv = dsiPreview(dev, function () { return kept; }, function () { return field().value; }, ed.mark);
+          box.after(pv.el);
+        }
+        if (active) { field().focus({ preventScroll: true }); var at = typed ? field().value.length : 0; field().setSelectionRange(at, at); }
+      }, function () { /* the plain field stays */ });
+    }
+    function valueStep(a) {
+      attr = a;
+      var now = dev.A[a] === undefined ? "" : String(dev.A[a]);
+      ch = attrChoices(dev, a, specs[a] || "");
+      own = !ch.fixed || (now !== "" && ch.items.indexOf(now) < 0);
+      var long = ch.long || now.length > 60 || now.indexOf("\n") >= 0;
+      ed = pv = null;
+      dlg.classList.remove("code");
+      dlg.innerHTML = '<form><div class="fhth-attrhead"><button type="button" class="fhth-iconbtn" data-a="back" aria-label="' + esc(t("back")) + '">' + ic("arrow-left", "sm") + '</button><div><h2></h2><p></p></div></div><div class="fhth-attrbody">' +
+        '<div class="fhth-attrpick"></div>' + (long ? '<textarea class="fhth-field" name="v" rows="4"></textarea>' : '<input class="fhth-field" name="v" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">') +
+        '<div class="fhth-attrerr" role="alert"></div><details class="fhth-attrhelp"' + (wide || !long ? " open" : "") + "><summary>" + esc(t("helpTitle")) + '</summary><div class="fhth-doc"></div></details></div><div class="foot"><button type="button" class="fhth-btn" data-a="close">' + esc(t("cancel")) + '</button><button type="submit" class="fhth-btn primary">' + esc(t("attrSaveBtn")) + "</button></div></form>";
+      q("h2", dlg).textContent = a;
+      var f = field();
+      f.value = now;
+      f.setAttribute("aria-label", t("value"));
+      f.placeholder = a === "alias" ? dev.alias : t("value");
+      drawPick();
+      drawHelp();
+      if (own && wide) { f.focus(); f.setSelectionRange(now.length, now.length); }
+      if (own) useEditor(a, now);
+    }
+    function field() { return q("[name=v]", dlg); }
+    function parts() { return field().value.split(ch.sep || "\u0000").map(function (v) { return v.trim(); }).filter(Boolean); }
+    function drawPick() {
+      var have = ch.sep ? parts() : [field().value], bool = ch.fixed && ch.items.length === 2 && ch.items.slice().sort().join() === "0,1", all = ch.items;
+      if (bool) all = ["1", "0"];
+      (ed ? q(".fhth-ed", dlg) : field()).hidden = !own;
+      q(".fhth-attrpick", dlg).innerHTML = !all.length ? "" : (ch.fixed ? "" : '<div class="gl">' + esc(t("attrSuggest")) + "</div>") + '<div class="fhth-chips">' + all.map(function (v) {
+        var on = !(ch.fixed && own) && have.indexOf(v) >= 0;
+        return '<button type="button" class="fhth-chip' + (on ? " active" : "") + '" aria-pressed="' + on + '" data-v="' + esc(v) + '">' + (on ? ic("check", "sm") : "") + esc(bool ? t(v === "1" ? "yes" : "no") + " (" + v + ")" : v) + "</button>";
+      }).join("") + (ch.fixed ? '<button type="button" class="fhth-chip' + (own ? " active" : "") + '" data-a="own">' + esc(t("attrOtherValue")) + "</button>" : "") + "</div>";
+    }
+    function drawHelp(failed) {
+      q("p", dlg).textContent = short(attr);
+      var full = docs ? docs.full(attr) : "";
+      q(".fhth-doc", dlg).innerHTML = full || "<p>" + esc(t(docs ? "helpNoAttr" : failed ? "helpFailed" : "helpLoading")) + "</p>";
+    }
+    function say(text) { q(".fhth-attrerr", dlg).textContent = text; }
+    function store(value) { return run(value === undefined ? "deleteattr " + dev.name + " " + attr : "attr " + dev.name + " " + attr + " " + fhemArg(value), true); }
+    function save() {
+      var old = dev.A[attr], name = attr, lines = ch.long || ATTR_LINES.test(attr) || String(old).indexOf("\n") >= 0;
+      var value = ed ? ed.result(lines) : field().value.trim(), btn = q("[type=submit]", dlg);
+      if (!value) { say(t("attrEmpty")); return; }
+      btn.disabled = true;
+      store(value).then(function (out) {
+        // FHEM is asked again: saved is only what it really has now
+        return Promise.resolve(after()).then(function () {
+          if (String(dev.A[name] === undefined ? "" : dev.A[name]).trim() !== value) {
+            if (!gone) { btn.disabled = false; say(out || t("attrRefused")); }
+            return;
+          }
+          if (!gone) o.close();
+          toast(out || t("attrSaved", { a: name }), false, function () { store(old).then(after); });
+        });
+      });
+    }
+    dlg.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-a], [data-attr], [data-v]");
+      if (!b) return;
+      var act = b.getAttribute("data-a"), v = b.getAttribute("data-v");
+      if (act === "close") o.close();
+      else if (act === "back") { dlg.classList.remove("code"); pickStep(); }
+      else if (act === "own") { own = true; drawPick(); field().focus(); }
+      else if (b.hasAttribute("data-attr")) valueStep(b.getAttribute("data-attr"));
+      else if (v !== null) {
+        if (ch.sep) {
+          var have = parts(), i = have.indexOf(v);
+          if (i < 0) have.push(v); else have.splice(i, 1);
+          field().value = have.join(ch.sep);
+        } else { field().value = v; own = !ch.fixed; }
+        if (ed) ed.paint();
+        if (pv) pv.soon();
+        say("");
+        drawPick();
+      }
+    });
+    dlg.addEventListener("input", function (e) {
+      if (!attr) { picked = 0; drawList(); return; }
+      if (e.target === field()) { say(""); drawPick(); if (pv) pv.soon(); if (!ed && /^\s*[{<[]/.test(field().value)) useEditor(attr, ""); }
+    });
+    dlg.addEventListener("submit", function (e) { e.preventDefault(); save(); });
+    dlg.addEventListener("keydown", function (e) {
+      if (attr) { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } return; }
+      if (!e.target.matches("input")) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        picked = Math.max(0, Math.min(found.length - 1, picked + (e.key === "ArrowDown" ? 1 : -1)));
+        qa(".fhth-palitem", dlg).forEach(function (n, i) { n.classList.toggle("sel", i === picked); if (i === picked) n.scrollIntoView({ block: "nearest" }); });
+      } else if (e.key === "Enter" && found[picked]) { e.preventDefault(); valueStep(found[picked]); }
+    });
+    if (attr) valueStep(attr); else pickStep();
+  }
   function renameDialog(dev) {
     formDialog(t("rename"), [{ name: "alias", label: t("aliasLbl"), value: dev.A.alias || dev.name }, { name: "name", label: t("fhemName"), value: dev.name }], t("ok"), function (v) {
       var steps = [];
@@ -2643,10 +5377,12 @@
       });
     });
   }
-  function editDefDialog(dev, raw, after) {
-    var defLine = (String(raw).match(/^(?:defmod|define)\s+\S+\s+\S+\s*(.*)$/m) || [])[1] || dev.I.DEF || "";
-    formDialog(t("definition") + " · " + dev.name, [{ name: "def", label: "DEF (" + dev.type + ")", value: defLine, textarea: true }], t("ok"), function (v) {
-      return run("modify " + dev.name + " " + v.def.replace(/\n/g, " ").trim()).then(function (out) { if (isError(out)) { return true; } after(); });
+  function editDefDialog(dev, after) {
+    var before = String(dev.I.DEF || "");
+    formDialog(t("definition") + " · " + dev.name, [{ name: "def", label: "DEF (" + dev.type + ")", value: before, textarea: true }], t("ok"), function (v) {
+      var def = v.def.replace(/\r/g, "").trim();
+      if (def === before.trim()) return false;
+      return run("modify " + dev.name + " " + fhemArg(def)).then(function (out) { if (isError(out)) { return true; } after(); });
     });
   }
   function popMenu(anchor, items) {
@@ -2658,10 +5394,16 @@
     }).join(""));
     app.appendChild(menu);
     var r = anchor.getBoundingClientRect();
-    menu.style.top = (r.bottom + window.scrollY + 6) + "px";
+    var below = r.bottom + 6 + menu.offsetHeight <= window.innerHeight || r.top < menu.offsetHeight + 6;
+    menu.style.top = (window.scrollY + (below ? r.bottom + 6 : r.top - menu.offsetHeight - 6)) + "px";
     menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + "px";
-    var close = function (e) { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("mousedown", close); } };
-    setTimeout(function () { document.addEventListener("mousedown", close); }, 0);
+    var close = function (e) {
+      if (e.type === "keydown" ? e.key !== "Escape" : menu.contains(e.target)) return;
+      menu.remove();
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+    setTimeout(function () { document.addEventListener("mousedown", close); document.addEventListener("keydown", close); }, 0);
     menu.addEventListener("click", function (e) {
       var b = e.target.closest("[data-i]");
       if (!b) return;
@@ -2671,9 +5413,12 @@
   }
   function deviceMenu(anchor, dev) {
     popMenu(anchor, [
+      { icon: "pencil", label: t("rename"), fn: function () { renameDialog(dev); } },
+      { icon: "copy", label: t("copy"), fn: function () { copyDialog(dev); } },
+      { icon: "refresh-cw", label: t("refresh"), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "refresh" }), own: true }); } },
       { icon: "activity", label: t("eventMonitor"), href: fhemUrl("#fresh-log/" + encodeURIComponent(dev.name)) },
       { icon: "palette", label: t("selectIcon"), href: fhemUrl("?cmd=" + encodeURIComponent("style iconFor " + dev.name) + "&fresh_ui=off") },
-      { icon: "circle-help", label: t("helpFor", { t: dev.type }), href: fhemUrl("/docs/commandref" + (LANG === "DE" ? "_DE" : "") + ".html#" + dev.type), target: "_blank" },
+      { icon: "circle-help", label: t("helpFor", { t: dev.fhempy || dev.type }), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "help" }), own: true }); } },
       { icon: "monitor", label: t("classic"), href: fhemUrl("?detail=" + encodeURIComponent(dev.name) + "&fresh_ui=off") },
       { icon: "trash-2", label: t("delete"), danger: true, fn: function () {
         confirmBox(t("confirmDelete", { d: dev.name }), t("delete"), true).then(function (ok) {
@@ -2707,11 +5452,11 @@
     });
   }
   function openInstaller(opts) {
-    var go = function () { if (typeof window.fhempyModules === "function") window.fhempyModules("", opts); };
-    if (typeof window.fhempyModules === "function") { go(); return; }
+    var open = function () { if (typeof window.fhempyModules === "function") window.fhempyModules("", opts); };
+    if (typeof window.fhempyModules === "function") { open(); return; }
     var s = document.createElement("script");
     s.src = root + "/fhempy/modules.js?v=" + encodeURIComponent(VERSION);
-    s.onload = go;
+    s.onload = open;
     document.head.appendChild(s);
   }
   function manualDefine() {
@@ -2752,7 +5497,7 @@
       '<div class="fhth-palfoot"><span><span class="fhth-kbd">↑</span><span class="fhth-kbd">↓</span>' + esc(t("keySelect")) + '</span><span><span class="fhth-kbd">↵</span>' + esc(t("keyOpen")) +
       '</span><span><span class="fhth-kbd">Tab</span>' + esc(t("keyTab")) + '</span><span><span class="fhth-kbd">&gt;</span>' + esc(t("keyCmd")) + '</span><span style="margin-left:auto"><span class="fhth-kbd">Esc</span>' + esc(t("keyClose")) + "</span></div></div>");
     var input = q("input", o.el), list = q(".fhth-pallist", o.el), out = q(".fhth-palout", o.el);
-    var items = [], sel = 0, seq = 0;
+    var items = [], sel = 0, seq = 0, many = [];
     function recent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch (e) { return []; } }
     function remember(it) {
       if (it.kind === "complete") return;
@@ -2769,7 +5514,8 @@
         byKind[g].push(i);
       });
       list.innerHTML = groups.map(function (g) {
-        return '<div class="fhth-palgrp"><div class="gl">' + esc(groupLabel(g)) + "</div>" + byKind[g].map(function (i) {
+        var pick = g === "device" && many.length > 1 ? '<button class="fhth-rowbtn" data-pick="1">' + ic("checklist", "sm") + " " + esc(Bulk.count() ? t("bulkMore", { n: many.length, m: Bulk.count() }) : t("bulkPick", { n: many.length })) + "</button>" : "";
+        return '<div class="fhth-palgrp"><div class="gl">' + esc(groupLabel(g)) + pick + "</div>" + byKind[g].map(function (i) {
           var it = items[i];
           var icon = it.kind === "device" || it.kind === "action" ? (DEV_ICON[it.icon] || KIND_ICON[it.kind]) : KIND_ICON[it.kind] || "box";
           var st = String(it.state || "");
@@ -2785,6 +5531,7 @@
     var search = debounce(function () {
       var text = input.value;
       var query = text.charAt(0) === ">" ? text.slice(1).replace(/^\s+/, "") : text;
+      many = text.charAt(0) === ">" ? [] : Bulk.find(query);
       if (!query.trim()) {
         items = recent().map(function (r) { r.recent = true; return r; });
         sel = 0; draw(""); return;
@@ -2799,18 +5546,18 @@
     }, 120);
     function choose(it) {
       if (!it) return;
-      var go = it.go || {};
-      if (go.fill !== undefined) { input.value = (input.value.charAt(0) === ">" ? ">" : "") + go.fill; input.focus(); search(); return; }
+      var aim = it.go || {};
+      if (aim.fill !== undefined) { input.value = (input.value.charAt(0) === ">" ? ">" : "") + aim.fill; input.focus(); search(); return; }
       remember(it);
-      if (go.url) {
-        var u = go.url;
+      if (aim.url) {
+        var u = aim.url;
         o.close();
         go(/^https?:/.test(u) ? u : u.charAt(0) === "?" || u.charAt(0) === "#" ? fhemUrl(u) : u.charAt(0) === "/" && u.indexOf(root) !== 0 ? root + u : u);
         return;
       }
-      if (go.cmd) {
+      if (aim.cmd) {
         var start = Date.now();
-        cmd(go.cmd).then(function (res) {
+        cmd(aim.cmd).then(function (res) {
           out.classList.remove("fhth-keep-hidden");
           res = String(res || "").trim();
           out.classList.toggle("ok", !res);
@@ -2842,6 +5589,7 @@
         doSet(pd, on ? "off" : "on").then(function (ok) { if (ok) it.state = on ? "off" : "on"; else tg.classList.toggle("on", on); });
         return;
       }
+      if (e.target.closest("[data-pick]")) { var found = many; o.close(); Bulk.add(found); return; }
       var b = e.target.closest("[data-i]");
       if (b) choose(items[+b.getAttribute("data-i")]);
     });
@@ -2864,21 +5612,207 @@
           : '<span class="s">' + esc(t("devicesN", { n: n })) + "</span>") + ic("chevron-right", "sm go") + "</a>";
     }).join("");
   }
-  function needsYou(devs) {
+  /* what is wrong in the house; known: gets what the user ignores */
+  function needsYou(devs, known) {
     var items = [];
     devs.forEach(function (d) {
-      var bad = trouble(d), room = (d.room.split(",").filter(function (r) { return !isTechnical(r.trim()); })[0] || "").trim();
-      if (d.kind === "contact" && isOpen(d)) items.push({ d: d, room: room, text: openSince(d) ? t("openSince", { t: openSince(d) }) : t("open"), rank: 0, age: ago((d.R.contact || d.R.window || d.R.state || {}).t) });
-      if (bad) items.push({ d: d, room: room, text: bad, rank: bad === t("troubleDead") ? 1 : 2, age: 0 });
+      problemsOf(d).forEach(function (p) {
+        var item = { d: d, what: p[0], text: p[1], rank: p[0] === "open" ? 0 : p[0] === "unreachable" ? 1 : 2, age: p[0] === "open" ? ago((d.R.contact || d.R.window || d.R.state || {}).t) : 0 };
+        (hushed(d, p[0]) ? known : items).push(item);
+      });
     });
     return items.sort(function (a, b) { return a.rank - b.rank || b.age - a.age || byName(a.d.alias, b.d.alias); });
+  }
+  /* the room a device is in, without the technical ones */
+  function placeOf(d) { return (d.room.split(",").filter(function (r) { return !isTechnical(r.trim()); })[0] || "").trim(); }
+  /* the rooms the start page is about: without one real room all of them */
+  function startRooms() {
+    var home = homeRooms();
+    return home.length ? home : S.rooms.filter(function (r) { return !pageOf(r.name); });
+  }
+  // warm rooms count, the garden does not
+  function warmRooms(rooms) { return rooms.filter(function (r) { return roomIcon(r.name) !== "trees"; }); }
+  /* the numbers on top of the start page and the devices behind them */
+  var LISTS = {
+    temps: { icon: "thermometer", title: "listTemps", has: function (d) { return !isNaN(tempOf(d)); }, text: function (d) { return fmtNum1(tempOf(d)) + " °C"; } },
+    on: { icon: "lightbulb", title: "listOn", has: function (d) { return d.kind === "light" && isOn(d); } },
+    open: { icon: "door-open", title: "listOpen", has: function (d) { return d.kind === "contact" && isOpen(d); } },
+    power: { icon: "zap", title: "listPower", has: function (d) { return consumes(d) && wattsOf(d) > 0; }, text: function (d) { return watts(wattsOf(d)); }, by: function (a, b) { return wattsOf(b) - wattsOf(a); } }
+  };
+  /* ---------- temperatures on top of the start page ----------
+     Inside: the average of the rooms or one sensor. Outside: one sensor, without
+     a choice one in a garden or on a balcony. The choice is "device:reading",
+     "none" hides the number, nothing leaves it to Fresh UI. */
+  var Tiles = (function () {
+    var NAME = { inside: "tileIn", outside: "tileOut" }, ICON = { inside: "thermometer", outside: "trees" };
+    // what is measured, not what is wanted, forecast or limited
+    var IS = "temp|outdoor|outside|aussen", NOT = "desired|target|set|soll|min|max|avg|mean|day|night|tomorrow|eco|comfort|boost|window|offset|alarm|limit|unit|state|status|time|hyst|fc[0-9]|forecast|cpu|chip";
+    function measures(reading, value) { return new RegExp(IS, "i").test(reading) && !new RegExp(NOT, "i").test(reading) && /^\s*-?\d+(\.\d+)?\s*(°?\s?C)?\s*$/.test(value); }
+    function deg(v) { return fmtNum1(v) + " °C"; }
+    function outsideSensor() {
+      var all = homeDevs(startRooms().filter(function (r) { return roomIcon(r.name) === "trees"; })).filter(function (d) { return d.kind === "sensor" && !isNaN(tempOf(d)) && reachOf(d) !== "dead"; });
+      all.sort(function (a, b) { return tempOf(a) - tempOf(b) || byName(a.name, b.name); });
+      return all[Math.floor((all.length - 1) / 2)];
+    }
+    /* { v: number, dev, reading, own: chosen by the user } or null: nothing to show */
+    function read(which) {
+      var own = S.tiles[which], dev, k;
+      if (own === "none") return null;
+      if (own) {
+        dev = S.devices[own.split(":")[0]]; k = own.split(":")[1];
+        // an old value of a sensor that is gone says nothing
+        return { own: true, dev: dev, reading: k, v: dev && !isDisabled(dev) && reachOf(dev) !== "dead" ? num(rv(dev, [k])) : NaN };
+      }
+      if (which === "outside") {
+        dev = outsideSensor();
+        return dev ? { dev: dev, reading: "temperature", v: tempOf(dev) } : null;
+      }
+      var rooms = warmRooms(startRooms()).map(function (r) { return roomFacts(r.name).temp; }).filter(function (x) { return !isNaN(x); });
+      return rooms.length ? { v: rooms.reduce(function (a, b) { return a + b; }, 0) / rooms.length } : null;
+    }
+    function sourceText(which) {
+      var own = S.tiles[which], now = read(which);
+      if (own === "none") return t("tileHidden");
+      if (own) return now.dev ? now.dev.alias + (now.reading === "temperature" ? "" : " · " + now.reading) : t("gone", { d: own.split(":")[0] });
+      return which === "inside" ? t("tileMean") : now ? now.dev.alias : t("tileNone");
+    }
+    function chip(which) {
+      var now = read(which), dev = now && now.dev;
+      if (!now) return "";
+      var href = which === "inside" ? fhemUrl("#fresh-list/temps") : dev ? detailUrl(dev.name) : "#", text = which === "inside" ? deg(now.v) : t("outsideDeg", { v: deg(now.v) });
+      return '<a class="fhth-chip' + (isNaN(now.v) ? " warn" : "") + '" data-key="' + which + '" data-hold="' + which + '"' + (which === "outside" ? ' data-st="outside"' : "") + ' href="' + esc(href) + '" title="' + esc(t(NAME[which]) + ": " + sourceText(which)) + '">' + ic(ICON[which], "sm") + " <b>" + esc(text) + "</b></a>";
+    }
+    /* both choices as rows, for the list of temperatures and the settings */
+    function rows() {
+      return ["inside", "outside"].map(function (w) {
+        var now = read(w);
+        return '<button type="button" class="fhth-row fhth-tilerow" data-key="tile-' + w + '" data-tile="' + w + '">' + ic(ICON[w]) + '<span class="n">' + esc(t(NAME[w])) + "<small>" + esc(sourceText(w)) + '</small></span><span class="s">' + (now ? esc(deg(now.v)) : "") + "</span>" + ic("chevron-right", "sm go") + "</button>";
+      }).join("");
+    }
+    function bind(box, done) { box.addEventListener("click", function (e) { var b = e.target.closest("[data-tile]"); if (b) pick(b.getAttribute("data-tile"), done); }); }
+    function choose(which, sensor, done) {
+      var old = S.tiles[which] || "";
+      return setModule("temperature", which + (sensor ? " " + sensor : "")).then(function (res) {
+        if (String(res || "").trim()) { toast(String(res).trim(), true); return null; }
+        S.tiles[which] = sensor;
+        keepReading(sensor);
+        return (sensor && sensor !== "none" ? loadDevices(sensor.split(":")[0]).catch(function () { return null; }) : Promise.resolve()).then(function () {
+          listen(homeFilter());
+          House.save();
+          if (S.redraw) S.redraw();
+          if (done) done();
+          toast(t("tileSet", { w: t(NAME[which]), d: sourceText(which) }), false, function () { choose(which, old, done); });
+        });
+      }, function (e) { toast(whyText(e), true); });
+    }
+    function menu(which, x, y) {
+      var items = [{ icon: "pencil", label: t("tilePick"), fn: function () { pick(which); } }];
+      if (S.tiles[which]) items.push({ icon: "rotate-ccw", label: t(which === "inside" ? "tileMean" : "tileGarden"), fn: function () { choose(which, ""); } });
+      items.push({ icon: "x", label: t("tileHide"), fn: function () { choose(which, "none"); } });
+      popMenu({ getBoundingClientRect: function () { return { top: y, bottom: y, right: x + 260 }; } }, items);
+    }
+    /* every reading in FHEM that measures a temperature: [device, reading, value] */
+    function sensors() {
+      var known = function () {
+        var out = [];
+        (S.list || []).forEach(function (d) { CUR_TEMP.forEach(function (k) { if (d.R[k] && measures(k === "current" ? "temp" : k, d.R[k].v) && (k !== "current" || d.kind === "thermostat")) out.push([d.name, k, d.R[k].v]); }); });
+        return out;
+      };
+      return cmd('{ my @out;; foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d));; my $r = $defs{$d}{READINGS} || {};; foreach my $k (sort keys %$r) {' +
+        " next if($k !~ m/" + IS + "/i || $k =~ m/" + NOT + "/i || ref($r->{$k}) ne 'HASH');; my $v = $r->{$k}{VAL} // '';; push(@out, [$d, $k, $1]) if($v =~ m/^\\s*(-?[0-9]+([.][0-9]+)?)[^0-9]{0,5}$/) } } toJSON(\\@out) }").then(function (text) {
+        var res = JSON.parse(text);
+        return Array.isArray(res) ? res : known();
+      }).catch(known);
+    }
+    function pick(which, done) {
+      var all = null, found = [], gone = false;
+      var o = overlay('<div class="fhth-palette fhth-attrdlg" role="dialog" aria-modal="true" aria-label="' + esc(t(NAME[which])) + '"><div class="fhth-palin">' + ic("search") + '<input type="text" autocomplete="off" placeholder="' + esc(t("tileSearch")) + '" aria-label="' + esc(t("tileSearch")) + '"><button class="fhth-iconbtn" data-a="close" aria-label="' + esc(t("cancel")) + '">' + ic("x", "sm") +
+        '</button></div><div class="fhth-pallist"><div class="fhth-empty">' + esc(t("tileLoad")) + "</div></div></div>", function () { gone = true; });
+      var dlg = q(".fhth-attrdlg", o.el), field = q("input", dlg);
+      var item = function (value, title, sub, right) {
+        var i = found.push(value) - 1;
+        return '<button type="button" class="fhth-palitem' + ((S.tiles[which] || "") === value ? " sel" : "") + '" data-i="' + i + '"><div class="tx"><div class="t">' + esc(title) + '</div><div class="d">' + esc(sub) + "</div></div>" + (right ? '<div class="r"><span class="now">' + esc(right) + "</span></div>" : "") + "</button>";
+      };
+      var draw = function () {
+        if (gone || !all) return;
+        var words = field.value.toLowerCase().split(/\s+/).filter(Boolean), html = "", now = S.tiles[which];
+        found = [];
+        if (!words.length) html = item("", t(which === "inside" ? "tileMean" : "tileGarden"), "") + item("none", t("tileHide"), "");
+        var hits = all.filter(function (x) { return words.every(function (w) { return x.text.indexOf(w) >= 0; }); });
+        html += hits.slice(0, 80).map(function (x) { return item(x.key, x.dev.alias, [placeOf(x.dev), x.reading === "temperature" ? "" : x.reading, x.dev.alias === x.dev.name ? "" : x.dev.name].filter(Boolean).join(" · "), deg(num(x.v))); }).join("");
+        q(".fhth-pallist", dlg).innerHTML = '<div class="fhth-palgrp"><div class="gl">' + esc(t(NAME[which])) + "</div>" + html + "</div>" + (hits.length ? "" : '<div class="fhth-empty">' + esc(t("tileNoHit")) + "</div>") +
+          (hits.length > 80 ? '<div class="fhth-empty">' + esc(t("nMore", { n: hits.length - 80 })) + "</div>" : "");
+        var sel = now && q(".fhth-palitem.sel", dlg);
+        if (sel && !words.length) sel.scrollIntoView({ block: "nearest" });
+      };
+      sensors().then(function (list) {
+        var far = function (d) { return (d.room || "").split(",").some(function (r) { return roomIcon(r.trim()) === "trees"; }) ? 0 : 1; };
+        all = list.filter(function (x) { return S.devices[x[0]] && !isDisabled(S.devices[x[0]]); }).map(function (x) {
+          var d = S.devices[x[0]];
+          return { key: x[0] + ":" + x[1], dev: d, reading: x[1], v: x[2], far: far(d), text: [d.name, d.alias, d.room, x[1], d.type].join(" ").toLowerCase() };
+        });
+        all.sort(function (a, b) { return (which === "outside" ? a.far - b.far : b.far - a.far) || byName(placeOf(a.dev), placeOf(b.dev)) || byName(a.dev.alias, b.dev.alias) || byName(a.reading, b.reading); });
+        draw();
+      });
+      field.addEventListener("input", draw);
+      if (window.innerWidth > 820) field.focus(); // no keyboard over the list on the phone
+      dlg.addEventListener("click", function (e) {
+        if (e.target.closest("[data-a=close]")) { o.close(); return; }
+        var b = e.target.closest("[data-i]");
+        if (b) { o.close(); choose(which, found[+b.getAttribute("data-i")], done); }
+      });
+    }
+    /* a tap on the outdoor temperature: its curve, without a sensor the choice */
+    function open(which) {
+      var now = read(which);
+      if (!now || !now.dev) pick(which);
+      else if (now.dev.kind === "sensor" && now.reading === "temperature") openSheet(now.dev);
+      else go(detailUrl(now.dev.name));
+    }
+    return { chip: chip, rows: rows, bind: bind, menu: menu, open: open, choose: choose, measures: measures };
+  })();
+  // a meter at 0.4 W is not off
+  function watts(w) { return fmtNum(w, w > 0 && w < 10 ? 1 : 0) + " W"; }
+  function renderList(kind) {
+    var list = LISTS[kind], title = t(list.title), stay = {}, showOff = false;
+    S.view = "list";
+    var box = mount({ title: title, phoneTitle: title, tab: "start", crumbs: crumbs({ icon: "house", items: ['<a href="' + esc(fhemUrl("#fresh-start")) + '">' + esc(t("start")) + "</a>", esc(title)] }),
+      phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("start")) + '" href="' + esc(fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + '</a><span class="sp"></span>' });
+    var draw = function () {
+      var rooms = startRooms(), devs = homeDevs(kind === "temps" ? warmRooms(rooms) : rooms), now = devs.filter(list.has);
+      // what was just switched off stays until the page is left, to switch it on again
+      now.forEach(function (d) { stay[d.name] = 1; });
+      var shown = devs.filter(function (d) { return stay[d.name] && !(kind === "temps" && hushed(d, "temperature")); }).sort(function (a, b) { return list.by && list.by(a, b) || byName(placeOf(a), placeOf(b)) || byName(a.alias, b.alias); });
+      var sum = kind === "power" ? fmtNum(factsOf(now).power, 0) + " W" : t(kind === "on" ? "nOn" : kind === "open" ? "nOpen" : "nLeft", { n: now.length });
+      return pageHead(title, esc(sum)) + (kind === "temps" ? groupHtml("house", t("tileOnStart"), "", Tiles.rows()) : "") + '<div class="fhth-g fhth-rows single">' + (shown.length ? shown.map(function (d) { return rowHtml(d, { room: placeOf(d), text: list.text && list.has(d) ? list.text(d) : "" }); }).join("") : '<div class="fhth-empty">' + esc(t("listNone")) + "</div>") + offHtml(kind === "temps" ? devs.filter(function (d) { return hushed(d, "temperature") && !isNaN(ownTemp(d)); }) : []) + "</div>";
+    };
+    var offHtml = function (off) {
+      return !off.length ? "" : '<button class="fhth-rest" data-key="off" data-tempoff aria-expanded="' + showOff + '"><span>' + esc(t("tempOff", { n: off.length })) + "</span>" + ic(showOff ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+        (showOff ? off.map(function (d) { return rowHtml(d, { room: placeOf(d), text: fmtNum1(ownTemp(d)) + " °C" }); }).join("") : "");
+    };
+    box.addEventListener("click", function (e) {
+      if (e.target.closest("[data-tempoff]")) { showOff = !showOff; S.redraw(); }
+    });
+    box.innerHTML = draw();
+    placeDsi(box);
+    bindCards(box);
+    S.redraw = function () { redrawInto(box, draw()); };
+    S.listeners.push(S.redraw);
+    Tiles.bind(box);
+  }
+  /* a problem and its button; on the phone the text stands below the name, the button needs the place */
+  function needRow(x, known) {
+    var d = x.d, room = placeOf(d), text = esc(x.text), word = t(known ? "showAgain" : "ignore");
+    return '<div class="fhth-row need' + (known ? "" : " warn") + '" data-key="' + esc(d.name + x.what + (known ? "i" : "")) + '" data-st="open" data-url="' + esc(detailUrl(d.name)) + '">' + (known ? devIcon(d) : ic(x.what === "open" ? "door-open" : "triangle-alert")) +
+      '<a class="n" href="' + esc(detailUrl(d.name)) + '">' + esc(d.alias) + "<small>" + esc(room) + '<span class="ph">' + (room ? " · " : "") + text + '</span></small></a><span class="s desk">' + text + "</span>" +
+      '<span class="c"><button type="button" class="fhth-rowbtn" data-st="' + (known ? "unignore" : "ignore") + '" data-what="' + x.what + '" data-name="' + esc(d.name) + '" title="' + esc(known ? word : t("ignoreTip")[x.what]) + '" aria-label="' + esc(d.alias + ": " + word) + '">' + esc(word) + "</button></span></div>";
   }
   function recentHtml() {
     var word = { on: t("isOn"), off: t("isOff"), open: t("open"), closed: t("closed") };
     return S.recent.filter(function (r) { return S.devices[r.n]; }).slice(0, 8).map(function (r) {
       var d = S.devices[r.n], at = new Date(r.t), age = (Date.now() - r.t) / 1000;
       var when = age < 60 ? t("justNow") : age < 43200 ? String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") : t("agoShort", { t: durText(age) });
-      return '<a class="fhth-row" data-key="' + esc(r.n + r.t) + '" href="' + esc(detailUrl(r.n)) + '">' + ic(iconOf(d)) + '<span class="n">' + esc(d.alias + " " + (word[r.s] || trState(r.s))) + '</span><span class="s">' + esc(when + (r.me ? " · " + t("byYou") : "")) + "</span></a>";
+      return '<a class="fhth-row" data-key="' + esc(r.n + r.t) + '" href="' + esc(detailUrl(r.n)) + '">' + devIcon(d) + '<span class="n">' + esc(d.alias + " " + (word[r.s] || trState(r.s))) + '</span><span class="s">' + esc(when + (r.me ? " · " + t("byYou") : "")) + "</span></a>";
     }).join("");
   }
   function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(Boolean); }
@@ -2886,33 +5820,36 @@
     S.view = "start";
     var box = mount({ crumbs: crumbs({ icon: "house", items: [esc(t("overview"))] }), phoneTitle: t("home"), phoneExtra: Net.html() + '<span class="sp"></span>', tab: "start" });
     // never an empty room list: without one real room show all rooms and point to home_organizer
-    var organizer = findType("fhempy", "home_organizer"), unfold = false;
+    var organizer = findType("fhempy", "home_organizer"), unfold = false, showIgnored = false;
     var hidden = function () { try { return localStorage.getItem("fhthRoomHintHidden") === "1"; } catch (e) { return false; } };
+    var often = null;
     var draw = function () {
       var home = homeRooms(), hint = "";
-      if (!home.length && S.rooms.length) {
-        home = S.rooms.slice();
+      if (!often || !often.length) often = Used.top(12);
+      if (!home.length && S.rooms.length > pageRooms().length) {
+        home = startRooms();
         if (!hidden()) hint = '<div class="fhth-empty fhth-roomhint">' + ic("info", "sm") + " <span>" + esc(t(organizer ? "organizerHint" : "allRoomsHint")) + "</span>" +
           ' <button class="fhth-btn" data-st="organizer">' + esc(t(organizer ? "openOrganizer" : "installOrganizer")) + "</button>" +
           '<button class="fhth-iconbtn" data-st="hidehint" title="' + esc(t("hideHint")) + '" aria-label="' + esc(t("hideHint")) + '">' + ic("x", "sm") + "</button></div>";
       }
-      var devs = homeDevs(home), f = factsOf(devs), need = needsYou(devs), favs = favDevs(), last = recentHtml();
-      // warm rooms count, the garden does not
-      var inside = home.filter(function (r) { return roomIcon(r.name) !== "trees"; }).map(function (r) { return roomFacts(r.name).temp; }).filter(function (x) { return !isNaN(x); });
-      var chips = "", chip = function (icon, text, cls) { chips += '<span class="fhth-chip' + (cls || "") + '">' + ic(icon, "sm") + " <b>" + esc(text) + "</b></span>"; };
-      if (inside.length) chip("thermometer", fmtNum1(inside.reduce(function (a, b) { return a + b; }, 0) / inside.length) + " °C");
-      if (f.lights) chip("lightbulb", t("nOn", { n: f.lightsOn }), f.lightsOn ? " lit" : "");
-      if (f.contacts) chip(f.open.length ? "door-open" : "door-closed", f.open.length ? t("nOpen", { n: f.open.length }) : t("allShut"), f.open.length ? " warn" : "");
-      if (f.hasPower) chip("zap", fmtNum(f.power, 0) + " W");
+      var devs = homeDevs(home), f = factsOf(devs), known = [], need = needsYou(devs, known), favs = favDevs(), last = recentHtml(), most = often.filter(function (d) { return favs.indexOf(d) < 0; }).slice(0, 6);
+      var chips = "", chip = function (kind, icon, text, cls) { chips += '<a class="fhth-chip' + (cls || "") + '" data-key="' + kind + '" href="' + esc(fhemUrl("#fresh-list/" + kind)) + '" title="' + esc(t(LISTS[kind].title)) + '">' + ic(icon, "sm") + " <b>" + esc(text) + "</b></a>"; };
+      chips += Tiles.chip("inside") + Tiles.chip("outside");
+      if (f.lights) chip("on", "lightbulb", t("nOn", { n: f.lightsOn }), f.lightsOn ? " lit" : "");
+      if (f.contacts) chip("open", f.open.length ? "door-open" : "door-closed", f.open.length ? t("nOpen", { n: f.open.length }) : t("allShut"), f.open.length ? " warn" : "");
+      if (f.hasPower) chip("power", "zap", fmtNum(f.power, 0) + " W");
       var shown = unfold ? need : need.slice(0, 6);
       var needHtml = need.length ? shown.map(function (x) {
-        return '<a class="fhth-row warn" data-key="' + esc(x.d.name + x.rank) + '" href="' + esc(detailUrl(x.d.name)) + '">' + ic(x.rank ? "triangle-alert" : "door-open") + '<span class="n">' + esc(x.d.alias) + (x.room ? "<small>" + esc(x.room) + "</small>" : "") + '</span><span class="s">' + esc(x.text) + "</span></a>";
+        return needRow(x);
       }).join("") + (need.length > 6 ? '<button class="fhth-rest" data-st="unfold"><span>' + esc(unfold ? t("showLess") : t("nMore", { n: need.length - 6 })) + "</span>" + ic(unfold ? "chevron-up" : "chevron-down", "sm") + "</button>" : "")
-        : '<div class="fhth-allok">' + ic(Net.ok() ? "check" : "clock") + "<span>" + esc(Net.ok() ? t("allFine") : t("allUnknown")) + "</span></div>";
+        : '<div class="fhth-allok">' + ic(Net.ok() ? "check" : "clock") + "<span>" + esc(!Net.ok() ? t("allUnknown") : known.length ? t("fineElse") : t("allFine")) + "</span></div>";
+      if (known.length) needHtml += '<button class="fhth-rest" data-key="ignored" data-st="ignored" aria-expanded="' + showIgnored + '"><span>' + esc(t("nIgnored", { n: known.length })) + "</span>" + ic(showIgnored ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+        (showIgnored ? known.map(function (x) { return needRow(x, true); }).join("") : "");
       return '<div class="fhth-pagehead room"><h1>' + esc(t("home")) + "</h1>" + Net.html() + '</div><div class="fhth-chips house">' + chips + '</div><div class="fhth-startgrid"><div>' +
+        (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>") : "") +
         groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "") +
         groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home)) + "</div><div>" +
-        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + favs.map(rowHtml).join("") + "</div>" : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") +
+        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + favs.map(function (d) { return rowHtml(d); }).join("") + "</div>" : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") +
         groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>") + "</div></div>";
     };
     var redraw = function () { redrawInto(box, draw()); };
@@ -2922,9 +5859,15 @@
     S.listeners.push(redraw);
     S.redraw = redraw;
     S.timers.push(setInterval(redraw, 30000));
+    // right click or long press on a temperature
+    S.onHold = function (chip, x, y) { Tiles.menu(chip.getAttribute("data-hold"), x, y); };
     box.addEventListener("click", function (e) {
       var b = e.target.closest("[data-st]"), what = b && b.getAttribute("data-st");
-      if (what === "unfold") { unfold = !unfold; redraw(); }
+      if (what === "outside" && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); Tiles.open("outside"); return; }
+      if (what === "ignore" || what === "unignore") { b.disabled = true; ignore(S.devices[b.getAttribute("data-name")], b.getAttribute("data-what"), what === "ignore").then(function () { b.disabled = false; }); }
+      else if (what === "ignored") { showIgnored = !showIgnored; redraw(); }
+      else if (what === "open") { if (!e.target.closest("a[href]")) go(b.getAttribute("data-url")); }
+      else if (what === "unfold") { unfold = !unfold; redraw(); }
       else if (what === "hidehint") { try { localStorage.setItem("fhthRoomHintHidden", "1"); } catch (x) { /* private mode */ } redraw(); }
       else if (what === "organizer") { if (organizer) go(detailUrl(organizer.name)); else openInstaller({ id: "home_organizer" }); }
     });
@@ -2932,19 +5875,23 @@
   function renderFavorites() {
     S.view = "favorites";
     var box = mount({ crumbs: crumbs({ icon: "star", items: [esc(t("favorites"))] }), phoneTitle: t("favorites"), title: t("favorites"), tab: "start" });
-    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "") + '<div class="fhth-g fhth-rows single">' + (favs.length ? favs.map(rowHtml).join("") : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") + "</div>"; };
+    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "") + '<div class="fhth-g fhth-rows single">' + (favs.length ? favs.map(function (d) { return rowHtml(d); }).join("") : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") + "</div>"; };
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
     S.redraw = function () { redrawInto(box, draw()); };
     S.listeners.push(S.redraw);
   }
+  function pagesHtml() {
+    var links = pageLinks(pageList(true), function (href, icon, label, on, extra) { return '<a class="fhth-row" data-key="' + esc(href) + '" href="' + esc(href) + '"' + extra + ">" + ic(icon) + '<span class="n">' + esc(label) + "</span>" + ic("chevron-right", "sm go") + "</a>"; });
+    return links ? groupHtml("layout-grid", t("pages"), "", links) : "";
+  }
   function renderRoomsPhone() {
     S.view = "rooms";
     var box = mount({ crumbs: crumbs({ icon: "layout-grid", items: [esc(t("rooms"))] }), phoneTitle: t("rooms"), title: t("rooms"), tab: "rooms", phoneExtra: Net.html() + '<span class="sp"></span>' });
     var draw = function () {
-      var home = homeRooms(), tech = S.rooms.filter(function (r) { return isTechnical(r.name); });
-      return pageHead(t("rooms"), "") + (home.length ? groupHtml("house", t("rooms"), home.length, matrixHtml(home)) : "") + (tech.length ? groupHtml("layers", t("moreRooms"), tech.length, matrixHtml(tech)) : "");
+      var home = homeRooms(), tech = techRooms();
+      return pageHead(t("rooms"), "") + pagesHtml() + (home.length ? groupHtml("house", t("rooms"), home.length, matrixHtml(home)) : "") + (tech.length ? groupHtml("layers", t("moreRooms"), tech.length, matrixHtml(tech)) : "");
     };
     box.innerHTML = draw();
     S.redraw = function () { redrawInto(box, draw()); };
@@ -2953,54 +5900,318 @@
   function renderMorePhone() {
     S.view = "more";
     var box = mount({ crumbs: crumbs({ icon: "settings", items: [esc(t("more"))] }), phoneTitle: t("more"), tab: "more" });
-    var link = function (href, icon, label) { return '<a class="fhth-ctlrow" href="' + esc(href) + '" style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
-    box.innerHTML = '<div class="fhth-card fhth-panel">' + link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
-      link(fhemUrl("#fresh-automations"), "workflow", t("automations")) + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
+    var link = function (href, icon, label, on, extra) { return '<a class="fhth-ctlrow" href="' + esc(href) + '"' + (extra || "") + ' style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
+    var links = function () { return link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
+      pageLinks(pageList(false), link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations"))); };
+    box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
       '<button class="fhth-ctlrow" data-act="add" style="width:100%;justify-content:flex-start;gap:12px">' + ic("plus") + '<span class="fhth-lbl">' + esc(t("addDevice")) + "</span></button>" +
       '<button class="fhth-ctlrow fhth-save fhth-keep-hidden" data-act="save" style="width:100%">' + ic("save") + " " + esc(t("save")) + "</button>" +
       link(location.pathname + "?fresh_ui=off", "monitor", t("classic")) + "</div>";
+    S.redraw = function () { q(".fhth-morelinks", box).innerHTML = links(); };
+    S.listeners.push(S.redraw);
     watchSave();
   }
+  /* ---------- change several devices at once ----------
+     Devices are picked in the table of all devices. A change is shown for
+     every device with its old and new value before FHEM gets it, FHEM is asked
+     for the result, and the old values are kept to take it back. */
+  var Bulk = (function () {
+    // the selection stays while pages and searches change, until it is ended
+    var wanted = "", mine = false, picked = {}, undo = null;
+    function names() { return Object.keys(picked).filter(function (n) { return S.devices[n]; }); }
+    function textOf(d) { return [d.name, d.alias, d.type, d.fhempy, d.room, d.group].join(" ").toLowerCase(); }
+    function fits(text, query) { return query.toLowerCase().split(/\s+/).every(function (w) { return text.indexOf(w) >= 0; }); }
+    function parts(v, sep) { return String(v === undefined ? "" : v).split(sep).map(function (x) { return x.trim(); }).filter(Boolean); }
+    /* names in questions of a length every FHEMWEB takes */
+    function groups(items, sizeOf) {
+      var out = [], size = 0;
+      items.forEach(function (x) {
+        var n = sizeOf(x);
+        if (!out.length || size + n > 3000) { out.push([]); size = 0; }
+        out[out.length - 1].push(x);
+        size += n;
+      });
+      return out;
+    }
+    function inTurn(list, fn) { return list.reduce(function (p, x) { return p.then(function () { return fn(x); }); }, Promise.resolve()); }
+    function valuesOf(names, attr) {
+      var now = {};
+      return inTurn(groups(names, function (n) { return n.length + 1; }), function (part) {
+        return jsonlist(part.join(",") + " " + attr).then(function (res) { res.forEach(function (x) { now[x.Name] = (x.Attributes || {})[attr]; }); });
+      }).then(function () { return now; });
+    }
+    function newValue(old, how, sep, a, b) {
+      var have = parts(old, sep || ","), given = parts(a, sep || ",");
+      if (how === "delete") return undefined;
+      if (how === "add") return have.concat(given.filter(function (x, i) { return have.indexOf(x) < 0 && given.indexOf(x) === i; })).join(sep);
+      // nothing of the list is left: FHEM has no empty attributes
+      if (how === "remove") { if (!given.some(function (x) { return have.indexOf(x) >= 0; })) return old; return have.filter(function (x) { return given.indexOf(x) < 0; }).join(sep) || undefined; }
+      if (how === "swap") return old === undefined || !a ? old : String(old).split(a).join(b).trim() || undefined;
+      return a.trim() || old;
+    }
+    /* changes: [{name, old, value}]; tells which of them FHEM really has now */
+    function write(attr, changes, step) {
+      var sent = 0, failed = null;
+      var cmds = changes.map(function (c) { return { c: c, text: c.value === undefined ? "deleteattr " + c.name + " " + attr : "attr " + c.name + " " + attr + " " + fhemArg(c.value) }; });
+      return inTurn(groups(cmds, function (x) { return encodeURIComponent(x.text).length; }), function (part) {
+        if (failed) return null;
+        return cmd(part.map(function (x) { return x.text; }).join(";")).then(function () { sent += part.length; step(sent); }, function (e) { failed = e; });
+      }).then(function () { return valuesOf(changes.map(function (c) { return c.name; }), attr); }).then(function (now) {
+        var same = function (a, b) { return String(a === undefined ? "" : a).trim() === String(b === undefined ? "" : b).trim(); };
+        var bad = changes.filter(function (c) { return !same(now[c.name], c.value); });
+        return House.load().catch(function () { return null; }).then(function () { return { done: changes.filter(function (c) { return bad.indexOf(c) < 0; }), bad: bad }; });
+      });
+    }
+    function table(box, onChange, onEnd) {
+      var last = null, busy = "";
+      var bar = el("div", { "class": "fhth-bulkbar", role: "toolbar", "aria-label": t("bulk") });
+      box.appendChild(bar);
+      box.classList.add("picking");
+      function rows() { return qa("tr[data-name]", box); }
+      function visible() { return rows().filter(function (tr) { return tr.style.display !== "none"; }); }
+      function mark() {
+        rows().forEach(function (tr) { var on = !!picked[tr.getAttribute("data-name")]; tr.classList.toggle("picked", on); q(".ck input", tr).checked = on; });
+      }
+      function draw() {
+        var n = names().length, seen = visible(), chip = q("[data-bulk=mine]", box);
+        chip.innerHTML = esc(t("bulkMine", { n: "" })) + "<b>" + n + "</b>";
+        var all = seen.length && seen.every(function (tr) { return picked[tr.getAttribute("data-name")]; });
+        bar.innerHTML = '<span class="cnt" role="status">' + esc(busy || (undo ? undo.text : n ? t("bulkN", { n: n }) : t("bulkNone"))) + "</span>" +
+          (undo && !busy ? '<button class="fhth-btn" data-b="undo">' + ic("rotate-ccw", "sm") + " " + esc(t("undo")) + "</button>" : "") +
+          '<button class="fhth-btn" data-b="all"' + (busy ? " disabled" : "") + ">" + esc(all ? t("bulkClear") : t("bulkAll", { n: seen.length })) + '</button><span class="sp"></span>' +
+          [["room", t("room")], ["group", t("bulkGroup")], ["", t("bulkAttr")]].map(function (x) { return '<button class="fhth-btn primary" data-b="attr" data-attr="' + x[0] + '"' + (n && !busy ? "" : " disabled") + ">" + esc(x[1]) + "</button>"; }).join("") +
+          '<button class="fhth-iconbtn" data-b="end" aria-label="' + esc(t("bulkEnd")) + '" title="' + esc(t("bulkEnd")) + '">' + ic("x", "sm") + "</button>";
+      }
+      function apply(attr, changes, back) {
+        undo = null;
+        busy = t("bulkBusy", { n: 0, m: changes.length });
+        draw();
+        return write(attr, changes, function (n) { busy = t("bulkBusy", { n: n, m: changes.length }); draw(); }).then(function (res) {
+          busy = "";
+          var seen = {};
+          changes.forEach(function (c) { seen[c.name] = 1; });
+          onChange(seen);
+          if (res.done.length) undo = back ? null : { text: t("bulkDone", { a: attr, n: res.done.length }), attr: attr, changes: res.done.map(function (c) { return { name: c.name, old: c.value, value: c.old }; }) };
+          if (res.bad.length) toast(t("bulkBad", { n: res.bad.length, d: res.bad.slice(0, 5).map(function (c) { return c.name; }).join(", ") }), true);
+          else if (back) toast(t("bulkBack", { n: res.done.length }));
+          draw();
+        }, function (e) { // what FHEM took before that can still be taken back
+          busy = "";
+          if (!back) undo = { text: whyText(e), attr: attr, changes: changes.map(function (c) { return { name: c.name, old: c.value, value: c.old }; }) };
+          toast(whyText(e), true);
+          draw();
+        });
+      }
+      bar.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-b]"), what = b && b.getAttribute("data-b");
+        if (!what) return;
+        e.stopPropagation();
+        if (what === "end") { picked = {}; undo = null; bar.remove(); box.classList.remove("picking"); mark(); onEnd(); }
+        else if (what === "undo") apply(undo.attr, undo.changes, true);
+        else if (what === "attr") dialog(names(), b.getAttribute("data-attr"), apply);
+        else if (what === "all") {
+          var seen = visible().map(function (tr) { return tr.getAttribute("data-name"); }), off = seen.every(function (n) { return picked[n]; });
+          seen.forEach(function (n) { if (off) delete picked[n]; else picked[n] = 1; });
+          undo = null;
+          mark();
+          draw();
+        }
+      });
+      mark();
+      draw();
+      return {
+        draw: draw, mark: mark,
+        toggle: function (tr, e) {
+          if (busy) return;
+          var n = tr.getAttribute("data-name"), on = !picked[n], seen = visible(), from = last && e.shiftKey ? seen.indexOf(last) : -1, to = seen.indexOf(tr);
+          (from < 0 ? [tr] : seen.slice(Math.min(from, to), Math.max(from, to) + 1)).forEach(function (x) { var k = x.getAttribute("data-name"); if (on) picked[k] = 1; else delete picked[k]; });
+          if (from >= 0) window.getSelection().removeAllRanges();
+          last = tr;
+          undo = null;
+          mark();
+          draw();
+        }
+      };
+    }
+    /* first the attribute, then what to do with it, with the result for every device */
+    function dialog(names, attr, apply) {
+      var kinds = {}, specs = {}, now = null, how = "set", ch = null, gone = false, changes = [], turn = 0;
+      names.forEach(function (n) { var k = typeKey(S.devices[n]); (kinds[k] = kinds[k] || []).push(n); });
+      var o = overlay('<div class="fhth-palette fhth-attrdlg fhth-bulkdlg" role="dialog" aria-modal="true" aria-label="' + esc(t("bulk")) + '"><div class="fhth-empty">' + esc(t("bulkRead")) + "</div></div>", function () { gone = true; });
+      var dlg = q(".fhth-bulkdlg", o.el), direct = !!attr;
+      // one device of each type knows the attributes of all of them
+      loadDevices(Object.keys(kinds).map(function (k) { return kinds[k][0]; }).join(",")).then(function () {
+        if (gone) return;
+        Object.keys(kinds).forEach(function (k) { specs[k] = attrSpecs(S.devices[kinds[k][0]]); });
+        if (attr) valueStep(attr); else pickStep();
+      }, function (e) { if (!gone) o.close(); toast(whyText(e), true); });
+      function knows(n, a) { return specs[typeKey(S.devices[n])][a] !== undefined || now && now[n] !== undefined; }
+      function count(a) { return Object.keys(kinds).reduce(function (sum, k) { return sum + (specs[k][a] === undefined ? 0 : kinds[k].length); }, 0); }
+      function pickStep() {
+        attr = "";
+        dlg.innerHTML = '<div class="fhth-palin">' + ic("search") + '<input type="text" autocomplete="off" placeholder="' + esc(t("attrSearch")) + '" aria-label="' + esc(t("attrSearch")) + '"><button class="fhth-iconbtn" data-a="close" aria-label="' + esc(t("cancel")) + '">' + ic("x", "sm") + '</button></div><div class="fhth-pallist"></div>';
+        drawList();
+        if (window.innerWidth > 820) q("input", dlg).focus();
+      }
+      function drawList() {
+        var low = q(".fhth-palin input", dlg).value.trim().toLowerCase(), all = {};
+        Object.keys(specs).forEach(function (k) { Object.keys(specs[k]).forEach(function (a) { all[a] = 1; }); });
+        var list = Object.keys(all).filter(function (a) { return !low || a.toLowerCase().indexOf(low) >= 0 || String(ATTR_HELP[LANG][a] || "").toLowerCase().indexOf(low) >= 0; });
+        var rank = function (a) { var i = ATTR_OFTEN.indexOf(a); return low && a.toLowerCase().indexOf(low) === 0 ? -1 : i < 0 ? 99 : i; };
+        list.sort(function (a, b) { return rank(a) - rank(b) || byName(a, b); });
+        q(".fhth-pallist", dlg).innerHTML = list.map(function (a) {
+          var n = count(a);
+          return '<button class="fhth-palitem" data-attr="' + esc(a) + '"><div class="tx"><div class="t">' + esc(a) + '</div><div class="d">' + esc(ATTR_HELP[LANG][a] || "") + "</div></div>" +
+            (n < names.length ? '<div class="r"><span class="now">' + esc(t("bulkKnow", { n: n, m: names.length })) + "</span></div>" : "") + ic("chevron-right", "sm") + "</button>";
+        }).join("") || '<div class="fhth-empty">' + esc(t("attrNone")) + "</div>";
+      }
+      function valueStep(a) {
+        var asked = ++turn, home = Object.keys(kinds).filter(function (k) { return specs[k][a] !== undefined; })[0] || Object.keys(kinds)[0];
+        attr = a;
+        how = "set";
+        now = null;
+        ch = attrChoices(S.devices[kinds[home][0]], a, specs[home][a] || "");
+        if (a === "group") { var seen = {}; S.list.forEach(function (d) { parts(d.A.group, ",").forEach(function (g) { seen[g] = 1; }); }); ch.items = Object.keys(seen).sort(byName); }
+        dlg.innerHTML = '<form><div class="fhth-attrhead">' + (direct ? "" : '<button type="button" class="fhth-iconbtn" data-a="back" aria-label="' + esc(t("back")) + '">' + ic("arrow-left", "sm") + "</button>") + "<div><h2>" + esc(t("bulkFor", { a: a, n: names.length })) + "</h2><p>" + esc(ATTR_HELP[LANG][a] || "") + '</p></div></div><div class="fhth-attrbody"><div class="fhth-chips fhth-bulkhow"></div>' +
+          '<input class="fhth-field" name="a" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"><input class="fhth-field" name="b" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(t("bulkWith")) + '" aria-label="' + esc(t("bulkWith")) + '"><div class="fhth-attrpick"></div>' +
+          '<div class="gl">' + esc(t("bulkPreview")) + '</div><div class="fhth-bulkpre" aria-live="polite"></div></div><div class="foot"><button type="button" class="fhth-btn" data-a="close">' + esc(t("cancel")) + '</button><button type="submit" class="fhth-btn primary" disabled></button></div></form>';
+        drawValue();
+        if (window.innerWidth > 820) field("a").focus();
+        valuesOf(names, a).then(function (v) { if (gone || turn !== asked) return; now = v; preview(); }, function (e) { if (!gone) o.close(); toast(whyText(e), true); });
+      }
+      function field(n) { return q("[name=" + n + "]", dlg); }
+      function drawValue() {
+        var list = ch.sep === "," || ch.sep === ":", hows = ["set"].concat(list ? ["add", "remove"] : [], ["swap", "delete"]), have = ch.sep ? parts(field("a").value, ch.sep) : [field("a").value];
+        q(".fhth-bulkhow", dlg).innerHTML = hows.map(function (h) { return '<button type="button" class="fhth-chip' + (h === how ? " active" : "") + '" aria-pressed="' + (h === how) + '" data-how="' + h + '">' + esc(t({ set: "bulkSet", add: "bulkAdd", remove: "bulkRemove", swap: "bulkSwap", "delete": "bulkDelete" }[h])) + "</button>"; }).join("");
+        field("a").hidden = how === "delete";
+        field("b").hidden = how !== "swap";
+        field("a").placeholder = t(how === "swap" ? "bulkFind" : "value");
+        field("a").setAttribute("aria-label", field("a").placeholder);
+        q(".fhth-attrpick", dlg).innerHTML = how === "swap" || how === "delete" || !ch.items.length ? "" : '<div class="fhth-chips">' + ch.items.map(function (v) { var on = have.indexOf(v) >= 0; return '<button type="button" class="fhth-chip' + (on ? " active" : "") + '" aria-pressed="' + on + '" data-v="' + esc(v) + '">' + (on ? ic("check", "sm") : "") + esc(v) + "</button>"; }).join("") + "</div>";
+        preview();
+      }
+      function preview() {
+        var pre = q(".fhth-bulkpre", dlg), btn = q("[type=submit]", dlg), unknown = 0, same = 0;
+        changes = [];
+        if (!now) { pre.innerHTML = '<div class="fhth-empty">' + esc(t("bulkRead")) + "</div>"; btn.textContent = t("bulkGo", { n: "" }); btn.disabled = true; return; }
+        names.forEach(function (n) {
+          if (!knows(n, attr)) { unknown++; return; }
+          var v = newValue(now[n], how, ch.sep, field("a").value, field("b").value);
+          if (v === now[n]) same++; else changes.push({ name: n, old: now[n], value: v });
+        });
+        var show = function (v) { return v === undefined ? "<i>" + esc(t("bulkEmpty")) + "</i>" : esc(v); };
+        pre.innerHTML = changes.map(function (c) { return '<div class="ln"><b>' + esc(S.devices[c.name].alias) + '</b><span><span class="old">' + show(c.old) + "</span> " + ic("arrow-right", "sm") + ' <span class="new">' + show(c.value) + "</span></span></div>"; }).join("") +
+          (same || unknown ? '<div class="rest">' + esc([same ? t("bulkSame", { n: same }) : "", unknown ? t("bulkUnknown", { n: unknown }) : ""].filter(Boolean).join(" · ")) + "</div>" : "");
+        btn.textContent = changes.length ? t("bulkGo", { n: changes.length }) : t("bulkNothing");
+        btn.disabled = !changes.length;
+      }
+      dlg.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-a], [data-attr], [data-v], [data-how]");
+        if (!b) return;
+        if (b.getAttribute("data-a") === "close") o.close();
+        else if (b.getAttribute("data-a") === "back") { turn++; pickStep(); }
+        else if (b.hasAttribute("data-attr")) valueStep(b.getAttribute("data-attr"));
+        else if (b.hasAttribute("data-how")) { how = b.getAttribute("data-how"); drawValue(); }
+        else {
+          var v = b.getAttribute("data-v"), f = field("a");
+          if (ch.sep) { var have = parts(f.value, ch.sep), i = have.indexOf(v); if (i < 0) have.push(v); else have.splice(i, 1); f.value = have.join(ch.sep); } else f.value = v;
+          drawValue();
+        }
+      });
+      dlg.addEventListener("input", function () { if (attr) drawValue(); else drawList(); });
+      dlg.addEventListener("submit", function (e) { e.preventDefault(); if (!changes.length) return; var a = attr, list = changes; o.close(); apply(a, list); });
+    }
+    return {
+      table: table,
+      start: function (room) { wanted = room; go(fhemUrl("?room=all")); },
+      /* what the selection was started with, once: a room or found devices */
+      begin: function () { var b = { room: wanted, mine: mine, on: !!wanted || mine || names().length > 0 }; wanted = ""; mine = false; return b; },
+      textOf: textOf, fits: fits, count: function () { return names().length; }, has: function (n) { return !!picked[n]; },
+      find: function (query) { return query.trim() ? (S.list || []).filter(function (d) { return fits(textOf(d), query.trim()); }).map(function (d) { return d.name; }) : []; },
+      add: function (list) { list.forEach(function (n) { picked[n] = 1; }); undo = null; mine = true; go(fhemUrl("?room=all")); },
+      inRoom: function (name, room) { var d = S.devices[name]; return !!d && (d.room ? d.room.split(",").map(function (x) { return x.trim(); }) : ["Unsorted"]).indexOf(room) >= 0; }
+    };
+  })();
   function renderAll(content) {
     S.view = "all";
     var rows = content ? classicRows(content) : {};
     if (!content) (S.list || []).forEach(function (d) { rows[d.name] = null; });
     var box = mount({ crumbs: crumbs({ icon: "layout-grid", items: [esc(t("allDevices"))] }), phoneTitle: t("allDevices"), title: t("allDevices"), wide: true });
+    var begin = Bulk.begin(), place = begin.room, own = begin.mine, picking = null;
     var types = {};
     (S.list || []).forEach(function (d) { if (rows[d.name] !== undefined) types[d.type] = (types[d.type] || 0) + 1; });
     var topTypes = Object.keys(types).sort(function (a, b) { return types[b] - types[a]; }).slice(0, 8);
     var info = {};
     (S.list || []).forEach(function (d) { info[d.name] = d; });
-    box.innerHTML = pageHead(t("allDevices"), esc(t("devicesN", { n: Object.keys(rows).filter(function (n) { return !S.list || info[n]; }).length }))) +
+    box.innerHTML = pageHead(t("allDevices"), esc(t("devicesN", { n: Object.keys(rows).filter(function (n) { return !S.list || info[n]; }).length })), S.list ? '<span class="sp"></span><button class="fhth-btn fhth-bulkbtn" data-bulk="on">' + ic("checklist", "sm") + " " + esc(t("bulk")) + "</button>" : "") +
       '<div class="fhth-card"><div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-f="text" placeholder="' + esc(t("filterDevices")) + '"></label>' +
+      (place ? '<button class="fhth-chip active" data-bulk="room">' + esc(t("bulkRoom", { r: place })) + " " + ic("x", "sm") + "</button>" : "") +
+      '<button class="fhth-chip' + (own ? " active" : "") + '" data-bulk="mine" aria-pressed="' + own + '"></button>' +
       '<button class="fhth-chip active" data-type="">' + esc(t("all")) + "</button>" + topTypes.map(function (ty) { return '<button class="fhth-chip" data-type="' + esc(ty) + '">' + esc(ty) + " <b>" + types[ty] + "</b></button>"; }).join("") + "</div>" +
-      '<table class="fhth-table"><thead><tr><th>' + esc(t("name")) + "</th><th>" + esc(t("type").replace(/\s*\(.*\)/, "")) + "</th><th>" + esc(t("room")) + "</th><th>" + esc(t("state")) + "</th></tr></thead><tbody></tbody></table></div>";
+      '<table class="fhth-table fhth-all"><thead><tr><th class="ck"></th><th>' + esc(t("name")) + "</th><th>" + esc(t("type").replace(/\s*\(.*\)/, "")) + "</th><th>" + esc(t("room")) + "</th><th>" + esc(t("state")) + "</th></tr></thead><tbody></tbody></table></div>";
     var tbody = q("tbody", box);
     var names = Object.keys(rows).filter(function (n) { return !S.list || info[n]; }); // no temporary connections
-    names.sort(function (a, b) { return String((info[a] || {}).alias || a).localeCompare(String((info[b] || {}).alias || b), undefined, { sensitivity: "base" }); });
-    names.forEach(function (n) {
+    names.sort(function (a, b) { return byName(String((info[a] || {}).alias || a), String((info[b] || {}).alias || b)); });
+    var nameOf = function (n, d) {
+      return '<div style="font-weight:600">' + esc(d.alias || n) + '</div><div class="faint" style="font-size:var(--fs-s)">' + esc(n) + '<span class="ph"> · ' + esc([d.type, String(d.room).replace(/,/g, ", ")].filter(Boolean).join(" · ")) + "</span></div>";
+    };
+    var rowOf = function (n) {
       var d = info[n] || { alias: "", type: "", room: "" };
-      var tr = el("tr", { "class": "link", "data-name": n, "data-type": d.type, "data-text": (n + " " + d.alias + " " + d.type + " " + d.room).toLowerCase() },
-        '<td><div style="font-weight:600">' + esc(d.alias || n) + '</div><div class="mono faint" style="font-size:11.5px">' + esc(n) + "</div></td><td>" + esc(d.type) + "</td><td>" + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st"></td>');
-      var cell = rows[n] && rows[n].querySelector("td[informId]");
-      if (!cell) q(".st", tr).textContent = d.I ? stateText(d).slice(0, 120) : "";
-      else { var div = cell.firstElementChild || cell; q(".st", tr).appendChild(div); }
-      tbody.appendChild(tr);
-    });
+      return '<tr class="link" data-name="' + esc(n) + '" data-type="' + esc(d.type) + '" data-text="' + esc(d.name ? Bulk.textOf(d) : n.toLowerCase()) + '">' + '<td class="ck"><input type="checkbox" aria-label="' + esc(d.alias || n) + '"></td>' +
+        '<td class="nm">' + nameOf(n, d) + '</td><td class="ty">' + esc(d.type) + '</td><td class="ro">' + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st">' + (d.I ? esc(stateText(d).slice(0, 120)) : "") + "</td></tr>";
+    };
+    // the first screen at once, the long rest right after it
+    var added = 0, visit = S.visit;
+    var add = function (count) {
+      var part = names.slice(added, added + count);
+      added += part.length;
+      tbody.insertAdjacentHTML("beforeend", part.map(rowOf).join(""));
+      if (!content) return;
+      qa("tr[data-name]", tbody).slice(-part.length).forEach(function (tr) {
+        var row = rows[tr.getAttribute("data-name")], cell = row && row.querySelector("td[informId]"), st = q(".st", tr);
+        if (cell) { st.textContent = ""; st.appendChild(cell.firstElementChild || cell); }
+      });
+      if (picking) picking.mark();
+    };
+    var addAll = function () { if (added < names.length) add(names.length); };
+    add(history.state && history.state.fhthY ? names.length : 40);
+    afterPaint(function () { if (S.visit === visit) addAll(); });
     var type = "";
     var filter = function () {
-      var text = q("[data-f=text]", box).value.toLowerCase();
+      addAll();
+      var text = q("[data-f=text]", box).value.trim();
       qa("tr[data-name]", tbody).forEach(function (tr) {
-        tr.style.display = (!type || tr.getAttribute("data-type") === type) && (!text || tr.getAttribute("data-text").indexOf(text) >= 0) ? "" : "none";
+        tr.style.display = (!type || tr.getAttribute("data-type") === type) && (!place || Bulk.inRoom(tr.getAttribute("data-name"), place)) && (!own || !picking || Bulk.has(tr.getAttribute("data-name"))) && (!text || Bulk.fits(tr.getAttribute("data-text"), text)) ? "" : "none";
       });
+      if (picking) picking.draw();
     };
-    box.addEventListener("input", filter);
+    var pickMode = function () {
+      addAll();
+      picking = Bulk.table(box, function (changed) {
+        // only what an attribute can change, the state cell may belong to FHEMWEB
+        qa("tr[data-name]", tbody).forEach(function (tr) {
+          var n = tr.getAttribute("data-name"), d = changed[n] && S.devices[n];
+          if (!d) return;
+          q(".nm", tr).innerHTML = nameOf(n, d);
+          q(".ro", tr).textContent = String(d.room).replace(/,/g, ", ");
+          tr.setAttribute("data-text", Bulk.textOf(d));
+        });
+      }, function () { picking = null; own = false; filter(); });
+      filter();
+    };
+    box.addEventListener("input", function (e) { if (e.target.matches("[data-f=text]")) filter(); });
     box.addEventListener("click", function (e) {
+      var bulk = e.target.closest("[data-bulk]");
+      if (bulk && bulk.getAttribute("data-bulk") === "on") { pickMode(); return; }
+      if (bulk && bulk.getAttribute("data-bulk") === "mine") { own = !own; bulk.classList.toggle("active", own); bulk.setAttribute("aria-pressed", own); filter(); return; }
+      if (bulk && bulk.getAttribute("data-bulk") === "room") { place = ""; bulk.remove(); filter(); return; }
       var c = e.target.closest("[data-type]");
       if (c && c.tagName === "BUTTON") { type = c.getAttribute("data-type"); qa("[data-type]", box).forEach(function (b) { if (b.tagName === "BUTTON") b.classList.toggle("active", b === c); }); filter(); return; }
       var tr = e.target.closest("tr[data-name]");
+      if (tr && picking) { picking.toggle(tr, e); return; }
       if (tr && !e.target.closest("a")) go(detailUrl(tr.getAttribute("data-name")));
     });
+    if (begin.on) pickMode();
     // without the cells of FHEMWEB the state is written here
     if (!content) S.listeners.push(function (names) {
       qa("tr[data-name]", tbody).forEach(function (tr) { var n = tr.getAttribute("data-name"); if (names[n] && S.devices[n]) setText(q(".st", tr), stateText(S.devices[n]).slice(0, 120)); });
@@ -3020,7 +6231,7 @@
         var i = r.Internals || {}, a = r.Attributes || {};
         var off = a.disable === "1";
         return '<div class="fhth-attrrow" style="grid-template-columns:minmax(0,1fr) auto auto" data-name="' + esc(r.Name) + '"><a href="' + esc(fhemUrl("?detail=" + encodeURIComponent(r.Name))) + '" style="min-width:0"><div style="display:flex;gap:8px;align-items:center">' + ic("workflow", "sm") + "<b>" + esc(a.alias || r.Name) +
-          '</b><span class="fhth-pill">' + esc(i.TYPE) + '</span><span class="fhth-pill ' + (off ? "" : "acc") + '">' + esc(String(i.STATE || "").slice(0, 30)) + '</span></div><div class="mono faint" style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(String(i.DEF || "").replace(/\s+/g, " ").slice(0, 160)) + "</div></a>" +
+          '</b><span class="fhth-pill">' + esc(i.TYPE) + '</span><span class="fhth-pill ' + (off ? "" : "acc") + '">' + esc(String(i.STATE || "").slice(0, 30)) + '</span></div><div class="faint" style="font-size:var(--fs-s);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(String(i.DEF || "").replace(/\s+/g, " ").slice(0, 160)) + "</div></a>" +
           (editor && i.TYPE === "DOIF" ? '<a class="fhth-btn sm" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(editor.name))) + '">' + esc(t("openEditor")) + "</a>" : "<span></span>") +
           '<button class="fhth-toggle' + (off ? "" : " on") + '" data-auto="' + esc(r.Name) + '" title="' + esc(t("active")) + '"></button></div>';
       }).join("") + "</div>";
@@ -3037,14 +6248,10 @@
     S.view = "charts";
     var box = mount({ crumbs: crumbs({ icon: "chart-line", items: [esc(t("charts"))] }), phoneTitle: t("charts"), wide: true });
     box.innerHTML = pageHead(t("charts"), "") + '<div class="fhth-charts"></div>';
-    jsonlist("TYPE=SVG LOGDEVICE GPLOTFILE LOGFILE alias room").then(function (res) {
-      if (!res.length) { q(".fhth-charts", box).innerHTML = '<div class="fhth-card fhth-empty">' + esc(t("noCharts")) + "</div>"; return; }
-      q(".fhth-charts", box).innerHTML = '<div class="fhth-grid" style="grid-template-columns:repeat(auto-fill,minmax(420px,1fr))">' + res.map(function (r) {
-        var i = r.Internals || {};
-        var src = fhemUrl("/SVG_showLog?dev=" + encodeURIComponent(r.Name) + "&logdev=" + encodeURIComponent(i.LOGDEVICE || "") + "&gplotfile=" + encodeURIComponent(i.GPLOTFILE || "") + "&logfile=" + encodeURIComponent(i.LOGFILE || "CURRENT") + "&pos=");
-        return '<a class="fhth-card fhth-panel fhth-plot" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(r.Name))) + '"><h2>' + ic("chart-line", "sm") + " " + esc((r.Attributes || {}).alias || r.Name) + '</h2><img loading="lazy" alt="" src="' + esc(src) + '"></a>';
-      }).join("") + "</div>";
-    });
+    var list = (S.list || []).filter(Plots.is), at = q(".fhth-charts", box);
+    if (!list.length) { at.innerHTML = '<div class="fhth-card fhth-empty">' + esc(t("noCharts")) + "</div>"; return; }
+    at.innerHTML = Plots.bar() + '<div class="grid">' + list.map(function (d) { return '<div class="fhth-card">' + Plots.card(d, true) + "</div>"; }).join("") + "</div>";
+    Plots.mount(at);
   }
   function logLevel(line) {
     var m = String(line).match(/^(\d{4}\.\d\d\.\d\d) (\d\d:\d\d:\d\d)(?:\.\d+)? (\d): (.*)$/);
@@ -3061,7 +6268,7 @@
       '<div class="fhth-tabtools"><label class="fhth-input">' + ic("list-filter", "sm") + '<input data-lf="text" value="' + esc(hashFilter) + '" placeholder="' + esc(t("filterEvents")) + '"></label>' +
       '<button class="fhth-chip active" data-lchip="all">' + esc(t("all")) + "</button>" + (lastRoom ? '<button class="fhth-chip" data-lchip="room">' + esc(lastRoom) + "</button>" : "") +
       '<button class="fhth-chip" data-lchip="changes">' + esc(t("onlyChanges")) + '</button><button class="fhth-btn sm" data-lpause>' + ic("pause", "sm") + " " + esc(t("pause")) + '</button></div><div class="fhth-evlist"></div></div>' +
-      '<div><div class="fhth-card" style="overflow:hidden"><div class="fhth-cardhead"><h2>' + ic("terminal", "sm") + " " + esc(t("commandLine")) + '</h2><div class="sp"></div><span class="faint" style="font-size:12px">' + esc(t("tabCompletes")) + "</span></div>" +
+      '<div><div class="fhth-card" style="overflow:hidden"><div class="fhth-cardhead"><h2>' + ic("terminal", "sm") + " " + esc(t("commandLine")) + '</h2><div class="sp"></div><span class="faint" style="font-size:var(--fs-s)">' + esc(t("tabCompletes")) + "</span></div>" +
       '<div class="fhth-console"></div><div class="fhth-cmdline"><span class="p">fhem&gt;</span><input type="text" autocomplete="off" spellcheck="false" placeholder="' + esc(t("enterCmd")) + '"><span class="fhth-kbd">Tab</span></div><div class="fhth-complete"></div></div>' +
       '<div class="fhth-card" style="margin-top:16px"><div class="fhth-cardhead"><h2>fhem.log</h2><div class="sp"></div><span class="fhth-chip">' + esc(t("level")) + ' <b class="fhth-verbose"></b></span></div><div class="fhth-minilog"></div></div></div></div>';
     var list = q(".fhth-evlist", box), ltab = "live", chip = "all", paused = false, logLines = [];
@@ -3078,7 +6285,7 @@
       var d = aliasOf[ev.name];
       var kindIcon = d ? (DEV_ICON[String(d.gdt).toLowerCase()] || (AUTO_TYPES[d.type] ? "workflow" : "box")) : "box";
       return '<a class="fhth-evt' + (fresh ? " new" : "") + '" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(ev.name))) + '"><div class="tm">' + esc(ev.time) + '</div><div class="dv">' + ic(kindIcon, "sm") + "<span>" + esc(ev.name) +
-        '</span></div><div class="ev">' + (ev.reading === "state" ? "<b>" + esc(ev.value) + "</b>" : "<b>" + esc(ev.reading) + ":</b> " + esc(ev.value)) + '</div><div class="faint go">' + ic("chevron-right", "sm") + "</div></a>";
+        '</span></div><div class="ev">' + (ev.reading === "state" ? "<b>" + esc(plainValue(ev.value)) + "</b>" : "<b>" + esc(ev.reading) + ":</b> " + esc(plainValue(ev.value))) + '</div><div class="faint go">' + ic("chevron-right", "sm") + "</div></a>";
     }
     function passes(ev) {
       var re = filterRe();
@@ -3144,7 +6351,7 @@
     function addOut(htmlText) { consoleBox.insertAdjacentHTML("beforeend", htmlText); consoleBox.scrollTop = consoleBox.scrollHeight; }
     function drawComps() {
       complete.innerHTML = comps.slice(0, 6).map(function (c, i) {
-        return '<button class="fhth-palitem' + (i === csel ? " sel" : "") + '" data-c="' + i + '" style="padding:6px 10px !important"><span class="mono">' + esc(c.title) + '</span><span class="faint" style="font-size:12px;margin-left:auto">' + esc(c.sub || "") + "</span></button>";
+        return '<button class="fhth-palitem' + (i === csel ? " sel" : "") + '" data-c="' + i + '" style="padding:6px 10px !important"><span class="mono">' + esc(c.title) + '</span><span class="faint" style="font-size:var(--fs-s);margin-left:auto">' + esc(c.sub || "") + "</span></button>";
       }).join("");
     }
     var suggest = debounce(function () {
@@ -3196,16 +6403,15 @@
     });
     complete.addEventListener("click", function (e) { var b = e.target.closest("[data-c]"); if (b) { input.value = comps[+b.getAttribute("data-c")].go.fill; input.focus(); suggest(); } });
   }
-  function themePreview(kind) {
-    var L = { a: "#fff", b: "#f3f4f7", c: "#e3e6ec", x: "#3462f0" }, D = { a: "#151920", b: "#0d0f13", c: "#2a313c", x: "#6d8dff" };
+  function themePreview(kind, accent) {
+    var L = schemeOf(accent, false), D = schemeOf(accent, true);
     var col = function (p) {
-      return '<div class="a" style="background:' + p.a + '"><i style="background:' + p.x + ';width:70%"></i><i style="background:' + p.c + '"></i><i style="background:' + p.c + ';width:80%"></i></div><div class="b" style="background:' + p.b + '">' +
-        '<i style="background:' + p.a + '"></i><i style="background:' + p.a + '"></i><i style="background:' + p.a + '"></i><i style="background:' + p.a + '"></i></div>';
+      return '<div class="a" style="background:' + p.container + '"><i style="background:' + p.primary + ';width:70%"></i><i style="background:' + p["outline-variant"] + '"></i><i style="background:' + p["outline-variant"] + ';width:80%"></i></div><div class="b" style="background:' + p.surface + '">' +
+        '<i style="background:' + p.container + '"></i><i style="background:' + p.container + '"></i><i style="background:' + p.container + '"></i><i style="background:' + p.container + '"></i></div>';
     };
     if (kind !== "auto") return '<div class="pv">' + col(kind === "light" ? L : D) + "</div>";
     return '<div class="pv">' + col(L) + '<div class="half">' + col(D) + "</div></div>";
   }
-  var ACCENT_COLORS = { blue: "#3462f0", violet: "#7c5cff", teal: "#0d9488", green: "#16a34a", orange: "#ea580c", pink: "#db2777" };
   function renderSettings() {
     S.view = "settings";
     var editing = S.web;
@@ -3224,7 +6430,7 @@
       var hidden = String(a.hiddenroom || "").split(",").filter(Boolean);
       var order = S.rooms.map(function (r) { return r.name; });
       var notif = findType("fhempy", "notifications"), bindings = findType("BindingsIo"), backup = findType("fhempy", "github_backup");
-      box.innerHTML = pageHead(t("settings"), esc(t("surfaceFor", { w: "" })) + '<span class="mono">' + esc(editing) + "</span>",
+      box.innerHTML = pageHead(t("settings"), esc(t("surfaceFor", { w: "" })) + "<b>" + esc(editing) + "</b>",
         webs.length > 1 ? '<label class="fhth-input" style="flex:none;min-width:180px">' + ic("monitor", "sm") + '<select class="fhth-field" data-s="web" style="border:0!important;background:transparent!important;padding:7px 0!important">' + webs.map(function (w) { return '<option value="' + esc(w.name) + '"' + (w.name === editing ? " selected" : "") + ">" + esc(w.name) + (w.port ? " (Port " + esc(w.port) + ")" : "") + "</option>"; }).join("") + "</select></label>" : "") +
         '<div class="fhth-setwrap"><div class="fhth-subnav">' + navLink(fhemUrl("#fresh-settings"), "palette", t("surface"), true) +
         link(fhemUrl("?detail=" + encodeURIComponent(editing)), "lock", t("access")) + link(notif && fhemUrl("?detail=" + encodeURIComponent(notif.name)), "bell", t("notifications")) +
@@ -3232,16 +6438,18 @@
         link(backup && fhemUrl("?detail=" + encodeURIComponent(backup.name)), "shield-check", t("backup")) + link(fhemUrl("?detail=global"), "cpu", t("system")) +
         '<button class="fhth-nav" data-s="keys" style="width:100%">' + ic("keyboard") + ' <span class="t">' + esc(t("shortcuts")) + "</span></button></div><div>" +
         '<div class="fhth-card fhth-setsec"><h2>' + esc(t("look")) + '</h2><div class="desc">' + esc(t("lookDesc")) + '</div><div class="fhth-themes">' +
-        ["light", "dark", "auto"].map(function (k) { return '<button class="fhth-thm' + (inst.theme === k ? " on" : "") + '" data-theme="' + k + '">' + themePreview(k) + '<div class="cap">' + ic(k === "light" ? "sun" : k === "dark" ? "moon" : "sun-moon", "sm") + " " + esc(t(k)) + '<span class="fhth-radio' + (inst.theme === k ? " on" : "") + '"></span></div></button>'; }).join("") + "</div>" +
+        ["light", "dark", "auto"].map(function (k) { return '<button class="fhth-thm' + (inst.theme === k ? " on" : "") + '" data-theme="' + k + '">' + themePreview(k, inst.accent) + '<div class="cap">' + ic(k === "light" ? "sun" : k === "dark" ? "moon" : "sun-moon", "sm") + " " + esc(t(k)) + '<span class="fhth-radio' + (inst.theme === k ? " on" : "") + '"></span></div></button>'; }).join("") + "</div>" +
         '<div style="margin-top:16px"><div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("accent")) + '</div><div class="fhth-swatches">' +
-        Object.keys(ACCENT_COLORS).map(function (c) { return '<button class="fhth-sw' + (inst.accent === c ? " on" : "") + '" data-accent="' + c + '" title="' + c + '" style="background:' + ACCENT_COLORS[c] + '"></button>'; }).join("") + "</div></div>" +
+        Object.keys(ACCENT_COLORS).map(function (c) { return '<button class="fhth-sw' + (inst.accent === c ? " on" : "") + '" data-accent="' + c + '" title="' + c + '" style="background:' + ACCENT_COLORS[c] + '"></button>'; }).join("") +
+        '<label class="fhth-sw own' + (ACCENT_COLORS[inst.accent] ? "" : " on") + '" title="' + esc(t("ownColour")) + '"' + (ACCENT_COLORS[inst.accent] ? "" : ' style="background:' + accentHex(inst.accent) + '"') + ">" + ic("palette", "sm") + '<input type="color" data-s="colour" aria-label="' + esc(t("ownColour")) + '" value="' + accentHex(inst.accent) + '"></label></div></div>' +
         '<div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("density")) + "<small>" + esc(t("densityHint")) + '</small></div><div class="fhth-segm"><button class="' + (inst.density === "comfortable" ? "on" : "") + '" data-density="comfortable">' + esc(t("comfortable")) + '</button><button class="' + (inst.density === "compact" ? "on" : "") + '" data-density="compact">' + esc(t("compact")) + "</button></div></div></div></div>" +
         '<div class="fhth-card fhth-setsec"><h2>' + esc(t("navigation")) + '</h2><div class="desc">' + esc(t("navDesc")) + '</div><div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("startPage")) + '</div><label class="fhth-input" style="flex:none;min-width:200px">' + ic("house", "sm") +
         '<select class="fhth-field" data-s="start" style="border:0!important;background:transparent!important;padding:7px 0!important"><option value="">' + esc(t("overview")) + "</option>" + order.map(function (r) { return '<option value="' + esc(r) + '"' + (a.defaultRoom === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select></label></div>" +
         '<div class="fhth-roomlist" style="margin-top:6px">' + order.concat(hidden.filter(function (h) { return order.indexOf(h) < 0; })).map(function (r) {
           var hid = hidden.indexOf(r) >= 0;
-          return '<div class="rr' + (hid ? " hidden-room" : "") + '" draggable="true" data-room="' + esc(r) + '"><span class="g">' + ic("grip-vertical", "sm") + "</span>" + ic(roomIcon(r), "sm") + " " + esc(r) + '<span class="faint" style="margin-left:auto;font-size:12px">' + (hid ? esc(t("hidden")) : esc(t("devicesN", { n: roomCount(r) || 0 }))) + '</span><button class="faint" data-hide="' + esc(r) + '">' + ic(hid ? "eye-off" : "eye", "sm") + "</button></div>";
+          return '<div class="rr' + (hid ? " hidden-room" : "") + '" draggable="true" data-room="' + esc(r) + '"><span class="g">' + ic("grip-vertical", "sm") + "</span>" + ic(roomIcon(r), "sm") + " " + esc(r) + '<span class="faint" style="margin-left:auto;font-size:var(--fs-s)">' + (hid ? esc(t("hidden")) : esc(t("devicesN", { n: roomCount(r) || 0 }))) + '</span><button class="faint" data-hide="' + esc(r) + '">' + ic(hid ? "eye-off" : "eye", "sm") + "</button></div>";
         }).join("") + "</div></div>" +
+        '<div class="fhth-card fhth-setsec"><h2>' + esc(t("tileOnStart")) + '</h2><div class="desc">' + esc(t("tileDesc")) + '</div><div class="fhth-rows">' + Tiles.rows() + "</div></div>" +
         '<div class="fhth-card fhth-setsec"><h2>' + esc(t("theme")) + '</h2><div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("themeOn")) + "<small>" + esc(t("themeOnHint")) + '</small></div><button class="fhth-toggle' + (inst.enabled ? " on" : "") + '" data-s="enabled"></button></div>' +
         '<div class="fhth-info">' + ic("info", "sm") + "<div>" + esc(t("themeInfo", { d: DEV })) + "</div></div></div>" +
         "</div></div>";
@@ -3258,6 +6466,10 @@
       draw();
     });
     draw();
+    Tiles.bind(box, function () { if (S.view === "settings") draw(); });
+    // the page shows the colour while it is chosen, it is kept when the choice is done
+    box.addEventListener("input", function (e) { if (e.target.matches("[data-s=colour]") && editing === S.web) applyLook(Object.assign({}, instOf(editing), { accent: e.target.value })); });
+    box.addEventListener("change", function (e) { if (e.target.matches("[data-s=colour]")) { save(editing, { accent: e.target.value.toLowerCase() }); draw(); } });
     box.addEventListener("click", function (e) {
       var b;
       if ((b = e.target.closest("[data-theme]"))) { save(editing, { theme: b.getAttribute("data-theme") }); draw(); }
@@ -3312,7 +6524,8 @@
   }
   function renderClassic(content) {
     S.view = "classic";
-    var title = document.title || "FHEM";
+    var file = otherPage() && location.href.match(/[?&]file=([^&#]+)/);
+    var title = file ? decodeURIComponent(file[1]) : document.title || "FHEM";
     var c = S.cmd ? String(S.cmd) : "";
     var box = mount({ crumbs: crumbs({ icon: "terminal", items: [esc(c || title)] }), phoneTitle: c || title, classic: true, wide: true });
     var card = el("div", { "class": "fhth-card fhth-classic" });
@@ -3322,6 +6535,13 @@
     content.style.display = "block";
   }
 
+  function diffLines(lines) {
+    return lines.map(function (l) {
+      var c = l.charAt(0) === "+" ? "add" : l.charAt(0) === "-" ? "del" : l.indexOf("@@") === 0 ? "hunk" : "";
+      var tag = c === "add" ? '<em>' + esc(t("added")) + "</em>" : c === "del" ? '<em>' + esc(t("removed")) + "</em>" : "";
+      return '<span class="' + c + '">' + (c === "hunk" ? "⋯" : esc(l)) + tag + "</span>";
+    }).join("");
+  }
   /* ---------- save with a look at the changes first ---------- */
   function saveDialog() {
     var o = overlay('<div class="fhth-dialog fhth-savedlg"><h2>' + ic("save", "sm") + " " + esc(t("saveTitle")) + '</h2><div class="fhth-savebody"><div class="fhth-empty">' + esc(t("saveLoading")) +
@@ -3341,11 +6561,7 @@
         html += '<div class="fhth-savesec"><h3>' + esc(t("saveLast")) + '</h3><pre class="fhth-code">' + res.changes.map(esc).join("\n") + "</pre></div>";
       if (res.configdb) html += '<div class="fhth-info">' + ic("info", "sm") + "<div>" + esc(t("saveDb")) + "</div></div>";
       else if (res.diff && res.diff.length) {
-        html += '<div class="fhth-savesec"><h3>' + esc(t("saveDiff", { f: file })) + '</h3><pre class="fhth-code fhth-diff">' + res.diff.map(function (l) {
-          var c = l.charAt(0) === "+" ? "add" : l.charAt(0) === "-" ? "del" : l.indexOf("@@") === 0 ? "hunk" : "";
-          var tag = c === "add" ? '<em>' + esc(t("added")) + "</em>" : c === "del" ? '<em>' + esc(t("removed")) + "</em>" : "";
-          return '<span class="' + c + '">' + (c === "hunk" ? "⋯" : esc(l)) + tag + "</span>";
-        }).join("") + (res.more ? "<span>" + esc(t("moreLines", { n: res.more })) + "</span>" : "") + "</pre></div>";
+        html += '<div class="fhth-savesec"><h3>' + esc(t("saveDiff", { f: file })) + '</h3><pre class="fhth-code fhth-diff">' + diffLines(res.diff) + (res.more ? "<span>" + esc(t("moreLines", { n: res.more })) + "</span>" : "") + "</pre></div>";
       } else if (res.changes && res.changes.length) html += '<div class="fhth-info">' + ic("info", "sm") + "<div>" + esc(t("saveDiffNone", { f: file })) + "</div></div>";
       if (!html) html = '<div class="fhth-empty">' + esc(t("saveNoChanges")) + "</div>";
       else html = '<div class="desc">' + esc(t("saveIntro", { f: file })) + "</div>" + html;
@@ -3379,7 +6595,8 @@
     if (act === "palette") openPalette();
     else if (act === "roommenu") popMenu(a, [
       { icon: viewMode() === "rows" ? "layout-grid" : "menu", label: t(viewMode() === "rows" ? "viewCards" : "viewRows"), fn: function () { setViewMode(viewMode() === "rows" ? "cards" : "rows"); show(0); } },
-      { icon: "pencil", label: t("arrange"), fn: function () { if (S.arrange) S.arrange(); } }
+      { icon: "pencil", label: t("arrange"), fn: function () { if (S.arrange) S.arrange(); } },
+      { icon: "checklist", label: t("bulk"), fn: function () { Bulk.start(S.room); } }
     ]);
     else if (act === "add") addDialog();
     else if (act === "save") saveDialog();
@@ -3398,21 +6615,24 @@
   /* ---------- routing ---------- */
   function route(content) {
     S.visit++;
+    S.onHold = null;
     S.listeners = [];
     S.eventListeners = [];
     S.timers.forEach(clearInterval);
     S.timers = [];
     S.redraw = S.onPageClick = S.arrange = S.drag = null;
     routeTo(content);
+    if (S.early) return;
     listen(S.view === "log" ? ".*" : homeFilter());
     Net.draw();
   }
   function routeTo(content) {
     var hash = location.hash.replace(/^#/, "");
     var page = hash.indexOf("fresh-") === 0 ? hash.slice(6).split("/")[0] : "";
-    var pages = { start: renderStart, favorites: renderFavorites, rooms: renderRoomsPhone, more: renderMorePhone, log: renderLog, settings: renderSettings, automations: renderAutomations, charts: renderCharts };
+    var pages = { start: renderStart, favorites: renderFavorites, rooms: renderRoomsPhone, more: renderMorePhone, log: renderLog, settings: renderSettings, automations: renderAutomations, charts: renderCharts, changes: renderChanges };
     if (pages[page]) { pages[page](); return; }
-    if (S.cmd) { renderClassic(content); return; }
+    if (page === "list" && LISTS[hash.split("/")[1]]) { renderList(hash.split("/")[1]); return; }
+    if (S.cmd || otherPage() && content) { renderClassic(content); return; }
     if (S.detail) { S.view = "device"; renderDevice(content); return; }
     if (S.room === "all") { renderAll(content); return; }
     if (S.room) { S.view = "room"; S.home = S.room; try { localStorage.setItem("fhthLastRoom", S.room); } catch (e) { /* full */ } renderRoom(content); return; }
@@ -3437,6 +6657,15 @@
     }, { passive: true });
   }
 
+  /* the page before its devices are known: frame, title and grey rows */
+  function skeleton() {
+    var room = S.rooms.filter(function (r) { return r.name === S.room; })[0], title = S.detail || S.room && (room ? room.label : S.room) || (/^#fresh-(?!start)/.test(location.hash) ? "" : t("home"));
+    S.view = S.detail ? "device" : S.room ? "room" : "start";
+    var box = mount({ title: title, phoneTitle: S.detail ? "" : title, crumbs: crumbs({ icon: "house", items: [esc(title)] }), phoneExtra: Net.html() + '<span class="sp"></span>', beforeContent: S.room ? roomChips(S.room) : "" });
+    var rows = function (n) { return '<div class="fhth-ghost"><i class="h"></i>' + new Array(n + 1).join("<i></i>") + "</div>"; };
+    box.innerHTML = pageHead(title, "") + '<div aria-busy="true" class="fhth-ghosts">' + rows(5) + rows(7) + "</div>";
+  }
+
   function start() {
     var body = document.body;
     S.web = body.getAttribute("data-webName") || "";
@@ -3447,11 +6676,14 @@
     if (!S.inst.enabled || !content && !q("#menu")) {
       html.classList.remove("fhth", "fhth-boot", "fhth-dark");
       cssLink.remove();
+      headTags.disconnect();
+      release();
       return;
     }
+    painted = "";
     applyLook(S.inst);
     if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", function () { applyLook(S.inst); });
-    if (phoneQuery.addEventListener) phoneQuery.addEventListener("change", function () { if (app) adoptTools(); });
+    if (phoneQuery.addEventListener) phoneQuery.addEventListener("change", function () { if (app) { adoptTools(); drawSide(); } });
     S.room = urlParams.get("room") || (content && content.getAttribute("room")) || "";
     S.detail = urlParams.get("detail") || "";
     S.cmd = urlParams.get("cmd") || "";
@@ -3459,6 +6691,14 @@
     if (S.cmd && /^(set|setreading|attr|deleteattr|setstate)\s/.test(S.cmd) && (S.room || S.detail)) S.cmd = "";
     if (S.cmd && content && q(".roomoverview", content)) S.cmd = "";
     if (typeof FW_widgets === "object") FW_widgets.fhth = { updateLine: onLine };
+    S.pageNode = content && startedPage(content);
+    markView();
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest(".rg [data-ract=view]");
+      if (!b) return;
+      setViewMode(b.getAttribute("data-view"));
+      qa("button", b.parentNode).forEach(function (n) { n.classList.toggle("on", n === b); });
+    });
     classicData();
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("click", onClick);
@@ -3475,10 +6715,14 @@
       run(command, true);
     }, true);
     document.addEventListener("click", onLink);
+    ownLinks();
     window.addEventListener("popstate", onBack);
     window.addEventListener("pagehide", House.store);
     if (history.scrollRestoration) history.scrollRestoration = "manual";
     bindSwipe();
+    bindHold();
+    bindExpect();
+    Bubble.bind();
     // the f18 colour sheet (links, svg fill with !important) would override the theme
     var muteF18 = function () { qa("style#f18_css").forEach(function (st) { st.media = "not all"; }); };
     muteF18();
@@ -3488,19 +6732,41 @@
     unTouch();
     if (window.MutationObserver) new MutationObserver(unTouch).observe(body, { attributes: true, attributeFilter: ["class"] });
     var shown = false;
-    var first = function () {
+    var visible = function () {
+      html.classList.add("fhth-ready");
+      styled(function () {
+        clearTimeout(bootTimer);
+        html.classList.remove("fhth-boot");
+      });
+    };
+    var first = function (page) {
       if (shown) return;
       shown = true;
-      try { route(content); } catch (e) { if (window.console) console.error("fresh_ui", e); }
+      try { route(page); } catch (e) { if (window.console) console.error("fresh_ui", e); }
       if (history.state && history.state.fhthY) window.scrollTo(0, history.state.fhthY);
-      html.classList.add("fhth-ready");
-      clearTimeout(bootTimer);
-      html.classList.remove("fhth-boot");
+      visible();
     };
-    Net.start();
+    var whole = function () { release(); first(content); };
     // the picture of the last visit at once, the values of FHEM a moment later
-    if (House.restore()) first();
-    House.load(first).then(first, first);
+    if (!House.restore()) {
+      // first visit: the frame of the page at once, FHEMWEB starts its widgets behind it
+      House.load(whole).then(whole, whole);
+      skeleton();
+      visible();
+      afterPaint(release);
+    } else if (known()) {
+      // FHEMWEB need not start its widgets for a page nobody sees
+      if (content) content.remove();
+      first(null);
+      afterPaint(release);
+      House.load();
+    } else {
+      if (!S.pageNode && !S.cmd && (S.detail ? S.devices[S.detail] : S.byRoom[S.room])) { early(); visible(); }
+      // plots and pages of modules: FHEMWEB starts them, then they move into the page
+      afterPaint(function () { whole(); House.load(); });
+    }
+    Net.start();
+    window.addEventListener("pageshow", function (e) { if (e.persisted) show(window.scrollY); });
     S.houseListeners.push(function (changed) {
       if (!shown) return;
       if (S.view !== "log") listen(homeFilter());
@@ -3510,6 +6776,7 @@
       else if (S.view === "room" && !q(".arranging", app) && !S.drag && !app.querySelector("#content") && canShow(new URL(location.href))) show(window.scrollY);
     });
   }
+  try { House.early(); } catch (e) { /* no storage: start() asks */ }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();

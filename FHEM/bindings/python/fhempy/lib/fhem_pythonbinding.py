@@ -156,7 +156,9 @@ async def pybinding(websocket):
     loop.add_signal_handler(signal.SIGTERM, lambda: asyncio.create_task(pb.shutdown()))
     loop.add_signal_handler(signal.SIGINT, lambda: asyncio.create_task(pb.shutdown()))
     fhem.updateConnection(pb)
-    startup_gate.get().begin(report_startup_progress)
+    startup_gate.get().begin(
+        report_startup_progress, functools.partial(fhem_ping_latency, websocket)
+    )
     if not worker_groups.workers_disabled():
         # devices of conflicting or blocking modules run in worker processes
         pb.router = workers.Router(pb)
@@ -221,6 +223,15 @@ async def read_messages(pb, websocket):
         if handled % YIELD_EVERY == 0:
             # many queued messages, let their tasks run meanwhile
             await asyncio.sleep(0)
+
+
+async def fhem_ping_latency(websocket):
+    """Seconds until FHEM answers a websocket ping. FHEM answers it in its
+    main loop, a busy FHEM answers late (staged start)."""
+    started = time.monotonic()
+    pong = await websocket.ping()
+    await pong
+    return time.monotonic() - started
 
 
 def report_startup_progress(text):

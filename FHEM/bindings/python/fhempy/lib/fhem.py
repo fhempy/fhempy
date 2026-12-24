@@ -51,6 +51,7 @@ structured_readings = False
 # of Perl code, values are never compiled as code. Protocol 2 and newer.
 operations = False
 CAPABILITIES_NAME = "fhempy_capabilities"
+CAPABILITIES_LABEL = "BindingsIo protocol check"
 CAPABILITIES_CMD = (
     "defined(&BindingsIo_protocol) ? BindingsIo_protocol() : "
     "(defined(&BindingsIo_readings) ? 1 : 0)"
@@ -77,7 +78,16 @@ def updateConnection(ws):
 async def detect_capabilities():
     """Ask BindingsIo which messages it supports, once after connecting."""
     global structured_readings, operations
-    ret = await sendCommandName(CAPABILITIES_NAME, CAPABILITIES_CMD)
+    while True:
+        ret = await sendCommandName(
+            CAPABILITIES_NAME, CAPABILITIES_CMD, label=CAPABILITIES_LABEL
+        )
+        if not no_answer(ret) or ret.reason == CONNECTION_CLOSED:
+            break
+        # FHEM is still busy (e.g. starting on a slow system): without an
+        # answer fhempy would fall back to Perl code for every reading update,
+        # which makes FHEM even slower, so ask again
+        logger.info("Asking BindingsIo for its protocol again")
     try:
         protocol = int(ret)
     except (TypeError, ValueError):
@@ -1007,14 +1017,39 @@ async def send_get_default_response(hash, get_default_response):
     await wsconnection.send(msg)
 
 
-def describeCommand(cmd, fields=None):
+# first words of Perl code which say nothing about what the code does
+PERL_KEYWORDS = {
+    "my",
+    "our",
+    "local",
+    "defined",
+    "if",
+    "unless",
+    "return",
+    "foreach",
+    "for",
+    "while",
+    "do",
+    "eval",
+    "not",
+    "{",
+    "(",
+}
+
+
+def describeCommand(cmd, fields=None, label=None):
     """Short command description for error logs, the full command can contain
     reading values like tokens and is only logged on debug level."""
+    if label:
+        return label
     if cmd is None:
         if fields and fields.get("op"):
             return str(fields["op"])
         return "readings update"
-    return cmd.split("(", 1)[0].split(" ", 1)[0][:50]
+    first = cmd.strip().split("(", 1)[0].split(" ", 1)[0].split(";", 1)[0][:50]
+    if not first or first in PERL_KEYWORDS or first[0] in "$@%({":
+        return "Perl code"
+    return first
 
 
 def _slow_fhem_log(sent_time):
@@ -1082,6 +1117,9 @@ async def send_and_wait(name, cmd, fields=None):
         connection.unregister_msg_listener(msg["awaitId"])
 
 
+CONNECTION_CLOSED = "connection to FHEM closed"
+
+
 class NoAnswer(str):
     """Result of a command FHEM didn't answer (timeout, connection closed).
 
@@ -1117,7 +1155,8 @@ async def run_command(hash, cmd):
     return command_error(await sendCommandHash(hash, cmd))
 
 
-async def sendCommandName(name, cmd, hash=None, fields=None):
+async def sendCommandName(name, cmd, hash=None, fields=None, label=None):
+    """label: what the command does, for logs (default: its first word)"""
     ret = ""
     timeout = 180
     start = time.time()
@@ -1128,7 +1167,7 @@ async def sendCommandName(name, cmd, hash=None, fields=None):
         if duration > 5:
             _slow_fhem_log(start)(
                 f"{name}: waited {duration:.0f}s for FHEM before sending "
-                + describeCommand(cmd, fields)
+                + describeCommand(cmd, fields, label)
             )
         # wait max 180s for reply from FHEM
         if fields is None:
@@ -1139,14 +1178,14 @@ async def sendCommandName(name, cmd, hash=None, fields=None):
     except asyncio.TimeoutError:
         _slow_fhem_log(start)(
             f"{name}: no response from FHEM since {timeout}s for "
-            + describeCommand(cmd, fields)
+            + describeCommand(cmd, fields, label)
         )
         logger.debug(f"Command without response: {cmd}")
         ret = NoAnswer(f"no answer within {timeout}s")
     except ConnectionError:
         # the closed connection itself is logged by the binding
         logger.debug("FHEM connection closed, command not sent")
-        ret = NoAnswer("connection to FHEM closed")
+        ret = NoAnswer(CONNECTION_CLOSED)
     except Exception as e:
         logger.exception(f"Exception while waiting for reply: {e}")
         ret = str(e)

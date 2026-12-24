@@ -170,7 +170,7 @@ def test_helper_render():
     )
     assert "PostDown = iptables -D FORWARD -i %i -j ACCEPT" in text
     # without resolvconf wg-quick would fail with DNS
-    assert "DNS" not in helper.client_render(config, "eth0", resolvconf=False)
+    assert "DNS =" not in helper.client_render(config, "eth0", resolvconf=False)
     plain = helper.client_render(
         helper.client_check_config(helper_input(share_network=False))
     )
