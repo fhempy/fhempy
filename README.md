@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 96 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 97 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -94,6 +94,7 @@ Drag *WHEN*, *AND ONLY IF* and *THEN* blocks together or start from a recipe (li
 | **Timeline**: what happened at home, e.g. during the holidays, as a readable story per day | `define timeline fhempy timeline` · [README](FHEM/bindings/python/fhempy/lib/timeline/README.md) |
 | **Health check**: empty batteries, quiet devices, rule errors and log errors in plain language, with a fix button | `define doctor fhempy doctor` · [README](FHEM/bindings/python/fhempy/lib/doctor/README.md) |
 | **Notification center**: updates and problems of all modules behind one bell | `define notifications fhempy notifications` · [README](FHEM/bindings/python/fhempy/lib/notifications/README.md) |
+| **Appliances**: washing machine, dryer and dishwasher on a metering plug, learns the programs and tells time left and when they are done | `define washer fhempy appliance_monitor <plug> washer` · [README](FHEM/bindings/python/fhempy/lib/appliance_monitor/README.md) |
 | **Habits**: learns what you switch by hand and suggests it as automation after 3 times in a row | `define habits fhempy habits` · [README](FHEM/bindings/python/fhempy/lib/habits/README.md) |
 | **Rooms**: sets up the rooms of the home and keeps technical groups (Zigbee, Logs) apart | `define rooms fhempy home_organizer` · [README](FHEM/bindings/python/fhempy/lib/home_organizer/README.md) |
 
@@ -143,7 +144,7 @@ Click a category to see its modules. Each module's README explains its options, 
 </details>
 
 <details>
-<summary><b>🏠 Smart home devices</b> (23)</summary>
+<summary><b>🏠 Smart home devices</b> (24)</summary>
 
 |Module | Description|
 |-------|------------|
