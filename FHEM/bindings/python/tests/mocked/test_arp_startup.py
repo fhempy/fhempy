@@ -57,6 +57,7 @@ async def test_last_table_query_has_its_own_timeout(monkeypatch, target, present
         return sock
 
     monkeypatch.setattr(arp.socket, "socket", open_socket)
+    monkeypatch.setattr(arp.Host, "open_listener", staticmethod(lambda: None))
     assert device.scan_device(target) is present
     assert clock.now < arp.SCAN_TIMEOUT + arp.NETLINK_TIMEOUT
 
@@ -232,5 +233,70 @@ def test_sleeping_phone_is_probed_again(monkeypatch):
         return {("192.0.2.1", 1): 2} if clock.now >= 3.0 else {}
 
     monkeypatch.setattr(device, "_find_target_neighbours", neighbours)
+    monkeypatch.setattr(arp.Host, "open_listener", staticmethod(lambda: None))
     assert device.scan_device("192.0.2.1") is True
     assert len(probes) >= 3
+
+
+def test_table_is_read_only_after_probes_and_changes(monkeypatch):
+    """With change notifications an absent device costs a few dumps, not 50."""
+    clock = Clock()
+    device = arp.arp_presence(logging.getLogger("arp_event_test"))
+    monkeypatch.setattr(arp, "time", clock)
+    probes = []
+    monkeypatch.setattr(device, "ping_device", lambda *args: probes.append(clock.now))
+    dumps = []
+
+    def neighbours(target, is_mac):
+        dumps.append(clock.now)
+        return {("192.0.2.1", 1): 2} if clock.now >= 3.5 else {}
+
+    def wait_for_change(listener, timeout):
+        # the kernel reports the answer of the sleeping phone at 3.5 s
+        if clock.now < 3.5 <= clock.now + timeout:
+            clock.now = 3.5
+            return True
+        clock.now += timeout
+        return False
+
+    listener = Mock()
+    monkeypatch.setattr(device, "_find_target_neighbours", neighbours)
+    monkeypatch.setattr(arp.Host, "open_listener", staticmethod(lambda: listener))
+    monkeypatch.setattr(arp.Host, "wait_for_change", staticmethod(wait_for_change))
+    assert device.scan_device("192.0.2.1") is True
+    # one dump per probe (0, 1, 2, 3 s) and one after the change
+    assert len(dumps) == 5
+    assert len(probes) == 4
+    listener.close.assert_called_once()
+
+
+def test_absent_device_with_notifications(monkeypatch):
+    clock = Clock()
+    device = arp.arp_presence(logging.getLogger("arp_event_absent"))
+    monkeypatch.setattr(arp, "time", clock)
+    monkeypatch.setattr(device, "ping_device", lambda *args: None)
+    dumps = []
+    monkeypatch.setattr(
+        device, "_find_target_neighbours",
+        lambda target, is_mac: dumps.append(clock.now) or {},
+    )
+
+    def wait_for_change(listener, timeout):
+        clock.now += timeout
+        return False
+
+    monkeypatch.setattr(arp.Host, "open_listener", staticmethod(Mock))
+    monkeypatch.setattr(arp.Host, "wait_for_change", staticmethod(wait_for_change))
+    assert device.scan_device("192.0.2.1") is False
+    assert len(dumps) == arp.SCAN_TIMEOUT / arp.PROBE_REPEAT
+
+
+def test_wait_for_change_drains_notifications():
+    left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+    with left, right:
+        left.setblocking(False)
+        assert arp.Host.wait_for_change(left, 0.01) is False
+        right.send(b"a")
+        right.send(b"b")
+        assert arp.Host.wait_for_change(left, 1) is True
+        assert arp.Host.wait_for_change(left, 0) is False
