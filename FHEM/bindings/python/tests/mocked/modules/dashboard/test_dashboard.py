@@ -11,7 +11,7 @@ import pytest
 import pytest_asyncio
 from tests.utils import mock_fhem
 
-from fhempy.lib.appliance import learn
+from fhempy.lib.appliance_monitor import learn
 from fhempy.lib.dashboard import dashboard as dash_module
 from fhempy.lib.dashboard import go2rtc, model
 from fhempy.lib.dashboard.dashboard import clean_layout, dashboard, parse_opener
@@ -2070,7 +2070,7 @@ async def test_appliance_device_per_plug(module):
     await module.appliances_changed()
     # the appliance device learns, the dashboard shows what it tells
     assert mock_fhem.command_define == [
-        "appliance_wz_Fernseher fhempy appliance wz_Fernseher dryer"
+        "appliance_wz_Fernseher fhempy appliance_monitor wz_Fernseher dryer"
     ]
     assert module.appliance_devices == {"wz_Fernseher": "appliance_wz_Fernseher"}
     assert "appliance_wz_Fernseher" in module._listening
@@ -2162,7 +2162,7 @@ async def test_appliance_asked_then_done(module, mocker):
         assert head["appliances"]["ask"] == []
         assert module._attr_appliances == "wz_Fernseher:washer"
         assert mock_fhem.command_define == [
-            "appliance_wz_Fernseher fhempy appliance wz_Fernseher washer"
+            "appliance_wz_Fernseher fhempy appliance_monitor wz_Fernseher washer"
         ]
         assert "wz_Fernseher" not in module.watches
 

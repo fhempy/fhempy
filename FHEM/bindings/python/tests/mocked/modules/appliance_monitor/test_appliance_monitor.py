@@ -5,8 +5,8 @@ import os
 import pytest
 from tests.utils import mock_fhem
 
-from fhempy.lib.appliance import appliance as mod
-from fhempy.lib.appliance import learn
+from fhempy.lib.appliance_monitor import appliance_monitor as mod
+from fhempy.lib.appliance_monitor import learn
 
 from .test_learn import MINUTE, PROGRAM_LONG, PROGRAM_SHORT, finish, run_program
 
@@ -61,9 +61,9 @@ def setup(mocker, tmp_path):
 
 
 async def define(args=None):
-    device = mod.appliance(logger)
-    args = args or [NAME, "fhempy", "appliance", PLUG, "washer"]
-    await device.Define({"NAME": NAME, "FHEMPYTYPE": "appliance"}, args, {})
+    device = mod.appliance_monitor(logger)
+    args = args or [NAME, "fhempy", "appliance_monitor", PLUG, "washer"]
+    await device.Define({"NAME": NAME, "FHEMPYTYPE": "appliance_monitor"}, args, {})
     return device
 
 
@@ -94,12 +94,17 @@ async def done(device, end, power=1.0):
 
 
 def test_validate_define():
-    assert mod.appliance.validate_define([NAME, "fhempy", "appliance"], {})
-    assert mod.appliance.validate_define(
-        [NAME, "fhempy", "appliance", PLUG, "toaster"], {}
+    assert mod.appliance_monitor.validate_define(
+        [NAME, "fhempy", "appliance_monitor"], {}
+    )
+    assert mod.appliance_monitor.validate_define(
+        [NAME, "fhempy", "appliance_monitor", PLUG, "toaster"], {}
     )
     assert (
-        mod.appliance.validate_define([NAME, "fhempy", "appliance", PLUG], {}) is None
+        mod.appliance_monitor.validate_define(
+            [NAME, "fhempy", "appliance_monitor", PLUG], {}
+        )
+        is None
     )
 
 
@@ -199,7 +204,7 @@ async def test_takes_over_the_programs_of_the_dashboard(setup):
     }
     mock_fhem.attributes["tablets"] = {"appliance_done_by": f"{PLUG}:Washer_door"}
     mock_fhem.command_attr.clear()
-    device = await define([NAME, "fhempy", "appliance", PLUG])
+    device = await define([NAME, "fhempy", "appliance_monitor", PLUG])
     assert device.what() == "washer"
     assert [r["program"] for r in device.watch.runs] == [1, 2]
     assert any("done_by Washer_door" in str(c) for c in mock_fhem.command_attr)
@@ -208,10 +213,10 @@ async def test_takes_over_the_programs_of_the_dashboard(setup):
     assert os.path.exists(mod.data_path(NAME))
     # once taken over, the own data is used
     mock_fhem.readings["tablets"] = {}
-    again = await define([NAME, "fhempy", "appliance", PLUG])
+    again = await define([NAME, "fhempy", "appliance_monitor", PLUG])
     assert len(again.watch.runs) == 2
     await again.Undefine(again.hash)
-    await mod.appliance.Delete({"NAME": NAME})
+    await mod.appliance_monitor.Delete({"NAME": NAME})
     assert not os.path.exists(mod.data_path(NAME))
     mock_fhem.readings.pop("tablets", None)
     mock_fhem.attributes.pop("tablets", None)

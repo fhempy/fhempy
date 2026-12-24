@@ -1,6 +1,6 @@
 import random
 
-from fhempy.lib.appliance import learn
+from fhempy.lib.appliance_monitor import learn
 
 MINUTE = 60
 # a 40 °C program: water, heating, washing, a pause, rinsing, spinning

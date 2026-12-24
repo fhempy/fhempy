@@ -12,7 +12,7 @@ import html
 import math
 import re
 
-from ..appliance import learn
+from ..appliance_monitor import learn
 from ..matter_bridge import devices as kinds
 from . import inputs, media, views
 
@@ -2584,7 +2584,7 @@ def notice_reset(notice, info):
 
 
 # --- washing machine, dryer and dishwasher, found by their power ---
-# The learning is the module appliance (one device per appliance with its
+# The learning is the module appliance_monitor (one device per appliance with its
 # readings). The dashboard only watches plugs nobody told it about yet, to
 # ask on the tablets after the first program whether it is an appliance.
 

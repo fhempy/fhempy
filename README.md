@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>95 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
+  <b>96 ready-to-use integrations for <a href="https://fhem.de">FHEM</a>, written in Python. Now with Matter support.</b>
 </p>
 
 <p align="center">
@@ -254,7 +254,7 @@ For Bluetooth and Matter (both ways):
 ### 🏠 Smart home devices
 |Module | Description|
 |-------|------------|
-|[appliance](FHEM/bindings/python/fhempy/lib/appliance/README.md)|Washing machine, dryer and dishwasher on a metering plug: learns the programs, tells program, time left, end time and done within 30 seconds, gets better with every program|
+|[appliance_monitor](FHEM/bindings/python/fhempy/lib/appliance_monitor/README.md)|Washing machine, dryer and dishwasher on a metering plug: learns the programs, tells program, time left, end time and done within 30 seconds, gets better with every program|
 |[erelax_vaillant](FHEM/bindings/python/fhempy/lib/erelax_vaillant/README.md)|Control eRelax Vaillant|
 |[esphome](FHEM/bindings/python/fhempy/lib/esphome/README.md)|Installs and starts the ESPHome dashboard for easy ESPHome device management|
 |[esphome_device](FHEM/bindings/python/fhempy/lib/esphome_device/README.md)|ESPHome devices directly in FHEM without MQTT: found automatically, live values, relays, lights, blinds, thermostats, actions and events|
@@ -273,6 +273,7 @@ For Bluetooth and Matter (both ways):
 |[tuya](FHEM/bindings/python/fhempy/lib/tuya/README.md)|Recommended: control Tuya devices locally incl. real-time updates (only WiFi devices)|
 |[tuya_cloud](FHEM/bindings/python/fhempy/lib/tuya_cloud/README.md)|Control Tuya devices via cloud incl. real-time updates (WiFi & ZigBee)|
 |[tuya_smartlife](FHEM/bindings/python/fhempy/lib/tuya_smartlife/README.md)|Recommended: control Tuya devices via cloud incl. real-time updates (WiFi & ZigBee)|
+|[ventilation](FHEM/bindings/python/fhempy/lib/ventilation/README.md)|Ventilation hints: when airing a room helps (humidity inside against outside, CO2, cooling) and when not, warns about windows open too long|
 |[warema](FHEM/bindings/python/fhempy/lib/warema/)|Control Warema devices|
 |[xiaomi_gateway3](FHEM/bindings/python/fhempy/lib/xiaomi_gateway3/README.md)|Xiaomi Gateway V3 (only V3!)|
 |[xiaomi_tokens](FHEM/bindings/python/fhempy/lib/xiaomi_tokens/README.md)|Retrieve all Xiaomi tokens from the cloud|

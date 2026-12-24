@@ -46,6 +46,7 @@ DEFAULTS = {
     "density": "comfortable",
 }
 MAX_FAVORITES = 60
+INVALID_DATA = "invalid data"
 # lists of devices in the settings: favourites, module pages at the top,
 # devices whose problem is not reported until it was over once, sensors whose
 # temperature is not the one of their room
@@ -100,12 +101,12 @@ def decode(token):
     "=" as named argument"""
     text = str(token or "")
     if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
-        raise ValueError("invalid data")
+        raise ValueError(INVALID_DATA)
     try:
         raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
         return json.loads(raw.decode("utf-8"))
     except ValueError as exc:  # binascii.Error, UnicodeDecodeError
-        raise ValueError(f"invalid data: {exc}") from exc
+        raise ValueError(f"{INVALID_DATA}: {exc}") from exc
 
 
 def encode(data):
@@ -643,7 +644,7 @@ class fresh_ui(generic.FhemModule):
         except ValueError as exc:
             return str(exc)
         if not isinstance(data, dict):
-            return "invalid data"
+            return INVALID_DATA
         name = str(data.get("instance", ""))
         if not NAME_RE.match(name):
             return "invalid instance"
@@ -880,7 +881,7 @@ class fresh_ui(generic.FhemModule):
             data = decode(params["data"]) if params.get("data") else {}
             before = int(data.get("before") or 0)
         except (AttributeError, TypeError, ValueError):
-            return dumps({"error": "invalid data"})
+            return dumps({"error": INVALID_DATA})
         page = await utils.run_blocking(
             functools.partial(
                 self._changes.page,

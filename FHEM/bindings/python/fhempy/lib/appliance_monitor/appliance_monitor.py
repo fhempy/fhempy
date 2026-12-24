@@ -3,7 +3,7 @@ programs from the power and tells what runs, how long it still takes and
 when it is done (within 30 seconds). See learn.py for the learning and
 README.md for the user side.
 
-    define Waschmaschine fhempy appliance Plug_basement washer
+    define Waschmaschine fhempy appliance_monitor Plug_basement washer
 """
 
 import asyncio
@@ -68,7 +68,7 @@ DATA_VERSION = 1
 
 
 def data_path(name):
-    return os.path.join(os.getcwd(), ".fhempy", "appliance", f"{name}.json")
+    return os.path.join(os.getcwd(), ".fhempy", "appliance_monitor", f"{name}.json")
 
 
 def _read_json(path):
@@ -113,7 +113,7 @@ def stamp(timestamp):
     return datetime.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S")
 
 
-class appliance(generic.FhemModule):
+class appliance_monitor(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.plug = ""
@@ -138,7 +138,8 @@ class appliance(generic.FhemModule):
     def validate_define(args, argsh):
         if len(args) < 4 or (len(args) > 4 and args[4] not in learn.APPLIANCES):
             return (
-                "Usage: define <name> fhempy appliance <plug> [washer|dryer|dishwasher]"
+                "Usage: define <name> fhempy appliance_monitor <plug> "
+                "[washer|dryer|dishwasher]"
             )
         return None
 

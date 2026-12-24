@@ -204,7 +204,7 @@ class FakeFhem:
         self.fail = {}
         # devices which take a set but never report the new state
         self.silent = set()
-        # devices of the module appliance: name -> (plug, .status)
+        # devices of the module appliance_monitor: name -> (plug, .status)
         self.appliances = {}
         # every Perl code sent
         self.codes = []
@@ -247,7 +247,7 @@ class FakeFhem:
 
     async def send(self, hash, code):
         self.codes.append(code)
-        if "eq 'appliance'" in code:
+        if "eq 'appliance_monitor'" in code:
             return "\n".join(
                 f"{name}\t{plug}\t{status}"
                 for name, (plug, status) in sorted(self.appliances.items())

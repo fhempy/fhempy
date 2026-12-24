@@ -236,7 +236,7 @@ plugged in: *Washing machine*, *Dryer*, *Dishwasher* or *None of these*. The nam
 likely answer first. The answer is stored in attribute `appliances` (e.g. `Plug_basement:washer`), which can also be
 set by hand.
 
-Each appliance then gets a device of the module [appliance](../appliance/README.md) (`appliance_<plug>`), which
+Each appliance then gets a device of the module [appliance_monitor](../appliance_monitor/README.md) (`appliance_<plug>`), which
 learns its programs and tells program, remaining time and end in readings, so DOIFs and other modules can use them
 too. The dashboard only shows what these devices tell. Programs the dashboard learned before are taken over. In short:
 

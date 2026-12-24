@@ -530,7 +530,16 @@
   "icon": "🔄"
  },
  {
-  "id": "appliance",
+  "id": "ventilation",
+  "title": "Ventilation hints",
+  "description": "Tells when airing a room helps (humidity inside against outside, CO2, cooling) and when not, and warns about windows open too long. Finds sensors and windows by itself",
+  "category": "home",
+  "name": "lueften",
+  "single": true,
+  "icon": "🪟"
+ },
+ {
+  "id": "appliance_monitor",
   "title": "Washing machine, dryer, dishwasher",
   "description": "Learns the programs of your washing machine, dryer or dishwasher from the power of its plug: program, time left, end time and a message when it is done. Gets better with every program",
   "category": "home",

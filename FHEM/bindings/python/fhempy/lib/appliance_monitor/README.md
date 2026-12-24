@@ -1,11 +1,11 @@
-# Washing machine, dryer and dishwasher (appliance)
+# Washing machine, dryer and dishwasher (appliance_monitor)
 
 Learns the programs of a washing machine, dryer or dishwasher from the power of its metering plug. No setup, no
 program list: it tells which program runs, how long it still takes, when it will be done and that it is done, within
 30 seconds. It gets better with every program.
 
 ```
-define Waschmaschine fhempy appliance Plug_basement washer
+define Waschmaschine fhempy appliance_monitor Plug_basement washer
 ```
 
 The plug is any FHEM device with the power in W (`power`, `cur_power`, `ENERGY_Power` of Tasmota, ...). `washer`,
@@ -68,7 +68,7 @@ exactly like it ran live, and keeps the combination with the smallest error. `ge
 result, `set Waschmaschine optimize` starts it right away. It needs at least 4 learned programs and runs in the
 background (a few seconds to a minute on a Raspberry Pi).
 
-The last 60 runs are kept in `.fhempy/appliance/<name>.json` (when there are more, the oldest run of the program with
+The last 60 runs are kept in `.fhempy/appliance_monitor/<name>.json` (when there are more, the oldest run of the program with
 the most runs goes, so rarely used programs stay known). A running program survives a restart of fhempy.
 
 ## Set

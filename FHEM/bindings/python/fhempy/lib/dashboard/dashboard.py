@@ -455,7 +455,7 @@ class dashboard(generic.FhemModule):
         # first program of plugs nobody told about yet: durations, plugs to
         # ask about, power profiles (taken over by the appliance device)
         self.appliance_data = {"cycles": {}, "ask": [], "runs": {}}
-        # plug -> device of the module appliance and what it tells (.status)
+        # plug -> device of the module appliance_monitor and what it tells (.status)
         self.appliance_devices = {}
         self.appliance_status = {}
         # plugs whose appliance device this dashboard defined
@@ -577,7 +577,7 @@ class dashboard(generic.FhemModule):
                 "Plug_basement:washer,Plug_kitchen:dishwasher (none: no "
                 "appliance). The tablets ask after the first program found by "
                 "the power, this is set by their answer. Each appliance gets a "
-                "device of the module appliance (appliance_<plug>), which "
+                "device of the module appliance_monitor (appliance_<plug>), which "
                 "learns its programs.",
             },
             "appliance_done_by": {
@@ -1363,7 +1363,7 @@ class dashboard(generic.FhemModule):
         self.schedule_header()
 
     # --- washing machine, dryer and dishwasher ---
-    # Each appliance is a device of the module appliance, which learns its
+    # Each appliance is a device of the module appliance_monitor, which learns its
     # programs and tells running, time left and done in its reading .status.
     # The dashboard creates them for the plugs of the attribute appliances
     # and shows what they tell. It only watches plugs nobody told it about
@@ -1389,12 +1389,12 @@ class dashboard(generic.FhemModule):
         )
 
     async def find_appliance_devices(self):
-        """{plug: (device, status)} of all devices of the module appliance"""
+        """{plug: (device, status)} of all devices of the module appliance_monitor"""
         result = await fhem.sendCommandHash(
             self.hash,
             "join(\"\\n\", map { my @d = split(/\\s+/, $defs{$_}{DEF} // '');"
             " $_ . \"\\t\" . ($d[1] // '') . \"\\t\" . ReadingsVal($_, '.status', '') }"
-            " grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'appliance' } sort keys %defs)",
+            " grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'appliance_monitor' } sort keys %defs)",
         )
         found = {}
         if not isinstance(result, str) or result.startswith("Exception"):
@@ -1422,7 +1422,7 @@ class dashboard(generic.FhemModule):
             self._appliance_defined.add(plug)
             device = model.appliance_device_name(plug)
             error = await fhem.CommandDefine(
-                self.hash, f"{device} fhempy appliance {plug} {what}"
+                self.hash, f"{device} fhempy appliance_monitor {plug} {what}"
             )
             if error:
                 self.logger.error(f"Failed to define {device}: {error}")

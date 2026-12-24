@@ -17,7 +17,7 @@ from the runs before it, exactly like it ran live) and keeps the set with the
 smallest error. It runs again after every new program and every
 night, so the predictions get better with every program.
 
-Pure Python without I/O, used by the module appliance and by the dashboard
+Pure Python without I/O, used by the module appliance_monitor and by the dashboard
 (which uses ApplianceWatch only to find plugs of appliances nobody told it
 about yet).
 """

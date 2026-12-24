@@ -31,7 +31,7 @@ attr notifications push_level warning
 
 | Module | Notification |
 |---|---|
-| [appliance](../appliance/README.md) | washing machine, dryer or dishwasher done, with *Emptied* |
+| [appliance_monitor](../appliance_monitor/README.md) | washing machine, dryer or dishwasher done, with *Emptied* |
 | [zigbee2mqtt](../zigbee2mqtt/README.md) | new Zigbee2MQTT version with release notes and *Update now* |
 
 ## For module developers
