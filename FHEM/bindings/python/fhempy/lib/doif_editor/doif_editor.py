@@ -58,6 +58,7 @@ ROOM_DELAY = 0.2
 ROOM_ATTRS = ("room", "genericDeviceType", "matterType")
 MAX_VERSIONS = 30
 MAX_CHANGES = 500
+MAX_TEMPLATES = 50
 SIMULATE_MAX_DAYS = 14
 FWEXT_KEY = "/fhempy_doif_editor"
 TEMP_SUFFIX = "_doif_editor_check"
@@ -221,6 +222,8 @@ class doif_editor(generic.FhemModule):
             "changes": [],
             # rule -> timestamp when a paused rule is switched on again
             "paused": {},
+            # own templates: [{id, title, desc, model}] (devices left empty)
+            "templates": [],
         }
         self._pause_task = None
         self._room_members = {}
@@ -301,6 +304,15 @@ class doif_editor(generic.FhemModule):
                 "value_delete": {
                     "args": ["name"],
                     "help": "Deletes a computed value.",
+                },
+                "template_save": {
+                    "args": ["data"],
+                    "help": "Saves an automation as own template (used by the "
+                    "detail page).",
+                },
+                "template_delete": {
+                    "args": ["id"],
+                    "help": "Deletes an own template.",
                 },
                 "input_save": {
                     "args": ["data"],
@@ -1162,6 +1174,7 @@ class doif_editor(generic.FhemModule):
                 "history": self._history is not None,
                 "rooms": rooms,
                 "paused": self.data["paused"],
+                "templates": self.data["templates"],
                 "habits": await self.habit_suggestions(),
                 "now": time.time(),
             }
@@ -1345,6 +1358,27 @@ class doif_editor(generic.FhemModule):
         ctx.self_name = name
         return ctx, current
 
+    @staticmethod
+    def assume(ctx, data):
+        """ "what if": values [[device, reading, value]] and a time HH:MM
+        the user assumes instead of the current ones"""
+        assumed = False
+        for item in data.get("assume") or []:
+            if not isinstance(item, list) or len(item) != 3:
+                continue
+            device, reading, value = (str(x) for x in item)
+            if device == "$SELF":
+                device = ctx.self_name
+            ctx.values[(device, reading or "state")] = (ctx.now.timestamp(), value)
+            assumed = True
+        match = re.fullmatch(r"(\d{1,2}):(\d{2})", str(data.get("at") or ""))
+        if match and int(match.group(1)) < 24 and int(match.group(2)) < 60:
+            ctx.now = ctx.now.replace(
+                hour=int(match.group(1)), minute=int(match.group(2)), second=0
+            )
+            assumed = True
+        return assumed
+
     async def get_now(self, hash, params):
         """what the rule would do now and why (not)"""
         try:
@@ -1356,6 +1390,7 @@ class doif_editor(generic.FhemModule):
             return dumps({"cases": [], "case": None, "perl": True})
         name = model.get("name", "")
         ctx, current = await self.evaluation_context(model)
+        assumed = self.assume(ctx, data)
         state = {}
         if name:
             state = (await self.fetch_rules([name])).get(name, {})
@@ -1403,6 +1438,7 @@ class doif_editor(generic.FhemModule):
                 "cmd_event": readings.get("cmd_event", ""),
                 "values": {f"{d}:{r}": v[1] for (d, r), v in current.items()},
                 "hints": self.hints(model),
+                "assumed": assumed,
             }
         )
 
@@ -2180,6 +2216,40 @@ class doif_editor(generic.FhemModule):
         await self.register_events()
         await self.compute_values()
         return dumps({"ok": True, "name": name})
+
+    async def set_template_save(self, hash, params):
+        return await self.with_reply(params, self.template_save)
+
+    async def template_save(self, data):
+        """own template: model of an automation without its devices, the
+        start page offers it like a recipe"""
+        title = str(data.get("title") or "").strip()[:80]
+        model = data.get("model")
+        if not title or not isinstance(model, dict) or not model.get("cases"):
+            return "title and model needed"
+        ident = values.reading_name(title) or "template"
+        items = [t for t in self.data["templates"] if t.get("id") != ident]
+        items.append(
+            {
+                "id": ident,
+                "title": title,
+                "desc": str(data.get("desc") or "").strip()[:120],
+                "model": {"cases": model["cases"], "attrs": model.get("attrs") or {}},
+            }
+        )
+        self.data["templates"] = items[-MAX_TEMPLATES:]
+        self._overview_generation += 1
+        await self.save_data()
+        return dumps({"ok": True, "id": ident})
+
+    async def set_template_delete(self, hash, params):
+        ident = params.get("id", "")
+        self.data["templates"] = [
+            t for t in self.data["templates"] if t.get("id") != ident
+        ]
+        self._overview_generation += 1
+        await self.save_data()
+        return ""
 
     async def delete_readings(self, name):
         for reading in (name, name + "_s"):

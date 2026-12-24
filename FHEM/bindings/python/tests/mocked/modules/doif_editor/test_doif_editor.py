@@ -166,6 +166,37 @@ def test_new_rule_and_wait_steps():
     assert again["cases"][0]["blocks"][1]["wait"] == "[regeln:Dauer_s]"
 
 
+def test_empty_command_blocks_are_valid():
+    """() is a valid DOIF block which does nothing (DOELSE () resets the
+    state so the case before runs again)"""
+    for text in (
+        '([lamp] eq "on") (set light on) DOELSE ()',
+        '([lamp] eq "on") (set light on)\nDOELSE ()',
+        '([lamp] eq "on") () DOELSE (set light off)',
+        '([a] eq "1") (set b on) DOELSEIF ([a] eq "2") () DOELSE ()',
+        '([lamp] eq "on") (set light on) DOELSE',
+    ):
+        rule = parser.parse_rule(text, {})
+        assert rule["error"] == ""
+        assert parser.generate_definition(rule) == text
+    rule = parser.parse_rule('([lamp] eq "on") (set light on)', {})
+    rule["cases"].append({"kind": "else", "cond": None, "blocks": []})
+    assert parser.generate_definition(rule) == (
+        '([lamp] eq "on") (set light on)\nDOELSE ()'
+    )
+    rule["cases"].insert(
+        1,
+        {
+            "kind": "elseif",
+            "cond": {"t": "code", "text": '[lamp] eq "x"'},
+            "blocks": [],
+        },
+    )
+    assert parser.generate_definition(rule) == (
+        '([lamp] eq "on") (set light on)\nDOELSEIF ([lamp] eq "x") ()\nDOELSE ()'
+    )
+
+
 def test_reads_and_writes():
     rule = parser.parse_rule(DEFINITIONS[4], {})
     triggers, checks, writes, _ = parser.reads_and_writes(rule)
@@ -532,6 +563,17 @@ async def test_module(mocker, tmp_path, monkeypatch):
     now = json.loads(await module.get_now(hash, {"data": b64({"model": model})}))
     assert now["case"] == 0
     assert now["last_case"] == 1
+    assert now["assumed"] is False
+    # what if: the motion sensor reports off
+    now = json.loads(
+        await module.get_now(
+            hash,
+            {"data": b64({"model": model, "assume": [["motion", "state", "off"]]})},
+        )
+    )
+    assert now["case"] == 1
+    assert now["assumed"] is True
+    assert now["blocked"] is True
 
     model["cases"][0]["blocks"][0]["cmds"][0]["args"] = "60"
     model["cases"][0]["blocks"][0]["cmds"][0]["cmd"] = "dim"
@@ -605,6 +647,33 @@ async def test_module(mocker, tmp_path, monkeypatch):
         (tmp_path / ".fhempy" / "doif_editor" / "regeln.json").read_text()
     )
     assert stored["values"][0]["name"] == "Kochzeit"
+
+    template = {
+        "cases": [
+            {
+                "kind": "if",
+                "cond": {"t": "cmp", "dev": "", "op": "eq", "_slot": "motion"},
+                "blocks": [{"cmds": [{"t": "set", "dev": "", "cmd": "on"}]}],
+            }
+        ],
+        "attrs": {"do": "resetwait"},
+    }
+    saved = json.loads(
+        await module.set_template_save(
+            hash, {"data": b64({"title": "Flurlicht", "model": template})}
+        )
+    )
+    assert saved == {"ok": True, "id": "Flurlicht"}
+    assert (
+        await module.set_template_save(hash, {"data": b64({"title": "", "model": {}})})
+        == "title and model needed"
+    )
+    stored = json.loads(
+        (tmp_path / ".fhempy" / "doif_editor" / "regeln.json").read_text()
+    )
+    assert stored["templates"][0]["model"]["attrs"] == {"do": "resetwait"}
+    await module.set_template_delete(hash, {"id": "Flurlicht"})
+    assert module.data["templates"] == []
 
     simulate = json.loads(
         await module.get_simulate(hash, {"data": b64({"model": model})})
