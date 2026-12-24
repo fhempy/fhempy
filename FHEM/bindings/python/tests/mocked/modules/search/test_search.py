@@ -402,3 +402,31 @@ def test_all_lights_temperature_pages_and_readings():
     assert [
         r["sub"] for r in engine.search(cat, "Bad", "DE") if r["kind"] == "room"
     ] == ["2 Geräte"]
+
+
+@pytest.mark.asyncio
+async def test_devices_reading_only_sent_when_count_changes(mocker):
+    """Every rebuild sent a 'devices' event, even with the same count. On a
+    busy FHEM each event runs all notify listeners, so it costs CPU."""
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("search", None)
+    mock_fhem.attributes["search"] = {}
+    fake = FakeFhem()
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
+    module = search(logger)
+    hash = {"NAME": "search", "FHEMPYTYPE": "search"}
+    await module.Define(hash, ["search", "fhempy", "search"], {})
+    for _ in range(100):
+        if mock_fhem.readings["search"].get("state") == "ready":
+            break
+        await asyncio.sleep(0.05)
+    update = mocker.patch.object(fhem, "readingsSingleUpdate", mocker.AsyncMock())
+    await module.build()
+    await module.build()
+    assert not any(c.args[1] == "devices" for c in update.call_args_list)
+
+    module._devices_count = 3
+    await module.build()
+    assert [c.args[1:3] for c in update.call_args_list] == [("devices", 4)]
+    await module.Undefine(hash)
