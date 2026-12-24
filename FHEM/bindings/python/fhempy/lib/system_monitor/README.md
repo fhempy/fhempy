@@ -16,6 +16,20 @@ define sysmon fhempy system_monitor
 - **Which process uses the CPU**, FHEM and fhempy separately.
 - **Warnings** for heat, under-voltage, throttling, full disk and full memory.
 
+### Measured
+
+About 25 times less CPU per query than SYSMON, and no load peak:
+
+| Per query | SYSMON | system_monitor |
+|---|---|---|
+| CPU time | 101 ms (79–132 ms) | 4 ms |
+| Processes started | about 25 | 0 |
+| Highest load within 100 ms | 73 % of one core | 6 % of one core |
+
+The peak matters on a Raspberry Pi: with the `ondemand` governor of Raspberry Pi OS, a short load above 50 % of one core is enough to raise the clock to its maximum for several seconds.
+
+How it was measured: a real FHEM with a 340 MB process and a real fhempy 2.38.0 on an x86 server, 18 queries each at an interval of 10 seconds, CPU of FHEM, fhempy and all child processes. The server has no CPU temperature or clock to read, so those two were not part of the test. It was not measured on a Raspberry Pi: its cores are slower, so both need more time there.
+
 ## Readings
 
 | Reading | Meaning |
