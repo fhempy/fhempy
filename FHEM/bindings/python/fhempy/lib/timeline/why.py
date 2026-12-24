@@ -15,6 +15,8 @@ import collections
 # (radio, cloud) confirm it a few seconds later
 MATCH_BEFORE = 15
 MATCH_AFTER = 2
+# the times of a command and its event are rounded
+SAME_TIME = 0.05
 MAX_STEPS = 4
 
 
@@ -30,21 +32,27 @@ def index(actions):
     return result
 
 
-def find(indexed, device, ts):
-    """the set command which most likely caused the change of device at ts"""
+def find(indexed, device, ts, value=None):
+    """the set command which most likely caused the change of device at ts:
+    the last one with this value (two quick commands are confirmed one after
+    the other), else the last one before it, else the first one after it"""
     rows = indexed.get(device)
     if not rows:
         return None
     # the times are sorted once in index: a list per lookup made the story of
     # a device with thousands of set commands quadratic
     times, found = rows
-    pos = bisect.bisect_right(times, ts + MATCH_AFTER)
-    if pos == 0:
-        return None
-    action = found[pos - 1]
-    if action[0] < ts - MATCH_BEFORE:
-        return None
-    return action
+    first = bisect.bisect_left(times, ts - MATCH_BEFORE)
+    pos = bisect.bisect_right(times, ts + SAME_TIME)
+    if value:
+        for action in reversed(found[first:pos]):
+            if value in action[2].split(" "):
+                return action
+    if pos > first:
+        return found[pos - 1]
+    if pos < len(times) and times[pos] <= ts + MATCH_AFTER:
+        return found[pos]
+    return None
 
 
 def cause(action, infos=None):
@@ -117,17 +125,17 @@ def text(action, infos):
     return out
 
 
-def chain(device, ts, find_action, find_change, infos, steps=MAX_STEPS):
+def chain(device, ts, find_action, find_change, infos, value="", steps=MAX_STEPS):
     """steps back from the change of device at ts: [{device, ts, text,
     cause}], each started by the change of the trigger device before it.
-    find_action(device, ts) -> action or None,
+    find_action(device, ts, value) -> action or None,
     find_change(device, before) -> (ts, reading, value) or None"""
     result = []
     seen = set()
     while device and steps > 0 and (device, round(ts)) not in seen:
         seen.add((device, round(ts)))
         steps -= 1
-        action = find_action(device, ts)
+        action = find_action(device, ts, value)
         if action is None:
             result.append(
                 {
@@ -154,7 +162,7 @@ def chain(device, ts, find_action, find_change, infos, steps=MAX_STEPS):
         change = find_change(next_device, action[0] + 1)
         if change is None:
             break
-        device, ts = next_device, change[0]
+        device, ts, value = next_device, change[0], change[2]
     return result
 
 
@@ -165,7 +173,10 @@ def attach(entries, actions, infos):
         children = entry.get("children")
         if children:
             for child in children:
-                found = cause(find(indexed, child["device"], child["ts"]), infos)
+                found = cause(
+                    find(indexed, child["device"], child["ts"], child.get("value")),
+                    infos,
+                )
                 if found:
                     child["cause"] = found
             causes = {
@@ -177,7 +188,9 @@ def attach(entries, actions, infos):
                 entry["cause"] = children[0]["cause"]
             continue
         if entry.get("device"):
-            found = cause(find(indexed, entry["device"], entry["ts"]), infos)
+            found = cause(
+                find(indexed, entry["device"], entry["ts"], entry.get("value")), infos
+            )
             if found:
                 entry["cause"] = found
     return entries

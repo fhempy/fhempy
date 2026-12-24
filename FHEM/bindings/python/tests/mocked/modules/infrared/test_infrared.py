@@ -5,6 +5,7 @@ import logging
 import pytest
 from tests.utils import mock_fhem
 
+from fhempy.lib.core import esphome_discovery
 from fhempy.lib.infrared import codes, discovery
 from fhempy.lib.pkg_installer import check_and_install_dependencies
 
@@ -113,7 +114,16 @@ def test_discovery_yaml(tmp_path):
     assert proxies["ir-wohnzimmer"] == "c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MTI="
     assert proxies["ir-two"] == "" and "ir2" in proxies
     assert "plug" not in proxies
-    assert discovery.yaml_key('api:\n  encryption:\n    key: "abc="\n') == "abc="
+    assert (
+        esphome_discovery.yaml_key('api:\n  encryption:\n    key: "abc="\n') == "abc="
+    )
+
+
+async def session(cli):
+    from fhempy.lib.core.esphome_api import Session
+
+    entities, services = await cli.list_entities_services()
+    return Session(cli, await cli.device_info(), entities, services)
 
 
 class FakeCli:
@@ -174,7 +184,7 @@ async def make_device(mocker, tmp_path, cli):
     await check_and_install_dependencies("infrared")
     from fhempy.lib.infrared import infrared as module
 
-    mocker.patch.object(module.infrared, "_start", mocker.AsyncMock())
+    mocker.patch.object(module.infrared, "_start")
     mock_fhem.readings.pop("ir", None)
     dev = module.infrared(logger)
     hash = {"NAME": "ir", "FHEMPYTYPE": "infrared"}
@@ -183,7 +193,7 @@ async def make_device(mocker, tmp_path, cli):
         is None
     )
     dev._cli = cli
-    await dev._on_connect()
+    await dev._on_connect(await session(cli))
     return dev, hash, monkey
 
 
@@ -257,7 +267,7 @@ async def test_without_receiver_and_rf(mocker, tmp_path):
     assert await dev.Set(hash, ["ir", "socket_on"], {}) == ""
     assert cli.sent[-1][:3] == ("rf", 3, 433_920_000)
     cli.infos = cli.infos[:1]
-    await dev._on_connect()
+    await dev._on_connect(await session(cli))
     assert "no receiver" in await dev.Set(hash, ["ir", "learn", "y"], {})
     assert await dev.Set(hash, ["ir", "socket_on"], {}) == (
         "the ESPHome device has no RF transmitter"
@@ -271,7 +281,7 @@ async def test_discovery_search(mocker, tmp_path):
     mocker.patch.object(discovery, "config_proxies", return_value={"ir-built": "a2V5"})
     mocker.patch.object(
         discovery,
-        "_browse",
+        "devices",
         mocker.AsyncMock(
             return_value=[
                 {

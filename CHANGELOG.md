@@ -2,6 +2,180 @@
 
 <!-- version list -->
 
+## v2.36.7 (2026-12-24)
+
+### Bug Fixes
+
+- **fresh_ui**: One type scale and the same structure on all pages
+  ([#1438](https://github.com/fhempy/fhempy/pull/1438),
+  [`81ed9b5`](https://github.com/fhempy/fhempy/commit/81ed9b5902e9870c69839d6cae2d06038fdfbfb6))
+
+### Features
+
+- **fresh_ui**: Change several devices at once ([#1439](https://github.com/fhempy/fhempy/pull/1439),
+  [`515e4f5`](https://github.com/fhempy/fhempy/commit/515e4f566689c4089e81a3fcd3e84f5b8982cf96))
+
+- **fresh_ui**: History of definitions and attributes with undo
+  ([#1441](https://github.com/fhempy/fhempy/pull/1441),
+  [`463f339`](https://github.com/fhempy/fhempy/commit/463f3393c986f9c46118a00739e130d8f10c2ed7))
+
+- **fresh_ui**: Why did a device switch ([#1440](https://github.com/fhempy/fhempy/pull/1440),
+  [`7d8e0fe`](https://github.com/fhempy/fhempy/commit/7d8e0fe227eccec7f0d50832695d880b90532ce5))
+
+
+## v2.36.6 (2026-12-23)
+
+### Bug Fixes
+
+- **fresh_ui**: FileLog as a normal row, readings with HTML are rendered
+  ([#1437](https://github.com/fhempy/fhempy/pull/1437),
+  [`699b24e`](https://github.com/fhempy/fhempy/commit/699b24e9206235cfd0183f571a18057fd484eddc))
+
+### Features
+
+- **fresh_ui**: Sensor for the temperature of the start page, outdoor temperature
+  ([#1436](https://github.com/fhempy/fhempy/pull/1436),
+  [`00b704e`](https://github.com/fhempy/fhempy/commit/00b704e91039e9625cd90ee9219fda7df6e1b451))
+
+
+## v2.36.5 (2026-12-23)
+
+### Bug Fixes
+
+- **fresh_ui**: Disabled devices count nowhere ([#1434](https://github.com/fhempy/fhempy/pull/1434),
+  [`3973bab`](https://github.com/fhempy/fhempy/commit/3973babc2878286772ff8564facb08dac068067b))
+
+### Performance Improvements
+
+- **fresh_ui**: First visit, long lists and device pages much faster
+  ([#1435](https://github.com/fhempy/fhempy/pull/1435),
+  [`73e041b`](https://github.com/fhempy/fhempy/commit/73e041bfad9282bded48d11383d6e7d0ddc0debb))
+
+
+## v2.36.4 (2026-12-23)
+
+### Bug Fixes
+
+- **fresh_ui**: Device page fits the phone screen, clearer list of attributes
+  ([#1431](https://github.com/fhempy/fhempy/pull/1431),
+  [`1085c0b`](https://github.com/fhempy/fhempy/commit/1085c0bc4b89a43328f281b4aed1a6f99f1ec5a9))
+
+### Features
+
+- **fresh_ui**: Curves of all readings from the timeline, record the history of a reading
+  ([#1433](https://github.com/fhempy/fhempy/pull/1433),
+  [`ee16c3c`](https://github.com/fhempy/fhempy/commit/ee16c3c9afc472f198fa3803f16077876543982b))
+
+- **fresh_ui**: Ignore every problem in "Needs you", leave sensors out of the room temperature
+  ([#1432](https://github.com/fhempy/fhempy/pull/1432),
+  [`b368d6d`](https://github.com/fhempy/fhempy/commit/b368d6dcb9b31fa9f227bbcb13997358039da86b))
+
+
+## v2.36.3 (2026-12-23)
+
+### Bug Fixes
+
+- **core**: Set/get values with = are no longer named arguments
+  ([#1428](https://github.com/fhempy/fhempy/pull/1428),
+  [`70a192b`](https://github.com/fhempy/fhempy/commit/70a192b2117c908b3022b2abcdb7184893453d6f))
+
+- **fresh_ui**: Open search results again, recognize cur_power as watts, keep slider value visible
+  ([#1426](https://github.com/fhempy/fhempy/pull/1426),
+  [`904acb0`](https://github.com/fhempy/fhempy/commit/904acb0b7060ee5c932e04aa40f8d5155c54027d))
+
+### Features
+
+- **fresh_ui**: FHEM icons in the style of Material Design 3
+  ([#1430](https://github.com/fhempy/fhempy/pull/1430),
+  [`a03adec`](https://github.com/fhempy/fhempy/commit/a03adec0172d3f8265114289248594afcdcf82d7))
+
+- **fresh_ui**: Ignore unreachable devices, open the devices behind the numbers
+  ([#1427](https://github.com/fhempy/fhempy/pull/1427),
+  [`d7ea4ee`](https://github.com/fhempy/fhempy/commit/d7ea4ee4954694d2dfacb303e1a8cc1c4e2bb3cb))
+
+- **fresh_ui**: Pages open faster, room filter, double-click edits, menu of a reading
+  ([#1429](https://github.com/fhempy/fhempy/pull/1429),
+  [`eb1dd09`](https://github.com/fhempy/fhempy/commit/eb1dd09172927c06339389a1e2c5df2c7937fa75))
+
+
+## v2.36.2 (2026-12-22)
+
+### Features
+
+- **fresh_ui**: Attribute editor with syntax highlighting and live preview of devStateIcon
+  ([#1425](https://github.com/fhempy/fhempy/pull/1425),
+  [`13f9d4f`](https://github.com/fhempy/fhempy/commit/13f9d4f517dc66fb8e978b069ce4366e048dbfd4))
+
+
+## v2.36.1 (2026-12-22)
+
+### Bug Fixes
+
+- **fresh_ui**: Don't show the state twice in a row
+  ([#1423](https://github.com/fhempy/fhempy/pull/1423),
+  [`8719d9c`](https://github.com/fhempy/fhempy/commit/8719d9c134876fccf48dde0fef6e0a3915e79810))
+
+- **fresh_ui**: Show devStateIcon in favorites right away
+  ([#1421](https://github.com/fhempy/fhempy/pull/1421),
+  [`1903377`](https://github.com/fhempy/fhempy/commit/1903377a842b84cea7cdf05273a7a81d8d6502f3))
+
+- **fresh_ui**: Show the state only once, with stateFormat only its text
+  ([#1424](https://github.com/fhempy/fhempy/pull/1424),
+  [`6ee8d6e`](https://github.com/fhempy/fhempy/commit/6ee8d6e3d8b8a385c7ff6087a7f4d4464308f594))
+
+### Features
+
+- **core**: Staged start also waits while FHEM itself is busy
+  ([#1422](https://github.com/fhempy/fhempy/pull/1422),
+  [`714cd2e`](https://github.com/fhempy/fhempy/commit/714cd2e7c6d8e9fa8ce59e8325548be0fac19df0))
+
+
+## v2.36.0 (2026-12-22)
+
+### Bug Fixes
+
+- **core**: Ask BindingsIo for its protocol again, readable no-answer logs
+  ([#1418](https://github.com/fhempy/fhempy/pull/1418),
+  [`2eadde5`](https://github.com/fhempy/fhempy/commit/2eadde5ceb933f50ffa3ed6d677738660cff9bc8))
+
+### Features
+
+- **esphome_device**: ESPHome devices directly in FHEM without MQTT
+  ([#1406](https://github.com/fhempy/fhempy/pull/1406),
+  [`4007da0`](https://github.com/fhempy/fhempy/commit/4007da067c2e2542a7ca69be4deec686be16678b))
+
+- **fresh_ui**: Clearer control, easier attributes, module help and module pages
+  ([#1419](https://github.com/fhempy/fhempy/pull/1419),
+  [`536a7f8`](https://github.com/fhempy/fhempy/commit/536a7f83f347019e82adb598140adaf1f2fa05a0))
+
+
+## v2.35.2 (2026-12-22)
+
+### Bug Fixes
+
+- **oralb**: No empty last session, versions don't alternate, modes keep off
+  ([#1408](https://github.com/fhempy/fhempy/pull/1408),
+  [`410df11`](https://github.com/fhempy/fhempy/commit/410df1131b6605cf068a83a6a4b2332d4da844b3))
+
+- **oralb**: Sessions_today counts sessions fhempy didn't receive
+  ([#1416](https://github.com/fhempy/fhempy/pull/1416),
+  [`9e95978`](https://github.com/fhempy/fhempy/commit/9e959780a1c41e05ef814ae6e53c8192d4d7f480))
+
+- **oralb**: Settings stuck while the brush shows state 9, report weak signal
+  ([#1407](https://github.com/fhempy/fhempy/pull/1407),
+  [`a4ef3f0`](https://github.com/fhempy/fhempy/commit/a4ef3f05b65e05db4a8afd032e49ef0a97ffabc4))
+
+### Features
+
+- **fresh_ui**: Material Design 3 with any accent colour
+  ([#1415](https://github.com/fhempy/fhempy/pull/1415),
+  [`4485cf8`](https://github.com/fhempy/fhempy/commit/4485cf8b9a0de2039effa48a716f55b1de961feb))
+
+- **fresh_ui**: Quick view, own plots and clearer pages
+  ([#1409](https://github.com/fhempy/fhempy/pull/1409),
+  [`b745248`](https://github.com/fhempy/fhempy/commit/b745248de0d863d0c54d47e4e7265353e3c92278))
+
+
 ## v2.35.1 (2026-12-21)
 
 ### Bug Fixes

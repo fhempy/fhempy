@@ -19,7 +19,7 @@ import time
 from .. import fhem, generic, utils
 from ..core import fhemweb
 from . import classify, story, why
-from .store import Store, day_of, day_start
+from .store import CARRY_DAYS, Store, day_of, day_start
 
 FLUSH_INTERVAL = 60
 READINGS_INTERVAL = 60
@@ -36,6 +36,13 @@ INFO_RELOAD_DELAY = 5
 FREQUENT_PER_HOUR = 60
 DEFAULT_DAYS = 7
 MAX_DAYS = 31
+# get history: at most this many events are read one by one for more than a
+# week, hourly values otherwise
+HISTORY_DETAILS_DAYS = 8
+HISTORY_MAX_EVENTS = 5000
+# values of a curve, more are thinned out to the extremes
+HISTORY_MAX_VALUES = 1500
+CARRY_SECONDS = CARRY_DAYS * 86400
 # FHEM is frozen while it waits for the answer of a get: an answer not ready
 # after this long is prepared in the background (s), see answer
 ANSWER_WAIT = 0.3
@@ -122,6 +129,27 @@ def dumps(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
+def thin_out(rows, limit=HISTORY_MAX_VALUES):
+    """[(ts, value)] with at most about limit rows: numbers keep the lowest
+    and highest, other values the first and last one of each time slot"""
+    if len(rows) <= limit:
+        return rows
+    start = rows[0][0]
+    width = (rows[-1][0] - start) / (limit // 2) or 1
+    slots = {}
+    for row in rows:
+        slots.setdefault(int((row[0] - start) / width), []).append(row)
+    result = []
+    for slot in slots.values():
+        numbers = [(classify.number(value), ts, value) for ts, value in slot]
+        if any(number is None for number, _, _ in numbers):
+            keep = {slot[0], slot[-1]}
+        else:
+            keep = {min(numbers)[1:], max(numbers)[1:]}
+        result += sorted(keep)
+    return result
+
+
 def visible_rows(rules, rows):
     """story rows (ts, device, reading, value, ...) not hidden by rules, each
     device, reading and value checked only once"""
@@ -201,8 +229,7 @@ class timeline(generic.FhemModule):
                 },
                 "auto": {
                     "args": ["reading"],
-                    "help": "Let fhempy decide again whether device:reading "
-                    "is shown.",
+                    "help": "Let fhempy decide again whether device:reading is shown.",
                 },
                 "on_change": {
                     "args": ["reading"],
@@ -243,6 +270,19 @@ class timeline(generic.FhemModule):
                     "help": "Hourly values of device:reading of the days "
                     "(default 1) up to day (YYYY-MM-DD, default today) as "
                     "JSON. Used by the curve popup of the detail page.",
+                },
+                "recorded": {
+                    "args": ["device"],
+                    "help": "Readings of a device with a history as JSON, "
+                    "skip: regexp of the events which are not recorded. Used "
+                    "by Fresh UI.",
+                },
+                "history": {
+                    "args": ["reading", "from", "to"],
+                    "help": "Values of device:reading between two times (Unix "
+                    "seconds) as JSON: values with their time, for longer or "
+                    "older ranges min, max and average per hour. Used by the "
+                    "curves of Fresh UI.",
                 },
                 "details": {
                     "args": ["day"],
@@ -355,14 +395,16 @@ class timeline(generic.FhemModule):
         self.create_async_task(self.cleanup_loop, restart=True)
         self.create_async_task(self.migrate())
 
+    def skip_regexp(self):
+        if self._attr_skip_events:
+            return f"{SKIP_EVENTS}|{self._attr_skip_events}"
+        return SKIP_EVENTS
+
     async def start_recorder(self):
         fhem.register_recorder_listener(
             self.hash["NAME"], self.handle_events, with_sets=True
         )
-        skip = SKIP_EVENTS
-        if self._attr_skip_events:
-            skip = f"{SKIP_EVENTS}|{self._attr_skip_events}"
-        result = await fhem.setEventRecorder(self.hash, True, skip)
+        result = await fhem.setEventRecorder(self.hash, True, self.skip_regexp())
         if result == "old":
             await fhem.readingsSingleUpdate(
                 self.hash,
@@ -1103,6 +1145,78 @@ class timeline(generic.FhemModule):
             ensure_ascii=False,
         )
 
+    async def get_recorded(self, hash, params):
+        if self.store is None:
+            return self.not_ready()
+        # waits for the lock of the database: not in the event loop
+        readings = await utils.run_blocking(
+            functools.partial(self.store.recorded_readings, params["device"])
+        )
+        readings |= {row[2] for row in self._pending if row[1] == params["device"]}
+        return dumps({"readings": sorted(readings), "skip": self.skip_regexp()})
+
+    async def get_history(self, hash, params):
+        if self.store is None:
+            return self.not_ready()
+        device, _, reading = str(params.get("reading", "")).partition(":")
+        try:
+            # full hours: the same answer for all who look at the curve now
+            start = int(float(params["from"])) // 3600 * 3600
+            end = -(-int(float(params["to"])) // 3600) * 3600
+        except (ValueError, OverflowError):
+            start = end = 0
+        if not device or not reading or end <= start:
+            return json.dumps({"error": "Use device:reading and two times"})
+
+        async def build():
+            await self.flush()
+            return await utils.run_blocking(
+                functools.partial(self.history_json, device, reading, start, end)
+            )
+
+        return await self.answer(
+            f"history {device}:{reading} {start} {end}", end, build
+        )
+
+    def history_json(self, device, reading, start, end):
+        first, first_hour, count = self.store.reading_span(device, reading, start, end)
+        # single events as far back as they are kept, before hourly values
+        details = start
+        if first_hour is not None:
+            if first is None or (
+                end - start > HISTORY_DETAILS_DAYS * 86400
+                and count > HISTORY_MAX_EVENTS
+            ):
+                details = end
+            elif first > start and first_hour < first:
+                details = min(end, -(-first // 3600) * 3600)
+        values = []
+        if details < end:
+            values = thin_out(self.store.reading_events(device, reading, details, end))
+        hours = []
+        if details > start:
+            hours = self.store.reading_hourly(
+                device, reading, start - CARRY_SECONDS, details
+            )
+            older = [row for row in hours if row[0] < start]
+            hours = older[-1:] + [row for row in hours if row[0] >= start]
+            # the event before details is part of the last hour
+            values = [row for row in values if row[0] >= details]
+        known = [ts for ts in (first, first_hour) if ts is not None]
+        if len(known) == 2 and first // 3600 * 3600 == first_hour:
+            # nothing recorded in the first minutes of this hour
+            known = [first]
+        return dumps(
+            {
+                "since": min(known) if known else None,
+                "values": [[round(ts), value] for ts, value in values],
+                "hours": [
+                    [hour, round(low, 3), round(high, 3), round(mean, 3)]
+                    for hour, low, high, mean in hours
+                ],
+            }
+        )
+
     def query_curve(self, device, start, end):
         return {
             "hourly": self.store.device_hourly(device, start, end),
@@ -1149,9 +1263,9 @@ class timeline(generic.FhemModule):
     def query_why(self, device, now, limit=WHY_CHANGES):
         store = self.store
 
-        def find_action(name, ts):
+        def find_action(name, ts, value):
             rows = store.actions(ts - why.MATCH_BEFORE, ts + why.MATCH_AFTER, [name])
-            return why.find(why.index(rows), name, ts)
+            return why.find(why.index(rows), name, ts, value)
 
         def find_change(name, before):
             rows = store.last_events(name, before, 1, story_only=False)
@@ -1166,7 +1280,7 @@ class timeline(generic.FhemModule):
                     "value": value,
                     "text": story.entry_text(self.infos, device, reading, value),
                     "steps": why.chain(
-                        device, ts, find_action, find_change, self.infos
+                        device, ts, find_action, find_change, self.infos, value
                     ),
                 }
             )
@@ -1230,9 +1344,7 @@ class timeline(generic.FhemModule):
 
         async def build():
             await self.flush()
-            return await utils.run_blocking(
-                functools.partial(self.details_json, start)
-            )
+            return await utils.run_blocking(functools.partial(self.details_json, start))
 
         return await self.answer(f"details {day}", start + 86400, build)
 

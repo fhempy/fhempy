@@ -6,6 +6,9 @@ This module installs and starts the ESPHome Device Builder (the ESPHome dashboar
 ```
 define esp_home fhempy esphome
 ```
+## Devices in FHEM
+[esphome_device](../esphome_device/README.md) brings the devices into FHEM without MQTT. Autodiscovery finds them and takes the encryption key from the YAML files of this module.
+
 ## Firmware of the devices
 ESPHome is updated together with fhempy. The devices keep the firmware they were installed with until you install them again. fhempy checks 10 minutes after the start and once a day which devices run a firmware built with an older ESPHome than the installed one:
 

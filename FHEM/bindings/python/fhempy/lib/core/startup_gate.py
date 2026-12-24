@@ -27,6 +27,11 @@ Busy means one of (measured over SAMPLE_SECONDS):
   memory is available
 - only for the decision at start: the 1 minute load average is >=
   LOAD_PER_CPU per CPU (it lags a minute, too slow between devices)
+- FHEM itself is busy: it answers a websocket ping only after FHEM_SLOW.
+  FHEM runs on one CPU, on a computer with several CPUs a FHEM busy with
+  its own start doesn't show up in the system load. FHEM answers the ping
+  in its main loop, so the delay is exactly what every fhempy command to
+  FHEM waits right now.
 
 PSI only reports when pressure exceeds a threshold, never when it drops, so
 the calm system can't be awaited as an event. The load is only sampled while
@@ -62,6 +67,10 @@ CPU_BUSY = 0.90
 SWAP_PAGES = 100
 MEM_AVAILABLE = 0.10
 LOAD_PER_CPU = 1.5
+# FHEM answers a ping later than this: FHEM is busy (s)
+FHEM_SLOW = 3.0
+# no answer to the ping within this time counts as busy (s)
+FHEM_PROBE_TIMEOUT = 15.0
 
 WAITING_STATE = "waiting for lower system load"
 # FHEMPY_STAGED_START=0 turns the staged start off (inherited by workers)
@@ -223,11 +232,41 @@ def evaluate(first, second, with_loadavg=False):
     return reasons
 
 
-async def measure(with_loadavg=False):
-    """Reasons why the system is busy right now, [] if calm."""
+def fhem_reason(latency):
+    """latency: seconds until FHEM answered a ping, None if unknown."""
+    if latency is None or latency < FHEM_SLOW:
+        return None
+    return f"fhem busy {latency * 1000:.0f}ms"
+
+
+async def _probe_latency(probe):
+    """Seconds until FHEM answered, FHEM_PROBE_TIMEOUT without an answer,
+    None if it couldn't be measured (no connection)."""
+    if probe is None:
+        return None
+    try:
+        return await asyncio.wait_for(probe(), FHEM_PROBE_TIMEOUT)
+    except asyncio.TimeoutError:
+        return FHEM_PROBE_TIMEOUT
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.debug("FHEM probe failed", exc_info=True)
+        return None
+
+
+async def measure(with_loadavg=False, probe=None):
+    """Reasons why the system is busy right now, [] if calm. probe() returns
+    the seconds FHEM took to answer a ping."""
     first = _snapshot()
-    await asyncio.sleep(SAMPLE_SECONDS)
-    return evaluate(first, _snapshot(), with_loadavg)
+    latency, _ = await asyncio.gather(
+        _probe_latency(probe), asyncio.sleep(SAMPLE_SECONDS)
+    )
+    reasons = evaluate(first, _snapshot(), with_loadavg)
+    reason = fhem_reason(latency)
+    if reason is not None:
+        reasons.append(reason)
+    return reasons
 
 
 def _lock_path():
@@ -287,10 +326,12 @@ class StartupGate:
         self._loaded = 0
         self._total = 0
         self._progress = None
+        self._probe = None
 
-    def begin(self, progress=None):
+    def begin(self, progress=None, fhem_probe=None):
         """FHEM connected, its Defines follow. progress(text) is called with
-        the state of a staged start."""
+        the state of a staged start, fhem_probe() returns the seconds FHEM
+        took to answer a ping."""
         self._started = time.monotonic()
         self._staged = None
         if os.environ.get(DISABLE_ENV) == "0":
@@ -298,6 +339,7 @@ class StartupGate:
             self._staged = False
         self._deciding = None
         self._progress = progress
+        self._probe = fhem_probe
         self._loaded = 0
         self._total = 0
 
@@ -315,7 +357,9 @@ class StartupGate:
 
     async def _decide(self):
         if self._deciding is None:
-            self._deciding = asyncio.ensure_future(measure(with_loadavg=True))
+            self._deciding = asyncio.ensure_future(
+                measure(with_loadavg=True, probe=self._probe)
+            )
         reasons = await asyncio.shield(self._deciding)
         if self._staged is None:
             self._staged = bool(reasons)
@@ -415,7 +459,7 @@ class StartupGate:
                 self._report("finished (time limit reached)")
                 self._release_all()
                 return
-            reasons = await measure()
+            reasons = await measure(probe=self._probe)
             if reasons:
                 kinds = sorted({reason.split()[0] for reason in reasons})
                 self._report(f"waiting for lower system load ({', '.join(kinds)})")

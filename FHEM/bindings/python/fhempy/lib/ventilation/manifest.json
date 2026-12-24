@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Ventilation hints",
+    "description": "Tells when airing a room helps (humidity inside against outside, CO2, cooling) and when not, and warns about windows open too long. Finds sensors and windows by itself",
+    "category": "home",
+    "order": 31,
+    "name": "lueften",
+    "single": true,
+    "icon": "🪟"
+  }
+}
