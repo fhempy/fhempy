@@ -166,6 +166,37 @@ def test_new_rule_and_wait_steps():
     assert again["cases"][0]["blocks"][1]["wait"] == "[regeln:Dauer_s]"
 
 
+def test_empty_command_blocks_are_valid():
+    """() is a valid DOIF block which does nothing (DOELSE () resets the
+    state so the case before runs again)"""
+    for text in (
+        '([lamp] eq "on") (set light on) DOELSE ()',
+        '([lamp] eq "on") (set light on)\nDOELSE ()',
+        '([lamp] eq "on") () DOELSE (set light off)',
+        '([a] eq "1") (set b on) DOELSEIF ([a] eq "2") () DOELSE ()',
+        '([lamp] eq "on") (set light on) DOELSE',
+    ):
+        rule = parser.parse_rule(text, {})
+        assert rule["error"] == ""
+        assert parser.generate_definition(rule) == text
+    rule = parser.parse_rule('([lamp] eq "on") (set light on)', {})
+    rule["cases"].append({"kind": "else", "cond": None, "blocks": []})
+    assert parser.generate_definition(rule) == (
+        '([lamp] eq "on") (set light on)\nDOELSE ()'
+    )
+    rule["cases"].insert(
+        1,
+        {
+            "kind": "elseif",
+            "cond": {"t": "code", "text": '[lamp] eq "x"'},
+            "blocks": [],
+        },
+    )
+    assert parser.generate_definition(rule) == (
+        '([lamp] eq "on") (set light on)\nDOELSEIF ([lamp] eq "x") ()\nDOELSE ()'
+    )
+
+
 def test_reads_and_writes():
     rule = parser.parse_rule(DEFINITIONS[4], {})
     triggers, checks, writes, _ = parser.reads_and_writes(rule)
