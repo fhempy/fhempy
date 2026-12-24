@@ -71,6 +71,17 @@ background (a few seconds to a minute on a Raspberry Pi).
 The last 60 runs are kept in `.fhempy/appliance_monitor/<name>.json` (when there are more, the oldest run of the program with
 the most runs goes, so rarely used programs stay known). A running program survives a restart of fhempy.
 
+## Naming programs
+
+The programs are learned without names: *Program 1*, *Program 2*, … Give them names, then the readings, the notification
+and the dashboard show e.g. *Cotton 60* instead:
+
+- on the detail page of the device: the table *Learned programs* has a name field per program (runs and length help to
+  tell them apart), *Save* sets it
+- on the dashboard: the pencil next to a running or done appliance, or *Settings* → *Washing machine & co.* →
+  *Name programs*
+- in FHEM: `set <name> program_name 2 Cotton 60`
+
 ## Set
 
 - `seen`: the appliance was emptied: `off`, the notification is gone

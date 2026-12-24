@@ -2124,6 +2124,46 @@ async def test_appliance_running_and_done(module):
         head = (await next_of(ws, "header"))["header"]
         assert head["appliances"]["done"] == []
         assert "appliance_wz_Fernseher seen" in module.fake.sets
+        # a tablet names a learned program of the appliance
+        await module.handle_event(
+            "appliance_wz_Fernseher",
+            ".status",
+            appliance_status(
+                "running",
+                since=6000,
+                program=2,
+                program_name="Programm 2",
+                programs=[
+                    {"program": 1, "name": "Eco", "runs": 3, "minutes": 180},
+                    {"program": 2, "name": "", "runs": 2, "minutes": 60},
+                ],
+            ),
+        )
+        head = module.make_header()["appliances"]
+        assert head["running"][0]["program"] == 2
+        assert head["running"][0]["program_name"] == "Programm 2"
+        assert [p["program"] for p in head["known"][0]["programs"]] == [1, 2]
+        await ws.send_json(
+            {
+                "type": "appliance_program_name",
+                "id": "wz_Fernseher",
+                "program": 2,
+                "name": "  Kurz  30 ",
+            }
+        )
+        await ws.send_json(
+            {"type": "appliance_program_name", "id": "wz_Fernseher", "program": 7}
+        )
+        await ws.send_json(
+            {"type": "appliance_program_name", "id": "wz_Fernseher", "program": 1}
+        )
+        for _ in range(50):
+            if "appliance_wz_Fernseher program_name 1" in module.fake.sets:
+                break
+            await asyncio.sleep(0.02)
+        assert "appliance_wz_Fernseher program_name 2 Kurz 30" in module.fake.sets
+        assert "appliance_wz_Fernseher program_name 1" in module.fake.sets
+        assert not any("program_name 7" in x for x in module.fake.sets)
 
 
 @pytest.mark.asyncio
@@ -3094,9 +3134,9 @@ def test_fhem_state_parts():
 
 @pytest.mark.asyncio
 async def test_fhem_state_shown_on_tile(module):
-    module.fake.devices["wz_Stehlampe"][
-        "STATE"
-    ] = 'An <a href="https://example.org/lamp">Info</a>'
+    module.fake.devices["wz_Stehlampe"]["STATE"] = (
+        'An <a href="https://example.org/lamp">Info</a>'
+    )
     module._attr_fhem_state = "wz_Stehlampe"
     await module.reload()
     lamp = module.data["tiles"]["wz_Stehlampe"]

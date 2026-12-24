@@ -38,6 +38,8 @@ OPTIMIZE_SECONDS = 10 * 60
 # the running program is saved this often (minutes), so a restart of fhempy
 # continues it
 SAVE_MINUTES = 5
+# longest name of a program
+NAME_LENGTH = 40
 # readings of the "done by" device which mean somebody is at the appliance
 DONE_BY_ACTIVE = ("motion", "occupancy", "presence", "occupied")
 DONE_BY_ACTIVE_VALUES = ("on", "motion", "detected", "true", "1", "yes", "open")
@@ -564,6 +566,18 @@ class appliance_monitor(generic.FhemModule):
             status["at"] = int(self.done_at)
             if watch.profile:
                 status["program"] = watch.profile.get("program")
+        if status.get("program"):
+            status["program_name"] = self.program_name(status["program"])
+        # the learned programs, the dashboard names them (set program_name)
+        status["programs"] = [
+            {
+                "program": program,
+                "name": self.names.get(str(program), ""),
+                "runs": entry["runs"],
+                "minutes": round((entry["seconds"] or 0) / 60),
+            }
+            for program, entry in sorted(learn.programs(watch.runs).items())
+        ]
         return status
 
     async def update_readings(self, force=False, now=None):
@@ -726,7 +740,7 @@ class appliance_monitor(generic.FhemModule):
         program = str(params["program"])
         if int(program) not in learn.programs(self.watch.runs):
             return f"No learned program {program}"
-        name = str(params.get("name") or "").strip()
+        name = " ".join(str(params.get("name") or "").split())[:NAME_LENGTH]
         if name:
             self.names[program] = name
         else:
@@ -789,24 +803,53 @@ class appliance_monitor(generic.FhemModule):
     # FHEM FUNCTION
     async def FW_detailFn(self, hash, args, argsh):
         detail = await super().FW_detailFn(hash, args, argsh)
+        return self.programs_table() + str(detail or "")
+
+    def programs_table(self):
+        """learned programs on the detail page, each with a name field which
+        runs set program_name"""
+        de = self.lang == "de"
         found = learn.programs(self.watch.runs)
-        title = "Gelernte Programme" if self.lang == "de" else "Learned programs"
-        rows = "".join(
-            f"<tr><td>{program}</td><td>{html.escape(self.program_name(program))}"
-            f"</td><td>{entry['runs']}×</td><td>~{round((entry['seconds'] or 0) / 60)}"
-            " min</td></tr>"
-            for program, entry in sorted(found.items())
-        )
-        if not rows:
-            rows = (
-                "<tr><td>Noch nichts gelernt: einfach ein Programm laufen lassen."
-                "</td></tr>"
-                if self.lang == "de"
-                else "<tr><td>Nothing learned yet: just run a program.</td></tr>"
+        title = "Gelernte Programme" if de else "Learned programs"
+        if not found:
+            text = (
+                "Noch nichts gelernt: einfach ein Programm laufen lassen."
+                if de
+                else "Nothing learned yet: just run a program."
             )
+            return (
+                f'<div class="makeTable wide"><span class="mkTitle">{title}</span>'
+                f'<table class="block wide"><tr><td>{text}</td></tr></table></div>'
+            )
+        save = "Speichern" if de else "Save"
+        rows = []
+        for program, entry in sorted(found.items()):
+            name = html.escape(self.names.get(str(program), ""), quote=True)
+            empty = html.escape(
+                f"Programm {program}" if de else f"Program {program}", quote=True
+            )
+            rows.append(
+                f'<tr><td>{program}</td><td><form class="apmName" '
+                f'data-program="{program}" style="margin:0">'
+                f'<input type="text" value="{name}" placeholder="{empty}" '
+                f'maxlength="{NAME_LENGTH}" size="20"> <input type="submit" value="{save}">'
+                f"</form></td><td>{entry['runs']}×</td>"
+                f"<td>~{round((entry['seconds'] or 0) / 60)} min</td></tr>"
+            )
+        device = json.dumps(self.hash["NAME"])
+        script = (
+            "<script>(function(){var dev=" + device + ";"
+            "document.querySelectorAll('form.apmName').forEach(function(f){"
+            "f.addEventListener('submit',function(e){e.preventDefault();"
+            "var v=f.querySelector('input[type=text]').value"
+            ".replace(/[\\r\\n]+/g,' ').trim().replace(/;/g,';;');"
+            "var c='set '+dev+' program_name '+f.dataset.program+(v?' '+v:'');"
+            "FW_cmd(FW_root+'?cmd='+encodeURIComponent(c)+'&XHR=1',"
+            "function(r){if(r)FW_okDialog(r);});});});})();</script>"
+        )
         return (
             f'<div class="makeTable wide"><span class="mkTitle">{title}</span>'
-            f'<table class="block wide">{rows}</table></div>' + str(detail or "")
+            f'<table class="block wide">{"".join(rows)}</table></div>{script}'
         )
 
 

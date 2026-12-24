@@ -254,6 +254,10 @@ message on their own screen.
 
 ![Appliance done](screenshot-appliance-done.png)
 
+**Program names**: the pencil next to a running or done appliance lists its learned programs (how often, how long) with
+a name field each, e.g. *Cotton 60* instead of *Program 2*. The names are kept by the appliance device (`set ...
+program_name`), so FHEM and the notification show them too. Also in the settings under *Washing machine & co.*.
+
 **Done by a device**: in the settings, *Washing machine & co.* chooses a device per appliance which sets it to done
 by itself, e.g. the door contact of the washing machine or a motion sensor in the laundry room. Contacts and motion
 sensors in the room of the appliance are suggested first. A contact counts when it opens or closes, a motion sensor

@@ -153,6 +153,21 @@ async def test_program_readings_and_notification(setup, mocker):
     assert readings()["program"] == "Pflegeleicht 40"
     assert "Pflegeleicht 40" in await device.get_programs(device.hash, {})
     assert await device.set_program_name(device.hash, {"program": 9, "name": "x"})
+    # the dashboard gets the program names and the learned programs
+    status = json.loads(readings()[".status"])
+    assert status["program"] == 1 and status["program_name"] == "Pflegeleicht 40"
+    assert [p["program"] for p in status["programs"]] == [1, 2]
+    assert status["programs"][0]["name"] == "Pflegeleicht 40"
+    assert status["programs"][1]["name"] == "" and status["programs"][1]["runs"] == 2
+    # the detail page has a name field per program
+    table = device.programs_table()
+    assert 'data-program="1"' in table and 'value="Pflegeleicht 40"' in table
+    assert 'placeholder="Programm 2"' in table and "program_name" in table
+    # spaces are folded, a too long name is cut
+    await device.set_program_name(device.hash, {"program": 2, "name": " a  b " * 20})
+    assert device.names["2"] == " ".join(["a", "b"] * 20)[:40]
+    await device.set_program_name(device.hash, {"program": 2, "name": ""})
+    assert "2" not in device.names
     # the learned data survives a restart of fhempy, also the running program
     await device.Undefine(device.hash)
     mocker.patch("time.time", return_value=t + 41 * MINUTE)

@@ -138,6 +138,7 @@ LOCKED_MESSAGES = ARRANGE_MESSAGES + (
     "notice",
     "appliance",
     "appliance_done_by",
+    "appliance_program_name",
     "energy_price",
     "may_open",
 )
@@ -1548,12 +1549,16 @@ class dashboard(generic.FhemModule):
                     "since": status["since"],
                     "typical": status.get("typical"),
                 }
-                for key in ("idle", "end", "like", "new"):
+                for key in ("idle", "end", "like", "new", "program", "program_name"):
                     if key in status:
                         running[key] = status[key]
                 result["running"].append(running)
             elif state == "done" and status.get("at"):
-                result["done"].append({**base, "at": status["at"]})
+                done = {**base, "at": status["at"]}
+                for key in ("program", "program_name"):
+                    if key in status:
+                        done[key] = status[key]
+                result["done"].append(done)
             by = status.get("by") or ""
             by_item = tiles.get(by) if by else None
             result["known"].append(
@@ -1561,6 +1566,7 @@ class dashboard(generic.FhemModule):
                     **base,
                     "by": by,
                     "by_name": by_item["name"] if by_item else by,
+                    "programs": status.get("programs") or [],
                 }
             )
         for name in data["ask"]:
@@ -1641,6 +1647,27 @@ class dashboard(generic.FhemModule):
         await fhem.sendCommandHash(self.hash, code + ")")
         self.appliance_status.setdefault(name, {})["by"] = by
         await self.update_header()
+
+    async def set_appliance_program_name(self, tablet, message):
+        """the tablet names a learned program of an appliance, empty: no name
+        (set program_name of the appliance device)"""
+        name = str(message.get("id", ""))
+        device = self.appliance_devices.get(name)
+        try:
+            program = int(message.get("program"))
+        except (TypeError, ValueError):
+            return
+        if device is None or program < 1:
+            return
+        known = (self.appliance_status.get(name) or {}).get("programs") or []
+        if not any(entry.get("program") == program for entry in known):
+            return
+        text = " ".join(str(message.get("name") or "").split())[:40]
+        self.logger.info(f"{tablet['name']}: {name} program {program} is {text!r}")
+        command = f"{device} program_name {program}" + (f" {text}" if text else "")
+        await fhem.sendCommandHash(
+            self.hash, "CommandSet(undef, " + fhem.perlString(command) + ")"
+        )
 
     def schedule_header(self):
         """build the header again soon: busy homes send hundreds of events per
@@ -3119,6 +3146,8 @@ class dashboard(generic.FhemModule):
             await self.appliance_seen(message)
         elif kind == "appliance_done_by" and not tablet.get("readonly"):
             await self.set_appliance_done_by(tablet, message)
+        elif kind == "appliance_program_name" and not tablet.get("readonly"):
+            await self.set_appliance_program_name(tablet, message)
         elif kind == "setup":
             place = message.get("place")
             if place in PLACES:
