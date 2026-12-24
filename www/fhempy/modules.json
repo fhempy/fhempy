@@ -245,6 +245,14 @@
   "icon": "🔔"
  },
  {
+  "id": "system_monitor",
+  "title": "System monitor",
+  "description": "CPU load, temperature, real clock, memory, SD card and the processes which use the CPU of the computer fhempy runs on, with warnings for heat, under-voltage and a full disk. Replaces SYSMON without copying FHEM for each query",
+  "category": "tools",
+  "name": "sysmon",
+  "icon": "🖥️"
+ },
+ {
   "id": "eq3bt",
   "title": "eQ-3 thermostat",
   "description": "Control EQ3 Bluetooth radiator thermostats",

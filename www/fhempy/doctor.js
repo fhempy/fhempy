@@ -10,7 +10,7 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden", removeEnv: "Entfernen",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁", presence: "⚡" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁", presence: "⚡", sysmon: "🖥️" },
       loading: "Prüfe …"
     },
     EN: {
@@ -19,7 +19,7 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide", removeEnv: "Remove",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁", presence: "⚡" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁", presence: "⚡", sysmon: "🖥️" },
       loading: "Checking …"
     }
   };
@@ -56,7 +56,8 @@ function fhempyDoctor(device) {
     ["st_used", "verwendet in {u}", "used in {u}"], ["st_repeat", "Wiederholung zählt", "repeat matters"],
     ["topMore", "Alle {n} zeigen", "Show all {n}"], ["topLess", "Weniger zeigen", "Show less"],
     ["presence", "Umstellen", "Switch"], ["presenceAll", "Alle umstellen und CPU sparen", "Switch all and save CPU"],
-    ["presenceUndoAll", "Alle rückgängig", "Undo all"], ["presenceKeep", "Passt so", "Keep"]
+    ["presenceUndoAll", "Alle rückgängig", "Undo all"], ["presenceKeep", "Passt so", "Keep"],
+    ["sysmon", "Umstellen und CPU sparen", "Switch and save CPU"], ["sysmonUndo", "Rückgängig", "Undo"], ["sysmonKeep", "Passt so", "Keep"]
   ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
   var RULES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
   var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {}, ask = {}, focus = null;
@@ -279,7 +280,7 @@ function fhempyDoctor(device) {
     if (x.delete) return { primary: false, html: '<button type="button" class="d" data-del="' + esc(f.id) + '">' + esc(tr("del")) + "</button>" };
     if (x.log) return data.logfile ? btn(false, "data-go", FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile), tr("log")) : null;
     if (x.fix === "forget_log") return btn(true, "data-fix", f.id, tr("forget"));
-    if (x.fix) return btn(x.fix !== "events_measure" && x.fix.indexOf("presence_undo") !== 0, "data-fix", x.fix, tr(x.label || x.fix));
+    if (x.fix) return btn(x.fix !== "events_measure" && x.fix.indexOf("presence_undo") !== 0 && x.fix.indexOf("sysmon_undo") !== 0, "data-fix", x.fix, tr(x.label || x.fix));
     return null;
   }
   function buttons(f) {

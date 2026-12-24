@@ -23,6 +23,7 @@ define doctor fhempy doctor
 | ⏳ **Outdated forecasts** | a weather or solar forecast (Weather, DWD_OpenData, PROPLANTA, SolarForecast, OPENWEATHER, openmeteo_weather, geosphere) without new data for 12 hours (attr `stale_hours`, 0 = off): rules using it work with old values |
 | 📦 **Python environments no longer needed** | fhempy modules with conflicting requirements get their own Python environment (`.fhempy/workers/<group>/venv`, often a few hundred MB). When all devices of the module are deleted, it is listed with its size; *Remove* frees the space, fhempy creates it again when the module is used again |
 | ⚡ **Presence checks which load the CPU** | PRESENCE devices in mode `local-bluetooth` or `lan-ping`: for every check FHEM forks its whole Perl process. *Switch all and save CPU* moves them to fhempy's [bt_presence](../bt_presence/README.md) and [arp_presence](../arp_presence/README.md), see below |
+| 🖥️ **SYSMON which loads the CPU** | SYSMON in mode `local` forks the whole FHEM process for every query. *Switch and save CPU* moves it to fhempy's [system_monitor](../system_monitor/README.md), see below |
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
 
@@ -65,6 +66,12 @@ The doctor lists these devices; *Switch all and save CPU* (or *Switch* for one) 
 
 The old definition and attributes are kept: *Undo all* brings the PRESENCE devices back, *Keep* forgets them. Save afterwards.
 
+## SYSMON: save CPU
+
+FHEM's SYSMON collects its values with BlockingCall (attribute `nonblocking`, default 1): every interval FHEM forks its whole Perl process and the child runs cat, df and friends. fhempy's [system_monitor](../system_monitor/README.md) reads the same values from /proc and /sys without a fork, only reports noticeable changes and adds the real clock history, the processes which use the CPU and warnings.
+
+*Switch and save CPU* deletes the SYSMON device and defines it again under the **same name** as `fhempy system_monitor`, the same way as PRESENCE above (structures, rules, plots and readingsGroups keep working). The interval (INTERVAL_BASE × first multiplier), `filesystems` (SYSMON without it: `root:/`, so the reading stays `root`), `network-interfaces` (SYSMON without it: eth0/wlan0 if they had values), `disable` and all general attributes are taken over. `user-defined`, `user-fn` and `exclude` don't exist in system_monitor and are listed in the finding. Only `local` SYSMON devices are offered, telnet/ssh query another computer. *Undo* brings SYSMON back, *Keep* forgets the old definition. Save afterwards.
+
 ## How it works
 
 Nothing is polled. FHEM hands every log line to the device (`%logInform`, like the event monitor of FHEMWEB), lines of level 0–2 are collected and fhempy is told with one event at most every 2 seconds (reading `log_new`). At start the end of the current log file is read once. Devices are checked again after changes in FHEM (define, delete, attr, save) and once an hour, because whether a device went quiet is a question of time.
@@ -90,6 +97,7 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor fix events_undo:<name>` / `fix events_undo:all` | restores the old event attributes |
 | `set doctor fix presence:<name>` / `fix presence:all` | switches PRESENCE (local-bluetooth, lan-ping) to bt_presence/arp_presence under the same name |
 | `set doctor fix presence_undo:<name>` / `fix presence_undo:all` / `fix presence_keep` | brings the PRESENCE devices back / forgets the old definitions |
+| `set doctor fix sysmon:<name>` / `fix sysmon_undo:all` / `fix sysmon_keep` | switches SYSMON (local) to system_monitor under the same name / brings it back / forgets the old definition |
 | `get doctor findings` | all findings as JSON |
 | `get doctor events` | top list of the events of the last 24 hours as JSON |
 | `get doctor history hour` / `history day` | errors and warnings per hour / day as JSON |

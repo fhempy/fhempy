@@ -23,7 +23,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import notify
-from . import checks, envs, events, history, presence
+from . import checks, envs, events, history, presence, sysmon
 
 CHECK_INTERVAL = 3600
 GLOBAL_DELAY = 5
@@ -114,6 +114,9 @@ class doctor(generic.FhemModule):
         # attributes} (undo) and what went wrong at the last switch
         self.presence_applied = {}
         self.presence_errors = []
+        # SYSMON devices switched to system_monitor, the same way
+        self.sysmon_applied = {}
+        self.sysmon_errors = []
         # all device names of FHEM (also snippets, which aren't checked)
         self._names = set()
         # own Python environments of worker groups without devices (scanned
@@ -295,6 +298,8 @@ class doctor(generic.FhemModule):
         self.event_applied = applied if isinstance(applied, dict) else {}
         applied = data.get("presence_applied")
         self.presence_applied = applied if isinstance(applied, dict) else {}
+        applied = data.get("sysmon_applied")
+        self.sysmon_applied = applied if isinstance(applied, dict) else {}
         stored = self._read_json(self.events_path())
         buckets = stored.get("buckets")
         self.event_buckets = buckets if isinstance(buckets, list) else []
@@ -323,6 +328,7 @@ class doctor(generic.FhemModule):
                 "log_read": self.log_read,
                 "event_applied": self.event_applied,
                 "presence_applied": self.presence_applied,
+                "sysmon_applied": self.sysmon_applied,
             },
             ensure_ascii=False,
         )
@@ -835,6 +841,16 @@ class doctor(generic.FhemModule):
             + ([("disable", "1")] if d["disabled"] else [])
             for d in devices
         }
+        await self.module_attrs_later(
+            pending,
+            self.presence_errors,
+            presence.text(lang, "attr_failed", a="{a}", e="{e}"),
+        )
+
+    async def module_attrs_later(self, pending, errors, template):
+        """attributes of a new fhempy device exist once fhempy defined it:
+        tried again every second up to PRESENCE_ATTR_WAIT, what's still
+        refused goes to errors (template with {a} and {e})"""
         deadline = time.monotonic() + PRESENCE_ATTR_WAIT
         last = {}
         while pending:
@@ -849,10 +865,10 @@ class doctor(generic.FhemModule):
             await asyncio.sleep(1)
         for name, left in pending.items():
             for attr, _ in left:
-                self.presence_errors.append(
+                errors.append(
                     f"{name}: "
-                    + presence.text(
-                        lang, "attr_failed", a=attr, e=last[f"{name} {attr}"]
+                    + template.replace("{a}", attr).replace(
+                        "{e}", str(last[f"{name} {attr}"])
                     )
                 )
         await self.check()
@@ -885,6 +901,99 @@ class doctor(generic.FhemModule):
                 if error:
                     errors.append(f"{name} {attr}: {error}")
         self.presence_errors = []
+        await self.save()
+        await self.check()
+        return "\n".join(errors)
+
+    # --- SYSMON -> system_monitor ---------------------------------------------
+
+    async def read_sysmon(self, name):
+        """the SYSMON device right now: definition, internals, attributes"""
+        cmd = (
+            f"my $h = $defs{{{fhem.perlString(name)}}};"
+            " return to_json({}) if (!$h);"
+            " to_json({TYPE => $h->{TYPE}, DEF => ($h->{DEF} // ''),"
+            " (map { $_ => ($h->{$_} // '') }"
+            " qw(MODE INTERVAL_BASE INTERVAL_MULTIPLIERS)),"
+            f" (map {{ $_ => ReadingsVal({fhem.perlString(name)}, $_, '') }}"
+            " qw(eth0 wlan0)),"
+            f" attrs => ($attr{{{fhem.perlString(name)}}} // {{}})}})"
+        )
+        return self._json(await fhem.sendCommandHash(self.hash, cmd), {})
+
+    async def switch_sysmon(self, names):
+        """one click: SYSMON is deleted and defined again under the same name
+        as fhempy system_monitor with its attributes"""
+        lang = await self.language()
+        errors, switched = [], []
+        for name in names:
+            device = await self.switch_one_sysmon(name, lang, errors)
+            if device is not None:
+                switched.append(device)
+        self.sysmon_errors = errors
+        await self.save()
+        if switched:
+            pending = {d["name"]: sysmon.module_attrs(d) for d in switched}
+            self.create_async_task(
+                self.module_attrs_later(
+                    pending,
+                    self.sysmon_errors,
+                    sysmon.text(lang, "attr_failed", a="{a}", e="{e}"),
+                )
+            )
+        await self.check()
+        return ""
+
+    async def switch_one_sysmon(self, name, lang, errors):
+        """switched device or None (reason added to errors)"""
+        data = await self.read_sysmon(name)
+        attrs = data.get("attrs") or {}
+        info = {
+            "TYPE": data.get("TYPE"),
+            "disable": attrs.get("disable", "0"),
+            "sysmon": dict(data, attrs=attrs),
+        }
+        found = sysmon.candidates({name: info})
+        if not found:
+            reason = sysmon.text(lang, "changed")
+            errors.append(sysmon.text(lang, "failed", d=name, e=reason))
+            return None
+        device = found[0]
+        error = await self.redefine(name, f"fhempy {sysmon.MODULE}", attrs)
+        if error:
+            errors.append(sysmon.text(lang, "failed", d=name, e=error))
+            return None
+        for attr, value in sysmon.copied_attrs(device):
+            error = await self.set_attr_quietly(name, attr, value)
+            if error:
+                text = sysmon.text(lang, "attr_failed", a=attr, e=error)
+                errors.append(f"{name}: {text}")
+        self.sysmon_applied[name] = {
+            "def": data.get("DEF", ""),
+            "attrs": attrs,
+            "time": events.now_text(),
+        }
+        self.logger.info(f"{name}: SYSMON switched to {sysmon.MODULE}")
+        return device
+
+    async def undo_sysmon(self, names):
+        errors = []
+        for name in names:
+            old = self.sysmon_applied.get(name)
+            if old is None:
+                continue
+            error = await self.redefine(name, f"SYSMON {old.get('def', '')}", {})
+            if error:
+                errors.append(f"{name}: {error}")
+                continue
+            del self.sysmon_applied[name]
+            for attr, value in sorted(
+                (old.get("attrs") or {}).items(), key=lambda x: x[0] != "userattr"
+            ):
+                error = await self.set_attr_quietly(name, attr, value)
+                if error:
+                    errors.append(f"{name} {attr}: {error}")
+        self.sysmon_errors = []
         await self.save()
         await self.check()
         return "\n".join(errors)
@@ -954,6 +1063,12 @@ class doctor(generic.FhemModule):
             " alias => AttrVal($d, 'alias', ''), disable => AttrVal($d, 'disable', 0),"
             " presence => ($h->{TYPE} eq 'PRESENCE' ? +{map { $_ => ($h->{$_} // '') }"
             " qw(MODE ADDRESS INTERVAL_NORMAL INTERVAL_PRESENT)} : undef),"
+            " sysmon => ($h->{TYPE} eq 'SYSMON' ? +{(map { $_ => ($h->{$_} // '') }"
+            " qw(MODE INTERVAL_BASE INTERVAL_MULTIPLIERS)),"
+            " (map { $_ => ReadingsVal($d, $_, '') } qw(eth0 wlan0)),"
+            " attrs => {map { $_ => $attr{$d}{$_} } grep { defined($attr{$d}{$_}) }"
+            " qw(filesystems network-interfaces user-defined user-fn user-fn2"
+            " exclude)}} : undef),"
             " readings => \\%rd, last => $last, last_other => $other,"
             " refs => {map { $_ => $attr{$d}{$_} }"
             " grep { defined($attr{$d}{$_}) } (" + refs + ")},"
@@ -1025,6 +1140,13 @@ class doctor(generic.FhemModule):
                     del self.presence_applied[name]
             findings += presence.findings(
                 infos, self.presence_applied, lang, self.presence_errors
+            )
+            for name in list(self.sysmon_applied):
+                info = infos.get(name)
+                if info is None or info.get("FHEMPYTYPE") != sysmon.MODULE:
+                    del self.sysmon_applied[name]
+            findings += sysmon.findings(
+                infos, self.sysmon_applied, lang, self.sysmon_errors
             )
             self.findings = findings
             history.add_open(self.history, findings, datetime.datetime.now())
@@ -1321,6 +1443,23 @@ class doctor(generic.FhemModule):
             target = fix[len("presence_undo:") :]
             names = list(self.presence_applied) if target == "all" else [target]
             return await self.undo_presence(names)
+        if fix.startswith("sysmon:"):
+            target = fix[len("sysmon:") :]
+            if target == "all":
+                names = [d["name"] for d in sysmon.candidates(self._devices or {})]
+            else:
+                names = [target]
+            return await self.switch_sysmon(names)
+        if fix.startswith("sysmon_undo:"):
+            target = fix[len("sysmon_undo:") :]
+            names = list(self.sysmon_applied) if target == "all" else [target]
+            return await self.undo_sysmon(names)
+        if fix == "sysmon_keep":
+            self.sysmon_applied = {}
+            self.sysmon_errors = []
+            await self.save()
+            await self.check()
+            return ""
         if fix == "presence_keep":
             self.presence_applied = {}
             self.presence_errors = []
