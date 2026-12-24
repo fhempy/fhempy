@@ -1,4 +1,5 @@
 """README extensions must survive conversion and FHEMWEB serialization."""
+
 import json
 import logging
 import os
@@ -12,7 +13,9 @@ def readme(tmp_path, monkeypatch):
     folder = tmp_path / "markdown_example"
     folder.mkdir()
     path = folder / "README.md"
-    monkeypatch.setattr(generic.inspect, "getfile", lambda module: str(tmp_path / "__init__.py"))
+    monkeypatch.setattr(
+        generic.inspect, "getfile", lambda module: str(tmp_path / "__init__.py")
+    )
     monkeypatch.setattr(generic, "_README_CACHE", {})
     device = generic.FhemModule(logging.getLogger("markdown_example"))
     device.hash = {"NAME": "test", "FHEMPYTYPE": "markdown_example"}
@@ -71,3 +74,5 @@ async def test_fenced_code_and_table_survive_detail_page_and_reload(readme):
         assert "<br>" not in html
         assert output.lower().count("</script>") == 1
         assert "#fhempyReadme th, #fhempyReadme td" in output
+        # Fresh UI takes the page of FHEMWEB away before the scripts start
+        assert 'if (!document.getElementById("content")) return;' in output

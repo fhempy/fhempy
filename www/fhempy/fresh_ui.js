@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "3b025b2993";
+  var CSS_HASH = "4fb5cb1f7f";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -355,7 +355,7 @@
       setUp: "Einrichten", active: "aktiv", openEditor: "Im Editor öffnen", noAutomations: "Keine Automationen gefunden.",
       allDetails: "Alle Details", closeIt: "Schließen", histNow: "Bis jetzt", last24: "Letzte 24 Stunden", oftenUsed: "Oft benutzt",
       plotDay: "Tag", plotWeek: "Woche", plotMonth: "Monat", plotYear: "Jahr", plotNow: "Jetzt", plotThisWeek: "Diese Woche", plotThisMonth: "Dieser Monat", plotThisYear: "Dieses Jahr", yesterday: "Gestern", plotLastWeek: "Letzte Woche", plotWeeks: "Wochen",
-      bigOpen: "Groß anzeigen", bigBack: "Zoom zurücksetzen", bigHintTouch: "Zwei Finger zoomen, ein Finger liest Werte ab", bigHintMouse: "Bereich aufziehen oder Mausrad zum Zoomen", cmp: "Vergleichen", cmpFind: "Gerät oder Reading suchen", cmpSame: "Passt dazu", cmpAll: "Alle", cmpNone: "Für {r} gibt es in diesem Zeitraum keine Werte", cmpNoHit: "Kein passendes Reading mit Verlauf", cmpDrop: "Entfernen", cmpMax: "Mehr als {n} Kurven werden unübersichtlich",
+      defType: "Der Typ ({t}) steht fest, FHEM kann ihn nicht ändern. Für einen anderen Typ: dieses Gerät umbenennen und unter dem alten Namen ein neues anlegen.", bigOpen: "Groß anzeigen", bigBack: "Zoom zurücksetzen", bigHintTouch: "Zwei Finger zoomen, ein Finger liest Werte ab", bigHintMouse: "Bereich aufziehen oder Mausrad zum Zoomen", cmp: "Vergleichen", cmpFind: "Gerät oder Reading suchen", cmpSame: "Passt dazu", cmpAll: "Alle", cmpNone: "Für {r} gibt es in diesem Zeitraum keine Werte", cmpNoHit: "Kein passendes Reading mit Verlauf", cmpDrop: "Entfernen", cmpMax: "Mehr als {n} Kurven werden unübersichtlich",
       plotPrev: "Früher", plotNext: "Später", plotNone: "Keine Daten in diesem Zeitraum", plotRange: "Kleinster und größter Wert", offlineShort: "FHEM antwortet nicht",
       noCharts: "Keine Diagramme (SVG) gefunden.", connectedPill: "verbunden", disconnectedPill: "getrennt",
       shortcutsList: [["Strg K", "Befehlsleiste öffnen"], ["/", "Befehlsleiste öffnen"], [">", "FHEM-Befehl in der Befehlsleiste"],
@@ -455,7 +455,7 @@
       setUp: "Set up", active: "active", openEditor: "Open in editor", noAutomations: "No automations found.",
       allDetails: "All details", closeIt: "Close", histNow: "Until now", last24: "Last 24 hours", oftenUsed: "Used often",
       plotDay: "Day", plotWeek: "Week", plotMonth: "Month", plotYear: "Year", plotNow: "Now", plotThisWeek: "This week", plotThisMonth: "This month", plotThisYear: "This year", yesterday: "Yesterday", plotLastWeek: "Last week", plotWeeks: "weeks",
-      bigOpen: "Show large", bigBack: "Reset the zoom", bigHintTouch: "Two fingers zoom, one finger reads values", bigHintMouse: "Drag over a range or use the wheel to zoom", cmp: "Compare", cmpFind: "Search a device or reading", cmpSame: "Fits", cmpAll: "All", cmpNone: "There are no values of {r} in this period", cmpNoHit: "No matching reading with a history", cmpDrop: "Remove", cmpMax: "More than {n} curves are hard to read",
+      defType: "The type ({t}) is fixed, FHEM cannot change it. For another type, rename this device and create a new one with the old name.", bigOpen: "Show large", bigBack: "Reset the zoom", bigHintTouch: "Two fingers zoom, one finger reads values", bigHintMouse: "Drag over a range or use the wheel to zoom", cmp: "Compare", cmpFind: "Search a device or reading", cmpSame: "Fits", cmpAll: "All", cmpNone: "There are no values of {r} in this period", cmpNoHit: "No matching reading with a history", cmpDrop: "Remove", cmpMax: "More than {n} curves are hard to read",
       plotPrev: "Earlier", plotNext: "Later", plotNone: "No data in this period", plotRange: "Lowest and highest value", offlineShort: "FHEM does not answer",
       noCharts: "No charts (SVG) found.", connectedPill: "connected", disconnectedPill: "disconnected",
       shortcutsList: [["Ctrl K", "Open the command bar"], ["/", "Open the command bar"], [">", "FHEM command in the command bar"],
@@ -4937,7 +4937,7 @@
   function formDialog(title, fields, okLabel, onOk) {
     var o = overlay('<form class="fhth-dialog"><h2>' + esc(title) + "</h2>" + fields.map(function (f) {
       return "<div><label>" + esc(f.label) + "</label>" + (f.list ? '<input class="fhth-field" name="' + f.name + '" list="fhth-dl-' + f.name + '" value="' + esc(f.value || "") + '" placeholder="' + esc(f.placeholder || "") + '"><datalist id="fhth-dl-' + f.name + '">' + f.list.map(function (v) { return '<option value="' + esc(v) + '">'; }).join("") + "</datalist>"
-        : f.textarea ? '<textarea class="fhth-field" name="' + f.name + '">' + esc(f.value || "") + "</textarea>" : '<input class="fhth-field" name="' + f.name + '" value="' + esc(f.value || "") + '" placeholder="' + esc(f.placeholder || "") + '">') + "</div>";
+        : f.textarea ? '<textarea class="fhth-field" name="' + f.name + '">' + esc(f.value || "") + "</textarea>" : '<input class="fhth-field" name="' + f.name + '" value="' + esc(f.value || "") + '" placeholder="' + esc(f.placeholder || "") + '">') + (f.note ? '<p class="note">' + esc(f.note) + "</p>" : "") + "</div>";
     }).join("") + '<div class="foot"><button type="button" class="fhth-btn" data-r="0">' + esc(t("cancel")) + '</button><button type="submit" class="fhth-btn primary">' + esc(okLabel || t("ok")) + "</button></div></form>");
     var form = q("form", o.el);
     q("[data-r='0']", form).addEventListener("click", o.close);
@@ -5379,7 +5379,7 @@
   }
   function editDefDialog(dev, after) {
     var before = String(dev.I.DEF || "");
-    formDialog(t("definition") + " · " + dev.name, [{ name: "def", label: "DEF (" + dev.type + ")", value: before, textarea: true }], t("ok"), function (v) {
+    formDialog(t("definition") + " · " + dev.name, [{ name: "def", label: "DEF (" + dev.type + ")", value: before, textarea: true, note: t("defType", { t: dev.type }) }], t("ok"), function (v) {
       var def = v.def.replace(/\r/g, "").trim();
       if (def === before.trim()) return false;
       return run("modify " + dev.name + " " + fhemArg(def)).then(function (out) { if (isError(out)) { return true; } after(); });
@@ -6666,8 +6666,22 @@
     box.innerHTML = pageHead(title, "") + '<div aria-busy="true" class="fhth-ghosts">' + rows(5) + rows(7) + "</div>";
   }
 
+  /* Scripts in the page of a device look for its parts when FHEMWEB starts:
+     they find an empty page until then */
+  function emptyPage(content) {
+    var stub = el("div", { id: "content", style: "display:none !important" }, '<div class="detLink"></div>');
+    content.replaceWith(stub);
+    if (window.jQuery) window.jQuery(function () { stub.remove(); }); else stub.remove();
+  }
+  // browsers report this without any harm, FHEMWEB would show it as an error in a dialog
+  function quietObserver() {
+    var said = window.onerror;
+    window.onerror = function (message) { return /^ResizeObserver loop/.test(String(message)) || (said ? said.apply(this, arguments) : false); };
+  }
+
   function start() {
     var body = document.body;
+    quietObserver();
     S.web = body.getAttribute("data-webName") || "";
     S.csrf = body.getAttribute("fwcsrf") || "";
     S.inst = Object.assign({}, DEFAULTS, CFG.instances[S.web] || {});
@@ -6756,7 +6770,7 @@
       afterPaint(release);
     } else if (known()) {
       // FHEMWEB need not start its widgets for a page nobody sees
-      if (content) content.remove();
+      if (content) emptyPage(content);
       first(null);
       afterPaint(release);
       House.load();

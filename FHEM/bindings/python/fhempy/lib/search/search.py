@@ -455,7 +455,12 @@ class search(generic.FhemModule):
         except ValueError as exc:
             return dumps({"error": str(exc)})
         text = data.get("q", "") if isinstance(data, dict) else ""
-        return await self.answer(str(text)[:200])
+        if len(str(text)) > engine.MAX_QUERY:
+            lang = await self.language()
+            return dumps(
+                {"lang": lang, "results": engine.long_command(str(text), lang)}
+            )
+        return await self.answer(str(text))
 
     async def get_find(self, hash, params):
         return await self.answer(str(params.get("text", "")))
