@@ -255,6 +255,35 @@ def throttling(root):
     return None
 
 
+def mount_points(root):
+    """set of all mount points, None if the kernel doesn't tell"""
+    lines = (read_text(root, "proc/self/mounts") or "").splitlines()
+    points = set()
+    for line in lines:
+        parts = line.split()
+        if len(parts) > 1:
+            # blanks in paths are written as octal codes
+            path = parts[1].replace("\\040", " ").replace("\\011", "\t")
+            points.add(path)
+    return points or None
+
+
+def find_mount(path, points):
+    """mount point to measure for path or None: a directory which isn't
+    mounted (USB stick not plugged in) would show the values of the file
+    system around it. Newer Raspberry Pi OS mounts the boot partition at
+    /boot/firmware, /boot is a normal directory of / there."""
+    path = path.rstrip("/") or "/"
+    if points is None:
+        return path
+    for candidate in (path, os.path.realpath(path)):
+        if candidate in points:
+            return candidate
+    if path == "/boot" and "/boot/firmware" in points:
+        return "/boot/firmware"
+    return None
+
+
 def filesystem(path):
     """(total, used, available) bytes of the file system mounted at path,
     like df (used + available < total because of reserved blocks)"""
@@ -366,6 +395,8 @@ def ticks_per_second():
 
 def collect(root="/", filesystems=(), interfaces=(), with_processes=True):
     """one snapshot of everything (blocking, a few ms)"""
+    points = mount_points(root)
+    mounts = {name: find_mount(path, points) for name, path in filesystems}
     snapshot = {
         "time": time.monotonic(),
         "cpu": cpu_times(root),
@@ -377,7 +408,8 @@ def collect(root="/", filesystems=(), interfaces=(), with_processes=True):
         "freq": cpu_frequency(root),
         "clock": time_in_state(root),
         "throttling": throttling(root),
-        "filesystems": {name: filesystem(path) for name, path in filesystems},
+        "mounts": mounts,
+        "filesystems": {n: filesystem(m) if m else None for n, m in mounts.items()},
         "network": {name: network(root, dev) for name, dev in interfaces},
     }
     if with_processes:
