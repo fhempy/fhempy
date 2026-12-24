@@ -16,7 +16,11 @@
       {
         "label": "Appliance",
         "optional": true,
-        "options": ["washer", "dryer", "dishwasher"]
+        "options": [
+          "washer",
+          "dryer",
+          "dishwasher"
+        ]
       }
     ]
   }
