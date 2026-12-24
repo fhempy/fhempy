@@ -373,6 +373,11 @@ def meter_state(info):
     return result
 
 
+def changed_keys(old, new):
+    """keys which differ between two states of a tile"""
+    return {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+
+
 def _reading_time(info, *names):
     times = info.get("times") or {}
     for name in names:
