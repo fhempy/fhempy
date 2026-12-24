@@ -173,6 +173,16 @@ def match_ble(catalog, name, manufacturer_data, uuids, rssi):
         yield entry, rule
 
 
+def _params(params, values):
+    """Arguments the user enters, those with "if": "{key}" only if the found
+    device has a value for key (e.g. it needs an encryption key)"""
+    return [
+        {key: value for key, value in param.items() if key != "if"}
+        for param in params
+        if "if" not in param or render(param["if"], values)
+    ]
+
+
 def candidate(entry, rule, values, source):
     """A found device as shown in the popup, None if it can't be identified."""
     module = entry["module"]
@@ -198,7 +208,7 @@ def candidate(entry, rule, values, source):
         "source": source,
         "action": rule.get("action", "define"),
         "define": [render(arg, values) for arg in rule.get("define", [])],
-        "params": rule.get("params", []),
+        "params": _params(rule.get("params", []), values),
         "hint": render(rule.get("hint", ""), values),
         # searched in the DEF of existing devices of the module
         "exists": render(rule.get("exists") or rule.get("unique", ""), values)
@@ -213,7 +223,9 @@ def candidate(entry, rule, values, source):
         found["legacy"] = {
             "type": replaces["type"],
             "internal": replaces["internal"],
-            "value": render(replaces.get("value", "{unique}"), dict(values, unique=unique)),
+            "value": render(
+                replaces.get("value", "{unique}"), dict(values, unique=unique)
+            ),
         }
     if found["action"] == "set":
         found["set"] = {

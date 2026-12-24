@@ -33,5 +33,10 @@
       "{host}",
       "{key}"
     ]
+  },
+  "worker": {
+    "with": [
+      "esphome_ble_proxy"
+    ]
   }
 }

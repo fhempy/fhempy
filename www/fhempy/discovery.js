@@ -88,55 +88,55 @@
   function css() {
     if ($("#fhempyDiscoveryCss").length) return;
     $("head").append('<style id="fhempyDiscoveryCss">' +
-      ".fhempyDiscovery{max-height:calc(100vh - 170px)!important;overflow-y:auto;font-family:'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;line-height:1.35}" +
+      ".fhempyDiscovery{max-height:calc(100vh - 170px)!important;overflow-y:auto;font-family:var(--font,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif);line-height:1.35}" +
       ".fhempyDiscovery .fdIntro{margin:2px 0 12px}" +
       ".fhempyDiscovery .fdList{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}" +
       ".fhempyDiscovery .fdTile{border:1px solid rgba(128,128,128,0.35);border-radius:12px;padding:10px;display:flex;gap:10px;align-items:flex-start}" +
       ".fhempyDiscovery .fdOff{opacity:0.55}" +
-      ".fhempyDiscovery .fdLogo{flex:none;width:44px;height:44px;border-radius:10px;background:#fff;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px rgba(128,128,128,0.25);font-size:24px;overflow:hidden}" +
+      ".fhempyDiscovery .fdLogo{flex:none;width:44px;height:44px;border-radius:10px;background:#fff;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px rgba(128,128,128,0.25);font-size:var(--fs-xl,24px);overflow:hidden}" +
       ".fhempyDiscovery .fdLogo img{width:34px;height:34px;object-fit:contain}" +
       ".fhempyDiscovery .fdTitle{font-weight:600;overflow:hidden;text-overflow:ellipsis}" +
-      ".fhempyDiscovery .fdInfo{font-size:12px;opacity:0.7}" +
-      ".fhempyDiscovery .fdHint{font-size:12px;opacity:0.85;margin-top:3px}" +
+      ".fhempyDiscovery .fdInfo{font-size:var(--fs-s,12px);opacity:0.7}" +
+      ".fhempyDiscovery .fdHint{font-size:var(--fs-s,12px);opacity:0.85;margin-top:3px}" +
       ".fhempyDiscovery .fdBtns{margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}" +
-      ".fhempyDiscovery .fdBtn{display:inline-block;padding:3px 12px;border-radius:12px;background:#4B8BBE;color:#fff;font-size:13px;cursor:pointer;border:none;white-space:nowrap}" +
+      ".fhempyDiscovery .fdBtn{display:inline-block;padding:3px 12px;border-radius:12px;background:#4B8BBE;color:#fff;font-size:var(--fs-m,13px);cursor:pointer;border:none;white-space:nowrap}" +
       ".fhempyDiscovery .fdBtn.fdGrey{background:rgba(128,128,128,0.35);color:inherit}" +
       ".fhempyDiscovery .fdBtn[disabled]{opacity:0.6;cursor:default}" +
-      ".fhempyDiscovery input[type=text],.fhempyDiscovery input[type=password]{width:100%;margin:3px 0 0;box-sizing:border-box;padding:5px 8px;border-radius:8px;border:1px solid rgba(128,128,128,0.45);font-size:13px;background:transparent;color:inherit}" +
-      ".fhempyDiscovery label{font-size:12px;font-weight:600;display:block;margin-top:5px}" +
-      ".fhempyDiscovery .fdDone{font-size:12px;color:#3fa34d;font-weight:600}" +
+      ".fhempyDiscovery input[type=text],.fhempyDiscovery input[type=password]{width:100%;margin:3px 0 0;box-sizing:border-box;padding:5px 8px;border-radius:8px;border:1px solid rgba(128,128,128,0.45);font-size:var(--fs-m,13px);background:transparent;color:inherit}" +
+      ".fhempyDiscovery label{font-size:var(--fs-s,12px);font-weight:600;display:block;margin-top:5px}" +
+      ".fhempyDiscovery .fdDone{font-size:var(--fs-s,12px);color:#3fa34d;font-weight:600}" +
       ".fhempyDiscovery .fdDone a{color:inherit;text-decoration:underline}" +
       ".fhempyDiscovery a.fdBtn.fdOpen{text-decoration:none;display:inline-block}" +
-      ".fhempyDiscovery .fdErr{font-size:12px;color:#d64545;white-space:pre-wrap}" +
+      ".fhempyDiscovery .fdErr{font-size:var(--fs-s,12px);color:#d64545;white-space:pre-wrap}" +
       ".fhempyDiscovery .fdZigbee{margin:0 0 12px;padding:10px 14px;border-radius:12px;border:1px solid rgba(75,139,190,0.6);background:rgba(75,139,190,0.12)}" +
       ".fhempyDiscovery .fdZigbee.fdOn{border-color:#e0a000;background:rgba(224,160,0,0.14)}" +
       ".fhempyDiscovery .fdZigbee .fdZbText{margin-bottom:4px}" +
       ".fhempyDiscovery .fdEmpty{opacity:0.75;margin:16px 0;text-align:center}" +
       ".fhempyDiscovery input.fdSearch{margin:0 0 10px}" +
       ".fhempyDiscovery details.fdMore{margin-top:12px}" +
-      ".fhempyDiscovery details.fdMore summary{cursor:pointer;font-weight:600;font-size:13px;opacity:0.8;margin-bottom:8px}" +
+      ".fhempyDiscovery details.fdMore summary{cursor:pointer;font-weight:600;font-size:var(--fs-m,13px);opacity:0.8;margin-bottom:8px}" +
       ".fhempyDiscovery .fdChoice{display:flex;gap:8px;align-items:center;padding:7px 9px;border:1px solid rgba(128,128,128,0.35);border-radius:10px;margin:6px 0;cursor:pointer}" +
       ".fhempyDiscovery .fdChoice input{margin:0}" +
-      ".fhempyDiscovery .fdStep{font-weight:600;font-size:15px;margin:4px 0 8px}" +
+      ".fhempyDiscovery .fdStep{font-weight:600;font-size:var(--fs-m,15px);margin:4px 0 8px}" +
       ".fhempyDiscovery .fdTile.fdWide{grid-column:1/-1}" +
       ".fhempyDiscovery .fdTop{display:flex;align-items:baseline;gap:8px}" +
       ".fhempyDiscovery .fdTop .fdTitle{flex:1;min-width:0;white-space:nowrap}" +
-      ".fhempyDiscovery .fdHealth{flex:none;font-size:11.5px;opacity:0.65;display:inline-flex;gap:8px;white-space:nowrap}" +
+      ".fhempyDiscovery .fdHealth{flex:none;font-size:var(--fs-s,11.5px);opacity:0.65;display:inline-flex;gap:8px;white-space:nowrap}" +
       ".fhempyDiscovery svg.fdIc{width:13px;height:13px;vertical-align:-2px;margin-right:2px;flex:none}" +
       ".fhempyDiscovery .fdChips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}" +
-      ".fhempyDiscovery .fdChip{display:inline-flex;align-items:center;gap:3px;font-size:12px;padding:2px 8px 2px 6px;border-radius:10px;background:rgba(75,139,190,0.13);white-space:nowrap}" +
+      ".fhempyDiscovery .fdChip{display:inline-flex;align-items:center;gap:3px;font-size:var(--fs-s,12px);padding:2px 8px 2px 6px;border-radius:10px;background:rgba(75,139,190,0.13);white-space:nowrap}" +
       ".fhempyDiscovery .fdChip svg.fdIc{color:#4B8BBE}" +
       ".fhempyDiscovery .fdChip.fdMoreChip{background:none;border:1px dashed rgba(128,128,128,0.5);padding:1px 7px;opacity:0.75}" +
-      ".fhempyDiscovery .fdToggle{font-size:12.5px;color:#4B8BBE;margin-left:auto;cursor:pointer;white-space:nowrap}" +
+      ".fhempyDiscovery .fdToggle{font-size:var(--fs-s,12.5px);color:#4B8BBE;margin-left:auto;cursor:pointer;white-space:nowrap}" +
       ".fhempyDiscovery .fdDet{margin-top:10px;border-top:1px solid rgba(128,128,128,0.25);padding-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 18px}" +
-      ".fhempyDiscovery .fdGrp h4{margin:0 0 5px;font-size:11px;letter-spacing:0.06em;text-transform:uppercase;opacity:0.55}" +
-      ".fhempyDiscovery .fdRow{display:flex;gap:7px;align-items:baseline;font-size:13px;padding:2px 0}" +
+      ".fhempyDiscovery .fdGrp h4{margin:0 0 5px;font-size:var(--fs-s,11px);letter-spacing:0.06em;text-transform:uppercase;opacity:0.55}" +
+      ".fhempyDiscovery .fdRow{display:flex;gap:7px;align-items:baseline;font-size:var(--fs-m,13px);padding:2px 0}" +
       ".fhempyDiscovery .fdRow svg.fdIc{width:14px;height:14px;color:#4B8BBE;align-self:center}" +
       ".fhempyDiscovery .fdRow .fdK{flex:1;min-width:0}" +
       ".fhempyDiscovery .fdRow .fdV{font-weight:600;white-space:nowrap}" +
-      ".fhempyDiscovery .fdRow .fdR{font-size:11.5px;opacity:0.6;text-align:right}" +
-      ".fhempyDiscovery .fdSmall{font-size:12px;opacity:0.75}" +
-      ".fhempyDiscovery .fdFhem{grid-column:1/-1;background:rgba(63,163,77,0.1);border-radius:8px;padding:7px 10px;font-size:12.5px}" +
+      ".fhempyDiscovery .fdRow .fdR{font-size:var(--fs-s,11.5px);opacity:0.6;text-align:right}" +
+      ".fhempyDiscovery .fdSmall{font-size:var(--fs-s,12px);opacity:0.75}" +
+      ".fhempyDiscovery .fdFhem{grid-column:1/-1;background:rgba(63,163,77,0.1);border-radius:8px;padding:7px 10px;font-size:var(--fs-s,12.5px)}" +
       ".fhempyDiscovery .fdFhem b{color:#3fa34d}" +
       "@keyframes fdSpin{to{transform:rotate(360deg)}}" +
       ".fhempyDiscovery .fdSpin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #4B8BBE;border-top-color:transparent;animation:fdSpin 1s linear infinite;vertical-align:-2px;margin-right:6px}" +
@@ -627,7 +627,7 @@
   function choices(list, label, extra) {
     if (!list.length) return "";
     return list.map(function (x, i) {
-      return '<label class="fdChoice' + (x.used ? " fdOff" : "") + '" style="font-weight:normal;font-size:14px">' +
+      return '<label class="fdChoice' + (x.used ? " fdOff" : "") + '" style="font-weight:normal;font-size:var(--fs-m,14px)">' +
         '<input type="radio" name="fdChoice" value="' + i + '"' + (x.used ? " disabled" : "") + "> " +
         "<span><b>" + esc(label(x)) + '</b><br><span class="fdInfo">' + esc(extra(x)) +
         (x.used ? " · in use already" : "") + "</span></span></label>";
@@ -713,7 +713,7 @@
           buttons(d, [{ text: "Back", click: stepNetwork }]);
           return;
         }
-        d.html('<div class="fdDone" style="font-size:16px;margin:10px 0">✓ ' + esc(resident.person) + " was added</div>" +
+        d.html('<div class="fdDone" style="font-size:var(--fs-l,16px);margin:10px 0">✓ ' + esc(resident.person) + " was added</div>" +
           "<div>" + esc(resident.person) + " is at home as soon as the phone is seen " +
           (resident.mac && resident.bt ? "in the network or via Bluetooth" : (resident.mac ? "in the network" : "via Bluetooth")) +
           ". The residents are in the room Residents.</div>");
@@ -749,7 +749,7 @@
               buttons(d, [{ text: "Search again", click: start }, { text: "Cancel", click: function () { $(this).dialog("close"); } }]);
               return;
             }
-            d.html('<div class="fdDone" style="font-size:15px">✓ Found ' + esc(tag.name || "a tag") + "</div>" +
+            d.html('<div class="fdDone" style="font-size:var(--fs-m,15px)">✓ Found ' + esc(tag.name || "a tag") + "</div>" +
               '<div class="fdInfo">' + esc(tag.address) + " · signal " + esc(tag.rssi) + " dBm" + (tag.used ? " · in use already" : "") + "</div>" +
               '<label>What is it attached to?<input type="text" id="fdTagTitle" placeholder="Keys Anna"></label><div class="fdErr" id="fdError"></div>');
             $("#fdTagTitle").focus();
@@ -765,7 +765,7 @@
                     buttons(d, [{ text: "Search again", click: start }, { text: "Cancel", click: function () { $(this).dialog("close"); } }]);
                     return;
                   }
-                  d.html('<div class="fdDone" style="font-size:16px;margin:10px 0">✓ ' + esc(title) + " was added</div>");
+                  d.html('<div class="fdDone" style="font-size:var(--fs-l,16px);margin:10px 0">✓ ' + esc(title) + " was added</div>");
                   buttons(d, [{ text: "Add another tag", click: start }, { text: "Close", click: function () { $(this).dialog("close"); } }]);
                   showCreated(d, res.device);
                 });

@@ -91,7 +91,11 @@ async def ssh_peer(tmp_path, monkeypatch):
             stderr=asyncio.subprocess.STDOUT,
             env=env,
         )
-        await process.redirect(stdin=proc.stdin, stdout=proc.stdout)
+        await process.redirect(stdin=proc.stdin)
+        # all output first: with the exit status before its last line asyncssh
+        # writes to a closed channel and drops the whole connection
+        while data := await proc.stdout.read(4096):
+            process.stdout.write(data)
         process.exit(await proc.wait())
 
     class Server(asyncssh.SSHServer):

@@ -44,6 +44,9 @@ fhempy picks for every device the adapter with the best signal. A local adapter 
 used unless the proxy receives the device more than 10 dB better. If a connection
 via proxy fails, the local adapters are tried.
 
+Sensors and relays of the same ESP: define an [esphome_device](../esphome_device/README.md)
+too, both share one connection.
+
 ## Limits
 
 - An ESP32 holds 3 connections at the same time (ESPHome default, up to 9 with

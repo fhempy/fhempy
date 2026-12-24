@@ -1,13 +1,17 @@
+import asyncio
 import hashlib
 import json
 import logging
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 from tests.utils import catalog_fake, mock_fhem
 
 from fhempy.lib import fhem
+from fhempy.lib.dashboard import model
 from fhempy.lib.fresh_ui import fresh_ui as theme
 from fhempy.lib.fresh_ui.fresh_ui import fresh_ui as module_class
 
@@ -54,6 +58,10 @@ def test_clean_instance():
         "accent": "pink",
         "density": "comfortable",
     }
+    # an accent colour of one's own
+    assert theme.clean_instance({"accent": "#12ab9f"})["accent"] == "#12ab9f"
+    for bad in ("#12ab9", "red;}", "#12ab9f;", "#12ab9f\n", 5, None):
+        assert theme.clean_instance({"accent": bad})["accent"] == "blue"
     # unknown values keep the old ones
     old = dict(theme.DEFAULTS, theme="light")
     assert theme.clean_instance({"theme": "neon", "enabled": 0}, old) == dict(
@@ -71,7 +79,15 @@ def test_clean_settings():
     assert settings["instances"]["tablet"] == theme.DEFAULTS
     assert settings["favorites"][:2] == ["a", "d"]
     assert len(settings["favorites"]) == theme.MAX_FAVORITES
-    assert theme.clean_settings("nonsense") == {"instances": {}, "favorites": []}
+    empty = {"instances": {}, "tiles": {}} | {key: [] for key in theme.DEVICE_LISTS}
+    tiles = {"inside": "a:temp", "outside": "a b;", "other": "a:temp"}
+    assert theme.clean_settings({"tiles": tiles})["tiles"] == {"inside": "a:temp"}
+    assert theme.clean_settings({"tiles": "x"}) == empty
+    assert theme.clean_settings("nonsense") == empty
+    assert theme.clean_settings({"pages": "abc", "favorites": 5}) == empty
+    # settings stored before there were pages
+    assert theme.clean_settings({"favorites": ["a"]})["pages"] == []
+    assert theme.clean_settings({"pages": ["a", "a", "b;"]})["pages"] == ["a"]
 
 
 def test_script_url():
@@ -87,13 +103,108 @@ def test_log_command_limits_lines():
     assert "ResolveDateWildcards" in theme.log_command(10)
 
 
-def test_script_knows_hash_of_stylesheet():
-    """the script loads the stylesheet with its hash in the url, so browsers
-    never keep an old cached stylesheet next to a new script"""
-    www = Path(__file__).resolve().parents[7] / "www" / "fhempy"
-    css = hashlib.sha256((www / "fresh_ui.css").read_bytes()).hexdigest()[:10]
-    script = (www / "fresh_ui.js").read_text(encoding="utf-8")
-    assert re.search(r'var CSS_HASH = "([0-9a-f]{10})"', script).group(1) == css
+WWW = Path(__file__).resolve().parents[7] / "www" / "fhempy"
+
+
+@pytest.mark.parametrize(
+    "name, file",
+    [
+        ("CSS_HASH", "fresh_ui.css"),
+        ("CODE_HASH", "fresh_ui_code.js"),
+        ("ICONS_HASH", "fresh_ui_icons.js"),
+    ],
+)
+def test_script_knows_hash_of_its_files(name, file):
+    """the script loads its files with their hash in the url, so browsers
+    never keep an old cached file next to a new script"""
+    digest = hashlib.sha256((WWW / file).read_bytes()).hexdigest()[:10]
+    script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
+    assert re.search(rf'var {name} = "([0-9a-f]{{10}})"', script).group(1) == digest
+
+
+DRAW = """
+global.window = {};
+require(process.argv[1]);
+const get = window.freshUiIcons.get;
+console.log(JSON.stringify(JSON.parse(process.argv[2]).map(get)));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_icons_of_fhem_are_drawn():
+    """every name of the lists and the names with a value give an icon"""
+    file = WWW / "fresh_ui_icons.js"
+    text = file.read_text(encoding="utf-8")
+    lists = re.findall(r'^    "[\w]+": \["([^"]+)"', text, re.M)
+    lists += re.findall(r'^    "\w+:?[\w.]*": "([^"]+)"', text, re.M)
+    names = [name for names in lists for name in names.split()]
+    assert len(names) > 500
+    assert len(names) == len(set(names))
+    names += [f"fts_shutter_{v}" for v in range(0, 101, 10)]
+    names += ["light_light_dim_00", "dim06%", "zisterne_100", "sani_heating_level_50"]
+    names += ["battery_0", "fts_garage_door_70", "vent_ventilation_level_2"]
+    run = subprocess.run(
+        ["node", "-e", DRAW, str(file), json.dumps([*names, "system_fhem"])],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    *icons, logo = json.loads(run.stdout)
+    assert logo is None
+    for name, icon in zip(names, icons, strict=True):
+        assert icon and not re.search("NaN|undefined|null", icon[1]), name
+
+
+FORMAT = """
+global.window = {};
+require(process.argv[1]);
+const code = window.freshUiCode;
+const [attr, text] = JSON.parse(process.argv[2]);
+const type = code.lang(attr, text), out = code.format(text, type, attr);
+console.log(JSON.stringify([type, out, code.join(out, type), code.format(out, type, attr)]));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+@pytest.mark.parametrize(
+    "attr, text, kind, formatted",
+    [
+        (
+            "devStateIcon",
+            '{my $a = "x; {y"; if($a =~ m/^a;{2}/) {$a = 1;} else {$a++} qq(<b>$a; </b>)}',
+            "perl",
+            '{\n  my $a = "x; {y";\n  if($a =~ m/^a;{2}/) {\n    $a = 1;\n  } else {'
+            "\n    $a++\n  }\n  qq(<b>$a; </b>)\n}",
+        ),
+        ("stateFormat", '{sprintf("%d", 1)}', "perl", '{sprintf("%d", 1)}'),
+        # can't be read without doubt: stays as it is
+        ("stateFormat", "{my $a = <<EOT; 1;\n x; y\nEOT\n}", "perl", None),
+        ("stateFormat", "{if($a { 1; 2 }", "perl", None),
+        ("devStateIcon", "on:a@red:off  off:b", "icons", "on:a@red:off\noff:b"),
+        ("conf", '{"a":1.50,"b":[1,2]}', "json", '{\n  "a": 1.50,\n  "b": [1, 2]\n}'),
+        (
+            "userReadings",
+            "a:b.* {1}, c { my $x = 1; $x }",
+            "readings",
+            "a:b.* {1},\nc {\n  my $x = 1;\n  $x\n}",
+        ),
+        ("readingList", "a:.* { x($E); y() }\nb:.* c", "mixed", None),
+        ("comment", "{a; b}", "text", None),
+    ],
+)
+def test_format_attribute(attr, text, kind, formatted):
+    result = subprocess.run(
+        ["node", "-e", FORMAT, str(WWW / "fresh_ui_code.js"), json.dumps([attr, text])],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    found, out, line, again = json.loads(result.stdout)
+    assert (found, out) == (kind, formatted or text)
+    assert again == out
+    if formatted and kind in ("perl", "icons"):
+        assert "\n" not in line and line.split() == out.split()
 
 
 def test_save_preview_diff():
@@ -140,11 +251,14 @@ def test_save_preview_nothing_changed_and_limits():
 class FakeFhem:
     def __init__(self):
         self.commands = []
+        self.reach = {}
 
     async def send(self, hash, cmd):
         self.commands.append(cmd)
         if catalog_fake.is_catalog(cmd):
             return catalog_fake.answer(cmd, DEVICES)
+        if "'availability'" in cmd:
+            return json.dumps(self.reach)
         if "ReadingsVal($d, 'state'" in cmd:
             return json.dumps({"wz_Lampe": "on"})
         if "AttrVal('global', 'language'" in cmd:
@@ -231,6 +345,30 @@ async def test_settings_and_favorites(mocker):
 
 
 @pytest.mark.asyncio
+async def test_pages_at_the_top(mocker):
+    module, hash, fake = await define(mocker)
+    assert await module.set_page(hash, {"device": "x;y"}) != ""
+    await module.set_page(hash, {"device": "history"})
+    await module.set_page(hash, {"device": "rules"})
+    await module.set_favorite(hash, {"device": "rules"})
+    assert published(fake)["pages"] == ["history", "rules"]
+    # a rename and a delete reach both lists
+    await module.handle_global("global", "state", "RENAMED rules automations")
+    assert published(fake)["pages"] == ["history", "automations"]
+    assert published(fake)["favorites"] == ["automations"]
+    await module.handle_global("global", "state", "DELETED automations")
+    assert published(fake)["pages"] == ["history"]
+    assert published(fake)["favorites"] == []
+    # settings of an instance leave the pages alone
+    data = theme.encode({"instance": "WEB", "favorites": ["a"]})
+    await module.set_settings(hash, {"data": data})
+    assert published(fake)["pages"] == ["history"]
+    await module.set_page(hash, {"device": "history"})
+    assert published(fake)["pages"] == []
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
 async def test_settings_survive_restart(mocker):
     module, hash, fake = await define(mocker)
     await module.set_disable(hash, {"instance": "tablet"})
@@ -270,3 +408,245 @@ async def test_query_log_modules(mocker):
     assert preview["changes"] == ["attr lamp alias Lamp"]
     assert "+attr lamp alias Lamp" in preview["diff"]
     await module.Undefine(hash)
+
+
+def test_power_readings_like_dashboard():
+    """Fresh UI and the dashboard know the same readings with the power in W"""
+    script = WWW / "fresh_ui.js"
+    names = re.search(r"var POWER_R = (\[[^\]]*\]);", script.read_text("utf-8"))
+    assert tuple(json.loads(names.group(1))) == model.POWER_READINGS
+
+
+def test_page_change_is_not_hidden():
+    """a local variable with the name of go() breaks every page change after it"""
+    script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
+    assert len(re.findall(r"function go\(", script)) == 1
+    assert not re.search(r"\b(var|let|const) (\w+ = [^;\n]*, )?go\b", script)
+
+
+@pytest.mark.parametrize(
+    "readings,result",
+    [
+        ({"state": "dead"}, "dead"),
+        ({"state": "on", "Activity": "dead"}, "dead"),
+        ({"state": "on", "availability": "offline"}, "dead"),
+        ({"state": "on", "reachable": "0"}, "dead"),
+        ({"state": "on", "reachable": "1"}, "alive"),
+        ({"state": "off", "Activity": "alive"}, "alive"),
+        ({"state": "on"}, "alive"),
+        # says nothing: after a restart, a command on its way
+        ({"state": "off", "Activity": "unknown"}, ""),
+        ({"state": "set_on"}, ""),
+        ({"state": "???"}, ""),
+        ({}, ""),
+    ],
+)
+def test_reach(readings, result):
+    assert theme.reach(readings) == result
+
+
+@pytest.mark.parametrize(
+    "what,readings,result",
+    [
+        # contact true: closed, window true: open
+        ("open", {"state": "x", "contact": "true"}, "ok"),
+        ("open", {"state": "x", "contact": "false"}, "bad"),
+        ("open", {"state": "x", "window": "true"}, "bad"),
+        ("open", {"state": "x", "window": "false"}, "ok"),
+        ("open", {"state": "open"}, "bad"),
+        ("open", {"state": "tilted"}, "bad"),
+        ("open", {"state": "closed"}, "ok"),
+        ("open", {"state": "dead"}, ""),
+        ("open", {"state": "???"}, ""),
+        ("open", {}, ""),
+        ("battery", {"battery": "low"}, "bad"),
+        ("battery", {"battery": "ok"}, "ok"),
+        ("battery", {"battery": "ok", "batteryPercent": "9"}, "bad"),
+        ("battery", {"battery": "12 %"}, "bad"),
+        ("battery", {"batteryPercent": "18"}, ""),
+        ("battery", {"batteryPercent": "95"}, "ok"),
+        # a voltage says nothing
+        ("battery", {"battery": "2.9"}, ""),
+        ("battery", {"batteryState": "unknown"}, ""),
+        ("battery", {}, ""),
+        ("unreachable", {"state": "dead"}, "bad"),
+        ("unreachable", {"state": "on"}, "ok"),
+    ],
+)
+def test_problem(what, readings, result):
+    assert theme.problem(what, readings) == result
+
+
+@pytest.mark.asyncio
+async def test_temperature_of_the_start_page(mocker):
+    module, hash, fake = await define(mocker)
+
+    async def choose(tile, sensor=""):
+        return await module.set_temperature(hash, {"tile": tile, "sensor": sensor})
+
+    assert await choose("outside", "heatpump:outdoor-temp") == ""
+    assert await choose("inside", "sensor") == ""
+    tiles = {"outside": "heatpump:outdoor-temp", "inside": "sensor:temperature"}
+    assert published(fake)["tiles"] == tiles
+    assert "inside" in await choose("cellar", "sensor")
+    assert "device:reading" in await choose("inside", "a;b:temperature")
+    assert published(fake)["tiles"] == tiles
+    assert await choose("outside", "none") == ""
+    assert await choose("inside") == ""
+    assert published(fake)["tiles"] == {"outside": "none"}
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_ignore_every_problem_and_temperature(mocker):
+    module, hash, fake = await define(mocker)
+    window = {"device": "window", "what": "open"}
+    battery = {"device": "window", "what": "battery"}
+    fake.reach = {"window": {"contact": "true", "battery": "ok"}}
+    assert "is not open" in await module.set_ignore(hash, window)
+    assert "battery is not low" in await module.set_ignore(hash, battery)
+    assert "open" in await module.set_ignore(hash, {"device": "window", "what": "x"})
+    assert "open" in await module.set_unignore(hash, {"device": "window", "what": "x"})
+
+    fake.reach = {"window": {"contact": "false", "battery": "low"}}
+    assert await module.set_ignore(hash, window) == ""
+    assert await module.set_ignore(hash, battery) == ""
+    assert published(fake)["ignored_open"] == ["window"]
+    # needs no problem and no events
+    warm = {"device": "sensor", "what": "temperature"}
+    assert await module.set_ignore(hash, warm) == ""
+    assert published(fake)["no_temp"] == ["sensor"]
+    assert fhem.setEventDevices.await_args.args[1] == ["global", "window"]
+
+    # closed: only this problem is over
+    fake.reach = {"window": {"contact": "true", "battery": "low"}}
+    await module.check_ignored(["window"])
+    assert module._settings["ignored_open"] == []
+    assert module._settings["ignored_battery"] == ["window"]
+    assert module._settings["no_temp"] == ["sensor"]
+    await module.set_unignore(hash, warm)
+    assert module._settings["no_temp"] == []
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_ignore_unreachable_until_back(mocker):
+    module, hash, fake = await define(mocker)
+    fake.reach = {"valve": {"state": "off", "Activity": "alive"}}
+    assert "is not unreachable" in await module.set_ignore(hash, {"device": "valve"})
+    assert await module.set_ignore(hash, {"device": "a;b"}) != ""
+
+    fake.reach = {"valve": {"state": "off", "Activity": "dead"}}
+    assert await module.set_ignore(hash, {"device": "valve"}) == ""
+    assert await module.set_ignore(hash, {"device": "valve"}) == ""
+    assert published(fake)["ignored"] == ["valve"]
+    assert fhem.setEventDevices.await_args.args[1] == ["global", "valve"]
+
+    async def event(reading, value):
+        for callback in list(fhem.event_listeners.get("valve", [])):
+            callback("valve", reading, value)
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+    # still gone: other events and an unknown state change nothing
+    await event("state", "set_on")
+    await event("Activity", "dead")
+    await event("Activity", "unknown")
+    assert module._settings["ignored"] == ["valve"]
+    # reachable for a moment, FHEM already answers dead again
+    await event("Activity", "alive")
+    assert module._settings["ignored"] == []
+    assert published(fake)["ignored"] == []
+    assert "valve" not in fhem.event_listeners
+
+    # taken back by the user
+    await module.set_ignore(hash, {"device": "valve"})
+    assert await module.set_unignore(hash, {"device": "valve"}) == ""
+    assert module._settings["ignored"] == []
+
+    # reachable again while fhempy was not running, renamed before
+    await module.set_ignore(hash, {"device": "valve"})
+    await module.handle_global("global", "state", "RENAMED valve garden")
+    assert "valve" not in fhem.event_listeners
+    assert "garden" in fhem.event_listeners
+    await module.Undefine(hash)
+    assert "garden" not in fhem.event_listeners
+    fake.reach = {"garden": {"state": "off", "Activity": "alive"}}
+    again = module_class(logger)
+    await again.Define(hash, ["ui", "fhempy", "fresh_ui"], {})
+    assert again._settings["ignored"] == []
+    await again.Undefine(hash)
+
+
+def test_one_type_scale():
+    """Every text uses the sizes and weights of the scale, code the only other font."""
+    www = Path(theme.__file__).parents[6] / "www" / "fhempy"
+    css = (www / "fresh_ui.css").read_text(encoding="utf-8")
+    css = re.sub(r"@font-face \{[^}]*\}|/\*.*?\*/", "", css, flags=re.DOTALL)
+    script = (www / "fresh_ui.js").read_text(encoding="utf-8")
+    sizes = re.findall(r"font-size:\s*([^;}\"'!]+)", css + script)
+    assert {size.strip() for size in sizes} <= {
+        "var(--fs-s)",
+        "var(--fs-m)",
+        "var(--fs-l)",
+        "var(--fs-xl)",
+        "var(--fs-code)",
+        "inherit",
+    }
+    weights = re.findall(r"font-weight:\s*([^;}\"'!]+)", css + script)
+    assert {w.strip() for w in weights} <= {"400", "500", "600", "var(--fw-b)"}
+    fonts = re.findall(r"font-family:\s*([^;}\"!]+)", css + script)
+    assert {f.strip() for f in fonts} <= {"var(--font)", "var(--mono)", "inherit"}
+
+
+@pytest.mark.asyncio
+async def test_changes_recorded_and_taken_back(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mocker.patch.object(theme, "CHANGES_START", 0)
+    mocker.patch.object(theme, "CHANGES_DELAY", 0)
+    mocker.patch.object(fhem, "init_done", mocker.AsyncMock(return_value=1))
+    module, hash, fake = await define(mocker)
+    lamp = {"t": "dummy", "d": "", "a": {"room": "Hall"}}
+    ran = []
+
+    async def send(hash, cmd, fields=None):
+        if cmd == theme.ALL_NAMES:
+            return json.dumps(["lamp"])
+        if cmd.startswith("my %r"):
+            return json.dumps({"lamp": lamp})
+        if cmd.startswith("Command"):
+            ran.append(cmd)
+            lamp["a"]["room"] = "Hall"
+            return None
+        return await fake.send(hash, cmd)
+
+    async def rows(count):
+        for _ in range(200):
+            found = json.loads(await module.get_changes(hash, {"data": ""}))
+            if len(found["rows"]) >= count and not found.get("off"):
+                return found["rows"]
+            await asyncio.sleep(0.01)
+        raise AssertionError(found)
+
+    try:
+        assert json.loads(await module.get_changes(hash, {}))["off"]
+        assert await module.set_restore(hash, {"ids": "1"}) == "Unknown change"
+        mocker.patch.object(fhem, "sendCommandHash", send)
+        await rows(0)
+        for _ in range(200):
+            if module._changes.ready:
+                break
+            await asyncio.sleep(0.01)
+        lamp["a"]["room"] = "Kitchen"
+        await module.handle_global("global", "state", "ATTR lamp room Kitchen")
+        row = (await rows(1))[0]
+        assert (row["old"], row["new"]) == ("Hall", "Kitchen")
+        assert await module.set_restore(hash, {"ids": "x"}) == "Unknown change"
+        assert await module.set_restore(hash, {"ids": "99"}) == "Unknown change"
+        assert await module.set_restore(hash, {"ids": str(row["id"])}) == ""
+        assert ran == ["CommandAttr(undef, 'lamp room Hall')"]
+        found = await rows(2)
+        assert (found[0]["old"], found[0]["new"]) == ("Kitchen", "Hall")
+        assert "error" in json.loads(await module.get_changes(hash, {"data": "%"}))
+    finally:
+        await module.Undefine(hash)

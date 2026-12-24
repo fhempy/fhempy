@@ -48,8 +48,10 @@ def _udp_socket(port=0, broadcast=False):
 
 
 class SearchContext:
-    def __init__(self, logger, found_callback):
+    def __init__(self, logger, found_callback, hash=None):
         self.logger = logger
+        # autodiscovery device, to ask FHEM about existing devices
+        self.hash = hash
         self._found = found_callback
 
     def found(self, **values):

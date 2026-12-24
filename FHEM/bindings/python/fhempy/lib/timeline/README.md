@@ -113,7 +113,8 @@ a device history or stopping fhempy writes them right away.
 - `prepared`: the last answer of a get which was prepared in the background (see below)
 
 `get timeline entries [YYYY-MM-DD] [YYYY-MM-DD]` returns the timeline as JSON, `get timeline trends YYYY-MM-DD`
-the curves of a day, `get timeline details YYYY-MM-DD` the hidden events of a day, `get timeline noisy [YYYY-MM-DD]` the readings with the
+the curves of a day, `get timeline history device:reading <from> <to>` (Unix seconds) the values of a reading for the curves of
+[Fresh UI](../fresh_ui/README.md), `get timeline details YYYY-MM-DD` the hidden events of a day, `get timeline noisy [YYYY-MM-DD]` the readings with the
 most hidden events of a day (default today), e.g. to stop recording them with `set timeline ignore device:reading`.
 
 FHEM waits for the answer of a get and is frozen meanwhile, so the gets never take long: an answer which isn't ready
