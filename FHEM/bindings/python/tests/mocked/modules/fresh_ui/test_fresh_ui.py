@@ -207,6 +207,76 @@ def test_format_attribute(attr, text, kind, formatted):
         assert "\n" not in line and line.split() == out.split()
 
 
+COMMANDS = """
+global.window = {};
+require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+const code = window.freshUiCode, text = process.argv[2];
+const know = { cmds: ["attr", "define", "delete", "list", "rename", "save", "set"],
+  mods: ["dummy", "doif"], devs: ["lamp"] };
+const list = code.commands(text);
+const found = code.checkCommands(list, know).map((e) => [e.line, e.key, e.what || ""]);
+console.log(JSON.stringify([list.map((c) => c.send), found, code.doubled(text)]));
+"""
+
+
+def _commands(text):
+    result = subprocess.run(
+        ["node", "-e", COMMANDS, str(WWW / "fresh_ui_code.js"), text],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return json.loads(result.stdout)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+@pytest.mark.parametrize(
+    "text, sent",
+    [
+        ("set lamp on\n\n# a note\nset lamp off", ["set lamp on", "set lamp off"]),
+        ("set lamp on; set lamp off", ["set lamp on; set lamp off"]),
+        ("attr lamp comment a \\\n b\nsave", ["attr lamp comment a \n b", "save"]),
+        ("{ my $x = 1;;\n  $x }\nsave", ["{ my $x = 1;;\n  $x }", "save"]),
+        # a bracket that never closes does not swallow the commands below
+        ("{ fhem(1\nset lamp on\nsave", ["{ fhem(1", "set lamp on", "save"]),
+    ],
+)
+def test_commands_of_a_list(text, sent):
+    assert _commands(text)[0] == sent
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+@pytest.mark.parametrize(
+    "text, errors",
+    [
+        ("set lamp on\nse lamp off\nlist TYPE=dummy", []),
+        ("set lamp on\nset lmap on", [[2, "dev", "lmap"]]),
+        ("sett lamp on", [[1, "cmd", "sett"]]),
+        ("define new dumy", [[1, "type", "dumy"]]),
+        ("attr lamp", [[1, "args", "attr"]]),
+        # known from the lines above
+        ("define new dummy\nset new on\nrename new newer\nset newer on", []),
+        # Perl code may define devices
+        ('{ fhem("define new dummy") }\nset new on', []),
+        ("set TYPE=dummy on\nset lamp,lamp2 on\nset lamp.* on", []),
+        ("save\nattr lamp stateFormat { a( }", [[2, "wrong", "}"]]),
+        ("save\n{ a(1)", [[2, "open", "{"]]),
+    ],
+)
+def test_check_of_commands(text, errors):
+    assert _commands(text)[1] == errors
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_single_semicolon_in_perl_code():
+    text = "save\nattr lamp stateFormat { my $s = 1; return $s }; save"
+    _, errors, doubled = _commands(text)
+    assert errors == [[2, "semi", ""]]
+    assert doubled == text.replace("1; return", "1;; return")
+    assert _commands(doubled)[1] == []
+
+
 def test_save_preview_diff():
     data = {
         "file": "fhem.cfg",

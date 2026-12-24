@@ -335,9 +335,13 @@ html.fhth-dark .fhth-overlay { background:rgba(0,0,0,.6); }
 .fhth-console .p { color:var(--accent-text); } .fhth-console .o { color:var(--muted); }
 .fhth-console .ok { color:var(--ok-text); } .fhth-console .er { color:var(--err); }
 .fhth-console .er u { cursor:pointer; }
-.fhth-cmdline { display:flex; align-items:center; gap:8px; border-top:1px solid var(--border); padding:6px 12px; font-family:var(--mono); font-size:var(--fs-code); }
-.fhth-cmdline .p { color:var(--accent-text); }
-#fhth .fhth-cmdline input { flex:1; border:0 !important; outline:0 !important; background:transparent !important; font-family:var(--mono) !important; font-size:var(--fs-code) !important; color:var(--text) !important; padding:6px 0 !important; box-shadow:none !important; height:auto !important; margin:0 !important; }
+.fhth-cmdbox { border-top:1px solid var(--border); padding:10px 12px; } .fhth-cmdbox [hidden] { display:none !important; }
+.fhth-cmdbox .fhth-ed { min-height:0; max-height:min(560px,56vh); } .fhth-cmdbox .fhth-ed .bar { display:none; }
+.fhth-cmdbox .foot { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; padding-top:10px; scroll-margin-bottom:110px; } .fhth-cmdbox .st { flex:1 1 150px; min-width:0; font-size:var(--fs-s); line-height:1.4; color:var(--muted); } .fhth-cmdbox.bad .st { flex-basis:300px; color:var(--err); }
+.fhth-cmdbox .foot .fhth-btn { flex:none; white-space:nowrap; } .fhth-cmdbox .foot [disabled] { opacity:.45; }
+.fhth-cmdbox .fhth-complete { margin-top:8px; border:1px solid var(--border); border-radius:10px; } .fhth-cmdbox .fhth-palitem { padding:6px 10px !important; } .fhth-cmdbox .fhth-palitem .faint { margin-left:auto; font-size:var(--fs-s); }
+.fhth-console .cm { margin-top:8px; }
+.fhth-palette.cmds { width:860px; } #fhth .fhth-palette.cmds h2 { flex:1; font-size:var(--fs-l); font-weight:600; } .fhth-palette.cmds .fhth-cmdbox { border:0; flex:0 1 auto; min-height:0; display:flex; flex-direction:column; } .fhth-palette.cmds .edit { min-height:120px; } .fhth-palette.cmds .fhth-console { border-top:1px solid var(--border); min-height:0; max-height:30vh; flex:0 1 auto; } .fhth-palette.cmds .fhth-console[hidden] { display:none; }
 .fhth-complete { border-top:1px solid var(--border); padding:6px 8px; background:var(--surface-2); }
 .fhth-complete:empty { display:none; }
 .fhth-lvl { font-family:var(--font); font-size:var(--fs-s); font-weight:600; border-radius:5px; padding:1px 6px; text-align:center; background:var(--surface-3); color:var(--muted); }

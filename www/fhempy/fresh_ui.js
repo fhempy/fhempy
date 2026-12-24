@@ -26,9 +26,9 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
+  var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "4fb5cb1f7f";
+  var CSS_HASH = "561732de11";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -321,7 +321,9 @@
       attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
       attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
       pvTitle: "Vorschau", pvState: "Zustand {s}", pvRun: "Vorschau ausführen", pvAsk: "Der Code führt Befehle aus, darum erst auf Knopfdruck.", pvLine: "Zeile {n}: {e}", pvSlow: "Der Code braucht zu lange.", pvNone: "Kein Symbol, FHEM zeigt den Zustand als Text.", pvOff: "FHEM kann hier keine Vorschau zeichnen.",
-      edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", edErr_open: "Zeile {n}: {c} wird nicht geschlossen", edErr_wrong: "Zeile {n}: {c} passt nicht zur Klammer davor", edErr_extra: "Zeile {n}: {c} ist zu viel", edErr_text: "Zeile {n}: Text wird nicht beendet",
+      edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", cmdsTitle: "FHEM-Befehle", cmdsRun: "{n} Befehle ausführen", cmdsAnyway: "Trotzdem ausführen", cmdsOk: "Syntax in Ordnung", cmdsMore: "+{n} weitere", cmdsHint: "Ein Befehl pro Zeile", cmdsAt: "Befehl {i} von {n} …", cmdsDone: "✓ {n} Befehle ausgeführt", cmdsStop: "Angehalten: {i} ausgeführt, {n} noch offen. Zeile 1 korrigieren oder überspringen.", cmdsSkip: "Überspringen", cmdsStopIt: "Anhalten", cmdsDouble: "; verdoppeln", cmdsKeys: "Strg+Enter führt aus",
+      edErr_semi: "Zeile {n}: Im Perl-Code muss ; doppelt stehen (;;), sonst trennt FHEM dort den Befehl", edErr_cmd: "Zeile {n}: Den Befehl {c} kennt FHEM nicht", edErr_dev: "Zeile {n}: Das Gerät {c} gibt es nicht", edErr_type: "Zeile {n}: Den Gerätetyp {c} gibt es nicht", edErr_args: "Zeile {n}: Bei {c} fehlt noch etwas", edErr_tail: "Zeile {n}: Nach dem Perl-Code steht noch Text",
+      edErr_open: "Zeile {n}: {c} wird nicht geschlossen", edErr_wrong: "Zeile {n}: {c} passt nicht zur Klammer davor", edErr_extra: "Zeile {n}: {c} ist zu viel", edErr_text: "Zeile {n}: Text wird nicht beendet",
       yes: "Ja", no: "Nein", back: "Zurück",
       helpTitle: "Hilfe", helpNone: "Für {t} gibt es in FHEM keinen Hilfetext.", helpNoAttr: "FHEM hat zu diesem Attribut keinen Hilfetext.", helpLoading: "Hilfe wird geladen …", helpFailed: "Die Hilfe konnte nicht geladen werden.", rawDef: "Roh-Definition",
       copy: "Kopieren", edit: "Bearbeiten", rename: "Umbenennen", favorite: "Favorit", delete: "Löschen",
@@ -421,7 +423,9 @@
       attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
       attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
       pvTitle: "Preview", pvState: "State {s}", pvRun: "Run preview", pvAsk: "The code runs commands, so it waits for your tap.", pvLine: "Line {n}: {e}", pvSlow: "The code takes too long.", pvNone: "No icon, FHEM shows the state as text.", pvOff: "FHEM can't draw a preview here.",
-      edFormat: "Format", edLine: "1 line", edLines: "{n} lines", edErr_open: "Line {n}: {c} is never closed", edErr_wrong: "Line {n}: {c} does not fit the bracket before", edErr_extra: "Line {n}: one {c} too many", edErr_text: "Line {n}: the text has no end",
+      edFormat: "Format", edLine: "1 line", edLines: "{n} lines", cmdsTitle: "FHEM commands", cmdsRun: "Run {n} commands", cmdsAnyway: "Run anyway", cmdsOk: "Syntax is fine", cmdsMore: "+{n} more", cmdsHint: "One command per line", cmdsAt: "Command {i} of {n} …", cmdsDone: "✓ {n} commands done", cmdsStop: "Stopped: {i} done, {n} left. Correct line 1 or skip it.", cmdsSkip: "Skip", cmdsStopIt: "Stop", cmdsDouble: "Double the ;", cmdsKeys: "Ctrl+Enter runs",
+      edErr_semi: "Line {n}: write ; twice (;;) in Perl code, else FHEM cuts the command there", edErr_cmd: "Line {n}: FHEM does not know the command {c}", edErr_dev: "Line {n}: there is no device {c}", edErr_type: "Line {n}: there is no device type {c}", edErr_args: "Line {n}: something is missing after {c}", edErr_tail: "Line {n}: there is text after the Perl code",
+      edErr_open: "Line {n}: {c} is never closed", edErr_wrong: "Line {n}: {c} does not fit the bracket before", edErr_extra: "Line {n}: one {c} too many", edErr_text: "Line {n}: the text has no end",
       yes: "Yes", no: "No", back: "Back",
       helpTitle: "Help", helpNone: "FHEM has no help text for {t}.", helpNoAttr: "FHEM has no help text for this attribute.", helpLoading: "Loading help …", helpFailed: "The help could not be loaded.", rawDef: "Raw definition",
       copy: "Copy", edit: "Edit", rename: "Rename", favorite: "Favorite", delete: "Delete",
@@ -5566,7 +5570,26 @@
         }, function (e) { out.classList.remove("fhth-keep-hidden", "ok"); out.textContent = whyText(e); });
       }
     }
-    input.addEventListener("input", search);
+    // several commands or one that does not fit: the window becomes their editor
+    function widen(text) {
+      var body = q(".fhth-palette", o.el);
+      body.classList.add("cmds");
+      body.innerHTML = '<div class="fhth-palin"><h2>' + esc(t("cmdsTitle")) + '</h2><button type="button" class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") + '</button></div><div class="fhth-cmdhost"></div><div class="fhth-console" hidden></div>';
+      var log = q(".fhth-console", body), edit = CommandBox(q(".fhth-cmdhost", body), { value: text, focus: true, out: function (html) { log.hidden = false; log.insertAdjacentHTML("beforeend", html); log.scrollTop = log.scrollHeight; } });
+      q("[data-close]", body).addEventListener("click", o.close);
+      log.addEventListener("click", function (e) { var u = e.target.closest("[data-fix]"); if (u) edit.write(u.getAttribute("data-fix")); });
+    }
+    function tooLong() {
+      var v = input.value.replace(/^>\s*/, "");
+      return (input.value.charAt(0) === ">" || /^\s*(\{|"|(set|setreading|attr|deleteattr|deletereading|define|defmod|modify|delete|rename|copy|trigger|sleep|get)\s)/i.test(v)) && input.scrollWidth > input.clientWidth + 2 ? v : "";
+    }
+    input.addEventListener("paste", function (e) {
+      var text = e.clipboardData ? e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n").replace(/^\s*\n|\s+$/g, "") : "";
+      if (text.indexOf("\n") < 0) return;
+      e.preventDefault();
+      widen((input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd)).replace(/^>\s*/, ""));
+    });
+    input.addEventListener("input", function () { var v = tooLong(); if (v) widen(v); else search(); });
     input.addEventListener("keydown", function (e) {
       if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); draw(input.value); }
       else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); draw(input.value); }
@@ -5596,6 +5619,157 @@
     input.value = prefill || "";
     input.focus();
     search();
+  }
+
+  /* ---------- editor for commands ----------
+     Grows with its text, checks it while typing and runs one command after the
+     other. It stops at the first error, what is left stays in the editor.
+     opt: { value, focus, clear, out(html) } */
+  function CommandBox(host, opt) {
+    var ed = null, code = null, know = null, bad = [], comps = [], csel = 0, busy = false, halt = false, stopped = false, note = "", tall = 0, early = opt.value, past = [], at = 0;
+    var DEFINING = /^(define|defmod|attr|deleteattr|delete|rename|modify|copy|setreading|deletereading)\b/i;
+    try { past = JSON.parse(sessionStorage.getItem("fhthHistory") || "[]"); } catch (e) { past = []; }
+    at = past.length;
+    host.classList.add("fhth-cmdbox");
+    host.innerHTML = '<div class="edit"></div><div class="fhth-complete"></div><div class="foot"><span class="st" role="status"></span><button type="button" class="fhth-btn sm" data-c="double" hidden>' + esc(t("cmdsDouble")) + '</button><button type="button" class="fhth-btn sm" data-c="skip" hidden>' + esc(t("cmdsSkip")) + '</button><button type="button" class="fhth-btn primary sm" data-c="run"></button></div>';
+    var state = q(".st", host), complete = q(".fhth-complete", host), button = function (n) { return q("[data-c=" + n + "]", host); };
+    function text() { return ed ? ed.area.value : early; }
+    function check(v) { return bad = code.checkCommands(code.commands(v), know); }
+    /* note stays until the text changes */
+    function foot() {
+      var n = code ? code.commands(text()).length : 0, run = button("run"), some = text().indexOf("\n") >= 0;
+      run.textContent = busy ? t("cmdsStopIt") : bad.length ? t("cmdsAnyway") : n > 1 ? t("cmdsRun", { n: n }) : t("run");
+      run.disabled = !busy && !n;
+      button("double").hidden = busy || !bad.some(function (b) { return b.key === "semi"; });
+      button("skip").hidden = busy || !stopped;
+      host.classList.toggle("bad", stopped || !note && bad.length > 0);
+      state.textContent = note || (bad.length ? t("edErr_" + bad[0].key, { n: bad[0].line, c: bad[0].what }) + (bad.length > 1 ? " · " + t("cmdsMore", { n: bad.length - 1 }) : "") : n ? t("cmdsOk") + (some && mouse() ? " · " + t("cmdsKeys") : "") : t("cmdsHint"));
+      // the buttons stay in sight when the editor grows
+      if (host.offsetHeight > tall && tall && document.activeElement === ed.area) q(".foot", host).scrollIntoView({ block: "nearest" });
+      tall = host.offsetHeight;
+    }
+    function drawComps() {
+      complete.innerHTML = comps.slice(0, 6).map(function (c, i) {
+        return '<button type="button" class="fhth-palitem' + (i === csel ? " sel" : "") + '" data-i="' + i + '"><span class="mono">' + esc(c.title) + '</span><span class="faint">' + esc(c.sub || "") + "</span></button>";
+      }).join("");
+    }
+    /* the line of the cursor, when the cursor is at its end */
+    function current() {
+      var ta = ed.area, from = ta.value.lastIndexOf("\n", ta.selectionStart - 1) + 1, line = ta.value.slice(from).split("\n")[0];
+      return ta.selectionStart === ta.selectionEnd && ta.selectionStart === from + line.length ? { from: from, line: line } : null;
+    }
+    var asked = 0, suggest = debounce(function () {
+      var c = ed && host.isConnected ? current() : null, mine = ++asked;
+      if (!c || busy || !c.line.trim() || c.line.length > 200) { comps = []; drawComps(); return; }
+      module("query", { q: c.line }).then(function (res) {
+        if (mine !== asked) return;
+        comps = ((res && res.results) || []).filter(function (r) { return r.kind === "complete"; });
+        csel = 0; drawComps();
+      }, function () { return null; });
+    }, 150);
+    function take(i) {
+      var c = current();
+      if (!c || !comps[i]) return;
+      ed.area.setSelectionRange(c.from, c.from + c.line.length);
+      if (!document.execCommand || !document.execCommand("insertText", false, comps[i].go.fill)) { ed.area.setRangeText(comps[i].go.fill, c.from, c.from + c.line.length, "end"); changed(); }
+      ed.area.focus();
+    }
+    function write(v) { if (!ed) { early = v; return; } ed.write(v); stopped = false; note = ""; foot(); }
+    function changed() { if (!host.isConnected) return; if (!busy) foot(); suggest(); }
+    function learn() {
+      return cmd("{ toJSON([[map { lc } keys %cmds],[map { lc } keys %modules],[keys %defs]]) }").then(function (res) {
+        var a = JSON.parse(res);
+        know = { cmds: a[0].sort(), mods: a[1], devs: a[2] };
+        if (ed && host.isConnected && !busy) { ed.paint(); foot(); }
+      }).catch(function () { return null; });
+    }
+    function hintFor(c, res) {
+      var m = res.match(/choose one of\s+(.*)$/i) || res.match(/one of\s*:?\s*(.*)$/i), wrong = c.split(/\s+/)[2] || c.split(/\s+/)[1], best = null, far = 4;
+      if (!m || !wrong || c.indexOf("\n") >= 0) return "";
+      m[1].split(/[\s,]+/).forEach(function (w) { w = w.split(":")[0]; var d = levenshtein(wrong, w); if (d < far) { far = d; best = w; } });
+      return best ? " " + t("didYouMean", { w: '<u data-fix="' + esc(c.replace(wrong, best)) + '">' + esc(best) + "</u>" }) : "";
+    }
+    /* one command; true when the next one may follow */
+    function one(c) {
+      var start = Date.now();
+      opt.out('<div class="cm"><span class="p">fhem&gt;</span> ' + esc(c) + "</div>");
+      return cmd(c).then(function (res) {
+        res = String(res || "").replace(/\s+$/, "");
+        if (!res) { opt.out('<div class="ok">' + esc(t("done", { ms: Date.now() - start })) + "</div>"); return true; }
+        if (!isError(res) && !DEFINING.test(c)) { opt.out('<div class="o">' + esc(res) + "</div>"); return true; }
+        opt.out('<div class="er">✗ ' + esc(res.length > 600 ? res.slice(0, 600) + " …" : res) + hintFor(c, res) + "</div>");
+        return false;
+      }, function (e) { opt.out('<div class="er">✗ ' + esc(whyText(e)) + "</div>"); return false; });
+    }
+    function run() {
+      var all = text(), list = code.commands(all), lines = all.split("\n"), i = 0;
+      if (!list.length) return;
+      if (past[past.length - 1] !== all) past = past.concat(all).slice(-50);
+      at = past.length;
+      try { sessionStorage.setItem("fhthHistory", JSON.stringify(past)); } catch (e) { /* full */ }
+      busy = true; halt = stopped = false; comps = []; drawComps();
+      ed.area.readOnly = true;
+      var finish = function (from) {
+        busy = false;
+        ed.area.readOnly = false;
+        if (!host.isConnected) return;
+        // the same text again after one command that failed, the rest after several
+        var rest = from < list.length ? lines.slice(list[from].line - 1).join("\n") : "";
+        write(rest);
+        stopped = !!rest && list.length > 1;
+        note = stopped ? t("cmdsStop", { i: from, n: list.length - from }) : list.length > 1 ? t("cmdsDone", { n: list.length }) : "";
+        foot();
+        learn();
+      };
+      var next = function () {
+        if (i >= list.length || halt) { finish(i); return; }
+        if (list.length > 1) { note = t("cmdsAt", { i: i + 1, n: list.length }); foot(); }
+        one(list[i].send).then(function (ok) { if (ok) { i++; next(); } else finish(i); });
+      };
+      note = "";
+      foot();
+      next();
+    }
+    function skip() {
+      var list = code.commands(text());
+      write(list.length > 1 ? text().split("\n").slice(list[1].line - 1).join("\n") : "");
+      if (list.length > 1) run();
+    }
+    host.addEventListener("click", function (e) {
+      var c = e.target.closest("[data-c]"), i = e.target.closest("[data-i]");
+      if (i) { take(+i.getAttribute("data-i")); return; }
+      if (!c || !ed) return;
+      var what = c.getAttribute("data-c");
+      if (what === "run") { if (busy) halt = true; else run(); }
+      else if (what === "skip") skip();
+      else write(code.doubled(text()));
+    });
+    // before the keys of the editor
+    host.addEventListener("keydown", function (e) {
+      if (!ed || e.target !== ed.area || e.isComposing || busy) return;
+      var v = text(), single = v.indexOf("\n") < 0, own = function () { e.preventDefault(); e.stopPropagation(); };
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey || single && !e.shiftKey && !bad.some(function (b) { return /^(open|text)$/.test(b.key); }))) { own(); run(); }
+      else if (e.key === "Tab" && comps[csel] && !e.shiftKey) { own(); take(csel); }
+      else if (e.key === "ArrowDown" && comps.length) { own(); csel = Math.min(Math.min(6, comps.length) - 1, csel + 1); drawComps(); }
+      else if (e.key === "ArrowUp" && comps.length) { own(); csel = Math.max(0, csel - 1); drawComps(); }
+      else if (/^Arrow(Up|Down)$/.test(e.key) && past.length && (single || past[at] === v)) {
+        own();
+        at = Math.max(0, Math.min(past.length, at + (e.key === "ArrowUp" ? -1 : 1)));
+        write(past[at] || "");
+      }
+    }, true);
+    codeEditor().then(function (c) {
+      if (!host.isConnected) return;
+      code = c;
+      ed = code.editor(q(".edit", host), { type: "fhem", value: early, label: t("commandLine"), say: t, check: check });
+      ed.area.rows = 1;
+      ed.area.placeholder = t("enterCmd");
+      ed.area.addEventListener("input", function () { stopped = false; if (!busy) note = ""; changed(); });
+      if (opt.focus) { ed.area.focus(); ed.area.setSelectionRange(early.length, early.length); }
+      foot();
+      learn();
+    }, function () { state.textContent = t("offlineShort"); });
+    return { write: write };
   }
 
   /* ---------- simple pages ---------- */
@@ -6269,9 +6443,9 @@
       '<button class="fhth-chip active" data-lchip="all">' + esc(t("all")) + "</button>" + (lastRoom ? '<button class="fhth-chip" data-lchip="room">' + esc(lastRoom) + "</button>" : "") +
       '<button class="fhth-chip" data-lchip="changes">' + esc(t("onlyChanges")) + '</button><button class="fhth-btn sm" data-lpause>' + ic("pause", "sm") + " " + esc(t("pause")) + '</button></div><div class="fhth-evlist"></div></div>' +
       '<div><div class="fhth-card" style="overflow:hidden"><div class="fhth-cardhead"><h2>' + ic("terminal", "sm") + " " + esc(t("commandLine")) + '</h2><div class="sp"></div><span class="faint" style="font-size:var(--fs-s)">' + esc(t("tabCompletes")) + "</span></div>" +
-      '<div class="fhth-console"></div><div class="fhth-cmdline"><span class="p">fhem&gt;</span><input type="text" autocomplete="off" spellcheck="false" placeholder="' + esc(t("enterCmd")) + '"><span class="fhth-kbd">Tab</span></div><div class="fhth-complete"></div></div>' +
+      '<div class="fhth-console"></div><div class="fhth-cmdhost"></div></div>' +
       '<div class="fhth-card" style="margin-top:16px"><div class="fhth-cardhead"><h2>fhem.log</h2><div class="sp"></div><span class="fhth-chip">' + esc(t("level")) + ' <b class="fhth-verbose"></b></span></div><div class="fhth-minilog"></div></div></div></div>';
-    var list = q(".fhth-evlist", box), ltab = "live", chip = "all", paused = false, logLines = [];
+    var line = null, list = q(".fhth-evlist", box), ltab = "live", chip = "all", paused = false, logLines = [];
     var roomDevs = {};
     (S.list || []).forEach(function (d) { if (lastRoom && String(d.room).split(",").indexOf(lastRoom) >= 0) roomDevs[d.name] = 1; });
     var aliasOf = {};
@@ -6341,67 +6515,13 @@
       var p = e.target.closest("[data-lpause]");
       if (p) { paused = !paused; p.innerHTML = ic(paused ? "play" : "pause", "sm") + " " + esc(paused ? t("resume") : t("pause")); if (!paused) draw(); }
       var u = e.target.closest("[data-fix]");
-      if (u) { input.value = u.getAttribute("data-fix"); input.focus(); }
+      if (u) line.write(u.getAttribute("data-fix"));
     });
-    // command line
-    var consoleBox = q(".fhth-console", box), input = q(".fhth-cmdline input", box), complete = q(".fhth-complete", box);
-    var history = [];
-    try { history = JSON.parse(sessionStorage.getItem("fhthHistory") || "[]"); } catch (e) { history = []; }
-    var hpos = history.length, comps = [], csel = 0;
-    function addOut(htmlText) { consoleBox.insertAdjacentHTML("beforeend", htmlText); consoleBox.scrollTop = consoleBox.scrollHeight; }
-    function drawComps() {
-      complete.innerHTML = comps.slice(0, 6).map(function (c, i) {
-        return '<button class="fhth-palitem' + (i === csel ? " sel" : "") + '" data-c="' + i + '" style="padding:6px 10px !important"><span class="mono">' + esc(c.title) + '</span><span class="faint" style="font-size:var(--fs-s);margin-left:auto">' + esc(c.sub || "") + "</span></button>";
-      }).join("");
-    }
-    var suggest = debounce(function () {
-      var text = input.value;
-      if (!text.trim()) { comps = []; drawComps(); return; }
-      module("query", { q: text }).then(function (res) {
-        comps = ((res && res.results) || []).filter(function (r) { return r.kind === "complete"; });
-        csel = 0; drawComps();
-      });
-    }, 150);
-    function runLine() {
-      var c = input.value.trim();
-      if (!c) return;
-      history.push(c);
-      history = history.slice(-50);
-      try { sessionStorage.setItem("fhthHistory", JSON.stringify(history)); } catch (e) { /* full */ }
-      hpos = history.length;
-      input.value = "";
-      comps = []; drawComps();
-      addOut('<div style="margin-top:8px"><span class="p">fhem&gt;</span> ' + esc(c) + "</div>");
-      var start = Date.now();
-      cmd(c).then(function (res) {
-        res = String(res || "").replace(/\s+$/, "");
-        if (!res) { addOut('<div class="ok">' + esc(t("done", { ms: Date.now() - start })) + "</div>"); return; }
-        if (isError(res)) {
-          var hint = "";
-          var m = res.match(/choose one of\s+(.*)$/i) || res.match(/one of\s*:?\s*(.*)$/i);
-          var bad = c.split(/\s+/)[2] || c.split(/\s+/)[1];
-          if (m && bad) {
-            var best = null, bestD = 99;
-            m[1].split(/[\s,]+/).forEach(function (w) { w = w.split(":")[0]; var d = levenshtein(bad, w); if (d < bestD) { bestD = d; best = w; } });
-            if (best && bestD <= 3) {
-              var fixed = c.replace(bad, best);
-              hint = " " + t("didYouMean", { w: '<u data-fix="' + esc(fixed) + '">' + esc(best) + "</u>" });
-            }
-          }
-          addOut('<div class="er">✗ ' + esc(res.length > 600 ? res.slice(0, 600) + " …" : res) + hint + "</div>");
-        } else addOut('<div class="o">' + esc(res) + "</div>");
-      }, function (e) { addOut('<div class="er">✗ ' + esc(whyText(e)) + "</div>"); });
-    }
-    input.addEventListener("input", suggest);
-    input.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { e.preventDefault(); runLine(); }
-      else if (e.key === "Tab") { e.preventDefault(); if (comps[csel]) { input.value = comps[csel].go.fill; suggest(); } }
-      else if (e.key === "ArrowDown" && comps.length) { e.preventDefault(); csel = Math.min(comps.length - 1, csel + 1); drawComps(); }
-      else if (e.key === "ArrowUp" && comps.length) { e.preventDefault(); csel = Math.max(0, csel - 1); drawComps(); }
-      else if (e.key === "ArrowUp" && history.length) { e.preventDefault(); hpos = Math.max(0, hpos - 1); input.value = history[hpos] || ""; }
-      else if (e.key === "ArrowDown" && history.length) { e.preventDefault(); hpos = Math.min(history.length, hpos + 1); input.value = history[hpos] || ""; }
+    var consoleBox = q(".fhth-console", box);
+    line = CommandBox(q(".fhth-cmdhost", box), {
+      value: "", focus: false, clear: true,
+      out: function (html) { consoleBox.insertAdjacentHTML("beforeend", html); consoleBox.scrollTop = consoleBox.scrollHeight; }
     });
-    complete.addEventListener("click", function (e) { var b = e.target.closest("[data-c]"); if (b) { input.value = comps[+b.getAttribute("data-c")].go.fill; input.focus(); suggest(); } });
   }
   function themePreview(kind, accent) {
     var L = schemeOf(accent, false), D = schemeOf(accent, true);

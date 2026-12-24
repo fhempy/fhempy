@@ -415,8 +415,105 @@ window.freshUiCode = (function () {
     return err && { line: text.slice(0, err.at).split("\n").length, key: err.key, what: err.what };
   }
 
+  /* ---------- FHEM commands ----------
+     One command per line, several in a line are separated by ";". A command
+     goes on in the next line after a "\" and while a bracket of its Perl code
+     is open. */
+  /* where Perl code stays open at the end of text, -1 if nowhere */
+  function openPerl(text) {
+    for (var at = text.indexOf("{"), code; at >= 0; at = text.indexOf("{", code.end)) {
+      code = perl(text, at, true);
+      if (code.err) return /^(open|text)$/.test(code.err.key) ? at : -1;
+    }
+    return -1;
+  }
+  function commands(text) {
+    var lines = String(text).split("\n"), out = [];
+    for (var i = 0; i < lines.length; i++) {
+      if (/^\s*(#|$)/.test(lines[i])) continue;
+      var end = i, all = lines[i];
+      for (;;) {
+        while (end < lines.length - 1 && /\\\s*$/.test(lines[end])) all += "\n" + lines[++end];
+        var at = openPerl(all);
+        if (at < 0) break;
+        // a bracket that never closes does not swallow the commands below
+        var far = lines.slice(i, end + 200).join("\n"), code = perl(far, at, true);
+        if (code.err || code.end <= all.length) break;
+        end = i + far.slice(0, code.end).split("\n").length - 1;
+        all = lines.slice(i, end + 1).join("\n");
+      }
+      out.push({ line: i + 1, last: end + 1, text: all, send: all.replace(/\\[ \t]*\n/g, "\n").trim() });
+      i = end;
+    }
+    return out;
+  }
+  /* ";" inside of Perl code, where FHEM would cut the command: [positions] */
+  function cuts(text) {
+    var out = [];
+    for (var at = text.indexOf("{"), code; at >= 0; at = text.indexOf("{", code.end)) {
+      code = perl(text, at, true);
+      if (code.err) break;
+      for (var m, re = /;+/g, part = text.slice(at, code.end); (m = re.exec(part));) if (m[0].length % 2) out.push(at + m.index);
+    }
+    return out;
+  }
+  function doubled(text) {
+    commands(text).reverse().forEach(function (c) {
+      var fixed = c.text;
+      cuts(fixed).reverse().forEach(function (at) { fixed = fixed.slice(0, at) + ";" + fixed.slice(at); });
+      if (fixed === c.text) return;
+      var lines = text.split("\n");
+      lines.splice.apply(lines, [c.line - 1, c.last - c.line + 1].concat(fixed.split("\n")));
+      text = lines.join("\n");
+    });
+    return text;
+  }
+  /* what FHEM would refuse. know: { cmds, mods, devs } in lower case (devs as
+     they are), without it only brackets are checked. [{ line, key, what }] */
+  function checkCommands(list, know) {
+    var made = Object.create(null), sure = true, out = [];
+    list.forEach(function (c) {
+      var bad = function (at, key, what) { out.push({ line: c.line + c.text.slice(0, at).split("\n").length - 1, key: key, what: what }); };
+      for (var at = c.text.indexOf("{"), code; at >= 0; at = c.text.indexOf("{", code.end)) {
+        code = perl(c.text, at, true);
+        if (code.err) { bad(code.err.at, code.err.key, code.err.what); return; }
+      }
+      var cut = cuts(c.text);
+      if (cut.length) { bad(cut[0], "semi"); return; }
+      var pos = 0;
+      c.text.replace(/;;/g, "\u0001\u0001").split(";").every(function (part) {
+        var from = pos + /^\s*/.exec(part)[0].length, s = part.trim(), words = s.split(/\s+/), word = words[0], low = word.toLowerCase();
+        pos += part.length + 1;
+        if (!s || s.charAt(0) === "#" || /^"[^]*"$/.test(s)) return true;
+        if (s.charAt(0) === "{") {
+          if (s.slice(-1) !== "}") { bad(from, "tail"); return false; }
+          // it may make or rename devices
+          sure = false;
+          return true;
+        }
+        if (!know) return true;
+        var full = know.cmds.indexOf(low) >= 0 ? low : know.cmds.filter(function (k) { return k.indexOf(low) === 0; })[0];
+        if (!full) { if (know.mods.indexOf(low) >= 0) return true; bad(from, "cmd", word); return false; }
+        var need = { set: 3, get: 3, attr: 3, setreading: 3, deleteattr: 2, "delete": 2, define: 3, defmod: 3, modify: 3, rename: 3, copy: 3 }[full];
+        if (need && words.length < need) { bad(from, "args", full); return false; }
+        var name = words[1], plain = /^[\w.]+$/.test(name || "") && !/^-/.test(name);
+        if (/^def(ine|mod)$/.test(full)) {
+          var type = words.slice(1).filter(function (w) { return !/^-/.test(w); });
+          if (type.length > 1 && know.mods.indexOf(type[1].toLowerCase()) < 0) { bad(from, "type", type[1]); return false; }
+          if (type[0]) made[type[0]] = true;
+        } else if (plain && /^(set|get|attr|setreading|deletereading|deleteattr|delete|modify|rename|copy)$/.test(full)) {
+          if (sure && !made[name] && know.devs.indexOf(name) < 0) { bad(from, "dev", name); return false; }
+          if (/^(rename|copy)$/.test(full) && words[2]) made[words[2]] = true;
+        }
+        return true;
+      });
+    });
+    return out;
+  }
+
   /* ---------- the editor: a text area over its own coloured copy ----------
-     opt: { attr, value, label, say(key, values), changed() } */
+     opt: { attr, value, label, say(key, values), type, check(text) }; type is a
+     fixed language, check gives a list of errors */
   function editor(box, opt) {
     var NAMES = { perl: "Perl", json: "JSON", html: "HTML", css: "CSS", fhem: "FHEM", icons: "devStateIcon", readings: "userReadings · Perl", mixed: "FHEM · Perl", text: "Text" };
     box.className = "fhth-ed";
@@ -425,9 +522,9 @@ window.freshUiCode = (function () {
     ta.setAttribute("aria-label", opt.label);
     btn.textContent = opt.say("edFormat");
     function paint() {
-      type = lang(opt.attr, ta.value);
-      var bad = check(ta.value, type), n = ta.value.split("\n").length;
-      pre.innerHTML = html(ta.value, type, bad ? [bad.line] : marked);
+      type = opt.type || lang(opt.attr, ta.value);
+      var all = opt.check ? opt.check(ta.value) : null, bad = all ? all[0] : check(ta.value, type), n = ta.value.split("\n").length;
+      pre.innerHTML = html(ta.value, type, all && all.length ? all.map(function (x) { return x.line; }) : bad ? [bad.line] : marked);
       box.querySelector(".bar b").textContent = NAMES[type];
       box.querySelector(".bar .n").textContent = opt.say(n === 1 ? "edLine" : "edLines", { n: n });
       box.querySelector(".bar .er").textContent = bad ? opt.say("edErr_" + bad.key, { n: bad.line, c: bad.what }) : "";
@@ -468,11 +565,13 @@ window.freshUiCode = (function () {
       }
     });
     btn.addEventListener("click", tidy);
-    ta.value = format(opt.value, lang(opt.attr, opt.value), opt.attr);
+    ta.value = opt.type ? opt.value : format(opt.value, lang(opt.attr, opt.value), opt.attr);
     paint();
     var shown = ta.value;
     return {
       paint: paint,
+      area: ta,
+      write: function (text) { ta.focus({ preventScroll: true }); replace(0, ta.value.length, text); if (ta.value !== text) ta.value = text; paint(); },
       /* lines FHEM reported an error for */
       mark: function (lines) { if (lines.join() !== marked.join()) { marked = lines; paint(); } },
       /* what to store: clean and, where line breaks are not sure to work, in one line */
@@ -483,5 +582,5 @@ window.freshUiCode = (function () {
       }
     };
   }
-  return { lang: lang, format: format, join: join, html: html, check: check, editor: editor, perl: perl };
+  return { lang: lang, format: format, join: join, html: html, check: check, editor: editor, perl: perl, commands: commands, doubled: doubled, checkCommands: checkCommands };
 })();
