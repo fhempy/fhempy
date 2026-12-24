@@ -2,6 +2,61 @@
 
 <!-- version list -->
 
+## v2.37.1 (2026-12-24)
+
+### Bug Fixes
+
+- **appliance_monitor**: No nightly optimization without new programs
+  ([#1469](https://github.com/fhempy/fhempy/pull/1469),
+  [`273e953`](https://github.com/fhempy/fhempy/commit/273e9534e4c92c80d1cd37abe0940952f031cac6))
+
+- **arp_presence**: Read the neighbour table only after probes and changes
+  ([#1464](https://github.com/fhempy/fhempy/pull/1464),
+  [`9c6531d`](https://github.com/fhempy/fhempy/commit/9c6531d43e3a35414d30e05466d20460058a0ba4))
+
+- **fresh_ui**: Long commands run as a whole, no error dialog on device pages
+  ([#1463](https://github.com/fhempy/fhempy/pull/1463),
+  [`073f025`](https://github.com/fhempy/fhempy/commit/073f02565df0a67e00528a51596f6a26f2ff57dd))
+
+- **googlecast**: One shared cast discovery, speakers polled every 5 minutes
+  ([#1468](https://github.com/fhempy/fhempy/pull/1468),
+  [`2145676`](https://github.com/fhempy/fhempy/commit/2145676f0848f5ca642b123c696ca703010a9ebe))
+
+- **nespresso_ble**: Gatttool reader without polling twice a second
+  ([#1467](https://github.com/fhempy/fhempy/pull/1467),
+  [`d529bf1`](https://github.com/fhempy/fhempy/commit/d529bf113d9eab5e198124555c40d1ef97f09338))
+
+- **search**: Send the devices reading only when the count changes
+  ([#1471](https://github.com/fhempy/fhempy/pull/1471),
+  [`cc7c716`](https://github.com/fhempy/fhempy/commit/cc7c716d05c541f582987053ced4ff4f558a0acf))
+
+### Build System
+
+- **ci**: Ignore PyGObject > 3.50 and paho-mqtt 2 in Dependabot
+  ([#1460](https://github.com/fhempy/fhempy/pull/1460),
+  [`1863ee5`](https://github.com/fhempy/fhempy/commit/1863ee5c3e130c4f4abc3a1a1a8dd87da60cfeff))
+
+### Documentation
+
+- **readme**: Fresh UI is fast, lightweight and full of features
+  ([#1472](https://github.com/fhempy/fhempy/pull/1472),
+  [`2a06160`](https://github.com/fhempy/fhempy/commit/2a06160a7523afa1d14a69e33c480ced82bf2af9))
+
+### Features
+
+- **doctor**: Suggest switching PRESENCE ping/bluetooth to fhempy to save CPU
+  ([#1465](https://github.com/fhempy/fhempy/pull/1465),
+  [`87628f1`](https://github.com/fhempy/fhempy/commit/87628f199d74d545234c165e50cea539d71930d9))
+
+- **fresh_ui**: Command line for long commands and whole lists
+  ([#1466](https://github.com/fhempy/fhempy/pull/1466),
+  [`c2862bb`](https://github.com/fhempy/fhempy/commit/c2862bb3a8945dc85524c2ed38486bb73e7c8601))
+
+- **fresh_ui**: Wider command line with times on the log page
+  ([#1470](https://github.com/fhempy/fhempy/pull/1470),
+  [`2be6c42`](https://github.com/fhempy/fhempy/commit/2be6c4237841107aeabfc888d7e9d243d60b64f2))
+
+
 ## v2.37.0 (2026-12-24)
 
 ### Bug Fixes
