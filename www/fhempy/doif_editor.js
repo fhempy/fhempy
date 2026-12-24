@@ -2305,11 +2305,15 @@
       (W.res ? '<button type="button" class="st-btn sm" data-s="whatifreset">' + esc(t("whatIfReset")) + "</button>" : "") + "</div>";
     if (W.loading) h += '<div class="rg-mu rg-small" style="margin-top:8px">' + esc(t("loading")) + "</div>";
     else if (W.res) {
-      var r = W.res;
-      h += '<div class="st-hint ' + (typeof r.case === "number" && !r.blocked ? "ok" : "info") + '" style="margin-top:8px">' + esc(
-        r.case === "unknown" ? t("nowUnknown") : typeof r.case === "number" ? (r.blocked ? t("whatIfBlocked", { c: caseLabel(r.case) }) : t("whatIfWould", { c: caseLabel(r.case) })) : t("whatIfNothing")) + "</div>";
+      var r = W.res, ok = typeof r.case === "number" && !r.blocked;
+      h += '<div class="st-hint ' + (ok ? "ok" : "info") + '" style="margin-top:8px">' + esc(whatIfText(r)) + "</div>";
     }
     return h + "</div>";
+  }
+  function whatIfText(r) {
+    if (r.case === "unknown") return t("nowUnknown");
+    if (typeof r.case !== "number") return t("whatIfNothing");
+    return t(r.blocked ? "whatIfBlocked" : "whatIfWould", { c: caseLabel(r.case) });
   }
   function runWhatIf() {
     var rows = whatIfInputs(), W = S.whatIf = S.whatIf || {}, assume = [];
