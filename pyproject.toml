@@ -163,10 +163,10 @@ pytest-env = "1.8.8"
 pytest-mock = "3.17.0"
 pytest-asyncio = ">=1.4.1.post1,<2.0.0"
 requests-mock = "1.12.1"
-pyyaml = "==6.0.4"
+pyyaml = "==6.0.5"
 toml = "^0.10.2"
 # module installs in tests use uv like bin/fhempy (pkg_installer.UV_OVERRIDES)
-uv = "0.13.10"
+uv = "0.14.0"
 
 [tool.ruff]
 line-length = 88
