@@ -751,7 +751,7 @@
   function fitScroll() {
     var list = $("#fhempyTimeline .ftlScroll");
     if (!list.length) return;
-    var top = list[0].getBoundingClientRect().top + (window.scrollY || 0) + ($("#content").scrollTop() || 0);
+    var top = list[0].getBoundingClientRect().top + (window.scrollY || document.body.scrollTop || 0) + ($("#content").scrollTop() || 0);
     var height = window.innerHeight - top - 12;
     list.css("max-height", Math.max(height, Math.round(window.innerHeight * 0.7)) + "px");
   }
