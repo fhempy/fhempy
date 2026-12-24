@@ -14,6 +14,13 @@ updates:
       # newer releases need Python >= 3.13. nefit stays on the pure Python 1.8.6.
       - dependency-name: "slixmpp"
         versions: [">=1.9"]
+      # PyGObject > 3.50 is sdist only and needs girepository-2.0 (glib >= 2.80),
+      # which Raspberry Pi OS bookworm doesn't have (eq3bt).
+      - dependency-name: "pygobject"
+        versions: [">3.50.0"]
+      # paho-mqtt 2 breaks esphome and the tuya libraries (they need 1.6.1).
+      - dependency-name: "paho-mqtt"
+        versions: [">=2"]
   - package-ecosystem: "pip"
     # locked tools of the CI workflows (tox)
     directory: "/.github/requirements"
