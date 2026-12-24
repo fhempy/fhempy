@@ -10,6 +10,7 @@ import errno
 import ipaddress
 import os
 import re
+import select
 import socket
 import struct
 import time
@@ -37,6 +38,7 @@ CONST_MESSAGE_PORT = 5353
 # PROBE_REPEAT seconds until SCAN_TIMEOUT.
 SCAN_TIMEOUT = 5.0
 PROBE_REPEAT = 1.0
+# shortest time between two table dumps while waiting for an answer
 SCAN_POLL_INTERVAL = 0.1
 NETLINK_TIMEOUT = 1.0
 
@@ -49,6 +51,8 @@ NLM_F_DUMP_INTR = 0x10
 NLM_F_DUMP = 0x300
 RTM_NEWNEIGH = 28
 RTM_GETNEIGH = 30
+# multicast group of neighbour table changes (linux/rtnetlink.h RTMGRP_NEIGH)
+RTMGRP_NEIGH = 0x4
 NDA_DST = 1
 NDA_LLADDR = 2
 IP_PKTINFO = 8  # Linux UAPI: linux/in.h; not exposed by all Python versions.
@@ -90,6 +94,46 @@ class Host:
                     if exc.errno != errno.EAGAIN or attempt == 2:
                         raise
         raise OSError(errno.EAGAIN, "Neighbour table dump interrupted")
+
+    @staticmethod
+    def open_listener():
+        """Subscribe to neighbour table changes, None if that isn't possible.
+
+        A scan then reads the table only when the kernel reports a change or
+        a new probe went out, instead of every SCAN_POLL_INTERVAL.
+        """
+        try:
+            sock = socket.socket(
+                socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE
+            )
+        except OSError:
+            return None
+        try:
+            sock.bind((0, RTMGRP_NEIGH))
+            sock.setblocking(False)
+            sock.fileno()
+        except (OSError, AttributeError, TypeError):
+            sock.close()
+            return None
+        return sock
+
+    @staticmethod
+    def wait_for_change(listener, timeout):
+        """Wait up to timeout for a neighbour change, True if one arrived."""
+        if timeout > 0:
+            readable, _, _ = select.select([listener], [], [], timeout)
+            if not readable:
+                return False
+        changed = False
+        while True:
+            try:
+                listener.recv(65536)
+            except (BlockingIOError, InterruptedError):
+                return changed
+            except OSError:
+                # ENOBUFS: notifications were lost, the table may have changed
+                return True
+            changed = True
 
     @staticmethod
     def _read_neighbours(sock, deadline):
@@ -324,6 +368,15 @@ class arp_presence(generic.FhemModule):
             target = self._target
         is_mac = ":" in target
         deadline = time.monotonic() + SCAN_TIMEOUT
+        listener = Host.open_listener()
+        try:
+            return self._scan(target, is_mac, deadline, listener)
+        finally:
+            if listener is not None:
+                listener.close()
+
+    def _scan(self, target, is_mac, deadline, listener):
+        """Read the table at start, after each probe and after changes only."""
         probed = set()
         next_probe = 0.0
         while True:
@@ -344,10 +397,19 @@ class arp_presence(generic.FhemModule):
                     return False
             if any(state & home for state in matches.values() for home in HOME_STATES):
                 return True
-            remaining = deadline - time.monotonic()
+            dumped = time.monotonic()
+            remaining = deadline - dumped
             if remaining <= 0:
                 return False
-            time.sleep(min(SCAN_POLL_INTERVAL, remaining))
+            if listener is None:
+                time.sleep(min(SCAN_POLL_INTERVAL, remaining))
+                continue
+            # sleep until the kernel reports a change or the next probe is due
+            if Host.wait_for_change(listener, min(next_probe, deadline) - dumped):
+                # many changes in a busy network: not more dumps than before
+                pause = dumped + SCAN_POLL_INTERVAL - time.monotonic()
+                if pause > 0:
+                    time.sleep(min(pause, max(0.0, deadline - time.monotonic())))
 
     @staticmethod
     def _find_target_neighbours(target, is_mac):
