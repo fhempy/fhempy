@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "561732de11";
+  var CSS_HASH = "b8f38086f6";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -5692,14 +5692,17 @@
     /* one command; true when the next one may follow */
     function one(c) {
       var start = Date.now();
-      opt.out('<div class="cm"><span class="p">fhem&gt;</span> ' + esc(c) + "</div>");
+      // like in a chat: when it was sent, and when the answer came if that took a while
+      var time = function () { var d = new Date(); return '<time title="' + esc(d.toLocaleString()) + '">' + d.toTimeString().slice(0, 8) + "</time>"; };
+      var late = function () { return Date.now() - start > 2000 ? time() : ""; };
+      opt.out('<div class="cm">' + time() + '<span class="p">fhem&gt;</span> ' + esc(c) + "</div>");
       return cmd(c).then(function (res) {
         res = String(res || "").replace(/\s+$/, "");
-        if (!res) { opt.out('<div class="ok">' + esc(t("done", { ms: Date.now() - start })) + "</div>"); return true; }
-        if (!isError(res) && !DEFINING.test(c)) { opt.out('<div class="o">' + esc(res) + "</div>"); return true; }
-        opt.out('<div class="er">✗ ' + esc(res.length > 600 ? res.slice(0, 600) + " …" : res) + hintFor(c, res) + "</div>");
+        if (!res) { opt.out('<div class="ok">' + late() + esc(t("done", { ms: Date.now() - start })) + "</div>"); return true; }
+        if (!isError(res) && !DEFINING.test(c)) { opt.out('<div class="o">' + late() + esc(res) + "</div>"); return true; }
+        opt.out('<div class="er">' + late() + "✗ " + esc(res.length > 600 ? res.slice(0, 600) + " …" : res) + hintFor(c, res) + "</div>");
         return false;
-      }, function (e) { opt.out('<div class="er">✗ ' + esc(whyText(e)) + "</div>"); return false; });
+      }, function (e) { opt.out('<div class="er">' + late() + "✗ " + esc(whyText(e)) + "</div>"); return false; });
     }
     function run() {
       var all = text(), list = code.commands(all), lines = all.split("\n"), i = 0;
@@ -6437,14 +6440,15 @@
     var box = mount({ crumbs: crumbs({ icon: "settings", items: ["<span>" + esc(t("system")) + "</span>", esc(t("events"))] }), phoneTitle: t("events"), wide: true, tab: "log" });
     var lastRoom = localStorage.getItem("fhthLastRoom") || "";
     box.innerHTML = pageHead(t("events"), esc(t("logSub"))) +
-      '<div class="fhth-logwrap"><div class="fhth-card" style="overflow:hidden"><div class="fhth-tabs"><button class="on" data-ltab="live">' + ic("activity", "sm") + " " + esc(t("liveEvents")) + '</button><button data-ltab="file">' + ic("file-text", "sm") + " " + esc(t("logfile")) +
+      '<div class="fhth-logwrap">' +
+      '<div class="fhth-card cmds"><div class="fhth-cardhead"><h2>' + ic("terminal", "sm") + " " + esc(t("commandLine")) + '</h2><div class="sp"></div><span class="faint" style="font-size:var(--fs-s)">' + esc(t("tabCompletes")) + "</span></div>" +
+      '<div class="fhth-console"></div><div class="fhth-cmdhost"></div></div>' +
+      '<div class="fhth-card" style="overflow:hidden"><div class="fhth-tabs"><button class="on" data-ltab="live">' + ic("activity", "sm") + " " + esc(t("liveEvents")) + '</button><button data-ltab="file">' + ic("file-text", "sm") + " " + esc(t("logfile")) +
       '</button><button data-ltab="warn">' + ic("triangle-alert", "sm") + " " + esc(t("warnings")) + ' <em class="fhth-warncount"></em></button></div>' +
       '<div class="fhth-tabtools"><label class="fhth-input">' + ic("list-filter", "sm") + '<input data-lf="text" value="' + esc(hashFilter) + '" placeholder="' + esc(t("filterEvents")) + '"></label>' +
       '<button class="fhth-chip active" data-lchip="all">' + esc(t("all")) + "</button>" + (lastRoom ? '<button class="fhth-chip" data-lchip="room">' + esc(lastRoom) + "</button>" : "") +
       '<button class="fhth-chip" data-lchip="changes">' + esc(t("onlyChanges")) + '</button><button class="fhth-btn sm" data-lpause>' + ic("pause", "sm") + " " + esc(t("pause")) + '</button></div><div class="fhth-evlist"></div></div>' +
-      '<div><div class="fhth-card" style="overflow:hidden"><div class="fhth-cardhead"><h2>' + ic("terminal", "sm") + " " + esc(t("commandLine")) + '</h2><div class="sp"></div><span class="faint" style="font-size:var(--fs-s)">' + esc(t("tabCompletes")) + "</span></div>" +
-      '<div class="fhth-console"></div><div class="fhth-cmdhost"></div></div>' +
-      '<div class="fhth-card" style="margin-top:16px"><div class="fhth-cardhead"><h2>fhem.log</h2><div class="sp"></div><span class="fhth-chip">' + esc(t("level")) + ' <b class="fhth-verbose"></b></span></div><div class="fhth-minilog"></div></div></div></div>';
+      '<div class="fhth-card"><div class="fhth-cardhead"><h2>fhem.log</h2><div class="sp"></div><span class="fhth-chip">' + esc(t("level")) + ' <b class="fhth-verbose"></b></span></div><div class="fhth-minilog"></div></div></div>';
     var line = null, list = q(".fhth-evlist", box), ltab = "live", chip = "all", paused = false, logLines = [];
     var roomDevs = {};
     (S.list || []).forEach(function (d) { if (lastRoom && String(d.room).split(",").indexOf(lastRoom) >= 0) roomDevs[d.name] = 1; });
