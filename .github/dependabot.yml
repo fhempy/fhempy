@@ -9,6 +9,11 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "daily"
+    ignore:
+      # slixmpp >= 1.9 needs Rust to build and has no armv7 wheels (Raspberry Pi),
+      # newer releases need Python >= 3.13. nefit stays on the pure Python 1.8.6.
+      - dependency-name: "slixmpp"
+        versions: [">=1.9"]
   - package-ecosystem: "pip"
     # locked tools of the CI workflows (tox)
     directory: "/.github/requirements"
