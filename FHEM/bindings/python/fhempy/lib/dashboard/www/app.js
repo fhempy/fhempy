@@ -397,6 +397,36 @@
   }
   function send(m) { if (S.ws && S.connected) { S.ws.send(JSON.stringify(m)); return true; } return false; }
 
+  // The server only sends the numbers (watt, temperatures ...) of tiles this
+  // page shows and nothing while it is hidden (phone locked, other tab). It
+  // sends what changed meanwhile as soon as the page tells a new view.
+  function currentView() {
+    if (document.hidden) { return { type: "view", visible: false }; }
+    // lists and overviews use the tiles of all rooms
+    var room = String(S.tab).indexOf("room:") === 0, wide = !(room || S.tab === "home" || S.tab === "history" || S.tab === "cameras") ||
+      S.arrange || S.edit || S.ring || S.tour || !(S.tablet && S.tablet.place) || (S.sheet && !S.sheet.id);
+    if (wide) { return { type: "view" }; }
+    var ids = {};
+    // the screensaver covers the page
+    if (!S.saver) {
+      Array.prototype.forEach.call(app.querySelectorAll("[data-tile]"), function (el) { ids[el.getAttribute("data-tile")] = true; });
+      if (S.sheet) { ids[S.sheet.id] = true; }
+    }
+    return { type: "view", ids: Object.keys(ids).sort(), climate: !room || !!S.saver || !!S.camView };
+  }
+  var viewTimer = 0;
+  function tellView() {
+    // no timer in a hidden page, browsers slow them down
+    if (document.hidden) { sendView(); return; }
+    if (!viewTimer) { viewTimer = setTimeout(sendView, 0); }
+  }
+  function sendView() {
+    clearTimeout(viewTimer); viewTimer = 0;
+    if (!S.connected) { return; }
+    var view = currentView(), key = JSON.stringify(view);
+    if (key !== S.viewKey && send(view)) { S.viewKey = key; }
+  }
+
   function handle(m) {
     if (m.type === "unknown") {
       store("dashToken", null); S.token = null; S.ws = null;
@@ -407,7 +437,7 @@
       if (m.tablet) { S.tablet = m.tablet; }
       S.rooms = m.rooms; S.tiles = m.tiles; S.scenes = m.scenes; S.header = m.header || {}; checkNotices();
       S.pending = {};
-      if (m.type === "welcome") { S.connected = true; S.retry = 0; if (!S.tab) { S.tab = startTab(); } wakeLock(); checkBuild(m.build); if (!(S.tablet && S.tablet.readonly)) { send({ type: "assistant_status" }); } }
+      if (m.type === "welcome") { S.connected = true; S.retry = 0; if (!S.tab) { S.tab = startTab(); } wakeLock(); checkBuild(m.build); S.viewKey = null; tellView(); if (!(S.tablet && S.tablet.readonly)) { send({ type: "assistant_status" }); } }
       render(); loadSparks(true); tapHint(); return;
     }
     if (m.type === "rooms_setup") {
@@ -420,6 +450,14 @@
       S.tiles[m.tile.id] = m.tile; delete S.pending[m.tile.id];
       if (layout().accent === "lamps" && isLight(m.tile)) { applyAccent(); }
       updateTile(m.tile.id); if (S.sheet && (S.sheet.id === m.tile.id || S.sheet.room || S.sheet.overview || S.sheet.routine || S.sheet.xmas) && !S.sliding && !chartActive) { renderSheet(); }
+      return;
+    }
+    if (m.type === "tiles") {
+      // what changed while this page didn't show it: draw once, not per tile
+      m.tiles.forEach(function (tl) { S.tiles[tl.id] = tl; delete S.pending[tl.id]; });
+      if (layout().accent === "lamps") { applyAccent(); }
+      if (S.tab === "home") { if (m.tiles.length) { updateTile(m.tiles[0].id); } } else { m.tiles.forEach(function (tl) { updateTile(tl.id); }); }
+      if (S.sheet && !S.sliding && !chartActive) { renderSheet(); }
       return;
     }
     if (m.type === "header") {
@@ -1131,6 +1169,7 @@
     if (S.arrange) { el.innerHTML = arrangeHtml(); } else if (S.tab === "home") { el.innerHTML = homeHtml(); homeCamsSync(); } else if (S.tab === "history") { el.innerHTML = historyHtml(); } else if (S.tab === "cameras") { el.innerHTML = camerasHtml(); camSnaps(); } else { el.innerHTML = roomHtml(roomByName(S.tab.slice(5))); }
     el.scrollTop = top;
     S.shownTab = S.tab;
+    tellView();
   }
 
   function leaveHtml() {
@@ -1780,7 +1819,7 @@
 
   // ---------- details sheet ----------
   function openSheet(id) { S.sheet = { id: id }; renderSheet(); loadHistory(id); }
-  function closeSheet() { S.sheet = null; S.sliding = false; var d = document.getElementById("sheet"); if (d) { d.parentNode.removeChild(d); } }
+  function closeSheet() { S.sheet = null; S.sliding = false; var d = document.getElementById("sheet"); if (d) { d.parentNode.removeChild(d); } tellView(); }
   function loadHistory(id) {
     if (!S.header.timeline) { return; }
     api("api/history?id=" + encodeURIComponent(id)).then(function (data) {
@@ -1802,6 +1841,7 @@
   }
   function renderSheet() {
     if (!S.sheet) { return; }
+    tellView();
     if (S.sheet.settings) { renderSettings(); return; }
     if (S.sheet.batteries) { renderBatteries(); return; }
     if (S.sheet.arrange) { renderPick(); return; }
@@ -3681,10 +3721,11 @@
   }
   function wake() {
     S.lastTouch = Date.now();
-    if (S.saver) { S.saver = false; var el = document.getElementById("saver"); if (el) { el.parentNode.removeChild(el); } }
+    if (S.saver) { S.saver = false; var el = document.getElementById("saver"); if (el) { el.parentNode.removeChild(el); } tellView(); }
   }
   function renderSaver() {
     if (!S.saver) { return; }
+    tellView();
     var el = document.getElementById("saver");
     if (!el) { el = document.createElement("div"); el.id = "saver"; el.className = "ss"; document.body.appendChild(el); }
     var now = new Date(), h = S.header || {}, w = h.weather, items = "";
@@ -3720,7 +3761,10 @@
     if (place() === "couch" || !navigator.wakeLock || lock) { return; }
     navigator.wakeLock.request("screen").then(function (l) { lock = l; l.addEventListener("release", function () { lock = null; }); }).catch(function () { /* not allowed */ });
   }
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { wakeLock(); if (S.token && !S.ws) { connect(); } } });
+  document.addEventListener("visibilitychange", function () {
+    tellView();
+    if (document.visibilityState === "visible") { wakeLock(); if (S.token && !S.ws) { connect(); } }
+  });
 
   function applyTheme() {
     var theme = layout().theme || "auto";
@@ -3866,7 +3910,7 @@
   function endRing(byUser) {
     clearTimeout(S.ringTimer);
     if (!S.ring) { return; }
-    S.ring = null; stopVideo();
+    S.ring = null; tellView(); stopVideo();
     var el = document.getElementById("ring"); if (el) { el.parentNode.removeChild(el); }
     if (byUser === true) { S.lastTouch = Date.now(); }
   }
@@ -3885,6 +3929,7 @@
     } catch (e) { /* no sound */ }
   }
   function renderRing() {
+    tellView();
     var r = S.ring; if (!r) { return; }
     var el = document.getElementById("ring");
     if (!r.full) {
@@ -3941,6 +3986,7 @@
     S.camView = { i: (i + list.length) % list.length }; renderCam();
   }
   function renderCam() {
+    tellView();
     var v = S.camView, list = cameraList(), el = document.getElementById("camview");
     if (!v) { if (el) { el.parentNode.removeChild(el); } closeCamLive(); camSnaps(); return; }
     if (!el) { el = document.createElement("div"); el.id = "camview"; el.className = "camview"; document.body.appendChild(el); }

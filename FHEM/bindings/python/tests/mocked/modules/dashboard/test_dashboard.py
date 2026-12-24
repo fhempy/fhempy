@@ -15,6 +15,7 @@ from fhempy.lib.appliance_monitor import learn
 from fhempy.lib.dashboard import dashboard as dash_module
 from fhempy.lib.dashboard import go2rtc, model
 from fhempy.lib.dashboard.dashboard import clean_layout, dashboard, parse_opener
+from fhempy.lib.dashboard.tablet_view import TabletView
 from fhempy.lib.pkg_installer import check_and_install_dependencies
 
 from . import fake_home
@@ -3213,3 +3214,90 @@ async def test_undefine_during_define_keeps_the_port_free(mocker):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("0.0.0.0", port))
     mock_fhem.attributes.pop(NAME, None)
+
+
+@pytest.mark.asyncio
+async def test_hidden_tablet_gets_changes_when_it_shows_again(module):
+    """A hidden page (phone locked, other tab) gets no tile and header updates.
+    When it shows again it gets the newest state of what changed, other
+    messages always go out."""
+    _, answer = await pair(module)
+    async with aiohttp.ClientSession() as session:
+        ws, welcome = await connect(session, module, answer["token"])
+        assert welcome["type"] == "welcome"
+        await ws.send_json({"type": "view", "visible": False})
+        await asyncio.sleep(0.1)
+        item = module.data["tiles"]["wz_Deckenlicht"]
+        for on in (False, True, False):
+            item["state"] = {**item["state"], "on": on}
+            await module.send_tile(item, {"on"})
+        module.head = {**module.head, "test": 1}
+        await module.send_header()
+        await module.broadcast({"type": "motion", "rooms": ["Flur"]})
+        # only the message which isn't a tile or the header came through
+        assert (await ws.receive_json(timeout=5))["type"] == "motion"
+
+        await ws.send_json({"type": "view"})
+        tiles = await ws.receive_json(timeout=5)
+        assert tiles["type"] == "tiles"
+        assert [t["id"] for t in tiles["tiles"]] == ["wz_Deckenlicht"]
+        assert tiles["tiles"][0]["state"]["on"] is False
+        head = await ws.receive_json(timeout=5)
+        assert head["type"] == "header" and head["header"]["test"] == 1
+
+        # visible again: every change goes out right away
+        await module.send_tile(item, {"on"})
+        assert (await ws.receive_json(timeout=5))["type"] == "tile"
+        await ws.close()
+    await asyncio.sleep(0.1)
+    assert not module.views
+
+
+@pytest.mark.asyncio
+async def test_numbers_only_for_tiles_on_the_page(module):
+    """The watts of a plug in another room are not sent until the tablet shows
+    the plug, on and off always are (counters of all pages)."""
+    _, answer = await pair(module)
+    plug = module.data["tiles"]["ku_Kaffeemaschine"]
+    async with aiohttp.ClientSession() as session:
+        ws, _ = await connect(session, module, answer["token"])
+        await ws.send_json({"type": "view", "ids": ["wz_Deckenlicht"]})
+        await asyncio.sleep(0.1)
+        for power in ("11", "12"):
+            await module.handle_event("ku_Kaffeemaschine", "power", power)
+        assert plug["state"]["power"] == 12
+        view = next(iter(module.views.values()))
+        assert view.kept == {"ku_Kaffeemaschine": {"power"}}
+
+        # shown now: the newest value comes at once
+        await ws.send_json({"type": "view", "ids": ["ku_Kaffeemaschine"]})
+        message = await next_of(ws, "tiles")
+        assert [t["state"]["power"] for t in message["tiles"]] == [12]
+        await module.handle_event("ku_Kaffeemaschine", "power", "13")
+        assert (await next_of(ws, "tile"))["tile"]["state"]["power"] == 13
+        await ws.close()
+
+
+def test_tablet_view_needs():
+    plug = {"id": "plug", "kind": "outlet"}
+    sensor = {"id": "temp", "kind": "temperature"}
+    view = TabletView()
+    # a tablet which doesn't tell what it shows gets everything
+    assert view.needs(plug, {"power"})
+    # home page: climate of the rooms, no watts
+    view.update({"ids": [], "climate": True})
+    assert not view.needs(plug, {"power", "current"})
+    assert view.needs(plug, {"power", "on"})
+    assert view.needs(sensor, {"temperature"})
+    # a room
+    view.update({"ids": ["x"], "climate": False})
+    assert not view.needs(sensor, {"temperature", "seen"})
+    assert view.needs(sensor, {"battery_low"})
+    assert view.needs(sensor, None)
+    # kept back numbers go out with the next real change
+    assert view.keeps_back(plug, {"power"})
+    assert not view.keeps_back(plug, {"on"})
+    assert not view.kept
+    # wrong ids: everything
+    view.update({"ids": "plug"})
+    assert view.ids is None

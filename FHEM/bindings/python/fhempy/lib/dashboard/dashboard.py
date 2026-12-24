@@ -24,7 +24,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..version import __version__
-from . import go2rtc, media, model, views
+from . import go2rtc, media, model, tablet_view, views
 
 DEFAULT_PORT = 8095
 DEFAULT_HTTPS_PORT = 8096
@@ -435,6 +435,7 @@ class dashboard(generic.FhemModule):
         self.pin_fails = {}
         self.pair_fails = []
         self.clients = {}
+        self.views = {}
         self._listening = []
         self._reload_task = None
         self._reload_all = False
@@ -1082,7 +1083,7 @@ class dashboard(generic.FhemModule):
             head = self.make_header()
             if head != self.head:
                 self.head = head
-                await self.broadcast({"type": "header", "header": head})
+                await self.send_header()
             await asyncio.sleep(CALENDAR_INTERVAL)
 
     async def fetch_sun(self):
@@ -1353,11 +1354,12 @@ class dashboard(generic.FhemModule):
             if "fhem" in item["state"]:
                 state["fhem"] = item["state"]["fhem"]
             if state != item["state"]:
+                changed = model.changed_keys(item["state"], state)
                 item["state"] = state
                 if state.get("on") is False and device in self.timers:
                     # switched off by hand or by the timer: the timer is done
                     await self.cancel_timer(item, send=False)
-                await self.send_tile(item)
+                await self.send_tile(item, changed)
                 rooms = model.motion_rooms(item)
                 if rooms:
                     await self.broadcast({"type": "motion", "rooms": rooms})
@@ -1685,7 +1687,7 @@ class dashboard(generic.FhemModule):
         head = self.make_header()
         if head != self.head:
             self.head = head
-            await self.broadcast({"type": "header", "header": head})
+            await self.send_header()
 
     async def learn_preset_art(self, device, info):
         learner = self._preset_learners.get(device)
@@ -1780,11 +1782,45 @@ class dashboard(generic.FhemModule):
         allowed = tablet.get("rooms") or []
         return not allowed or any(r in allowed for r in item["rooms"])
 
-    async def send_tile(self, item):
+    async def send_tile(self, item, changed=None):
+        """send a tile to the tablets which show it. changed: the keys of its
+        state which are different, None if anything may be."""
+        text = None
         for ws, tablet_id in self.connected():
             tablet = self.tablets.get(tablet_id)
-            if tablet is not None and self.allowed_tile(tablet, item):
-                await self.send(ws, {"type": "tile", "tile": item})
+            if tablet is None or not self.allowed_tile(tablet, item):
+                continue
+            view = self.views.get(ws)
+            if view is not None and view.keeps_back(item, changed):
+                continue
+            if text is None:
+                # the same text for all tablets, encoded once
+                text = json.dumps({"type": "tile", "tile": item})
+            await self.send_text(ws, text)
+
+    async def send_header(self):
+        text = None
+        for ws, _ in self.connected():
+            view = self.views.get(ws)
+            if view is not None and not view.visible:
+                view.header = True
+                continue
+            if text is None:
+                text = json.dumps({"type": "header", "header": self.head})
+            await self.send_text(ws, text)
+
+    async def set_view(self, tablet, ws, message):
+        """the tablet tells what it shows now, it gets at once what was kept
+        back and is needed for that"""
+        view = self.views.setdefault(ws, tablet_view.TabletView())
+        view.update(message)
+        tiles = [self.data["tiles"].get(i) for i in view.release(self.data["tiles"])]
+        tiles = [i for i in tiles if i is not None and self.allowed_tile(tablet, i)]
+        if tiles:
+            await self.send(ws, {"type": "tiles", "tiles": tiles})
+        if view.visible and view.header:
+            view.header = False
+            await self.send(ws, {"type": "header", "header": self.head})
 
     # --- doors and gates which may be open at some times ---
 
@@ -2758,6 +2794,7 @@ class dashboard(generic.FhemModule):
         for ws, _ in self.connected():
             await ws.close()
         self.clients = {}
+        self.views = {}
         runners, self.runners = self.runners, []
         for runner in runners:
             await runner.cleanup()
@@ -2782,7 +2819,7 @@ class dashboard(generic.FhemModule):
         head = self.make_header()
         if head != self.head:
             self.head = head
-            await self.broadcast({"type": "header", "header": head})
+            await self.send_header()
 
     async def update_state(self, error=None):
         if error:
@@ -3086,6 +3123,7 @@ class dashboard(generic.FhemModule):
                 await self.handle_message(tablet, message, ws)
         finally:
             self.clients.pop(ws, None)
+            self.views.pop(ws, None)
         return ws
 
     async def greet(self, ws, message):
@@ -3123,6 +3161,8 @@ class dashboard(generic.FhemModule):
             await self.arrange(tablet, message, ws)
         elif kind == "action":
             await self.run_action(tablet, message)
+        elif kind == "view" and ws is not None:
+            await self.set_view(tablet, ws, message)
         elif kind == "bug_info" and ws is not None:
             await self.send(ws, {"type": "bug_info", "info": self.bug_info()})
         elif kind == "notice" and not tablet.get("readonly"):
@@ -3260,6 +3300,13 @@ class dashboard(generic.FhemModule):
             await ws.send_json(message)
         except (ConnectionError, RuntimeError):
             self.clients.pop(ws, None)
+
+    async def send_text(self, ws, text):
+        try:
+            await ws.send_str(text)
+        except (ConnectionError, RuntimeError):
+            self.clients.pop(ws, None)
+            self.views.pop(ws, None)
 
     def bug_info(self):
         """versions and counts for a bug report, nothing personal: no names,
