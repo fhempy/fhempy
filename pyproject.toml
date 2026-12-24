@@ -112,7 +112,7 @@ mitemp-bt = "==0.0.5"
 mytoyota = "==2.2.2"
 opencv-python-headless = "==5.1.0.95"
 # tuya-iot-py-sdk and tuya-device-sharing-sdk use the paho-mqtt 1.x API
-paho-mqtt = "==1.6.1"
+paho-mqtt = "==2.2.0"
 pexpect = "==4.9.0"
 pillow = "==13.0.0"
 playwright = "==1.66.0"
