@@ -98,15 +98,17 @@ its `manifest.json`. One rule or a list of rules:
     and must only import packages fhempy always has.
 - `unique`: identifies the device, or `single: true` if one device is enough
 - `exists`: text searched in the DEF of existing devices of the module (default:
-  `unique`), `false` to always offer the device
-- `define`: define arguments, `params`: arguments the user enters (like the installer)
+  `unique`), `false` to always offer the device. `exists_word: true`: only as a whole
+  word, `plug.local` isn't `tv-plug.local`
+- `define`: define arguments, `params`: arguments the user enters (like the installer).
+  A param with `"if": "{ask_key}"` is shown only if the device has this value
 - `action`: `define` (default), `installer` (opens the module installer, `prefill`
   fills its params) or `set` (`set: {device, command, args}` runs a set on a controller
   device, e.g. Matter pairing; the controller is created if needed)
 
 A `search()` reports devices with `ctx.found(ip=..., title=..., <key>=...)`, helpers are
 `await ctx.udp_broadcast(port, payload, wait)`, `await ctx.udp_listen(ports, wait)` and
-`await ctx.hostname(ip)`. Example: [goodwe/discovery.py](FHEM/bindings/python/fhempy/lib/goodwe/discovery.py).
+`await ctx.hostname(ip)`. `ctx.hash` is for questions to FHEM. Example: [goodwe/discovery.py](FHEM/bindings/python/fhempy/lib/goodwe/discovery.py).
 
 Parts which find devices themselves (e.g. MQTT discovery in `autodiscovery/mqtt.py`) offer them with
 `Engine.running_instance().report(...)`.

@@ -186,3 +186,27 @@ async def test_text_argument_with_named_arguments():
     obj.set_alarm.assert_awaited_once_with(
         {"NAME": "dev"}, {"text": "Door open", "duration": 5}
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dispatcher", [utils.handle_set, utils.handle_get])
+@pytest.mark.parametrize("args,argsh,expected", [
+    # FHEM parseParams splits a URL with a query string at the first "="
+    (["dev", "probe"], {"https://example.org/?a": "1&b=2"},
+     {"url": "https://example.org/?a=1&b=2"}),
+    (["dev", "probe", "https://example.org/?a=1"], {}, {"url": "https://example.org/?a=1"}),
+    (["dev", "probe"], {"url": "https://example.org/?a=1"}, {"url": "https://example.org/?a=1"}),
+])
+async def test_values_with_equal_sign_are_not_named_arguments(dispatcher, args, argsh, expected):
+    obj = SimpleNamespace(handle=AsyncMock())
+    config = {"probe": {"args": ["url"], "argsh": ["url"], "function": "handle"}}
+    await dispatcher(config, obj, {"NAME": "dev"}, args, argsh)
+    obj.handle.assert_awaited_once_with({"NAME": "dev"}, {**expected, "cmd": "probe"})
+
+
+@pytest.mark.asyncio
+async def test_free_text_keeps_words_with_equal_sign():
+    obj = SimpleNamespace(handle=AsyncMock())
+    config = {"say": {"args": ["text"], "text": True, "function": "handle"}}
+    await utils.handle_set(config, obj, {"NAME": "dev"}, ["dev", "say", "Ergebnis"], {"1+1": "2"})
+    obj.handle.assert_awaited_once_with({"NAME": "dev"}, {"text": "Ergebnis 1+1=2", "cmd": "say"})

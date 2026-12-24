@@ -196,19 +196,26 @@ class Proxy(_BaseProxy):
         self.scanner.set_bluetooth_device(self.device)
         client_data.scanner = self.scanner
 
+        # the connection is shared with other modules (core/esphome_api), it
+        # may stay open when the proxy is closed: name -> unsubscribe()
+        self._unsubscribe = {}
         if self.connectable:
-            cli.subscribe_bluetooth_connections_free(
+            self._unsubscribe["free"] = cli.subscribe_bluetooth_connections_free(
                 self.device.async_update_ble_connection_limits
             )
         if flags & BluetoothProxyFeature.FEATURE_STATE_AND_MODE:
-            cli.subscribe_bluetooth_scanner_state(
+            self._unsubscribe["state"] = cli.subscribe_bluetooth_scanner_state(
                 self.scanner.async_update_scanner_state
             )
             self.scanner.set_client(cli)
         if flags & BluetoothProxyFeature.RAW_ADVERTISEMENTS:
 
             def subscribe():
-                return cli.subscribe_bluetooth_le_raw_advertisements(self._on_raw)
+                unsubscribe = cli.subscribe_bluetooth_le_raw_advertisements(
+                    self._on_raw
+                )
+                self._unsubscribe["advertisements"] = unsubscribe
+                return unsubscribe
 
             subscribe()
             if flags & BluetoothProxyFeature.FEATURE_STATE_AND_MODE:
@@ -216,7 +223,9 @@ class Proxy(_BaseProxy):
                 # stale connection holds the subscription for a while
                 self.scanner.set_resubscribe_advertisements(subscribe)
         else:
-            cli.subscribe_bluetooth_le_advertisements(self._on_advertisement)
+            self._unsubscribe["advertisements"] = (
+                cli.subscribe_bluetooth_le_advertisements(self._on_advertisement)
+            )
 
         self._unsetup = self.scanner.async_setup()
         self._unregister = manager.async_register_scanner(self.scanner)
@@ -242,6 +251,13 @@ class Proxy(_BaseProxy):
         self._client_data.disconnect_callbacks.clear()
         self._unregister()
         self._unsetup()
+        for unsubscribe in self._unsubscribe.values():
+            try:
+                unsubscribe()
+            except Exception:
+                # not connected anymore
+                self.logger.debug("Failed to unsubscribe", exc_info=True)
+        self._unsubscribe = {}
 
     # --- advertisements ---
 

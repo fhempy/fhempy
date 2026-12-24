@@ -222,6 +222,34 @@
   ]
  },
  {
+  "module": "esphome_device",
+  "title": "ESPHome device",
+  "name": "esp",
+  "logo": "esphome.png",
+  "rules": [
+   {
+    "search": true,
+    "title": "{title}",
+    "model": "ESPHome {board}",
+    "unique": "{mac}",
+    "exists": "{host}",
+    "exists_word": true,
+    "define": [
+     "{address}",
+     "{key}"
+    ],
+    "params": [
+     {
+      "label": "Encryption key",
+      "help": "API encryption key of the ESPHome YAML (api: encryption: key:)",
+      "if": "{ask_key}"
+     }
+    ],
+    "hint": "{hint}"
+   }
+  ]
+ },
+ {
   "module": "gfprobt",
   "title": "GF Pro irrigation",
   "name": "irrigation",

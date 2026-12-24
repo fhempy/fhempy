@@ -107,52 +107,52 @@
   function css() {
     if ($("#fhempyModulesCss").length) return;
     $("head").append('<style id="fhempyModulesCss">' +
-      "#fhempyModules{max-height:calc(100vh - 170px)!important;overflow-y:auto;font-family:'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;line-height:1.35}" +
+      "#fhempyModules{max-height:calc(100vh - 170px)!important;overflow-y:auto;font-family:var(--font,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif);line-height:1.35}" +
       "#fhempyModules .fmTop{display:flex;align-items:center;gap:12px;margin-bottom:10px}" +
-      "#fhempyModules .fmSearch{flex:1;padding:8px 12px;border-radius:18px;border:1px solid rgba(128,128,128,0.45);font-size:14px;background:transparent;color:inherit}" +
+      "#fhempyModules .fmSearch{flex:1;padding:8px 12px;border-radius:18px;border:1px solid rgba(128,128,128,0.45);font-size:var(--fs-m,14px);background:transparent;color:inherit}" +
       "#fhempyModules .fmChips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}" +
-      "#fhempyModules .fmChip{padding:4px 11px;border-radius:14px;border:1px solid rgba(128,128,128,0.4);cursor:pointer;font-size:13px;user-select:none;white-space:nowrap}" +
+      "#fhempyModules .fmChip{padding:4px 11px;border-radius:14px;border:1px solid rgba(128,128,128,0.4);cursor:pointer;font-size:var(--fs-m,13px);user-select:none;white-space:nowrap}" +
       "#fhempyModules .fmChip.fmActive{background:#4B8BBE;border-color:#4B8BBE;color:#fff}" +
       "#fhempyModules .fmList{max-height:calc(100vh - 330px);overflow-y:auto;padding:2px 4px 4px 2px}" +
-      "#fhempyModules .fmCat{font-weight:600;margin:14px 0 8px;font-size:15px}" +
+      "#fhempyModules .fmCat{font-weight:600;margin:14px 0 8px;font-size:var(--fs-m,15px)}" +
       "#fhempyModules .fmCat:first-child{margin-top:2px}" +
       "#fhempyModules .fmGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:10px}" +
       "#fhempyModules .fmTile{border:1px solid rgba(128,128,128,0.35);border-radius:12px;padding:10px;cursor:pointer;display:flex;gap:10px;align-items:flex-start;transition:transform .15s,box-shadow .15s}" +
       "#fhempyModules .fmTile:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,0.15)}" +
-      "#fhempyModules .fmLogo{position:relative;flex:none;width:44px;height:44px;border-radius:10px;background:#fff;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px rgba(128,128,128,0.25);font-size:24px}" +
+      "#fhempyModules .fmLogo{position:relative;flex:none;width:44px;height:44px;border-radius:10px;background:#fff;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px rgba(128,128,128,0.25);font-size:var(--fs-xl,24px)}" +
       "#fhempyModules .fmLogo img{width:34px;height:34px;object-fit:contain}" +
       "#fhempyModules .fmLogo.fmBig{width:64px;height:64px;border-radius:14px;font-size:36px}" +
       "#fhempyModules .fmLogo.fmBig img{width:50px;height:50px}" +
-      "#fhempyModules .fmBadge{position:absolute;right:-6px;bottom:-5px;background:#4B8BBE;color:#fff;border-radius:50%;width:18px;height:18px;font-size:11px;line-height:18px;text-align:center;border:2px solid #fff}" +
+      "#fhempyModules .fmBadge{position:absolute;right:-6px;bottom:-5px;background:#4B8BBE;color:#fff;border-radius:50%;width:18px;height:18px;font-size:var(--fs-s,11px);line-height:18px;text-align:center;border:2px solid #fff}" +
       "#fhempyModules .fmTitle{font-weight:600}" +
-      "#fhempyModules .fmDesc{font-size:12px;opacity:0.75;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}" +
-      "#fhempyModules .fmDone{font-size:12px;color:#3fa34d;font-weight:600;margin-top:3px}" +
-      "#fhempyModules .fmBtn{display:inline-block;padding:3px 14px;border-radius:12px;background:#4B8BBE;color:#fff;font-size:13px;cursor:pointer;border:none}" +
-      "#fhempyModules .fmBtn.fmBig{padding:7px 22px;font-size:15px;font-weight:600}" +
+      "#fhempyModules .fmDesc{font-size:var(--fs-s,12px);opacity:0.75;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}" +
+      "#fhempyModules .fmDone{font-size:var(--fs-s,12px);color:#3fa34d;font-weight:600;margin-top:3px}" +
+      "#fhempyModules .fmBtn{display:inline-block;padding:3px 14px;border-radius:12px;background:#4B8BBE;color:#fff;font-size:var(--fs-m,13px);cursor:pointer;border:none}" +
+      "#fhempyModules .fmBtn.fmBig{padding:7px 22px;font-size:var(--fs-m,15px);font-weight:600}" +
       "#fhempyModules .fmBtn[disabled]{opacity:0.6;cursor:default}" +
       "#fhempyModules .fmField{margin:10px 0}" +
       "#fhempyModules .fmField label{display:block;font-weight:600;margin-bottom:3px}" +
-      "#fhempyModules .fmField input[type=text],#fhempyModules .fmField input[type=password],#fhempyModules .fmField select{width:100%;margin:0;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid rgba(128,128,128,0.45);font-size:14px;background:transparent;color:inherit}" +
+      "#fhempyModules .fmField input[type=text],#fhempyModules .fmField input[type=password],#fhempyModules .fmField select{width:100%;margin:0;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid rgba(128,128,128,0.45);font-size:var(--fs-m,14px);background:transparent;color:inherit}" +
       "#fhempyModules .fmField select option{color:#000}" +
-      "#fhempyModules .fmHelp{font-size:12px;opacity:0.7;margin-top:2px}" +
+      "#fhempyModules .fmHelp{font-size:var(--fs-s,12px);opacity:0.7;margin-top:2px}" +
       "#fhempyModules .fmMode{display:block;margin:4px 0;cursor:pointer}" +
       "#fhempyModules .fmMode input{margin:0 6px 0 0;vertical-align:-1px}" +
       "#fhempyModules .fmError{color:#d64545;margin-top:8px;white-space:pre-wrap}" +
-      "#fhempyModules .fmOk{color:#3fa34d;font-weight:600;font-size:16px;margin:10px 0}" +
+      "#fhempyModules .fmOk{color:#3fa34d;font-weight:600;font-size:var(--fs-l,16px);margin:10px 0}" +
       "#fhempyModules .fmEmpty{opacity:0.7;margin:20px 0;text-align:center}" +
-      "#fhempyModules .fmPill{display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;font-size:11px;font-weight:600;line-height:17px;vertical-align:1px;white-space:nowrap}" +
+      "#fhempyModules .fmPill{display:inline-block;margin-left:6px;padding:0 7px;border-radius:9px;font-size:var(--fs-s,11px);font-weight:600;line-height:17px;vertical-align:1px;white-space:nowrap}" +
       "#fhempyModules .fmPill.fmNew{background:#3fa34d;color:#fff}" +
       "#fhempyModules .fmPill.fmUpd{background:rgba(75,139,190,0.18);color:#4B8BBE;box-shadow:inset 0 0 0 1px rgba(75,139,190,0.45)}" +
-      "#fhempyModules .fmHint{font-size:12px;opacity:0.7;margin:0 0 6px}" +
-      "#fhempyModules .fmRel{display:flex;align-items:baseline;gap:8px;font-weight:600;margin:16px 0 8px;font-size:14px}" +
+      "#fhempyModules .fmHint{font-size:var(--fs-s,12px);opacity:0.7;margin:0 0 6px}" +
+      "#fhempyModules .fmRel{display:flex;align-items:baseline;gap:8px;font-weight:600;margin:16px 0 8px;font-size:var(--fs-m,14px)}" +
       "#fhempyModules .fmRel:first-child{margin-top:2px}" +
-      "#fhempyModules .fmRel span{font-weight:normal;font-size:12px;opacity:0.65}" +
+      "#fhempyModules .fmRel span{font-weight:normal;font-size:var(--fs-s,12px);opacity:0.65}" +
       "#fhempyModules .fmNews{display:flex;flex-direction:column;gap:8px}" +
       "#fhempyModules .fmNews .fmTile{align-items:flex-start}" +
-      "#fhempyModules .fmChanges{margin:4px 0 0;padding-left:17px;font-size:12px;opacity:0.85}" +
+      "#fhempyModules .fmChanges{margin:4px 0 0;padding-left:17px;font-size:var(--fs-s,12px);opacity:0.85}" +
       "#fhempyModules .fmChanges li{margin:1px 0}" +
       "@media (max-width:600px){#fhempyModules .fmChips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}#fhempyModules .fmHint{display:none}}" +
-      "#fhempyModules .fmMeta{font-size:12px;opacity:0.65;margin-top:2px}" +
+      "#fhempyModules .fmMeta{font-size:var(--fs-s,12px);opacity:0.65;margin-top:2px}" +
       "@keyframes fmSpin{to{transform:rotate(360deg)}}" +
       "#fhempyModules .fmSpin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #fff;border-top-color:transparent;animation:fmSpin 1s linear infinite;vertical-align:-2px;margin-right:6px}" +
       "</style>");
@@ -358,9 +358,9 @@
     $("#fhempyModules").html(
       '<div><a href="#" class="fmBack">' + esc(t("back")) + "</a></div>" +
       '<div style="display:flex;gap:14px;align-items:center;margin:12px 0">' + logo(m, true) +
-      '<div><div class="fmTitle" style="font-size:18px">' + esc(m.title) + "</div>" +
-      '<div style="font-size:13px;opacity:0.8">' + esc(m.description) + "</div>" +
-      '<div style="font-size:12px;margin-top:3px"><a href="' + docs + m.id + '" target="_blank">' + esc(t("docs")) + "</a> · " +
+      '<div><div class="fmTitle" style="font-size:var(--fs-l,18px)">' + esc(m.title) + "</div>" +
+      '<div style="font-size:var(--fs-m,13px);opacity:0.8">' + esc(m.description) + "</div>" +
+      '<div style="font-size:var(--fs-s,12px);margin-top:3px"><a href="' + docs + m.id + '" target="_blank">' + esc(t("docs")) + "</a> · " +
       esc(t("module")) + " " + esc(m.id) + "</div>" + last + existing + "</div></div>" +
       '<div class="fmForm">' + modes +
       '<div class="fmField"><label for="fmName">' + esc(t("devName")) + '</label><input id="fmName" type="text" value="' +
@@ -436,7 +436,7 @@
       '<div class="fmOk">✓ ' + esc(t("isSetUp", { t: m.title })) + "</div>" +
       "<div>" + t("created", { n: esc(name) }) + (m.category == "bt" || m.id == "matter" || m.id == "zigbee2mqtt" ?
         esc(t("firstStart")) : ".") + "</div>" +
-      '<div style="margin-top:6px;font-size:13px"><a href="' + docs + m.id + '" target="_blank">' + esc(t("whatCan", { t: m.title })) + "</a></div></div>");
+      '<div style="margin-top:6px;font-size:var(--fs-m,13px)"><a href="' + docs + m.id + '" target="_blank">' + esc(t("whatCan", { t: m.title })) + "</a></div></div>");
     buttons([
       { text: t("open", { n: name }), click: function () { location.href = FW_root + "?detail=" + encodeURIComponent(name); } },
       { text: t("another"), click: renderMain },

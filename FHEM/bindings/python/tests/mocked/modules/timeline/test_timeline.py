@@ -17,6 +17,7 @@ from fhempy.lib.timeline.timeline import (
     SKIP_EVENTS,
     matches,
     parse_rules,
+    thin_out,
     timeline,
     visible_rows,
 )
@@ -548,8 +549,12 @@ def test_old_database_is_moved_in_chunks(tmp_path):
     )
     before = all_queries(store, now)
     assert [row[3] for row in before[0]] == ["open", "closed", "open"]
-    assert before[3] == (7, [("hall", "rssi", 6, "9"), ("hall", "temperature", 1, "20")])
+    assert before[3] == (
+        7,
+        [("hall", "rssi", 6, "9"), ("hall", "temperature", 1, "20")],
+    )
     assert before[4][0] == (now - 10, "rssi", "9")
+
     # a few rows per step, the answers stay the same meanwhile
     # other modules (doif_editor history, habits import) read the view
     def other_module():
@@ -572,9 +577,7 @@ def test_old_database_is_moved_in_chunks(tmp_path):
             break
     assert steps == [3, 3, 2, 0]
     assert not store.needs_migration()
-    tables = {
-        row[0] for row in store._db.execute("SELECT name FROM sqlite_master")
-    }
+    tables = {row[0] for row in store._db.execute("SELECT name FROM sqlite_master")}
     assert "events" not in tables and "events_story" not in tables
     store.compact()
     assert all_queries(store, now) == before
@@ -940,6 +943,19 @@ def test_why_find_and_text():
     assert why.cause(None) is None
 
 
+def test_why_find_quick_commands():
+    off = (100.0, "light1", "off", "user", "FHEMWEB", "WEB", "")
+    on = (101.0, "light1", "on", "auto", "notify", "n_hall", "hall: motion")
+    dim = (110.0, "light1", "pct 50", "auto", "at", "at_dim", "timer")
+    indexed = why.index([off, on, dim])
+    # not the command which came after the change
+    assert why.find(indexed, "light1", 100.01) == off
+    # a slow device confirms both after the second command
+    assert why.find(indexed, "light1", 102, "off") == off
+    assert why.find(indexed, "light1", 103, "on") == on
+    assert why.find(indexed, "light1", 111, "dimmed") == dim
+
+
 def test_why_attach_and_chain():
     doif = (100.0, "light1", "on", "auto", "DOIF", "di_hall", "hall: motion")
     entries = [
@@ -970,7 +986,7 @@ def test_why_attach_and_chain():
     steps = why.chain(
         "light1",
         101.0,
-        lambda d, ts: actions.get(d),
+        lambda d, ts, value: actions.get(d),
         lambda d, before: changes.get(d) if changes.get(d)[0] < before else None,
         INFOS,
     )
@@ -1195,4 +1211,100 @@ async def test_slow_gets_are_prepared_in_background(mocker, tmp_path, monkeypatc
     assert await module.Set(hash, ["tls", "hide", "door:state"], {}) is None
     await module.Get(hash, ["tls", "entries", old, old], {})
     assert len(calls) == 4
+    await module.Undefine(hash)
+
+
+def test_thin_out():
+    few = [(i, str(i)) for i in range(10)]
+    assert thin_out(few) == few
+    # a short peak stays
+    many = [(i, "500" if i == 7777 else str(i % 3)) for i in range(20_000)]
+    thin = thin_out(many, 100)
+    assert len(thin) <= 102
+    assert (7777, "500") in thin
+    assert thin == sorted(thin)
+    words = [(i, "on" if i % 2 else "off") for i in range(20_000)]
+    thin = thin_out(words, 100)
+    assert len(thin) <= 102
+    assert thin[0] == words[0]
+    assert thin[-1] == words[-1]
+    assert len(thin_out([(5, "1")] * 3000)) == 1
+
+
+@pytest.mark.asyncio
+async def test_history_for_curves(mocker, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    mock_fhem.readings.pop("tlh", None)
+    mock_fhem.attributes["tlh"] = {"skip_events": "^hall:humidity:.*"}
+    mocker.patch.object(fhem, "sendCommandHash", FakeFhem().send)
+    module = timeline(logger)
+    hash = {"NAME": "tlh", "FHEMPYTYPE": "timeline"}
+
+    async def history(reading, start, end):
+        args = ["tlh", "history", reading, str(start), str(end)]
+        for _ in range(100):
+            data = json.loads(await module.Get(hash, args, {}))
+            if "loading" not in data:
+                return data
+            await asyncio.sleep(0.05)
+        raise AssertionError("no answer")
+
+    await module.Define(hash, ["tlh", "fhempy", "timeline"], {})
+    for _ in range(100):
+        if mock_fhem.readings["tlh"].get("state") == "recording":
+            break
+        await asyncio.sleep(0.05)
+    now = int(time.time())
+    hour = now // 3600 * 3600
+    day = 86400
+    event = "hall", "temperature"
+    # 40 days of hourly values, single events of the last 14 days
+    hourly = {
+        (hour - i * 3600, *event): ["climate", 20, 22, 84, 4, 21]
+        for i in range(40 * 24)
+    }
+    events = [
+        (hour - i * 3600 + 60, *event, "21.5", "trend", "climate")
+        for i in range(14 * 24)
+    ]
+    events += [
+        (now - 20 * day, "door", "state", "open", "story", "security"),
+        (now - 10 * day, "door", "state", "closed", "story", "security"),
+    ]
+    module.store.add(events, hourly, {})
+    recorded = json.loads(await module.Get(hash, ["tlh", "recorded", "hall"], {}))
+    assert recorded["readings"] == ["temperature"]
+    assert re.search(recorded["skip"], "hall:humidity: 50")
+    assert not re.search(recorded["skip"], "hall:temperature: 21")
+
+    # a day: single values and the one before, no hours
+    data = await history("hall:temperature", now - day, now)
+    assert data["hours"] == []
+    assert 24 <= len(data["values"]) <= 27
+    assert data["values"][0][0] < now - day
+    assert data["since"] == hour - (40 * 24 - 1) * 3600
+    # 30 days: hours with min, max and average, then the single values
+    data = await history("hall:temperature", now - 30 * day, now)
+    assert data["hours"][0][1:] == [20, 22, 21]
+    assert data["hours"][-1][0] < data["values"][0][0]
+    assert len(data["hours"]) + len(data["values"]) == pytest.approx(720, abs=3)
+    # states are kept as long as the story
+    data = await history("door:state", now - 15 * day, now)
+    assert [value for _, value in data["values"]] == ["open", "closed"]
+    assert data["hours"] == []
+    assert await history("door:other", now - day, now) == {
+        "since": None,
+        "values": [],
+        "hours": [],
+    }
+    assert "error" in await history("door:state", "x", now)
+    assert "error" in await history("door", now - day, now)
+    # too many events for a month: the hours of all days
+    many = [(now - 3 * day + i, *event, "21", "trend", "climate") for i in range(6000)]
+    module.store.add(many, {}, {})
+    module.invalidate()
+    data = await history("hall:temperature", now - 30 * day, now)
+    assert data["values"] == []
+    assert len(data["hours"]) >= 720
     await module.Undefine(hash)

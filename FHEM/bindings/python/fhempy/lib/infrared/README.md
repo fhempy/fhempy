@@ -16,6 +16,9 @@ define ir_livingroom fhempy infrared ir-proxy.local
 define ir_livingroom fhempy infrared 192.168.1.60 <encryption key>
 ```
 
+Other sensors and relays of the same ESP: define an [esphome_device](../esphome_device/README.md) too, both share one
+connection.
+
 ### ESPHome YAML (ESPHome 2026.1 or newer)
 
 ```yaml

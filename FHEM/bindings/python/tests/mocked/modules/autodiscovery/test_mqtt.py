@@ -469,3 +469,28 @@ async def test_zigbee_pairing_set_only_while_running(mocker):
     device.engine.mqtt.permit_join = mocker.AsyncMock(return_value="")
     await device.set_zigbeePairing(device.hash, {"mode": "off"})
     device.engine.mqtt.permit_join.assert_awaited_once_with(False)
+
+
+@pytest.mark.asyncio
+async def test_esp_without_mqtt_is_not_offered_again(engine, fhem_calls, mocker):
+    """changed over to esphome_device: the ESP still publishes its MQTT discovery"""
+    from fhempy.lib.esphome_device import mqtt_switch
+
+    native = mocker.patch.object(
+        mqtt_switch, "native_device", mocker.AsyncMock(return_value="plug")
+    )
+    payload = {
+        "device": {"identifiers": "aabbcc001122", "name": "Plug"},
+        "name": "Relay",
+        "state_topic": "plug/switch/relay/state",
+        "command_topic": "plug/switch/relay/command",
+    }
+    await engine.mqtt.handle_message(
+        BROKER, "homeassistant/switch/plug/relay/config", json.dumps(payload).encode()
+    )
+    candidate = engine.candidates["mqtt:aabbcc001122"]
+    assert candidate["status"] != STATUS_NEW and candidate["device"] == "plug"
+    assert native.await_args.args[1] == "aabbcc001122"
+    # its attributes aren't replaced by the ones of MQTT
+    assert "without MQTT" in await engine.recreate(candidate["id"])
+    assert mock_fhem.command_attr == []

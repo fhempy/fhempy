@@ -21,7 +21,7 @@ def fake_load(monkeypatch, results):
     """measure() returns the next entry of results, the last one repeats."""
     calls = []
 
-    async def measure(with_loadavg=False):
+    async def measure(with_loadavg=False, probe=None):
         calls.append(with_loadavg)
         await asyncio.sleep(0)
         return results[min(len(calls) - 1, len(results) - 1)]
@@ -238,3 +238,58 @@ async def test_environment_turns_it_off(monkeypatch):
     gate.begin()
     assert await gate.turn("dev", "helloworld") is None
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_slow_fhem_answer_counts_as_busy(monkeypatch):
+    """FHEM busy on one CPU of several doesn't show in the system load, its
+    late answer to a ping does."""
+    monkeypatch.setattr(startup_gate, "evaluate", lambda *args, **kwargs: [])
+
+    async def slow():
+        return 7.4
+
+    async def fast():
+        return 0.05
+
+    assert await startup_gate.measure(probe=slow) == ["fhem busy 7400ms"]
+    assert await startup_gate.measure(probe=fast) == []
+    assert await startup_gate.measure() == []
+
+
+@pytest.mark.asyncio
+async def test_fhem_without_answer_counts_as_busy(monkeypatch):
+    monkeypatch.setattr(startup_gate, "evaluate", lambda *args, **kwargs: [])
+    monkeypatch.setattr(startup_gate, "FHEM_PROBE_TIMEOUT", 0.05)
+    monkeypatch.setattr(startup_gate, "FHEM_SLOW", 0.01)
+
+    async def hangs():
+        await asyncio.sleep(10)
+
+    async def closed():
+        raise ConnectionError("closed")
+
+    assert await startup_gate.measure(probe=hangs) == ["fhem busy 50ms"]
+    # no connection: nothing to wait for
+    assert await startup_gate.measure(probe=closed) == []
+
+
+@pytest.mark.asyncio
+async def test_gate_waits_for_busy_fhem(monkeypatch):
+    monkeypatch.setattr(startup_gate, "evaluate", lambda *args, **kwargs: [])
+    latencies = [5.0, 5.0, 4.0, 0.1]
+    probes = []
+
+    async def probe():
+        probes.append(1)
+        return latencies[min(len(probes) - 1, len(latencies) - 1)]
+
+    reports = []
+    gate = startup_gate.StartupGate()
+    gate.begin(reports.append, probe)
+    token = await asyncio.wait_for(gate.turn("dev", "helloworld"), 1)
+    assert gate.staged
+    assert token is not None
+    gate.done(token)
+    assert len(probes) == 4
+    assert any("waiting for lower system load (fhem)" in r for r in reports)
