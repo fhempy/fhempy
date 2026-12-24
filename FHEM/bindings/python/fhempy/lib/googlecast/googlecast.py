@@ -66,6 +66,90 @@ def stop_browser(browser):
     browser.host_browser.join()
 
 
+# pychromecast polls every cast speaker found via mDNS over two new HTTPS
+# connections every 30 s, as a fallback for speakers and speaker groups
+# whose mDNS announcements are missed. mDNS finds them right away, the
+# fallback every 5 minutes is enough and saves the TLS handshakes.
+HOST_POLL_INTERVAL = 300
+pychromecast.discovery.HOSTLISTENER_CYCLE_TIME = HOST_POLL_INTERVAL
+
+
+class SharedDiscovery:
+    """One cast discovery for all googlecast devices of this fhempy.
+
+    Every CastBrowser has its own HostBrowser thread which polls every cast
+    speaker found via mDNS every 30 s with two new HTTPS connections. With
+    one browser per googlecast device, n devices polled every speaker n times
+    (n TLS handshakes per speaker and poll). Now there is one browser, each
+    device subscribes with its cast name and gets its Chromecast object.
+    """
+
+    _instance = None
+    _lock = threading.Lock()
+
+    def __init__(self, zconf):
+        self._zconf = zconf
+        self._subscribers = {}
+        self._served = set()
+        self.browser = pychromecast.discovery.CastBrowser(
+            pychromecast.discovery.SimpleCastListener(self._found), zconf
+        )
+
+    @classmethod
+    def subscribe(cls, zconf, key, name, callback):
+        """callback(chromecast) once the cast device called name is found"""
+        with cls._lock:
+            shared = cls._instance
+            if shared is None:
+                shared = cls._instance = SharedDiscovery(zconf)
+                start = True
+            else:
+                start = False
+            shared._subscribers[key] = (name, callback)
+            shared._served.discard(key)
+            known = list(shared.browser.devices)
+        if start:
+            shared.browser.start_discovery()
+        for uuid in known:
+            shared._found(uuid, None)
+
+    @classmethod
+    def unsubscribe(cls, key):
+        """stops the discovery (blocking) after the last device is gone"""
+        with cls._lock:
+            shared = cls._instance
+            if shared is None or key not in shared._subscribers:
+                return
+            del shared._subscribers[key]
+            shared._served.discard(key)
+            if shared._subscribers:
+                return
+            cls._instance = None
+        stop_browser(shared.browser)
+
+    def _found(self, uuid, _service):
+        info = self.browser.devices.get(uuid)
+        if info is None:
+            return
+        with self._lock:
+            wanted = [
+                (key, callback)
+                for key, (name, callback) in self._subscribers.items()
+                if key not in self._served and same_name(info.friendly_name, name)
+            ]
+            self._served.update(key for key, _ in wanted)
+        for key, callback in wanted:
+            try:
+                callback(
+                    pychromecast.get_chromecast_from_cast_info(
+                        info, self._zconf, tries=None, retry_wait=5, timeout=5
+                    )
+                )
+            except PyChromecastError:
+                with self._lock:
+                    self._served.discard(key)
+
+
 def same_name(found, wanted):
     """Cast names are compared without case and surrounding spaces"""
     if found is None or wanted is None:
@@ -208,10 +292,11 @@ class googlecast(generic.FhemModule):
         else:
             return 'Usage: define my_fhempy_cast fhempy googlecast "Living Room"'
 
-        if self.browser:
-            utils.run_blocking_task(functools.partial(stop_browser, self.browser))
+        # a redefine subscribes again with the same key (startDiscovery),
+        # which replaces the old cast name and finds the device again
         if self.cast:
             utils.run_blocking_task(functools.partial(self.cast.disconnect))
+            self.cast = None
 
         await fhem.readingsBeginUpdate(hash)
         await fhem.readingsBulkUpdateIfChanged(hash, "state", "offline")
@@ -227,7 +312,10 @@ class googlecast(generic.FhemModule):
         await super().Undefine(hash)
         try:
             if self.browser:
-                utils.run_blocking_task(functools.partial(stop_browser, self.browser))
+                self.browser = None
+                utils.run_blocking_task(
+                    functools.partial(SharedDiscovery.unsubscribe, id(self))
+                )
             if self.cast:
                 utils.run_blocking_task(functools.partial(self.cast.disconnect))
             if self.tts_server:
@@ -796,14 +884,16 @@ class googlecast(generic.FhemModule):
 
         self.logger.debug("Start discovery")
         zc = zeroconf.get_instance(self.logger).get_zeroconf()
-        self.browser = pychromecast.get_chromecasts(
-            blocking=False,
-            tries=None,
-            retry_wait=5,
-            timeout=5,
-            callback=castFound,
-            zeroconf_instance=zc,
+        await utils.run_blocking(
+            functools.partial(
+                SharedDiscovery.subscribe,
+                zc,
+                id(self),
+                self.hash["CASTNAME"],
+                castFound,
+            )
         )
+        self.browser = True
 
     # THREADING: this function is called by run_once pychromecast thread
     def new_connection_status(self, status):
