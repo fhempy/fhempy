@@ -40,7 +40,7 @@
     apSayWasher: "Die Waschmaschine ist fertig.", apSayDryer: "Der Trockner ist fertig.", apSayDishwasher: "Die Spülmaschine ist fertig.",
     apByTip: "Die Meldung verschwindet auch von selbst, sobald {name} etwas meldet.", apClose: "Schließen", apDoneNow: "gerade eben",
     apSettings: "Waschmaschine & Co.", apSettingsValue: "{n} Geräte", apSettingsNone: "noch keine erkannt", apSettingsLead: "Ist ein Gerät fertig, zeigen die Tablets das 10 Minuten lang groß an, bis jemand auf Erledigt tippt. Ein Gerät kann die Meldung auch von selbst erledigen, z. B. der Türkontakt der Waschmaschine oder ein Bewegungsmelder im Raum. Gilt für alle Tablets.",
-    apNoKnown: "Noch keine Waschmaschine, kein Trockner und keine Spülmaschine bekannt. Läuft an einer Steckdose mit Strommessung ein langes Programm, fragt das Tablet, was dort hängt.",
+    apProgNames: "Programme benennen", apProgNamesN: "{n} Programme benennen", apProgram: "Programm {n}", apProgNow: "dieses", apProgInfo: "{n}× gelernt · ca. {t} min", apProgHint: "Name, z. B. Baumwolle 60", apProgLead: "Die Programme lernt das Gerät selbst. Gib ihnen Namen, dann steht hier, in FHEM und in der Benachrichtigung zum Beispiel „Baumwolle 60“ statt „Programm 2“. Leer: wieder ohne Namen.", apProgNone: "Noch kein Programm gelernt.", apNoKnown: "Noch keine Waschmaschine, kein Trockner und keine Spülmaschine bekannt. Läuft an einer Steckdose mit Strommessung ein langes Programm, fragt das Tablet, was dort hängt.",
     apBy: "Erledigt durch", apByNone: "Nur mit dem Erledigt-Knopf", apBySuggest: "Vorschläge", apBySensors: "Kontakte und Bewegungsmelder", apByOther: "Weitere Geräte",
     speak: "Ansage", speakLead: "Sagt laut, wenn Waschmaschine & Co. fertig sind", speakTest: "Probe", speakNone: "Dieser Browser kann nicht sprechen",
     smoke: "Rauchmelder", water: "Wassermelder", calm: "ruhig", smokeNow: "Rauch!", waterNow: "Wasser!", alSmoke: "Rauchalarm", alWater: "Wasseralarm", alIntrusion: "Einbruchalarm", alAlarm: "Alarm", alMute: "Ton aus", alSound: "Ton an", alHide: "Ausblenden", alShow: "Anzeigen", alSystemOff: "Alarmanlage aus",
@@ -146,7 +146,7 @@
     apSayWasher: "The washing machine is done.", apSayDryer: "The dryer is done.", apSayDishwasher: "The dishwasher is done.",
     apByTip: "The message also goes away by itself as soon as {name} reports something.", apClose: "Close", apDoneNow: "just now",
     apSettings: "Washing machine & co.", apSettingsValue: "{n} appliances", apSettingsNone: "none found yet", apSettingsLead: "When an appliance is done, the tablets show it large for 10 minutes until somebody taps Done. A device can also set it to done by itself, e.g. the door contact of the washing machine or a motion sensor in the room. For all tablets.",
-    apNoKnown: "No washing machine, dryer or dishwasher known yet. When a long program runs on a plug which measures power, the tablet asks what is plugged in.",
+    apProgNames: "Name programs", apProgNamesN: "Name {n} programs", apProgram: "Program {n}", apProgNow: "this one", apProgInfo: "learned {n}× · about {t} min", apProgHint: "Name, e.g. Cotton 60", apProgLead: "The appliance learns its programs by itself. Give them names, then the dashboard, FHEM and the notification show e.g. “Cotton 60” instead of “Program 2”. Empty: no name again.", apProgNone: "No program learned yet.", apNoKnown: "No washing machine, dryer or dishwasher known yet. When a long program runs on a plug which measures power, the tablet asks what is plugged in.",
     apBy: "Done by", apByNone: "Only with the Done button", apBySuggest: "Suggestions", apBySensors: "Contacts and motion sensors", apByOther: "More devices",
     speak: "Announcement", speakLead: "Says out loud when the washing machine & co. are done", speakTest: "Test", speakNone: "This browser cannot speak",
     smoke: "Smoke detector", water: "Water detector", calm: "calm", smokeNow: "Smoke!", waterNow: "Water!", alSmoke: "Smoke alarm", alWater: "Water alarm", alIntrusion: "Intrusion alarm", alAlarm: "Alarm", alMute: "Sound off", alSound: "Sound on", alHide: "Hide", alShow: "Show", alSystemOff: "Alarm system off",
@@ -1790,7 +1790,7 @@
   function sheetShell(inner, cls) {
     var d = document.getElementById("sheet");
     if (!d) { d = document.createElement("div"); d.id = "sheet"; d.className = "dim"; document.body.appendChild(d); }
-    var old = d.firstChild, top = old ? old.scrollTop : 0, key = JSON.stringify([S.sheet && S.sheet.id, S.sheet && S.sheet.settings, S.sheet && S.sheet.page, S.sheet && S.sheet.batteries, S.sheet && S.sheet.arrange, S.sheet && S.sheet.rename, S.sheet && S.sheet.addto, S.sheet && S.sheet.people, S.sheet && S.sheet.room, S.sheet && S.sheet.overview, S.sheet && S.sheet.routine, S.sheet && S.sheet.weather, S.sheet && S.sheet.energy, S.sheet && S.sheet.pin !== undefined]);
+    var old = d.firstChild, top = old ? old.scrollTop : 0, key = JSON.stringify([S.sheet && S.sheet.id, S.sheet && S.sheet.settings, S.sheet && S.sheet.page, S.sheet && S.sheet.batteries, S.sheet && S.sheet.arrange, S.sheet && S.sheet.rename, S.sheet && S.sheet.approg, S.sheet && S.sheet.addto, S.sheet && S.sheet.people, S.sheet && S.sheet.room, S.sheet && S.sheet.overview, S.sheet && S.sheet.routine, S.sheet && S.sheet.weather, S.sheet && S.sheet.energy, S.sheet && S.sheet.pin !== undefined]);
     if (d.getAttribute("data-key") === key && old) {
       // the same sheet again (new values): keep the box, so it doesn't pop up again and flicker
       old.className = "sheet " + (cls || ""); old.innerHTML = inner; old.scrollTop = top;
@@ -1806,6 +1806,7 @@
     if (S.sheet.batteries) { renderBatteries(); return; }
     if (S.sheet.arrange) { renderPick(); return; }
     if (S.sheet.rename) { renderRename(); return; }
+    if (S.sheet.approg) { renderApPrograms(); return; }
     if (S.sheet.people) { renderPeople(); return; }
     if (S.sheet.room) { renderRoomPop(); return; }
     if (S.sheet.overview) { renderOverview(); return; }
@@ -2527,7 +2528,7 @@
     var a = (S.header && S.header.appliances) || {}, now = Date.now() / 1000, rows = "", ro = S.tablet && S.tablet.readonly;
     shownList(a.done).forEach(function (d) {
       rows += '<div class="row apdone"><div class="ic" style="background:#34D39926;color:#34D399">' + I("washer") + '</div><div class="t"><b>' + esc(t(AP_DONE[d.what])) + "</b><span>" +
-        esc([d.name, t("apAgo", { t: minutesText(now - d.at) })].join(" · ")) + "</span></div>" + (ro ? "" : '<button class="pill" data-applseen="' + esc(d.id) + '">' + I("check", 18) + " " + esc(t("apSeen")) + "</button>") + "</div>";
+        esc([d.name, apProgLabel(d), t("apAgo", { t: minutesText(now - d.at) })].filter(Boolean).join(" · ")) + "</span></div>" + apProgButton(d, ro) + (ro ? "" : '<button class="pill" data-applseen="' + esc(d.id) + '">' + I("check", 18) + " " + esc(t("apSeen")) + "</button>") + "</div>";
     });
     shownList(a.running).forEach(function (r) {
       // end: predicted from the learned programs, typical: median of the last ones
@@ -2536,8 +2537,8 @@
       var idle = r.idle && now - r.idle >= 60;
       var leftText = idle ? t("apIdle", { t: minutesText(now - r.idle) }) : r.new ? t("apNew") : left === null ? "" : left > 120 ? t("apLeft", { t: minutesText(left) }) + " · " + t("apEnd", { t: clockText(new Date((r.since + total) * 1000)) }) : t("apAlmost");
       rows += '<div class="row aprun"><div class="ic" style="background:#4DA3FF26;color:#4DA3FF">' + I("washer") + '</div><div class="t"><b>' + esc(t(AP_NAME[r.what])) + "</b><span>" +
-        esc([t("apRuns", { t: minutesText(ran) }), leftText].filter(Boolean).join(" · ")) + "</span>" +
-        (frac !== null ? '<div class="apbar"><i style="width:' + Math.round(frac * 100) + '%"></i></div>' : "") + "</div></div>";
+        esc([apProgLabel(r), t("apRuns", { t: minutesText(ran) }), leftText].filter(Boolean).join(" · ")) + "</span>" +
+        (frac !== null ? '<div class="apbar"><i style="width:' + Math.round(frac * 100) + '%"></i></div>' : "") + "</div>" + apProgButton(r, ro) + "</div>";
     });
     if (!ro) {
       shownList(a.ask).forEach(function (q) {
@@ -2549,6 +2550,49 @@
       });
     }
     return rows ? '<div class="leave appl">' + rows + "</div>" : "";
+  }
+  // pencil next to a running or done appliance: name its learned programs
+  function apProgButton(item, ro) {
+    var known = apKnown(item.id);
+    if (ro || !known || !(known.programs || []).length) { return ""; }
+    return '<button class="mini approgbtn" data-approg="' + esc(item.id + "|" + (item.program || "")) + '" aria-label="' + esc(t("apProgNames")) + '">' + I("pencil", 18) + "</button>";
+  }
+  // the name of the program in the language of the tablet, the name given to it first
+  function apProgLabel(item) {
+    if (!item.program) { return ""; }
+    var k = apKnown(item.id), e = ((k && k.programs) || []).filter(function (x) { return x.program === item.program; })[0];
+    return (e && e.name) || t("apProgram", { n: item.program });
+  }
+  function apKnown(id) {
+    return (((S.header && S.header.appliances) || {}).known || []).filter(function (k) { return k.id === id; })[0];
+  }
+  function renderApPrograms() {
+    var p = S.sheet.approg, k = apKnown(p.id);
+    if (!k) { closeSheet(); return; }
+    var rows = (k.programs || []).map(function (e) {
+      var now = String(e.program) === String(p.program);
+      return '<div class="item approw"><div class="grow"><b>' + esc(t("apProgram", { n: e.program })) + (now ? ' <em class="apnow">' + esc(t("apProgNow")) + "</em>" : "") + "</b><span>" +
+        esc(t("apProgInfo", { n: e.runs, t: e.minutes })) + '</span><div class="inrow approgin"><input data-approgname="' + esc(e.program) + '" maxlength="40" value="' + esc(e.name || "") + '" placeholder="' + esc(t("apProgHint")) + '">' +
+        '<button class="pill primary" data-approgsave="' + esc(e.program) + '">' + esc(t("save")) + "</button></div></div></div>";
+    }).join("");
+    sheetShell('<div class="head"><div><h1>' + esc(t("apProgNames")) + '</h1><div class="subtitle">' + esc([t(AP_NAME[k.what] || "apWasher"), k.name].join(" · ")) + '</div></div><button class="iconbtn" data-close="1">' + I("x") + "</button></div>" +
+      '<div class="hint" style="text-align:left;margin:4px 0 16px">' + esc(t("apProgLead")) + "</div>" +
+      (rows ? '<div class="group"><div class="list">' + rows + "</div></div>" : '<div class="group"><div class="hint" style="text-align:left">' + esc(t("apProgNone")) + "</div></div>"));
+  }
+  function apProgramsClick(target) {
+    var el = closest(target, "data-approg");
+    if (el) {
+      if (!pinOk()) { askPin(null); return true; }
+      var v = el.getAttribute("data-approg"), i = v.lastIndexOf("|");
+      S.sheet = { approg: { id: v.slice(0, i), program: v.slice(i + 1) } }; renderSheet(); return true;
+    }
+    if ((el = closest(target, "data-approgsave")) && S.sheet && S.sheet.approg) {
+      var program = el.getAttribute("data-approgsave"), input = document.querySelector('[data-approgname="' + program + '"]');
+      if (!pinOk()) { askPin(null); return true; }
+      send({ type: "appliance_program_name", id: S.sheet.approg.id, program: +program, name: input ? input.value.trim() : "" });
+      el.textContent = "✓"; return true;
+    }
+    return false;
   }
   var AP_BIG = { washer: "apBigWasher", dryer: "apBigDryer", dishwasher: "apBigDishwasher" };
   var AP_TIP = { washer: "apTipWasher", dryer: "apTipDryer", dishwasher: "apTipDishwasher" };
@@ -2676,7 +2720,8 @@
       var missing = k.by && !S.tiles[k.by] ? '<option value="' + esc(k.by) + '" selected>' + esc(k.by_name || k.by) + "</option>" : "";
       return '<div class="item apset"><span class="mic">' + I("washer", 20) + '</span><div class="grow"><b>' + esc(t(AP_NAME[k.what] || "apWasher")) + "</b><span>" + esc([tl ? tl.name : k.name, room].filter(Boolean).join(" · ")) + "</span>" +
         '<label class="aplabel">' + esc(t("apBy")) + '<select data-apby="' + esc(k.id) + '"><option value="">' + esc(t("apByNone")) + "</option>" + missing +
-        group(t("apBySuggest"), suggest) + group(t("apBySensors"), sensors) + group(t("apByOther"), others) + "</select></label></div></div>";
+        group(t("apBySuggest"), suggest) + group(t("apBySensors"), sensors) + group(t("apByOther"), others) + "</select></label>" +
+        ((k.programs || []).length ? '<button class="pill approgset" data-approg="' + esc(k.id + "|") + '">' + I("pencil", 18) + " " + esc(t("apProgNamesN", { n: k.programs.length })) + "</button>" : "") + "</div></div>";
     }).join("");
     sheetShell(settingsHead(t("apSettings"), t("setHome"), true) + '<div class="hint" style="text-align:left;margin:4px 0 16px">' + esc(t("apSettingsLead")) + "</div>" +
       (rows ? '<div class="group"><div class="list">' + rows + "</div></div>" : '<div class="group"><div class="hint" style="text-align:left">' + esc(t("apNoKnown")) + "</div></div>"));
@@ -4153,6 +4198,7 @@
       if (l3.speak) { say(t("apSayWasher")); }
       return;
     }
+    if (apProgramsClick(target)) { return; }
     if ((el = closest(target, "data-applseen"))) { send({ type: "appliance_seen", id: el.getAttribute("data-applseen") }); el.closest(".row").style.opacity = ".4"; return; }
     if ((el = closest(target, "data-alarmmode"))) { alarmMode(el, el.getAttribute("data-alarmmode")); return; }
     if ((el = closest(target, "data-alarmmute"))) { S.alarmMuted = !S.alarmMuted; checkAlarm(); return; }

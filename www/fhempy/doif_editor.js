@@ -831,6 +831,7 @@
       pal_crange: "Nur zwischen Uhrzeiten", pal_presence: "Anwesenheit", pal_code: "Perl-Ausdruck",
       pal_set: "Gerät schalten", pal_wait: "Warten", pal_notify: "Nachricht senden", pal_setreading: "Reading setzen",
       pal_fhem: "FHEM-Befehl", pal_perl: "Perl-Code", pal_case: "Weiterer Fall", pal_else: "Sonst-Fall",
+      oppositeBtn: "Sonst: {a}", oppositeHelp: "Fügt einen Sonst-Fall hinzu, der das Gegenteil schaltet, wenn die Bedingung nicht mehr zutrifft",
       pald_cmp: "Bewegung, Tür, Taster …", pald_change: "jede Änderung", pald_time: "z. B. 07:00 an Werktagen",
       pald_sun: "mit Versatz", pald_range: "Start und Ende", pald_every: "alle 15 Minuten", pald_event: "für Profis",
       pald_ccmp: "dunkel, warm, an …", pald_crange: "z. B. 22–6 Uhr", pald_presence: "jemand da / alle weg",
@@ -904,6 +905,7 @@
       pal_crange: "Only between times", pal_presence: "Presence", pal_code: "Perl expression",
       pal_set: "Switch device", pal_wait: "Wait", pal_notify: "Send message", pal_setreading: "Set reading",
       pal_fhem: "FHEM command", pal_perl: "Perl code", pal_case: "Another case", pal_else: "Else case",
+      oppositeBtn: "Else: {a}", oppositeHelp: "Adds an else case which switches the opposite when the condition no longer applies",
       pald_cmp: "motion, door, button …", pald_change: "any change", pald_time: "e.g. 07:00 on workdays",
       pald_sun: "with offset", pald_range: "start and end", pald_every: "every 15 minutes", pald_event: "for pros",
       pald_ccmp: "dark, warm, on …", pald_crange: "e.g. 10 pm–6 am", pald_presence: "someone home / all away",
@@ -2040,7 +2042,8 @@
     });
     var hasElse = m.cases.length > 1 && !m.cases[m.cases.length - 1].cond;
     h += '<div class="st-more"><button class="st-btn sm" data-s="addcase">' + icon("plus", "s") + esc(t("pal_case")) + "</button>" +
-      (hasElse ? "" : '<button class="st-btn sm" data-s="addelse">' + icon("plus", "s") + esc(t("pal_else")) + "</button>") + "</div>";
+      (hasElse ? "" : '<button class="st-btn sm" data-s="addelse">' + icon("plus", "s") + esc(t("pal_else")) + "</button>") +
+      (hasElse || !oppositeCmds().length ? "" : '<button class="st-btn sm" data-s="addopposite" title="' + attr(t("oppositeHelp")) + '">' + icon("flow", "s") + esc(t("oppositeBtn", { a: oppositeCmds().map(function (x) { return partsText(cmdParts(x)); }).join(", ") })) + "</button>") + "</div>";
     $c.html(h + "</div>");
   }
   function perlHtml() {
@@ -2263,7 +2266,7 @@
       if (now.cmd_event) h += '<div class="rg-mu rg-small">' + esc(t("lastTrigger", { t: now.cmd_event })) + "</div>";
       (now.hints || []).forEach(function (p) {
         h += '<div class="st-hint">' + icon("warn") + "<span style=\"flex:1\">" + esc(t("p_" + p.kind, { c: (p["case"] || 0) + 1, d: devLabel(p.device) })) + "</span>" +
-          (p.fix === "do_always" ? '<div class="st-row"><button class="st-btn sm" data-s="fixelse">' + esc(t("fixElse")) + '</button><button class="st-btn sm" data-s="fixalways">' + esc(t("fixAlways")) + "</button></div>" : "") + "</div>";
+          (p.fix === "do_always" ? '<div class="st-row">' + (oppositeCmds().length ? '<button class="st-btn sm" data-s="addopposite">' + esc(t("oppositeBtn", { a: oppositeCmds().map(function (x) { return partsText(cmdParts(x)); }).join(", ") })) + "</button>" : "") + '<button class="st-btn sm" data-s="fixelse">' + esc(t("fixElse")) + '</button><button class="st-btn sm" data-s="fixalways">' + esc(t("fixAlways")) + "</button></div>" : "") + "</div>";
       });
     }
     h += "</div>" + whatIfHtml();
@@ -2422,6 +2425,41 @@
     changed(true);
   }
   function needsPick(o) { return !!o && (LEAF_DEV.indexOf(o.t) >= 0 || o.t === "set") && !o.dev; }
+  // "else: the opposite": switches the devices of the cases before back
+  var OPPOSITE_CMD = { on: "off", off: "on", open: "close", close: "open", up: "down", down: "up", lock: "unlock", unlock: "lock", start: "stop" };
+  function oppositeOf(dev, cmdName) {
+    var o = OPPOSITE_CMD[cmdName], d = devInfo(dev);
+    if (!o) return "";
+    if (!d || !d.sets || !d.sets.length || hasSet(d, o)) return o;
+    if (o === "close" && hasSet(d, "closed")) return "closed";
+    return "";
+  }
+  function oppositeCmds() {
+    var m = S.model, first = {}, seen = {}, out = [];
+    if (!m || m.mode !== "fhem" || !m.cases.length) return out;
+    m.cases.forEach(function (c) {
+      c.blocks.forEach(function (b) {
+        b.cmds.forEach(function (cm) {
+          if (cm.t !== "set" || !cm.dev || devKind(cm.dev) === "notify") return;
+          (seen[cm.dev] = seen[cm.dev] || []).push(cm.cmd);
+          if (!first[cm.dev]) first[cm.dev] = cm;
+        });
+      });
+    });
+    Object.keys(first).forEach(function (dev) {
+      var cm = first[dev], o = oppositeOf(dev, cm.cmd);
+      // a device switched both ways already (on, wait, off) has no opposite
+      if (!o || seen[dev].indexOf(o) >= 0) return;
+      out.push({ t: "set", dev: dev, cmd: o, args: "" });
+    });
+    return out;
+  }
+  function addOpposite() {
+    var cmds = oppositeCmds();
+    if (!cmds.length) return;
+    S.model.cases.push({ kind: "else", cond: null, blocks: [{ cmds: cmds, wait: "" }], comment: S.lang === "DE" ? "Sonst zurück" : "Else back", attrs: {} });
+    fixKinds(); S.sel = null; changed(true);
+  }
   function findCmd(c, ci, cm) {
     for (var bi = 0; bi < c.blocks.length; bi++) for (var k = 0; k < c.blocks[bi].cmds.length; k++) if (c.blocks[bi].cmds[k] === cm) return { ci: ci, z: "then", bi: bi, k: k };
     return null;
@@ -2693,6 +2731,7 @@
         case "addelse": addFromPalette("flow:else"); break;
         case "whatif": runWhatIf(); break;
         case "whatifreset": S.whatIf = null; renderInspector(); break;
+        case "addopposite": addOpposite(); break;
         case "nextmiss": nextMissing(); break;
         case "desel": S.sel = null; S.pick = false; S.phoneInsp = false; renderStudio(); break;
         case "del": if (S.sel) removeSel(); break;
