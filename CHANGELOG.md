@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v2.36.7 (2026-12-24)
+
+### Bug Fixes
+
+- **fresh_ui**: One type scale and the same structure on all pages
+  ([#1438](https://github.com/fhempy/fhempy/pull/1438),
+  [`81ed9b5`](https://github.com/fhempy/fhempy/commit/81ed9b5902e9870c69839d6cae2d06038fdfbfb6))
+
+### Features
+
+- **fresh_ui**: Change several devices at once ([#1439](https://github.com/fhempy/fhempy/pull/1439),
+  [`515e4f5`](https://github.com/fhempy/fhempy/commit/515e4f566689c4089e81a3fcd3e84f5b8982cf96))
+
+- **fresh_ui**: History of definitions and attributes with undo
+  ([#1441](https://github.com/fhempy/fhempy/pull/1441),
+  [`463f339`](https://github.com/fhempy/fhempy/commit/463f3393c986f9c46118a00739e130d8f10c2ed7))
+
+- **fresh_ui**: Why did a device switch ([#1440](https://github.com/fhempy/fhempy/pull/1440),
+  [`7d8e0fe`](https://github.com/fhempy/fhempy/commit/7d8e0fe227eccec7f0d50832695d880b90532ce5))
+
+
 ## v2.36.6 (2026-12-23)
 
 ### Bug Fixes

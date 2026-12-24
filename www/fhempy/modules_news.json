@@ -1,11 +1,13 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.36.6",
-  "date": "2026-12-23",
+  "version": "2.36.7",
+  "date": "2026-12-24",
   "changes": [
-   "Sensor for the temperature of the start page, outdoor temperature",
-   "FileLog as a normal row, readings with HTML are rendered"
+   "Change several devices at once",
+   "History of definitions and attributes with undo",
+   "Why did a device switch",
+   "One type scale and the same structure on all pages"
   ],
   "added": {
    "version": "2.34.0",
