@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "043857a180";
+  var CSS_HASH = "3b025b2993";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -205,6 +205,7 @@
     "sun": "M579-380.76q41-40.77 41-99Q620-538 579.24-579q-40.77-41-99-41Q422-620 381-579.24q-41 40.77-41 99Q340-422 380.76-381q40.77 41 99 41Q538-340 579-380.76ZM338.5-338.5Q280-397 280-480t58.5-141.5Q397-680 480-680t141.5 58.5Q680-563 680-480t-58.5 141.5Q563-280 480-280t-141.5-58.5ZM70-450q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32Q57.25-510 70-510h100q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H70Zm720 0q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h100q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H790ZM458.5-768.63Q450-777.25 450-790v-100q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v100q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63Zm0 720Q450-57.25 450-70v-100q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v100q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63ZM240-678l-57-56q-9-9-8.63-21.6.37-12.61 8.53-21.5 8.89-8.9 21.5-8.9 12.6 0 21.6 9l56 57q8 9 8 21t-8 20.5q-8 8.5-20.5 8.5t-21.5-8Zm494 495-56-57q-8-9-8-21.38 0-12.37 8.5-20.62 8.5-9 20.5-9t21 9l57 56q9 9 8.63 21.6-.37 12.61-8.53 21.5-8.89 8.9-21.5 8.9-12.6 0-21.6-9Zm-56-495q-9-9-9-21t9-21l56-57q9-9 21.6-8.63 12.61.37 21.5 8.53 8.9 8.89 8.9 21.5 0 12.6-9 21.6l-57 56q-8 8-20.36 8-12.37 0-21.64-8ZM182.9-182.9q-8.9-8.89-8.9-21.5 0-12.6 9-21.6l57-56q8.8-9 20.9-9 12.1 0 20.71 9 9.39 9 9.39 21t-9 21l-56 57q-9 9-21.6 8.63-12.61-.37-21.5-8.53ZM480-480Z",
     "moon": "M480-120q-150 0-255-105T120-480q0-135 79.5-229T408-830q20-5 34-1t22 15q8 10 7.5 25t-8.5 35q-9 23-14 47t-5 49q0 90 63 153t153 63q25 0 48.5-4.5T754-461q22-8 38-7t26 9q10 8 13 23t-2 36q-27 121-121 200.5T480-120Zm0-60q109 0 190-67.5T771-406q-25 11-53.5 16.5T660-384q-115 0-195.5-80.5T384-660q0-24 5-51.5t18-62.5q-98 27-162.5 109.5T180-480q0 125 87.5 212.5T480-180Zm-4-297Z",
     "bell": "M190-200q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h50v-304q0-84 49.5-150.5T420-798v-22q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v22q81 17 130.5 83.5T720-564v304h50q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H190Zm290-302Zm0 422q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM300-260h360v-304q0-75-52.5-127.5T480-744q-75 0-127.5 52.5T300-564v304Z",
+    "expand": "M150-120q-12.75 0-21.37-8.63Q120-137.25 120-150v-240q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v168l558-558H570q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h240q12.75 0 21.38 8.62Q840-822.75 840-810v240q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-168L222-180h168q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Z",
     "plus": "M450-450H230q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h220v-220q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v220h220q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H510v220q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-220Z",
     "chevron-right": "M530-481 353-658q-9-9-8.5-21t9.5-21q9-9 21.5-9t21.5 9l198 198q5 5 7 10t2 11q0 6-2 11t-7 10L396-261q-9 9-21 8.5t-21-9.5q-9-9-9-21.5t9-21.5l176-176Z",
     "chevron-down": "M469-358q-5-2-10-7L261-563q-9-9-8.5-21.5T262-606q9-9 21.5-9t21.5 9l175 176 176-176q9-9 21-8.5t21 9.5q9 9 9 21.5t-9 21.5L501-365q-5 5-10 7t-11 2q-6 0-11-2Z",
@@ -354,6 +355,7 @@
       setUp: "Einrichten", active: "aktiv", openEditor: "Im Editor öffnen", noAutomations: "Keine Automationen gefunden.",
       allDetails: "Alle Details", closeIt: "Schließen", histNow: "Bis jetzt", last24: "Letzte 24 Stunden", oftenUsed: "Oft benutzt",
       plotDay: "Tag", plotWeek: "Woche", plotMonth: "Monat", plotYear: "Jahr", plotNow: "Jetzt", plotThisWeek: "Diese Woche", plotThisMonth: "Dieser Monat", plotThisYear: "Dieses Jahr", yesterday: "Gestern", plotLastWeek: "Letzte Woche", plotWeeks: "Wochen",
+      bigOpen: "Groß anzeigen", bigBack: "Zoom zurücksetzen", bigHintTouch: "Zwei Finger zoomen, ein Finger liest Werte ab", bigHintMouse: "Bereich aufziehen oder Mausrad zum Zoomen", cmp: "Vergleichen", cmpFind: "Gerät oder Reading suchen", cmpSame: "Passt dazu", cmpAll: "Alle", cmpNone: "Für {r} gibt es in diesem Zeitraum keine Werte", cmpNoHit: "Kein passendes Reading mit Verlauf", cmpDrop: "Entfernen", cmpMax: "Mehr als {n} Kurven werden unübersichtlich",
       plotPrev: "Früher", plotNext: "Später", plotNone: "Keine Daten in diesem Zeitraum", plotRange: "Kleinster und größter Wert", offlineShort: "FHEM antwortet nicht",
       noCharts: "Keine Diagramme (SVG) gefunden.", connectedPill: "verbunden", disconnectedPill: "getrennt",
       shortcutsList: [["Strg K", "Befehlsleiste öffnen"], ["/", "Befehlsleiste öffnen"], [">", "FHEM-Befehl in der Befehlsleiste"],
@@ -453,6 +455,7 @@
       setUp: "Set up", active: "active", openEditor: "Open in editor", noAutomations: "No automations found.",
       allDetails: "All details", closeIt: "Close", histNow: "Until now", last24: "Last 24 hours", oftenUsed: "Used often",
       plotDay: "Day", plotWeek: "Week", plotMonth: "Month", plotYear: "Year", plotNow: "Now", plotThisWeek: "This week", plotThisMonth: "This month", plotThisYear: "This year", yesterday: "Yesterday", plotLastWeek: "Last week", plotWeeks: "weeks",
+      bigOpen: "Show large", bigBack: "Reset the zoom", bigHintTouch: "Two fingers zoom, one finger reads values", bigHintMouse: "Drag over a range or use the wheel to zoom", cmp: "Compare", cmpFind: "Search a device or reading", cmpSame: "Fits", cmpAll: "All", cmpNone: "There are no values of {r} in this period", cmpNoHit: "No matching reading with a history", cmpDrop: "Remove", cmpMax: "More than {n} curves are hard to read",
       plotPrev: "Earlier", plotNext: "Later", plotNone: "No data in this period", plotRange: "Lowest and highest value", offlineShort: "FHEM does not answer",
       noCharts: "No charts (SVG) found.", connectedPill: "connected", disconnectedPill: "disconnected",
       shortcutsList: [["Ctrl K", "Open the command bar"], ["/", "Open the command bar"], [">", "FHEM command in the command bar"],
@@ -1840,14 +1843,16 @@
   }
   function onBack(e) {
     if (S.skipPop) { S.skipPop = false; return; }
-    var sheet = q(".fhth-overlay.sheet", app || document);
-    if (sheet) { sheet.fhthClose(true); return; }
+    var layer = qa(".fhth-overlay", app || document).filter(function (o) { return o.fhthPushed; }).pop();
+    if (layer) { layer.fhthClose(true); return; }
     closeLayers();
     if (!canShow(new URL(location.href))) { location.reload(); return; }
     show(e.state && e.state.fhthY);
   }
   function closeLayers() {
-    qa(".fhth-overlay", app || document).forEach(function (o) { if (o.fhthClose) o.fhthClose(); });
+    var back = 0;
+    qa(".fhth-overlay", app || document).reverse().forEach(function (o) { if (o.fhthPushed) back++; if (o.fhthClose) o.fhthClose(true); });
+    if (back) { S.skipPop = true; history.go(-back); }
     qa(".fhth-menu", app || document).forEach(function (m) { m.remove(); });
   }
   function onLink(e) {
@@ -2550,10 +2555,10 @@
     // colour family the user picked in the plot editor (l0 red, l1 green ...)
     var COLOR = { l0: "red", l1: "green", l2: "blue", l3: "magenta", l4: "orange", l5: "ink", l6: "aqua", l7: "grey", l8: "yellow" }, ORDER = ["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"];
     function isPlot(d) { return !!d && d.type === "SVG"; }
-    function urlOf(dev) {
+    function urlOf(dev, st) {
       var i = dev.I, big = !(S.devices[S.web] || { A: {} }).A.SVGcache;
       return fhemUrl("/SVG_showLog?dev=" + encodeURIComponent(dev.name) + "&logdev=" + encodeURIComponent(i.LOGDEVICE || "") + "&gplotfile=" + encodeURIComponent(i.GPLOTFILE || "") +
-        "&logfile=" + encodeURIComponent(i.LOGFILE || "CURRENT") + "&pos=" + encodeURIComponent("zoom=" + state.zoom + ";off=" + state.off) + (big ? "&plotsize=2400,1200" : ""));
+        "&logfile=" + encodeURIComponent(i.LOGFILE || "CURRENT") + "&pos=" + encodeURIComponent("zoom=" + st.zoom + ";off=" + st.off) + (big ? "&plotsize=2400,1200" : ""));
     }
     function pairs(text) {
       var n = String(text || "").match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi) || [], out = [];
@@ -2615,11 +2620,13 @@
       p.series.reverse();
       p.series.forEach(function (s, i) { s.pts = s.pts.filter(function (x) { return x[0] >= p.x - 1 && x[0] <= p.x + p.w + 1; }).sort(function (a, b) { return a[0] - b[0]; }); s.color = COLOR[s.style] || ORDER[i % ORDER.length]; });
       qa("g", svg).forEach(function (g) {
-        var ticks = qa("text.ylabel", g).map(function (n) { return { y: at(n, "y") - 4, text: n.textContent.trim() }; });
-        if (ticks.length) p.axes.push({ ticks: ticks });
+        var ticks = qa("text.ylabel", g).map(function (n) { return { y: at(n, "y") - 4, text: n.textContent.trim(), right: at(n, "x") > p.x + p.w / 2 }; });
+        if (ticks.length) p.axes.push({ ticks: ticks, right: ticks[0].right });
       });
       var side = function (c) { return qa("text." + c + "[transform]", svg).map(function (n) { return n.textContent.trim(); }); };
-      p.labels = side("ylabel").concat(side("y2label"));
+      var labels = { left: side("ylabel"), right: side("y2label") };
+      // an axis without data has a label but no ticks
+      p.axes.forEach(function (a, i) { a.label = labels[a.right ? "right" : "left"][p.axes.slice(0, i).filter(function (b) { return b.right === a.right; }).length] || ""; });
       p.xticks = p.tmul ? [] : qa("text.ylabel[text-anchor=middle]:not([transform])", svg).filter(function (n) { return n.parentNode === svg; }).map(function (n) { return { x: at(n, "x"), text: n.textContent.trim() }; });
       p.fields = fieldsOf(p);
       return p;
@@ -2636,12 +2643,12 @@
       list.forEach(function (f) {
         var fits = function (a) { return a.ticks.every(function (k) { var v = parseFloat(k.text); return !isNaN(v) && Math.abs(v - valueOf(f, k.y)) <= Math.max(1.6 / f.mul, Math.abs(v) * 0.02); }); };
         var i = p.axes.map(function (a, n) { return n; }).filter(function (n) { return !used[n] && fits(p.axes[n]); })[0];
-        if (i !== undefined) { used[i] = 1; f.ticks = p.axes[i].ticks; f.label = p.labels[i] || ""; }
+        if (i !== undefined) { used[i] = 1; f.ticks = p.axes[i].ticks; f.label = p.axes[i].label; }
       });
       list.forEach(function (f) {
         if (f.ticks) return;
         var i = p.axes.map(function (a, n) { return n; }).filter(function (n) { return !used[n] && p.axes[n].ticks.some(function (k) { return isNaN(parseFloat(k.text)); }); })[0];
-        if (i !== undefined) { used[i] = 1; f.ticks = p.axes[i].ticks; f.label = p.labels[i] || ""; f.words = f.ticks.length < 5; }
+        if (i !== undefined) { used[i] = 1; f.ticks = p.axes[i].ticks; f.label = p.axes[i].label; f.words = f.ticks.length < 5; }
       });
       return list;
     }
@@ -2689,6 +2696,11 @@
       if (!width) return;
       var off = card.fhthOff || (card.fhthOff = {}), fields = p.fields, small = fields.length > 1, id = "fhthp" + (++seq);
       var H = fields.map(function (f) { return f.words ? 54 : small ? 130 : width < 500 ? 170 : 200; }), gap = small ? (fields.some(function (f) { return f.label; }) ? 38 : 24) : 0, top = 10;
+      // the big chart fills its place
+      if (card.fhthFill) {
+        var room = host.clientHeight - top - 24 - gap * (fields.length - 1) - (fields.some(function (f) { return f.label; }) ? 16 : 0), wordy = H.filter(function (h, i) { return fields[i].words; }).length;
+        H = fields.map(function (f) { return f.words && wordy < fields.length ? 54 : Math.max(f.words ? 54 : 90, Math.floor(f.words ? Math.min(160, room / wordy) : (room - wordy * 54) / (fields.length - wordy))); });
+      }
       var longest = 2;
       fields.forEach(function (f) { (f.ticks || []).forEach(function (k) { longest = Math.max(longest, k.text.length); }); });
       var left = Math.min(90, longest * 6.6 + 8), W = width - left - 10, total = top + H.reduce(function (a, b) { return a + b + gap; }, 0) - gap + 24;
@@ -2707,7 +2719,7 @@
           node("line", { x1: left, x2: left + W, y1: y, y2: y, "class": "grid" }, svg);
           if (last !== -99 && last - y < 15) return;
           last = y;
-          node("text", { x: left - 7, y: y + 4, "class": "tick", "text-anchor": "end" }, svg, !p.hist && LANG === "DE" && /^-?\d+\.\d+$/.test(k.text) ? k.text.replace(".", ",") : k.text);
+          node("text", { x: left - 7, y: y + 4, "class": "tick", "text-anchor": "end" }, svg, !f.own && LANG === "DE" && /^-?\d+\.\d+$/.test(k.text) ? k.text.replace(".", ",") : k.text);
         });
         xt.forEach(function (k) { var x = X(k.x); if (x > left + 1 && x < left + W) node("line", { x1: x, x2: x, y1: y0, y2: base, "class": "grid v" }, svg); });
         node("line", { x1: left, x2: left + W, y1: base, y2: base, "class": "base" }, svg);
@@ -2721,7 +2733,7 @@
           // more values than the line can show: the span they cover and their mean
           if (!s.bar && !s.words && s.pts.length > W * 1.3 && !s.marks.some(function (m) { return m.dot; })) {
             var slots = [], n = Math.floor(W / 3);
-            s.pts.forEach(function (v) { var k = Math.min(n, Math.max(0, Math.floor((v[0] - p.x) / p.w * n))), o = slots[k] || (slots[k] = { x: (k + 0.5) / n * W + left, a: v[1], z: v[1], sum: 0, n: 0 }); o.a = Math.min(o.a, v[1], v[3] === undefined ? v[1] : v[3]); o.z = Math.max(o.z, v[1], v[4] === undefined ? v[1] : v[4]); o.sum += v[1]; o.n++; });
+            s.pts.forEach(function (v) { if (v[0] < p.x || v[0] > p.x + p.w) return; var k = Math.min(n, Math.max(0, Math.floor((v[0] - p.x) / p.w * n))), o = slots[k] || (slots[k] = { x: (k + 0.5) / n * W + left, a: v[1], z: v[1], sum: 0, n: 0 }); o.a = Math.min(o.a, v[1], v[3] === undefined ? v[1] : v[3]); o.z = Math.max(o.z, v[1], v[4] === undefined ? v[1] : v[4]); o.sum += v[1]; o.n++; });
             slots = slots.filter(Boolean);
             var xy = function (y) { return function (o) { return o.x.toFixed(1) + "," + Y(y(o)).toFixed(1); }; };
             node("path", { d: "M" + slots.map(xy(function (o) { return o.a; })).concat(slots.slice().reverse().map(xy(function (o) { return o.z; }))).join("L") + "Z", "class": "area band" }, g);
@@ -2745,9 +2757,12 @@
       var bottom = y0 - gap;
       xt.forEach(function (k) { var x = X(k.x); if (x < left - 1 || x > left + W + 1) return; node("text", { x: Math.max(left, x), y: bottom + 17, "class": "tick", "text-anchor": x < left + 14 ? "start" : x > left + W - 16 ? "end" : "middle" }, svg, k.text); });
       var cross = node("line", { "class": "cross", x1: -9, x2: -9, y1: top, y2: bottom }, svg), tip = el("div", { "class": "fhth-ptip" }), xs = [], cur = -1, hideAt = 0;
-      dots.forEach(function (d) { d.s.pts.forEach(function (v) { xs.push(v[0]); }); });
+      dots.forEach(function (d) { d.s.pts.forEach(function (v) { if (v[0] >= p.x - 1 && v[0] <= p.x + p.w + 1) xs.push(v[0]); }); });
       xs = xs.sort(function (a, b) { return a - b; }).filter(function (v, i, a) { return !i || v !== a[i - 1]; });
-      var hide = function () { svg.classList.remove("hot"); tip.classList.remove("on"); cur = -1; };
+      // the big chart on the phone: the values stand in the legend, nothing covers the curves
+      var above = card.fhthFill && (width < 600 || window.innerHeight < 500), legend = q(".fhth-legend", card);
+      var tell = function (id, text) { var b = qa("[data-series]", legend).filter(function (n) { return n.getAttribute("data-series") === id; })[0]; b = b && q("b", b); if (b) b.textContent = text === null ? b.getAttribute("data-now") : text; };
+      var hide = function () { svg.classList.remove("hot"); tip.classList.remove("on"); cur = -1; if (above) dots.forEach(function (d) { tell(d.s.id, null); }); };
       var focus = function (i) {
         if (i < 0 || i >= xs.length) return;
         cur = i;
@@ -2761,15 +2776,18 @@
           while (a < z) { var m = (a + z + 1) >> 1; if (l[m][0] <= x) a = m; else z = m - 1; }
           var v = l.length && (l[a][0] <= x + 1) ? l[a] : null;
           d.n.setAttribute("cx", v ? X(d.s.step ? x : v[0]) : -9); d.n.setAttribute("cy", v ? d.s.Y(v[1]) : -9);
-          if (!v) return;
+          if (!v) { if (above) tell(d.s.id, "–"); return; }
+          var text = show(v.length > 2 ? v[2] : valueOf(d.s, v[1]), d.s) + (d.s.unit && !d.s.words ? " " + d.s.unit : "");
+          if (above) { tell(d.s.id, text); return; }
           var row = tip.appendChild(el("div", {}));
           row.appendChild(el("i", { "class": "c-" + d.s.color }));
-          row.appendChild(el("strong", {})).textContent = show(v.length > 2 ? v[2] : valueOf(d.s, v[1]), d.s);
+          row.appendChild(el("strong", {})).textContent = text;
           row.appendChild(el("span", {})).textContent = d.s.name;
         });
         svg.classList.add("hot"); tip.classList.add("on");
         var tw = tip.offsetWidth;
-        tip.style.left = Math.max(0, Math.min(width - tw, px > width / 2 ? px - tw - 12 : px + 12)) + "px";
+        if (above) tip.style.left = Math.max(0, Math.min(width - tw, px - tw / 2)) + "px";
+        else tip.style.left = Math.max(0, Math.min(width - tw, px > width / 2 ? px - tw - 12 : px + 12)) + "px";
       };
       var point = function (e) {
         if (!xs.length) return;
@@ -2779,25 +2797,29 @@
         clearTimeout(hideAt);
         focus(a);
       };
+      var step = function (by) { focus(cur < 0 ? xs.length - 1 : cur + by); };
+      card.fhthDraw = { left: left, width: W, point: point, step: step, hide: hide, later: function () { hideAt = setTimeout(hide, 2500); } };
+      if (!card.fhthFill) svg.addEventListener("pointerdown", point);
       svg.addEventListener("pointermove", point);
-      svg.addEventListener("pointerdown", point);
       svg.addEventListener("pointerleave", function (e) { if (e.pointerType === "touch") hideAt = setTimeout(hide, 2500); else hide(); });
       svg.addEventListener("blur", hide);
       svg.addEventListener("keydown", function (e) {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
         e.preventDefault();
-        focus(cur < 0 ? xs.length - 1 : cur + (e.key === "ArrowLeft" ? -1 : 1));
+        e.stopPropagation();
+        step(e.key === "ArrowLeft" ? -1 : 1);
       });
       card.classList.remove("none");
       card.classList.add("drawn");
+      card.classList.toggle("tall", !!card.fhthFill && total > host.clientHeight + 1);
       host.textContent = "";
       host.appendChild(svg);
       host.appendChild(tip);
-      var legend = q(".fhth-legend", card);
       legend.innerHTML = p.series.map(function (s) {
         var f = function (v) { return v === null || v === undefined || v === "" ? "" : s.words ? s.words(+v) : fmtNum(+v, 2); }, now = f(s.info.last), lo = f(s.info.min), hi = f(s.info.max);
-        return '<button type="button" data-series="' + esc(s.id) + '" aria-pressed="' + !off[s.id] + '" class="' + (off[s.id] ? "off" : "") + '"><i class="c-' + s.color + (s.bar || s.fill ? " box" : s.dot ? " dot" : "") + '"></i>' + esc(s.name) + (now ? " <b>" + esc(now) + "</b>" : "") +
-          (lo && hi && !s.words && lo !== hi ? ' <small title="' + esc(t("plotRange")) + '">' + esc(lo) + " – " + esc(hi) + "</small>" : "") + "</button>";
+        return '<button type="button" data-series="' + esc(s.id) + '" aria-pressed="' + !off[s.id] + '" class="' + (off[s.id] ? "off" : "") + '"><i class="c-' + s.color + (s.bar || s.fill ? " box" : s.dot ? " dot" : "") + '"></i>' + esc(s.name) + (now || above ? ' <b data-now="' + esc(now) + '">' + esc(now) + "</b>" : "") +
+          (lo && hi && !s.words && lo !== hi ? ' <small title="' + esc(t("plotRange")) + '">' + esc(lo) + " – " + esc(hi) + "</small>" : "") + "</button>" +
+          (s.drop ? '<button type="button" class="drop" data-drop="' + esc(s.id) + '" title="' + esc(t("cmpDrop")) + '" aria-label="' + esc(t("cmpDrop") + ": " + s.name) + '">' + ic("x", "sm") + "</button>" : "");
       }).join("");
     }
     function note(card, text) { card.classList.add("none"); q(".fhth-legend", card).textContent = ""; q(".fhth-plotbox", card).innerHTML = '<div class="fhth-empty">' + esc(text) + "</div>"; }
@@ -2812,6 +2834,12 @@
       if (!hit.series.some(function (s) { return s.pts.length; })) { note(card, t("plotNone")); return; }
       paint(card, hit);
     }
+    function fetchPlot(url) {
+      return fetch(url, { credentials: "same-origin" }).then(function (r) {
+        if (/image\/png/.test(r.headers.get("content-type") || "")) return { img: true };
+        return r.text().then(read);
+      });
+    }
     function load(card, force) {
       var dev = S.devices[card.getAttribute("data-plot")];
       if (!dev) return;
@@ -2819,15 +2847,12 @@
       // the snapshot of an older version does not know where the values come from
       if (!hist && dev.I.LOGDEVICE === undefined && !card.fhthAsked) { card.fhthAsked = true; loadDevices(dev.name).then(function () { load(card, force); }, function () { note(card, t("offlineShort")); }); return; }
       var span = hist && { qday: 6, day: 24, week: 168, month: 720, year: 720 }[card.hasAttribute("data-fixed") ? "day" : state.zoom] * 3600, shift = hist && (card.hasAttribute("data-fixed") ? 0 : state.off);
-      var url = hist ? "hist:" + dev.name + ":" + hist + ":" + span + ":" + shift : urlOf(dev);
+      var url = hist ? "hist:" + dev.name + ":" + hist + ":" + span + ":" + shift : urlOf(dev, state);
       card.fhthUrl = url;
       if (cache[url]) draw(card);
       if (cache[url] && !force && Date.now() - cache[url].time < 60000) { card.classList.remove("busy"); return; }
       card.classList.add("busy");
-      (hist ? History.plot(dev, hist.split(","), Date.now() / 1000 + (shift - 1) * span, Date.now() / 1000 + shift * span) : fetch(url, { credentials: "same-origin" }).then(function (r) {
-        if (/image\/png/.test(r.headers.get("content-type") || "")) return { img: true };
-        return r.text().then(read);
-      })).then(function (p) {
+      (hist ? History.plot(dev, hist.split(","), Date.now() / 1000 + (shift - 1) * span, Date.now() / 1000 + shift * span) : fetchPlot(url)).then(function (p) {
         p.time = Date.now();
         var keys = Object.keys(cache);
         if (keys.length > 60) keys.sort(function (a, b) { return cache[a].time - cache[b].time; }).slice(0, 20).forEach(function (k) { delete cache[k]; });
@@ -2837,13 +2862,13 @@
         if (card.isConnected) draw(card);
       }, function () { card.classList.remove("busy"); if (!cache[url]) note(card, t("offlineShort")); });
     }
-    function rangeText() {
-      var d = new Date(), o = state.off, de = LANG === "DE", loc = de ? "de" : undefined;
-      if (!o) return t({ qday: "plotNow", day: "today", week: "plotThisWeek", month: "plotThisMonth", year: "plotThisYear" }[state.zoom]);
-      if (state.zoom === "qday") return o * 6 + " h";
-      if (state.zoom === "day") { d.setDate(d.getDate() + o); return o === -1 ? t("yesterday") : d.toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "short" }); }
-      if (state.zoom === "week") return o === -1 ? t("plotLastWeek") : o + " " + t("plotWeeks");
-      if (state.zoom === "month") return new Date(d.getFullYear(), d.getMonth() + o, 1).toLocaleDateString(loc, { month: "long", year: "numeric" });
+    function rangeText(st) {
+      var d = new Date(), o = st.off, de = LANG === "DE", loc = de ? "de" : undefined;
+      if (!o) return t({ qday: "plotNow", day: "today", week: "plotThisWeek", month: "plotThisMonth", year: "plotThisYear" }[st.zoom]);
+      if (st.zoom === "qday") return o * 6 + " h";
+      if (st.zoom === "day") { d.setDate(d.getDate() + o); return o === -1 ? t("yesterday") : d.toLocaleDateString(loc, { weekday: "short", day: "numeric", month: "short" }); }
+      if (st.zoom === "week") return o === -1 ? t("plotLastWeek") : o + " " + t("plotWeeks");
+      if (st.zoom === "month") return new Date(d.getFullYear(), d.getMonth() + o, 1).toLocaleDateString(loc, { month: "long", year: "numeric" });
       return String(d.getFullYear() + o);
     }
     function pastText() {
@@ -2852,14 +2877,15 @@
     }
     function barHtml(hist) {
       return '<div class="fhth-plotbar' + (hist ? ' hist' : "") + '"><span class="fhth-segm">' + ZOOMS.filter(function (z) { return !hist || z[0] !== "year"; }).map(function (z) { return '<button type="button" data-pzoom="' + z[0] + '" class="' + (state.zoom === z[0] ? "on" : "") + '">' + esc(z[1].indexOf("plot") ? z[1] : t(z[1])) + "</button>"; }).join("") + '</span><span class="nav"><button type="button" class="fhth-iconbtn" data-poff="-1" aria-label="' + esc(t("plotPrev")) + '">' + ic("chevron-left", "sm") +
-        '</button><button type="button" class="now" data-poff="0">' + esc(!hist ? rangeText() : state.off ? pastText() : t("histNow")) + '</button><button type="button" class="fhth-iconbtn" data-poff="1" aria-label="' + esc(t("plotNext")) + '"' + (state.off >= 0 ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span></div>";
+        '</button><button type="button" class="now" data-poff="0">' + esc(!hist ? rangeText(state) : state.off ? pastText() : t("histNow")) + '</button><button type="button" class="fhth-iconbtn" data-poff="1" aria-label="' + esc(t("plotNext")) + '"' + (state.off >= 0 ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span></div>";
     }
+    function expandHtml() { return '<button type="button" class="fhth-iconbtn expand" data-big title="' + esc(t("bigOpen")) + '" aria-label="' + esc(t("bigOpen")) + '">' + ic("expand", "sm") + "</button>"; }
     function cardHtml(dev, link) {
-      return '<div class="fhth-plotcard" data-keep="1" data-dev="' + esc(dev.name) + '" data-plot="' + esc(dev.name) + '" data-title="' + esc(dev.alias) + '"><div class="phead">' + (link ? '<a href="' + esc(detailUrl(dev.name)) + '">' + esc(dev.alias) + "</a>" : "") + '<span class="fhth-plotsub"></span></div><div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>';
+      return '<div class="fhth-plotcard" data-keep="1" data-dev="' + esc(dev.name) + '" data-plot="' + esc(dev.name) + '" data-title="' + esc(dev.alias) + '"><div class="phead">' + (link ? '<a href="' + esc(detailUrl(dev.name)) + '">' + esc(dev.alias) + "</a>" : "") + '<span class="fhth-plotsub"></span></div>' + expandHtml() + '<div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>';
     }
     /* the history of readings, without a plot device */
     function histHtml(dev, readings, fixed) {
-      return (fixed ? "" : barHtml(true)) + '<div class="fhth-plotcard hist" data-keep="1" data-plot="' + esc(dev.name) + '" data-hist="' + esc(readings.join(",")) + '"' + (fixed ? " data-fixed" : "") + ' data-title="' + esc(dev.alias) + '"><div class="phead"><span class="fhth-plotsub"></span></div><div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>';
+      return (fixed ? "" : barHtml(true)) + '<div class="fhth-plotcard hist" data-keep="1" data-plot="' + esc(dev.name) + '" data-hist="' + esc(readings.join(",")) + '"' + (fixed ? " data-fixed" : "") + ' data-title="' + esc(dev.alias) + '"><div class="phead"><span class="fhth-plotsub"></span></div>' + expandHtml() + '<div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>';
     }
     /* cards below root get their plot as soon as they come into view */
     function mountAll(root) {
@@ -2871,8 +2897,12 @@
         c.fhthOn = c.fhthDue = true;
         see.observe(c);
         size.observe(q(".fhth-plotbox", c));
+        var down = null;
+        c.addEventListener("pointerdown", function (e) { down = [e.clientX, e.clientY]; });
         c.addEventListener("click", function (e) {
           var b = e.target.closest("[data-series]");
+          // a tap opens it, a finger that reads values along the line does not
+          if (e.target.closest("[data-big]") || e.target.closest(".fhth-chart") && !(down && Math.abs(e.clientX - down[0]) + Math.abs(e.clientY - down[1]) > 10)) { e.stopPropagation(); BigChart.open(c); return; }
           if (!b) return;
           var k = b.getAttribute("data-series");
           c.fhthOff = c.fhthOff || {};
@@ -2880,6 +2910,18 @@
           draw(c);
         });
       });
+    }
+    /* a part of a plot, between two times */
+    function part(p, from, to) {
+      var x = p.x + (from - p.t0) * p.tmul, w = (to - from) * p.tmul, all = from <= p.t0 + 1 && w >= p.w - 1;
+      var cut = function (s) {
+        var a = 0, z = s.pts.length;
+        while (a < z && s.pts[a][0] < x) a++;
+        while (z > a && s.pts[z - 1][0] > x + w) z--;
+        return Object.assign({}, s, { pts: s.pts.slice(Math.max(0, a - 1), z + 1), info: all ? s.info : { last: s.info.last } });
+      };
+      var fields = p.fields.map(function (f) { return Object.assign({}, f, { series: f.series.map(cut) }); });
+      return Object.assign({}, p, { x: x, w: w, t0: from, fields: fields, series: p.series.map(function (s) { return fields.reduce(function (hit, f) { return hit || f.series.filter(function (o) { return o.id === s.id; })[0]; }, null) || s; }) });
     }
     function again(force) { qa("[data-plot]", app || document).forEach(function (c) { if (c.fhthSeen) load(c, force); else c.fhthDue = true; }); }
     document.addEventListener("click", function (e) {
@@ -2893,7 +2935,7 @@
     // the newest values, only while somebody looks at them
     setInterval(function () { if (!document.hidden && !state.off && app && q("[data-plot]", app)) again(true); }, 300000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden && !state.off && app) again(); });
-    return { is: isPlot, hist: histHtml, card: cardHtml, bar: barHtml, mount: mountAll, read: read };
+    return { is: isPlot, hist: histHtml, card: cardHtml, bar: barHtml, mount: mountAll, read: read, paint: paint, note: note, when: when, two: two, fetch: function (dev, st) { return fetchPlot(urlOf(dev, st)); }, part: part, range: rangeText, zooms: ZOOMS, colors: ORDER, state: state };
   })();
 
   /* ---------- changes of definitions and attributes ----------
@@ -3166,38 +3208,64 @@
       return { min: Math.floor(lo / step + 1e-9) * step, max: Math.ceil(hi / step - 1e-9) * step, step: step };
     }
     function plot(dev, readings, from, to) {
-      return load(dev).then(function () { return Promise.all(readings.map(function (r) { return values(dev, r, from, to); })); }).then(function (res) {
-        var W = 2400, H = 1000, p = { hist: true, x: 0, y: 0, w: W, h: H, t0: from, tmul: W / (to - from), series: [], fields: [], xticks: [], title: "" };
-        res.forEach(function (list, i) {
-          list.sort(function (a, b) { return a.t - b.t; });
+      return plotAll(readings.map(function (r, i) { return { dev: dev, reading: r, id: r, name: r === "state" ? t("state") : r, color: ["accent", "second", "aqua"][i % 3] }; }), from, to);
+    }
+    /* values are kept with their item: a smaller part of them needs no question */
+    function valuesOf(item, from, to) {
+      var h = item.have;
+      if (h && h.from <= from && h.to >= to && (Date.now() - h.at < 60000 || to < h.at / 1000 - 60) && (!h.wide || h.to - h.from === to - from)) return Promise.resolve(h.list);
+      return Promise.resolve(values(item.dev, item.reading, from, to)).then(function (list) {
+        list.sort(function (a, b) { return a.t - b.t; });
+        item.have = { from: from, to: to, at: Date.now(), list: list, wide: list.some(function (x) { return x.hi !== undefined; }) };
+        return list;
+      });
+    }
+    /* items: {dev, reading, id, name, color, group}. Items of a group have the
+       same unit and share a scale. The frame is the place of a plot of FHEM
+       they are added to. */
+    function plotAll(items, from, to, frame) {
+      var devs = items.map(function (x) { return x.dev; }).filter(function (d, i, a) { return a.indexOf(d) === i; });
+      return Promise.all(devs.map(load)).then(function () { return Promise.all(items.map(function (x) { return valuesOf(x, from, to); })); }).then(function (res) {
+        frame = frame || { x: 0, y: 0, w: 2400, h: 1000 };
+        var H = frame.h, base = frame.y + H, p = { hist: true, x: frame.x, y: frame.y, w: frame.w, h: H, t0: from, tmul: frame.w / (to - from), series: [], fields: [], xticks: [], title: "" }, groups = [];
+        items.forEach(function (item, i) {
+          var list = res[i], now = item.dev.R[item.reading], bool = !!now && !numeric(now.v);
           // the last value before this time still counts at its start
           var before = list.filter(function (x) { return x.t < from; }).pop();
           list = list.filter(function (x) { return x.t >= from && x.t <= to; });
           if (before) list.unshift({ t: from, v: before.v });
           if (!list.length) return;
           // hourly values end before the current one
-          var live = dev.R[readings[i]], at = live ? Date.now() / 1000 - ago(live.t) : 0, newest = list[list.length - 1];
-          if (at > newest.t && at <= to && !isNaN(numberOf(live.v))) list.push({ t: at, v: numberOf(live.v) });
-          var seen = {};
+          var at = now ? Date.now() / 1000 - ago(now.t) : 0, newest = list[list.length - 1];
+          if (at > newest.t && at <= to && !isNaN(numberOf(now.v))) list.push({ t: at, v: numberOf(now.v) });
+          var seen = {}, lo = Infinity, hi = -Infinity, wide = false;
           list = list.filter(function (x) { var k = x.t + ":" + x.v; if (seen[k]) return false; seen[k] = 1; return true; });
-          var now = dev.R[readings[i]], bool = !!now && !numeric(now.v), lo = Infinity, hi = -Infinity, wide = false;
           list.forEach(function (x) { lo = Math.min(lo, x.lo === undefined ? x.v : x.lo); hi = Math.max(hi, x.hi === undefined ? x.v : x.hi); wide = wide || x.hi > x.lo; });
-          var sc = bool ? { min: -0.1, max: 1.1, step: 1 } : scale(lo, hi), mul = H / (sc.max - sc.min), last = list[list.length - 1];
-          var f = { min: sc.min, mul: mul, yh: H, log: false, ticks: [], words: bool };
-          for (var v = bool ? 0 : sc.min; v <= sc.max + 1e-9; v += sc.step) f.ticks.push({ y: H - (v - sc.min) * mul, text: bool ? trState(v ? wordOf(now.v, true) : wordOf(now.v, false)) : fmtNum(v, sc.step < 1 ? 1 - Math.floor(Math.log(sc.step) / Math.LN10 + 1e-9) - 1 : 0) });
-          var s = { id: readings[i], name: readings[i] === "state" ? t("state") : readings[i], info: { last: last.v, min: lo, max: hi }, color: ["accent", "second", "aqua"][i % 3], fill: bool, step: bool, min: f.min, mul: mul, yh: H, log: false, marks: [], pts: [] };
-          var yOf = function (v) { return H - (v - sc.min) * mul; };
-          // the last two: the span of an hour
-          s.pts = list.map(function (x) { return [(x.t - from) * p.tmul, yOf(x.v), x.v, yOf(x.hi === undefined ? x.v : x.hi), yOf(x.lo === undefined ? x.v : x.lo)]; });
-          // a value counts until the next one comes
-          var end = (Math.min(to, Date.now() / 1000) - from) * p.tmul;
-          if (end > s.pts[s.pts.length - 1][0]) s.pts.push([end, s.pts[s.pts.length - 1][1], last.v]);
-          var d = "M", zero = yOf(0), side = function (i) { return function (x) { return x[0].toFixed(1) + "," + (x[i] === undefined ? x[1] : x[i]).toFixed(1); }; };
-          if (wide && !bool) s.marks.push({ band: "M" + s.pts.map(side(3)).concat(s.pts.slice().reverse().map(side(4))).join("L") + "Z" });
-          s.pts.forEach(function (x, n) { d += (n ? "L" : "") + (bool && n ? x[0].toFixed(1) + "," + s.pts[n - 1][1].toFixed(1) + "L" : "") + x[0].toFixed(1) + "," + x[1].toFixed(1); });
-          s.marks.push({ line: d, area: bool ? "M" + s.pts[0][0].toFixed(1) + "," + zero.toFixed(1) + "L" + d.slice(1) + "L" + end.toFixed(1) + "," + zero.toFixed(1) + "Z" : "" });
-          f.series = [s];
-          p.fields.push(f); p.series.push(s);
+          var g = !bool && item.group && groups.filter(function (x) { return x.group === item.group; })[0];
+          if (!g) groups.push(g = { group: bool ? "" : item.group, bool: bool, now: now, lo: lo, hi: hi, of: [] });
+          g.lo = Math.min(g.lo, lo); g.hi = Math.max(g.hi, hi);
+          g.of.push({ item: item, list: list, lo: lo, hi: hi, wide: wide });
+        });
+        groups.forEach(function (g) {
+          var bool = g.bool, sc = bool ? { min: -0.1, max: 1.1, step: 1 } : scale(g.lo, g.hi), mul = H / (sc.max - sc.min), yOf = function (v) { return base - (v - sc.min) * mul; };
+          var f = { min: sc.min, mul: mul, yh: base, log: false, own: true, ticks: [], words: bool, series: [] };
+          if (g.of[0].item.unit) f.label = g.of[0].item.unit;
+          for (var v = bool ? 0 : sc.min; v <= sc.max + 1e-9; v += sc.step) f.ticks.push({ y: yOf(v), text: bool ? trState(wordOf(g.now.v, !!v)) : fmtNum(v, sc.step < 1 ? 1 - Math.floor(Math.log(sc.step) / Math.LN10 + 1e-9) - 1 : 0) });
+          g.of.forEach(function (o) {
+            var list = o.list, last = list[list.length - 1], x = o.item;
+            var s = { id: x.id, name: x.name, unit: x.unit || "", drop: !!x.added, info: { last: last.v, min: o.lo, max: o.hi }, color: x.color, fill: bool, step: bool, min: f.min, mul: mul, yh: base, log: false, marks: [], pts: [] };
+            // the last two: the span of an hour
+            s.pts = list.map(function (x) { return [frame.x + (x.t - from) * p.tmul, yOf(x.v), x.v, yOf(x.hi === undefined ? x.v : x.hi), yOf(x.lo === undefined ? x.v : x.lo)]; });
+            // a value counts until the next one comes
+            var end = frame.x + (Math.min(to, Date.now() / 1000) - from) * p.tmul;
+            if (end > s.pts[s.pts.length - 1][0]) s.pts.push([end, s.pts[s.pts.length - 1][1], last.v]);
+            var d = "M", zero = yOf(0), side = function (i) { return function (x) { return x[0].toFixed(1) + "," + (x[i] === undefined ? x[1] : x[i]).toFixed(1); }; };
+            if (o.wide && !bool) s.marks.push({ band: "M" + s.pts.map(side(3)).concat(s.pts.slice().reverse().map(side(4))).join("L") + "Z" });
+            s.pts.forEach(function (x, n) { d += (n ? "L" : "") + (bool && n ? x[0].toFixed(1) + "," + s.pts[n - 1][1].toFixed(1) + "L" : "") + x[0].toFixed(1) + "," + x[1].toFixed(1); });
+            s.marks.push({ line: d, area: bool ? "M" + s.pts[0][0].toFixed(1) + "," + zero.toFixed(1) + "L" + d.slice(1) + "L" + end.toFixed(1) + "," + zero.toFixed(1) + "Z" : "" });
+            f.series.push(s); p.series.push(s);
+          });
+          p.fields.push(f);
         });
         return p;
       });
@@ -3209,6 +3277,13 @@
       return hit[on ? 0 : 1];
     }
     function has(dev, reading) { return inTimeline(dev, reading) || logsOf(dev, reading).length > 0; }
+    /* could have a history, asked before its device is loaded */
+    function likely(dev, reading, value) {
+      if (!drawable(value)) return false;
+      if (timeline() && !(lines[dev.name] && lines[dev.name].readings.indexOf(reading) < 0)) return true;
+      var text = reading === "state" ? value : reading + ": " + value;
+      return !!logs && logs.some(function (l) { return l.re.test(dev.name) || l.re.test(dev.name + ":" + text); });
+    }
     /* nothing records this reading, a FileLog could */
     function missing(dev, reading) {
       var r = dev.R[reading];
@@ -3225,7 +3300,303 @@
         return loadLogs().then(function () { return known ? "set " + name + " removeRegexpPart " + dev.name + ":" + part : "delete " + name; });
       });
     }
-    return { timeline: timeline, load: load, has: has, missing: missing, record: record, forget: function () { logs = asking = null; }, plot: plot };
+    return { timeline: timeline, load: load, has: has, missing: missing, record: record, forget: function () { logs = asking = null; }, plot: plot, plotAll: plotAll, likely: likely, logs: loadLogs, numeric: numeric };
+  })();
+
+  /* ---------- big chart ----------
+     A tap on a chart shows it on the whole screen: any part of its time, exact
+     values, and readings of other devices next to it. */
+  var BigChart = (function () {
+    var SPAN = { qday: 6, day: 24, week: 168, month: 720 }, HOUR = 3600, MIN = 300, MAX = 40 * 24 * HOUR, MOST = 8, KEY = "fhthCompare:" + location.port + root;
+    function kept() { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } }
+    function keep(key, list) {
+      var all = kept();
+      if (list.length) all[key] = list; else delete all[key];
+      try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* private mode */ }
+    }
+    /* the unit in the value, else the usual one of such a reading */
+    function unitOf(reading, value) {
+      var m = String(value).match(/^\s*-?\d+(?:\.\d+)?\s*([^\s\d:.-]\S*)\s*$/);
+      if (m) return /^(C|°C|deg|celsius)$/i.test(m[1]) ? "°C" : m[1];
+      if (!History.numeric(value)) return "";
+      if (/temp(erature)?$|^current$|^desired|^temp|dewpoint/i.test(reading)) return "°C";
+      if (/humidity/i.test(reading)) return "%";
+      if (POWER_R.indexOf(reading) >= 0) return "W";
+      return (SENSOR_READINGS.filter(function (r) { return r[0] === reading; })[0] || [])[2] || "";
+    }
+    function readingName(r) { return r === "state" ? t("state") : r; }
+    function itemOf(dev, reading, added) {
+      var unit = unitOf(reading, dev.R[reading].v);
+      return { dev: dev, reading: reading, id: added ? dev.name + ":" + reading : reading, unit: unit, group: unit || "r:" + reading, added: added };
+    }
+    function open(card) {
+      var dev = S.devices[card.getAttribute("data-plot")], hist = card.getAttribute("data-hist"), key = dev && dev.name + (hist ? ":" + hist : "");
+      if (!dev || q(".fhth-bigchart", app)) return;
+      var st = card.hasAttribute("data-fixed") ? { zoom: "day", off: 0 } : { zoom: Plots.state.zoom, off: Plots.state.off };
+      var items = hist ? hist.split(",").filter(function (r) { return dev.R[r]; }).map(function (r) { return itemOf(dev, r, false); }) : [];
+      // plot: what FHEM drew; shown: what is painted now; win: its time; home: the time before the first zoom
+      var plot = null, shown = null, win = null, home = null, turn = 0, frame = 0, wait = 0, touch = !mouse();
+      var o = overlay('<div class="fhth-bigchart fhth-plotcard" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><header><h2>' + esc(dev.alias) + '</h2><button type="button" class="fhth-btn cmp">' + ic("plus", "sm") + "<span>" + esc(t("cmp")) + '</span></button><button type="button" class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") +
+        '</button></header><div class="fhth-plotbar"></div><div class="fhth-legend"></div><div class="fhth-plotbox" tabindex="-1"></div><p class="hint">' + esc(t(touch ? "bigHintTouch" : "bigHintMouse")) + "</p></div>", function () { clearInterval(live); size.disconnect(); clearTimeout(wait); });
+      var close = backCloses(o.el), big = q(".fhth-bigchart", o.el), box = q(".fhth-plotbox", big), bar = q(".fhth-plotbar", big);
+      o.el.classList.add("big");
+      big.fhthFill = true;
+      var span = function () { return win[1] - win[0]; };
+      var now = function () { return Date.now() / 1000; };
+      function standard() { var to = now() + st.off * SPAN[st.zoom] * HOUR; return [to - SPAN[st.zoom] * HOUR, to]; }
+      function spanText(a, b) {
+        var A = new Date(a * 1000), B = new Date(b * 1000), clock = function (d) { return Plots.two(d.getHours()) + ":" + Plots.two(d.getMinutes()); };
+        if (b - a > 4 * 24 * HOUR) return Plots.when(a) + " – " + Plots.when(b);
+        return Plots.when(a, true) + " – " + (A.toDateString() === B.toDateString() ? clock(B) : Plots.when(b, true));
+      }
+      function drawBar() {
+        var atEnd = hist ? win && win[1] >= now() - 90 : !st.off && !home;
+        bar.innerHTML = '<span class="fhth-segm">' + Plots.zooms.filter(function (z) { return !hist || SPAN[z[0]]; }).map(function (z) { return '<button type="button" data-bzoom="' + z[0] + '" class="' + (!home && st.zoom === z[0] ? "on" : "") + '">' + esc(z[1].indexOf("plot") ? z[1] : t(z[1])) + "</button>"; }).join("") + '</span><span class="nav">' +
+          (home ? '<button type="button" class="fhth-iconbtn" data-bhome title="' + esc(t("bigBack")) + '" aria-label="' + esc(t("bigBack")) + '">' + ic("rotate-ccw", "sm") + "</button>" : "") +
+          '<button type="button" class="fhth-iconbtn" data-bstep="-1" aria-label="' + esc(t("plotPrev")) + '">' + ic("chevron-left", "sm") + '</button><button type="button" class="now" data-bnow>' + esc(win && (hist || home) ? spanText(win[0], win[1]) : Plots.range(st)) + '</button><button type="button" class="fhth-iconbtn" data-bstep="1" aria-label="' + esc(t("plotNext")) + '"' + (atEnd ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span>";
+        q(".cmp", big).hidden = !hist && !(plot && plot.tmul);
+        big.classList.toggle("zoomed", !!home);
+      }
+      function paintNow() {
+        frame = 0;
+        if (!o.el.isConnected || !shown) return;
+        var p = shown.tmul && win ? Plots.part(shown, win[0], win[1]) : shown;
+        if (p.series.some(function (s) { return s.pts.length; })) Plots.paint(big, p); else Plots.note(big, t("plotNone"));
+      }
+      function paintSoon() { if (!frame) frame = requestAnimationFrame(paintNow); }
+      function named() {
+        var one = items.every(function (x) { return x.dev === dev; }) && (hist || !items.length);
+        items.forEach(function (x) { x.name = one ? readingName(x.reading) : x.dev.alias + " · " + readingName(x.reading); });
+      }
+      // a curve keeps its colour as long as it is shown
+      function colored() {
+        var used = items.map(function (x) { return x.color; }).concat(plot ? plot.series.map(function (s) { return s.color; }) : []);
+        items.forEach(function (x) { if (!x.color) { x.color = Plots.colors.filter(function (c) { return used.indexOf(c) < 0; })[0] || Plots.colors[0]; used.push(x.color); } });
+      }
+      /* exact values of the time on the screen */
+      function settle() {
+        clearTimeout(wait);
+        var mine = ++turn, a = win && win[0], z = win && win[1];
+        named(); colored(); drawBar();
+        big.classList.add("busy");
+        var base = plot && plot.tmul && win ? Plots.part(plot, a, z) : plot;
+        return (items.length && win ? History.plotAll(items, a, z, base) : Promise.resolve(null)).then(function (p) {
+          if (mine !== turn || !o.el.isConnected) return p;
+          big.classList.remove("busy");
+          shown = !base ? p : p ? Object.assign({}, base, { series: base.series.concat(p.series), fields: base.fields.concat(p.fields) }) : base;
+          paintNow();
+          return p;
+        }, function () { if (mine === turn && o.el.isConnected) { big.classList.remove("busy"); if (!shown) Plots.note(big, t("offlineShort")); } });
+      }
+      function settleSoon(ms) { clearTimeout(wait); wait = setTimeout(settle, ms); }
+      /* the plot of FHEM for the chosen time */
+      function loadPlot() {
+        var mine = ++turn;
+        home = null;
+        drawBar();
+        big.classList.add("busy");
+        return Plots.fetch(dev, st).then(function (p) {
+          if (mine !== turn || !o.el.isConnected) return;
+          if (p.img || p.error !== undefined) { big.classList.remove("busy"); shown = plot = win = null; Plots.note(big, p.error || t("plotNone")); drawBar(); return; }
+          plot = p;
+          win = p.tmul ? [p.t0, p.t0 + p.w / p.tmul] : null;
+          return settle();
+        }, function () { if (mine === turn && o.el.isConnected) { big.classList.remove("busy"); Plots.note(big, t("offlineShort")); } });
+      }
+      function reset() { home = null; if (hist) { win = standard(); settle(); } else loadPlot(); }
+      /* the borders of what can be shown */
+      function look(a, b) {
+        var lo = hist ? -Infinity : plot.t0, hi = hist ? now() : plot.t0 + plot.w / plot.tmul, len = Math.max(MIN, Math.min(hist ? MAX : hi - lo, b - a));
+        if (b - a !== len) { var mid = (a + b) / 2; a = mid - len / 2; }
+        a = Math.max(lo, Math.min(hi - len, a));
+        if (!home) home = win;
+        win = [a, a + len];
+        if (!hist && len >= hi - lo - 1) home = null;
+        drawBar();
+        paintSoon();
+      }
+      function step(by) {
+        if (!hist && !home) { st.off = Math.min(0, st.off + by); loadPlot(); return; }
+        if (hist && !home) { st.off = by > 0 && win[1] + span() > now() ? 0 : st.off + by; win = standard(); settle(); return; }
+        look(win[0] + by * span(), win[1] + by * span());
+        settle();
+      }
+      function zoomAt(at, factor) { look(at - (at - win[0]) * factor, at + (win[1] - at) * factor); }
+      function timeAt(x) { var d = big.fhthDraw; return win[0] + Math.max(0, Math.min(1, (x - box.getBoundingClientRect().left - d.left) / d.width)) * span(); }
+
+      /* fingers, mouse and wheel */
+      var fingers = {}, pinch = null, drag = null, brush = null, tap = { at: 0, x: 0 }, moved = false;
+      var ready = function () { return !!win && !!shown && !!big.fhthDraw && !!q(".fhth-chart", box); };
+      var list = function () { return Object.keys(fingers).map(function (k) { return fingers[k]; }); };
+      box.addEventListener("pointerdown", function (e) {
+        if (!shown || !big.fhthDraw || e.button) return;
+        if (e.pointerType === "touch") {
+          fingers[e.pointerId] = { x: e.clientX, y: e.clientY };
+          var f = list();
+          if (f.length === 1) { moved = false; big.fhthDraw.point(e); }
+          if (f.length === 2 && ready()) { moved = true; big.fhthDraw.hide(); pinch = { dist: Math.max(30, Math.abs(f[0].x - f[1].x)), a: timeAt((f[0].x + f[1].x) / 2), span: span() }; }
+        } else if (ready()) drag = { x: e.clientX, id: e.pointerId };
+        try { box.setPointerCapture(e.pointerId); } catch (x) { /* gone already */ }
+      });
+      box.addEventListener("pointermove", function (e) {
+        if (!big.fhthDraw) return;
+        var f = fingers[e.pointerId], left = box.getBoundingClientRect().left;
+        if (f) {
+          if (Math.abs(e.clientX - f.x) + Math.abs(e.clientY - f.y) > 8) moved = true;
+          f.x = e.clientX; f.y = e.clientY;
+          var two = list();
+          if (pinch && two.length === 2) {
+            var len = pinch.span * pinch.dist / Math.max(30, Math.abs(two[0].x - two[1].x)), d = big.fhthDraw, rel = ((two[0].x + two[1].x) / 2 - left - d.left) / d.width;
+            len = Math.max(MIN, Math.min(hist ? MAX : plot.w / plot.tmul, len));
+            look(pinch.a - rel * len, pinch.a + (1 - rel) * len);
+          } else if (!pinch) big.fhthDraw.point(e);
+        } else if (drag) {
+          if (!brush && Math.abs(e.clientX - drag.x) > 6) { brush = box.appendChild(el("div", { "class": "brush" })); big.fhthDraw.hide(); }
+          if (brush) {
+            var x0 = big.fhthDraw.left, x1 = x0 + big.fhthDraw.width, at = function (x) { return Math.max(x0, Math.min(x1, x - left)); }, a = Math.min(at(drag.x), at(e.clientX)), b = Math.max(at(drag.x), at(e.clientX));
+            brush.style.left = a + "px"; brush.style.width = b - a + "px"; brush.style.height = q(".fhth-chart", box).clientHeight - 24 + "px";
+          } else big.fhthDraw.point(e);
+        }
+      });
+      var up = function (e) {
+        if (fingers[e.pointerId]) {
+          delete fingers[e.pointerId];
+          if (pinch) { if (list().length < 2) { pinch = null; settle(); } return; }
+          if (big.fhthDraw) big.fhthDraw.later();
+          if (moved || e.type === "pointercancel") return;
+          var twice = Date.now() - tap.at < 320 && Math.abs(e.clientX - tap.x) < 40;
+          tap = { at: twice ? 0 : Date.now(), x: e.clientX };
+          if (twice) double(e);
+        } else if (drag) {
+          var from = drag.x;
+          drag = null;
+          if (!brush) return;
+          brush.remove(); brush = null;
+          if (e.type === "pointercancel" || Math.abs(e.clientX - from) < 12) return;
+          look(Math.min(timeAt(from), timeAt(e.clientX)), Math.max(timeAt(from), timeAt(e.clientX)));
+          settle();
+        }
+      };
+      function double(e) { if (!ready()) return; if (home) reset(); else { zoomAt(timeAt(e.clientX), 0.4); settle(); } }
+      box.addEventListener("pointerup", up);
+      box.addEventListener("pointercancel", up);
+      box.addEventListener("dblclick", function (e) { if (!touch) double(e); });
+      box.addEventListener("wheel", function (e) {
+        if (!ready()) return;
+        e.preventDefault();
+        var unit = e.deltaMode ? 30 : 1;
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) { var by = (e.deltaX || e.deltaY) * unit / big.fhthDraw.width * span(); look(win[0] + by, win[1] + by); }
+        else zoomAt(timeAt(e.clientX), Math.exp(Math.max(-120, Math.min(120, e.deltaY * unit)) * 0.0022));
+        settleSoon(220);
+      }, { passive: false });
+      big.addEventListener("keydown", function (e) {
+        if (e.ctrlKey || e.metaKey || e.altKey || !big.fhthDraw) return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); big.fhthDraw.step(e.key === "ArrowLeft" ? -1 : 1); }
+        else if ((e.key === "+" || e.key === "-") && ready()) { zoomAt((win[0] + win[1]) / 2, e.key === "+" ? 0.6 : 1.6); settleSoon(220); }
+        else if (e.key === "0" && home) reset();
+      });
+      big.addEventListener("click", function (e) {
+        var b = e.target.closest("button"), id;
+        e.stopPropagation();
+        if (!b) return;
+        if (b.hasAttribute("data-close")) close();
+        else if (b.classList.contains("cmp")) add();
+        else if (b.hasAttribute("data-bzoom")) { st = { zoom: b.getAttribute("data-bzoom"), off: 0 }; reset(); }
+        else if (b.hasAttribute("data-bhome")) reset();
+        else if (b.hasAttribute("data-bstep")) step(+b.getAttribute("data-bstep"));
+        else if (b.hasAttribute("data-bnow")) { st.off = 0; reset(); }
+        else if ((id = b.getAttribute("data-drop"))) { items = items.filter(function (x) { return x.id !== id; }); remember(); if (win) settle(); }
+        else if ((id = b.getAttribute("data-series"))) { big.fhthOff = big.fhthOff || {}; big.fhthOff[id] = !big.fhthOff[id]; paintNow(); }
+      });
+
+      /* readings of other devices */
+      function remember() { keep(key, items.filter(function (x) { return x.added; }).map(function (x) { return x.id; })); }
+      function count() { return items.length + (plot ? plot.series.length : 0); }
+      function add() {
+        if (count() >= MOST) { toast(t("cmpMax", { n: MOST })); return; }
+        var units = items.map(function (x) { return x.group; }).concat(plot ? plot.fields.map(function (f) { return (String(f.label).match(/°C|%|kWh|W\b|lx|hPa/) || [""])[0]; }) : []);
+        pick(units, items, function (d, r) {
+          if (items.some(function (x) { return x.dev === d && x.reading === r; })) return;
+          var item = itemOf(d, r, true);
+          items.push(item);
+          settle().then(function (p) {
+            if (!p || !o.el.isConnected) return;
+            if (p.series.some(function (s) { return s.id === item.id; })) { remember(); return; }
+            items = items.filter(function (x) { return x !== item; });
+            toast(t("cmpNone", { r: d.alias + " · " + readingName(r) }), true);
+          });
+        });
+      }
+      function restore() {
+        var list = (kept()[key] || []).map(function (x) { var i = x.indexOf(":"); return [S.devices[x.slice(0, i)], x.slice(i + 1)]; }).filter(function (x) { return x[0]; });
+        return Promise.all(list.map(function (x) { return x[0].R[x[1]] ? null : loadDevices(x[0].name).catch(function () { return null; }); })).then(function () {
+          list.forEach(function (x) { if (x[0].R[x[1]]) items.push(itemOf(x[0], x[1], true)); });
+        });
+      }
+
+      var size = new window.ResizeObserver(function () { paintSoon(); });
+      size.observe(box);
+      var live = setInterval(function () {
+        if (document.hidden || home || st.off || !shown || Object.keys(fingers).length || drag) return;
+        if (hist) { win = standard(); settle(); } else loadPlot();
+      }, 120000);
+      if (hist) win = standard();
+      drawBar();
+      box.focus({ preventScroll: true });
+      restore().then(function () { if (o.el.isConnected) { if (hist) settle(); else loadPlot(); } });
+    }
+
+    /* every reading with a number or on and off, as [device, reading, value] */
+    function readings() {
+      var few = function () {
+        var out = [];
+        S.list.forEach(function (d) { Object.keys(d.R).forEach(function (k) { out.push([d.name, k, d.R[k].v]); }); });
+        return out;
+      };
+      return cmd('{ my @out;; foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d));; my $r = $defs{$d}{READINGS} || {};; foreach my $k (sort keys %$r) {' +
+        " next if(ref($r->{$k}) ne 'HASH');; my $v = $r->{$k}{VAL} // '';; push(@out, [$d, $k, $v]) if($v =~ m/^\\s*(-?[0-9]+([.][0-9]+)?\\s*[^0-9\\s]{0,6}|[a-z_]{2,9})\\s*$/i) } } toJSON(\\@out) }").then(function (text) {
+        var res = JSON.parse(text);
+        return Array.isArray(res) ? res : few();
+      }).catch(few);
+    }
+    function pick(units, have, done) {
+      var all = null, found = [], gone = false;
+      var o = overlay('<div class="fhth-palette fhth-attrdlg" role="dialog" aria-modal="true" aria-label="' + esc(t("cmp")) + '"><div class="fhth-palin">' + ic("search") + '<input type="text" autocomplete="off" placeholder="' + esc(t("cmpFind")) + '" aria-label="' + esc(t("cmpFind")) + '"><button class="fhth-iconbtn" data-a="close" aria-label="' + esc(t("cancel")) + '">' + ic("x", "sm") +
+        '</button></div><div class="fhth-pallist"><div class="fhth-empty">' + esc(t("loading")) + "</div></div></div>", function () { gone = true; });
+      var dlg = q(".fhth-attrdlg", o.el), field = q("input", dlg), list = q(".fhth-pallist", dlg);
+      var row = function (x) {
+        var i = found.push(x) - 1;
+        return '<button type="button" class="fhth-palitem" data-i="' + i + '"><div class="tx"><div class="t">' + esc(x.dev.alias) + '</div><div class="d">' + esc([readingName(x.reading), placeOf(x.dev)].filter(Boolean).join(" · ")) + '</div></div><div class="r"><span class="now">' + esc(History.numeric(x.v) ? fmtNum(parseFloat(x.v), 2) + (x.unit ? " " + x.unit : "") : trState(x.v)) + "</span></div></button>";
+      };
+      var draw = function () {
+        if (gone || !all) return;
+        var words = field.value.toLowerCase().split(/\s+/).filter(Boolean), hits = all.filter(function (x) { return words.every(function (w) { return x.text.indexOf(w) >= 0; }); }), fits = hits.filter(function (x) { return x.fits; }), rest = hits.filter(function (x) { return !x.fits; });
+        var part = function (label, l, n) { return l.length ? '<div class="fhth-palgrp"><div class="gl">' + esc(t(label)) + "</div>" + l.slice(0, n).map(row).join("") + "</div>" + (l.length > n ? '<div class="fhth-empty">' + esc(t("nMore", { n: l.length - n })) + "</div>" : "") : ""; };
+        found = [];
+        list.innerHTML = part("cmpSame", fits, 60) + part("cmpAll", rest, 60) || '<div class="fhth-empty">' + esc(t("cmpNoHit")) + "</div>";
+      };
+      Promise.all([readings(), History.logs()]).then(function (res) {
+        var taken = {};
+        have.forEach(function (x) { taken[x.dev.name + ":" + x.reading] = 1; });
+        all = res[0].filter(function (x) { var d = S.devices[x[0]]; return d && !isDisabled(d) && !taken[x[0] + ":" + x[1]] && x[1].charAt(0) !== "." && History.likely(d, x[1], x[2]); }).map(function (x) {
+          var d = S.devices[x[0]], unit = unitOf(x[1], x[2]);
+          return { dev: d, reading: x[1], v: x[2], unit: unit, fits: units.indexOf(unit || "r:" + x[1]) >= 0, text: [d.name, d.alias, d.room, x[1], readingName(x[1]), d.type].join(" ").toLowerCase() };
+        });
+        all.sort(function (a, b) { return byName(placeOf(a.dev), placeOf(b.dev)) || byName(a.dev.alias, b.dev.alias) || byName(a.reading, b.reading); });
+        draw();
+      });
+      field.addEventListener("input", draw);
+      if (window.innerWidth > 820) field.focus(); // no keyboard over the list on the phone
+      dlg.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (e.target.closest("[data-a=close]")) { o.close(); return; }
+        var b = e.target.closest("[data-i]"), x = b && found[+b.getAttribute("data-i")];
+        if (!x) return;
+        o.close();
+        (x.dev.R[x.reading] ? Promise.resolve() : loadDevices(x.dev.name)).then(function () { if (x.dev.R[x.reading]) done(x.dev, x.reading); }, function () { toast(t("offlineShort"), true); });
+      });
+    }
+    return { open: open };
   })();
 
   /* ---------- quick view ----------
@@ -3244,18 +3615,10 @@
   }
   function openSheet(dev) {
     closeLayers();
-    var pushed = false, visit = S.visit;
+    var visit = S.visit;
     var o = overlay('<div class="fhth-sheet" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><div class="fhth-grab"></div><header></header><div class="ctl"></div><div class="hist"></div><div class="vals"></div>' + (Why.asks(dev) ? '<h3>' + esc(t("why")) + '</h3><div class="why"></div>' : "") + '<a class="fhth-more" href="' + esc(detailUrl(dev.name)) + '">' + esc(t("allDetails")) + ic("chevron-right", "sm") + "</a></div>");
-    var ov = o.el, sheet = q(".fhth-sheet", ov), shut = ov.fhthClose;
+    var ov = o.el, sheet = q(".fhth-sheet", ov), close = backCloses(ov);
     ov.classList.add("sheet");
-    // "back" on the phone closes the sheet, the room below stays as it is
-    try { history.pushState({ fhthSheet: true, fhthY: window.scrollY }, "", location.href); pushed = true; } catch (e) { /* none */ }
-    var close = function (byBack) {
-      if (!ov.isConnected) return;
-      shut();
-      if (pushed && byBack !== true) { S.skipPop = true; history.back(); }
-    };
-    ov.fhthClose = close;
     var draw = function () {
       if (!ov.isConnected) return;
       var phase = phaseOf(dev), bad = trouble(dev), st = phase === "late" || phase === "err" ? dev.P.text : sheetState(dev);
@@ -4541,11 +4904,23 @@
   }
 
   /* ---------- dialogs ---------- */
+  /* "back" on the phone closes this layer, the page below stays as it is */
+  function backCloses(ov) {
+    var shut = ov.fhthClose;
+    try { history.pushState({ fhthSheet: true, fhthY: window.scrollY }, "", location.href); ov.fhthPushed = true; } catch (e) { /* none */ }
+    var close = function (byBack) {
+      if (!ov.isConnected) return;
+      shut();
+      if (ov.fhthPushed && byBack !== true) { S.skipPop = true; history.back(); }
+    };
+    return ov.fhthClose = close;
+  }
+  function topLayer() { return qa(".fhth-overlay", app || document).pop(); }
   function overlay(inner, onClose) {
     var ov = el("div", { "class": "fhth-overlay" }, inner);
     (app || document.body).appendChild(ov);
     var close = function () { ov.remove(); document.removeEventListener("keydown", key, true); if (onClose) onClose(); };
-    var key = function (e) { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+    var key = function (e) { if (e.key === "Escape" && topLayer() === ov) { e.preventDefault(); e.stopImmediatePropagation(); ov.fhthClose(); } };
     document.addEventListener("keydown", key, true);
     ov.fhthClose = close;
     ov.addEventListener("mousedown", function (e) { if (e.target === ov) close(); });
