@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "11cacc9058"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "ae5073eab9";
+  var CSS_HASH = "043857a180";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -383,6 +383,9 @@
       nowIgnored: { unreachable: "{d} wird ignoriert, bis es wieder erreichbar war", open: "{d} wird ignoriert, bis es geschlossen war", battery: "{d} wird ignoriert, bis die Batterie wieder gut war", temperature: "{d} zählt nicht mehr für die Raumtemperatur" },
       tileIn: "Innentemperatur", tileOut: "Außentemperatur", tileMean: "Durchschnitt aller Räume", tileGarden: "Automatisch: Sensor in einem Außenraum", tileNone: "Kein Sensor gewählt", tileHide: "Nicht anzeigen", tileHidden: "Wird nicht angezeigt",
       tilePick: "Sensor auswählen", tileSearch: "Sensor suchen", tileLoad: "Sensoren werden gesucht …", tileNoHit: "Kein passender Sensor.", tileOnStart: "Auf der Startseite", tileDesc: "Welche Temperaturen oben auf der Startseite stehen", tileUseIn: "Als Innentemperatur auf der Startseite", tileUseOut: "Als Außentemperatur auf der Startseite",
+      chg: "Änderungen", chgSub: "Geänderte Definitionen und Attribute, mit altem und neuem Wert", chgFind: "Gerät, Attribut oder Wert", chgNone: "Noch keine Änderung aufgezeichnet. Ab jetzt steht hier jede neue.", chgNoHit: "Keine Änderung gefunden", chgWait: "Die Aufzeichnung startet kurz nach fhempy. Mit attr {d} changes_days 0 ist sie abgeschaltet.",
+      chgBack: "Zurücknehmen", chgBackAll: "Alle zurücknehmen", chgIsBack: "zurückgenommen", chgAsk: "Änderung zurücknehmen?", chgAskN: "{n} Änderungen zurücknehmen?", chgDone: "Zurückgenommen", chgDoneN: "{n} Änderungen zurückgenommen", chgDef: "Definition", chgNew: "Angelegt", chgDeleted: "Gelöscht", chgRenamed: "Umbenannt", chgRestore: "Wiederherstellen",
+      chgAskNew: "{d} wiederherstellen?", chgAttrs: "{n} Attribute", chgAt: "{a} bei {n} Geräten", chgStart: "beim Start bemerkt", chgOlder: "Ältere laden", chgUnset: "nicht gesetzt", chgEmpty: "leer", chgNow: "Jetzt", chgThen: "Danach", chgReadings: "Definition und Attribute kommen zurück, die Readings nicht.", chgDevs: "{n} Geräte",
       why: "Warum?", whyMore: "Frühere Änderungen", whyLess: "Weniger", whyNone: "Noch keine Änderung aufgezeichnet", whyHand: "Von Hand über {m}", whyBy: "Durch {d}", whyTime: "nach Zeit", whyStarted: "ausgelöst durch {d}",
       whySelf: "Vom Gerät selbst gemeldet, z. B. Taster oder eigene App", whyCode: "Durch einen Befehl ohne Absender, z. B. Perl-Code",
       bulk: "Mehrere ändern", bulkNone: "Geräte antippen", bulkN: "{n} ausgewählt", bulkAll: "Alle {n}", bulkClear: "Keine", bulkEnd: "Auswahl beenden", bulkAttr: "Attribut", bulkFor: "{a} für {n} Geräte",
@@ -479,6 +482,9 @@
       nowIgnored: { unreachable: "{d} is ignored until it was reachable again", open: "{d} is ignored until it was closed", battery: "{d} is ignored until the battery was fine again", temperature: "{d} no longer counts for the room temperature" },
       tileIn: "Indoor temperature", tileOut: "Outdoor temperature", tileMean: "Average of all rooms", tileGarden: "Automatic: sensor in an outdoor room", tileNone: "No sensor chosen", tileHide: "Do not show", tileHidden: "Not shown",
       tilePick: "Choose a sensor", tileSearch: "Search a sensor", tileLoad: "Looking for sensors …", tileNoHit: "No matching sensor.", tileOnStart: "On the start page", tileDesc: "The temperatures on top of the start page", tileUseIn: "Use as indoor temperature on the start page", tileUseOut: "Use as outdoor temperature on the start page",
+      chg: "Changes", chgSub: "Changed definitions and attributes with their old and new value", chgFind: "Device, attribute or value", chgNone: "No change recorded yet. Every new one is listed here from now on.", chgNoHit: "No change found", chgWait: "Recording starts shortly after fhempy. With attr {d} changes_days 0 it is switched off.",
+      chgBack: "Take back", chgBackAll: "Take all back", chgIsBack: "taken back", chgAsk: "Take the change back?", chgAskN: "Take {n} changes back?", chgDone: "Taken back", chgDoneN: "{n} changes taken back", chgDef: "Definition", chgNew: "Defined", chgDeleted: "Deleted", chgRenamed: "Renamed", chgRestore: "Restore",
+      chgAskNew: "Restore {d}?", chgAttrs: "{n} attributes", chgAt: "{a} of {n} devices", chgStart: "noticed at the start", chgOlder: "Load older ones", chgUnset: "not set", chgEmpty: "empty", chgNow: "Now", chgThen: "Then", chgReadings: "Definition and attributes come back, the readings do not.", chgDevs: "{n} devices",
       why: "Why?", whyMore: "Earlier changes", whyLess: "Less", whyNone: "No change recorded yet", whyHand: "By hand with {m}", whyBy: "By {d}", whyTime: "at its time", whyStarted: "started by {d}",
       whySelf: "Reported by the device itself, e.g. a button or its own app", whyCode: "By a command without sender, e.g. Perl code",
       bulk: "Change several", bulkNone: "Tap devices", bulkN: "{n} selected", bulkAll: "All {n}", bulkClear: "None", bulkEnd: "End selection", bulkAttr: "Attribute", bulkFor: "{a} for {n} devices",
@@ -1633,6 +1639,7 @@
       (hasEditor() ? "" : navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount())) +
       navLink(fhemUrl("#fresh-log"), "activity", t("events"), S.view === "log") +
       navLink(fhemUrl("#fresh-charts"), "chart-line", t("charts"), S.view === "charts") +
+      navLink(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg"), S.view === "changes") +
       navLink(fhemUrl("#fresh-settings"), "settings", t("settings"), S.view === "settings") +
       '<div class="grow"></div>' +
       '<button class="fhth-save fhth-keep-hidden" data-act="save">' + ic("save", "sm") + " " + esc(t("save")) + "</button>" +
@@ -2889,6 +2896,125 @@
     return { is: isPlot, hist: histHtml, card: cardHtml, bar: barHtml, mount: mountAll, read: read };
   })();
 
+  /* ---------- changes of definitions and attributes ----------
+     The module compares the configuration after every change (changes.py), here
+     it is listed and taken back: on the page of a device and for all. */
+  var Edits = (function () {
+    function value(v) { return v === null || v === undefined ? '<i class="none">' + esc(t("chgUnset")) + "</i>" : v === "" ? '<i class="none">' + esc(t("chgEmpty")) + "</i>" : esc(v); }
+    function arrow(a, b) { return '<span class="old">' + value(a) + "</span>" + ic("arrow-right", "sm") + '<span class="new">' + value(b) + "</span>"; }
+    function nameOf(c) { return (S.devices[c.d] || {}).alias || c.alias || c.d; }
+    function what(c) { return c.k === "attr" ? c.n : c.k === "def" ? t("chgDef") : t(c.k === "new" ? "chgNew" : c.k === "deleted" ? "chgDeleted" : "chgRenamed"); }
+    function body(c) {
+      if (c.k === "new" || c.k === "deleted") return '<div class="v">' + esc((c.n + " " + (c.def || "")).trim()) + (c.attrs ? " · " + esc(t("chgAttrs", { n: c.attrs })) : "") + "</div>";
+      return c.diff && c.diff.length ? '<pre class="fhth-code fhth-diff">' + diffLines(c.diff) + "</pre>" : '<div class="v">' + arrow(c.old, c.new) + "</div>";
+    }
+    function button(ids, label) { return '<button class="fhth-rowbtn" data-chg="' + ids.join(",") + '">' + ic("rotate-ccw", "sm") + " " + esc(t(label)) + "</button>"; }
+    function row(c, named) {
+      var d = S.devices[c.d], back = !c.undo && (c.k === "attr" || c.k === "def") && c.now !== undefined;
+      return '<div class="fhth-chgrow"><div class="hd"><b>' + (named ? (d ? '<a href="' + esc(detailUrl(c.d)) + '">' + esc(d.alias) + "</a>" : esc(nameOf(c))) + ' <span class="w">' + esc(what(c)) + "</span>" : esc(what(c))) + '</b><time title="' + esc(new Date(c.ts * 1000).toLocaleString()) + '">' + esc(clock(c.ts, !named)) + (c.how === "start" ? " · " + esc(t("chgStart")) : "") + "</time></div>" +
+        '<div class="bd">' + body(c) + (c.undo ? button([c.id], c.k === "deleted" ? "chgRestore" : "chgBack") : back ? '<span class="fhth-pill">' + esc(t("chgIsBack")) + "</span>" : "") + "</div></div>";
+    }
+    function day(ts) { return new Date(ts * 1000).toLocaleDateString(LANG === "DE" ? "de" : "en", { weekday: "short", day: "numeric", month: "short" }); }
+    function clock(ts, long) {
+      var d = new Date(ts * 1000), hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      return long && d.toDateString() !== new Date().toDateString() ? d.toLocaleDateString(LANG === "DE" ? "de" : "en", { day: "numeric", month: "short" }) + " " + hm : hm;
+    }
+    /* one action on several devices is one line */
+    function groups(rows) {
+      var out = [];
+      rows.forEach(function (c) {
+        var g = out[out.length - 1];
+        if (g && /^(attr|new|deleted)$/.test(c.k) && g[0].k === c.k && g[0].ts === c.ts && (c.k !== "attr" || g[0].n === c.n)) g.push(c); else out.push([c]);
+      });
+      return out;
+    }
+    function groupHtml(g) {
+      if (g.length < 3) return g.map(function (c) { return row(c, true); }).join("");
+      var ids = g.filter(function (c) { return c.undo; }).map(function (c) { return c.id; }), same = g[0].k === "attr" && g.every(function (c) { return c.old === g[0].old && c.new === g[0].new; });
+      return '<details class="fhth-chgrow many"><summary><div class="hd"><b>' + esc(g[0].k !== "attr" ? what(g[0]) + ": " + t("chgDevs", { n: g.length }) : t("chgAt", { a: g[0].n, n: g.length })) + "</b><time>" + esc(clock(g[0].ts)) + '</time></div><div class="bd"><div class="v">' + (same ? arrow(g[0].old, g[0].new) : esc(g.slice(0, 4).map(function (c) { return nameOf(c); }).join(", ")) + (g.length > 4 ? " …" : "")) + "</div>" +
+        (ids.length ? button(ids, "chgBackAll") : "") + "</div></summary>" + g.map(function (c) { return row(c, true); }).join("") + "</details>";
+    }
+    function days(rows) {
+      var html = "", last = "";
+      groups(rows).forEach(function (g) {
+        var at = day(g[0].ts);
+        if (at !== last) html += (last ? "</section>" : "") + '<section class="fhth-g"><header>' + ic("history") + "<h2>" + esc(at) + "</h2></header>";
+        last = at;
+        html += groupHtml(g);
+      });
+      return html + (last ? "</section>" : "");
+    }
+    /* what it is now and what it will be, then all of them at once */
+    function takeBack(list, after) {
+      var one = list[0], lost = one.k === "deleted", many = list.length > 1;
+      var lines = list.slice(0, 30).map(function (c) {
+        var now = c.now !== undefined ? c.now : c.new;
+        // a long value: the lines which change, removed ones come back
+        if (!many && !lost && c.now === undefined && c.diff && c.diff.length) return '<pre class="fhth-code fhth-diff">' + diffLines(c.diff.map(function (l) { return l.indexOf("@@") === 0 ? l : l.replace(/^[-+]/, function (x) { return x === "-" ? "+" : "-"; }); })) + "</pre>";
+        return '<div class="ln">' + (many ? "<b>" + esc(nameOf(c)) + "</b>" : "") + (lost ? '<div class="v">' + esc(c.n + " " + (c.def || "")) + "</div>" : many ? '<div class="v">' + arrow(now, c.old) + "</div>" :
+          "<h3>" + esc(t("chgNow")) + '</h3><div class="v">' + value(now) + "</div><h3>" + esc(t("chgThen")) + '</h3><div class="v">' + value(c.old) + "</div>") + "</div>";
+      }).join("") + (list.length > 30 ? '<div class="ln">…</div>' : "");
+      var title = lost && !many ? t("chgAskNew", { d: nameOf(one) }) : many ? t("chgAskN", { n: list.length }) : t("chgAsk");
+      var o = overlay('<div class="fhth-dialog fhth-chgdlg"><h2>' + esc(title) + '</h2><div class="sub">' + esc(lost ? t("chgReadings") : many ? "" : nameOf(one) + " · " + what(one)) + '</div><div class="fhth-chglist">' + lines + '</div><div class="foot"><button class="fhth-btn" data-r="0">' + esc(t("cancel")) + '</button><button class="fhth-btn primary" data-r="1">' + esc(t(lost ? "chgRestore" : "chgBack")) + "</button></div></div>");
+      o.el.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-r]");
+        if (!b || b.disabled) return;
+        if (b.getAttribute("data-r") === "0") { o.close(); return; }
+        b.disabled = true;
+        setModule("restore", list.map(function (c) { return c.id; }).join(",")).then(function (out) {
+          o.close();
+          out = String(out || "").trim();
+          toast(out || (many ? t("chgDoneN", { n: list.length }) : t("chgDone")), !!out);
+          after(list);
+        }, function (e2) { o.close(); toast(whyText(e2), true); });
+      });
+    }
+    /* the list in a box: of one device or of all, with a filter */
+    function list(at, device, after) {
+      var rows = [], more = false, off = false, query = "", seq = 0, loaded = false;
+      function draw() {
+        if (!loaded) { at.innerHTML = '<div class="fhth-chgrow wait"></div>'; return; }
+        at.innerHTML = rows.length ? (device ? rows.map(function (c) { return row(c, false); }).join("") : days(rows)) + (more ? '<button class="fhth-allcmds" data-chgmore>' + esc(t("chgOlder")) + ic("chevron-down", "sm") + "</button>" : "") :
+          '<div class="fhth-chgrow"><span class="none">' + esc(off ? t("chgWait", { d: DEV }) : t(query ? "chgNoHit" : "chgNone")) + "</span></div>";
+      }
+      function load(older) {
+        var mine = ++seq;
+        return module("changes", { d: device || "", q: query, before: older && rows.length ? rows[rows.length - 1].id : 0 }).then(function (res) {
+          if (mine !== seq || !at.isConnected) return;
+          if (!res || res.error) throw new Error(res && res.error || t("error"));
+          rows = older ? rows.concat(res.rows) : res.rows;
+          more = res.more; off = !!res.off; loaded = true;
+          draw();
+        }).catch(function (e) { if (mine === seq && at.isConnected) at.innerHTML = '<div class="fhth-chgrow"><span class="none">' + esc(whyText(e)) + "</span></div>"; });
+      }
+      at.onclick = function (e) {
+        if (e.target.closest("[data-chgmore]")) { load(true); return; }
+        var b = e.target.closest("[data-chg]");
+        if (!b) return;
+        e.preventDefault();
+        var ids = b.getAttribute("data-chg").split(",");
+        takeBack(rows.filter(function (c) { return ids.indexOf(String(c.id)) >= 0; }), function (done) { load(); after(done); });
+      };
+      // back from another tab or app, where something may have been changed
+      var again = function () {
+        if (!at.isConnected) document.removeEventListener("visibilitychange", again);
+        else if (!document.hidden && rows.length <= 60) load();
+      };
+      document.addEventListener("visibilitychange", again);
+      draw();
+      load();
+      return { load: load, find: function (text) { query = text.trim(); load(); } };
+    }
+    return { list: list };
+  })();
+  function renderChanges() {
+    S.view = "changes";
+    var box = mount({ crumbs: crumbs({ icon: "history", items: [esc(t("chg"))] }), phoneTitle: t("chg") });
+    box.innerHTML = pageHead(t("chg"), esc(t("chgSub")), '<label class="fhth-input fhth-chgfind">' + ic("search", "sm") + '<input type="search" placeholder="' + esc(t("chgFind")) + '" aria-label="' + esc(t("chgFind")) + '"></label>') + '<div class="fhth-chgs"></div>';
+    var list = Edits.list(q(".fhth-chgs", box), "", function (done) { loadDevices(done.map(function (c) { return c.d; }).join(",")).catch(function () { return null; }); });
+    q(".fhth-chgfind input", box).addEventListener("input", debounce(function (e) { list.find(e.target.value); }, 250));
+  }
+
   /* ---------- why ----------
      The timeline records every set command with who sent it. Its last changes
      of a device say what switched it and what started that. */
@@ -4105,12 +4231,13 @@
           Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + (isHtml(dev.I[k]) ? valueHtml(dev.I[k]) : esc(dev.I[k])) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-defbox"><div class="fhth-deftools"><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre></div>";
         if (tab === "help") return '<div class="fhth-doc">' + (docs ? docs.html || "<p>" + esc(t("helpNone", { t: dev.fhempy || dev.type })) + "</p>" : "<p>" + esc(docsWhy || t("helpLoading")) + "</p>") + "</div>";
+        if (tab === "changes") return '<div class="fhth-chgs"></div>';
         if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(plainValue(ev.value)) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
         return "";
       }
       // like the groups of a room: a bar with a name, below it one line per value
-      var SECS = [["values", "activity", "values"], ["attrs", "tag", "attributes"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["internals", "info", "internals"], ["def", "code", "definition"], ["help", "circle-help", "helpTitle"]];
+      var SECS = [["values", "activity", "values"], ["attrs", "tag", "attributes"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["internals", "info", "internals"], ["def", "code", "definition"], ["changes", "history", "chg"], ["help", "circle-help", "helpTitle"]];
       function secHtml(x) {
         var n = x[0] === "values" ? Object.keys(dev.R).length : x[0] === "attrs" ? Object.keys(dev.A).length : x[0] === "internals" ? Object.keys(dev.I).length : x[0] === "help" ? esc(dev.fhempy || dev.type) : "";
         if (x[0] === "values" && !n) return "";
@@ -4170,7 +4297,9 @@
       function loadWhy() { if (S.visit === visit && Why.asks(dev)) Why.load(dev).then(function () { if (S.visit === visit) drawWhy(); }, function () { return null; }); }
       // the cause is stored a moment after the change
       var whyLater = debounce(loadWhy, 1200);
-      function drawSec(id) { var at = q('[data-secbox="' + id + '"]', box); at.innerHTML = secHtml(SECS.filter(function (x) { return x[0] === id; })[0]); at.hidden = !at.firstChild; at.classList.toggle("closed", !open[id]); if (id === "values") Plots.mount(at); }
+      function drawSec(id) { var at = q('[data-secbox="' + id + '"]', box); at.innerHTML = secHtml(SECS.filter(function (x) { return x[0] === id; })[0]); at.hidden = !at.firstChild; at.classList.toggle("closed", !open[id]); if (id === "values") Plots.mount(at); if (id === "changes") drawChanges(at); }
+      var edits = null;
+      function drawChanges(at) { edits = open.changes && !S.early ? Edits.list(q(".fhth-chgs", at), name, function () { reloadDev(); }) : null; }
       function drawSecs() { SECS.forEach(function (x) { drawSec(x[0]); }); }
       function drawReadings() {
         var at = q(".fhth-rtable", box), f = q("[data-dact=rfilter]", box);
@@ -4238,8 +4367,10 @@
       box.addEventListener("keydown", function (e) {
         if (e.key === "Enter" && e.target.matches(".fhth-cmdform .val")) q("[data-dact=run]", e.target.closest(".fhth-cmdform")).click();
       });
+      // the module looks at a change a moment later
+      var editsLater = debounce(function () { if (S.visit === visit && edits) edits.load(); }, 2500);
       function reloadDev() {
-        return loadDevices(name).then(function () { drawHead(); drawLeft(); drawSecs(); loadRaw(); }, function (e) { toast(whyText(e), true); });
+        return loadDevices(name).then(function () { drawHead(); drawLeft(); drawSecs(); loadRaw(); editsLater(); }, function (e) { toast(whyText(e), true); });
       }
       // right click or long press on a reading
       S.onHold = function (row, x, y) {
@@ -5397,7 +5528,7 @@
     var link = function (href, icon, label, on, extra) { return '<a class="fhth-ctlrow" href="' + esc(href) + '"' + (extra || "") + ' style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
     var links = function () { return link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
       pageLinks(pageList(false), link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations"))); };
-    box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
+    box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
       '<button class="fhth-ctlrow" data-act="add" style="width:100%;justify-content:flex-start;gap:12px">' + ic("plus") + '<span class="fhth-lbl">' + esc(t("addDevice")) + "</span></button>" +
       '<button class="fhth-ctlrow fhth-save fhth-keep-hidden" data-act="save" style="width:100%">' + ic("save") + " " + esc(t("save")) + "</button>" +
       link(location.pathname + "?fresh_ui=off", "monitor", t("classic")) + "</div>";
@@ -6029,6 +6160,13 @@
     content.style.display = "block";
   }
 
+  function diffLines(lines) {
+    return lines.map(function (l) {
+      var c = l.charAt(0) === "+" ? "add" : l.charAt(0) === "-" ? "del" : l.indexOf("@@") === 0 ? "hunk" : "";
+      var tag = c === "add" ? '<em>' + esc(t("added")) + "</em>" : c === "del" ? '<em>' + esc(t("removed")) + "</em>" : "";
+      return '<span class="' + c + '">' + (c === "hunk" ? "⋯" : esc(l)) + tag + "</span>";
+    }).join("");
+  }
   /* ---------- save with a look at the changes first ---------- */
   function saveDialog() {
     var o = overlay('<div class="fhth-dialog fhth-savedlg"><h2>' + ic("save", "sm") + " " + esc(t("saveTitle")) + '</h2><div class="fhth-savebody"><div class="fhth-empty">' + esc(t("saveLoading")) +
@@ -6048,11 +6186,7 @@
         html += '<div class="fhth-savesec"><h3>' + esc(t("saveLast")) + '</h3><pre class="fhth-code">' + res.changes.map(esc).join("\n") + "</pre></div>";
       if (res.configdb) html += '<div class="fhth-info">' + ic("info", "sm") + "<div>" + esc(t("saveDb")) + "</div></div>";
       else if (res.diff && res.diff.length) {
-        html += '<div class="fhth-savesec"><h3>' + esc(t("saveDiff", { f: file })) + '</h3><pre class="fhth-code fhth-diff">' + res.diff.map(function (l) {
-          var c = l.charAt(0) === "+" ? "add" : l.charAt(0) === "-" ? "del" : l.indexOf("@@") === 0 ? "hunk" : "";
-          var tag = c === "add" ? '<em>' + esc(t("added")) + "</em>" : c === "del" ? '<em>' + esc(t("removed")) + "</em>" : "";
-          return '<span class="' + c + '">' + (c === "hunk" ? "⋯" : esc(l)) + tag + "</span>";
-        }).join("") + (res.more ? "<span>" + esc(t("moreLines", { n: res.more })) + "</span>" : "") + "</pre></div>";
+        html += '<div class="fhth-savesec"><h3>' + esc(t("saveDiff", { f: file })) + '</h3><pre class="fhth-code fhth-diff">' + diffLines(res.diff) + (res.more ? "<span>" + esc(t("moreLines", { n: res.more })) + "</span>" : "") + "</pre></div>";
       } else if (res.changes && res.changes.length) html += '<div class="fhth-info">' + ic("info", "sm") + "<div>" + esc(t("saveDiffNone", { f: file })) + "</div></div>";
       if (!html) html = '<div class="fhth-empty">' + esc(t("saveNoChanges")) + "</div>";
       else html = '<div class="desc">' + esc(t("saveIntro", { f: file })) + "</div>" + html;
@@ -6120,7 +6254,7 @@
   function routeTo(content) {
     var hash = location.hash.replace(/^#/, "");
     var page = hash.indexOf("fresh-") === 0 ? hash.slice(6).split("/")[0] : "";
-    var pages = { start: renderStart, favorites: renderFavorites, rooms: renderRoomsPhone, more: renderMorePhone, log: renderLog, settings: renderSettings, automations: renderAutomations, charts: renderCharts };
+    var pages = { start: renderStart, favorites: renderFavorites, rooms: renderRoomsPhone, more: renderMorePhone, log: renderLog, settings: renderSettings, automations: renderAutomations, charts: renderCharts, changes: renderChanges };
     if (pages[page]) { pages[page](); return; }
     if (page === "list" && LISTS[hash.split("/")[1]]) { renderList(hash.split("/")[1]); return; }
     if (S.cmd || otherPage() && content) { renderClassic(content); return; }
