@@ -10,7 +10,7 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden", removeEnv: "Entfernen",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁", presence: "⚡", sysmon: "🖥️" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", events: "🔁", presence: "⚡", sysmon: "🖥️" },
       loading: "Prüfe …"
     },
     EN: {
@@ -19,7 +19,7 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide", removeEnv: "Remove",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", events: "🔁", presence: "⚡", sysmon: "🖥️" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", events: "🔁", presence: "⚡", sysmon: "🖥️" },
       loading: "Checking …"
     }
   };
@@ -39,7 +39,7 @@ function fhempyDoctor(device) {
   [
     ["openRule", "Regel öffnen", "Open rule"], ["about", "Betrifft:", "Concerns:"], ["usedIn", "Verwendet in:", "Used in:"],
     ["del", "Löschen", "Delete"], ["delAsk", "{d} wirklich löschen?", "Really delete {d}?"],
-    ["delUsed", "Diese Regeln nutzen es noch und finden es danach nicht mehr:", "These rules still use it and won't find it afterwards:"],
+    ["delUsed", "Diese Regeln oder Plots nutzen es noch und finden es danach nicht mehr:", "These rules or plots still use it and won't find it afterwards:"],
     ["delNote", "Danach „Jetzt speichern“, damit es auch nach einem Neustart von FHEM weg bleibt.", "Afterwards \u201cSave now\u201d, so it stays deleted after a restart of FHEM."],
     ["delYes", "Ja, löschen", "Yes, delete"], ["cancel", "Abbrechen", "Cancel"],
     ["today", "heute", "today"], ["yesterday", "gestern", "yesterday"],
