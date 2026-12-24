@@ -310,7 +310,8 @@ function fhempyDoctor(device) {
       h += '<div class="dc-sum">' + ["error", "warning", "info"].map(function (l) {
         return '<div class="dc-n ' + l.charAt(0) + '"><b>' + counts[l] + "</b>" + esc(tr(l)) + "</div>";
       }).join("") + "</div>" + histBox;
-      ["error", "warning", "info"].forEach(function (l) {
+      // notes first, then errors and warnings
+      ["info", "error", "warning"].forEach(function (l) {
         var list = items.filter(function (f) { return f.level === l; });
         if (!list.length) return;
         h += '<div class="dc-h">' + esc(tr(l)) + " (" + list.length + ")</div>";

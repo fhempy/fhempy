@@ -143,7 +143,7 @@ TEXTS = {
         "missing": "Regel {d} nutzt {m}, das gibt es nicht",
         "missing_help": "Das Gerät wurde wohl umbenannt oder gelöscht. Die Regel öffnen und das richtige Gerät wählen.",
         "missing_ref": "{d} verweist auf {m}, das es nicht gibt",
-        "missing_ref_help": "Das Gerät wurde wohl umbenannt oder gelöscht. Auf der Geräteseite die Definition oder das genannte Attribut korrigieren.",
+        "missing_ref_help": "Das Gerät wurde wohl umbenannt oder gelöscht. Auf der Geräteseite die Definition oder das genannte Attribut korrigieren, oder es hier löschen, wenn es nicht mehr gebraucht wird.",
         "stale": "Vorhersage von {d} ist {n} Stunden alt",
         "stale_help": "Der Dienst liefert keine neuen Daten mehr. Internetverbindung, API-Schlüssel oder Abfragelimit prüfen, auf der Geräteseite steht meist der Grund. Regeln mit dieser Vorhersage arbeiten mit alten Werten.",
         "module": "Python-Umgebung von {m} wird nicht mehr gebraucht ({s})",
@@ -178,7 +178,7 @@ TEXTS = {
         "missing": "Rule {d} uses {m}, which doesn't exist",
         "missing_help": "The device was probably renamed or deleted. Open the rule and choose the right device.",
         "missing_ref": "{d} refers to {m}, which doesn't exist",
-        "missing_ref_help": "The device was probably renamed or deleted. Correct the definition or the named attribute on the device page.",
+        "missing_ref_help": "The device was probably renamed or deleted. Correct the definition or the named attribute on the device page, or delete it here if it isn't needed any more.",
         "stale": "Forecast of {d} is {n} hours old",
         "stale_help": "The service doesn't deliver new data. Check the internet connection, API key or request limit, the device page mostly tells why. Rules using this forecast work with old values.",
         "module": "Python environment of {m} is no longer needed ({s})",
@@ -363,25 +363,93 @@ def _finding(kind, level, name, title, detail, help_, fixes, info=None):
     }
 
 
-_REF_RE = re.compile(r"\[\??([A-Za-z][A-Za-z0-9_.\-]*)(?=[:\]])")
-_SET_RE = re.compile(r"\bset\s+([A-Za-z][A-Za-z0-9_.\-]*)(?=\s)")
+# FHEM device names: letters, digits, . and _ (goodDeviceName)
+_NAME = r"[A-Za-z][A-Za-z0-9_.]*"
+# DOIF: [dev], [dev:reading], [?dev:reading]
+_REF_RE = re.compile(r"\[\??(" + _NAME + r")(?=[:\]])")
+# DOIF event triggers: ["dev:event"], ["^dev$:event"], ["dev"]
+_EVENT_RE = re.compile(r'\[\??"\^?([A-Za-z][A-Za-z0-9_.]*)\$?(?=[:"])')
+# FHEM commands which name devices, at the start of a command (after
+# ( { ; , " ' or the start), so words in texts aren't taken for devices;
+# set a,b on names two devices
+_CMD_RE = re.compile(
+    r"(?:^|[;({\"',])\s*(?:set|get|setreading|deletereading|setstate|trigger"
+    r"|attr|deleteattr)\s+(" + _NAME + r"(?:," + _NAME + r")*)(?=\s)"
+)
+# Perl functions in rules: ReadingsVal("dev", ...), AttrVal('dev', ...)
+_PERL_RE = re.compile(
+    r"\b(?:ReadingsVal|ReadingsNum|ReadingsAge|ReadingsTimestamp|OldReadingsVal"
+    r"|AttrVal|AttrNum|InternalVal|InternalNum|Value)\(\s*[\"'](" + _NAME + r")[\"']"
+)
+
+
+def _trigger_devices(regexp):
+    """the device of a notify or watchdog trigger when it is a plain name
+    (lamp, lamp:on, ^lamp$:on); regexps (.*, a|b, lamp_.*) can't be checked"""
+    regexp = regexp.strip()
+    if regexp.startswith("(") and regexp.endswith(")"):
+        regexp = regexp[1:-1]
+    device = regexp.split(":", 1)[0].lstrip("^").rstrip("$")
+    return [device] if DEVICE_NAME_RE.match(device) else []
+
+
+def _rule_parts(info):
+    """(trigger devices, text with commands and conditions) of a rule"""
+    definition = str(info.get("DEF") or "")
+    type_ = info.get("TYPE")
+    words = definition.split(None, 3)
+    if type_ == "notify":
+        # <regexp> <command>
+        if len(words) < 2:
+            return [], ""
+        return _trigger_devices(words[0]), definition.split(None, 1)[1]
+    if type_ == "watchdog":
+        # <regexp1> <timespec> <regexp2|SAME> <command>
+        if len(words) < 4:
+            return [], ""
+        triggers = _trigger_devices(words[0])
+        if words[2] != "SAME":
+            triggers += _trigger_devices(words[2])
+        return triggers, words[3]
+    if type_ == "at":
+        # <timespec> <command>
+        return [], definition.split(None, 1)[1] if len(words) > 1 else ""
+    return [m.group(1) for m in _EVENT_RE.finditer(definition)], definition
+
+
+def rule_devices(info):
+    """devices a rule names: triggers (notify, watchdog, DOIF ["dev:event"]),
+    conditions ([dev], [dev:reading], ReadingsVal("dev", ...)) and commands
+    (set dev ..., setreading dev ..., set a,b ...)"""
+    triggers, body = _rule_parts(info)
+    devices = list(triggers)
+    devices += [m.group(1) for m in _REF_RE.finditer(body)]
+    devices += [m.group(1) for m in _PERL_RE.finditer(body)]
+    for match in _CMD_RE.finditer(body):
+        devices += match.group(1).split(",")
+    found = []
+    for device in devices:
+        device = device.rstrip(".")
+        if device and device not in found:
+            found.append(device)
+    return found
 
 
 def missing_devices(info, names):
-    """devices a rule reads ([dev], [dev:reading]) or switches (set dev ...)
-    which don't exist (renamed or deleted)"""
-    definition = str(info.get("DEF") or "")
-    if info.get("TYPE") == "notify":
-        # the first word is a regexp of the trigger
-        definition = definition.split(None, 1)[1] if " " in definition else ""
-    found = []
-    for match in list(_REF_RE.finditer(definition)) + list(
-        _SET_RE.finditer(definition)
-    ):
-        device = match.group(1)
-        if device not in names and device not in found:
-            found.append(device)
-    return found
+    """devices a rule reads, waits for or switches which don't exist
+    (renamed or deleted)"""
+    return [
+        d for d in rule_devices(info) if d not in names and not _dot_matches(d, names)
+    ]
+
+
+def _dot_matches(device, names):
+    """a trigger like Sensor2.x is a regexp in which . matches any
+    character: it is only missing when it matches no device"""
+    if "." not in device:
+        return False
+    pattern = re.compile(device)
+    return any(pattern.fullmatch(n) for n in names)
 
 
 def _names(text_, separators=r"[\s,]+"):
@@ -430,8 +498,9 @@ def attr_references(info):
     return result
 
 
-def missing_ref_finding(name, info, names, lang):
-    """one finding for a device which names devices that don't exist"""
+def missing_ref_finding(name, info, names, lang, infos=None):
+    """one finding for a device which names devices that don't exist, it can
+    be deleted (e.g. a plot or proxy of a device which is gone)"""
     places = []
     missing = []
     gone = [d for d in def_references(info) if d not in names]
@@ -445,16 +514,19 @@ def missing_ref_finding(name, info, names, lang):
             missing += [d for d in gone if d not in missing]
     if not missing:
         return None
-    return _finding(
+    found = _finding(
         "missing_ref",
         "warning",
         name,
         text(lang, "missing_ref", d=label(info), m=", ".join(missing[:5])),
         "\n".join(places)[:300],
         text(lang, "missing_ref_help"),
-        [{"open": name}],
+        [{"open": name}, {"delete": name}],
         info,
     )
+    infos = infos or {}
+    found["used_by"] = [link(r, infos[r]) for r in rules_using(name, infos)]
+    return found
 
 
 def is_forecast(info):
@@ -754,7 +826,7 @@ def device_findings(
         if info.get("TYPE") in RULE_TYPES:
             findings += rule_findings(name, info, lang, editor, names)
             continue
-        ref = missing_ref_finding(name, info, names, lang)
+        ref = missing_ref_finding(name, info, names, lang, infos)
         if ref is not None:
             findings.append(ref)
         if is_device(info):
@@ -889,15 +961,27 @@ _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.\-]*")
 MAX_LOG_LINKS = 3
 
 
+_UNDEFINED_RE = re.compile(r"Please define (" + _NAME + r") first")
+
+
 def log_links(message, infos):
-    """devices named in a log message (e.g. "lamp: set on failed")"""
+    """devices named in a log message (e.g. "lamp: set on failed"); for
+    "Please define x first" the rules which use the missing x"""
     found = []
+    undefined = _UNDEFINED_RE.search(message)
+    if undefined:
+        found = [
+            r
+            for r, info in sorted(infos.items(), key=lambda i: i[0].lower())
+            if info.get("TYPE") in RULE_TYPES
+            and undefined.group(1) in rule_devices(info)
+        ][:MAX_LOG_LINKS]
     for word in _WORD_RE.findall(message):
+        if len(found) >= MAX_LOG_LINKS:
+            break
         word = word.rstrip(".-")
         if word in infos and word not in NO_LINK and word not in found:
             found.append(word)
-            if len(found) >= MAX_LOG_LINKS:
-                break
     return [link(name, infos[name]) for name in found]
 
 

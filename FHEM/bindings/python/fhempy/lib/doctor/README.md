@@ -16,10 +16,11 @@ define doctor fhempy doctor
 | 💤 **Quiet devices** | lamps, sensors and other devices without any new reading for 7 days (attr `dead_days`): empty battery, out of range or removed |
 | 📡 **Unreachable devices** | `state` disconnected/unreachable/offline, `availability` offline (Zigbee2MQTT), `reachable`/`available` false ... |
 | 🧩 **Rules with errors** | DOIF, notify, at, watchdog with an `error` reading; *Open in editor* opens the DOIF in the Automations editor |
+| 🧩 **Automations using devices which don't exist** | DOIF, notify, at and watchdog naming a renamed or deleted device: triggers (`["lamp:on"]`, the first regexp of notify and watchdog when it is a plain name like `door:open`), conditions (`[lamp]`, `[lamp:state]`, `ReadingsVal("lamp", ...)`, `AttrVal`, `InternalVal`, `Value`) and commands (`set lamp on`, `set a,b off`, `setreading`, `get`, `trigger`, `attr` ...). Regexps and devspecs can't be checked |
 | ⚠️ **Devices reporting errors** | the state of the device or module says error/failed |
 | 📜 **Errors in the FHEM log** | every log line of level 0–2, grouped (messages which only differ in numbers, addresses or line numbers are one entry with a count) and explained for known messages: missing module or Perl package, unknown command, missing Perl function, *Please define ... first*, network timeouts, Perl warnings and syntax errors, missing files and permissions |
 | 🕸️ **Unused for months** | devices, DOIF, notify and watchdog without any new reading for 90 days (attr `unused_days`), disabled ones too, and devices unreachable for that long (only readings other than state/availability/connection count, they are often refreshed while the device is gone); *Delete* removes them right from the list after a confirmation which lists the rules still using the device |
-| 🔗 **References to devices which don't exist** | a structure, LightScene, readingsGroup, readingsProxy or SVG naming a device which was renamed or deleted, an `IODev` pointing to nothing, a device list (`devices`, `hidden_devices`) of matter_bridge, mcp_server, dashboard ... with a name which doesn't exist (only plain names, `room=...` and regexps can't be checked) |
+| 🔗 **References to devices which don't exist** | a structure, LightScene, readingsGroup, readingsProxy or SVG naming a device which was renamed or deleted, an `IODev` pointing to nothing, a device list (`devices`, `hidden_devices`) of matter_bridge, mcp_server, dashboard ... with a name which doesn't exist (only plain names, `room=...` and regexps can't be checked); *Delete* removes the device after a confirmation, e.g. a plot or proxy of a device which is gone |
 | ⏳ **Outdated forecasts** | a weather or solar forecast (Weather, DWD_OpenData, PROPLANTA, SolarForecast, OPENWEATHER, openmeteo_weather, geosphere) without new data for 12 hours (attr `stale_hours`, 0 = off): rules using it work with old values |
 | 📦 **Python environments no longer needed** | fhempy modules with conflicting requirements get their own Python environment (`.fhempy/workers/<group>/venv`, often a few hundred MB). When all devices of the module are deleted, it is listed with its size; *Remove* frees the space, fhempy creates it again when the module is used again |
 | ⚡ **Presence checks which load the CPU** | PRESENCE devices in mode `local-bluetooth` or `lan-ping`: for every check FHEM forks its whole Perl process. *Switch all and save CPU* moves them to fhempy's [bt_presence](../bt_presence/README.md) and [arp_presence](../arp_presence/README.md), see below |
@@ -27,7 +28,7 @@ define doctor fhempy doctor
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
 
-Every device and rule in a finding is a link: the name in the title opens the device page, a DOIF opens in the Automations editor (when a doif_editor device exists). Devices named in a log message are shown below it as links.
+Every device and rule in a finding is a link: the name in the title opens the device page, a DOIF opens in the Automations editor (when a doif_editor device exists). Devices named in a log message are shown below it as links; for *Please define ... first* these are the rules which use the missing device. Notes are listed first, then errors and warnings.
 
 Nothing is deleted on its own. *Delete* asks first and shows which rules still use the device; FHEM is asked again right before deleting, so a device which reported meanwhile is not deleted. Save afterwards (*Save now*), otherwise the device is back after a restart of FHEM.
 
@@ -89,7 +90,7 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor unignore_all` | shows all hidden findings again |
 | `set doctor mark_all_read` | marks all errors, warnings and notes as read |
 | `set doctor unread_all` | shows the findings marked as read again |
-| `set doctor delete <name>` | deletes a device or rule listed as unused (nothing else) |
+| `set doctor delete <name>` | deletes a device or rule listed as unused or a device which refers to devices that don't exist (nothing else) |
 | `set doctor fix save` / `fix motd` / `fix log:<id>` | saves, hides the security notice, marks a log entry as read |
 | `set doctor fix remove_env:<group>` | removes a Python environment listed as no longer needed (nothing else) |
 | `set doctor events_measure` | evaluates the events counted so far now |

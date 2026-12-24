@@ -110,7 +110,7 @@ def test_unused_devices_and_rules():
             dev("Dummy", "dummy", last="2020-01-01 00:00:00"),
             dev("Empty", readings={}, last=""),
         ]
-        + [dev(n) for n in ("Fan", "Lamp", "x", "Sensor20")]
+        + [dev(n) for n in ("Fan", "Lamp", "x", "Sensor20", "Sensor2_x")]
     }
     found = {
         f["id"]: f
@@ -372,6 +372,13 @@ async def test_module(mocker, tmp_path, monkeypatch):
     ids = [f["id"] for f in module.findings]
     assert "unused:Aus" not in ids and "unsaved" in ids
     assert "not unused" in await module.set_delete(hash, {"name": "Aus"})
+    # deleting: a device which refers to a device that doesn't exist
+    fake.devices["plot"] = dev("plot", "SVG", DEF="FileLog_gone:temp:CURRENT")
+    await module.check(["plot"])
+    plot = next(f for f in module.findings if f["id"] == "missing_ref:plot")
+    assert {"delete": "plot"} in plot["fixes"]
+    assert await module.set_delete(hash, {"name": "plot"}) == ""
+    assert fake.deleted == ["Aus", "plot"]
 
     # global changes check again
     count = sum("structChangeHist" in c for c in fake.commands)
@@ -417,6 +424,7 @@ def test_harmless_log_lines():
 def test_rule_uses_missing_device():
     infos = {
         "Lamp": {"NAME": "Lamp", "TYPE": "MQTT2_DEVICE", "readings": {}},
+        "Door": {"NAME": "Door", "TYPE": "MQTT2_DEVICE", "readings": {}},
         "r1": {
             "NAME": "r1",
             "TYPE": "DOIF",
@@ -433,6 +441,67 @@ def test_rule_uses_missing_device():
     found = [f for f in checks.device_findings(infos, "EN") if f["kind"] == "missing"]
     assert [f["device"] for f in found] == ["r1"]
     assert "Gone, Old_Lamp" in found[0]["title"]
+
+
+def test_automations_using_devices_which_dont_exist():
+    names = {"Lamp", "Door", "Sensor", "global", "Heater"}
+
+    def rule(type_, definition):
+        return checks.missing_devices({"TYPE": type_, "DEF": definition}, names)
+
+    # DOIF event triggers, Perl functions, set with several devices,
+    # setreading/trigger/get
+    assert rule(
+        "DOIF",
+        '(["Gone_Button:short"] or ["^Door$:open"]) '
+        "(set Lamp,Old_Lamp on, setreading Old_Dummy x 1) "
+        'DOELSEIF ({ReadingsVal("Old_Sensor", "temperature", 0) > 20}) '
+        "(trigger Old_Trigger on;; get Old_Get status)",
+    ) == [
+        "Gone_Button",
+        "Old_Sensor",
+        "Old_Lamp",
+        "Old_Dummy",
+        "Old_Trigger",
+        "Old_Get",
+    ]
+    # notify: trigger device as plain name, regexps can't be checked
+    assert rule("notify", "Old_Door:open set Lamp on") == ["Old_Door"]
+    assert rule("notify", "^Old_Door$ set Lamp on") == ["Old_Door"]
+    assert rule("notify", "(Door|Old_Door):open set Lamp on") == []
+    assert rule("notify", "Door_.*:open set Lamp on") == []
+    assert rule("notify", 'global:INITIALIZED {fhem("set Old_Heater on")}') == [
+        "Old_Heater"
+    ]
+    # watchdog: both regexps, SAME, command
+    assert rule("watchdog", "Old_Sensor 00:30 SAME set Old_Alarm on") == [
+        "Old_Sensor",
+        "Old_Alarm",
+    ]
+    assert rule("watchdog", "Sensor 00:30 Old_Reset:.* set Lamp on") == ["Old_Reset"]
+    # at: the time is no device
+    assert rule("at", "*08:00:00 set Old_Lamp on") == ["Old_Lamp"]
+    # words in texts, devspecs, $SELF, regexps and times are no devices
+    assert (
+        rule(
+            "DOIF",
+            '([08:00-10:00] and [$SELF:x] eq "on" and [Sensor:state] =~ /[a-z0-9]/) '
+            '(set TYPE=dummy off, set $SELF on, {Log 1, "please set the lamp on"}, '
+            "set room=Kitchen off, set Lamp_% on)",
+        )
+        == []
+    )
+
+
+def test_please_define_links_the_rules():
+    infos = {
+        "Lamp": {"NAME": "Lamp", "TYPE": "MQTT2_DEVICE", "readings": {}},
+        "r1": {"NAME": "r1", "TYPE": "DOIF", "DEF": "([Lamp]) (set Gone on)"},
+        "n1": {"NAME": "n1", "TYPE": "notify", "DEF": "Lamp:on set Lamp off"},
+    }
+    links = checks.log_links("Please define Gone first", infos)
+    assert [l["name"] for l in links] == ["r1"]
+    assert [l["name"] for l in checks.log_links("Lamp: unknown", infos)] == ["Lamp"]
 
 
 def test_long_log_message_is_cut_before_grouping():
@@ -787,7 +856,7 @@ def test_missing_references():
     assert found["plug"]["detail"] == "attr IODev: old_gateway"
     assert found["bridge"]["detail"] == "attr devices: renamed_lamp"
     assert found["plug"]["level"] == "warning"
-    assert found["plug"]["fixes"] == [{"open": "plug"}]
+    assert found["plug"]["fixes"] == [{"open": "plug"}, {"delete": "plug"}]
     # a device which exists only as name (snippet) is no missing reference
     items["snippet_user"] = dev("snippet_user", refs={"IODev": "snippet_dev"})
     assert not [
