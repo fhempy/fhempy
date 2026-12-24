@@ -23,6 +23,7 @@
 
 <p align="center">
   <a href="#-get-started-in-3-steps">Get started</a> ·
+  <a href="#-recommended-modules">Recommended</a> ·
   <a href="#-what-fhempy-adds-to-fhem">What you get</a> ·
   <a href="#-modules">All modules</a> ·
   <a href="#-help">Help</a> ·
@@ -60,6 +61,21 @@ Reload the page. `set fresh_ui disable WEB` brings back the classic look. [Fresh
 <p align="center"><img src="docs/images/module-installer.png" alt="fhempy module installer: search, categories and a tile with logo for every module" width="480"></p>
 
 On a new installation the [getting started](FHEM/bindings/python/fhempy/lib/getting_started/README.md) checklist `fhempy_start` leads you through the rest: language, rooms, devices, dashboard, notifications, health check, timeline and backup, each step with one button.
+
+## ⭐ Recommended modules
+These make FHEM much easier for everybody. Most of them are one button in the getting started checklist `fhempy_start`, or define them yourself:
+
+| Module | Why | How to start |
+|---|---|---|
+| [Fresh UI](FHEM/bindings/python/fhempy/lib/fresh_ui/README.md) | Modern look for FHEMWEB, on the computer and the phone | `define fresh_ui fhempy fresh_ui` |
+| [Autodiscovery](FHEM/bindings/python/fhempy/lib/autodiscovery/README.md) | Finds devices in your network and via Bluetooth and offers them with one click | Nothing to do, fhempy creates `fhempy_discovery` on the first start |
+| [Notifications](FHEM/bindings/python/fhempy/lib/notifications/README.md) | Updates and problems of all modules behind one bell, with a button | `define notifications fhempy notifications` |
+| [Timeline](FHEM/bindings/python/fhempy/lib/timeline/README.md) | What happened at home, as a readable story per day | `define timeline fhempy timeline` |
+| [Health check](FHEM/bindings/python/fhempy/lib/doctor/README.md) | Empty batteries, quiet devices and log errors in plain language | `define doctor fhempy doctor` |
+| [Automations](FHEM/bindings/python/fhempy/lib/doif_editor/README.md) | Build automations without DOIF syntax | `define automations fhempy doif_editor` |
+| Speech: [Google TTS](FHEM/bindings/python/fhempy/lib/google_translate_tts/README.md) or [Piper](FHEM/bindings/python/fhempy/lib/piper/README.md) | Speakers and the voice assistant can talk | Nothing to do for Google TTS, fhempy creates it the first time something speaks. For local voices without cloud: `define tts fhempy piper` |
+
+Also worth a look: the [tablet dashboard](FHEM/bindings/python/fhempy/lib/dashboard/README.md) (`define tablets fhempy dashboard`), [push notifications](FHEM/bindings/python/fhempy/lib/push/README.md) to your phone (`define push fhempy push`), [remote access](FHEM/bindings/python/fhempy/lib/remote_access/README.md) to use FHEM while you are away (`define remote fhempy remote_access`) and a daily [backup](FHEM/bindings/python/fhempy/lib/github_backup/) of your configuration to a private GitHub repository (`define backup fhempy github_backup`).
 
 ## ✨ What fhempy adds to FHEM
 
