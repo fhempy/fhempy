@@ -563,6 +563,17 @@ async def test_module(mocker, tmp_path, monkeypatch):
     now = json.loads(await module.get_now(hash, {"data": b64({"model": model})}))
     assert now["case"] == 0
     assert now["last_case"] == 1
+    assert now["assumed"] is False
+    # what if: the motion sensor reports off
+    now = json.loads(
+        await module.get_now(
+            hash,
+            {"data": b64({"model": model, "assume": [["motion", "state", "off"]]})},
+        )
+    )
+    assert now["case"] == 1
+    assert now["assumed"] is True
+    assert now["blocked"] is True
 
     model["cases"][0]["blocks"][0]["cmds"][0]["args"] = "60"
     model["cases"][0]["blocks"][0]["cmds"][0]["cmd"] = "dim"

@@ -22,7 +22,9 @@
       command: "Befehl", args: "Wert / Parameter", setreading: "Reading setzen", fhemcmd: "FHEM-Befehl", perl: "Perl",
       cmdKind: "Art des Befehls", k_set: "Gerät schalten", k_setreading: "Reading setzen", k_fhem: "FHEM-Befehl",
       k_perl: "Perl-Code", advanced: "Erweitert", nowQ: "Was würde jetzt passieren?", nowWould: "Jetzt würde {c} ausgeführt.",
-      nowNothing: "Jetzt würde nichts ausgeführt.", nowBlocked: "{c} ist schon ausgeführt worden, DOIF wiederholt ihn nicht (siehe Erweitert).",
+      nowNothing: "Jetzt würde nichts ausgeführt.",
+      whatIf: "Was wäre wenn?", whatIfD: "Werte annehmen und sehen, welcher Fall greifen würde. Leere Felder behalten den aktuellen Wert.", whatIfTime: "Uhrzeit", whatIfRun: "Prüfen", whatIfReset: "Zurücksetzen",
+      whatIfWould: "Dann würde {c} ausgeführt.", whatIfNothing: "Dann würde nichts ausgeführt.", whatIfBlocked: "Dann würde {c} zutreffen, ist aber schon ausgeführt worden (DOIF wiederholt ihn nicht).", nowBlocked: "{c} ist schon ausgeführt worden, DOIF wiederholt ihn nicht (siehe Erweitert).",
       nowUnknown: "Ein Teil ist Perl-Code und kann hier nicht ausgewertet werden.", nowDisabled: "Die Regel ist ausgeschaltet.",
       waiting: "Wartet: {t}", lastTrigger: "Zuletzt ausgelöst durch: {t}", simulate: "Was wäre passiert?",
       simDays: "letzte {n} Tage", simNone: "In diesem Zeitraum wäre nichts ausgeführt worden.",
@@ -102,7 +104,9 @@
       command: "Command", args: "Value / parameters", setreading: "Set reading", fhemcmd: "FHEM command", perl: "Perl",
       cmdKind: "Kind of command", k_set: "Switch device", k_setreading: "Set reading", k_fhem: "FHEM command",
       k_perl: "Perl code", advanced: "Advanced", nowQ: "What would happen now?", nowWould: "Now {c} would be executed.",
-      nowNothing: "Now nothing would be executed.", nowBlocked: "{c} was already executed, DOIF doesn't repeat it (see Advanced).",
+      nowNothing: "Now nothing would be executed.",
+      whatIf: "What if?", whatIfD: "Assume values and see which case would apply. Empty fields keep the current value.", whatIfTime: "Time", whatIfRun: "Check", whatIfReset: "Reset",
+      whatIfWould: "Then {c} would be executed.", whatIfNothing: "Then nothing would be executed.", whatIfBlocked: "Then {c} would apply, but it was executed already (DOIF doesn't repeat it).", nowBlocked: "{c} was already executed, DOIF doesn't repeat it (see Advanced).",
       nowUnknown: "A part is Perl code and can't be evaluated here.", nowDisabled: "The rule is switched off.",
       waiting: "Waiting: {t}", lastTrigger: "Last triggered by: {t}", simulate: "What would have happened?",
       simDays: "last {n} days", simNone: "Nothing would have been executed in this period.",
@@ -2262,10 +2266,63 @@
           (p.fix === "do_always" ? '<div class="st-row"><button class="st-btn sm" data-s="fixelse">' + esc(t("fixElse")) + '</button><button class="st-btn sm" data-s="fixalways">' + esc(t("fixAlways")) + "</button></div>" : "") + "</div>";
       });
     }
-    h += '</div><div class="st-f"><label>' + esc(t("simulate")) + '</label><div class="st-row"><select data-s2="simdays" style="flex:1">' + [1, 3, 7, 14].map(function (d) {
+    h += "</div>" + whatIfHtml();
+    h += '<div class="st-f"><label>' + esc(t("simulate")) + '</label><div class="st-row"><select data-s2="simdays" style="flex:1">' + [1, 3, 7, 14].map(function (d) {
       return '<option value="' + d + '"' + ((S.simDays || 7) === d ? " selected" : "") + ">" + esc(t("simDays", { n: d })) + "</option>";
     }).join("") + '</select><button class="st-btn sm" data-s="simulate">' + icon("play", "s") + esc(t("test")) + "</button></div>" + simHtml() + "</div>";
     return h;
+  }
+  // what if: assume other values or another time, see which case applies
+  function whatIfInputs() {
+    var out = [], seen = {};
+    S.model.cases.forEach(function (c) {
+      walkLeaves(c.cond, function (l) {
+        if (l.t !== "cmp" || !l.dev) return;
+        var key = l.dev + "\t" + (l.reading || "state");
+        if (seen[key]) return;
+        seen[key] = 1;
+        out.push({ dev: l.dev, reading: l.reading || "state", key: key });
+      });
+    });
+    return out;
+  }
+  function hasTimeLeaf() {
+    var found = false;
+    S.model.cases.forEach(function (c) { walkLeaves(c.cond, function (l) { if (l.t === "time" || l.t === "range" || l.t === "every") found = true; }); });
+    return found;
+  }
+  function whatIfHtml() {
+    var W = S.whatIf || {}, vals = W.vals || {}, cur = (S.now && S.now.values) || {}, rows = whatIfInputs(), timed = hasTimeLeaf();
+    if (!rows.length && !timed) return "";
+    var h = '<div class="st-f st-wi"><label>' + esc(t("whatIf")) + '</label><div class="rg-mu rg-small" style="margin-bottom:8px">' + esc(t("whatIfD")) + "</div>";
+    rows.forEach(function (r, i) {
+      var now = cur[(r.dev === "$SELF" ? S.rule.name : r.dev) + ":" + r.reading];
+      h += '<div class="st-q"><span>' + esc(devLabel(r.dev)) + (r.reading !== "state" ? ' <span class="rg-mu">' + esc(r.reading) + "</span>" : "") + '</span><input class="st-in" data-wi="' + i + '" list="stWi' + i + '" value="' + attr(vals[r.key] !== undefined ? vals[r.key] : "") + '" placeholder="' + attr(now !== undefined ? now : "–") + '" style="width:130px"><datalist id="stWi' + i + '">' +
+        valueSuggestions(r.dev, r.reading === "state" ? "" : r.reading) + "</datalist></div>";
+    });
+    if (timed) h += '<div class="st-q"><span>' + esc(t("whatIfTime")) + '</span><input class="st-in" type="time" data-wit value="' + attr(W.at || "") + '" style="width:130px"></div>';
+    h += '<div class="st-row" style="margin-top:8px"><button type="button" class="st-btn sm p" data-s="whatif">' + icon("play", "s") + esc(t("whatIfRun")) + "</button>" +
+      (W.res ? '<button type="button" class="st-btn sm" data-s="whatifreset">' + esc(t("whatIfReset")) + "</button>" : "") + "</div>";
+    if (W.loading) h += '<div class="rg-mu rg-small" style="margin-top:8px">' + esc(t("loading")) + "</div>";
+    else if (W.res) {
+      var r = W.res;
+      h += '<div class="st-hint ' + (typeof r.case === "number" && !r.blocked ? "ok" : "info") + '" style="margin-top:8px">' + esc(
+        r.case === "unknown" ? t("nowUnknown") : typeof r.case === "number" ? (r.blocked ? t("whatIfBlocked", { c: caseLabel(r.case) }) : t("whatIfWould", { c: caseLabel(r.case) })) : t("whatIfNothing")) + "</div>";
+    }
+    return h + "</div>";
+  }
+  function runWhatIf() {
+    var rows = whatIfInputs(), W = S.whatIf = S.whatIf || {}, assume = [];
+    W.vals = {};
+    $("#fhempyStudio [data-wi]").each(function () {
+      var r = rows[+$(this).attr("data-wi")], v = this.value.trim();
+      if (r && v !== "") { W.vals[r.key] = v; assume.push([r.dev, r.reading, v]); }
+    });
+    W.at = ($("#fhempyStudio [data-wit]").val() || "").trim();
+    W.loading = true; renderInspector();
+    getJSON("now " + b64({ model: JSON.parse(strip(S.model)), assume: assume, at: W.at }), function (data) {
+      W.loading = false; W.res = data; if (S.rule) renderInspector();
+    });
   }
   function caseLabel(i) { var c = S.model.cases[i]; return c && c.comment ? "„" + c.comment + "“" : t("caseN", { n: i + 1 }); }
   function simHtml() {
@@ -2530,7 +2587,7 @@
         S.rule = data;
         S.model = data.model ? clone(data.model) : null;
         S.code = { def: data.def, attrs: data.attrs };
-        S.now = null; S.sim = null; S.dirty = false;
+        S.now = null; S.sim = null; S.whatIf = null; S.dirty = false;
         if (!keepInsp) S.insp = "test";
         studioState();
         try { history.replaceState(null, "", "#rule=" + encodeURIComponent(name)); } catch (e) { /* ignore */ }
@@ -2630,6 +2687,8 @@
         case "casesel": S.sel = { ci: ci, z: "case" }; S.phoneInsp = phone(); renderStudio(); break;
         case "addcase": addFromPalette("flow:case"); break;
         case "addelse": addFromPalette("flow:else"); break;
+        case "whatif": runWhatIf(); break;
+        case "whatifreset": S.whatIf = null; renderInspector(); break;
         case "nextmiss": nextMissing(); break;
         case "desel": S.sel = null; S.pick = false; S.phoneInsp = false; renderStudio(); break;
         case "del": if (S.sel) removeSel(); break;
@@ -3006,7 +3065,7 @@
       var tpl = recipe(name), title = name === "empty" ? "" : t("r_" + name);
       S.rule = { name: "di_" + translit(title || "Automation").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: title, room: "" }, isNew: true, versions: 0, readings: {} };
       S.model = { mode: "fhem", def: "", error: "", cases: tpl.cases, attrs: tpl.attrs || {}, tail: "", name: "" };
-      S.now = null; S.sim = null; S.insp = "test";
+      S.now = null; S.sim = null; S.whatIf = null; S.insp = "test";
       studioState();
       S.dirty = true;
       renderStudio();
@@ -3028,7 +3087,7 @@
           var title = draft.title || "Habit";
           S.rule = { name: "di_" + translit(title).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, ""), type: "DOIF", attrs: { alias: title, room: "", comment: draft.comment || "" }, isNew: true, versions: 0, readings: {}, habit: { device: dev, n: n } };
           S.model = data.model;
-          S.now = null; S.sim = null; S.insp = "test";
+          S.now = null; S.sim = null; S.whatIf = null; S.insp = "test";
           studioState();
           S.dirty = true;
           renderStudio();

@@ -1345,6 +1345,27 @@ class doif_editor(generic.FhemModule):
         ctx.self_name = name
         return ctx, current
 
+    @staticmethod
+    def assume(ctx, data):
+        """ "what if": values [[device, reading, value]] and a time HH:MM
+        the user assumes instead of the current ones"""
+        assumed = False
+        for item in data.get("assume") or []:
+            if not isinstance(item, list) or len(item) != 3:
+                continue
+            device, reading, value = (str(x) for x in item)
+            if device == "$SELF":
+                device = ctx.self_name
+            ctx.values[(device, reading or "state")] = (ctx.now.timestamp(), value)
+            assumed = True
+        match = re.fullmatch(r"(\d{1,2}):(\d{2})", str(data.get("at") or ""))
+        if match and int(match.group(1)) < 24 and int(match.group(2)) < 60:
+            ctx.now = ctx.now.replace(
+                hour=int(match.group(1)), minute=int(match.group(2)), second=0
+            )
+            assumed = True
+        return assumed
+
     async def get_now(self, hash, params):
         """what the rule would do now and why (not)"""
         try:
@@ -1356,6 +1377,7 @@ class doif_editor(generic.FhemModule):
             return dumps({"cases": [], "case": None, "perl": True})
         name = model.get("name", "")
         ctx, current = await self.evaluation_context(model)
+        assumed = self.assume(ctx, data)
         state = {}
         if name:
             state = (await self.fetch_rules([name])).get(name, {})
@@ -1403,6 +1425,7 @@ class doif_editor(generic.FhemModule):
                 "cmd_event": readings.get("cmd_event", ""),
                 "values": {f"{d}:{r}": v[1] for (d, r), v in current.items()},
                 "hints": self.hints(model),
+                "assumed": assumed,
             }
         )
 
