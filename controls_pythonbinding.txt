@@ -13,7 +13,7 @@ UPD 2026-10-22_23:42:33 4236 www/fhempy/discover_upnp.png
 UPD 2026-12-23_23:17:58 41403 www/fhempy/discovery.js
 UPD 2026-10-22_23:42:33 962 www/fhempy/dlna_dmr.svg
 UPD 2026-12-23_23:17:58 28927 www/fhempy/doctor.js
-UPD 2026-12-24_09:18:20 280138 www/fhempy/doif_editor.js
+UPD 2026-12-24_09:34:40 282543 www/fhempy/doif_editor.js
 UPD 2026-12-23_23:17:58 6414 www/fhempy/doif_editor_inject.js
 UPD 2026-12-23_23:17:58 20117 www/fhempy/doif_editor_pro.js
 UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
