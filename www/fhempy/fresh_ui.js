@@ -800,12 +800,38 @@
       var c = window.FW_pollConn;
       if (!c || c.fhthWatched) return;
       c.fhthWatched = true;
-      var gone = function () { if (!window.FW_pollConn || window.FW_pollConn === c) setTimeout(probe, 50); };
+      var gone = function () { if (!asleep && (!window.FW_pollConn || window.FW_pollConn === c)) setTimeout(probe, 50); };
       if (window.WebSocket && c instanceof WebSocket) c.addEventListener("close", gone);
       else if (c.addEventListener) c.addEventListener("loadend", gone);
     }
+    /* A page nobody sees (other tab, phone locked) gets no live values: for
+       every event in the house FHEMWEB builds the status of the device for
+       each open page, which costs FHEM real CPU on a Raspberry Pi. After a
+       minute out of sight the live channel is closed; when the page shows
+       again it opens again and the house is read once, like after a lost
+       connection. Short looks at another tab change nothing. */
+    var asleep = false, sleepTimer = 0, SLEEP_AFTER = 60000;
+    function rest() {
+      if (!document.hidden || asleep || typeof window.FW_closeConn !== "function" || !window.FW_pollConn) return;
+      asleep = true;
+      window.FW_closeConn();
+    }
+    function wake() {
+      clearTimeout(sleepTimer);
+      if (!asleep) return;
+      asleep = false;
+      last = Date.now();
+      if (typeof window.FW_longpoll === "function") window.FW_longpoll();
+      House.load().catch(function () { return null; });
+    }
+    function seen() {
+      if (document.hidden) { clearTimeout(sleepTimer); sleepTimer = setTimeout(rest, SLEEP_AFTER); return; }
+      wake();
+      if (Date.now() - last > 5000) probe();
+    }
     return {
       heard: function () { last = Date.now(); if (state !== "ok") show("ok"); },
+      asleep: function () { return asleep; },
       failed: function (reason) { show("off", reason); plan(); },
       draw: draw, html: tag,
       off: function () { return state === "off"; },
@@ -818,7 +844,7 @@
         }
         var err = window.FW_errmsg;
         if (typeof err === "function") window.FW_errmsg = function (txt) { if (/^Connection lost/.test(String(txt))) return undefined; return err.apply(this, arguments); };
-        document.addEventListener("visibilitychange", function () { if (!document.hidden && Date.now() - last > 5000) probe(); });
+        document.addEventListener("visibilitychange", seen);
         window.addEventListener("online", probe);
         window.addEventListener("offline", function () { show("off", "offline"); plan(); });
         // on the first visit the devices come first, they show as well that FHEM is there
