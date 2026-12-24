@@ -204,6 +204,10 @@ class FakeFhem:
         self.fail = {}
         # devices which take a set but never report the new state
         self.silent = set()
+        # devices of the module appliance: name -> (plug, .status)
+        self.appliances = {}
+        # every Perl code sent
+        self.codes = []
 
 
         # (calendar, (start, end, summary)) of 'get <calendar> events'
@@ -242,6 +246,12 @@ class FakeFhem:
         return result
 
     async def send(self, hash, code):
+        self.codes.append(code)
+        if "eq 'appliance'" in code:
+            return "\n".join(
+                f"{name}\t{plug}\t{status}"
+                for name, (plug, status) in sorted(self.appliances.items())
+            )
         if "my %w = map" in code:
             names = re.findall(r"'([^']+)'", code.split("foreach my $d (", 1)[1])
             return json.dumps(self.infos(names))

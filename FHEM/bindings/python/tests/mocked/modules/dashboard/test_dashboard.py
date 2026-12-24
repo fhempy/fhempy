@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 from tests.utils import mock_fhem
 
+from fhempy.lib.appliance import learn
 from fhempy.lib.dashboard import dashboard as dash_module
 from fhempy.lib.dashboard import go2rtc, model
 from fhempy.lib.dashboard.dashboard import clean_layout, dashboard, parse_opener
@@ -2025,7 +2026,7 @@ def test_appliance_watch():
     assert watch.feed(2100, 0) is None
     # shown as running after a few minutes: no kettle, no drum against creases
     assert not watch.running
-    assert watch.next_check() == model.APPLIANCE_CONFIRM_SECONDS
+    assert watch.next_check() == learn.APPLIANCE_CONFIRM_SECONDS
     assert watch.tick(3 * minute) == "start" and watch.running
     assert watch.feed(150, 30 * minute) is None
     assert watch.feed(3, 45 * minute) is None
@@ -2058,204 +2059,71 @@ def test_appliance_watch():
     assert model.appliance_guess("Plug 3") is None
 
 
-MINUTE = 60
-# a 40 °C program: water, heating, washing, a pause, rinsing, spinning
-PROGRAM_SHORT = [
-    (5, 8),
-    (10, 2000),
-    (15, 120),
-    (4, 3),
-    (20, 150),
-    (3, 4),
-    (15, 150),
-    (3, 500),
-]
-# a 60 °C program: longer heating, a longer pause in the middle
-PROGRAM_LONG = [
-    (5, 8),
-    (25, 2100),
-    (30, 130),
-    (6, 3),
-    (40, 140),
-    (10, 600),
-    (4, 3),
-    (6, 700),
-]
-
-
-def run_program(watch, program, start, scale=1.0, wobble=0, every=20, until=None):
-    """feeds a program, every seconds a value; returns the time of its end"""
-    t = start
-    n = 0
-    for minutes, power in program:
-        end = t + int(minutes * MINUTE * scale)
-        while t < end:
-            if until is not None and t >= until:
-                return t
-            n += 1
-            # some noise on the motor and heater
-            value = power + (wobble * (n % 3 - 1) if power > 20 else 0)
-            watch.feed(value, t)
-            t += every
-    return t
-
-
-def finish(watch, end, power=1.0):
-    """the power drops: seconds until done"""
-    assert watch.feed(power, end) is None
-    t = end
-    while watch.start is not None:
-        t += 1
-        result = watch.tick(t)
-        if result is not None:
-            assert result == "done"
-            return t - end
-        assert t - end < 4 * 3600
-    return None
-
-
-def learned_washer():
-    watch = model.ApplianceWatch("washer", [])
-    t = 0
-    for program, scale in (
-        (PROGRAM_SHORT, 1.0),
-        (PROGRAM_LONG, 1.0),
-        (PROGRAM_SHORT, 0.97),
-        (PROGRAM_LONG, 1.03),
-    ):
-        end = run_program(watch, program, t, scale, wobble=100)
-        finish(watch, end)
-        t = end + 7200
-    return watch, t
-
-
-def test_appliance_first_program_waits():
-    watch = model.ApplianceWatch("washer", [])
-    end = run_program(watch, PROGRAM_SHORT, 0)
-    # nothing learned: the pauses of a washer are unknown
-    assert finish(watch, end) == model.APPLIANCE_DONE_MINUTES * 60
-    run = watch.runs[0]
-    # the start: above APPLIANCE_RUN_W, after taking in water
-    assert run["seconds"] == 70 * MINUTE
-    # both pauses are learned, with their power
-    assert [(g[0] // MINUTE, g[1] // MINUTE, g[2]) for g in run["gaps"]] == [
-        (25, 4, 3),
-        (49, 3, 4),
-    ]
-
-
-def test_appliance_switched_off_first_program():
-    # nothing learned, but 0 W: the washer switched itself off
-    watch = model.ApplianceWatch("washer", [])
-    end = run_program(watch, PROGRAM_SHORT, 0)
-    assert watch.feed(1, end) is None
-    assert watch.idle_since == end and watch.running
-    # counted from the drop of the power, not from the 0 W value
-    assert finish(watch, end + 30, power=0) == model.APPLIANCE_OFF_SECONDS - 30
-    assert watch.idle_since is None
-    # a dishwasher may dry at well below 1 W: it waits
-    watch = model.ApplianceWatch("dishwasher", [])
-    end = run_program(watch, PROGRAM_SHORT, 0)
-    assert finish(watch, end, power=0) == model.APPLIANCE_DONE_MINUTES * 60
-
-
-def test_appliance_switched_off_learned():
-    watch, t = learned_washer()
-    # an unknown program, but less power than in every learned pause
-    end = run_program(watch, [(5, 8), (50, 2300)], t)
-    assert finish(watch, end, power=0) == model.APPLIANCE_QUICK_SECONDS
-
-
-def test_appliance_end_within_30_seconds():
-    watch, t = learned_washer()
-    assert len(watch.runs) == 4
-    for program in (PROGRAM_SHORT, PROGRAM_LONG):
-        end = run_program(watch, program, t, 1.02, wobble=80)
-        assert finish(watch, end) <= model.APPLIANCE_QUICK_SECONDS + 1
-        t = end + 7200
-    # the plug stays at 1 W: the pauses of the programs never were that low
-    assert len(watch.runs) == 6
-
-
-def test_appliance_pause_is_no_end():
-    watch, t = learned_washer()
-    # the long program pauses 6 minutes after 60 minutes at 3 W
-    pause = t + 60 * MINUTE
-    run_program(watch, PROGRAM_LONG, t, until=pause)
-    assert watch.feed(3, pause) is None
-    assert watch.deadline - pause > 6 * MINUTE
-    assert watch.tick(pause + 5 * MINUTE) is None
-    assert watch.running
-
-
-def test_appliance_predicts_the_program():
-    watch, t = learned_washer()
-    for program, total in ((PROGRAM_SHORT, 75), (PROGRAM_LONG, 126)):
-        run_program(watch, program, t, until=t + 40 * MINUTE)
-        guess = watch.predict(t + 40 * MINUTE)
-        # after 40 minutes the program is clear: a few minutes off at most
-        assert abs(guess["end"] - (t + total * MINUTE)) <= 6 * MINUTE
-        assert abs(guess["like"]["seconds"] - total * MINUTE) <= 5 * MINUTE
-        end = run_program(watch, program, t)
-        finish(watch, end)
-        t = end + 7200
-
-
-def test_appliance_new_program_waits():
-    watch, t = learned_washer()
-    # a program not learned yet: a long heater only
-    end = run_program(watch, [(5, 8), (50, 2300)], t)
-    assert watch.predict(end) is None
-    assert watch.feed(3, end) is None
-    assert watch.deadline == end + model.APPLIANCE_DONE_MINUTES * 60
-
-
-def test_appliance_dryer():
-    watch = model.ApplianceWatch("dryer", [])
-    # a dryer: no pauses, ends quickly even without learned programs
-    end = run_program(watch, [(60, 700), (10, 250)], 0)
-    assert finish(watch, end, power=2) == model.APPLIANCE_QUICK_SECONDS
-    # turning the drum against creases afterwards is no program
-    t = end + 60
-    for _ in range(5):
-        assert watch.feed(200, t) is None
-        assert watch.feed(2, t + 20) is None
-        assert not watch.running
-        assert watch.tick(watch.next_check()) == "short"
-        t += 3 * MINUTE
-    assert watch.start is None and len(watch.runs) == 1
-
-
-def test_appliance_trims_creases():
-    # waited long (nothing learned): drum bursts after the end are cut off
-    watch = model.ApplianceWatch(None, [])
-    end = run_program(watch, [(60, 700)], 0)
-    t = end
-    for _ in range(3):
-        watch.feed(2, t)
-        watch.feed(200, t + 3 * MINUTE)
-        t += 3 * MINUTE + 20
-    assert finish(watch, t, power=2) == model.APPLIANCE_DONE_MINUTES * 60
-    assert watch.runs[0]["seconds"] == 60 * MINUTE
+def appliance_status(state, **fields):
+    return json.dumps({"what": "washer", "state": state, "by": "", **fields})
 
 
 @pytest.mark.asyncio
-async def test_appliance_done_without_polling(module, mocker):
-    mocker.patch.object(model, "APPLIANCE_QUICK_SECONDS", 0.2)
-    mocker.patch.object(model, "APPLIANCE_MIN_MINUTES", 0)
-    mocker.patch.object(model, "APPLIANCE_CONFIRM_SECONDS", 0.1)
-    module._attr_appliances = "wz_Fernseher:dryer"
+async def test_appliance_device_per_plug(module):
+    mock_fhem.command_define.clear()
+    module._attr_appliances = "wz_Fernseher:dryer,ku_Licht:none"
+    await module.appliances_changed()
+    # the appliance device learns, the dashboard shows what it tells
+    assert mock_fhem.command_define == [
+        "appliance_wz_Fernseher fhempy appliance wz_Fernseher dryer"
+    ]
+    assert module.appliance_devices == {"wz_Fernseher": "appliance_wz_Fernseher"}
+    assert "appliance_wz_Fernseher" in module._listening
+    assert "appliance_wz_Fernseher" in module.event_filter()
+    # defined only once, also when FHEM did not report it yet
+    module.fake.appliances = {}
+    await module.sync_appliances()
+    assert len(mock_fhem.command_define) == 1
+    # the power of an appliance plug is not watched by the dashboard
+    await module.handle_event("wz_Fernseher", "power", "800")
+    assert "wz_Fernseher" not in module.watches
+
+
+@pytest.mark.asyncio
+async def test_appliance_running_and_done(module):
+    module.fake.appliances = {"appliance_wz_Fernseher": ("wz_Fernseher", "")}
+    module._attr_appliances = "wz_Fernseher:washer"
+    await module.appliances_changed()
     _, answer = await pair(module)
     async with aiohttp.ClientSession() as session:
         ws, _ = await connect(session, module, answer["token"])
-        await module.handle_event("wz_Fernseher", "power", "800")
-        await asyncio.sleep(0.3)
-        assert module.watches["wz_Fernseher"].running
-        await module.handle_event("wz_Fernseher", "power", "1")
-        # no further event: the timer reports the end
-        done = await asyncio.wait_for(next_of(ws, "appliance_done"), 5)
-        assert done["what"] == "dryer"
-        assert module.appliance_data["runs"]["wz_Fernseher"][0]["bins"] == []
+        await module.handle_event(
+            "appliance_wz_Fernseher",
+            ".status",
+            appliance_status(
+                "running",
+                since=1000,
+                end=5000,
+                typical=4000,
+                like={"at": 1, "seconds": 4000},
+            ),
+        )
+        running = module.make_header()["appliances"]["running"][0]
+        assert running["id"] == "wz_Fernseher" and running["what"] == "washer"
+        assert running["since"] == 1000 and running["end"] == 5000
+        await module.handle_event(
+            "appliance_wz_Fernseher",
+            ".status",
+            appliance_status("paused", since=1000, idle=3000),
+        )
+        assert module.make_header()["appliances"]["running"][0]["idle"] == 3000
+        # done: the big message on the tablets
+        await module.handle_event(
+            "appliance_wz_Fernseher", ".status", appliance_status("done", at=5100)
+        )
+        done = await next_of(ws, "appliance_done")
+        assert done["what"] == "washer" and done["id"] == "wz_Fernseher"
+        assert module.make_header()["appliances"]["done"][0]["at"] == 5100
+        # Erledigt on a tablet sets the appliance device to seen
+        await ws.send_json({"type": "appliance_seen", "id": "wz_Fernseher"})
+        head = (await next_of(ws, "header"))["header"]
+        assert head["appliances"]["done"] == []
+        assert "appliance_wz_Fernseher seen" in module.fake.sets
 
 
 @pytest.mark.asyncio
@@ -2263,6 +2131,7 @@ async def test_appliance_asked_then_done(module, mocker):
     clock = [100000.0]
     mocker.patch.object(dash_module.time, "time", lambda: clock[0])
     minute = 60
+    mock_fhem.command_define.clear()
 
     async def power(value, minutes):
         clock[0] = 100000.0 + minutes * minute
@@ -2283,26 +2152,19 @@ async def test_appliance_asked_then_done(module, mocker):
         await tick(52)
         ask = module.make_header()["appliances"]["ask"]
         assert [a["id"] for a in ask] == ["wz_Fernseher"]
+        # learned until here: the appliance device takes it over
+        runs = module.appliance_data["runs"]["wz_Fernseher"]
+        assert runs[0]["seconds"] == 40 * minute
         await ws.send_json(
             {"type": "appliance", "id": "wz_Fernseher", "what": "washer"}
         )
         head = (await next_of(ws, "header"))["header"]
         assert head["appliances"]["ask"] == []
         assert module._attr_appliances == "wz_Fernseher:washer"
-        # the next program runs with "about ... left", then it is done
-        await power(1800, 100)
-        await power(300, 110)
-        running = module.make_header()["appliances"]["running"][0]
-        assert running["what"] == "washer" and running["typical"] == 40 * minute
-        await power(1, 135)
-        await tick(146)
-        done = await next_of(ws, "appliance_done")
-        assert done["what"] == "washer" and done["id"] == "wz_Fernseher"
-        while not (await next_of(ws, "header"))["header"]["appliances"]["done"]:
-            pass
-        await ws.send_json({"type": "appliance_seen", "id": "wz_Fernseher"})
-        head = (await next_of(ws, "header"))["header"]
-        assert head["appliances"]["done"] == []
+        assert mock_fhem.command_define == [
+            "appliance_wz_Fernseher fhempy appliance wz_Fernseher washer"
+        ]
+        assert "wz_Fernseher" not in module.watches
 
 
 def test_smoke_and_water_detectors():
@@ -3161,11 +3023,10 @@ def test_appliance_done_by_parsing():
 
 
 @pytest.mark.asyncio
-async def test_appliance_done_by_door_contact(module, mocker):
-    mocker.patch.object(model, "APPLIANCE_QUICK_SECONDS", 0.2)
-    mocker.patch.object(model, "APPLIANCE_MIN_MINUTES", 0)
-    mocker.patch.object(model, "APPLIANCE_CONFIRM_SECONDS", 0.1)
+async def test_appliance_done_by_door_contact(module):
+    module.fake.appliances = {"appliance_wz_Fernseher": ("wz_Fernseher", "")}
     module._attr_appliances = "wz_Fernseher:dryer"
+    await module.appliances_changed()
     _, answer = await pair(module)
     async with aiohttp.ClientSession() as session:
         ws, _ = await connect(session, module, answer["token"])
@@ -3178,42 +3039,33 @@ async def test_appliance_done_by_door_contact(module, mocker):
         assert (
             known[0]["by"] == "wz_Fenster" and known[0]["by_name"] == "Fenster Garten"
         )
-        assert module._attr_appliance_done_by == "wz_Fernseher:wz_Fenster"
+        assert any(
+            "appliance_wz_Fernseher done_by wz_Fenster" in c for c in module.fake.codes
+        )
         # unknown devices and the plug itself are refused
+        count = len(module.fake.codes)
         for by in ("nothing_here", "wz_Fernseher"):
             await module.set_appliance_done_by(
                 {"name": "t"}, {"id": "wz_Fernseher", "by": by}
             )
-            assert module._attr_appliance_done_by == "wz_Fernseher:wz_Fenster"
-
-        async def program():
-            await module.handle_event("wz_Fernseher", "power", "800")
-            await asyncio.sleep(0.3)
-            await module.handle_event("wz_Fernseher", "power", "1")
-            await asyncio.wait_for(next_of(ws, "appliance_done"), 5)
-
-        await program()
-        assert "wz_Fernseher" in module.appliance_data["done"]
-        # the door is closed: done, all tablets drop the big message
-        await module.handle_event("wz_Fenster", "contact", "closed")
-        assert "wz_Fernseher" not in module.appliance_data["done"]
-        assert module.make_header()["appliances"]["done"] == []
-
-        # the door opened before the end was sure: no message at all
-        await module.handle_event("wz_Fernseher", "power", "800")
-        await asyncio.sleep(0.3)
-        await module.handle_event("wz_Fernseher", "power", "1")
-        await module.handle_event("wz_Fenster", "contact", "open")
-        await asyncio.sleep(0.6)
-        assert "wz_Fernseher" not in module.appliance_data["done"]
-
+        assert len(module.fake.codes) == count
+        # what the appliance device tells wins
+        await module.handle_event(
+            "appliance_wz_Fernseher",
+            ".status",
+            json.dumps({"what": "dryer", "state": "off", "by": "wz_Fenster"}),
+        )
+        assert module.make_header()["appliances"]["known"][0]["by"] == "wz_Fenster"
         # no "done by" device any more
         await ws.send_json(
             {"type": "appliance_done_by", "id": "wz_Fernseher", "by": ""}
         )
         while (await next_of(ws, "header"))["header"]["appliances"]["known"][0]["by"]:
             pass
-        assert module._attr_appliance_done_by == ""
+        assert any(
+            "CommandDeleteAttr(undef, 'appliance_wz_Fernseher done_by')" in c
+            for c in module.fake.codes
+        )
 
 
 def test_fhem_state_parts():
