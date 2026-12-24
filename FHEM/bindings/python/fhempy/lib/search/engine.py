@@ -17,6 +17,7 @@ import re
 from urllib.parse import quote
 
 MAX_RESULTS = 30
+MAX_QUERY = 200
 
 # words of a spoken command -> set commands which do it, in this order
 VERBS = {
@@ -744,6 +745,20 @@ def _next_words(catalog, device, parts):
             prefix + parts[2] + " ", _sets_of(device).get(parts[2], ""), parts[3]
         )
     return []
+
+
+def long_command(text, lang):
+    """Nobody searches with a text this long, it is a pasted command: it is
+    offered as a whole, a part of it must never run."""
+    return [
+        {
+            "kind": "command",
+            "title": text,
+            "sub": "Befehl ausführen" if lang == "DE" else "Run command",
+            "go": {"cmd": text},
+            "score": 200,
+        }
+    ]
 
 
 def command_results(catalog, query, de):

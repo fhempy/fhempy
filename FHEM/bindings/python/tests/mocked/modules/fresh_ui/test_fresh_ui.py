@@ -393,6 +393,12 @@ async def test_query_log_modules(mocker):
     first = answer["results"][0]
     assert first["device"] == "wz_Lampe" and first["state"] == "on"
     assert "error" in json.loads(await module.get_query(hash, {"data": "a=b"}))
+    # a long command runs as a whole, never only its beginning
+    line = "attr wz_Lampe comment " + "x" * 400 + "; { 1 }"
+    answer = json.loads(
+        await module.get_query(hash, {"data": theme.encode({"q": line})})
+    )
+    assert [r["go"] for r in answer["results"]] == [{"cmd": line}]
 
     log = json.loads(await module.get_log(hash, {"data": theme.encode({"lines": 5})}))
     assert log == {"file": "fhem.log", "lines": ["a", "b"]}

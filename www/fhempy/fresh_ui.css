@@ -307,7 +307,7 @@ html.fhth-dark .fhth-overlay { background:rgba(0,0,0,.6); }
 .fhth-palfoot .fhth-kbd { margin:0 4px 0 0; }
 .fhth-dialog { width:520px; max-width:100%; background:var(--surface); border:1px solid var(--border); border-radius:18px; box-shadow:var(--shadow-lg); padding:20px; display:flex; flex-direction:column; gap:14px; max-height:calc(100vh - 130px); overflow:auto; }
 .fhth-dialog .foot { display:flex; gap:8px; justify-content:flex-end; }
-.fhth-dialog label { display:block; font-size:var(--fs-m); font-weight:600; color:var(--muted); margin-bottom:6px; }
+.fhth-dialog .note { margin:6px 0 0; font-size:var(--fs-m); color:var(--muted); line-height:1.45; } .fhth-dialog label { display:block; font-size:var(--fs-m); font-weight:600; color:var(--muted); margin-bottom:6px; }
 .fhth-option { display:flex !important; gap:12px; align-items:center; border:1px solid var(--border) !important; border-radius:12px !important; padding:12px !important; width:100%; text-align:left; }
 .fhth-option:hover { border-color:var(--accent) !important; }
 .fhth-option .ic { width:38px; height:38px; border-radius:10px; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent-text); flex:none; }

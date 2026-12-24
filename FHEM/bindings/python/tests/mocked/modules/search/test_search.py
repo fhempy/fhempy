@@ -274,6 +274,13 @@ async def test_module(mocker):
     first = answer["results"][0]
     assert first["device"] == "ku_Licht" and first["state"] == "on"
     assert "error" in json.loads(await module.get_query(hash, {"data": "a=b"}))
+    # a long command runs as a whole, never only its beginning
+    line = "attr wz_Lampe comment " + "x" * 400 + "; { 1 }"
+    token = base64.urlsafe_b64encode(json.dumps({"q": line}).encode())
+    answer = json.loads(
+        await module.get_query(hash, {"data": token.decode().rstrip("=")})
+    )
+    assert [r["go"] for r in answer["results"]] == [{"cmd": line}]
 
     # a change in FHEM builds the list again
     count = sum("getAllSets" in c for c in fake.commands)

@@ -758,8 +758,10 @@ class fresh_ui(generic.FhemModule):
             data = decode(params.get("data", ""))
         except ValueError as exc:
             return dumps({"error": str(exc)})
-        text = str(data.get("q", "") if isinstance(data, dict) else "")[:200]
+        text = str(data.get("q", "") if isinstance(data, dict) else "")
         lang = await self.language()
+        if len(text) > engine.MAX_QUERY:
+            return dumps({"results": engine.long_command(text, lang)})
         cat = await self.current_catalog()
         if cat is None:
             return dumps({"pending": True, "results": []})

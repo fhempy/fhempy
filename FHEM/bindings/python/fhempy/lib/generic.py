@@ -97,6 +97,8 @@ class FhemModule:
         }
         
         $(document).ready(function() {
+          // another look may have replaced the page of FHEMWEB
+          if (!document.getElementById("content")) return;
           $("#content").append('<div class="makeTable help" id="fhempyReadme"></div>');
           $("#fhempyReadme").html(###README_HELP_STRING###);
           document.getElementById("fhempyReadme").style.display = "none";
