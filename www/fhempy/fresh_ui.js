@@ -970,6 +970,10 @@
         save();
         S.houseListeners.forEach(function (fn) { fn(changed || first); });
         S.list.forEach(function (d) { touch(d.name); });
+        // the list only has a few values: the open device missed the others as well
+        // while the connection was gone
+        var open = S.devices[S.detail];
+        if (!first && open && open.full) loadDevices(open.name).then(function () { touch(open.name); }, function () { return null; });
         return S.list;
       }, function (e) { loading = null; throw e; });
       return loading;
