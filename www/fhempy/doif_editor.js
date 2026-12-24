@@ -2822,13 +2822,13 @@
         case "casesel": S.sel = { ci: ci, z: "case" }; S.phoneInsp = phone(); renderStudio(); break;
         case "addcase": addFromPalette("flow:case"); break;
         case "addelse": addFromPalette("flow:else"); break;
-        case "whatif": runWhatIf(); break;
-        case "whatifreset": S.whatIf = null; renderInspector(); break;
         case "copydevs": copyForDevices(); break;
         case "addopposite": addOpposite(); break;
         case "nextmiss": nextMissing(); break;
         case "desel": S.sel = null; S.pick = false; S.phoneInsp = false; renderStudio(); break;
         case "del": if (S.sel) removeSel(); break;
+        case "whatif": runWhatIf(); break;
+        case "whatifreset": S.whatIf = null; renderInspector(); break;
         case "dup": if (S.sel) dupSel(); break;
         case "repick": S.pick = true; S.pickQ = ""; S.pickAll = false; S.pickFocus = true; renderInspector(); break;
         case "pickall": S.pickAll = true; if (S.sheet) renderPalette(); else renderInspector(); break;
