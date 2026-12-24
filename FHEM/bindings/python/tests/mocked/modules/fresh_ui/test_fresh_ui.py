@@ -726,3 +726,29 @@ async def test_changes_recorded_and_taken_back(mocker, tmp_path, monkeypatch):
         assert "error" in json.loads(await module.get_changes(hash, {"data": "%"}))
     finally:
         await module.Undefine(hash)
+
+
+def test_device_list_does_not_encode_twice():
+    """values from fhempy are UTF-8 bytes which Perl marks as characters: the
+    page showed "68.2 Â°C" after it had read all devices again"""
+    perl = shutil.which("perl")
+    if perl is None:
+        pytest.skip("no perl")
+    script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
+    line = re.search(r"^\s*'(my \$s = sub .*)',$", script, re.MULTILINE).group(1)
+    code = line.replace("\\\\", "\\").replace(";;", ";")
+    # bytes, bytes marked as characters, Latin-1 and wide characters, both mixed
+    cases = r"""
+        my $marked = "68.2 \xC2\xB0C"; utf8::upgrade($marked);
+        my $latin = "68.2 \xB0C"; utf8::upgrade($latin);
+        print unpack("H*", $s->($_)), "\n" foreach ("68.2 \xC2\xB0C", $marked,
+          $latin, "\x{26A0} \xC2\xB0", "on");
+    """
+    result = subprocess.run(
+        [perl, "-e", f"our $unicodeEncoding = 0; {code}; {cases}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    texts = [bytes.fromhex(x).decode("utf-8") for x in result.stdout.split()]
+    assert texts == ["68.2 °C", "68.2 °C", "68.2 °C", "⚠ °", "on"]

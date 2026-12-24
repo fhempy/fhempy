@@ -906,8 +906,10 @@
       var hex = Array.prototype.map.call(new window.TextEncoder().encode(S.room || urlParams.get("room") || ""), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
       return cmd(['{ my $room = pack("H*", "' + hex + '")', "my $t0 = gettimeofday()", "my (@out, %at)",
         "my %A = map { $_ => 1 } qw(" + LEAN_A.join(" ") + ")", "my %R = map { $_ => 1 } qw(" + LEAN_R.join(" ") + ")",
-        // each text on its own: bytes and characters of Perl must not meet in one answer
-        'my $s = sub { my $v = "$_[0]";; utf8::encode($v) if(!$unicodeEncoding && utf8::is_utf8($v));; $v }',
+        // each text on its own: bytes and characters of Perl must not meet in one answer.
+        // Perl may mark UTF-8 bytes as characters (values from fhempy): only real
+        // characters are encoded, or "°" would become "Â°"
+        'my $s = sub { my $v = "$_[0]";; return $v if($unicodeEncoding || !utf8::is_utf8($v));; join("", map { my ($b, $e) = ($_, $_);; utf8::encode($e);; utf8::downgrade($b, 1) && utf8::decode(my $c = $b) ? $b : $e } $v =~ m/([\\x00-\\xFF]+|[^\\x00-\\xFF]+)/g) }',
         'foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d))',
         "my ($h, $a, $r) = ($defs{$d}, $attr{$d} || {}, $defs{$d}{READINGS} || {})", "my (%i, %a, %r)",
         "foreach my $k (qw(" + LEAN_I.join(" ") + ")) { $i{$k} = $s->($h->{$k}) if(defined($h->{$k}) && !ref($h->{$k})) }",
