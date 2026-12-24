@@ -5,7 +5,8 @@ A finding is a dict:
     id      stable key (ignore list, fix commands)
     level   error, warning or info
     kind    battery, dead, offline, rule, missing, missing_ref, stale, state,
-            log, unsaved, motd, unused, no_data, module
+            log, unsaved, motd, unused, no_data, module,
+            disk, memory
     device  device name (if any)
     title   one line, e.g. "Battery of Window Bath low (8 %)"
     detail  what was found (value, log line ...)
@@ -164,6 +165,11 @@ TEXTS = {
         "unused_offline": "{d} seit {n} nicht erreichbar",
         "unused_offline_help": "Nicht erreichbar und keine anderen Werte seit {t}. Wenn es das Gerät nicht mehr gibt, kann es hier gelöscht werden.",
         "unused_off": "{d} ist seit {n} deaktiviert",
+        "disk": "Speicherplatz wird knapp: nur noch {f} frei auf {p}",
+        "disk_detail": "{f} von {t} frei. Größte Ordner bei FHEM:",
+        "disk_help": "Ist der Speicher voll, kann FHEM weder Konfiguration noch Werte speichern. Alte Logdateien und Backups löschen (attr nrarchive bei FileLogs), Details zeigen die größten Ordner.",
+        "memory": "Arbeitsspeicher wird knapp: nur noch {f} von {t} frei",
+        "memory_help": "Seit mindestens 10 Minuten ist kaum Arbeitsspeicher frei. FHEM wird dadurch langsam, im schlimmsten Fall beendet das System FHEM oder fhempy. Details zeigen die größten Programme, oft hilft ein Neustart des größten.",
         "quiet_log": "FileLog {d} schreibt seit {n} nichts mehr",
         "quiet_log_help": "Letzter Eintrag am {t}. Das geloggte Gerät gibt es wohl nicht mehr oder es heißt anders. Wird das Log nicht mehr gebraucht, kann es hier gelöscht werden, die Logdateien bleiben erhalten.",
         "empty_log": "FileLog {d} hat noch nie etwas geschrieben",
@@ -205,6 +211,11 @@ TEXTS = {
         "unused_offline": "{d} unreachable for {n}",
         "unused_offline_help": "Unreachable and no other values since {t}. If the device is gone, it can be deleted here.",
         "unused_off": "{d} has been disabled for {n}",
+        "disk": "Storage runs low: only {f} left on {p}",
+        "disk_detail": "{f} of {t} free. Biggest folders of FHEM:",
+        "disk_help": "When the storage is full, FHEM can save neither its configuration nor values. Delete old log files and backups (attr nrarchive of FileLogs), the details show the biggest folders.",
+        "memory": "Memory runs low: only {f} of {t} left",
+        "memory_help": "There has been hardly any free memory for at least 10 minutes. This makes FHEM slow, in the worst case the system stops FHEM or fhempy. The details show the biggest programs, restarting the biggest often helps.",
         "quiet_log": "FileLog {d} hasn't written anything for {n}",
         "quiet_log_help": "Last entry on {t}. The logged device probably doesn't exist any more or has another name. If the log isn't needed any more, it can be deleted here, the log files are kept.",
         "empty_log": "FileLog {d} has never written anything",

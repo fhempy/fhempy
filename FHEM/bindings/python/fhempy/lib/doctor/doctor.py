@@ -23,7 +23,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import notify
-from . import checks, envs, events, history, plots, presence, sysmon
+from . import checks, envs, events, history, plots, presence, storage, sysmon
 
 CHECK_INTERVAL = 3600
 GLOBAL_DELAY = 5
@@ -130,6 +130,8 @@ class doctor(generic.FhemModule):
         # FileLogs which write nothing any more {name: {DEF, last, written}}
         self.quiet_logs = {}
         self._plot_lock = asyncio.Lock()
+        # disks and memory which run low
+        self.storage = storage.Watch()
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -374,10 +376,26 @@ class doctor(generic.FhemModule):
         if str(self._attr_read_log) == "1":
             await self.log_hook(True)
             await self.add_log(await self.log_tail())
+        await self.sample_storage()
         await self.check()
+        self.create_async_task(self.storage_loop, restart=True)
         self.create_async_task(self.check_loop, restart=True)
         self._event_task = self.create_async_task(self.event_loop, restart=True)
         self.create_async_task(self.plot_loop, restart=True)
+
+    async def sample_storage(self):
+        """whether a disk or the memory started or stopped being low"""
+        try:
+            return await utils.run_blocking(functools.partial(self.storage.sample))
+        except OSError:
+            self.logger.debug("Storage not readable", exc_info=True)
+            return False
+
+    async def storage_loop(self):
+        while not self._stopping:
+            await asyncio.sleep(storage.SAMPLE_INTERVAL)
+            if await self.sample_storage():
+                await self.check([])
 
     async def plot_loop(self):
         await asyncio.sleep(PLOT_DELAY)
@@ -1196,6 +1214,7 @@ class doctor(generic.FhemModule):
                 findings += checks.no_data_findings(
                     self.empty_plots, infos, self._names | set(infos), lang
                 )
+            findings += storage.findings(self.storage, lang)
             findings += checks.global_findings(data, lang)
             findings += checks.module_findings(self.envs, used_types, lang)
             findings += events.findings(
@@ -1380,6 +1399,7 @@ class doctor(generic.FhemModule):
         return dumps(history.detail(self.history, unit, key, lang))
 
     async def set_check(self, hash, params):
+        await self.sample_storage()
         await self.check()
         # takes longer, the page gets the result with the next version
         self.create_async_task(self.check_plots())
