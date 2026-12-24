@@ -530,6 +530,15 @@
   "icon": "🔄"
  },
  {
+  "id": "ventilation",
+  "title": "Ventilation hints",
+  "description": "Tells when airing a room helps (humidity inside against outside, CO2, cooling) and when not, and warns about windows open too long. Finds sensors and windows by itself",
+  "category": "home",
+  "name": "lueften",
+  "single": true,
+  "icon": "🪟"
+ },
+ {
   "id": "esphome",
   "title": "ESPHome",
   "description": "Installs and starts the ESPHome dashboard for easy ESPHome device management",
