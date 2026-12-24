@@ -3213,3 +3213,39 @@ async def test_undefine_during_define_keeps_the_port_free(mocker):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("0.0.0.0", port))
     mock_fhem.attributes.pop(NAME, None)
+
+
+@pytest.mark.asyncio
+async def test_hidden_tablet_gets_changes_when_it_shows_again(module):
+    """A hidden page (phone locked, other tab) gets no tile and header updates,
+    busy homes send dozens a second. When it shows again it gets the newest
+    state of what changed, other messages always go out."""
+    status, answer = await pair(module)
+    async with aiohttp.ClientSession() as session:
+        ws, welcome = await connect(session, module, answer["token"])
+        assert welcome["type"] == "welcome"
+        await ws.send_json({"type": "visible", "on": False})
+        await asyncio.sleep(0.1)
+        item = module.data["tiles"]["wz_Deckenlicht"]
+        for on in (False, True, False):
+            item["state"] = {**item["state"], "on": on}
+            await module.send_tile(item)
+        module.head = {**module.head, "test": 1}
+        await module.send_header()
+        await module.broadcast({"type": "motion", "rooms": ["Flur"]})
+        # only the message which isn't a tile or the header came through
+        assert (await ws.receive_json(timeout=5))["type"] == "motion"
+
+        await ws.send_json({"type": "visible", "on": True})
+        tile = await ws.receive_json(timeout=5)
+        assert tile["type"] == "tile" and tile["tile"]["id"] == "wz_Deckenlicht"
+        assert tile["tile"]["state"]["on"] is False
+        head = await ws.receive_json(timeout=5)
+        assert head["type"] == "header" and head["header"]["test"] == 1
+
+        # visible again: every change goes out right away
+        await module.send_tile(item)
+        assert (await ws.receive_json(timeout=5))["type"] == "tile"
+        await ws.close()
+    await asyncio.sleep(0.1)
+    assert not module.hidden

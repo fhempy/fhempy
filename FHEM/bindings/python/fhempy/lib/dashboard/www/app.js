@@ -407,7 +407,7 @@
       if (m.tablet) { S.tablet = m.tablet; }
       S.rooms = m.rooms; S.tiles = m.tiles; S.scenes = m.scenes; S.header = m.header || {}; checkNotices();
       S.pending = {};
-      if (m.type === "welcome") { S.connected = true; S.retry = 0; if (!S.tab) { S.tab = startTab(); } wakeLock(); checkBuild(m.build); if (!(S.tablet && S.tablet.readonly)) { send({ type: "assistant_status" }); } }
+      if (m.type === "welcome") { S.connected = true; S.retry = 0; if (!S.tab) { S.tab = startTab(); } wakeLock(); checkBuild(m.build); if (document.hidden) { send({ type: "visible", on: false }); } if (!(S.tablet && S.tablet.readonly)) { send({ type: "assistant_status" }); } }
       render(); loadSparks(true); tapHint(); return;
     }
     if (m.type === "rooms_setup") {
@@ -3720,7 +3720,12 @@
     if (place() === "couch" || !navigator.wakeLock || lock) { return; }
     navigator.wakeLock.request("screen").then(function (l) { lock = l; l.addEventListener("release", function () { lock = null; }); }).catch(function () { /* not allowed */ });
   }
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { wakeLock(); if (S.token && !S.ws) { connect(); } } });
+  // hidden (phone locked, other tab): the server holds back tile updates and
+  // sends what changed as soon as the page shows again
+  document.addEventListener("visibilitychange", function () {
+    send({ type: "visible", on: !document.hidden });
+    if (document.visibilityState === "visible") { wakeLock(); if (S.token && !S.ws) { connect(); } }
+  });
 
   function applyTheme() {
     var theme = layout().theme || "auto";

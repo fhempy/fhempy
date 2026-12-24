@@ -435,6 +435,7 @@ class dashboard(generic.FhemModule):
         self.pin_fails = {}
         self.pair_fails = []
         self.clients = {}
+        self.hidden = {}
         self._listening = []
         self._reload_task = None
         self._reload_all = False
@@ -1082,7 +1083,7 @@ class dashboard(generic.FhemModule):
             head = self.make_header()
             if head != self.head:
                 self.head = head
-                await self.broadcast({"type": "header", "header": head})
+                await self.send_header()
             await asyncio.sleep(CALENDAR_INTERVAL)
 
     async def fetch_sun(self):
@@ -1685,7 +1686,7 @@ class dashboard(generic.FhemModule):
         head = self.make_header()
         if head != self.head:
             self.head = head
-            await self.broadcast({"type": "header", "header": head})
+            await self.send_header()
 
     async def learn_preset_art(self, device, info):
         learner = self._preset_learners.get(device)
@@ -1781,10 +1782,50 @@ class dashboard(generic.FhemModule):
         return not allowed or any(r in allowed for r in item["rooms"])
 
     async def send_tile(self, item):
+        text = None
         for ws, tablet_id in self.connected():
             tablet = self.tablets.get(tablet_id)
-            if tablet is not None and self.allowed_tile(tablet, item):
+            if tablet is None or not self.allowed_tile(tablet, item):
+                continue
+            hidden = self.hidden.get(ws)
+            if hidden is not None:
+                # nobody sees it: send the newest state when it shows again
+                hidden["tiles"].add(item["id"])
+                continue
+            if text is None:
+                # the same text for all tablets, encoded once
+                text = json.dumps({"type": "tile", "tile": item})
+            await self.send_text(ws, text)
+
+    async def send_header(self):
+        text = None
+        for ws, _ in self.connected():
+            hidden = self.hidden.get(ws)
+            if hidden is not None:
+                hidden["header"] = True
+                continue
+            if text is None:
+                text = json.dumps({"type": "header", "header": self.head})
+            await self.send_text(ws, text)
+
+    async def set_visible(self, tablet, ws, visible):
+        """A tablet whose page is hidden (phone locked, other tab, app in the
+        background) gets no tile and header updates: on busy homes they are
+        dozens of messages a second nobody sees. Alarms, doorbells and all
+        other messages still go out. When it shows again it gets the newest
+        state of every tile that changed meanwhile, right away."""
+        if not visible:
+            self.hidden.setdefault(ws, {"tiles": set(), "header": False})
+            return
+        hidden = self.hidden.pop(ws, None)
+        if hidden is None:
+            return
+        for tile_id in sorted(hidden["tiles"]):
+            item = self.data["tiles"].get(tile_id)
+            if item is not None and self.allowed_tile(tablet, item):
                 await self.send(ws, {"type": "tile", "tile": item})
+        if hidden["header"]:
+            await self.send(ws, {"type": "header", "header": self.head})
 
     # --- doors and gates which may be open at some times ---
 
@@ -2758,6 +2799,7 @@ class dashboard(generic.FhemModule):
         for ws, _ in self.connected():
             await ws.close()
         self.clients = {}
+        self.hidden = {}
         runners, self.runners = self.runners, []
         for runner in runners:
             await runner.cleanup()
@@ -2782,7 +2824,7 @@ class dashboard(generic.FhemModule):
         head = self.make_header()
         if head != self.head:
             self.head = head
-            await self.broadcast({"type": "header", "header": head})
+            await self.send_header()
 
     async def update_state(self, error=None):
         if error:
@@ -3086,6 +3128,7 @@ class dashboard(generic.FhemModule):
                 await self.handle_message(tablet, message, ws)
         finally:
             self.clients.pop(ws, None)
+            self.hidden.pop(ws, None)
         return ws
 
     async def greet(self, ws, message):
@@ -3123,6 +3166,8 @@ class dashboard(generic.FhemModule):
             await self.arrange(tablet, message, ws)
         elif kind == "action":
             await self.run_action(tablet, message)
+        elif kind == "visible" and ws is not None:
+            await self.set_visible(tablet, ws, bool(message.get("on")))
         elif kind == "bug_info" and ws is not None:
             await self.send(ws, {"type": "bug_info", "info": self.bug_info()})
         elif kind == "notice" and not tablet.get("readonly"):
@@ -3260,6 +3305,13 @@ class dashboard(generic.FhemModule):
             await ws.send_json(message)
         except (ConnectionError, RuntimeError):
             self.clients.pop(ws, None)
+
+    async def send_text(self, ws, text):
+        try:
+            await ws.send_str(text)
+        except (ConnectionError, RuntimeError):
+            self.clients.pop(ws, None)
+            self.hidden.pop(ws, None)
 
     def bug_info(self):
         """versions and counts for a bug report, nothing personal: no names,
