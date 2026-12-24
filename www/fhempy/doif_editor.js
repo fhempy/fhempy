@@ -831,6 +831,8 @@
       pald_sun: "mit Versatz", pald_range: "Start und Ende", pald_every: "alle 15 Minuten", pald_event: "für Profis",
       pald_ccmp: "dunkel, warm, an …", pald_crange: "z. B. 22–6 Uhr", pald_presence: "jemand da / alle weg",
       pald_code: "für Profis", pald_set: "Licht, Steckdose, Rollladen …", pald_wait: "Verzögerung, Nachlauf",
+      pal_afterrun: "Nachlauf", pald_afterrun: "ein, aus nach einer Zeit ohne neues Auslösen", afterrunTag: "Nachlauf", s_afterIdle: "nach {t} ohne neues Auslösen",
+      afterrunInfo: "Jedes neue Auslösen startet die Wartezeit neu. Erst wenn so lange nichts mehr kommt, geht es weiter.",
       pald_notify: "Push, Telegram …", pald_setreading: "Wert merken", pald_fhem: "beliebiger Befehl", pald_perl: "für Profis",
       pald_case: "sonst wenn …", pald_else: "wenn nichts davon zutrifft",
       trigOn: "Startet die Automation", trigOnSub: "Aus: wird nur geprüft, wenn etwas anderes startet",
@@ -904,6 +906,8 @@
       pald_sun: "with offset", pald_range: "start and end", pald_every: "every 15 minutes", pald_event: "for pros",
       pald_ccmp: "dark, warm, on …", pald_crange: "e.g. 10 pm–6 am", pald_presence: "someone home / all away",
       pald_code: "for pros", pald_set: "light, plug, blind …", pald_wait: "delay, run-on",
+      pal_afterrun: "Run-on", pald_afterrun: "on, off after a time without new trigger", afterrunTag: "run-on", s_afterIdle: "after {t} without new trigger",
+      afterrunInfo: "Every new trigger restarts the waiting time. Only when nothing comes for that long, it goes on.",
       pald_notify: "push, Telegram …", pald_setreading: "remember a value", pald_fhem: "any command", pald_perl: "for pros",
       pald_case: "else if …", pald_else: "if nothing of it applies",
       trigOn: "Starts the automation", trigOnSub: "Off: only checked when something else starts it",
@@ -1515,7 +1519,7 @@
       if (!hasCmd(c) && !c.blocks.some(function (b) { return b.wait && String(b.wait) !== "0"; })) { out.push(s + t("s_nothing") + "."); return; }
       c.blocks.forEach(function (b, bi) {
         var cm = b.cmds.map(function (x) { return partsText(cmdParts(x)); }).join(", ");
-        if (b.wait && String(b.wait) !== "0") acts.push(t("s_after") + " " + waitWords(b.wait) + " " + (cm || "…"));
+        if (b.wait && String(b.wait) !== "0") acts.push((resetwait() ? t("s_afterIdle", { t: waitWords(b.wait) }) : t("s_after") + " " + waitWords(b.wait)) + " " + (cm || "…"));
         else acts.push(cm || "…");
       });
       var line = s + (acts.join(", ") || t("s_nothing"));
@@ -1658,6 +1662,7 @@
       ".st-join button:hover{border-color:var(--blue);color:var(--blue)}" +
       ".st-add{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;border:1.5px dashed var(--line3,#CCD3DC);border-radius:13px;color:var(--mu);font-size:var(--fs-m,13px);cursor:pointer;margin-top:6px;background:var(--cardt,rgba(255,255,255,.6))}" +
       ".st-empty{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-radius:11px;background:var(--cardt,rgba(255,255,255,.6));color:var(--mu);font-size:var(--fs-s,12px);line-height:1.4}.st-empty b{color:var(--ink,inherit);font-weight:600}" +
+      ".st-tag{margin-left:8px;padding:1px 7px;border-radius:99px;background:var(--violet2,#EEEAFB);color:var(--violet,#6D4AD8);font-size:var(--fs-xs,11px);font-weight:600}" +
       ".st-add:hover{border-color:var(--blue);color:var(--blue);background:var(--blue2)}" +
       ".z-only .st-add{min-height:36px}.st-add.miss{border-color:var(--red3,#E3A39F);color:var(--red)}" +
       ".st-z.over .st-add,.st-z.over{background:var(--blue2)}.st-z.over .st-add{border-color:var(--blue);color:var(--blue)}" +
@@ -1826,7 +1831,7 @@
     ["when", "cmp", "zap"], ["when", "change", "repeat"], ["when", "time", "clock"], ["when", "sun", "sun"], ["when", "every", "repeat"],
     ["when", "range", "range"], ["when", "event", "code"],
     ["only", "ccmp", "filter"], ["only", "crange", "range"], ["only", "presence", "person"], ["only", "code", "code"],
-    ["then", "set", "plug"], ["then", "wait", "clock"], ["then", "notify", "msg"], ["then", "setreading", "edit"], ["then", "fhem", "code"], ["then", "perl", "code"],
+    ["then", "set", "plug"], ["then", "wait", "clock"], ["then", "afterrun", "hist"], ["then", "notify", "msg"], ["then", "setreading", "edit"], ["then", "fhem", "code"], ["then", "perl", "code"],
     ["flow", "case", "flow"], ["flow", "else", "flow"]
   ];
   function palAllowed(zone) {
@@ -2025,7 +2030,7 @@
           var wsel = { ci: ci, z: "wait", bi: it.bi };
           var w0 = waitWords(c.blocks[it.bi].wait) === t("noWaitLabel");
           h += '<div class="st-w st-item' + (w0 ? " zero" : "") + (sameSel(wsel, S.sel) ? " sel" : "") + '" data-sel="' + attr(JSON.stringify(wsel)) + '" data-idx="' + flat + '">' +
-            (w0 ? icon("down", "s") + esc(t("thenDirect")) : icon("clock", "s") + esc(t("s_wait", { t: waitWords(c.blocks[it.bi].wait) }))) + "</div>";
+            (w0 ? icon("down", "s") + esc(t("thenDirect")) : icon(resetwait() ? "hist" : "clock", "s") + esc(t("s_wait", { t: waitWords(c.blocks[it.bi].wait) })) + (resetwait() ? '<span class="st-tag">' + esc(t("afterrunTag")) + "</span>" : "")) + "</div>";
         } else {
           var cm = c.blocks[it.bi].cmds[it.k];
           h += blockHtml({ ci: ci, z: "then", bi: it.bi, k: it.k, flat: flat }, cmdIcon(cm), cmdParts(cm), cmdMissing(cm), "");
@@ -2227,6 +2232,7 @@
       }).join("") + "</select></div>";
     }
     h += '<div class="st-f"><label>' + esc(t("code")) + '</label><input class="st-in" data-f="waitraw" value="' + attr(/^\d*$/.test(w) ? "" : w) + '" placeholder="[device:reading]"></div>';
+    h += '<div class="st-sw" data-s="attrtoggle" data-attr="do" data-on="resetwait"><div class="t"><b>' + esc(t("pal_afterrun")) + "</b><span>" + esc(t("afterrunInfo")) + '</span></div><button class="st-tg' + (resetwait() ? " on" : "") + '"></button></div>';
     return h + "</div>";
   }
   function caseInspector(ci) {
@@ -2348,6 +2354,7 @@
       var steps = flatSteps(c);
       if (at === undefined) at = steps.length;
       if (kind === "wait") { var bi = insertWait(c, at, "60"); sel = { ci: ci, z: "wait", bi: bi }; }
+      else if (kind === "afterrun") { sel = addAfterrun(ci); }
       else { var cm = newPalCmd(kind); insertCmd(c, at, cm); sel = findCmd(c, ci, cm); }
     } else {
       if (ci > 0 && !c.cond) { c = null; for (var i = m.cases.length - 1; i >= 0; i--) if (m.cases[i].cond) { ci = i; c = m.cases[i]; break; } if (!c) return; }
@@ -2359,6 +2366,28 @@
     S.sel = sel; S.pick = sel && needsPick(selObj(sel)); S.pickQ = ""; S.pickAll = false; S.pickFocus = !!S.pick;
     S.phoneInsp = phone(); S.sheet = null;
     changed(true);
+  }
+  // run-on (do resetwait): on, wait, off; every new trigger restarts the
+  // waiting time, see "on-for-timer" in the DOIF command reference
+  function resetwait() { return /(^|\s)resetwait(\s|$)/.test((S.model.attrs || {})["do"] || ""); }
+  var OPPOSITE = { on: "off", off: "on", open: "close", close: "open", up: "down", down: "up", lock: "unlock", unlock: "lock", start: "stop", play: "stop" };
+  function opposite(dev, cmdName) {
+    var o = OPPOSITE[cmdName];
+    if (!o) return "";
+    var d = devInfo(dev);
+    if (!d || !d.sets || !d.sets.length || hasSet(d, o)) return o;
+    if (o === "close" && hasSet(d, "closed")) return "closed";
+    return "";
+  }
+  function addAfterrun(ci) {
+    var m = S.model, c = m.cases[ci];
+    var on = { t: "set", dev: "", cmd: "on", args: "", _slot: "switch" }, off = { t: "set", dev: "", cmd: "off", args: "", _slot: "switch", _after: 1 };
+    if (!c.blocks.length) c.blocks.push({ cmds: [], wait: "" });
+    c.blocks[c.blocks.length - 1].cmds.push(on);
+    c.blocks.push({ cmds: [off], wait: "300" });
+    m.attrs = m.attrs || {};
+    if (!resetwait()) m.attrs["do"] = ((m.attrs["do"] || "") + " resetwait").trim();
+    return findCmd(c, ci, on);
   }
   function needsPick(o) { return !!o && (LEAF_DEV.indexOf(o.t) >= 0 || o.t === "set") && !o.dev; }
   function findCmd(c, ci, cm) {
@@ -2931,6 +2960,7 @@
           b.cmds.forEach(function (cm) {
             if (cm === o || cm._slot !== o._slot || cm.dev || cm.t !== "set") return;
             cm.dev = name;
+            if (cm._after && opposite(name, o.cmd)) { cm.cmd = opposite(name, o.cmd); cm.args = ""; return; }
             if (!hasSet(devInfo(name), cm.cmd) && cm._slot !== "notify") { var f = smartAction(name); cm.cmd = f.cmd; cm.args = cm.args || f.args; }
           });
         });
