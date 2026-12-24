@@ -667,13 +667,32 @@ class appliance_monitor(generic.FhemModule):
             if at <= now:
                 at += datetime.timedelta(days=1)
             await asyncio.sleep((at - now).total_seconds())
+            if not self.nightly_needed():
+                self.logger.debug("no new programs, nightly optimization skipped")
+                continue
             await self.optimize()
+
+    def nightly_needed(self):
+        """nothing new since the last optimization (it ran after the last
+        program already): the result would be the same, it only cost
+        minutes of full CPU on a Raspberry Pi"""
+        return self.stats.get("learned") != self.learned_key()
+
+    def learned_key(self):
+        """changes with every learned, forgotten or renumbered program"""
+        usable = learn.usable_runs(self.watch.runs)
+        return [
+            len(usable),
+            sum(int(run.get("start") or 0) for run in usable),
+            sum(int(run.get("program") or 0) for run in usable),
+        ]
 
     async def optimize(self):
         """replays the learned runs with many parameter sets, keeps the best"""
         if self._optimizing:
             return "optimizing already"
         runs = json.loads(json.dumps(self.watch.runs))
+        learned = self.learned_key()
         if len(learn.usable_runs(runs)) < 4:
             return "at least 4 learned programs needed"
         self._optimizing = True
@@ -699,6 +718,7 @@ class appliance_monitor(generic.FhemModule):
             "cost": result["cost"],
             "before": result["before"],
             "default": result["default"],
+            "learned": learned,
         }
         if before != self.watch.params:
             self.logger.info(
