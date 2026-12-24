@@ -22,6 +22,7 @@ define doctor fhempy doctor
 | 🔗 **References to devices which don't exist** | a structure, LightScene, readingsGroup, readingsProxy or SVG naming a device which was renamed or deleted, an `IODev` pointing to nothing, a device list (`devices`, `hidden_devices`) of matter_bridge, mcp_server, dashboard ... with a name which doesn't exist (only plain names, `room=...` and regexps can't be checked) |
 | ⏳ **Outdated forecasts** | a weather or solar forecast (Weather, DWD_OpenData, PROPLANTA, SolarForecast, OPENWEATHER, openmeteo_weather, geosphere) without new data for 12 hours (attr `stale_hours`, 0 = off): rules using it work with old values |
 | 📦 **Python environments no longer needed** | fhempy modules with conflicting requirements get their own Python environment (`.fhempy/workers/<group>/venv`, often a few hundred MB). When all devices of the module are deleted, it is listed with its size; *Remove* frees the space, fhempy creates it again when the module is used again |
+| ⚡ **Presence checks which load the CPU** | PRESENCE devices in mode `local-bluetooth` or `lan-ping`: for every check FHEM forks its whole Perl process. *Switch all and save CPU* moves them to fhempy's [bt_presence](../bt_presence/README.md) and [arp_presence](../arp_presence/README.md), see below |
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
 
@@ -51,6 +52,19 @@ FHEM pitfall: once `event-on-change-reading` is set, readings in neither attribu
 
 How much it saves depends on the installation: the reading update itself still happens, only the distribution of the event is saved. It helps most where many devices listen to all events (readingsGroup or notify with `.*`, DbLog without filter, many fhempy event modules).
 
+## Presence checks: save CPU
+
+FHEM's PRESENCE module runs every check of the modes `local-bluetooth` and `lan-ping` with BlockingCall: FHEM forks its whole Perl process (often several hundred MB) and the child calls hcitool or ping. With a few devices every 15–30 seconds that is a fork every few seconds, which keeps the CPU busy and, on a Raspberry Pi, the clock up. fhempy's `bt_presence` (Bluetooth) and `arp_presence` (reads the neighbour table of the kernel) check the same without a fork.
+
+The doctor lists these devices; *Switch all and save CPU* (or *Switch* for one) moves them:
+
+- FHEM can't change the type of a device, so the PRESENCE device is deleted and defined again under the **same name** as `fhempy bt_presence <MAC>` or `fhempy arp_presence <IP>`. It is not renamed on purpose: notify, DOIF, watchdog and FileLog follow a rename and would then point to the old device. Rules, rooms and logs keep working with the name.
+- All attributes are taken over (room, alias, group, icons, event-on-…, userattr …), the interval (`absentInterval`/`presentInterval` for Bluetooth, the shorter of both as `interval` for arp), `absenceThreshold`/`presenceThreshold` for Bluetooth, and `disable`. PRESENCE-only attributes (pingCount, powerCmd, timeouts …) are left out and listed in the finding.
+- arp_presence only sees devices in fhempy's own network: addresses behind a router are skipped with a note, host names are resolved to an IPv4 address. It has no threshold, a phone saving power may show absent briefly more often.
+- The state can change briefly while switching and trigger rules.
+
+The old definition and attributes are kept: *Undo all* brings the PRESENCE devices back, *Keep* forgets them. Save afterwards.
+
 ## How it works
 
 Nothing is polled. FHEM hands every log line to the device (`%logInform`, like the event monitor of FHEMWEB), lines of level 0–2 are collected and fhempy is told with one event at most every 2 seconds (reading `log_new`). At start the end of the current log file is read once. Devices are checked again after changes in FHEM (define, delete, attr, save) and once an hour, because whether a device went quiet is a question of time.
@@ -74,6 +88,8 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor events_measure` | evaluates the events counted so far now |
 | `set doctor fix events:<name>` / `fix events:all` | event-on-change-reading for the readings no rule uses |
 | `set doctor fix events_undo:<name>` / `fix events_undo:all` | restores the old event attributes |
+| `set doctor fix presence:<name>` / `fix presence:all` | switches PRESENCE (local-bluetooth, lan-ping) to bt_presence/arp_presence under the same name |
+| `set doctor fix presence_undo:<name>` / `fix presence_undo:all` / `fix presence_keep` | brings the PRESENCE devices back / forgets the old definitions |
 | `get doctor findings` | all findings as JSON |
 | `get doctor events` | top list of the events of the last 24 hours as JSON |
 | `get doctor history hour` / `history day` | errors and warnings per hour / day as JSON |

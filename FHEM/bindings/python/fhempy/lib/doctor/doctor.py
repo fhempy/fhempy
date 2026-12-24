@@ -18,11 +18,12 @@ import hashlib
 import json
 import os
 import re
+import socket
 import time
 
 from .. import fhem, generic, utils
 from ..core import notify
-from . import checks, envs, events, history
+from . import checks, envs, events, history, presence
 
 CHECK_INTERVAL = 3600
 GLOBAL_DELAY = 5
@@ -55,6 +56,9 @@ NOTIFY_TITLES = 5
 HISTORY_SAVE_DELAY = 60
 # log messages remembered as read
 MAX_LOG_READ = 500
+# seconds the attributes of switched PRESENCE devices are tried (fhempy
+# defines the new device a little later)
+PRESENCE_ATTR_WAIT = 90
 
 
 def decode(token):
@@ -106,6 +110,10 @@ class doctor(generic.FhemModule):
         self.event_applied = {}
         self._events_lock = asyncio.Lock()
         self._event_task = None
+        # PRESENCE devices switched to fhempy: {name: old definition and
+        # attributes} (undo) and what went wrong at the last switch
+        self.presence_applied = {}
+        self.presence_errors = []
         # all device names of FHEM (also snippets, which aren't checked)
         self._names = set()
         # own Python environments of worker groups without devices (scanned
@@ -285,6 +293,8 @@ class doctor(generic.FhemModule):
         self.history = history.clean(self._read_json(self.history_path()))
         applied = data.get("event_applied")
         self.event_applied = applied if isinstance(applied, dict) else {}
+        applied = data.get("presence_applied")
+        self.presence_applied = applied if isinstance(applied, dict) else {}
         stored = self._read_json(self.events_path())
         buckets = stored.get("buckets")
         self.event_buckets = buckets if isinstance(buckets, list) else []
@@ -312,6 +322,7 @@ class doctor(generic.FhemModule):
                 "read": sorted(self.read),
                 "log_read": self.log_read,
                 "event_applied": self.event_applied,
+                "presence_applied": self.presence_applied,
             },
             ensure_ascii=False,
         )
@@ -688,6 +699,184 @@ class doctor(generic.FhemModule):
         await self.check(names)
         return "\n".join(errors)
 
+    # --- PRESENCE -> bt_presence / arp_presence -------------------------------
+
+    async def read_presence(self, name):
+        """the PRESENCE device right now: definition, internals, attributes"""
+        cmd = (
+            f"my $h = $defs{{{fhem.perlString(name)}}};"
+            " return to_json({}) if (!$h);"
+            " to_json({TYPE => $h->{TYPE}, DEF => ($h->{DEF} // ''),"
+            " (map { $_ => ($h->{$_} // '') }"
+            " qw(MODE ADDRESS INTERVAL_NORMAL INTERVAL_PRESENT)),"
+            f" attrs => ($attr{{{fhem.perlString(name)}}} // {{}})}})"
+        )
+        return self._json(await fhem.sendCommandHash(self.hash, cmd), {})
+
+    async def presence_target(self, device, lang):
+        """address for the fhempy module or (None, reason)"""
+        address = device["address"]
+        if device["module"] != "arp_presence":
+            return address, None
+        ip = address
+        if not presence.is_ip(ip):
+            try:
+                infos = await asyncio.get_running_loop().getaddrinfo(
+                    address, None, family=socket.AF_INET
+                )
+                ip = infos[0][4][0]
+            except (OSError, IndexError):
+                return None, presence.text(lang, "no_ip", h=address)
+        # arp_presence reads the neighbour table of the fhempy host: only
+        # addresses of its own networks are in there
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "ip",
+                "-4",
+                "route",
+                "get",
+                ip,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            output, _ = await asyncio.wait_for(proc.communicate(), 10)
+            route = output.decode(errors="replace")
+        except (OSError, asyncio.TimeoutError):
+            # no ip command: try it, the old device comes back with undo
+            route = None
+        if route is not None and not presence.route_is_local(route):
+            return None, presence.text(lang, "not_local", ip=ip)
+        return ip, None
+
+    async def switch_presence(self, names):
+        """one click: every PRESENCE device is deleted and defined again under
+        the same name as fhempy bt_presence/arp_presence with its attributes"""
+        lang = await self.language()
+        errors, switched = [], []
+        for name in names:
+            data = await self.read_presence(name)
+            info = {
+                "TYPE": data.get("TYPE"),
+                "disable": (data.get("attrs") or {}).get("disable", "0"),
+                "presence": data,
+            }
+            found = presence.candidates({name: info})
+            if not found:
+                errors.append(
+                    presence.text(
+                        lang, "failed", d=name, e=presence.text(lang, "changed")
+                    )
+                )
+                continue
+            device = dict(found[0], attrs=data.get("attrs") or {})
+            target, reason = await self.presence_target(device, lang)
+            if target is None:
+                errors.append(presence.text(lang, "failed", d=name, e=reason))
+                continue
+            error = await self.redefine(
+                name, f"fhempy {device['module']} {target}", device["attrs"]
+            )
+            if error:
+                errors.append(presence.text(lang, "failed", d=name, e=error))
+                continue
+            for attr, value in presence.copied_attrs(device):
+                error = await self.set_attr_quietly(name, attr, value)
+                if error:
+                    errors.append(
+                        f"{name}: "
+                        + presence.text(lang, "attr_failed", a=attr, e=error)
+                    )
+            self.presence_applied[name] = {
+                "module": device["module"],
+                "address": target,
+                "def": data.get("DEF", ""),
+                "attrs": device["attrs"],
+                "time": events.now_text(),
+            }
+            switched.append(device)
+            self.logger.info(
+                f"{name}: PRESENCE switched to {device['module']} {target}"
+            )
+        self.presence_errors = errors
+        await self.save()
+        if switched:
+            # the module's own attributes exist once fhempy defined the device
+            self.create_async_task(self.presence_module_attrs(switched, lang))
+        await self.check()
+        return ""
+
+    async def redefine(self, name, definition, attrs):
+        """delete + define under the same name, the old one back on errors"""
+        quoted = fhem.perlString(name)
+        restore = "".join(
+            f" CommandAttr(undef, {fhem.perlString(f'{name} {a} {v}')});"
+            for a, v in sorted(attrs.items(), key=lambda x: x[0] != "userattr")
+        )
+        cmd = (
+            f"my $h = $defs{{{quoted}}}; return 'gone' if (!$h);"
+            f" my $old = $h->{{TYPE}} . ' ' . ($h->{{DEF}} // '');"
+            f" my $e = CommandDelete(undef, {quoted}); return $e if ($e);"
+            f" $e = CommandDefine(undef, {fhem.perlString(f'{name} {definition}')});"
+            f" if ($e) {{ CommandDefine(undef, {quoted} . ' ' . $old);{restore}"
+            " return $e } return ''"
+        )
+        return str(await fhem.sendCommandHash(self.hash, cmd) or "").strip()
+
+    async def presence_module_attrs(self, devices, lang, wait=PRESENCE_ATTR_WAIT):
+        pending = {
+            d["name"]: presence.module_attrs(d)
+            + ([("disable", "1")] if d["disabled"] else [])
+            for d in devices
+        }
+        deadline = time.monotonic() + wait
+        last = {}
+        while pending:
+            for name in list(pending):
+                left = []
+                for attr, value in pending[name]:
+                    error = await self.set_attr_quietly(name, attr, value)
+                    if error:
+                        left.append((attr, value))
+                        last[f"{name} {attr}"] = error
+                if left:
+                    pending[name] = left
+                else:
+                    del pending[name]
+            if not pending or time.monotonic() > deadline:
+                break
+            await asyncio.sleep(1)
+        for name, left in pending.items():
+            for attr, _ in left:
+                self.presence_errors.append(
+                    f"{name}: "
+                    + presence.text(
+                        lang, "attr_failed", a=attr, e=last[f"{name} {attr}"]
+                    )
+                )
+        await self.check()
+
+    async def undo_presence(self, names):
+        errors = []
+        for name in names:
+            old = self.presence_applied.get(name)
+            if old is None:
+                continue
+            error = await self.redefine(name, f"PRESENCE {old.get('def', '')}", {})
+            if error:
+                errors.append(f"{name}: {error}")
+                continue
+            del self.presence_applied[name]
+            for attr, value in sorted(
+                (old.get("attrs") or {}).items(), key=lambda x: x[0] != "userattr"
+            ):
+                error = await self.set_attr_quietly(name, attr, value)
+                if error:
+                    errors.append(f"{name} {attr}: {error}")
+        self.presence_errors = []
+        await self.save()
+        await self.check()
+        return "\n".join(errors)
+
     async def get_events(self, hash, params):
         lang = await self.language()
         report = self.event_report or {}
@@ -751,6 +940,8 @@ class doctor(generic.FhemModule):
             " $r{$d} = {NAME => $d, TYPE => $h->{TYPE},"
             " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''), STATE => ($h->{STATE} // ''),"
             " alias => AttrVal($d, 'alias', ''), disable => AttrVal($d, 'disable', 0),"
+            " presence => ($h->{TYPE} eq 'PRESENCE' ? +{map { $_ => ($h->{$_} // '') }"
+            " qw(MODE ADDRESS INTERVAL_NORMAL INTERVAL_PRESENT)} : undef),"
             " readings => \\%rd, last => $last, last_other => $other,"
             " refs => {map { $_ => $attr{$d}{$_} }"
             " grep { defined($attr{$d}{$_}) } (" + refs + ")},"
@@ -812,6 +1003,16 @@ class doctor(generic.FhemModule):
             findings += checks.module_findings(self.envs, used_types, lang)
             findings += events.findings(
                 self.event_report, self.event_applied, lang, infos
+            )
+            # switched devices which were deleted or changed by hand since
+            for name in list(self.presence_applied):
+                info = infos.get(name)
+                if info is None or info.get("FHEMPYTYPE") != self.presence_applied[
+                    name
+                ].get("module"):
+                    del self.presence_applied[name]
+            findings += presence.findings(
+                infos, self.presence_applied, lang, self.presence_errors
             )
             self.findings = findings
             history.add_open(self.history, findings, datetime.datetime.now())
@@ -1097,6 +1298,23 @@ class doctor(generic.FhemModule):
             target = fix[len("events_undo:") :]
             names = list(self.event_applied) if target == "all" else [target]
             return await self.undo_events(names)
+        if fix.startswith("presence:"):
+            target = fix[len("presence:") :]
+            if target == "all":
+                names = [d["name"] for d in presence.candidates(self._devices or {})]
+            else:
+                names = [target]
+            return await self.switch_presence(names)
+        if fix.startswith("presence_undo:"):
+            target = fix[len("presence_undo:") :]
+            names = list(self.presence_applied) if target == "all" else [target]
+            return await self.undo_presence(names)
+        if fix == "presence_keep":
+            self.presence_applied = {}
+            self.presence_errors = []
+            await self.save()
+            await self.check()
+            return ""
         if fix.startswith("remove_env:"):
             return await self.remove_env(fix[len("remove_env:") :])
         if fix == "events_measure":
