@@ -7,10 +7,54 @@ from collections import namedtuple
 from datetime import datetime
 from uuid import UUID
 
+import pexpect
 import pygatt
+from pygatt.backends.gatttool import gatttool as pygatt_gatttool
 from pygatt.exceptions import BLEError, NotConnectedError, NotificationTimeout
 
 _LOGGER = logging.getLogger("nespresso_ble")
+
+# seconds the gatttool reader waits for output before it checks whether it
+# should stop; gatttool's exit ends the wait right away (EOF)
+RECEIVER_TIMEOUT = 30
+
+
+def _receiver_run(self):
+    """GATTToolReceiver.run without busy polling.
+
+    pygatt waits for gatttool output with 12 regular expressions compiled
+    again every 0.5 s, also while nothing happens: a wakeup twice a second
+    for as long as the connection is kept open. The patterns are compiled
+    once here and the reader only wakes up for output or every
+    RECEIVER_TIMEOUT seconds.
+    """
+    items = sorted(
+        (pattern, event)
+        for event in self._event_vector.values()
+        for pattern in event["patterns"]
+    )
+    patterns = self._connection.compile_pattern_list([item[0] for item in items])
+    events = [item[1] for item in items]
+    while self._parent_aliveness.is_set():
+        try:
+            event_index = self._connection.expect_list(
+                patterns, timeout=RECEIVER_TIMEOUT
+            )
+        except pexpect.TIMEOUT:
+            continue
+        except (NotConnectedError, pexpect.EOF):
+            self._event_vector["disconnected"]["event"].set()
+            break
+        event = events[event_index]
+        event["before"] = self._connection.before
+        event["after"] = self._connection.after
+        event["match"] = self._connection.match
+        event["event"].set()
+        for clb in event["callback"]:
+            clb(event)
+
+
+pygatt_gatttool.GATTToolReceiver.run = _receiver_run
 
 # the machine is not reachable (switched off, out of range, adapter busy)
 # (NotConnectedError and NotificationTimeout are BLEErrors)
