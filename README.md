@@ -36,7 +36,7 @@
 ## 👋 What is fhempy?
 [FHEM](https://fhem.de) is a free home automation server that runs on a Raspberry Pi or any Linux computer. fhempy is an add-on for FHEM. It brings three things:
 
-- **A modern look**: Fresh UI turns FHEMWEB into a clear, modern app with a start page, rooms, light and dark mode and a phone layout. Your devices and settings stay as they are.
+- **A modern look**: Fresh UI turns FHEMWEB into a clear, extremely fast app with a start page, rooms, light and dark mode and a phone layout. Your devices and settings stay as they are.
 - **Many more devices**: Matter, Tuya, Xiaomi, Google Cast, Spotify, Zigbee2MQTT, ESPHome, solar inverters, cars, Bluetooth sensors and many more, each with one `define`.
 - **Smart helpers**: build automations without code, see what happened at home, get told what is wrong and use FHEM from anywhere.
 
@@ -67,7 +67,7 @@ These make FHEM much easier for everybody. Most of them are one button in the ge
 
 | Module | Why | How to start |
 |---|---|---|
-| [Fresh UI](FHEM/bindings/python/fhempy/lib/fresh_ui/README.md) | Modern look for FHEMWEB, on the computer and the phone | `define fresh_ui fhempy fresh_ui` |
+| [Fresh UI](FHEM/bindings/python/fhempy/lib/fresh_ui/README.md) | Modern, extremely fast and lightweight look for FHEMWEB, on the computer and the phone | `define fresh_ui fhempy fresh_ui` |
 | [Autodiscovery](FHEM/bindings/python/fhempy/lib/autodiscovery/README.md) | Finds devices in your network and via Bluetooth and offers them with one click | Nothing to do, fhempy creates `fhempy_discovery` on the first start |
 | [Notifications](FHEM/bindings/python/fhempy/lib/notifications/README.md) | Updates and problems of all modules behind one bell, with a button | `define notifications fhempy notifications` |
 | [Timeline](FHEM/bindings/python/fhempy/lib/timeline/README.md) | What happened at home, as a readable story per day | `define timeline fhempy timeline` |
@@ -80,7 +80,16 @@ Also worth a look: the [tablet dashboard](FHEM/bindings/python/fhempy/lib/dashbo
 ## ✨ What fhempy adds to FHEM
 
 ### 🎨 A modern look for FHEMWEB
-Start page with what needs you (open windows, empty batteries, unreachable devices), all rooms at a glance, devices grouped by what they are, a quick view with the last 24 hours, a command bar on **Ctrl+K**, light and dark mode and a layout for the phone. Every switch waits until the device confirms it. `define fresh_ui fhempy fresh_ui` · [README](FHEM/bindings/python/fhempy/lib/fresh_ui/README.md)
+A modern look for FHEMWEB that is extremely fast, lightweight and full of features. `define fresh_ui fhempy fresh_ui` · [README](FHEM/bindings/python/fhempy/lib/fresh_ui/README.md)
+
+- **Extremely fast**: a room opens in about 20 ms on a computer and in about 0.1 s with the slower processor of a phone. No page reload between start page, rooms and devices.
+- **Lightweight**: no framework, nothing from other servers. The first visit loads about 400 KB, FHEMWEB's own scripts included, later visits about 20 KB.
+- **At a glance**: a start page with what needs you (open windows, empty batteries, unreachable devices), all rooms, devices grouped by what they are, a quick view and large charts you can zoom and compare.
+- **Reliable**: every switch waits until the device confirms it.
+- **For pros too**: search and commands on **Ctrl+K**, a command line for whole lists with syntax check, attributes with help text and code editor, changes for many devices at once, live events and log.
+- **Yours**: light and dark mode, any accent colour, a layout for the phone, and one click back to the classic look.
+
+<sub>Measured in a test FHEM with 265 devices on a PC, the phone with a processor slowed down four times. How fast a page loads for the first time also depends on your FHEM server and network.</sub>
 
 <table>
   <tr>
@@ -255,7 +264,7 @@ Click a category to see its modules. Each module's README explains its options, 
 |[doctor](FHEM/bindings/python/fhempy/lib/doctor/README.md)|Health check: empty batteries, quiet or unreachable devices, rule errors and FHEM log errors, grouped and explained in plain language with a fix button|
 |[ddnssde](FHEM/bindings/python/fhempy/lib/ddnssde/)|Dynamic DNS updater for the free ddnss.de service|
 |[fhem_forum](FHEM/bindings/python/fhempy/lib/fhem_forum/README.md)|Notifies about unread replies and posts in the FHEM forum, with filter for terms|
-|[fresh_ui](FHEM/bindings/python/fhempy/lib/fresh_ui/README.md)|Fresh, modern look for FHEMWEB: start page with what needs you, rooms at a glance, commands confirmed by the device, clear device pages, Ctrl+K command bar, light and dark mode, phone layout, switchable back to classic|
+|[fresh_ui](FHEM/bindings/python/fhempy/lib/fresh_ui/README.md)|Fresh, modern look for FHEMWEB, extremely fast and lightweight: start page with what needs you, rooms at a glance, commands confirmed by the device, clear device pages, Ctrl+K command bar, light and dark mode, phone layout, switchable back to classic|
 |[geizhals](FHEM/bindings/python/fhempy/lib/geizhals/README.md)|Retrieve prices from geizhals|
 |[geosphere](FHEM/bindings/python/fhempy/lib/geosphere/README.md)|Official weather of GeoSphere Austria for your address: station values, rain in the next minutes, forecast with solar radiation for PV and weather warnings|
 |[getting_started](FHEM/bindings/python/fhempy/lib/getting_started/README.md)|Getting started: checklist for a new FHEM (language, rooms, devices, dashboard, notifications, health check, timeline, backup), each step with one button|

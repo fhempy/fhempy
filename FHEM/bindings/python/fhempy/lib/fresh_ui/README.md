@@ -1,6 +1,6 @@
 # Fresh UI
 
-A modern look for FHEMWEB, for beginners and pros: a start page that shows what needs you, rooms at a glance, clear device pages with everything a pro needs, a command bar on **Ctrl+K**, light and dark mode and a layout for phones.
+A modern, extremely fast and lightweight look for FHEMWEB, for beginners and pros: a start page that shows what needs you, rooms at a glance, clear device pages with everything a pro needs, a command bar on **Ctrl+K**, light and dark mode and a layout for phones.
 
 ```
 define fresh_ui fhempy fresh_ui
