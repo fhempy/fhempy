@@ -253,6 +253,14 @@ async def test_optimize(setup):
         data = json.load(file)
     assert data["params"] == device.watch.params
     assert data["stats"]["runs"] == 6
+    # nothing learned since: the nightly optimization is skipped
+    assert device.nightly_needed() is False
+    end = await play(device, PROGRAM_SHORT, t)
+    t = await done(device, end) + 7200
+    assert device.nightly_needed() is True
+    assert await device.optimize() is None
+    assert device.nightly_needed() is False
     await device.set_forget_program(device.hash, {"program": 2})
+    assert device.nightly_needed() is True
     assert {r["program"] for r in device.watch.runs} == {1}
     await device.Undefine(device.hash)
