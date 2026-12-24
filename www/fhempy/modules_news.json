@@ -1,27 +1,42 @@
 [
  {
-  "id": "system_monitor",
-  "version": "2.38.0",
+  "id": "dashboard",
+  "version": "2.38.1",
   "date": "2026-12-24",
   "changes": [
-   "New module replaces SYSMON without forking FHEM, doctor offers the switch"
+   "Tablets only get the updates of what they show"
   ],
   "added": {
-   "version": "2.38.0",
-   "date": "2026-12-24"
+   "version": "2.14.0",
+   "date": "2026-11-03"
   },
-  "new": true
+  "new": false
  },
  {
   "id": "fresh_ui",
-  "version": "2.37.2",
+  "version": "2.38.1",
   "date": "2026-12-24",
   "changes": [
-   "Smaller bar at the bottom of the phone that never moves"
+   "No live values for a page nobody sees",
+   "Open device page catches up on all readings after a lost connection",
+   "Special characters stay right after the device list is read again"
   ],
   "added": {
    "version": "2.34.0",
    "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
+  "id": "system_monitor",
+  "version": "2.38.1",
+  "date": "2026-12-24",
+  "changes": [
+   "No averages over a few seconds, boot partition and missing mounts"
+  ],
+  "added": {
+   "version": "2.38.0",
+   "date": "2026-12-24"
   },
   "new": false
  },
@@ -481,19 +496,6 @@
   "added": {
    "version": "2.10.1",
    "date": "2026-10-25"
-  },
-  "new": false
- },
- {
-  "id": "blue_connect",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Retry sooner after a failed update"
-  ],
-  "added": {
-   "version": "0.1.463",
-   "date": "2022-09-16"
   },
   "new": false
  }

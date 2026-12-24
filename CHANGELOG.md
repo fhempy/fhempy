@@ -2,6 +2,37 @@
 
 <!-- version list -->
 
+## v2.38.1 (2026-12-24)
+
+### Bug Fixes
+
+- **dashboard**: Tablets only get the updates of what they show
+  ([#1479](https://github.com/fhempy/fhempy/pull/1479),
+  [`f05ffae`](https://github.com/fhempy/fhempy/commit/f05ffaec8536a01b16a465e0ae90b20d6fe91704))
+
+- **fresh_ui**: No live values for a page nobody sees
+  ([#1480](https://github.com/fhempy/fhempy/pull/1480),
+  [`a17b6ed`](https://github.com/fhempy/fhempy/commit/a17b6edb386dbeb489c2dacef7023b26754e246c))
+
+- **fresh_ui**: Open device page catches up on all readings after a lost connection
+  ([#1478](https://github.com/fhempy/fhempy/pull/1478),
+  [`dc41b89`](https://github.com/fhempy/fhempy/commit/dc41b898f0b27ad83c5f0ce0cb54cf45d58156d3))
+
+- **fresh_ui**: Special characters stay right after the device list is read again
+  ([#1477](https://github.com/fhempy/fhempy/pull/1477),
+  [`fc34974`](https://github.com/fhempy/fhempy/commit/fc34974ab66dfe3a7733156b3dec7244083a691a))
+
+- **system_monitor**: No averages over a few seconds, boot partition and missing mounts
+  ([#1476](https://github.com/fhempy/fhempy/pull/1476),
+  [`adf1a95`](https://github.com/fhempy/fhempy/commit/adf1a950de7b040b49f867bdc17fb040b1dc4ced))
+
+### Documentation
+
+- **system_monitor**: Measured CPU use compared with SYSMON
+  ([#1475](https://github.com/fhempy/fhempy/pull/1475),
+  [`d25d5a2`](https://github.com/fhempy/fhempy/commit/d25d5a20fc28fc134da4babafa63bc307d578c7b))
+
+
 ## v2.38.0 (2026-12-24)
 
 ### Features
