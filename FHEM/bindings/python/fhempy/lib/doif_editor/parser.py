@@ -1003,6 +1003,11 @@ def generate_case(case, index, count):
             parts.append(gap + block.get("bracket", "(") + raw + close)
         else:
             parts.append(gap + block_text(block))
+    if not case.get("blocks") and case.get("lead") is None:
+        # a new case without commands: "()" is a valid DOIF block which
+        # does nothing, DOIF only remembers that this case applied
+        parts.append("" if "".join(parts).endswith(("\n", " ")) else " ")
+        parts.append("()")
     return "".join(parts)
 
 

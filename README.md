@@ -147,6 +147,7 @@ Click a category to see its modules. Each module's README explains its options, 
 
 |Module | Description|
 |-------|------------|
+|[appliance_monitor](FHEM/bindings/python/fhempy/lib/appliance_monitor/README.md)|Washing machine, dryer and dishwasher on a metering plug: learns the programs, tells program, time left, end time and done within 30 seconds, gets better with every program|
 |[erelax_vaillant](FHEM/bindings/python/fhempy/lib/erelax_vaillant/README.md)|Control eRelax Vaillant|
 |[esphome](FHEM/bindings/python/fhempy/lib/esphome/README.md)|Installs and starts the ESPHome dashboard for easy ESPHome device management|
 |[esphome_device](FHEM/bindings/python/fhempy/lib/esphome_device/README.md)|ESPHome devices directly in FHEM without MQTT: found automatically, live values, relays, lights, blinds, thermostats, actions and events|

@@ -819,6 +819,7 @@
       wk_time: "Uhrzeit", wk_sun: "Sonnenauf-/untergang", wk_cmp: "Gerät meldet / hat Wert", wk_range: "Nur zwischen Uhrzeiten",
       s_when: "wenn", s_soon: "sobald", s_each: "jeweils nur wenn",
       z_onlySub: "wird dann geprüft", z_then: "DANN", z_else: "SONST", z_elseSub: "wenn keiner der Fälle davor zutrifft",
+      emptyThen: "Nichts tun ()", emptyThenElse: "ist gültig: DOIF merkt sich nur, dass keiner der Fälle davor zutrifft. So führt der Fall davor beim nächsten Mal wieder aus.", emptyThenCase: "ist gültig: DOIF merkt sich nur, dass dieser Fall zutrifft, und führt keinen Befehl aus.",
       drop_when: "Auslöser hierher ziehen oder tippen", drop_only: "Bedingung (optional)", drop_then: "Aktion hierher ziehen oder tippen",
       tap_when: "Auslöser hinzufügen", tap_only: "Bedingung hinzufügen (optional)", tap_then: "Aktion hinzufügen", missing1: "Noch 1 Angabe fehlt",
       pal_cmp: "Gerät meldet", pal_change: "Gerät ändert sich", pal_time: "Uhrzeit", pal_sun: "Sonnenauf-/untergang",
@@ -891,6 +892,7 @@
       wk_time: "Time", wk_sun: "Sunrise / sunset", wk_cmp: "Device reports / has value", wk_range: "Only between times",
       s_when: "if", s_soon: "as soon as", s_each: "in each case only if",
       z_onlySub: "is checked then", z_then: "THEN", z_else: "ELSE", z_elseSub: "if none of the cases before applies",
+      emptyThen: "Do nothing ()", emptyThenElse: "is valid: DOIF only remembers that none of the cases before applies. So the case before runs again next time.", emptyThenCase: "is valid: DOIF only remembers that this case applies and runs no command.",
       drop_when: "Drag a trigger here or tap", drop_only: "Condition (optional)", drop_then: "Drag an action here or tap",
       tap_when: "Add trigger", tap_only: "Add condition (optional)", tap_then: "Add action", missing1: "1 detail missing",
       pal_cmp: "Device reports", pal_change: "Device changes", pal_time: "Time", pal_sun: "Sunrise/sunset",
@@ -1070,6 +1072,7 @@
     c.blocks[bi - 1].cmds = c.blocks[bi - 1].cmds.concat(c.blocks[bi].cmds);
     c.blocks.splice(bi, 1);
   }
+  function hasCmd(c) { return c.blocks.some(function (b) { return b.cmds.length; }); }
   function cleanBlocks(m) {
     (m.cases || []).forEach(function (c) {
       c.blocks = c.blocks.filter(function (b, bi) { return bi === 0 || b.cmds.length; });
@@ -1338,8 +1341,6 @@
           })(c.cond, []);
         }
       }
-      var steps = flatSteps(c);
-      if (!steps.some(function (s) { return s.type === "cmd"; })) out.push({ ci: ci, z: "then", add: true });
       c.blocks.forEach(function (b, bi) { b.cmds.forEach(function (cm, k) { if (cmdMissing(cm)) out.push({ ci: ci, z: "then", bi: bi, k: k }); }); });
     });
     return out;
@@ -1511,6 +1512,7 @@
         s += ", " + t("s_then") + " ";
       }
       var acts = [];
+      if (!hasCmd(c) && !c.blocks.some(function (b) { return b.wait && String(b.wait) !== "0"; })) { out.push(s + t("s_nothing") + "."); return; }
       c.blocks.forEach(function (b, bi) {
         var cm = b.cmds.map(function (x) { return partsText(cmdParts(x)); }).join(", ");
         if (b.wait && String(b.wait) !== "0") acts.push(t("s_after") + " " + waitWords(b.wait) + " " + (cm || "…"));
@@ -1655,6 +1657,7 @@
       ".st-join button{height:22px;padding:0 10px;border-radius:11px;border:1px solid var(--line);background:var(--card,#fff);font-size:var(--fs-s,11.5px);font-weight:var(--fw-b,800);color:var(--mu);cursor:pointer;letter-spacing:.05em;text-transform:uppercase}" +
       ".st-join button:hover{border-color:var(--blue);color:var(--blue)}" +
       ".st-add{display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;border:1.5px dashed var(--line3,#CCD3DC);border-radius:13px;color:var(--mu);font-size:var(--fs-m,13px);cursor:pointer;margin-top:6px;background:var(--cardt,rgba(255,255,255,.6))}" +
+      ".st-empty{display:flex;align-items:flex-start;gap:8px;padding:9px 12px;border-radius:11px;background:var(--cardt,rgba(255,255,255,.6));color:var(--mu);font-size:var(--fs-s,12px);line-height:1.4}.st-empty b{color:var(--ink,inherit);font-weight:600}" +
       ".st-add:hover{border-color:var(--blue);color:var(--blue);background:var(--blue2)}" +
       ".z-only .st-add{min-height:36px}.st-add.miss{border-color:var(--red3,#E3A39F);color:var(--red)}" +
       ".st-z.over .st-add,.st-z.over{background:var(--blue2)}.st-z.over .st-add{border-color:var(--blue);color:var(--blue)}" +
@@ -2028,8 +2031,8 @@
           h += blockHtml({ ci: ci, z: "then", bi: it.bi, k: it.k, flat: flat }, cmdIcon(cm), cmdParts(cm), cmdMissing(cm), "");
         }
       });
-      var noCmd = !flatSteps(c).some(function (s) { return s.type === "cmd"; });
-      h += '</div><div class="st-add' + (noCmd ? " miss" : "") + '" data-s="add" data-ci="' + ci + '" data-z="then">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "then")) + "</div></div></div>";
+      if (!hasCmd(c)) h += '<div class="st-empty">' + icon("check", "s") + "<span><b>" + esc(t("emptyThen")) + "</b> " + esc(t(isElse ? "emptyThenElse" : "emptyThenCase")) + "</span></div>";
+      h += '</div><div class="st-add" data-s="add" data-ci="' + ci + '" data-z="then">' + icon("plus", "s") + esc(t((phone() ? "tap_" : "drop_") + "then")) + "</div></div></div>";
     });
     var hasElse = m.cases.length > 1 && !m.cases[m.cases.length - 1].cond;
     h += '<div class="st-more"><button class="st-btn sm" data-s="addcase">' + icon("plus", "s") + esc(t("pal_case")) + "</button>" +
