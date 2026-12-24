@@ -130,7 +130,7 @@ class doctor(generic.FhemModule):
         # FileLogs which write nothing any more {name: {DEF, last, written}}
         self.quiet_logs = {}
         self._plot_lock = asyncio.Lock()
-        # disks and memory which run low
+        # disks which are almost full
         self.storage = storage.Watch()
 
     # FHEM FUNCTION
@@ -384,7 +384,7 @@ class doctor(generic.FhemModule):
         self.create_async_task(self.plot_loop, restart=True)
 
     async def sample_storage(self):
-        """whether a disk or the memory started or stopped being low"""
+        """whether a disk started or stopped being low"""
         try:
             return await utils.run_blocking(functools.partial(self.storage.sample))
         except OSError:
