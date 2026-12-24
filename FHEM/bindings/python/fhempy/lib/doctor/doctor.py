@@ -149,8 +149,9 @@ class doctor(generic.FhemModule):
                 "delete": {
                     "args": ["name"],
                     "help": "Deletes a device or rule which is unused for "
-                    "months (only those listed as unused, see attr "
-                    "unused_days). Save afterwards to keep it deleted.",
+                    "months (see attr unused_days) or a device which refers "
+                    "to devices that don't exist (only those listed). Save "
+                    "afterwards to keep it deleted.",
                 },
                 "fix": {
                     "args": ["id"],
@@ -1342,9 +1343,9 @@ class doctor(generic.FhemModule):
         return ""
 
     async def set_delete(self, hash, params):
-        """deletes a device or rule which is listed as unused; FHEM is asked
-        again right before, so nothing which became active meanwhile is
-        deleted"""
+        """deletes a device or rule which is listed as unused or which refers
+        to devices that don't exist; FHEM is asked again right before, so
+        nothing which became active or was corrected meanwhile is deleted"""
         name = str(params["name"])
         async with self._lock:
             data = await self.fetch([name])
@@ -1353,10 +1354,10 @@ class doctor(generic.FhemModule):
             if name in fresh:
                 infos[name] = fresh[name]
             info = fresh.get(name)
-            unused = None
+            found = None
             if info is not None:
                 self.mark_tools(infos)
-                unused = checks.unused_finding(
+                found = checks.unused_finding(
                     name,
                     info,
                     "EN",
@@ -1364,15 +1365,26 @@ class doctor(generic.FhemModule):
                     self.unused_days(),
                     infos,
                 )
-            if unused is None:
-                return f"{name} is not unused, not deleted"
+                if found is None and info.get("TYPE") not in checks.RULE_TYPES:
+                    names = (data or {}).get("names")
+                    names = set(names) if isinstance(names, list) else self._names
+                    found = checks.missing_ref_finding(
+                        name, info, names | set(infos), "EN"
+                    )
+            if found is None:
+                return (
+                    f"{name} is not unused and refers to no missing device, not deleted"
+                )
             result = await fhem.sendCommandHash(
                 hash, f"CommandDelete(undef, {fhem.perlString(name)})"
             )
         result = str(result or "").strip()
         if result:
             return result
-        self.logger.info(f"Deleted {name}, unused since {info.get('last', '')}")
+        if found["kind"] == "unused":
+            self.logger.info(f"Deleted {name}, unused since {info.get('last', '')}")
+        else:
+            self.logger.info(f"Deleted {name}, it referred to {found['detail']}")
         await self.check([name])
         return ""
 
