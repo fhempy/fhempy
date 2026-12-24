@@ -2,6 +2,141 @@
 
 <!-- version list -->
 
+## v2.37.0 (2026-12-24)
+
+### Bug Fixes
+
+- **ci**: Keep typing-extensions in tests.txt for tox 4.71.1
+  ([#1458](https://github.com/fhempy/fhempy/pull/1458),
+  [`5a874d1`](https://github.com/fhempy/fhempy/commit/5a874d1b54236bee5579cf2c18fb7a6172c456a5))
+
+- **doif_editor**: Empty command block () is valid, DOELSE () can be saved
+  ([#1452](https://github.com/fhempy/fhempy/pull/1452),
+  [`17bb86c`](https://github.com/fhempy/fhempy/commit/17bb86ceac04f911a9d620aa7a43662691fc6d6e))
+
+- **doif_editor**: Empty command block () is valid, DOELSE () can be saved
+  ([#1451](https://github.com/fhempy/fhempy/pull/1451),
+  [`50c124b`](https://github.com/fhempy/fhempy/commit/50c124b026c23827fcd4bcfa57d3bc47ef128784))
+
+- **doif_editor**: Empty command block () is valid, DOELSE () can be saved
+  ([#1450](https://github.com/fhempy/fhempy/pull/1450),
+  [`df1d99e`](https://github.com/fhempy/fhempy/commit/df1d99e0e5bc8c40340d5ad9c47cae366327be11))
+
+- **doif_editor**: Empty command block () is valid, DOELSE () can be saved
+  ([#1448](https://github.com/fhempy/fhempy/pull/1448),
+  [`3c56076`](https://github.com/fhempy/fhempy/commit/3c560769fb82d8450a3ce07546d2fffbffac09f3))
+
+- **doif_editor**: Empty command block () is valid, DOELSE () can be saved
+  ([#1449](https://github.com/fhempy/fhempy/pull/1449),
+  [`0e039f8`](https://github.com/fhempy/fhempy/commit/0e039f80b546b83b64310a92b22ad89a6f7309e5))
+
+- **doif_editor**: Empty command block () is valid, DOELSE () can be saved
+  ([#1446](https://github.com/fhempy/fhempy/pull/1446),
+  [`1be6702`](https://github.com/fhempy/fhempy/commit/1be67022cde538de8ef86992e3b7ac7ed0a1231d))
+
+- **spotify_connect_player**: Update manifest/lock for playwright-1.66.1
+  ([#1453](https://github.com/fhempy/fhempy/pull/1453),
+  [`34f24da`](https://github.com/fhempy/fhempy/commit/34f24daa8af29467f994986631a66db32a0488b8))
+
+- **spotify_connect_player**: Update playwright to 1.66.1
+  ([#1453](https://github.com/fhempy/fhempy/pull/1453),
+  [`34f24da`](https://github.com/fhempy/fhempy/commit/34f24daa8af29467f994986631a66db32a0488b8))
+
+- **tuya**: Update manifest/lock for tinytuya-1.22.0
+  ([#1454](https://github.com/fhempy/fhempy/pull/1454),
+  [`ffffe6c`](https://github.com/fhempy/fhempy/commit/ffffe6c9910585a4c0b3934635a9e548ffd220a8))
+
+- **tuya**: Update tinytuya to 1.22.0 ([#1454](https://github.com/fhempy/fhempy/pull/1454),
+  [`ffffe6c`](https://github.com/fhempy/fhempy/commit/ffffe6c9910585a4c0b3934635a9e548ffd220a8))
+
+### Build System
+
+- **ci**: Ignore slixmpp >= 1.9 in Dependabot ([#1445](https://github.com/fhempy/fhempy/pull/1445),
+  [`0396417`](https://github.com/fhempy/fhempy/commit/0396417e00d1e23ffdb9a2c89e6bfb81a77270c5))
+
+- **ci**: Update tox to 4.71.1 in CI requirements
+  ([#1458](https://github.com/fhempy/fhempy/pull/1458),
+  [`5a874d1`](https://github.com/fhempy/fhempy/commit/5a874d1b54236bee5579cf2c18fb7a6172c456a5))
+
+- **deps**: Bump tox from 4.69.1 to 4.71.1 in /.github/requirements
+  ([#1458](https://github.com/fhempy/fhempy/pull/1458),
+  [`5a874d1`](https://github.com/fhempy/fhempy/commit/5a874d1b54236bee5579cf2c18fb7a6172c456a5))
+
+- **deps**: Update pytest-env to 1.11.2 ([#1414](https://github.com/fhempy/fhempy/pull/1414),
+  [`ccbc39a`](https://github.com/fhempy/fhempy/commit/ccbc39a474a8b32afc2a27117571894cf25e9764))
+
+- **deps**: Update pyyaml to 6.0.5 ([#1410](https://github.com/fhempy/fhempy/pull/1410),
+  [`a63953b`](https://github.com/fhempy/fhempy/commit/a63953b68394c3f4bf365242b5a0e15b6ca1a5c7))
+
+- **deps**: Update tox to 4.71.0 ([#1413](https://github.com/fhempy/fhempy/pull/1413),
+  [`9f3377b`](https://github.com/fhempy/fhempy/commit/9f3377ba99cd38473bcf9361f79a3e607671b30d))
+
+- **deps**: Update tox to 4.71.1 ([#1457](https://github.com/fhempy/fhempy/pull/1457),
+  [`3462c04`](https://github.com/fhempy/fhempy/commit/3462c0442027f93d9bbeb39ee0fd255ffda4ac98))
+
+- **deps**: Update uv to 0.14.0 ([#1412](https://github.com/fhempy/fhempy/pull/1412),
+  [`32df9fe`](https://github.com/fhempy/fhempy/commit/32df9fe5c569330c531e1a48dc227590c0d7c682))
+
+- **deps-dev**: Bump playwright from 1.66.0 to 1.66.1
+  ([#1453](https://github.com/fhempy/fhempy/pull/1453),
+  [`34f24da`](https://github.com/fhempy/fhempy/commit/34f24daa8af29467f994986631a66db32a0488b8))
+
+- **deps-dev**: Bump tinytuya from 1.21.2 to 1.22.0
+  ([#1454](https://github.com/fhempy/fhempy/pull/1454),
+  [`ffffe6c`](https://github.com/fhempy/fhempy/commit/ffffe6c9910585a4c0b3934635a9e548ffd220a8))
+
+### Documentation
+
+- **readme**: Recommended modules for newcomers
+  ([#1459](https://github.com/fhempy/fhempy/pull/1459),
+  [`b8b38e2`](https://github.com/fhempy/fhempy/commit/b8b38e20e3a5ad096d25367f55759da3bf52a618))
+
+- **readme**: Restructure README for newcomers ([#1447](https://github.com/fhempy/fhempy/pull/1447),
+  [`0285b3d`](https://github.com/fhempy/fhempy/commit/0285b3dddf8fcac2a19e8fda59458096634a8b81))
+
+### Features
+
+- **appliance_monitor**: New module learns washer, dryer and dishwasher programs
+  ([#1444](https://github.com/fhempy/fhempy/pull/1444),
+  [`379786b`](https://github.com/fhempy/fhempy/commit/379786b8e1251d08ae465283c48d993c143426f5))
+
+- **doif_editor**: One click 'else: the opposite'
+  ([#1449](https://github.com/fhempy/fhempy/pull/1449),
+  [`0e039f8`](https://github.com/fhempy/fhempy/commit/0e039f80b546b83b64310a92b22ad89a6f7309e5))
+
+- **doif_editor**: Own templates ([#1451](https://github.com/fhempy/fhempy/pull/1451),
+  [`50c124b`](https://github.com/fhempy/fhempy/commit/50c124b026c23827fcd4bcfa57d3bc47ef128784))
+
+- **doif_editor**: Run-on block (on, off after a time without new trigger)
+  ([#1448](https://github.com/fhempy/fhempy/pull/1448),
+  [`3c56076`](https://github.com/fhempy/fhempy/commit/3c560769fb82d8450a3ce07546d2fffbffac09f3))
+
+- **doif_editor**: Use an automation for other devices
+  ([#1450](https://github.com/fhempy/fhempy/pull/1450),
+  [`df1d99e`](https://github.com/fhempy/fhempy/commit/df1d99e0e5bc8c40340d5ad9c47cae366327be11))
+
+- **doif_editor**: What if test values ([#1452](https://github.com/fhempy/fhempy/pull/1452),
+  [`17bb86c`](https://github.com/fhempy/fhempy/commit/17bb86ceac04f911a9d620aa7a43662691fc6d6e))
+
+- **fresh_ui**: Charts on the whole screen, with zoom and comparison
+  ([#1442](https://github.com/fhempy/fhempy/pull/1442),
+  [`62c2057`](https://github.com/fhempy/fhempy/commit/62c205718d924eaaa085d77c9f2898e73150aa96))
+
+- **ventilation**: Ventilation hints and open window warnings
+  ([#1443](https://github.com/fhempy/fhempy/pull/1443),
+  [`f91edab`](https://github.com/fhempy/fhempy/commit/f91edabf3042403a7a5fcaa446ecfeb4d9e27a26))
+
+### Refactoring
+
+- **doif_editor**: What if actions next to the other selection actions
+  ([#1452](https://github.com/fhempy/fhempy/pull/1452),
+  [`17bb86c`](https://github.com/fhempy/fhempy/commit/17bb86ceac04f911a9d620aa7a43662691fc6d6e))
+
+- **doif_editor**: What if result text without nested ternary
+  ([#1452](https://github.com/fhempy/fhempy/pull/1452),
+  [`17bb86c`](https://github.com/fhempy/fhempy/commit/17bb86ceac04f911a9d620aa7a43662691fc6d6e))
+
+
 ## v2.36.7 (2026-12-24)
 
 ### Bug Fixes
