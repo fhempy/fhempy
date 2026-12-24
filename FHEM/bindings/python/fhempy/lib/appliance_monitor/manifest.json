@@ -1,0 +1,27 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Washing machine, dryer, dishwasher",
+    "description": "Learns the programs of your washing machine, dryer or dishwasher from the power of its plug: program, time left, end time and a message when it is done. Gets better with every program",
+    "category": "home",
+    "order": 35,
+    "name": "waschmaschine",
+    "icon": "🧺",
+    "params": [
+      {
+        "label": "Plug",
+        "placeholder": "Plug_washer",
+        "help": "FHEM device of the plug which measures the power of the appliance"
+      },
+      {
+        "label": "Appliance",
+        "optional": true,
+        "options": [
+          "washer",
+          "dryer",
+          "dishwasher"
+        ]
+      }
+    ]
+  }
+}

@@ -934,3 +934,9 @@ body.lite .apart, body.lite .apbtn, body.lite .apfull * { animation: none !impor
 .hwcam.live .livedot { display: block; }
 @keyframes livepulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .hwcam .livedot::before { animation: none; } }
+.appl .row .approgbtn { width: 36px; height: 36px; flex: none; border-radius: 12px; background: var(--card2); display: grid; place-items: center; color: var(--mu); margin-left: 8px; }
+.approw .grow b { display: block; }
+.approw .grow > span { display: block; color: var(--mu); font-size: 14px; margin-bottom: 8px; }
+.approw .apnow { font-style: normal; font-size: 13px; color: #4DA3FF; margin-left: 6px; }
+.approgin { padding: 0; border: 0; background: none; }
+.apset .approgset { margin-top: 10px; }
