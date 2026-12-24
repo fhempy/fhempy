@@ -294,3 +294,72 @@ async def test_network_when_asked(setup):
     assert readings["ethernet"] == "RX: 110.00 MB, TX: 20.00 MB, Total: 130.00 MB"
     assert readings["ethernet_diff"] == "RX: 10.00 MB, TX: 0.00 MB, Total: 10.00 MB"
     assert readings["ethernet_speed"] == "1000"
+
+
+def test_find_mount(system):
+    system.write(
+        "proc/self/mounts",
+        "/dev/a / ext4 rw 0 0\n/dev/b /boot/firmware vfat rw 0 0\n"
+        "/dev/c /media/my\\040stick vfat rw 0 0\n",
+    )
+    points = sysinfo.mount_points(str(system.root))
+    assert points == {"/", "/boot/firmware", "/media/my stick"}
+    assert sysinfo.find_mount("/", points) == "/"
+    assert sysinfo.find_mount("/boot", points) == "/boot/firmware"
+    assert sysinfo.find_mount("/boot", points | {"/boot"}) == "/boot"
+    # not mounted: not the values of the file system around it
+    assert sysinfo.find_mount("/media/usb1", points) is None
+    assert sysinfo.find_mount("/media/usb1", None) == "/media/usb1"
+
+
+@pytest.mark.asyncio
+async def test_boot_partition_and_missing_stick(setup):
+    system = setup
+    mock_fhem.attributes[NAME]["filesystems"] = "fs_boot:/boot,fs_usb:/media/usb1"
+    system.write(
+        "proc/self/mounts",
+        "/dev/a / ext4 rw 0 0\n/dev/b /boot/firmware vfat rw 0 0\n",
+    )
+    device = await define(system)
+    readings = await step(device)
+    assert readings["fs_boot"].endswith("at /boot/firmware")
+    assert readings["fs_usb"].endswith("at /media/usb1 (not available)")
+
+
+@pytest.mark.asyncio
+async def test_no_averages_over_a_short_time(setup, mocker):
+    system = setup
+    device = await define(system)
+    clock = {"now": 1000.0}
+    collect = device.collect
+
+    def collect_at():
+        return dict(collect(), time=clock["now"])
+
+    mocker.patch.object(device, "collect", collect_at)
+    averages = {"cpu_percent", "cpu_freq", "fhempy_cpu", "top_cpu"}
+
+    def readings():
+        return mock_fhem.readings.get(NAME, {})
+
+    assert await device.measure() == mod.MIN_WINDOW
+    assert readings()["cpu_temp"] == "52.3" and not averages & set(readings())
+    # an attribute was set 2 s later, fhempy is busy with that
+    clock["now"] += 2
+    system.stat(user=1200, idle=9000)
+    system.process(200, "python3", 700, "python3\0-m\0fhempy")
+    assert await device.measure() == mod.MIN_WINDOW - 2
+    assert not averages & set(readings())
+    # the average is over the whole time since the first measurement
+    clock["now"] += 18
+    system.stat(user=1200, idle=9600)
+    system.clock({600: 2500, 1800: 600})
+    assert await device.measure() == 60
+    assert readings()["cpu_percent"] == "25"
+    assert readings()["cpu_freq"] == "900"
+    assert readings()["fhempy_cpu"] == "10"
+    # after that the normal interval
+    clock["now"] += 60
+    system.process(200, "python3", 880, "python3\0-m\0fhempy")
+    assert await device.measure() == 60
+    assert readings()["fhempy_cpu"] == "3"

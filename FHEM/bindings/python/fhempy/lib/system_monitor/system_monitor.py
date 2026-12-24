@@ -21,8 +21,11 @@ from ..core import notify
 from . import sysinfo
 
 DEFAULT_FILESYSTEMS = "fs_root:/:Root"
-# first values this long after the start (the CPU load needs two snapshots)
+# first values this long after the start or a changed attribute
 FIRST_DELAY = 5
+# CPU load, clock and processes are averages: a shorter time only shows the
+# start of the device itself (seconds, or the interval if it is shorter)
+MIN_WINDOW = 20
 # a reading changes only when its value moved at least this much
 TOLERANCE = {
     "cpu_percent": 3,
@@ -181,7 +184,7 @@ class Changes:
         return True
 
     def differs(self, key, value):
-        if self.last.get(key) == value:
+        if key in self.last and self.last[key] == value:
             return False
         self.last[key] = value
         return True
@@ -192,8 +195,11 @@ class system_monitor(generic.FhemModule):
         super().__init__(logger)
         self.root = "/"
         self.lang = "EN"
+        # snapshot the averages start from, None: no averages this time
         self.previous = None
         self.current = None
+        self.baseline = None
+        self.rows = []
         self.changes = Changes()
         self.warnings = {}
         self.temp_avg = None
@@ -282,18 +288,31 @@ class system_monitor(generic.FhemModule):
         return max(5, int(self._attr_interval or 60))
 
     async def measure_loop(self):
-        self.current = await asyncio.to_thread(self.collect)
         delay = FIRST_DELAY
         while True:
             try:
                 await asyncio.wait_for(self._wake.wait(), delay)
+                # several attributes are often set right after each other
+                await asyncio.sleep(1)
             except asyncio.TimeoutError:
                 pass
             self._wake.clear()
-            self.previous = self.current
-            self.current = await asyncio.to_thread(self.collect)
-            await self.report()
-            delay = self.interval()
+            delay = await self.measure()
+
+    async def measure(self):
+        """one measurement, returns the seconds until the next one"""
+        now = await asyncio.to_thread(self.collect)
+        needed = min(MIN_WINDOW, self.interval())
+        window = now["time"] - self.baseline["time"] if self.baseline else 0
+        # timers may fire a moment early
+        complete = self.baseline is not None and window >= needed - 0.5
+        self.previous = self.baseline if complete else None
+        self.current = now
+        if complete or self.baseline is None:
+            self.baseline = now
+            window = 0
+        await self.report()
+        return self.interval() if complete else max(1, needed - window)
 
     def collect(self):
         return sysinfo.collect(
@@ -347,12 +366,16 @@ class system_monitor(generic.FhemModule):
             self.values["cpu_temp"] = round(temp, 1)
             if self.changes.moved("cpu_temp", temp, TOLERANCE["cpu_temp"]):
                 out["cpu_temp"] = f"{temp:.1f}"
+            if self.changes.moved("cpu_temp_avg", self.temp_avg, TOLERANCE["cpu_temp"]):
                 out["cpu_temp_avg"] = f"{self.temp_avg:.1f}"
         load = now.get("load")
         if load and self.changes.moved("loadavg", load[0], TOLERANCE["loadavg"]):
             out["loadavg"] = " ".join(f"{v:.2f}" for v in load)
 
     def clock_readings(self, before, now, out):
+        if now.get("clock") and not before:
+            # the counters alone are the average since the system start
+            return
         shares = sysinfo.clock_shares(before.get("clock"), now.get("clock"))
         self.values["clock"] = shares
         freq = sysinfo.average_clock(shares) if shares else now.get("freq")
@@ -383,6 +406,7 @@ class system_monitor(generic.FhemModule):
 
     def filesystem_readings(self, now, out):
         paths = dict(parse_filesystems(self._attr_filesystems))
+        paths.update({n: m for n, m in (now.get("mounts") or {}).items() if m})
         for name, values in (now.get("filesystems") or {}).items():
             percent = filesystem_percent(values) if values else None
             self.values[f"fs:{name}"] = (percent, values, paths.get(name, ""))
@@ -427,7 +451,7 @@ class system_monitor(generic.FhemModule):
             return
         if before.get("processes") is None:
             return
-        rows = self.process_rows()
+        rows = self.rows = self.process_rows()
         self.values["top"] = rows[:TOP_PROCESSES]
         by_name = {name: percent for name, percent, _ in rows}
         for name, reading in (("FHEM", "fhem_cpu"), ("fhempy", "fhempy_cpu")):
@@ -554,7 +578,7 @@ class system_monitor(generic.FhemModule):
     # --- get -----------------------------------------------------------------
 
     async def get_processes(self, hash, params):
-        rows = self.process_rows()
+        rows = self.rows
         if not rows:
             return "No measurement yet, try again in a minute."
         lines = [f"{'Process':<24} {'CPU':>6} {'RAM':>9}"]

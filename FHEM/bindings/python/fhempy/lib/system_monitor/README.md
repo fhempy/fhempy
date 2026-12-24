@@ -76,6 +76,10 @@ Not taken over from SYSMON: `uptime`, `uptime_text`, `fhemuptime`, `idletime` (t
 | `ram_warning` | 90 | warn when memory is this full (%), 0 = never |
 | `notifications` | on | warnings also in the [notification center](../notifications/README.md) (and as push to phones) |
 
+A directory which isn't a mount point (e.g. a USB stick which isn't plugged in) shows `not available`. `/boot` means `/boot/firmware` when the boot partition is mounted there, like on newer Raspberry Pi OS.
+
+CPU load, clock and processes are averages and appear about 25 seconds after the start or, with a shorter `interval`, after the second measurement. Programs which start and end between two measurements count in `cpu_percent`, but not in `fhem_cpu`, `fhempy_cpu` and `top_cpu`.
+
 A warning goes away a bit below its limit (temperature 5 °C, memory 5 points, disk 2 points), so it doesn't come and go every minute. Under-voltage always warns, it can damage the SD card.
 
 ## Another computer (fhempy peer)
