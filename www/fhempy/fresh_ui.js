@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "b8f38086f6";
+  var CSS_HASH = "a7855a3841";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -1673,7 +1673,7 @@
     };
     return '<nav class="fhth-tabbar">' + item(fhemUrl("#fresh-start"), "house", t("start"), "start") +
       item(fhemUrl("#fresh-rooms"), "layout-grid", t("rooms"), "rooms") +
-      '<button data-act="palette" data-label="' + esc(t("searchTab")) + '"><span class="fab">' + ic("search") + "</span></button>" +
+      '<button data-act="palette">' + ic("search") + esc(t("searchTab")) + "</button>" +
       item(fhemUrl("#fresh-log"), "activity", t("log"), "log") + item(fhemUrl("#fresh-more"), "settings", t("more"), "more") + "</nav>";
   }
   function crumbRoom(room) {
@@ -1795,7 +1795,7 @@
     if (sheet) { sheet.fhthClose(true); replace = true; }
     closeLayers();
     if (u.origin !== location.origin || u.pathname !== location.pathname || !canShow(u)) { load(u); return; }
-    try { history.replaceState({ fhthY: window.scrollY }, ""); } catch (e) { /* none */ }
+    try { history.replaceState({ fhthY: pageY() }, ""); } catch (e) { /* none */ }
     if (u.href === location.href) replace = true;
     history[replace ? "replaceState" : "pushState"]({ fhthY: 0 }, "", u.href);
     show(0);
@@ -1807,12 +1807,12 @@
     var here = u.origin === location.origin && u.pathname === location.pathname && u.href !== location.href;
     if (!here || u.hash || p.get("cmd") || p.get("fresh_ui") || !S.list || !(detail ? S.devices[detail] : S.byRoom[room])) { location.href = u.href; return; }
     try {
-      history.replaceState({ fhthY: window.scrollY }, "");
+      history.replaceState({ fhthY: pageY() }, "");
       history.pushState({ fhthY: 0 }, "", u.href);
     } catch (e) { location.href = u.href; return; }
     readUrl();
     early();
-    window.scrollTo(0, 0);
+    pageTo(0);
     afterPaint(function () { if (location.href === u.href) location.replace(u.href); });
   }
   /* only drawn: asks FHEM nothing, the whole page follows */
@@ -1835,8 +1835,12 @@
   function show(y) {
     readUrl();
     try { route(null); } catch (e) { if (window.console) console.error("fresh_ui", e); location.reload(); return; }
-    window.scrollTo(0, y || 0);
+    pageTo(y || 0);
   }
+  /* On phones the page scrolls inside of the body, so the address bar of the
+     browser stays as it is and the bar at the bottom never moves. */
+  function pageY() { return window.scrollY || document.body.scrollTop; }
+  function pageTo(y) { window.scrollTo(0, y); document.body.scrollTop = y; }
   /* a page the user opened comes in with a short movement, one that is only
      drawn again does not */
   function arrive() {
@@ -1888,7 +1892,7 @@
   /* the current page again, after the configuration changed */
   function again() {
     return House.load().catch(function () { return null; }).then(function () {
-      if (canShow(new URL(location.href))) show(window.scrollY); else location.reload();
+      if (canShow(new URL(location.href))) show(pageY()); else location.reload();
     });
   }
   again.next = function (url) { return House.load().catch(function () { return null; }).then(function () { go(url); }); };
@@ -4136,7 +4140,7 @@
       Object.keys(r).forEach(function (n) { var td = r[n].querySelector("td[informId]"); if (S.devices[n] && td && !DSI[n]) keepDsi(S.devices[n], document.importNode(td, true)); });
       if (S.visit !== visit) return;
       if (own) { House.store(); location.reload(); return; }
-      if (order.join("|") !== groupOrder.join("|") || list.length !== names.length) { show(window.scrollY); return; }
+      if (order.join("|") !== groupOrder.join("|") || list.length !== names.length) { show(pageY()); return; }
       draw();
     });
   }
@@ -4274,7 +4278,7 @@
           secBox.insertBefore(dragging, e.clientY > rs.top + rs.height / 2 ? sec.nextSibling : sec);
         }
       }
-      if (e.clientY < 60) window.scrollBy(0, -12); else if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 12);
+      if (e.clientY < 60) pageTo(pageY() - 12); else if (e.clientY > window.innerHeight - 60) pageTo(pageY() + 12);
     });
     var end = function () {
       if (!dragging) return;
@@ -4911,7 +4915,7 @@
   /* "back" on the phone closes this layer, the page below stays as it is */
   function backCloses(ov) {
     var shut = ov.fhthClose;
-    try { history.pushState({ fhthSheet: true, fhthY: window.scrollY }, "", location.href); ov.fhthPushed = true; } catch (e) { /* none */ }
+    try { history.pushState({ fhthSheet: true, fhthY: pageY() }, "", location.href); ov.fhthPushed = true; } catch (e) { /* none */ }
     var close = function (byBack) {
       if (!ov.isConnected) return;
       shut();
@@ -5406,8 +5410,9 @@
       menu.remove();
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", close);
+      document.removeEventListener("scroll", close, true);
     };
-    setTimeout(function () { document.addEventListener("mousedown", close); document.addEventListener("keydown", close); }, 0);
+    setTimeout(function () { document.addEventListener("mousedown", close); document.addEventListener("keydown", close); document.addEventListener("scroll", close, true); }, 0);
     menu.addEventListener("click", function (e) {
       var b = e.target.closest("[data-i]");
       if (!b) return;
@@ -6881,7 +6886,7 @@
       if (shown) return;
       shown = true;
       try { route(page); } catch (e) { if (window.console) console.error("fresh_ui", e); }
-      if (history.state && history.state.fhthY) window.scrollTo(0, history.state.fhthY);
+      if (history.state && history.state.fhthY) pageTo(history.state.fhthY);
       visible();
     };
     var whole = function () { release(); first(content); };
@@ -6904,14 +6909,14 @@
       afterPaint(function () { whole(); House.load(); });
     }
     Net.start();
-    window.addEventListener("pageshow", function (e) { if (e.persisted) show(window.scrollY); });
+    window.addEventListener("pageshow", function (e) { if (e.persisted) show(pageY()); });
     S.houseListeners.push(function (changed) {
       if (!shown) return;
       if (S.view !== "log") listen(homeFilter());
       if (!changed) return;
       drawSide();
       if (S.redraw) S.redraw();
-      else if (S.view === "room" && !q(".arranging", app) && !S.drag && !app.querySelector("#content") && canShow(new URL(location.href))) show(window.scrollY);
+      else if (S.view === "room" && !q(".arranging", app) && !S.drag && !app.querySelector("#content") && canShow(new URL(location.href))) show(pageY());
     });
   }
   try { House.early(); } catch (e) { /* no storage: start() asks */ }
