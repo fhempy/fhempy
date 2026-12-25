@@ -66,7 +66,43 @@ function fhempyDoctor(device) {
   function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
   function cmd(c, cb) { FW_cmd(FW_root + "?cmd=" + encodeURIComponent(c) + "&XHR=1", function (r) { if (cb) cb(r); }); }
-  function load() {
+  // the finding whose button was used last
+  var held = null;
+  function scrollers() {
+    var list = [], n = root[0] && root[0].parentElement;
+    for (; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(n).overflowY)) list.push(n);
+    }
+    return list.concat([document.body, document.documentElement]);
+  }
+  function cards() {
+    return root.find(".dc-f").map(function () {
+      var r = this.getBoundingClientRect();
+      return { id: $(this).attr("data-id"), top: r.top, bottom: r.bottom, node: this };
+    }).get();
+  }
+  // draws and leaves what is being looked at where it is, although boxes
+  // above change their height: the finding used last, else the first visible
+  // one. When it is gone, the next one takes its place.
+  function keep(draw) {
+    var old = cards(), at = -1, i;
+    function seen(c) { return c.bottom > 0 && c.top < window.innerHeight; }
+    for (i = 0; i < old.length && at < 0; i++) if (old[i].id === held && seen(old[i])) at = i;
+    // at the top of the page the chart is being looked at, not the list
+    for (i = 0; i < old.length && at < 0 && old[0].top < 0; i++) if (seen(old[i])) at = i;
+    draw();
+    if (at < 0) return;
+    var now = {}, node = null, want = 0;
+    cards().forEach(function (c) { now[c.id] = c.node; });
+    for (i = at; i < old.length && !node; i++) if (now[old[i].id]) { node = now[old[i].id]; want = old[at].top; }
+    for (i = at - 1; i >= 0 && !node; i--) if (now[old[i].id]) { node = now[old[i].id]; want = old[i].top; }
+    if (!node) return;
+    scrollers().forEach(function (el) {
+      var by = node.getBoundingClientRect().top - want;
+      if (Math.abs(by) >= 1) el.scrollTop += by;
+    });
+  }
+  function load(done) {
     cmd("get " + device + " findings", function (r) {
       try { data = JSON.parse(r); } catch (e) { root.html('<div class="dc-e">' + esc(r) + "</div>"); return; }
       lang = data.lang === "DE" ? "DE" : "EN";
@@ -74,6 +110,7 @@ function fhempyDoctor(device) {
       show();
       loadHistory();
       loadTop();
+      if (done) done();
     });
   }
   function loadTop() {
@@ -83,7 +120,8 @@ function fhempyDoctor(device) {
     });
   }
   function fmt(n) { return Number(n || 0).toLocaleString(lang === "DE" ? "de-DE" : "en-US"); }
-  function showTop() {
+  function showTop() { keep(drawTop); }
+  function drawTop() {
     var box = root.find(".dc-top10");
     if (!box.length || !top) return;
     var rows = top.top || [], h = '<div class="dc-hh"><b>' + esc(tr("topTitle")) + "</b>";
@@ -130,8 +168,9 @@ function fhempyDoctor(device) {
     var h = parseInt(key.substr(11, 2), 10);
     return tr("hourOf", { d: dayLabel(key), h: h, e: h + 1 });
   }
-  function showHistory() {
-    var box = root.find(".dc-hist");
+  function showHistory() { keep(drawHistory); }
+  function drawHistory() {
+    var box = root.find(".dc-hist").not(".dc-top10");
     if (!box.length || !hist) return;
     var b = hist.buckets || [], max = 1, any = false;
     b.forEach(function (x) {
@@ -190,7 +229,7 @@ function fhempyDoctor(device) {
   function css() {
     if ($("#fhempyDoctorCss").length) return;
     $("head").append('<style id="fhempyDoctorCss">' +
-      "#fhempyDoctor{font-family:var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);color:#1C2128;background:#F4F5F7;border-radius:16px;padding:18px;margin:0 0 16px;max-width:1000px;text-align:left;font-size:var(--fs-m,14px)}" +
+      "#fhempyDoctor{font-family:var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);color:#1C2128;background:#F4F5F7;border-radius:16px;padding:18px;margin:0 0 16px;max-width:1000px;text-align:left;overflow-anchor:none;font-size:var(--fs-m,14px)}" +
       "#fhempyDoctor *{box-sizing:border-box}.dc-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}" +
       ".dc-top h2{margin:0;font-size:var(--fs-xl,22px);color:#1C2128}.dc-top .s{color:#69717D}.dc-top .sp{flex:1}" +
       ".dc-sum{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}.dc-n{background:#fff;border:1px solid #E3E6EB;border-radius:14px;padding:10px 16px;min-width:120px}" +
@@ -296,7 +335,8 @@ function fhempyDoctor(device) {
     h += '<button type="button" class="q" data-ignore="' + esc(f.id) + '">' + esc(tr("ignore")) + "</button>";
     return '<div class="dc-b">' + h + "</div>";
   }
-  function show() {
+  function show() { keep(draw); }
+  function draw() {
     var items = data.findings || [], counts = { error: 0, warning: 0, info: 0 };
     items.forEach(function (f) { counts[f.level]++; });
     var h = '<div class="dc-top"><h2>' + esc(tr("title")) + '</h2><span class="s">' + (data.checked ? esc(tr("checked", { t: data.checked })) : "") +
@@ -316,7 +356,7 @@ function fhempyDoctor(device) {
         if (!list.length) return;
         h += '<div class="dc-h">' + esc(tr(l)) + " (" + list.length + ")</div>";
         list.forEach(function (f) {
-          h += '<div class="dc-f ' + l + '"><div class="dc-r"><span class="dc-i">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t">' + title(f) +
+          h += '<div class="dc-f ' + l + '" data-id="' + esc(f.id) + '"><div class="dc-r"><span class="dc-i">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t">' + title(f) +
             (f.help ? "<p>" + esc(f.help) + "</p>" : "") +
             (open[f.id] && f.detail ? details(f) : "") + buttons(f) + "</div></div></div>";
         });
@@ -325,11 +365,15 @@ function fhempyDoctor(device) {
     if (data.read) h += '<div class="dc-x">' + esc(tr("read", { n: data.read })) + ' · <a data-act="unread">' + esc(tr("unread")) + "</a></div>";
     if (data.ignored) h += '<div class="dc-x">' + esc(tr("ignored", { n: data.ignored })) + ' · <a data-act="unignore">' + esc(tr("unignore")) + "</a></div>";
     root.html(h);
-    showHistory();
-    showTop();
+    drawHistory();
+    drawTop();
   }
   // FHEM answers a set empty when fhempy needs longer than 50 ms: the page
   // waits until the findings have a new version
+  function showError(text) {
+    var box = $('<div class="dc-e"></div>').text(text), card = root.find(".dc-f").filter(function () { return $(this).attr("data-id") === held; });
+    if (card.length) card.append(box); else root.prepend(box);
+  }
   function setThen(c) {
     var before = data ? data.version : -1, tries = 0;
     root.css("opacity", 0.6);
@@ -343,11 +387,13 @@ function fhempyDoctor(device) {
       });
     }
     cmd("set " + device + " " + c, function (r) {
-      if (r && r.trim()) { root.css("opacity", 1); load(); setTimeout(function () { root.prepend('<div class="dc-e">' + esc(r) + "</div>"); }, 300); return; }
+      if (r && r.trim()) { root.css("opacity", 1); load(function () { showError(r); }); return; }
       wait();
     });
   }
 
+  // first, before the handlers below draw again
+  root[0].addEventListener("click", function (e) { held = $(e.target).closest(".dc-f").attr("data-id") || null; }, true);
   root.on("click", "[data-go]", function () {
     location.href = $(this).attr("data-go");
   });
