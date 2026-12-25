@@ -1,12 +1,15 @@
 {
   "requirements": [
-    "bluepy==1.3.0",
-    "miflora==0.7.2",
-    "setuptools==84.2.1"
+    "janus==2.1.1",
+    "aioblescan==0.2.14",
+    "btsocket==0.3.1",
+    "pyric==0.1.6.3",
+    "bleak==3.1.0",
+    "bluetooth-adapters==2.4.0"
   ],
   "installer": {
     "title": "Xiaomi plant sensor",
-    "description": "Xiaomi Mi Flora plant sensor",
+    "description": "Xiaomi Mi Flora plant sensor, values from the shared Bluetooth scan (also via ESPHome Bluetooth proxies), battery once a day",
     "category": "bt",
     "order": 50,
     "name": "mi_plant",

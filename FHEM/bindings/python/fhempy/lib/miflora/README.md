@@ -1,23 +1,25 @@
-
 # Xiaomi Mi Flora
-This module is used to get data from the Xiaomi Mi Flora sensor.
+This module is used to get data from the Xiaomi Mi Flora plant sensor (Flower care).
 
-## Installation
-Add the following settings to `/etc/dbus-1/system.d/bluetooth.conf`
-```
-  <policy user="fhem">
-    <allow own="org.bluez"/>
-    <allow send_destination="org.bluez"/>
-    <allow send_interface="org.bluez.GattCharacteristic1"/>
-    <allow send_interface="org.bluez.GattDescriptor1"/>
-    <allow send_interface="org.freedesktop.DBus.ObjectManager"/>
-    <allow send_interface="org.freedesktop.DBus.Properties"/>
-  </policy>
-```
-Set the user to the one which runs fhempy. On FHEM installations it's fhem, on remote peers it's normally pi.
-Restart dbus afterwards: `sudo systemctl restart dbus`
+The sensor sends temperature, light, moisture and fertility in Bluetooth advertisements. fhempy receives them through its shared Bluetooth scan, which all Bluetooth modules use, and through ESPHome Bluetooth proxies. The module doesn't run a scan of its own.
+
+Only battery and firmware aren't advertised: the module connects shortly once a day to read them (attribute `battery_interval`).
 
 ## Usage
 ```
 define mi_plant fhempy miflora <MAC>
 ```
+
+## Readings
+- `temperature`, `light` (lux), `moisture` (%), `fertility` (µS/cm), `rssi`
+- `battery`, `firmware`: read once a day
+- `presence` / `state`: `online` while advertisements are received, `offline` when nothing was received for 3 update intervals (at least 15 minutes)
+
+## Set
+- `update`: write the latest values now and read the battery
+
+## Attributes
+- `update_interval`: write the readings at most every this many seconds (default 1200)
+- `poll_type`: `interval` (default) or `manual` (readings only with `set update`)
+- `battery_interval`: hours between battery reads (default 24), 0 = never
+- `hci_device`: Bluetooth adapter (default hci0)
