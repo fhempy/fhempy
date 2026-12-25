@@ -39,8 +39,7 @@ html.fhth.fhth-dark {
 @media (max-width:760px), (max-width:1000px) and (max-height:500px) { html.fhth { --fs-m:15px; height:100%; overflow:hidden; } }
 :where(html.fhth) :where(b,strong,th) { font-weight:var(--fw-b); }
 
-/* the page is drawn before it is shown */
-html.fhth.fhth-boot body { visibility: hidden; }
+/* until the page is drawn nothing shows: bootStyle in fresh_ui.js */
 html.fhth, html.fhth body { margin:0; padding:0; background:var(--bg); }
 html.fhth body {
   font-family:var(--font); color:var(--text); font-size:var(--fs-m); line-height:1.45;
