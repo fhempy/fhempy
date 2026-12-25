@@ -394,7 +394,7 @@
       allOffBtn: "Alle aus", lightsOff: "Licht aus", showLess: "Weniger zeigen", restMore: "{n} weitere ohne Auffälligkeit", restAll: "{n} ohne Auffälligkeit", allTogether: "Alle zusammen", viewRows: "Kompakt", viewCards: "Karten",
       needsYou: "Braucht dich", listOn: "Eingeschaltete Lichter", listOpen: "Offen", listPower: "Stromverbrauch", listTemps: "Temperaturen", listNone: "Gerade kein Gerät.", nLeft: "{n} Geräte", ignore: "Ignorieren", ignoreTip: { unreachable: "Erst wieder melden, wenn das Gerät erreichbar war und erneut ausfällt", open: "Erst wieder melden, wenn geschlossen und erneut geöffnet wurde", battery: "Erst wieder melden, wenn die Batterie gut war und erneut schwach wird" },
       nowIgnored: { unreachable: "{d} wird ignoriert, bis es wieder erreichbar war", open: "{d} wird ignoriert, bis es geschlossen war", battery: "{d} wird ignoriert, bis die Batterie wieder gut war", temperature: "{d} zählt nicht mehr für die Raumtemperatur" },
-      tileIn: "Innentemperatur", tileOut: "Außentemperatur", tileMean: "Durchschnitt aller Räume", tileGarden: "Automatisch: Sensor in einem Außenraum", tileNone: "Kein Sensor gewählt", tileHide: "Nicht anzeigen", tileHidden: "Wird nicht angezeigt",
+      tileIn: "Innentemperatur", tileOut: "Außentemperatur", tileMean: "Durchschnitt aller Räume", tileCurve: "Durchschnitt", tileAll: "Alle Temperaturen und Sensorwahl", tileBlank: "Kein Verlauf aufgezeichnet", tileNoCurve: "Von diesen Räumen wird kein Verlauf aufgezeichnet", tileGarden: "Automatisch: Sensor in einem Außenraum", tileNone: "Kein Sensor gewählt", tileHide: "Nicht anzeigen", tileHidden: "Wird nicht angezeigt",
       tilePick: "Sensor auswählen", tileSearch: "Sensor suchen", tileLoad: "Sensoren werden gesucht …", tileNoHit: "Kein passender Sensor.", tileOnStart: "Auf der Startseite", tileDesc: "Welche Temperaturen oben auf der Startseite stehen", tileUseIn: "Als Innentemperatur auf der Startseite", tileUseOut: "Als Außentemperatur auf der Startseite",
       chg: "Änderungen", chgSub: "Geänderte Definitionen und Attribute, mit altem und neuem Wert", chgFind: "Gerät, Attribut oder Wert", chgNone: "Noch keine Änderung aufgezeichnet. Ab jetzt steht hier jede neue.", chgNoHit: "Keine Änderung gefunden", chgWait: "Die Aufzeichnung startet kurz nach fhempy. Mit attr {d} changes_days 0 ist sie abgeschaltet.",
       chgBack: "Zurücknehmen", chgBackAll: "Alle zurücknehmen", chgIsBack: "zurückgenommen", chgAsk: "Änderung zurücknehmen?", chgAskN: "{n} Änderungen zurücknehmen?", chgDone: "Zurückgenommen", chgDoneN: "{n} Änderungen zurückgenommen", chgDef: "Definition", chgNew: "Angelegt", chgDeleted: "Gelöscht", chgRenamed: "Umbenannt", chgRestore: "Wiederherstellen",
@@ -499,7 +499,7 @@
       allOffBtn: "All off", lightsOff: "lights off", showLess: "Show less", restMore: "{n} more, nothing unusual", restAll: "{n}, nothing unusual", allTogether: "All together", viewRows: "Compact", viewCards: "Cards",
       needsYou: "Needs you", listOn: "Lights on", listOpen: "Open", listPower: "Power consumption", listTemps: "Temperatures", listNone: "No device right now.", nLeft: "{n} devices", ignore: "Ignore", ignoreTip: { unreachable: "Report it again only after the device was reachable and is gone once more", open: "Report it again only after it was closed and is opened once more", battery: "Report it again only after the battery was fine and is low once more" },
       nowIgnored: { unreachable: "{d} is ignored until it was reachable again", open: "{d} is ignored until it was closed", battery: "{d} is ignored until the battery was fine again", temperature: "{d} no longer counts for the room temperature" },
-      tileIn: "Indoor temperature", tileOut: "Outdoor temperature", tileMean: "Average of all rooms", tileGarden: "Automatic: sensor in an outdoor room", tileNone: "No sensor chosen", tileHide: "Do not show", tileHidden: "Not shown",
+      tileIn: "Indoor temperature", tileOut: "Outdoor temperature", tileMean: "Average of all rooms", tileCurve: "Average", tileAll: "All temperatures and choice of sensor", tileBlank: "No history recorded", tileNoCurve: "No history of these rooms is recorded", tileGarden: "Automatic: sensor in an outdoor room", tileNone: "No sensor chosen", tileHide: "Do not show", tileHidden: "Not shown",
       tilePick: "Choose a sensor", tileSearch: "Search a sensor", tileLoad: "Looking for sensors …", tileNoHit: "No matching sensor.", tileOnStart: "On the start page", tileDesc: "The temperatures on top of the start page", tileUseIn: "Use as indoor temperature on the start page", tileUseOut: "Use as outdoor temperature on the start page",
       chg: "Changes", chgSub: "Changed definitions and attributes with their old and new value", chgFind: "Device, attribute or value", chgNone: "No change recorded yet. Every new one is listed here from now on.", chgNoHit: "No change found", chgWait: "Recording starts shortly after fhempy. With attr {d} changes_days 0 it is switched off.",
       chgBack: "Take back", chgBackAll: "Take all back", chgIsBack: "taken back", chgAsk: "Take the change back?", chgAskN: "Take {n} changes back?", chgDone: "Taken back", chgDoneN: "{n} changes taken back", chgDef: "Definition", chgNew: "Defined", chgDeleted: "Deleted", chgRenamed: "Renamed", chgRestore: "Restore",
@@ -2167,6 +2167,7 @@
   var CUR_TEMP = ["measured-temp", "temperature", "actual-temp", "measuredTemperature", "current"];
   /* the temperature of a device that measures the one of its room */
   function tempOf(d) { return hushed(d, "temperature") ? NaN : ownTemp(d); }
+  function tempKey(d) { return (d.kind === "thermostat" ? CUR_TEMP : ["temperature"]).filter(function (k) { return d.R[k] && d.R[k].v !== ""; })[0]; }
   function ownTemp(d) { return d.kind === "thermostat" || d.kind === "sensor" ? num(rv(d, d.kind === "thermostat" ? CUR_TEMP : ["temperature"])) : NaN; }
   // only what can be switched: a meter of the whole house would count everything twice
   function consumes(d) { return d.sets.on !== undefined && !isNaN(wattsOf(d)); }
@@ -2883,7 +2884,7 @@
     }
     function note(card, text) { card.classList.add("none"); q(".fhth-legend", card).textContent = ""; q(".fhth-plotbox", card).innerHTML = '<div class="fhth-empty">' + esc(text) + "</div>"; }
     function draw(card) {
-      var dev = S.devices[card.getAttribute("data-plot")], hit = cache[card.fhthUrl];
+      var dev = plotted(card), hit = cache[card.fhthUrl];
       if (!dev || !hit) return;
       if (hit.hist) { if (hit.series.length) paint(card, hit); else note(card, t("plotNone")); return; }
       if (hit.img) { q(".fhth-plotbox", card).innerHTML = '<img alt="" src="' + esc(card.fhthUrl) + '">'; return; }
@@ -2900,7 +2901,7 @@
       });
     }
     function load(card, force) {
-      var dev = S.devices[card.getAttribute("data-plot")];
+      var dev = plotted(card);
       if (!dev) return;
       var hist = card.getAttribute("data-hist");
       // the snapshot of an older version does not know where the values come from
@@ -3157,6 +3158,8 @@
     return { asks: asks, load: load, row: row, known: function (dev) { return known[dev.name]; } };
   })();
 
+  /* the device of a chart, or the average of the house */
+  function plotted(card) { var name = card.getAttribute("data-plot"); return S.mean && S.mean.name === name ? S.mean : S.devices[name]; }
   /* ---------- history of a reading ----------
      Every reading the timeline module records or a FileLog or DbLog writes has a
      history, no plot needed. The timeline comes first: it has all readings and
@@ -3166,7 +3169,8 @@
     var lines = {};
     function timeline() { return S.list.filter(function (d) { return d.I.FHEMPYTYPE === "timeline" && d.R.state && d.R.state.v === "recording"; })[0]; }
     /* the logs and what the timeline has of this device */
-    function load(dev) { return Promise.all([loadLogs(), recorded(dev)]); }
+    function load(dev) { return Promise.all(dev.rooms ? sensorsIn(dev).map(function (x) { return load(x.dev); }) : [loadLogs(), recorded(dev)]); }
+    function sensorsIn(mean) { return mean.rooms.reduce(function (all, r) { return all.concat(r.sensors); }, []); }
     function answerOf(text) { try { return JSON.parse(text) || {}; } catch (e) { return {}; } }
     function recorded(dev) {
       var tl = timeline(), old = lines[dev.name];
@@ -3228,12 +3232,41 @@
     }
     /* values: [{t, v}], hourly ones with their lowest and highest value */
     function values(dev, reading, from, to) {
+      if (dev.rooms) return meanValues(dev, from, to);
       if (!inTimeline(dev, reading)) return ask(dev, reading, from, to);
       return askTimeline(dev, reading, from, to, 400).catch(function () { return null; }).then(function (a) {
         if (!a || a.since === null) return ask(dev, reading, from, to);
         var list = a.hours.map(function (h) { return { t: h[0] + 1800, v: h[3], lo: h[1], hi: h[2] }; }).concat(a.values.map(function (x) { return { t: x[0], v: numberOf(x[1]) }; })).filter(function (x) { return !isNaN(x.v); });
         if (a.since <= from) return list;
         return Promise.resolve(ask(dev, reading, from, Math.min(to, a.since - 1))).then(function (older) { return older.concat(list); }, function () { return list; });
+      });
+    }
+    /* the average of rooms: at every time the middle sensor of each room counts */
+    function meanValues(mean, from, to) {
+      return Promise.all(sensorsIn(mean).map(function (x) {
+        return (has(x.dev, x.reading) ? valuesOf(x, from, to).catch(function () { return []; }) : Promise.resolve([])).then(function (list) {
+          var now = x.dev.R[x.reading], at = now ? Date.now() / 1000 - ago(now.t) : 0, v = now ? numberOf(now.v) : NaN;
+          x.curve = list.slice();
+          // the current value: after the recorded ones, or the only one since long ago
+          if (!isNaN(v) && at <= to && (list.length ? at > list[list.length - 1].t : at <= from)) x.curve.push({ t: at, v: v });
+          x.at = 0;
+        });
+      })).then(function () {
+        var rooms = mean.rooms.map(function (r) { return r.sensors.filter(function (x) { return x.curve.length; }); }).filter(function (l) { return l.length; });
+        var out = [], end = Math.min(to, Date.now() / 1000), step = Math.max(60, (to - from) / 288);
+        if (!rooms.length) return out;
+        for (var at = from; at < end + step; at += step) {
+          var when = Math.min(at, end), sum = 0;
+          rooms.forEach(function (l) {
+            sum += median(l.map(function (x) {
+              // before its first value a sensor counts with that one: no jump when it joins
+              while (x.at + 1 < x.curve.length && x.curve[x.at + 1].t <= when) x.at++;
+              return x.curve[x.at].v;
+            }));
+          });
+          out.push({ t: when, v: Math.round(sum / rooms.length * 100) / 100 });
+        }
+        return out;
       });
     }
     function points(text) {
@@ -3275,7 +3308,7 @@
       if (h && h.from <= from && h.to >= to && (Date.now() - h.at < 60000 || to < h.at / 1000 - 60) && (!h.wide || h.to - h.from === to - from)) return Promise.resolve(h.list);
       return Promise.resolve(values(item.dev, item.reading, from, to)).then(function (list) {
         list.sort(function (a, b) { return a.t - b.t; });
-        item.have = { from: from, to: to, at: Date.now(), list: list, wide: list.some(function (x) { return x.hi !== undefined; }) };
+        item.have = { from: from, to: to, at: Date.now(), list: list, wide: !!item.dev.rooms || list.some(function (x) { return x.hi !== undefined; }) };
         return list;
       });
     }
@@ -3311,13 +3344,13 @@
           if (g.of[0].item.unit) f.label = g.of[0].item.unit;
           for (var v = bool ? 0 : sc.min; v <= sc.max + 1e-9; v += sc.step) f.ticks.push({ y: yOf(v), text: bool ? trState(wordOf(g.now.v, !!v)) : fmtNum(v, sc.step < 1 ? 1 - Math.floor(Math.log(sc.step) / Math.LN10 + 1e-9) - 1 : 0) });
           g.of.forEach(function (o) {
-            var list = o.list, last = list[list.length - 1], x = o.item;
-            var s = { id: x.id, name: x.name, unit: x.unit || "", drop: !!x.added, info: { last: last.v, min: o.lo, max: o.hi }, color: x.color, fill: bool, step: bool, min: f.min, mul: mul, yh: base, log: false, marks: [], pts: [] };
+            var list = o.list, last = list[list.length - 1], x = o.item, told = function (v) { return x.dev.rooms ? Math.round(v * 10) / 10 : v; };
+            var s = { id: x.id, name: x.name, unit: x.unit || "", drop: !!x.added, info: { last: told(last.v), min: told(o.lo), max: told(o.hi) }, color: x.color, fill: bool, step: bool, min: f.min, mul: mul, yh: base, log: false, marks: [], pts: [] };
             // the last two: the span of an hour
-            s.pts = list.map(function (x) { return [frame.x + (x.t - from) * p.tmul, yOf(x.v), x.v, yOf(x.hi === undefined ? x.v : x.hi), yOf(x.lo === undefined ? x.v : x.lo)]; });
+            s.pts = list.map(function (x) { return [frame.x + (x.t - from) * p.tmul, yOf(x.v), told(x.v), yOf(x.hi === undefined ? x.v : x.hi), yOf(x.lo === undefined ? x.v : x.lo)]; });
             // a value counts until the next one comes
             var end = frame.x + (Math.min(to, Date.now() / 1000) - from) * p.tmul;
-            if (end > s.pts[s.pts.length - 1][0]) s.pts.push([end, s.pts[s.pts.length - 1][1], last.v]);
+            if (end > s.pts[s.pts.length - 1][0]) s.pts.push([end, s.pts[s.pts.length - 1][1], told(last.v)]);
             var d = "M", zero = yOf(0), side = function (i) { return function (x) { return x[0].toFixed(1) + "," + (x[i] === undefined ? x[1] : x[i]).toFixed(1); }; };
             if (o.wide && !bool) s.marks.push({ band: "M" + s.pts.map(side(3)).concat(s.pts.slice().reverse().map(side(4))).join("L") + "Z" });
             s.pts.forEach(function (x, n) { d += (n ? "L" : "") + (bool && n ? x[0].toFixed(1) + "," + s.pts[n - 1][1].toFixed(1) + "L" : "") + x[0].toFixed(1) + "," + x[1].toFixed(1); });
@@ -3389,7 +3422,7 @@
       return { dev: dev, reading: reading, id: added ? dev.name + ":" + reading : reading, unit: unit, group: unit || "r:" + reading, added: added };
     }
     function open(card) {
-      var dev = S.devices[card.getAttribute("data-plot")], hist = card.getAttribute("data-hist"), key = dev && dev.name + (hist ? ":" + hist : "");
+      var dev = plotted(card), hist = card.getAttribute("data-hist"), key = dev && dev.name + (hist ? ":" + hist : "");
       if (!dev || q(".fhth-bigchart", app)) return;
       var st = card.hasAttribute("data-fixed") ? { zoom: "day", off: 0 } : { zoom: Plots.state.zoom, off: Plots.state.off };
       var items = hist ? hist.split(",").filter(function (r) { return dev.R[r]; }).map(function (r) { return itemOf(dev, r, false); }) : [];
@@ -3672,7 +3705,8 @@
       dev.kind === "blind" ? ["position", "pct", "level"].filter(has).slice(0, 1) : dev.kind === "switch" ? POWER_R.filter(has).slice(0, 1) : [];
     return list.length ? list : has("state") ? ["state"] : temps;
   }
-  function openSheet(dev) {
+  /* reading: the one to draw, else the main ones of the device */
+  function openSheet(dev, reading) {
     closeLayers();
     var visit = S.visit;
     var o = overlay('<div class="fhth-sheet" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><div class="fhth-grab"></div><header></header><div class="ctl"></div><div class="hist"></div><div class="vals"></div>' + (Why.asks(dev) ? '<h3>' + esc(t("why")) + '</h3><div class="why"></div>' : "") + '<a class="fhth-more" href="' + esc(detailUrl(dev.name)) + '">' + esc(t("allDetails")) + ic("chevron-right", "sm") + "</a></div>");
@@ -3703,7 +3737,7 @@
     History.load(dev).then(function () { return dev.full ? null : loadDevices(dev.name); }).catch(function () { return null; }).then(function () {
       if (!ov.isConnected || S.visit !== visit) return;
       draw();
-      var list = mainReadings(dev), at = q(".hist", sheet);
+      var list = reading && dev.R[reading] && History.has(dev, reading) ? [reading] : mainReadings(dev), at = q(".hist", sheet);
       if (!list.length) return;
       at.innerHTML = "<h3>" + esc(t("last24")) + "</h3>" + Plots.hist(dev, list, true);
       Plots.mount(at);
@@ -3719,11 +3753,43 @@
       if (what === "toggle") doSet(dev, isOn(dev) ? "off" : "on");
       else if (what === "quick" || hit.hasAttribute("data-act")) doSet(dev, hit.getAttribute("data-cmd"));
     });
-    // pull the sheet down
+    pullDown(sheet, close);
+    q("[data-close]", sheet).focus({ preventScroll: true });
+  }
+  // pull the sheet down
+  function pullDown(sheet, close) {
     var y0 = null;
     sheet.addEventListener("touchstart", function (e) { e.stopPropagation(); y0 = sheet.scrollTop <= 0 && !e.target.closest("input, select, .fhth-chart") ? e.touches[0].clientY : null; }, { passive: true });
     sheet.addEventListener("touchmove", function (e) { if (y0 !== null) sheet.style.transform = "translateY(" + Math.max(0, e.touches[0].clientY - y0) + "px)"; }, { passive: true });
     sheet.addEventListener("touchend", function (e) { var far = y0 !== null && e.changedTouches[0].clientY - y0 > 90; y0 = null; if (far) close(); else sheet.style.transform = ""; });
+  }
+  /* the average of the house: its curve, and the rooms it is made of */
+  function openMean() {
+    closeLayers();
+    var facts = Tiles.mean(), visit = S.visit, name = t("tileCurve"), blank = {};
+    if (!facts) return;
+    var mean = S.mean = { name: ":inside", alias: t("tileIn"), kind: "sensor", rooms: facts.rooms.map(function (r) { return { name: r.name, sensors: r.sensors() }; }), I: {}, A: {}, R: {} };
+    var o = overlay('<div class="fhth-sheet" role="dialog" aria-modal="true" aria-label="' + esc(mean.alias) + '"><div class="fhth-grab"></div><header></header><div class="hist"></div><div class="vals"></div><a class="fhth-more" href="' + esc(fhemUrl("#fresh-list/temps")) + '">' + esc(t("tileAll")) + ic("chevron-right", "sm") + "</a></div>");
+    var ov = o.el, sheet = q(".fhth-sheet", ov), close = backCloses(ov);
+    ov.classList.add("sheet");
+    var draw = function () {
+      var now = ov.isConnected && Tiles.mean();
+      if (!now) return;
+      mean.R[name] = { v: fmtNum1(now.v).replace(",", ".") + " °C", t: "" };
+      redrawInto(q("header", sheet), '<span class="fhth-bigic heat">' + ic("thermometer") + '</span><div class="n"><h2>' + esc(mean.alias) + '</h2><span class="s">' + esc(fmtNum1(now.v) + " °C · " + t("tileMean")) + '</span></div><button class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") + "</button>");
+      redrawInto(q(".vals", sheet), now.rooms.map(function (r) { return '<a class="fhth-row" data-key="' + esc(r.name) + '" href="' + esc(roomUrl(r.name)) + '"><span class="n">' + esc(r.name) + (blank[r.name] ? "<small>" + esc(t("tileBlank")) + "</small>" : "") + '</span><span class="s">' + esc(fmtNum1(r.v)) + " °C</span></a>"; }).join(""));
+    };
+    draw();
+    S.listeners.push(draw);
+    History.load(mean).catch(function () { return null; }).then(function () {
+      if (!ov.isConnected || S.visit !== visit) return;
+      var at = q(".hist", sheet), known = mean.rooms.filter(function (r) { return !(blank[r.name] = !r.sensors.some(function (x) { return History.has(x.dev, x.reading); })); });
+      if (known.length) draw();
+      at.innerHTML = "<h3>" + esc(t("last24")) + "</h3>" + (known.length ? Plots.hist(mean, [name], true) : '<div class="fhth-empty">' + esc(t("tileNoCurve")) + "</div>");
+      Plots.mount(at);
+    });
+    sheet.addEventListener("click", function (e) { if (e.target.closest("[data-close]")) close(); });
+    pullDown(sheet, close);
     q("[data-close]", sheet).focus({ preventScroll: true });
   }
   function sheetState(dev) {
@@ -5903,6 +5969,13 @@
       all.sort(function (a, b) { return tempOf(a) - tempOf(b) || byName(a.name, b.name); });
       return all[Math.floor((all.length - 1) / 2)];
     }
+    /* the average of the house and the rooms with their sensors in it, or null */
+    function mean() {
+      var rooms = warmRooms(startRooms()).map(function (r) {
+        return { name: r.name, v: roomFacts(r.name).temp, sensors: function () { return devsOf(r.name).filter(function (d) { return !isDisabled(d) && !isNaN(tempOf(d)); }).map(function (d) { return { dev: d, reading: tempKey(d) }; }); } };
+      }).filter(function (r) { return !isNaN(r.v); });
+      return rooms.length ? { rooms: rooms, v: rooms.reduce(function (a, r) { return a + r.v; }, 0) / rooms.length } : null;
+    }
     /* { v: number, dev, reading, own: chosen by the user } or null: nothing to show */
     function read(which) {
       var own = S.tiles[which], dev, k;
@@ -5916,8 +5989,7 @@
         dev = outsideSensor();
         return dev ? { dev: dev, reading: "temperature", v: tempOf(dev) } : null;
       }
-      var rooms = warmRooms(startRooms()).map(function (r) { return roomFacts(r.name).temp; }).filter(function (x) { return !isNaN(x); });
-      return rooms.length ? { v: rooms.reduce(function (a, b) { return a + b; }, 0) / rooms.length } : null;
+      return mean();
     }
     function sourceText(which) {
       var own = S.tiles[which], now = read(which);
@@ -5929,7 +6001,7 @@
       var now = read(which), dev = now && now.dev;
       if (!now) return "";
       var href = which === "inside" ? fhemUrl("#fresh-list/temps") : dev ? detailUrl(dev.name) : "#", text = which === "inside" ? deg(now.v) : t("outsideDeg", { v: deg(now.v) });
-      return '<a class="fhth-chip' + (isNaN(now.v) ? " warn" : "") + '" data-key="' + which + '" data-hold="' + which + '"' + (which === "outside" ? ' data-st="outside"' : "") + ' href="' + esc(href) + '" title="' + esc(t(NAME[which]) + ": " + sourceText(which)) + '">' + ic(ICON[which], "sm") + " <b>" + esc(text) + "</b></a>";
+      return '<a class="fhth-chip' + (isNaN(now.v) ? " warn" : "") + '" data-key="' + which + '" data-hold="' + which + '"' + ' data-st="' + which + '"' + ' href="' + esc(href) + '" title="' + esc(t(NAME[which]) + ": " + sourceText(which)) + '">' + ic(ICON[which], "sm") + " <b>" + esc(text) + "</b></a>";
     }
     /* both choices as rows, for the list of temperatures and the settings */
     function rows() {
@@ -6011,14 +6083,14 @@
         if (b) { o.close(); choose(which, found[+b.getAttribute("data-i")], done); }
       });
     }
-    /* a tap on the outdoor temperature: its curve, without a sensor the choice */
+    /* a tap on a temperature: its curve, without a sensor the choice */
     function open(which) {
       var now = read(which);
-      if (!now || !now.dev) pick(which);
-      else if (now.dev.kind === "sensor" && now.reading === "temperature") openSheet(now.dev);
-      else go(detailUrl(now.dev.name));
+      if (now && now.rooms) openMean();
+      else if (!now || !now.dev) pick(which);
+      else openSheet(now.dev, now.reading);
     }
-    return { chip: chip, rows: rows, bind: bind, menu: menu, open: open, choose: choose, measures: measures };
+    return { chip: chip, rows: rows, bind: bind, menu: menu, open: open, mean: mean, choose: choose, measures: measures };
   })();
   // a meter at 0.4 W is not off
   function watts(w) { return fmtNum(w, w > 0 && w < 10 ? 1 : 0) + " W"; }
@@ -6112,7 +6184,7 @@
     S.onHold = function (chip, x, y) { Tiles.menu(chip.getAttribute("data-hold"), x, y); };
     box.addEventListener("click", function (e) {
       var b = e.target.closest("[data-st]"), what = b && b.getAttribute("data-st");
-      if (what === "outside" && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); Tiles.open("outside"); return; }
+      if ((what === "inside" || what === "outside") && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); Tiles.open(what); return; }
       if (what === "ignore" || what === "unignore") { b.disabled = true; ignore(S.devices[b.getAttribute("data-name")], b.getAttribute("data-what"), what === "ignore").then(function () { b.disabled = false; }); }
       else if (what === "ignored") { showIgnored = !showIgnored; redraw(); }
       else if (what === "open") { if (!e.target.closest("a[href]")) go(b.getAttribute("data-url")); }
