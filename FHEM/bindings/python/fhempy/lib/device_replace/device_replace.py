@@ -19,7 +19,9 @@ from ..home_organizer.home_organizer import (
     decode,
     dumps,
     keep_reply,
+    page_html,
     page_language,
+    read_file,
     write_file,
 )
 from . import perl, plan
@@ -124,12 +126,7 @@ class device_replace(generic.FhemModule):
         return self.page() + str(detail)
 
     def page(self):
-        name = json.dumps(self.hash["NAME"]).replace("<", generic._JS_ESCAPED_LT)
-        return (
-            '<div id="fhempyReplace"></div><script>'
-            'jQuery.getScript(FW_root+"/fhempy/device_replace.js",'
-            f"function(){{fhempyReplace({name})}})</script>"
-        )
+        return page_html(self.hash["NAME"], "fhempyReplace", "device_replace.js")
 
     def get_page(self, hash, params):
         return self.page()
@@ -142,16 +139,9 @@ class device_replace(generic.FhemModule):
         )
 
     def load(self):
-        try:
-            with open(self.data_path(), encoding="utf-8") as file:
-                data = json.load(file)
-            history = data.get("history", [])
-            if isinstance(history, list):
-                self.history = [h for h in history if isinstance(h, dict)]
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError):
-            self.logger.exception("Failed to read the replacements")
+        history = read_file(self.data_path(), self.logger).get("history")
+        if isinstance(history, list):
+            self.history = [h for h in history if isinstance(h, dict)]
 
     async def save(self):
         text = json.dumps({"history": self.history}, ensure_ascii=False, indent=1)
