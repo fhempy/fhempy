@@ -34,6 +34,7 @@ UPD 2026-10-22_23:42:33 3888 www/fhempy/gree_climate.png
 UPD 2026-12-23_23:17:58 16479 www/fhempy/home_organizer.js
 UPD 2026-12-08_18:55:36 3269 www/fhempy/home_organizer_menu.js
 UPD 2026-10-22_23:42:33 5017 www/fhempy/homekit.png
+UPD 2026-12-25_20:06:20 17030 www/fhempy/house_ghost.js
 UPD 2026-10-22_23:42:33 8593 www/fhempy/huawei_modbus.png
 UPD 2026-12-05_17:37:59 402 www/fhempy/infrared.svg
 UPD 2026-10-22_23:42:33 5775 www/fhempy/kia_hyundai.png
@@ -44,7 +45,7 @@ UPD 2026-10-22_23:42:33 1882 www/fhempy/mcp_server.png
 UPD 2026-10-22_23:42:33 1869 www/fhempy/meross.png
 UPD 2026-10-22_23:42:33 3849 www/fhempy/miio.png
 UPD 2026-12-23_23:17:58 27460 www/fhempy/modules.js
-UPD 2026-12-24_20:03:13 39598 www/fhempy/modules.json
+UPD 2026-12-25_20:06:20 40045 www/fhempy/modules.json
 UPD 2026-12-25_08:03:39 9258 www/fhempy/modules_news.json
 UPD 2026-10-22_23:42:33 6803 www/fhempy/mqtt_ha_discovery.png
 UPD 2026-10-22_23:42:33 3910 www/fhempy/nefit.png
