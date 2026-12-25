@@ -305,3 +305,64 @@ async def test_replace_and_undo(mocker, tmp_path, monkeypatch):
     assert module.history == []
     assert mock_fhem.readings["ersetzen"]["state"] == "ready"
     assert await module.set_undo(hash, {"id": ""}) == "Nothing to undo"
+
+
+def test_undo_goes_on_when_a_rule_was_changed_meanwhile():
+    code = perl.undo(
+        {
+            "old": {"NAME": "Plug", "TYPE": "dummy", "attrs": {}, "readings": {}},
+            "new": {"NAME": "N", "TYPE": "dummy", "attrs": {}, "readings": []},
+            "rules": {"d1": ["a", "b"]},
+        }
+    )
+    # a warning about a rule must not keep the old device from coming back
+    assert "if (!$r) { $r = CommandDefine(undef, 'Plug dummy')" in code
+    assert "!@e" not in code
+
+
+def test_rules_which_read_the_state_directly_are_named():
+    devices = {
+        "ok": {"TYPE": "DOIF", "DEF": '([Plug] eq "on") (set Lamp on)'},
+        "a": {"TYPE": "DOIF", "DEF": '([Plug:state] eq "on") (set Lamp on)'},
+        "b": {"TYPE": "at", "DEF": '+1 {ReadingsVal("Plug","state","") eq "on"}'},
+    }
+    assert plan.state_conditions("Plug", devices) == ["a", "b"]
+
+
+def test_a_later_replacement_is_undone_first():
+    module = device_replace(logger)
+
+    def record(id_, old, new):
+        return {"id": id_, "time": "", "old": {"NAME": old}, "new": {"NAME": new}}
+
+    module.history = [
+        record("1", "Plug", "New1"),
+        record("2", "Lamp", "New2"),
+        record("3", "Plug", "New3"),
+    ]
+    assert [(h["id"], h["undo"]) for h in module.history_view()] == [
+        ("3", True),
+        ("2", True),
+        ("1", False),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_names_which_are_no_plain_names_never_reach_perl(
+    mocker, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    mock_fhem.mock_module(mocker)
+    fake = FakeFhem()
+    evil = 'x","");system("id");("'
+    fake.devices["MQTT2_zigbee_0x12"]["readings"][evil] = {"v": "1", "t": ""}
+    fake.devices["MQTT2_zigbee_0x12"]["sets"] += " a;b"
+    mocker.patch.object(fhem, "sendCommandHash", fake.send)
+    module = device_replace(logger)
+    module.hash = {"NAME": "ersetzen", "FHEMPYTYPE": "device_replace"}
+    record, _, saved = await module.replace(
+        "Plug", "MQTT2_zigbee_0x12", {"power": evil}, {"pct": "a;b"}
+    )
+    assert not saved
+    assert record["bridged"] == {} and record["rules"] == {}
+    assert not any("system(" in c for c in fake.cmds)

@@ -22,13 +22,14 @@ Values fhempy is not sure about are marked *please check* and can be chosen from
 - The old device is removed, the new device gets its name. Everything in FHEM that names the device (notify, DOIF, at, watchdog, FileLog, DbLog, SVG plots, structures, readingsGroups, dashboards, also patterns like `Lamp.*`) keeps working without being changed.
 - Values with other names are provided under the old name too, with every new value (a `userReadings` line on the new device, e.g. `power` from `ENERGY_Power`). Logs and plots therefore continue with the same reading names.
 - Set commands with another name (`pct` → `dim`) are changed in the automations which use them.
-- If the new device writes `ON`/`OFF` instead of `on`/`off`, `eventMap` translates it, so conditions like `[Lamp] eq "on"` keep working.
+- If the new device writes `ON`/`OFF` instead of `on`/`off`, `eventMap` translates it, so events and conditions like `[Lamp] eq "on"` keep working. Automations which read the reading itself (`[Lamp:state]`, `ReadingsVal("Lamp","state","")`) still see `ON`; the page names them, please check those.
+- A meter (`energy`) goes on with the value of the new device, plots show a jump there.
 - Room, alias, group, icon, sortby, comment and the names for voice assistants come from the old device. `stateFormat`, `devStateIcon`, `webCmd` and `widgetOverride` only if the new device has none. Technical attributes of the new device (IODev, readingList ...) stay.
-- The configuration is saved afterwards if `attr global autosave` is not 0.
+- The configuration is saved afterwards. With `attr global autosave 0` FHEM does not save on its own, the page then asks you to click *Save config*.
 
 ## Undo
 
-*Undo* (right after replacing or later in *Recently replaced*) puts everything back: the new device gets its old name and attributes, the old device is defined again with its last values, changed automations get their old definition. The last 20 replacements are kept in `.fhempy/device_replace/`.
+*Undo* (right after replacing or later in *Recently replaced*) puts everything back: the new device gets its old name and attributes, the old device is defined again with its last values, changed automations get their old definition. If a device was replaced twice, the later replacement has to be undone first. The last 20 replacements are kept in `.fhempy/device_replace/`.
 
 ## Commands
 

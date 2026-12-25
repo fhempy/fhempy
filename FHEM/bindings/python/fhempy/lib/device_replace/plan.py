@@ -304,6 +304,18 @@ def match_command(old, new_commands):
     return ""
 
 
+def state_conditions(name, devices):
+    """automations which compare the reading state itself ([Dev:state],
+    ReadingsVal("Dev","state",...)): eventMap changes events and STATE, the
+    reading keeps the capitals"""
+    return [
+        other
+        for other, info in sorted(devices.items(), key=lambda i: i[0].lower())
+        if info.get("TYPE") in RULE_TYPES
+        and "state" in used_readings(name, [str(info.get("DEF") or "")])
+    ]
+
+
 def _name_re(name):
     return re.compile(r"(?<![\w.])" + re.escape(name) + r"(?![\w])")
 
@@ -528,6 +540,7 @@ def preview(old, new, devices):
         "commands": commands,
         "new_commands": sorted(new_commands, key=str.lower),
         "event_map": event_map,
+        "state_check": state_conditions(name, devices) if event_map else [],
         "attrs": attr_changes(old, new, readings_map(readings), event_map),
         "uses": users,
     }

@@ -22,9 +22,13 @@ function fhempyReplace(device) {
       usedHint: "wird verwendet",
       commands: "Befehle", commandsHelp: "Diese Befehle heißen beim neuen Gerät anders. fhempy passt die Automationen an.",
       onoff: "Ein und Aus", onoffHelp: "Das neue Gerät schreibt {a}. fhempy übersetzt das, damit alles wie bisher {b} sieht.",
+      stateCheck: "Bitte nach dem Tausch testen, sie prüfen den Zustand direkt und sehen weiterhin {a}:",
+      counter: "Der Zähler des neuen Geräts beginnt bei seinem eigenen Stand, im Diagramm ist an dieser Stelle ein Sprung.",
       go: "Jetzt ersetzen", undoNote: "Du kannst es danach mit einem Klick rückgängig machen.",
       working: "Wird ersetzt …", done: "Fertig! „{o}“ ist jetzt das neue Gerät.", doneHelp: "Name, Raum, Automationen und Verlauf laufen weiter. Das alte Gerät ist entfernt.",
       undo: "Rückgängig machen", undone: "Rückgängig gemacht, alles ist wie vorher.", again: "Noch ein Gerät ersetzen",
+      save: "Bitte noch in FHEM auf „Save config“ klicken. FHEM speichert bei dir nicht automatisch, nach einem Neustart wäre die Änderung sonst weg.",
+      undoneBut: "Rückgängig gemacht. Bitte prüfe noch diese Punkte:",
       history: "Zuletzt ersetzt", replacedBy: "ersetzt durch", warn: "Hinweis", loading: "Lädt …",
       groups: { power: "Leistung", energy: "Energie", energy_today: "Energie heute", voltage: "Spannung", current: "Strom", temperature: "Temperatur",
         humidity: "Luftfeuchte", battery: "Batterie", battery_low: "Batterie schwach", illuminance: "Helligkeit", motion: "Bewegung", contact: "Fenster/Tür",
@@ -48,9 +52,13 @@ function fhempyReplace(device) {
       usedHint: "in use",
       commands: "Commands", commandsHelp: "These commands have another name on the new device. fhempy adapts the automations.",
       onoff: "On and off", onoffHelp: "The new device writes {a}. fhempy translates it, so everything sees {b} as before.",
+      stateCheck: "Please test these after replacing, they read the state directly and still see {a}:",
+      counter: "The meter of the new device starts at its own value, the plot shows a jump there.",
       go: "Replace now", undoNote: "You can undo it with one click afterwards.",
       working: "Replacing …", done: "Done! “{o}” is now the new device.", doneHelp: "Name, room, automations and history keep working. The old device is removed.",
       undo: "Undo", undone: "Undone, everything is as before.", again: "Replace another device",
+      save: "Please click “Save config” in FHEM. Your FHEM does not save automatically, the change would be lost after a restart.",
+      undoneBut: "Undone. Please still check these points:",
       history: "Recently replaced", replacedBy: "replaced by", warn: "Note", loading: "Loading …",
       groups: { power: "Power", energy: "Energy", energy_today: "Energy today", voltage: "Voltage", current: "Current", temperature: "Temperature",
         humidity: "Humidity", battery: "Battery", battery_low: "Battery low", illuminance: "Brightness", motion: "Motion", contact: "Window/door",
@@ -127,6 +135,7 @@ function fhempyReplace(device) {
       ".dr-act{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:14px 0 0}.dr-act small{color:#69717D}" +
       ".dr-ok{background:#E3F3E8;color:#1E6B36;border-radius:14px;padding:16px;margin:0 0 12px}.dr-ok b{font-size:var(--fs-l,18px);display:block;margin:0 0 4px}" +
       ".dr-err{background:#FDECEC;color:#8A1F1F;border-radius:10px;padding:10px 12px;margin:8px 0}" +
+      ".dr-warn{background:#FFF4DF;color:#6E4300;border-radius:10px;padding:10px 12px;margin:10px 0 0}" +
       ".dr-note{color:#69717D;font-size:var(--fs-s,13px);margin:10px 0 0}" +
       "@media (max-width:600px){#fhempyReplace{border-radius:0;padding:12px}.dr-row select{max-width:100%;width:100%}}" +
       "</style>");
@@ -160,7 +169,7 @@ function fhempyReplace(device) {
     if (!list || !list.history || !list.history.length) return "";
     return '<div class="dr-sec">' + esc(t.history) + '</div><div class="dr-card">' + list.history.map(function (h) {
       return '<div class="dr-row"><span class="dr-grow">' + esc(h.alias || h.old) + " " + esc(t.replacedBy) + " " + esc(h.new) +
-        "<small>" + esc(h.time) + '</small></span><button type="button" class="dr-b" data-undo="' + esc(h.id) + '">' + esc(t.undo) + "</button></div>";
+        "<small>" + esc(h.time) + "</small></span>" + (h.undo === false ? "" : '<button type="button" class="dr-b" data-undo="' + esc(h.id) + '">' + esc(t.undo) + "</button>") + "</div>";
     }).join("") + "</div>";
   }
   function bindUndo() {
@@ -271,6 +280,7 @@ function fhempyReplace(device) {
           "<span>→</span><select data-reading=\"" + esc(r.old) + '">' + options(prev.new_readings, choice[r.old], t.skip) + "</select></div>";
       };
       h += main.map(row).join("");
+      if (main.some(function (r) { return r.group === "energy" && r.new; })) h += '<p class="dr-note">' + esc(t.counter) + "</p>";
       if (other.length) {
         h += showMore ? other.map(row).join("") + '<button type="button" class="dr-b l" data-more="0">' + esc(t.less) + "</button>"
           : '<button type="button" class="dr-b l" data-more="1">' + esc(other.length === 1 ? t.more1 : fmt(t.more, { n: other.length })) + "</button>";
@@ -286,7 +296,9 @@ function fhempyReplace(device) {
     if (prev.event_map) {
       var pairs = prev.event_map.split("/").filter(Boolean).map(function (p) { return p.split(":"); });
       h += '<div class="dr-card"><h3>' + esc(t.onoff) + '</h3><p class="dr-help" style="margin:0">' + esc(fmt(t.onoffHelp, {
-        a: pairs.map(function (p) { return p[0]; }).join("/"), b: pairs.map(function (p) { return p[1]; }).join("/") })) + "</p></div>";
+        a: pairs.map(function (p) { return p[0]; }).join("/"), b: pairs.map(function (p) { return p[1]; }).join("/") })) + "</p>" +
+        ((prev.state_check || []).length ? '<div class="dr-warn">' + esc(fmt(t.stateCheck, { a: pairs.map(function (p) { return p[0]; }).join("/") })) +
+          " <b>" + esc(prev.state_check.join(", ")) + "</b></div>" : "") + "</div>";
     }
     h += '<div class="dr-act"><button type="button" class="dr-b p" data-go="1">' + esc(t.go) + "</button><small>" + esc(t.undoNote) +
       '</small></div><div class="dr-act"><button type="button" class="dr-b l" data-back="1">← ' + esc(t.back) + "</button></div>";
@@ -313,6 +325,7 @@ function fhempyReplace(device) {
       last = { id: res.id, old: prev.old };
       var h = head() + '<div class="dr-ok"><b>✓ ' + esc(fmt(t.done, { o: label(prev.old) })) + "</b>" + esc(t.doneHelp) + "</div>";
       if (res.errors && res.errors.length) h += '<div class="dr-err"><b>' + esc(t.warn) + ":</b> " + esc(res.errors.join(" · ")) + "</div>";
+      h += saveHint(res);
       h += '<div class="dr-act"><button type="button" class="dr-b" data-undo="' + esc(res.id) + '">' + esc(t.undo) +
         '</button><button type="button" class="dr-b l" data-again="1">' + esc(t.again) + "</button></div>";
       root.html(h);
@@ -321,13 +334,17 @@ function fhempyReplace(device) {
     });
   }
 
+  function saveHint(res) {
+    return res.saved === false ? '<div class="dr-warn">' + esc(tr().save) + "</div>" : "";
+  }
+
   function undo(id) {
     var t = tr();
     root.addClass("busy");
     apply({ action: "undo", id: id }, function (res) {
       root.removeClass("busy");
       if (res.error || !res.undone) { root.append(error(res.error || (res.errors || []).join("\n") || "?")); return; }
-      root.html(head() + '<div class="dr-ok"><b>↩ ' + esc(t.undone) + '</b></div><div class="dr-act"><button type="button" class="dr-b" data-again="1">' +
+      root.html(head() + '<div class="dr-ok"><b>↩ ' + esc(res.errors && res.errors.length ? t.undoneBut : t.undone) + "</b>" + esc((res.errors || []).join(" · ")) + "</div>" + saveHint(res) + '<div class="dr-act"><button type="button" class="dr-b" data-again="1">' +
         esc(t.again) + "</button></div>");
       root.find("[data-again]").on("click", start);
     });

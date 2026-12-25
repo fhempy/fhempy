@@ -6,8 +6,6 @@ fhempy shows in plain words what will happen, the user confirms, everything
 can be undone afterwards. How it works: plan.py.
 """
 
-import base64
-import binascii
 import functools
 import json
 import os
@@ -17,26 +15,11 @@ import uuid
 
 from .. import fhem, generic, utils
 from ..core import catalog
+from ..home_organizer.home_organizer import decode, dumps
 from . import perl, plan
 
 HISTORY_MAX = 20
 OFFLINE_SECONDS = 86400
-
-
-def decode(token):
-    """data of the page: base64url JSON without padding"""
-    text = str(token or "")
-    if not re.fullmatch(r"[A-Za-z0-9_-]*", text):
-        raise ValueError("invalid data")
-    try:
-        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-        return json.loads(raw.decode("utf-8"))
-    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
-        raise ValueError(f"invalid data: {exc}") from exc
-
-
-def dumps(data):
-    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def _answer(result):
@@ -290,6 +273,15 @@ class device_replace(generic.FhemModule):
         data["lang"] = await self.language()
         return dumps(data)
 
+    def blocking(self, record):
+        """a later replacement of the same device: it has to be undone first"""
+        names = {record["old"]["NAME"], record["new"]["NAME"]}
+        later = self.history[self.history.index(record) + 1 :]
+        for other in reversed(later):
+            if names & {other["old"]["NAME"], other["new"]["NAME"]}:
+                return other
+        return None
+
     def history_view(self):
         return [
             {
@@ -298,6 +290,7 @@ class device_replace(generic.FhemModule):
                 "old": h["old"]["NAME"],
                 "new": h["new"]["NAME"],
                 "alias": (h["old"].get("attrs") or {}).get("alias", ""),
+                "undo": self.blocking(h) is None,
             }
             for h in reversed(self.history)
         ]
@@ -305,7 +298,7 @@ class device_replace(generic.FhemModule):
     # --- replace ------------------------------------------------------------
 
     async def replace(self, old_name, new_name, chosen=None, commands=None):
-        """returns (record, errors)"""
+        """returns (record, errors, saved)"""
         old, new, flat_old, flat_new, others = await self.plan_for(old_name, new_name)
         view = plan.preview(flat_old, flat_new, others)
         mapping = plan.readings_map(view["readings"], chosen)
@@ -313,13 +306,21 @@ class device_replace(generic.FhemModule):
         mapping = {
             k: v
             for k, v in mapping.items()
-            if v in valid_readings and plan.READING_RE.match(k)
+            if v in valid_readings
+            # both names end up in the Perl code of userReadings
+            and plan.READING_RE.fullmatch(k)
+            and plan.READING_RE.fullmatch(v)
         }
         new_commands = set(plan.set_names(flat_new.get("sets")))
         cmd_map = {c["old"]: c["new"] for c in view["commands"] if c["new"]}
         if commands is not None:
             cmd_map.update({str(k): str(v) for k, v in commands.items()})
-        cmd_map = {k: v for k, v in cmd_map.items() if v in new_commands}
+        cmd_map = {
+            k: v
+            for k, v in cmd_map.items()
+            # written into the rules
+            if v in new_commands and re.fullmatch(r"[\w.-]+", v)
+        }
         attrs = plan.attr_changes(
             flat_old, flat_new, mapping, view["event_map"], cmd_map
         )
@@ -333,10 +334,10 @@ class device_replace(generic.FhemModule):
         result = _answer(await fhem.sendCommandHash(self.hash, cmd))
         catalog.get().invalidate([old_name, new_name])
         if not isinstance(result, dict):
-            return None, ["FHEM did not answer, please check both devices"]
+            return None, ["FHEM did not answer, please check both devices"], False
         errors = [str(e) for e in result.get("errors") or []]
         if result.get("stage") != "done":
-            return None, errors
+            return None, errors, False
         record = {
             "id": uuid.uuid4().hex[:8],
             "time": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -367,34 +368,44 @@ class device_replace(generic.FhemModule):
         self.history = self.history[-HISTORY_MAX:]
         await self.save()
         await self.update_state()
-        return record, errors
+        return record, errors, bool(result.get("saved"))
 
     async def undo(self, record_id=""):
-        """returns (done, errors)"""
+        """returns (done, errors, saved)"""
         if not self.history:
-            return False, ["Nothing to undo"]
+            return False, ["Nothing to undo"], False
         if record_id:
             records = [h for h in self.history if h["id"] == record_id]
             if not records:
-                return False, [f"unknown replacement {record_id}"]
+                return False, [f"unknown replacement {record_id}"], False
             record = records[0]
         else:
             record = self.history[-1]
+        later = self.blocking(record)
+        if later:
+            return (
+                False,
+                [
+                    f"{later['old']['NAME']} was replaced again by "
+                    f"{later['new']['NAME']}, undo that first (id {later['id']})"
+                ],
+                False,
+            )
         result = _answer(await fhem.sendCommandHash(self.hash, perl.undo(record)))
         catalog.get().invalidate([record["old"]["NAME"], record["new"]["NAME"]])
         if not isinstance(result, dict):
-            return False, ["FHEM did not answer, please check both devices"]
+            return False, ["FHEM did not answer, please check both devices"], False
         errors = [str(e) for e in result.get("errors") or []]
         if result.get("stage") != "done":
-            return False, errors
+            return False, errors, False
         self.history = [h for h in self.history if h is not record]
         await self.save()
         await self.update_state()
-        return True, errors
+        return True, errors, bool(result.get("saved"))
 
     async def set_replace(self, hash, params):
         try:
-            record, errors = await self.replace(params["old"], params["new"])
+            record, errors, _ = await self.replace(params["old"], params["new"])
         except ValueError as exc:
             return str(exc)
         if record is None:
@@ -402,7 +413,7 @@ class device_replace(generic.FhemModule):
         return "\n".join(errors)
 
     async def set_undo(self, hash, params):
-        done, errors = await self.undo(params.get("id", ""))
+        done, errors, _ = await self.undo(params.get("id", ""))
         return "\n".join(errors) if errors or done else "Nothing was changed"
 
     async def set_apply(self, hash, params):
@@ -416,12 +427,12 @@ class device_replace(generic.FhemModule):
         answer = {}
         try:
             if action == "undo":
-                done, errors = await self.undo(str(data.get("id", "")))
-                answer = {"undone": done, "errors": errors}
+                done, errors, saved = await self.undo(str(data.get("id", "")))
+                answer = {"undone": done, "errors": errors, "saved": saved}
             else:
                 chosen = data.get("readings")
                 commands = data.get("commands")
-                record, errors = await self.replace(
+                record, errors, saved = await self.replace(
                     str(data.get("old", "")),
                     str(data.get("new", "")),
                     {str(k): str(v) for k, v in chosen.items()}
@@ -433,6 +444,7 @@ class device_replace(generic.FhemModule):
                     "done": record is not None,
                     "id": record["id"] if record else "",
                     "errors": errors,
+                    "saved": saved,
                 }
         except ValueError as exc:
             answer = {"error": str(exc)}

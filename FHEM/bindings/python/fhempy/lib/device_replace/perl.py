@@ -82,7 +82,7 @@ def _attr_cmds(device, attrs):
     order = sorted(attrs, key=lambda a: (a != "userattr", a.lower()))
     return "".join(
         f" $r = CommandAttr(undef, {_p(f'{device} {a} {attrs[a]}')});"
-        f' push @e, "attr {a}: $r" if ($r);'
+        f" push @e, {_p(f'attr {a}: ')} . $r if ($r);"
         for a in order
     )
 
@@ -94,14 +94,20 @@ def _modify_cmds(changes):
         cmds += (
             f" if ($defs{{{_p(rule)}}} && ($defs{{{_p(rule)}}}{{DEF}} // '') eq {_p(before)})"
             f" {{ $r = CommandModify(undef, {_p(f'{rule} {after}')});"
-            f' push @e, "modify {rule}: $r" if ($r);'
+            f" push @e, {_p(f'modify {rule}: ')} . $r if ($r);"
             f" push @rules, {_p(rule)} if (!$r) }}"
-            f' else {{ push @e, "{rule} was changed meanwhile, left as it is" }}'
+            f" else {{ push @e, {_p(f'{rule} was changed meanwhile, left as it is')} }}"
         )
     return cmds
 
 
-SAVE = " CommandSave(undef, undef) if (!@e && AttrVal('global', 'autosave', 1));"
+# FHEM saves only with autosave, otherwise the page asks to save
+SAVE = (
+    " my $saved = 0; if ($stage eq 'done' && AttrVal('global', 'autosave', 1)) {"
+    " my $s = CommandSave(undef, undef) // '';"
+    " if ($s =~ m/^(Wrote|Saved) configuration/) { $saved = 1 }"
+    " elsif ($s) { push @e, 'save: ' . $s } }"
+)
 
 
 def replace(old, new, attrs, readings, rules):
@@ -128,7 +134,7 @@ def replace(old, new, attrs, readings, rules):
         + f"{_modify_cmds(rules)} evalStateFormat($defs{{{_p(old)}}}) }} }}"
         " }"
         + SAVE
-        + " to_json({ errors => \\@e, stage => $stage, followers => $followers,"
+        + " to_json({ errors => \\@e, saved => $saved, stage => $stage, followers => $followers,"
         " rules => \\@rules })"
     )
 
@@ -182,13 +188,13 @@ def undo(record):
         f" my $keep = {keep}; my $after = $dr_snap->();"
         " my $moved = [grep { !$keep->{$_} && $_ ne " + _p(new) + " }"
         " @{$dr_changed->($before, $after)}];"
-        f" if (!@e) {{ $r = CommandDefine(undef, {_p(definition)});"
+        f" if (!$r) {{ $r = CommandDefine(undef, {_p(definition)});"
         " push @e, \"define: $r\" if ($r); $stage = 'done' if (!$r) }"
-        f" if (!@e) {{ {_attr_cmds(name, old.get('attrs') or {})}{readings}"
+        f" if ($stage eq 'done') {{ {_attr_cmds(name, old.get('attrs') or {})}{readings}"
         + RESTORE.format(before="$before", now="$after", list="$moved")
         + f" evalStateFormat($defs{{{_p(name)}}})"
         + f" if ($defs{{{_p(name)}}}); evalStateFormat($defs{{{_p(new)}}}) if ($defs{{{_p(new)}}});"
         + " } }"
         + SAVE
-        + " to_json({ errors => \\@e, stage => $stage })"
+        + " to_json({ errors => \\@e, saved => $saved, stage => $stage })"
     )
