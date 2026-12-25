@@ -236,6 +236,15 @@
   "icon": "🩺"
  },
  {
+  "id": "device_replace",
+  "title": "Replace device",
+  "description": "A new device takes over name, room, automations, plots and history of a broken one, also from another manufacturer, undo with one click",
+  "category": "tools",
+  "name": "geraet_ersetzen",
+  "single": true,
+  "icon": "🔁"
+ },
+ {
   "id": "notifications",
   "title": "Notifications",
   "description": "Notification center in FHEMWEB: updates, problems and hints of all modules with a button, e.g. a new Zigbee2MQTT version with Update button",
