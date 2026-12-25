@@ -2,6 +2,36 @@
 
 <!-- version list -->
 
+## v2.38.2 (2026-12-25)
+
+### Bug Fixes
+
+- **fresh_ui**: All devices shows changes live ([#1485](https://github.com/fhempy/fhempy/pull/1485),
+  [`43cf17e`](https://github.com/fhempy/fhempy/commit/43cf17e94b2a3b78c5086fb36a5581713e27dd5f))
+
+- **fresh_ui**: FHEMWEB no longer flashes up while a page loads
+  ([#1486](https://github.com/fhempy/fhempy/pull/1486),
+  [`e0ebe05`](https://github.com/fhempy/fhempy/commit/e0ebe05718dcad64eed3b5d0e489cd9270ec16b9))
+
+- **tuya_cloud**: Retry loading a device and report refused commands
+  ([#1481](https://github.com/fhempy/fhempy/pull/1481),
+  [`53fff65`](https://github.com/fhempy/fhempy/commit/53fff650c43c8685e3abb6f6ded616af61f2c3ac))
+
+### Features
+
+- **doctor**: Find missing devices in automations, delete devices with missing references, notes
+  first ([#1483](https://github.com/fhempy/fhempy/pull/1483),
+  [`b00924c`](https://github.com/fhempy/fhempy/commit/b00924c47fd48ccd4c89a5a4319029b6a56db03f))
+
+- **doctor**: Offer empty plots and FileLogs for deleting, warn when storage runs low
+  ([#1484](https://github.com/fhempy/fhempy/pull/1484),
+  [`fcac772`](https://github.com/fhempy/fhempy/commit/fcac772dcefb331c87e0101cb6ba66295a270564))
+
+- **fresh_ui**: Delete several devices and show what still uses them
+  ([#1482](https://github.com/fhempy/fhempy/pull/1482),
+  [`dad3490`](https://github.com/fhempy/fhempy/commit/dad3490ba7134c2c2307fd39e9ace5254089d6c4))
+
+
 ## v2.38.1 (2026-12-24)
 
 ### Bug Fixes

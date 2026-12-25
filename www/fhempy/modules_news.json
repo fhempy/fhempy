@@ -1,5 +1,43 @@
 [
  {
+  "id": "fresh_ui",
+  "version": "2.38.2",
+  "date": "2026-12-25",
+  "changes": [
+   "Delete several devices and show what still uses them",
+   "All devices shows changes live",
+   "FHEMWEB no longer flashes up while a page loads"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
+  "id": "tuya_cloud",
+  "version": "2.38.2",
+  "date": "2026-12-25",
+  "changes": [
+   "Retry loading a device and report refused commands"
+  ],
+  "new": false
+ },
+ {
+  "id": "doctor",
+  "version": "2.38.2",
+  "date": "2026-12-25",
+  "changes": [
+   "Find missing devices in automations, delete devices with missing references, notes first",
+   "Offer empty plots and FileLogs for deleting, warn when storage runs low"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
   "id": "dashboard",
   "version": "2.38.1",
   "date": "2026-12-24",
@@ -9,21 +47,6 @@
   "added": {
    "version": "2.14.0",
    "date": "2026-11-03"
-  },
-  "new": false
- },
- {
-  "id": "fresh_ui",
-  "version": "2.38.1",
-  "date": "2026-12-24",
-  "changes": [
-   "No live values for a page nobody sees",
-   "Open device page catches up on all readings after a lost connection",
-   "Special characters stay right after the device list is read again"
-  ],
-  "added": {
-   "version": "2.34.0",
-   "date": "2026-12-19"
   },
   "new": false
  },
@@ -94,19 +117,6 @@
   "date": "2026-12-24",
   "changes": [
    "Send the devices reading only when the count changes"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "doctor",
-  "version": "2.37.1",
-  "date": "2026-12-24",
-  "changes": [
-   "Suggest switching PRESENCE ping/bluetooth to fhempy to save CPU"
   ],
   "added": {
    "version": "2.27.0",
@@ -483,19 +493,6 @@
   "added": {
    "version": "0.1.730",
    "date": "2024-04-01"
-  },
-  "new": false
- },
- {
-  "id": "autodiscovery",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while an MQTT broker isn't reachable"
-  ],
-  "added": {
-   "version": "2.10.1",
-   "date": "2026-10-25"
   },
   "new": false
  }
