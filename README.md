@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 98 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 99 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -122,6 +122,7 @@ Drag *WHEN*, *AND ONLY IF* and *THEN* blocks together or start from a recipe (li
 | **Appliances**: washing machine, dryer and dishwasher on a metering plug, learns the programs and tells time left and when they are done | `define washer fhempy appliance_monitor <plug> washer` · [README](FHEM/bindings/python/fhempy/lib/appliance_monitor/README.md) |
 | **Habits**: learns what you switch by hand and suggests it as automation after 3 times in a row | `define habits fhempy habits` · [README](FHEM/bindings/python/fhempy/lib/habits/README.md) |
 | **Rooms**: sets up the rooms of the home and keeps technical groups (Zigbee, Logs) apart | `define rooms fhempy home_organizer` · [README](FHEM/bindings/python/fhempy/lib/home_organizer/README.md) |
+| **Replace a device**: a new plug or sensor takes over name, room, automations and history of a broken one, also from another manufacturer | `define geraet_ersetzen fhempy device_replace` · [README](FHEM/bindings/python/fhempy/lib/device_replace/README.md) |
 
 ### 📱 FHEM on the phone, the tablet and by voice
 | What it does | How to start |
@@ -255,12 +256,13 @@ Click a category to see its modules. Each module's README explains its options, 
 </details>
 
 <details>
-<summary><b>🧰 Information & tools</b> (34)</summary>
+<summary><b>🧰 Information & tools</b> (35)</summary>
 
 |Module | Description|
 |-------|------------|
 |[dashboard](FHEM/bindings/python/fhempy/lib/dashboard/README.md)|Modern dashboard for wall, couch and door tablets: set up on the tablet in a minute, doorbell with live video, talking and door opener|
 |[doif_editor](FHEM/bindings/python/fhempy/lib/doif_editor/README.md)|Automations: visual full page editor for DOIF with drag and drop, recipes and the overview of all automations|
+|[device_replace](FHEM/bindings/python/fhempy/lib/device_replace/README.md)|Replace a device: a new device (also from another manufacturer) takes over name, room, automations, plots and history of a broken one, values with other names are matched, undo with one click|
 |[doctor](FHEM/bindings/python/fhempy/lib/doctor/README.md)|Health check: empty batteries, quiet or unreachable devices, rule errors and FHEM log errors, grouped and explained in plain language with a fix button|
 |[ddnssde](FHEM/bindings/python/fhempy/lib/ddnssde/)|Dynamic DNS updater for the free ddnss.de service|
 |[fhem_forum](FHEM/bindings/python/fhempy/lib/fhem_forum/README.md)|Notifies about unread replies and posts in the FHEM forum, with filter for terms|
