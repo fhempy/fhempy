@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "479d203ec5";
+  var CSS_HASH = "4591182815";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -169,6 +169,11 @@
     setTimeout(run, 250);
   }
   var root = (document.head && document.head.getAttribute("root")) || "/fhem";
+  /* The browser does not wait for a style sheet added by a script: what hides the
+     page of FHEMWEB until Fresh UI is drawn may not come with the file. */
+  var bootStyle = document.createElement("style");
+  bootStyle.textContent = "html.fhth-boot { background:var(--md-low); } html.fhth-boot.fhth-dark { background:var(--md-surface); } html.fhth-boot body { visibility:hidden !important; opacity:0 !important; }";
+  document.head.appendChild(bootStyle);
   var cssLink = document.createElement("link");
   cssLink.rel = "stylesheet";
   cssLink.href = root + "/fhempy/fresh_ui.css?v=" + encodeURIComponent(VERSION) + "&h=" + CSS_HASH;
@@ -187,7 +192,11 @@
     cssLink.addEventListener("load", fn);
     cssLink.addEventListener("error", fn);
   }
-  var bootTimer = setTimeout(function () { html.classList.remove("fhth-boot"); }, 4000);
+  // should Fresh UI fail, the page shows as it is; a slow FHEM or network is no failure
+  var bootStart = Date.now(), bootTimer = setTimeout(function reveal() {
+    if ((document.readyState === "loading" || !cssLink.sheet) && Date.now() - bootStart < 20000) { bootTimer = setTimeout(reveal, 1000); return; }
+    html.classList.remove("fhth-boot");
+  }, 4000);
 
   var ICONS = {
     "corner-down-right": "M535-163q0-12 9-21l141-141H260q-24.75 0-42.37-17.63Q200-360.25 200-385v-385q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v385h426L546-525q-9-9-9-21.5t8.61-21.5q9.39-9 21.39-9.5t21 8.5l191 191q5 5 7 10.13 2 5.14 2 11 0 5.87-2 10.87-2 5-7 10L587-142q-9.07 9-21.53 9-12.47 0-21.47-9-9-9-9-21Z",
