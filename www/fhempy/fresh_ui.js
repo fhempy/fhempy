@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "a7855a3841";
+  var CSS_HASH = "479d203ec5";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -396,6 +396,9 @@
       bulkSet: "Setzen", bulkAdd: "Ergänzen", bulkRemove: "Entfernen", bulkSwap: "Text ersetzen", bulkDelete: "Löschen", bulkFind: "Text suchen", bulkWith: "Ersetzen durch", bulkKnow: "{n} von {m} Geräten",
       bulkSame: "{n} bleiben gleich", bulkUnknown: "{n} kennen das Attribut nicht", bulkGo: "{n} ändern", bulkNothing: "Nichts zu ändern", bulkEmpty: "leer", bulkPreview: "Vorschau", bulkBusy: "{n} von {m} …", bulkDone: "{a}: {n} Geräte geändert", bulkBack: "{n} Geräte zurückgesetzt",
       bulkBad: "{n} Geräte nicht geändert: {d}", bulkRoom: "Raum: {r}", bulkGroup: "Gruppe", bulkMine: "Auswahl {n}", bulkPick: "Alle {n} auswählen", bulkMore: "Alle {n} zur Auswahl ({m})", bulkRead: "Aktuelle Werte werden gelesen …",
+      delAsk: "{n} Geräte löschen?", delGo: "{n} löschen", delUsedN: "{n} Automationen verwenden sie", delUsed1: "1 Automation verwendet sie", delUsed0: "Keine Automation verwendet sie", delKeep: "Bleibt, weil Fresh UI darüber läuft: {d}",
+      delBack: "Rückgängig bringt Definition und Attribute zurück, die Readings nicht.", delNoBack: "Änderungen werden nicht aufgezeichnet: Das lässt sich nicht rückgängig machen.", delDone: "{n} Geräte gelöscht", delDone1: "1 Gerät gelöscht", delRestored1: "1 Gerät wiederhergestellt", delFree: "{t}, keine Verwendung mehr", delBad: "Nicht gelöscht: {d}", delRestored: "{n} Geräte wiederhergestellt", delLost: "Nicht aufgezeichnet: {d}", delMissing: "Nicht wiederhergestellt: {d}",
+      goneTitle: "Noch verwendet", goneSub: "Hier kommen die gelöschten Geräte noch vor. Bitte anpassen oder auch löschen.", goneOther: "Sonst noch", goneUses: "verwendet {d}", goneChip: "Noch verwendet {n}", goneNone: "Nichts verwendet die gelöschten Geräte mehr", moreN: "und {n} weitere",
       logOpen: "Öffnen", tileSet: "{w}: {d}", outsideDeg: "{v} außen",
       tempNot: "Nicht für die Raumtemperatur verwenden", tempUse: "Für die Raumtemperatur verwenden", tempAgain: "{d} zählt wieder für die Raumtemperatur", tempOff: "{n} nicht verwendet", nIgnored: "{n} ignoriert", showAgain: "Wieder melden", fineElse: "Sonst alles in Ordnung.", nMore: "{n} weitere", allFine: "Alles in Ordnung: kein Fenster offen, keine Batterie schwach, alle Geräte erreichbar.", allUnknown: "Wird geprüft …",
       recentTitle: "Zuletzt passiert", recentNone: "Noch nichts, seit du hier bist.", byYou: "von dir", agoShort: "vor {t}", gone: "{d} gibt es nicht (mehr)."
@@ -498,6 +501,9 @@
       bulkSet: "Set", bulkAdd: "Add", bulkRemove: "Remove", bulkSwap: "Replace text", bulkDelete: "Delete", bulkFind: "Find text", bulkWith: "Replace with", bulkKnow: "{n} of {m} devices",
       bulkSame: "{n} stay the same", bulkUnknown: "{n} do not know the attribute", bulkGo: "Change {n}", bulkNothing: "Nothing to change", bulkEmpty: "empty", bulkPreview: "Preview", bulkBusy: "{n} of {m} …", bulkDone: "{a}: {n} devices changed", bulkBack: "{n} devices set back",
       bulkBad: "{n} devices not changed: {d}", bulkRoom: "Room: {r}", bulkGroup: "Group", bulkMine: "Selection {n}", bulkPick: "Select all {n}", bulkMore: "Add all {n} to selection ({m})", bulkRead: "Reading the current values …",
+      delAsk: "Delete {n} devices?", delGo: "Delete {n}", delUsedN: "{n} automations use them", delUsed1: "1 automation uses them", delUsed0: "No automation uses them", delKeep: "Stays, Fresh UI runs on it: {d}",
+      delBack: "Undo brings back definition and attributes, not the readings.", delNoBack: "Changes are not recorded: this cannot be undone.", delDone: "{n} devices deleted", delDone1: "1 device deleted", delRestored1: "1 device restored", delFree: "{t}, not in use any more", delBad: "Not deleted: {d}", delRestored: "{n} devices restored", delLost: "Not recorded: {d}", delMissing: "Not restored: {d}",
+      goneTitle: "Still in use", goneSub: "The deleted devices are still mentioned here. Please adapt or delete these too.", goneOther: "Others", goneUses: "uses {d}", goneChip: "Still in use {n}", goneNone: "Nothing uses the deleted devices any more", moreN: "and {n} more",
       logOpen: "Open", tileSet: "{w}: {d}", outsideDeg: "{v} outside",
       tempNot: "Do not use for the room temperature", tempUse: "Use for the room temperature", tempAgain: "{d} counts for the room temperature again", tempOff: "{n} not used", nIgnored: "{n} ignored", showAgain: "Report again", fineElse: "Everything else is fine.", nMore: "{n} more", allFine: "All fine: no window open, no battery low, all devices reachable.", allUnknown: "Checking …",
       recentTitle: "Last events", recentNone: "Nothing yet since you came here.", byYou: "by you", agoShort: "{t} ago", gone: "{d} does not exist (any more)."
@@ -1039,7 +1045,9 @@
       return true;
     }
     return {
-      load: load, early: early, restore: restore, store: store, save: save, index: index, finish: finish, merge: merge,
+      load: load, early: early,
+      /* after an own change: an answer already on its way may not know it */
+      fresh: function () { return loading ? loading.then(function () { return load(); }, function () { return load(); }) : load(); }, restore: restore, store: store, save: save, index: index, finish: finish, merge: merge,
       /* FHEM changed its configuration: read again, but not for every line of a long import */
       changed: function () { clearTimeout(refreshTimer); refreshTimer = setTimeout(function () { load().catch(function () { return null; }); }, Date.now() - loadedAt < 5000 ? 4000 : 1200); }
     };
@@ -1923,11 +1931,11 @@
   }
   /* the current page again, after the configuration changed */
   function again() {
-    return House.load().catch(function () { return null; }).then(function () {
+    return House.fresh().catch(function () { return null; }).then(function () {
       if (canShow(new URL(location.href))) show(pageY()); else location.reload();
     });
   }
-  again.next = function (url) { return House.load().catch(function () { return null; }).then(function () { go(url); }); };
+  again.next = function (url) { return House.fresh().catch(function () { return null; }).then(function () { go(url); }); };
 
   /* a part of the script that is loaded with its first use */
   var partFiles = {};
@@ -4366,6 +4374,24 @@
       return res.filter(function (r) { return r.Name !== name; });
     });
   }
+  /* what names one of these devices in its definition: [{name, type, alias, auto, devs}] */
+  function usesOfAll(names) {
+    var mine = {}, found = {}, exact = names.map(function (n) {
+      mine[n] = 1;
+      // the whole name; the dots of a name may be escaped, as in the regexp of a notify
+      return { name: n, word: n.split(".")[0], re: new RegExp("(^|[^\\w.-])" + n.split(".").map(regexEscape).join("\\\\?\\.") + "(?![\\w-]|\\.\\w)") };
+    });
+    return Bulk.inTurn(Bulk.groups(names, function (n) { return n.length + 3; }), function (part) {
+      return jsonlist("DEF=.*(" + part.map(function (n) { return n.replace(/\W/g, "..?"); }).join("|") + ").* TYPE alias DEF").then(function (res) {
+        res.forEach(function (r) { if (!mine[r.Name]) found[r.Name] = r; });
+      });
+    }).then(function () {
+      return Object.keys(found).sort(byName).map(function (n) {
+        var i = found[n].Internals || {}, def = String(i.DEF || "");
+        return { name: n, type: i.TYPE || "", alias: (found[n].Attributes || {}).alias || n, auto: !!AUTO_TYPES[i.TYPE], devs: exact.filter(function (x) { return def.indexOf(x.word) >= 0 && x.re.test(def); }).map(function (x) { return x.name; }) };
+      }).filter(function (u) { return u.devs.length; });
+    });
+  }
   function useKind(type) {
     if (AUTO_TYPES[type]) return ["workflow", t("automations").replace(/en$/, "")];
     if (type === "LightScene") return ["sparkles", LANG === "DE" ? "Szene" : "Scene"];
@@ -5462,13 +5488,11 @@
       { icon: "circle-help", label: t("helpFor", { t: dev.fhempy || dev.type }), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "help" }), own: true }); } },
       { icon: "monitor", label: t("classic"), href: fhemUrl("?detail=" + encodeURIComponent(dev.name) + "&fresh_ui=off") },
       { icon: "trash-2", label: t("delete"), danger: true, fn: function () {
-        confirmBox(t("confirmDelete", { d: dev.name }), t("delete"), true).then(function (ok) {
-          if (!ok) return;
-          run("delete " + dev.name, true).then(function (out) {
-            if (isError(out)) { toast(out, true); return; }
-            toast(t("deleted", { d: dev.name }));
-            again.next(S.home ? roomUrl(S.home) : fhemUrl("#fresh-start"));
-          });
+        Removal.ask([dev.name], function (list) {
+          Removal.run(list).then(function (res) {
+            if (res.bad.length) { toast(res.why, true); return null; }
+            return again.next(S.home ? roomUrl(S.home) : fhemUrl("#fresh-start")).then(function () { return Removal.after(res.done, t("deleted", { d: dev.name }), true); });
+          }).catch(function (e) { toast(whyText(e), true); });
         });
       } }
     ]);
@@ -6131,7 +6155,10 @@
      for the result, and the old values are kept to take it back. */
   var Bulk = (function () {
     // the selection stays while pages and searches change, until it is ended
-    var wanted = "", mine = false, picked = {}, undo = null;
+    var KEEP = "fhthBulk:" + root, wanted = "", mine = false, picked = {}, undo = null;
+    // pages of some modules come from FHEMWEB: the way back from there is a new start
+    try { var kept = JSON.parse(sessionStorage.getItem(KEEP) || "{}"); (kept.picked || []).forEach(function (n) { picked[n] = 1; }); undo = kept.undo || null; } catch (e) { /* none */ }
+    function keep() { try { sessionStorage.setItem(KEEP, JSON.stringify({ picked: Object.keys(picked), undo: undo })); } catch (e) { /* full */ } }
     function names() { return Object.keys(picked).filter(function (n) { return S.devices[n]; }); }
     function textOf(d) { return [d.name, d.alias, d.type, d.fhempy, d.room, d.group].join(" ").toLowerCase(); }
     function fits(text, query) { return query.toLowerCase().split(/\s+/).every(function (w) { return text.indexOf(w) >= 0; }); }
@@ -6173,7 +6200,7 @@
       }).then(function () { return valuesOf(changes.map(function (c) { return c.name; }), attr); }).then(function (now) {
         var same = function (a, b) { return String(a === undefined ? "" : a).trim() === String(b === undefined ? "" : b).trim(); };
         var bad = changes.filter(function (c) { return !same(now[c.name], c.value); });
-        return House.load().catch(function () { return null; }).then(function () { return { done: changes.filter(function (c) { return bad.indexOf(c) < 0; }), bad: bad }; });
+        return House.fresh().catch(function () { return null; }).then(function () { return { done: changes.filter(function (c) { return bad.indexOf(c) < 0; }), bad: bad }; });
       });
     }
     function table(box, onChange, onEnd) {
@@ -6187,6 +6214,7 @@
         rows().forEach(function (tr) { var on = !!picked[tr.getAttribute("data-name")]; tr.classList.toggle("picked", on); q(".ck input", tr).checked = on; });
       }
       function draw() {
+        keep();
         var n = names().length, seen = visible(), chip = q("[data-bulk=mine]", box);
         chip.innerHTML = esc(t("bulkMine", { n: "" })) + "<b>" + n + "</b>";
         var all = seen.length && seen.every(function (tr) { return picked[tr.getAttribute("data-name")]; });
@@ -6194,6 +6222,7 @@
           (undo && !busy ? '<button class="fhth-btn" data-b="undo">' + ic("rotate-ccw", "sm") + " " + esc(t("undo")) + "</button>" : "") +
           '<button class="fhth-btn" data-b="all"' + (busy ? " disabled" : "") + ">" + esc(all ? t("bulkClear") : t("bulkAll", { n: seen.length })) + '</button><span class="sp"></span>' +
           [["room", t("room")], ["group", t("bulkGroup")], ["", t("bulkAttr")]].map(function (x) { return '<button class="fhth-btn primary" data-b="attr" data-attr="' + x[0] + '"' + (n && !busy ? "" : " disabled") + ">" + esc(x[1]) + "</button>"; }).join("") +
+          '<button class="fhth-iconbtn del" data-b="delete"' + (n && !busy ? "" : " disabled") + ' aria-label="' + esc(t("delete")) + '" title="' + esc(t("delete")) + '">' + ic("trash-2", "sm") + "</button>" +
           '<button class="fhth-iconbtn" data-b="end" aria-label="' + esc(t("bulkEnd")) + '" title="' + esc(t("bulkEnd")) + '">' + ic("x", "sm") + "</button>";
       }
       function apply(attr, changes, back) {
@@ -6216,11 +6245,39 @@
           draw();
         });
       }
+      function remove(list) {
+        undo = null;
+        var step = function (n) { busy = t("bulkBusy", { n: n, m: list.length }); draw(); };
+        step(0);
+        Removal.run(list, step).then(function (res) {
+          busy = "";
+          var seen = {}, text = t(res.done.length === 1 ? "delDone1" : "delDone", { n: res.done.length });
+          res.done.forEach(function (n) { seen[n] = 1; });
+          onChange(seen);
+          if (res.done.length) undo = { text: text, gone: res.done };
+          draw();
+          if (res.bad.length) toast(t("delBad", { d: res.bad.slice(0, 5).join(", ") }) + (res.why ? "\n" + res.why : ""), true);
+          return res.done.length ? Removal.after(res.done, res.bad.length ? "" : text) : null;
+        }).catch(function (e) { busy = ""; toast(whyText(e), true); draw(); });
+      }
+      function restore(list) {
+        var before = undo, step = function (n) { busy = t("bulkBusy", { n: n, m: list.length }); draw(); };
+        undo = null; // the page is drawn again with the devices
+        step(0);
+        Removal.back(list, step).then(function (ok) {
+          busy = "";
+          if (ok) return;
+          undo = before;
+          if (bar.isConnected) draw(); else again();
+        });
+      }
       bar.addEventListener("click", function (e) {
         var b = e.target.closest("[data-b]"), what = b && b.getAttribute("data-b");
         if (!what) return;
         e.stopPropagation();
-        if (what === "end") { picked = {}; undo = null; bar.remove(); box.classList.remove("picking"); mark(); onEnd(); }
+        if (what === "end") { picked = {}; undo = null; keep(); bar.remove(); box.classList.remove("picking"); mark(); onEnd(); }
+        else if (what === "delete") Removal.ask(names(), remove);
+        else if (what === "undo" && undo.gone) restore(undo.gone);
         else if (what === "undo") apply(undo.attr, undo.changes, true);
         else if (what === "attr") dialog(names(), b.getAttribute("data-attr"), apply);
         else if (what === "all") {
@@ -6336,14 +6393,165 @@
       dlg.addEventListener("submit", function (e) { e.preventDefault(); if (!changes.length) return; var a = attr, list = changes; o.close(); apply(a, list); });
     }
     return {
-      table: table,
+      table: table, groups: groups, inTurn: inTurn,
       start: function (room) { wanted = room; go(fhemUrl("?room=all")); },
       /* what the selection was started with, once: a room or found devices */
-      begin: function () { var b = { room: wanted, mine: mine, on: !!wanted || mine || names().length > 0 }; wanted = ""; mine = false; return b; },
+      begin: function () { var b = { room: wanted, mine: mine, on: !!wanted || mine || names().length > 0 || !!undo }; wanted = ""; mine = false; return b; },
       textOf: textOf, fits: fits, count: function () { return names().length; }, has: function (n) { return !!picked[n]; },
       find: function (query) { return query.trim() ? (S.list || []).filter(function (d) { return fits(textOf(d), query.trim()); }).map(function (d) { return d.name; }) : []; },
-      add: function (list) { list.forEach(function (n) { picked[n] = 1; }); undo = null; mine = true; go(fhemUrl("?room=all")); },
+      add: function (list) { list.forEach(function (n) { picked[n] = 1; }); undo = null; keep(); mine = true; go(fhemUrl("?room=all")); },
       inRoom: function (name, room) { var d = S.devices[name]; return !!d && (d.room ? d.room.split(",").map(function (x) { return x.trim(); }) : ["Unsorted"]).indexOf(room) >= 0; }
+    };
+  })();
+  /* deleting devices: what uses them before and after it, and the way back */
+  var Removal = (function () {
+    // deleted here and still in use, also after a page of FHEMWEB
+    var KEEP = "fhthGone:" + root, gone = [];
+    try { gone = JSON.parse(sessionStorage.getItem(KEEP) || "[]"); } catch (e) { /* none */ }
+    function few(names, n) { return names.slice(0, n).join(", ") + (names.length > n ? " " + t("moreN", { n: names.length - n }) : ""); }
+    function usedText(n) { return t(n === 1 ? "delUsed1" : n ? "delUsedN" : "delUsed0", { n: n }); }
+    /* without them there is no page to delete anything on */
+    function needed(n) { var d = S.devices[n]; return n === "global" || n === S.web || n === DEV || !!d && /^(BindingsIo|fhempyServer)$/.test(d.type); }
+    function ask(names, then) {
+      var keep = names.filter(needed), list = names.filter(function (n) { return !needed(n); }), closed = false, one = names.length === 1;
+      var o = overlay('<div class="fhth-palette fhth-attrdlg fhth-bulkdlg fhth-gonedlg" role="dialog" aria-modal="true" aria-label="' + esc(t("delete")) + '"><div class="fhth-attrhead"><div><h2>' + esc(one ? t("confirmDelete", { d: names[0] }) : t("delAsk", { n: names.length })) + "</h2></div></div>" +
+        '<div class="fhth-attrbody"><div class="gl">' + esc(t("usedIn")) + '</div><div class="fhth-bulkpre"><div class="fhth-empty">…</div></div><p class="fhth-delnote"></p></div>' +
+        '<div class="foot"><button class="fhth-btn" data-a="close">' + esc(t("cancel")) + '</button><button class="fhth-btn danger" data-a="delete" disabled>' + esc(one ? t("delete") : t("delGo", { n: list.length })) + "</button></div></div>", function () { closed = true; });
+      Promise.all([usesOfAll(list), module("changes", {}).catch(function () { return null; })]).then(function (res) {
+        if (closed) return;
+        var by = {}, uses = res[0], able = res[1] && !res[1].off && !res[1].error;
+        uses.forEach(function (u) { u.devs.forEach(function (n) { (by[n] = by[n] || []).push(u); }); });
+        // the ones in use first
+        list.sort(function (a, b) { return (by[b] ? 1 : 0) - (by[a] ? 1 : 0) || byName(a, b); });
+        q(".gl", o.el).textContent = usedText(uses.filter(function (u) { return u.auto; }).length);
+        q(".fhth-bulkpre", o.el).innerHTML = list.map(function (n) {
+          var d = S.devices[n], used = (by[n] || []).slice().sort(function (a, b) { return b.auto - a.auto; });
+          return '<div class="ln"><b>' + esc(d ? d.alias : n) + '</b><span><span class="old">' + esc(d ? d.fhempy || d.type : "") + "</span>" + (used.length ? " · " + esc(t("usedIn") + " " + few(used.map(function (u) { return u.alias; }), 3)) : "") + "</span></div>";
+        }).join("") + (keep.length ? '<div class="rest">' + esc(t("delKeep", { d: keep.join(", ") })) + "</div>" : "");
+        q(".fhth-delnote", o.el).textContent = t(able ? "delBack" : "delNoBack");
+        q("[data-a=delete]", o.el).disabled = !list.length;
+      }).catch(function (e) { if (!closed) o.close(); toast(whyText(e), true); });
+      o.el.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-a]");
+        if (!b) return;
+        o.close();
+        if (b.getAttribute("data-a") === "delete") then(list);
+      });
+      q("[data-a=close]", o.el).focus();
+    }
+    /* deletes and asks FHEM which of them are really gone: {done, bad, why} */
+    function run(list, step) {
+      var sent = 0, why = [], failed = null;
+      // a few at a time: some modules close connections. As NAME=...: a name which is
+      // already gone would be a regexp for FHEM, and "a.b" would delete "a_b"
+      return Bulk.inTurn(Bulk.groups(list, function () { return 300; }), function (part) {
+        if (failed) return null;
+        return cmd(part.map(function (n) { return "delete NAME=" + regexEscape(n); }).join(";")).then(function (out) {
+          if (String(out || "").trim()) why.push(String(out).trim());
+          sent += part.length;
+          if (step) step(sent);
+        }, function (e) { failed = e; });
+      }).then(function () {
+        var left = {};
+        return Bulk.inTurn(Bulk.groups(list, function (n) { return n.length + 1; }), function (part) {
+          return jsonlist(part.concat("global").join(",") + " TYPE").then(function (res) {
+            // no answer is not the same as no device
+            if (!res.some(function (r) { return r.Name === "global"; })) throw failed || new Error(t("error"));
+            res.forEach(function (r) { left[r.Name] = 1; });
+          });
+        }).then(function () {
+          var done = list.filter(function (n) { return !left[n]; });
+          return House.fresh().catch(function () { return null; }).then(function () {
+            // also when FHEM did not answer
+            done.forEach(function (n) { delete S.devices[n]; });
+            House.index();
+            House.save();
+            return { done: done, bad: list.filter(function (n) { return left[n]; }), why: failed ? whyText(failed) : why.join("\n") };
+          });
+        });
+      });
+    }
+    /* fhempy answers before it has restored all: the last one has to be there */
+    function finished(x, tries) {
+      return module("changes", { d: x.d }).then(function (res) {
+        var open = (res && res.rows || []).some(function (c) { return c.id === x.id && c.undo; });
+        if (!open || tries > 60) return null;
+        return new Promise(function (ok) { setTimeout(ok, tries < 10 ? 200 : 500); }).then(function () { return finished(x, tries + 1); });
+      });
+    }
+    /* the last deleted state of these devices from the recorded changes */
+    function back(names, step) {
+      var want = {}, ids = [], tries = 0, sent = 0;
+      names.forEach(function (n) { want[n] = 1; });
+      var look = function (before) {
+        return module("changes", { before: before }).then(function (res) {
+          var rows = res && res.rows || [];
+          rows.forEach(function (c) { if (c.k === "deleted" && c.undo && want[c.d]) { delete want[c.d]; ids.push({ id: c.id, d: c.d }); } });
+          if (!Object.keys(want).length) return null;
+          if (res && res.more && ++tries < 20) return look(rows[rows.length - 1].id);
+          return null;
+        });
+      };
+      return look(0).then(function () {
+        // written down a moment after the deletion
+        if (Object.keys(want).length) return new Promise(function (ok) { setTimeout(ok, 2500); }).then(function () { tries = 0; return look(0); });
+        return null;
+      }).then(function () {
+        var errors = [];
+        return Bulk.inTurn(Bulk.groups(ids, function () { return 150; }), function (part) {
+          return setModule("restore", part.map(function (x) { return x.id; }).join(",")).then(function (out) { if (String(out || "").trim()) errors.push(String(out).trim()); return finished(part[part.length - 1], 0); }).then(function () { sent += part.length; if (step) step(sent); });
+        }).then(function () {
+          var lost = Object.keys(want);
+          if (lost.length) errors.push(t("delLost", { d: few(lost, 5) }));
+          return again().then(function () {
+            var here = names.filter(function (n) { return S.devices[n]; }), miss = names.filter(function (n) { return !S.devices[n] && !want[n]; });
+            if (miss.length && !errors.length) errors.push(t("delMissing", { d: few(miss, 5) }));
+            gone = gone.filter(function (n) { return here.indexOf(n) < 0; });
+            mark();
+            toast(errors.length ? errors.join("\n") : t(here.length === 1 ? "delRestored1" : "delRestored", { n: here.length }), errors.length > 0);
+            return !errors.length;
+          });
+        });
+      }).catch(function (e) { toast(whyText(e), true); return false; });
+    }
+    function mark() {
+      try { sessionStorage.setItem(KEEP, JSON.stringify(gone)); } catch (e) { /* full */ }
+      qa("[data-bulk=gone]", app || document).forEach(function (b) { b.classList.toggle("on", gone.length > 0); b.innerHTML = ic("workflow", "sm") + esc(t("goneChip", { n: gone.length })); });
+    }
+    /* what still uses the devices deleted here; text: said when there is nothing */
+    function list(text, undo, deleted) {
+      return usesOfAll(gone.filter(function (n) { return !S.devices[n]; })).then(function (uses) {
+        var used = {};
+        uses.forEach(function (u) { u.devs.forEach(function (n) { used[n] = 1; }); });
+        gone = Object.keys(used);
+        mark();
+        if (!uses.length) { if (text) toast(text, false, undo); return; }
+        if (undo) toast(deleted, false, undo);
+        var autos = uses.filter(function (u) { return u.auto; }), others = uses.filter(function (u) { return !u.auto; });
+        var rows = function (part) {
+          return '<div class="fhth-uses">' + part.map(function (u) {
+            return '<a class="fhth-ctlrow" href="' + esc(fhemUrl("?detail=" + encodeURIComponent(u.name))) + '"><span class="ic">' + ic(useKind(u.type)[0], "sm") + '</span><div class="fhth-lbl">' + esc(u.alias) + "<small>" + esc(u.type + " · " + t("goneUses", { d: few(u.devs, 4) })) + '</small></div><span class="faint">' + ic("chevron-right", "sm") + "</span></a>";
+          }).join("") + "</div>";
+        };
+        var o = overlay('<div class="fhth-palette fhth-attrdlg fhth-bulkdlg fhth-gonedlg uses" role="dialog" aria-modal="true" aria-label="' + esc(t("goneTitle")) + '"><div class="fhth-attrhead"><div><h2>' + esc(t("goneTitle")) + "</h2><p>" + esc(t("goneSub")) + '</p></div></div><div class="fhth-attrbody">' +
+          (autos.length ? '<div class="gl">' + esc(t("automations")) + " " + autos.length + "</div>" + rows(autos) : "") + (others.length ? '<div class="gl">' + esc(t("goneOther")) + " " + others.length + "</div>" + rows(others) : "") +
+          '</div><div class="foot"><button class="fhth-btn" data-a="pick">' + esc(t("bulkPick", { n: uses.length })) + '</button><button class="fhth-btn primary" data-a="close">' + esc(t("ok")) + "</button></div></div>");
+        o.el.addEventListener("click", function (e) {
+          var b = e.target.closest("[data-a]");
+          if (!b) return;
+          o.close();
+          if (b.getAttribute("data-a") === "pick") Bulk.add(uses.map(function (u) { return u.name; }));
+        });
+      });
+    }
+    return {
+      ask: ask, run: run, back: back, mark: mark,
+      /* after the deletion: what is left to do */
+      after: function (names, text, undo) {
+        gone = gone.concat(names.filter(function (n) { return gone.indexOf(n) < 0; }));
+        return list(text && t("delFree", { t: text.replace(/\.$/, "") }), undo ? function () { back(names); } : null, text);
+      },
+      open: function () { list(t("goneNone")).catch(function (e) { toast(whyText(e), true); }); }
     };
   })();
   function renderAll(content) {
@@ -6360,9 +6568,10 @@
     box.innerHTML = pageHead(t("allDevices"), esc(t("devicesN", { n: Object.keys(rows).filter(function (n) { return !S.list || info[n]; }).length })), S.list ? '<span class="sp"></span><button class="fhth-btn fhth-bulkbtn" data-bulk="on">' + ic("checklist", "sm") + " " + esc(t("bulk")) + "</button>" : "") +
       '<div class="fhth-card"><div class="fhth-tabtools"><label class="fhth-input">' + ic("search", "sm") + '<input data-f="text" placeholder="' + esc(t("filterDevices")) + '"></label>' +
       (place ? '<button class="fhth-chip active" data-bulk="room">' + esc(t("bulkRoom", { r: place })) + " " + ic("x", "sm") + "</button>" : "") +
-      '<button class="fhth-chip' + (own ? " active" : "") + '" data-bulk="mine" aria-pressed="' + own + '"></button>' +
+      '<button class="fhth-chip' + (own ? " active" : "") + '" data-bulk="mine" aria-pressed="' + own + '"></button><button class="fhth-chip" data-bulk="gone"></button>' +
       '<button class="fhth-chip active" data-type="">' + esc(t("all")) + "</button>" + topTypes.map(function (ty) { return '<button class="fhth-chip" data-type="' + esc(ty) + '">' + esc(ty) + " <b>" + types[ty] + "</b></button>"; }).join("") + "</div>" +
       '<table class="fhth-table fhth-all"><thead><tr><th class="ck"></th><th>' + esc(t("name")) + "</th><th>" + esc(t("type").replace(/\s*\(.*\)/, "")) + "</th><th>" + esc(t("room")) + "</th><th>" + esc(t("state")) + "</th></tr></thead><tbody></tbody></table></div>";
+    Removal.mark();
     var tbody = q("tbody", box);
     var names = Object.keys(rows).filter(function (n) { return !S.list || info[n]; }); // no temporary connections
     names.sort(function (a, b) { return byName(String((info[a] || {}).alias || a), String((info[b] || {}).alias || b)); });
@@ -6399,12 +6608,19 @@
       });
       if (picking) picking.draw();
     };
+    var drop = function (tr) {
+      var chip = qa(".fhth-chip[data-type]", box).filter(function (c) { return c.getAttribute("data-type") === tr.getAttribute("data-type"); })[0];
+      tr.remove();
+      if (chip) q("b", chip).textContent = +q("b", chip).textContent - 1;
+      q(".fhth-pagehead .sub", box).textContent = t("devicesN", { n: qa("tr[data-name]", tbody).length });
+    };
     var pickMode = function () {
       addAll();
       picking = Bulk.table(box, function (changed) {
         // only what an attribute can change, the state cell may belong to FHEMWEB
         qa("tr[data-name]", tbody).forEach(function (tr) {
           var n = tr.getAttribute("data-name"), d = changed[n] && S.devices[n];
+          if (changed[n] && !d) { drop(tr); return; }
           if (!d) return;
           q(".nm", tr).innerHTML = nameOf(n, d);
           q(".ro", tr).textContent = String(d.room).replace(/,/g, ", ");
@@ -6418,6 +6634,7 @@
       var bulk = e.target.closest("[data-bulk]");
       if (bulk && bulk.getAttribute("data-bulk") === "on") { pickMode(); return; }
       if (bulk && bulk.getAttribute("data-bulk") === "mine") { own = !own; bulk.classList.toggle("active", own); bulk.setAttribute("aria-pressed", own); filter(); return; }
+      if (bulk && bulk.getAttribute("data-bulk") === "gone") { Removal.open(); return; }
       if (bulk && bulk.getAttribute("data-bulk") === "room") { place = ""; bulk.remove(); filter(); return; }
       var c = e.target.closest("[data-type]");
       if (c && c.tagName === "BUTTON") { type = c.getAttribute("data-type"); qa("[data-type]", box).forEach(function (b) { if (b.tagName === "BUTTON") b.classList.toggle("active", b === c); }); filter(); return; }
