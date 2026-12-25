@@ -13,12 +13,14 @@
     "params": [
       {
         "label": "HomeKit ID",
-        "help": "Device ID, autodiscovery fills it in"
+        "optional": true,
+        "help": "Leave empty: the device lists the HomeKit devices it finds, choose one with set device and pair it with set pair"
       },
       {
         "label": "Setup code",
         "placeholder": "123-45-678",
-        "help": "Pairing code printed on the device"
+        "optional": true,
+        "help": "Pairing code printed on the device, needed with the HomeKit ID"
       }
     ]
   },
