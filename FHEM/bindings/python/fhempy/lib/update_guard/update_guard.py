@@ -112,6 +112,44 @@ TEXTS = {
     },
 }
 
+# class and sign of the result on the device page
+PHASE_LOOK = {"ok": ("ugOk", "✓"), "problems": ("ugBad", "!"), "ready": ("ugOk", "✓")}
+
+# colours and sizes of Fresh UI, the values behind them are for the classic look
+PAGE_STYLE = """<style>
+.ugPage { max-width:720px; font-size:var(--fs-m,14px); }
+.ugHead { display:flex; align-items:center; gap:12px; font-size:var(--fs-l,16px); font-weight:600; line-height:1.4; }
+.ugSign { flex:none; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; background:var(--surface-3,#e4e4e4); color:var(--text,#333); }
+.ugOk .ugSign { background:var(--ok-soft,#d5f2de); color:var(--ok-text,#15713d); }
+.ugBad .ugSign { background:var(--warn-soft,#ffdbcd); color:var(--on-warn-soft,#7a2c06); }
+.ugRow { display:flex; flex-wrap:wrap; gap:2px 16px; padding:10px 0 10px 44px; border-bottom:1px solid var(--border,#ccc); text-decoration:none; }
+.ugRow b { min-width:140px; font-weight:500; }
+.ugRow span { color:var(--muted,inherit); overflow-wrap:anywhere; }
+.ugNote { padding:8px 0 0 44px; color:var(--muted,inherit); overflow-wrap:anywhere; }
+.ugButtons { display:flex; flex-wrap:wrap; gap:8px; padding-top:14px; }
+#fhth .ugButtons button, .ugButtons button { min-height:42px; padding:8px 16px; border:1px solid var(--border,#999); border-radius:16px; background:var(--surface,#fff); color:var(--text,#222); font:inherit; font-weight:600; cursor:pointer; }
+#fhth .ugButtons button.ugMain { border-color:transparent; background:var(--md-primary-container); color:var(--md-on-primary-container); }
+.ugButtons button[disabled] { opacity:.55; cursor:default; }
+@media (max-width:600px) { .ugButtons button { flex:1 1 100%; } }
+</style>"""
+
+PAGE_SCRIPT = """<script>(function(){
+document.querySelectorAll('.ugPage').forEach(function(page){
+if(page.dataset.ready)return;page.dataset.ready='1';
+var dev=page.dataset.dev,body=page.querySelector('.ugBody'),timer=null;
+function run(cmd,done){FW_cmd(FW_root+'?cmd='+encodeURIComponent(cmd)+'&XHR=1',done);}
+function refresh(){timer=null;run('get '+dev+' page',function(r){
+if(r&&r.indexOf('ugHead')>=0)body.innerHTML=r;});}
+page.querySelectorAll('[informId]').forEach(function(n){
+new MutationObserver(function(){if(!timer)timer=setTimeout(refresh,300);})
+.observe(n,{childList:true,characterData:true,subtree:true});});
+body.addEventListener('click',function(e){
+var b=e.target.closest('button');if(!b)return;
+if(b.dataset.confirm&&!window.confirm(b.dataset.confirm))return;
+b.disabled=true;
+run('set '+dev+' '+b.dataset.cmd,function(r){if(r)FW_okDialog(r);setTimeout(refresh,1500);});
+});});})();</script>"""
+
 
 def text(lang, key, **values):
     return TEXTS.get(lang, TEXTS["EN"])[key].format(**values)
@@ -221,6 +259,8 @@ class update_guard(generic.FhemModule):
         self._wake = asyncio.Event()
         self._listening = set()
         self._last_save = 0
+        # an open check goes on after a restart when the devices are up
+        self._quiet_until = 0
         self._lock = asyncio.Lock()
 
     # FHEM FUNCTION
@@ -273,6 +313,7 @@ class update_guard(generic.FhemModule):
         await self.set_get_config(
             {
                 "report": {"help": "Result of each checked device."},
+                "page": {"help": "The page (used by FHEMWEB)."},
                 "learned": {
                     "help": "Longest time without values of each device "
                     "(last 7 days)."
@@ -409,6 +450,8 @@ class update_guard(generic.FhemModule):
         stored = self.data.get("version")
         rollback = self.data.pop("rollback_to", None)
         self.data["version"] = __version__
+        if self.check and not self.check["done"]:
+            self._quiet_until = now + self.grace()
         if not stored or stored == __version__:
             return
         kind = "rollback" if rollback == __version__ else "update"
@@ -467,7 +510,8 @@ class update_guard(generic.FhemModule):
 
     async def check_step(self, check):
         # nothing is asked while the devices start
-        start_time = check["started"] + check["grace"] - time.time()
+        quiet_until = max(check["started"] + check["grace"], self._quiet_until)
+        start_time = quiet_until - time.time()
         if start_time > 0:
             await self.wait(start_time)
             if self.check is check:
@@ -770,47 +814,52 @@ class update_guard(generic.FhemModule):
         buttons.append(("check", text(lang, "check_now"), ""))
         return buttons
 
-    def page(self):
+    def get_page(self, hash, params):
+        return self.page_content()
+
+    def page_content(self):
+        """what changes on the page: result, devices, buttons"""
         lang = self.lang
         esc = html.escape
-        rows = [
-            f'<tr class="odd"><td colspan="2">{esc(self.result_text(lang))}</td></tr>'
+        look, sign = PHASE_LOOK.get(self.state_text().split(":")[0], ("", "…"))
+        parts = [
+            f'<div class="ugHead {look}"><span class="ugSign">{sign}</span>'
+            f"<span>{esc(self.result_text(lang))}</span></div>"
         ]
         for device in self.problem_names():
             error = self.check["devices"][device]["error"] or text(lang, "silent")
-            rows.append(
-                f'<tr class="even"><td><a href="?detail={esc(device)}">{esc(device)}'
-                f"</a></td><td>{esc(error)}</td></tr>"
+            parts.append(
+                f'<a class="ugRow" href="?detail={esc(device)}"><b>{esc(device)}</b>'
+                f"<span>{esc(error)}</span></a>"
             )
-        waiting = []
-        if self.check is not None:
-            waiting = sorted(
-                n
-                for n, d in self.check["devices"].items()
-                if d["status"] == watch.WAITING
-            )
+        waiting = self.waiting_names()
         if 0 < len(waiting) <= WAITING_NAMES:
             names = text(lang, "waiting", names=", ".join(waiting))
-            rows.append(f'<tr class="odd"><td colspan="2">{esc(names)}</td></tr>')
+            parts.append(f'<div class="ugNote">{esc(names)}</div>')
         buttons = "".join(
-            f'<button type="button" class="ugBtn" data-cmd="{cmd}"'
-            f' data-confirm="{esc(question)}">{esc(label)}</button> '
-            for cmd, label, question in self.page_buttons()
+            f'<button type="button" class="{"ugMain" if i == 0 else ""}"'
+            f' data-cmd="{cmd}" data-confirm="{esc(question)}">{esc(label)}</button>'
+            for i, (cmd, label, question) in enumerate(self.page_buttons())
         )
-        rows.append(f'<tr class="even"><td colspan="2">{buttons}</td></tr>')
-        device = json.dumps(self.hash["NAME"]).replace("<", generic._JS_ESCAPED_LT)
-        script = (
-            "<script>(function(){var dev=" + device + ";"
-            "document.querySelectorAll('button.ugBtn').forEach(function(b){"
-            "b.addEventListener('click',function(){"
-            "if(b.dataset.confirm&&!window.confirm(b.dataset.confirm))return;"
-            "b.disabled=true;"
-            "FW_cmd(FW_root+'?cmd='+encodeURIComponent('set '+dev+' '+b.dataset.cmd)"
-            "+'&XHR=1',function(r){if(r){b.disabled=false;FW_okDialog(r);}"
-            "else setTimeout(function(){location.reload();},2000);});"
-            "});});})();</script>"
+        parts.append(f'<div class="ugButtons">{buttons}</div>')
+        return "".join(parts)
+
+    def waiting_names(self):
+        if self.check is None:
+            return []
+        return sorted(
+            n for n, d in self.check["devices"].items() if d["status"] == watch.WAITING
+        )
+
+    def page(self):
+        name = html.escape(self.hash["NAME"])
+        # FHEMWEB keeps the hidden readings up to date: they tell the page when
+        # to load its content again
+        signals = "".join(
+            f'<span hidden informId="{name}-{reading}"></span>'
+            for reading in ("state", "result", "devices_ok")
         )
         return (
-            f'<div class="makeTable wide"><span class="mkTitle">{text(lang, "title")}'
-            f'</span><table class="block wide">{"".join(rows)}</table></div>{script}'
+            f'{PAGE_STYLE}<div class="ugPage" data-dev="{name}">{signals}'
+            f'<div class="ugBody">{self.page_content()}</div></div>{PAGE_SCRIPT}'
         )

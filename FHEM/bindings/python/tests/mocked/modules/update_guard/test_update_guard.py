@@ -381,6 +381,8 @@ async def test_problem_reconnect_and_rollback(fake, mocker):
     page = device.page()
     assert "fhempy 2.40.0 installieren und neu starten?" in page
     assert "timeout &lt;b&gt;" in page
+    # the open page loads only its content again
+    assert device.get_page(None, {}) in page
 
     # connect again: the device works
     fake.rows["Plug"] = row(now + 10)
@@ -432,4 +434,26 @@ async def test_a_staged_start_gets_more_time(fake, mocker):
     )
     # nothing is asked while the devices start
     assert fake.listening == []
+    await device.Undefine(device.hash)
+
+
+@pytest.mark.asyncio
+async def test_a_restart_during_the_check_waits_again(fake, mocker):
+    now = time.time()
+    device = await learn_and_update(mocker, fake, {"Plug": row(now - 30)})
+    await wait_for(lambda: fake.listening)
+    await device.Undefine(device.hash)
+
+    # the values from before the restart say nothing about the device
+    mock_fhem.attributes[NAME] = {"grace": "120"}
+    fake.rows["Plug"] = row(now + 5)
+    fake.listening = []
+    device = await define(mocker, "2.40.1")
+    device._wake.set()
+    await asyncio.sleep(0.05)
+    assert not device.check["done"] and fake.listening == []
+    # the start is over
+    device._quiet_until = device.check["grace"] = 0
+    device._wake.set()
+    await wait_for(lambda: device.check["done"])
     await device.Undefine(device.hash)
