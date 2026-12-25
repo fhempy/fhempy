@@ -163,7 +163,7 @@ class homekit(generic.FhemModule):
                 self.create_async_task(self.setup_gateway_device(paired_id, None))
             else:
                 self.create_async_task(self.discover_devices())
-            return ""
+            return None
         if len(args) != 5:
             return "Usage: define homekit_device fhempy homekit [HOMEKITID PIN]"
         if args[4].find("-") > -1:
