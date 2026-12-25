@@ -43,28 +43,28 @@ class tuya_cloud(FhemModule):
         return await super().Undefine(hash)
 
     async def set_reset_energy(self, hash, params):
-        await self.device.set_reset_energy(hash, params)
+        return await self.device.set_reset_energy(hash, params)
 
     async def set_boolean(self, hash, params):
-        await self.device.set_boolean(hash, params)
+        return await self.device.set_boolean(hash, params)
 
     async def set_enum(self, hash, params):
-        await self.device.set_enum(hash, params)
+        return await self.device.set_enum(hash, params)
 
     async def set_json(self, hash, params):
-        await self.device.set_json(hash, params)
+        return await self.device.set_json(hash, params)
 
     async def set_string(self, hash, params):
-        await self.device.set_string(hash, params)
+        return await self.device.set_string(hash, params)
 
     async def set_integer(self, hash, params):
-        await self.device.set_integer(hash, params)
+        return await self.device.set_integer(hash, params)
 
     async def set_colour_data(self, hash, params):
-        await self.device.set_colour_data(hash, params)
+        return await self.device.set_colour_data(hash, params)
 
     async def set_colour_data_v2(self, hash, params):
-        await self.device.set_colour_data_v2(hash, params)
+        return await self.device.set_colour_data_v2(hash, params)
 
     @property
     def tuya_cloud_device(self):

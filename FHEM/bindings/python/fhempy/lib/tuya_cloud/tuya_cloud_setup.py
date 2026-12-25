@@ -315,6 +315,6 @@ class tuya_cloud_setup:
             await asyncio.sleep(1)
 
     async def send_commands(self, deviceid, commands):
-        await utils.run_blocking(
+        return await utils.run_blocking(
             functools.partial(self.device_manager.send_commands, deviceid, commands)
         )

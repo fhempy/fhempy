@@ -10,6 +10,21 @@ import fhempy.lib.fhem_pythonbinding as fpb
 import fhempy.lib.utils as utils
 
 
+class TuyaCloudError(Exception):
+    """The Tuya cloud refused a request (device offline, no permission, ...)"""
+
+
+def _result(response):
+    """The result of a Tuya cloud response, TuyaCloudError if it failed."""
+    if not isinstance(response, dict):
+        raise TuyaCloudError("no answer from Tuya cloud")
+    if not response.get("success", False):
+        msg = response.get("msg") or "request failed"
+        code = response.get("code")
+        raise TuyaCloudError(f"{msg} (code {code})" if code is not None else msg)
+    return response.get("result")
+
+
 class tuya_cloud_device:
     def __init__(self, logger, fhemdevice):
         self.logger = logger
@@ -17,6 +32,8 @@ class tuya_cloud_device:
         self.hash = fhemdevice.hash
         self.readings_update_lock = asyncio.Lock()
         self.last_status = None
+        # lastError shows why the device couldn't be loaded or switched
+        self._errors = utils.ErrorLogger(logger, self.hash)
 
     async def Define(self, hash, args, argsh):
         self._t_setupdev = args[3]
@@ -40,11 +57,27 @@ class tuya_cloud_device:
             self.tuyaiot.unregister_tuya_device(self)
 
     async def _init_device(self):
-        try:
-            await self._connect_to_setup_device()
-            await self._setup_device()
-        except Exception:
-            self.logger.exception("Failed to initialize device")
+        await self._connect_to_setup_device()
+        # a single failed cloud request after a restart must not leave the
+        # device without set commands and values until the next restart
+        while True:
+            try:
+                await self._setup_device()
+                self._errors.success(key="setup")
+                return
+            except TuyaCloudError as ex:
+                self._errors.failed(
+                    "Failed to load device from Tuya cloud, retrying",
+                    key="setup",
+                    exc=ex,
+                    expected=True,
+                )
+                await fhem.readingsSingleUpdate(self.hash, "state", str(ex), 1)
+            except Exception:
+                self._errors.failed(
+                    "Failed to load device from Tuya cloud, retrying", key="setup"
+                )
+            await asyncio.sleep(self._errors.next_delay("setup", 30, 900))
 
     async def _connect_to_setup_device(self):
         while self.tuyaiot is None or self.tuyaiot.ready is False:
@@ -58,33 +91,31 @@ class tuya_cloud_device:
 
     async def _setup_device(self):
         # retrieve functions/status/types
-        self._t_specification = await utils.run_blocking(
-            functools.partial(
-                self.tuyaiot.device_manager.get_device_specification, self._t_deviceid
-            )
+        manager = self.tuyaiot.device_manager
+        spec = await utils.run_blocking(
+            functools.partial(manager.get_device_specification, self._t_deviceid)
         )
-        if self._t_specification["success"]:
-            self._t_specification = self._t_specification["result"]
-        else:
+        if isinstance(spec, dict) and not spec.get("success", False):
+            # some devices have no specification, they still report values
             await fhem.readingsSingleUpdate(
-                self.hash, "state", self._t_specification["msg"], 1
+                self.hash, "state", spec.get("msg", "no specification"), 1
             )
             self._t_specification = {"functions": [], "status": []}
+        else:
+            self._t_specification = _result(spec)
         # retrieve general infos
-        self._t_info = await utils.run_blocking(
-            functools.partial(
-                self.tuyaiot.device_manager.get_device_info, self._t_deviceid
+        self._t_info = _result(
+            await utils.run_blocking(
+                functools.partial(manager.get_device_info, self._t_deviceid)
             )
         )
-        self._t_info = self._t_info["result"]
         await self.update_readings_dict(self._t_info)
         # retrieve current status
-        self._t_status = await utils.run_blocking(
-            functools.partial(
-                self.tuyaiot.device_manager.get_device_status, self._t_deviceid
+        self._t_status = _result(
+            await utils.run_blocking(
+                functools.partial(manager.get_device_status, self._t_deviceid)
             )
         )
-        self._t_status = self._t_status["result"]
 
         # setup set commands
         await self._generate_set()
@@ -183,25 +214,29 @@ class tuya_cloud_device:
         else:
             if params["cmd"] == "on":
                 onoff = True
-        await self.send_commands([{"code": code, "value": onoff}])
+        return await self.send_commands([{"code": code, "value": onoff}])
 
     async def set_enum(self, hash, params):
         code = params["function_param"]["code"]
-        await self.send_commands([{"code": code, "value": params["selected_val"]}])
+        return await self.send_commands(
+            [{"code": code, "value": params["selected_val"]}]
+        )
 
     async def set_string(self, hash, params):
         code = params["function_param"]["code"]
-        await self.send_commands([{"code": code, "value": params["new_val"]}])
+        return await self.send_commands([{"code": code, "value": params["new_val"]}])
 
     async def set_json(self, hash, params):
         code = params["function_param"]["code"]
-        await self.send_commands(
+        return await self.send_commands(
             [{"code": code, "value": json.loads(params["new_val"])}]
         )
 
     async def set_integer(self, hash, params):
         code = params["function_param"]["code"]
-        await self.send_commands([{"code": code, "value": params["selected_val"]}])
+        return await self.send_commands(
+            [{"code": code, "value": params["selected_val"]}]
+        )
 
     async def set_colour_data(self, hash, params):
         # convert e.g. ff0000 to hsv (360, 255, 255) and set hsv values with json
@@ -210,13 +245,13 @@ class tuya_cloud_device:
             hsv["s"] = int(hsv["s"] / 1000 * 255)
             hsv["v"] = int(hsv["v"] / 1000 * 255)
         code = params["function_param"]["code"]
-        await self.send_commands([{"code": code, "value": hsv}])
+        return await self.send_commands([{"code": code, "value": hsv}])
 
     async def set_colour_data_v2(self, hash, params):
         # convert e.g. ff0000 to hsv (360, 1000, 1000) and set hsv values with json
         hsv = self.fhemrgb2hsv(params["new_val"])
         code = params["function_param"]["code"]
-        await self.send_commands([{"code": code, "value": hsv}])
+        return await self.send_commands([{"code": code, "value": hsv}])
 
     def fhemrgb2hsv(self, rgb):
         red = int(rgb[0:2], base=16)
@@ -230,7 +265,17 @@ class tuya_cloud_device:
         }
 
     async def send_commands(self, commands):
-        await self.tuyaiot.send_commands(self._t_deviceid, commands)
+        if self.tuyaiot is None or not self.tuyaiot.ready:
+            return "Tuya cloud not connected yet"
+        try:
+            _result(await self.tuyaiot.send_commands(self._t_deviceid, commands))
+        except Exception as ex:
+            self._errors.failed(
+                f"Command {commands} failed", key="command", exc=ex, expected=True
+            )
+            return f"Tuya cloud: {utils.describe_exception(ex)}"
+        self._errors.success(key="command")
+        return None
 
     @property
     def id(self):
@@ -302,6 +347,12 @@ class tuya_cloud_device:
         await fhem.readingsSingleUpdate(self.fhemdev.hash, reading, resetvalue, 1)
 
     async def update(self, device):
+        # the cloud reports online/offline, the status doesn't contain it
+        online = getattr(device, "online", None)
+        if isinstance(online, bool):
+            await fhem.readingsSingleUpdateIfChanged(
+                self.hash, "online", "on" if online else "off", 1
+            )
         await self.update_readings_dict(device.status)
 
     async def update_readings_arr(self, status_arr):
@@ -327,7 +378,6 @@ class tuya_cloud_device:
 
     async def update_readings_dict(self, status_dic):
         async with self.readings_update_lock:
-
             if self.last_status != status_dic:
                 self.last_status = status_dic
             else:
