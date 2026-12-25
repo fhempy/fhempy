@@ -15,7 +15,13 @@ import uuid
 
 from .. import fhem, generic, utils
 from ..core import catalog
-from ..home_organizer.home_organizer import decode, dumps
+from ..home_organizer.home_organizer import (
+    decode,
+    dumps,
+    keep_reply,
+    page_language,
+    write_file,
+)
 from . import perl, plan
 
 HISTORY_MAX = 20
@@ -147,17 +153,9 @@ class device_replace(generic.FhemModule):
         except (OSError, ValueError):
             self.logger.exception("Failed to read the replacements")
 
-    def _write(self, text):
-        path = self.data_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as file:
-            file.write(text)
-        os.replace(tmp, path)
-
     async def save(self):
         text = json.dumps({"history": self.history}, ensure_ascii=False, indent=1)
-        await utils.run_blocking(functools.partial(self._write, text))
+        await utils.run_blocking(functools.partial(write_file, self.data_path(), text))
 
     async def update_state(self):
         last = self.history[-1] if self.history else None
@@ -175,11 +173,7 @@ class device_replace(generic.FhemModule):
     # --- FHEM ---------------------------------------------------------------
 
     async def language(self):
-        lang = str(getattr(self, "_attr_language", "") or "")
-        if not lang:
-            cmd = "AttrVal('global', 'language', 'EN')"
-            lang = str(await fhem.sendCommandHash(self.hash, cmd))
-        return "DE" if lang.upper() == "DE" else "EN"
+        return await page_language(self.hash, getattr(self, "_attr_language", ""))
 
     async def scan(self):
         data = _answer(await fhem.sendCommandHash(self.hash, perl.scan()))
@@ -454,9 +448,7 @@ class device_replace(generic.FhemModule):
         # page fetches the result with get reply <rid> then
         rid = str(data.get("rid") or "")
         if rid:
-            self._replies[rid] = result
-            while len(self._replies) > 20:
-                self._replies.pop(next(iter(self._replies)))
+            keep_reply(self._replies, rid, result)
         return result
 
     async def get_reply(self, hash, params):
