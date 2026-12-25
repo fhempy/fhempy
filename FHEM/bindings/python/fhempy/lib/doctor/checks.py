@@ -5,7 +5,8 @@ A finding is a dict:
     id      stable key (ignore list, fix commands)
     level   error, warning or info
     kind    battery, dead, offline, rule, missing, missing_ref, stale, state,
-            log, unsaved, motd, unused, module
+            log, unsaved, motd, unused, no_data, module,
+            disk
     device  device name (if any)
     title   one line, e.g. "Battery of Window Bath low (8 %)"
     detail  what was found (value, log line ...)
@@ -164,6 +165,15 @@ TEXTS = {
         "unused_offline": "{d} seit {n} nicht erreichbar",
         "unused_offline_help": "Nicht erreichbar und keine anderen Werte seit {t}. Wenn es das Gerät nicht mehr gibt, kann es hier gelöscht werden.",
         "unused_off": "{d} ist seit {n} deaktiviert",
+        "disk": "Speicherplatz wird knapp: nur noch {f} frei auf {p}",
+        "disk_detail": "{f} von {t} frei. Größte Ordner bei FHEM:",
+        "disk_help": "Ist der Speicher voll, kann FHEM weder Konfiguration noch Werte speichern. Alte Logdateien und Backups löschen (attr nrarchive bei FileLogs), Details zeigen die größten Ordner.",
+        "quiet_log": "FileLog {d} schreibt seit {n} nichts mehr",
+        "quiet_log_help": "Letzter Eintrag am {t}. Das geloggte Gerät gibt es wohl nicht mehr oder es heißt anders. Wird das Log nicht mehr gebraucht, kann es hier gelöscht werden, die Logdateien bleiben erhalten.",
+        "empty_log": "FileLog {d} hat noch nie etwas geschrieben",
+        "empty_log_help": "Die Logdateien sind seit {t} leer. Der reguläre Ausdruck passt wohl zu keinem Gerät. Wird das Log nicht gebraucht, kann es hier gelöscht werden.",
+        "no_data": "Plot {d} hat keine Daten",
+        "no_data_help": "In den Logdateien steht im angezeigten Zeitraum kein Wert für diesen Plot. Wurde das Gerät umbenannt, im Plot-Editor den Namen anpassen. Wird der Plot nicht mehr gebraucht, kann er hier gelöscht werden.",
         "unused_off_help": "Deaktiviert und seit {t} unverändert. Wird es nicht mehr gebraucht, kann es hier gelöscht werden.",
     },
     "EN": {
@@ -199,6 +209,15 @@ TEXTS = {
         "unused_offline": "{d} unreachable for {n}",
         "unused_offline_help": "Unreachable and no other values since {t}. If the device is gone, it can be deleted here.",
         "unused_off": "{d} has been disabled for {n}",
+        "disk": "Storage runs low: only {f} left on {p}",
+        "disk_detail": "{f} of {t} free. Biggest folders of FHEM:",
+        "disk_help": "When the storage is full, FHEM can save neither its configuration nor values. Delete old log files and backups (attr nrarchive of FileLogs), the details show the biggest folders.",
+        "quiet_log": "FileLog {d} hasn't written anything for {n}",
+        "quiet_log_help": "Last entry on {t}. The logged device probably doesn't exist any more or has another name. If the log isn't needed any more, it can be deleted here, the log files are kept.",
+        "empty_log": "FileLog {d} has never written anything",
+        "empty_log_help": "The log files are empty since {t}. The regular expression probably matches no device. If the log isn't needed, it can be deleted here.",
+        "no_data": "Plot {d} has no data",
+        "no_data_help": "The log files hold no value for this plot in the period it shows. If the device was renamed, change the name in the plot editor. If the plot isn't needed any more, it can be deleted here.",
         "unused_off_help": "Disabled and unchanged since {t}. If it isn't needed any more, it can be deleted here.",
     },
 }
@@ -527,6 +546,70 @@ def missing_ref_finding(name, info, names, lang, infos=None):
     infos = infos or {}
     found["used_by"] = [link(r, infos[r]) for r in rules_using(name, infos)]
     return found
+
+
+def no_data_findings(empty, infos, names, lang):
+    """plots without data (plots.py), empty: {name: DEF when it was checked}"""
+    found = []
+    for name, definition in sorted(empty.items(), key=lambda e: e[0].lower()):
+        info = infos.get(name)
+        if (
+            info is None
+            or info.get("DEF") != definition
+            or missing_ref_finding(name, info, names, lang)
+        ):
+            continue
+        finding = _finding(
+            "no_data",
+            "info",
+            name,
+            text(lang, "no_data", d=label(info)),
+            f"DEF: {definition}",
+            text(lang, "no_data_help"),
+            [{"open": name}, {"delete": name}],
+            info,
+        )
+        finding["used_by"] = [link(r, infos[r]) for r in rules_using(name, infos)]
+        found.append(finding)
+    return found
+
+
+def quiet_log_findings(quiet, infos, lang, now=None):
+    """FileLogs which write nothing any more (plots.py), quiet: {name: {DEF,
+    last, written}}"""
+    now = now or datetime.datetime.now()
+    found = []
+    for name, log in sorted(quiet.items(), key=lambda e: e[0].lower()):
+        info = infos.get(name)
+        last = parse_time(log["last"])
+        if info is None or info.get("DEF") != log["DEF"] or last is None:
+            continue
+        key = "quiet_log" if log["written"] else "empty_log"
+        finding = _finding(
+            "no_data",
+            "info",
+            name,
+            text(lang, key, d=label(info), n=period(lang, last, now)),
+            f"{log['last']}\nDEF: {log['DEF']}",
+            text(lang, key + "_help", t=log["last"][:10]),
+            [{"open": name}, {"delete": name}],
+            info,
+        )
+        finding["used_by"] = [
+            link(user, infos[user])
+            for user in plots_using(name, infos) + rules_using(name, infos)
+        ]
+        found.append(finding)
+    return found
+
+
+def plots_using(name, infos):
+    """plots which show the log"""
+    return [
+        plot
+        for plot, info in sorted(infos.items(), key=lambda i: i[0].lower())
+        if info.get("TYPE") == "SVG" and name in def_references(info)
+    ]
 
 
 def is_forecast(info):

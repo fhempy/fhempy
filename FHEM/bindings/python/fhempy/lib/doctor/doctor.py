@@ -23,10 +23,13 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import notify
-from . import checks, envs, events, history, presence, sysmon
+from . import checks, envs, events, history, plots, presence, storage, sysmon
 
 CHECK_INTERVAL = 3600
 GLOBAL_DELAY = 5
+# plots without data: log files are read once a day, not while FHEM starts
+PLOT_DELAY = 120
+PLOT_INTERVAL = 86400
 LOG_TAIL_BYTES = 300000
 LOG_TAIL_LINES = 1000
 TOOL_FHEMPY = {
@@ -122,6 +125,13 @@ class doctor(generic.FhemModule):
         # own Python environments of worker groups without devices (scanned
         # with every full check, sizes take a while)
         self.envs = []
+        # plots without data {name: DEF}
+        self.empty_plots = {}
+        # FileLogs which write nothing any more {name: {DEF, last, written}}
+        self.quiet_logs = {}
+        self._plot_lock = asyncio.Lock()
+        # disks which are almost full
+        self.storage = storage.Watch()
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -149,8 +159,9 @@ class doctor(generic.FhemModule):
                 "delete": {
                     "args": ["name"],
                     "help": "Deletes a device or rule which is unused for "
-                    "months (see attr unused_days) or a device which refers "
-                    "to devices that don't exist (only those listed). Save "
+                    "months (see attr unused_days), a device which refers "
+                    "to devices that don't exist or a plot or FileLog without data "
+                    "(only those listed). Save "
                     "afterwards to keep it deleted.",
                 },
                 "fix": {
@@ -365,9 +376,80 @@ class doctor(generic.FhemModule):
         if str(self._attr_read_log) == "1":
             await self.log_hook(True)
             await self.add_log(await self.log_tail())
+        await self.sample_storage()
         await self.check()
+        self.create_async_task(self.storage_loop, restart=True)
         self.create_async_task(self.check_loop, restart=True)
         self._event_task = self.create_async_task(self.event_loop, restart=True)
+        self.create_async_task(self.plot_loop, restart=True)
+
+    async def sample_storage(self):
+        """whether a disk started or stopped being low"""
+        try:
+            return await utils.run_blocking(functools.partial(self.storage.sample))
+        except OSError:
+            self.logger.debug("Storage not readable", exc_info=True)
+            return False
+
+    async def storage_loop(self):
+        while not self._stopping:
+            await asyncio.sleep(storage.SAMPLE_INTERVAL)
+            if await self.sample_storage():
+                await self.check([])
+
+    async def plot_loop(self):
+        await asyncio.sleep(PLOT_DELAY)
+        while not self._stopping:
+            await self.check_plots()
+            await asyncio.sleep(PLOT_INTERVAL)
+
+    async def read_log_files(self, names, command, key, evaluate):
+        """asks FHEM about the devices names in batches (command), evaluate
+        reads the log files in a thread"""
+        days = self.unused_days()
+        if not days:
+            return {}
+        found = {}
+        for i in range(0, len(names), plots.BATCH):
+            cmd = command(names[i : i + plots.BATCH])
+            data = self._json(await fhem.sendCommandHash(self.hash, cmd), None)
+            if data and data.get(key):
+                found.setdefault("cwd", data["cwd"])
+                found.setdefault(key, {}).update(data[key])
+        if not found:
+            return {}
+        return await utils.run_blocking_thread(functools.partial(evaluate, found, days))
+
+    async def find_empty_plots(self, names):
+        """{name: DEF} of the plots among names without data"""
+        return await self.read_log_files(names, plots.command, "plots", plots.empty)
+
+    async def find_quiet_logs(self, names):
+        """the FileLogs among names which write nothing any more"""
+        return await self.read_log_files(
+            names, plots.filelog_command, "logs", plots.quiet_logs
+        )
+
+    def names_of_type(self, type_):
+        return sorted(
+            name
+            for name, info in (self._devices or {}).items()
+            if info.get("TYPE") == type_
+        )
+
+    async def check_plots(self):
+        """reads the log files of all plots and FileLogs, the page is updated
+        when the result changed"""
+        if self._plot_lock.locked():
+            return
+        async with self._plot_lock:
+            quiet = await self.find_quiet_logs(self.names_of_type("FileLog"))
+            empty = await self.find_empty_plots(self.names_of_type("SVG"))
+            if self._stopping or (quiet, empty) == (self.quiet_logs, self.empty_plots):
+                return
+            self.quiet_logs = quiet
+            self.empty_plots = empty
+        await self.check([])
 
     async def check_loop(self):
         while not self._stopping:
@@ -1042,7 +1124,7 @@ class doctor(generic.FhemModule):
         names = ",".join(fhem.perlString(r) for r in sorted(wanted))
         reach = ",".join(fhem.perlString(r) for r in sorted(checks.REACH_READINGS))
         refs = ",".join(fhem.perlString(a) for a in checks.REF_ATTRS)
-        def_types = "|".join(checks.RULE_TYPES + checks.REF_DEF_TYPES)
+        def_types = "|".join(checks.RULE_TYPES + checks.REF_DEF_TYPES + ("FileLog",))
         if devices is None:
             selection = "(keys %defs)"
         else:
@@ -1127,6 +1209,12 @@ class doctor(generic.FhemModule):
                 stale_hours=self.stale_hours(),
                 names=self._names,
             )
+            if self.unused_days():
+                findings += checks.quiet_log_findings(self.quiet_logs, infos, lang)
+                findings += checks.no_data_findings(
+                    self.empty_plots, infos, self._names | set(infos), lang
+                )
+            findings += storage.findings(self.storage, lang)
             findings += checks.global_findings(data, lang)
             findings += checks.module_findings(self.envs, used_types, lang)
             findings += events.findings(
@@ -1311,7 +1399,10 @@ class doctor(generic.FhemModule):
         return dumps(history.detail(self.history, unit, key, lang))
 
     async def set_check(self, hash, params):
+        await self.sample_storage()
         await self.check()
+        # takes longer, the page gets the result with the next version
+        self.create_async_task(self.check_plots())
         return ""
 
     async def set_ignore(self, hash, params):
@@ -1344,8 +1435,9 @@ class doctor(generic.FhemModule):
 
     async def set_delete(self, hash, params):
         """deletes a device or rule which is listed as unused or which refers
-        to devices that don't exist; FHEM is asked again right before, so
-        nothing which became active or was corrected meanwhile is deleted"""
+        to devices that don't exist or a plot or FileLog without data; FHEM
+        is asked again right before, so nothing which became active or was corrected
+        meanwhile is deleted"""
         name = str(params["name"])
         async with self._lock:
             data = await self.fetch([name])
@@ -1371,9 +1463,20 @@ class doctor(generic.FhemModule):
                     found = checks.missing_ref_finding(
                         name, info, names | set(infos), "EN"
                     )
+                if found is None and name in self.quiet_logs:
+                    quiet = await self.find_quiet_logs([name])
+                    found = next(
+                        iter(checks.quiet_log_findings(quiet, infos, "EN")), None
+                    )
+                if found is None and name in self.empty_plots:
+                    empty = await self.find_empty_plots([name])
+                    found = next(
+                        iter(checks.no_data_findings(empty, infos, names, "EN")), None
+                    )
             if found is None:
                 return (
-                    f"{name} is not unused and refers to no missing device, not deleted"
+                    f"{name} is not unused, refers to no missing device and is"
+                    " no plot or FileLog without data, not deleted"
                 )
             result = await fhem.sendCommandHash(
                 hash, f"CommandDelete(undef, {fhem.perlString(name)})"
@@ -1383,6 +1486,8 @@ class doctor(generic.FhemModule):
             return result
         if found["kind"] == "unused":
             self.logger.info(f"Deleted {name}, unused since {info.get('last', '')}")
+        elif found["kind"] == "no_data":
+            self.logger.info(f"Deleted {name}, {info.get('TYPE')} without data")
         else:
             self.logger.info(f"Deleted {name}, it referred to {found['detail']}")
         await self.check([name])
