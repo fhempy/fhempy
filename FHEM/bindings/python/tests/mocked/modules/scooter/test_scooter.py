@@ -93,10 +93,11 @@ class FakeNinebot(FakeClient):
         assert uuid == UART_TX
         if not self.powered:
             return
-        if data[:2] == b"\x5a\xa5":
-            self.buffer = data
-        else:
+        # encrypted continuation chunks can start with 5a a5 as well
+        if self.buffer or data[:2] == b"\x5a\xa5":
             self.buffer += data
+        else:
+            return
         if len(self.buffer) < self.buffer[2] + 13:
             return
         frame = bytes(self.crypto.decrypt(self.buffer))
@@ -280,6 +281,42 @@ async def test_ninebot_pairing_and_read():
     values = await protocol.read_values(transport, static=False)
     assert values["battery"] == 78
     assert "serial_number" not in values
+
+
+@pytest.mark.asyncio
+async def test_ninebot_chunk_starting_with_header():
+    """With this key an encrypted reply has a continuation chunk that starts
+    with 5a a5, it must not be taken as a new frame"""
+    await check_and_install_dependencies("scooter")
+    from fhempy.lib.scooter import protocol
+
+    scooter = FakeNinebot()
+    scooter.ble_key = bytes.fromhex("45dd891a75a8958fb9fba72463b7002e")
+    transport = protocol.NinebotTransport(scooter, logger, "NBScooter1234")
+    await transport.start()
+    await transport.login(pairing_timeout=5)
+    assert (await protocol.read_values(transport, static=False))["battery"] == 78
+
+
+def test_uart_reassembly_recovers_from_lost_chunk(mocker):
+    from fhempy.lib.scooter import protocol
+
+    transport = protocol.XiaomiPlainTransport(FakeClient(), logger)
+    frame = bytes([0x55, 0xAA, 30]) + bytes(range(33))
+    # continuation chunk that looks like a header
+    frame = frame[:20] + b"\x55\xaa" + frame[22:]
+    transport._on_uart(None, frame[:20])
+    transport._on_uart(None, frame[20:])
+    assert transport._frames.get_nowait() == frame
+
+    # the second chunk of a frame got lost, the next frame is still received
+    clock = mocker.patch.object(protocol.time, "monotonic", return_value=100.0)
+    transport._on_uart(None, frame[:20])
+    clock.return_value = 105.0
+    transport._on_uart(None, frame[:20])
+    transport._on_uart(None, frame[20:])
+    assert transport._frames.get_nowait() == frame
+    assert transport._frames.empty()
 
 
 @pytest.mark.asyncio
