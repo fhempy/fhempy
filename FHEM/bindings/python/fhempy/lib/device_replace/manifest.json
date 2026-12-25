@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "Replace device",
+    "description": "A new device takes over name, room, automations, plots and history of a broken one, also from another manufacturer, undo with one click",
+    "category": "tools",
+    "order": 12,
+    "name": "geraet_ersetzen",
+    "single": true,
+    "icon": "🔁"
+  }
+}

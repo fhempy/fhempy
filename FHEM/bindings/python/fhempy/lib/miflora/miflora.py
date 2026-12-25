@@ -1,124 +1,142 @@
-import functools
-import logging
+import asyncio
+import time
 
-import bluepy.btle
-import btlewrap
-from btlewrap import BluetoothBackendException
-from fhempy.lib.generic import FhemModule
-from miflora import miflora_poller
+from .. import fhem
+from ..ble_monitor.passive_sensor import PassiveSensor
+from ..core import bluetoothle
 
-from .. import fhem, utils
+# battery level (byte 0) and firmware version (from byte 2) of the Mi Flora,
+# the sensor doesn't send the battery in its advertisements
+BATTERY_FIRMWARE_UUID = "00001a02-0000-1000-8000-00805f9b34fb"
+CONNECT_TIMEOUT = 30
+# after a failed read try again in an hour
+BATTERY_RETRY = 3600
 
 
-class miflora(FhemModule):
+def parse_battery_firmware(data):
+    """(battery %, firmware) from the battery/firmware characteristic."""
+    data = bytes(data)
+    battery = data[0]
+    firmware = data[2:].split(b"\x00")[0].decode("ascii", "ignore").strip()
+    return battery, firmware
+
+
+class miflora(PassiveSensor):
+    """Xiaomi Mi Flora plant sensor (Flower care, HHCCJCY01).
+
+    Temperature, light, moisture and fertility come from the advertisements
+    of the sensor (shared Bluetooth scan of fhempy and ESPHome Bluetooth
+    proxies). Only battery and firmware need a short connection, once a day
+    (attr battery_interval)."""
+
+    READINGS = {
+        "temperature": "temperature",
+        "illuminance": "light",
+        "moisture": "moisture",
+        "conductivity": "fertility",
+    }
+    USAGE = "Usage: define mi_plant fhempy miflora <MAC>"
+
     def __init__(self, logger):
         super().__init__(logger)
-        self._errors = utils.ErrorLogger(logger)
-        self.hash = None
-        self.updateTask = None
-        self._poller = None
-        self._attr_update_interval = 1200
-        self._attr_hci_device = "hci0"
+        self._conn = None
+        self._battery_task = None
+        self._battery_due_at = 0
+        self._attr_poll_type = "interval"
+        self._attr_battery_interval = 24
 
-    # FHEM FUNCTION
-    async def Define(self, hash, args, argsh):
-        await super().Define(hash, args, argsh)
-        
-        self._attr_list = {
-            "update_interval": {"default": 1200, "format": "int"},
-            "hci_device": {"default": "hci0"},
-            "poll_type": {"default": "interval", "options": "interval,manual"},
+    def attr_config(self):
+        config = super().attr_config()
+        config["poll_type"] = {
+            "default": "interval",
+            "options": "interval,manual",
+            "help": "manual: readings are only written with set update.",
         }
-        await self.set_attr_config(self._attr_list)
-        self._set_list = {"update": {}}
-        await self.set_set_config(self._set_list)
-        
-        if len(args) < 4:
-            return "Usage: define mi_plant fhempy miflora <MAC>"
+        config["battery_interval"] = {
+            "default": 24,
+            "format": "int",
+            "help": "Connect every this many hours to read battery and "
+            "firmware, 0 = never.",
+        }
+        return config
 
-        self._address = args[3]
-        hash["MAC"] = args[3]
-        self.logger.debug(f"Define miflora: {self._address}")
+    async def Define(self, hash, args, argsh):
+        self._battery_due_at = 0
+        ret = await super().Define(hash, args, argsh)
+        if ret:
+            return ret
+        await self.set_set_config({"update": {}})
 
-        self._poller = miflora_poller.MiFloraPoller(
-            self._address,
-            btlewrap.BluepyBackend,
-            cache_timeout=60,
-            adapter=self._attr_hci_device,
-        )
+    async def Undefine(self, hash):
+        ret = await super().Undefine(hash)
+        if self._conn is not None:
+            try:
+                await self._conn.disconnect()
+            except Exception:
+                self.logger.debug("Failed to disconnect", exc_info=True)
+        return ret
 
-        if self.updateTask:
-            self.updateTask.cancel()
-        self.updateTask = self.create_async_task(self.update_task())
-
-    async def update_task(self):
-        while True:
-            await self.do_update()
-            await self._errors.wait(self._attr_update_interval)
-
-    async def do_update(self):
-        self.logger.debug("Run update task")
-        try:
-            # name
-            name = await utils.run_blocking(functools.partial(self._poller.name))
-            await fhem.readingsSingleUpdateIfChanged(self.hash, "name", name, 1)
-            # firmware_version
-            firmware_version = await utils.run_blocking(
-                functools.partial(self._poller.firmware_version)
-            )
-            await fhem.readingsSingleUpdateIfChanged(
-                self.hash, "firmware", firmware_version, 1
-            )
-            for param in (
-                "temperature",
-                "light",
-                "moisture",
-                "conductivity",
-                "battery",
-            ):
-                # param
-                param_val = await utils.run_blocking(
-                    functools.partial(self._poller.parameter_value, param)
-                )
-                if param == "conductivity":
-                    param = "fertility"
-                await fhem.readingsSingleUpdateIfChanged(self.hash, param, param_val, 1)
-            await fhem.readingsSingleUpdateIfChanged(self.hash, "presence", "online", 1)
-            await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "online", 1)
-            self._errors.success()
-        except Exception:
-            self._errors.failed(f"Failed to get updates from miflora {self._address}")
-            await fhem.readingsSingleUpdateIfChanged(
-                self.hash, "presence", "offline", 1
-            )
-            await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "offline", 1)
+    def auto_update(self):
+        return self._attr_poll_type != "manual"
 
     async def set_update(self, hash, params):
-        self.create_async_task(self.do_update())
+        await self.flush()
+        self._battery_due_at = 0
+        self._read_battery_if_due()
 
-    async def set_attr_update_interval(self, hash):
-        await fhem.readingsSingleUpdateIfChanged(
-            self.hash, "update_interval", str(self._attr_update_interval), 1
+    def advertisement_received(self):
+        self._read_battery_if_due()
+
+    def _read_battery_if_due(self):
+        if self._attr_battery_interval <= 0:
+            return
+        if time.monotonic() < self._battery_due_at:
+            return
+        if self._battery_task is not None and not self._battery_task.done():
+            return
+        self._battery_task = self.create_async_task(self._read_battery())
+
+    def _adapter(self):
+        """None (best signal, also proxies) unless another adapter is set."""
+        if self._attr_hci_device in ("", "hci0", "0"):
+            return None
+        return self._attr_hci_device
+
+    async def _read_battery(self):
+        self._battery_due_at = time.monotonic() + BATTERY_RETRY
+        self._conn = bluetoothle.BluetoothLE(
+            self.logger,
+            self.hash,
+            self._address,
+            reconnect=False,
+            adapter=self._adapter(),
         )
-        if self.updateTask:
-            self.updateTask.cancel()
-        self.updateTask = self.create_async_task(self.update_task())
+        try:
+            await self._conn.connect_once(CONNECT_TIMEOUT, max_retries=1)
+            if not self._conn.is_connected:
+                self.logger.debug("Battery not read, sensor not reachable")
+                return
+            data = await self._conn.client.read_gatt_char(BATTERY_FIRMWARE_UUID)
+            battery, firmware = parse_battery_firmware(data)
+            await fhem.readingsBeginUpdate(self.hash)
+            await fhem.readingsBulkUpdateIfChanged(self.hash, "battery", battery)
+            if firmware:
+                await fhem.readingsBulkUpdateIfChanged(self.hash, "firmware", firmware)
+            await fhem.readingsEndUpdate(self.hash, 1)
+            self._battery_due_at = time.monotonic() + self._attr_battery_interval * 3600
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self.logger.debug("Failed to read the battery", exc_info=True)
+        finally:
+            try:
+                await self._conn.disconnect()
+            except Exception:
+                self.logger.debug("Failed to disconnect", exc_info=True)
 
     async def set_attr_poll_type(self, hash):
-        if self._attr_poll_type == "manual":
-            if self.updateTask:
-                self.updateTask.cancel()
-                self.updateTask = None
-        elif self._attr_poll_type == "interval":
-            if self.updateTask is None:
-                self.updateTask = self.create_async_task(self.update_task())
-        return
+        if self.auto_update():
+            await self.flush()
 
-    async def set_attr_hci_device(self, hash):
-        self.logger.debug("attr change of hci device")
-        self._poller = miflora_poller.MiFloraPoller(
-            self._address,
-            btlewrap.BluepyBackend,
-            cache_timeout=60,
-            adapter=self._attr_hci_device,
-        )
+    def set_attr_battery_interval(self, hash):
+        self._battery_due_at = 0

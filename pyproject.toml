@@ -107,8 +107,6 @@ luma_led-matrix = "==1.9.0"
 lxml = "==6.2.1"
 # meross-iot = "==0.4.10.4"
 miauth = "==0.9.7"
-miflora = "==0.7.2"
-mitemp-bt = "==0.0.5"
 mytoyota = "==2.2.2"
 opencv-python-headless = "==5.1.0.95"
 # tuya-iot-py-sdk and tuya-device-sharing-sdk use the paho-mqtt 1.x API

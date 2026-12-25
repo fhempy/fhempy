@@ -236,6 +236,15 @@
   "icon": "🩺"
  },
  {
+  "id": "device_replace",
+  "title": "Replace device",
+  "description": "A new device takes over name, room, automations, plots and history of a broken one, also from another manufacturer, undo with one click",
+  "category": "tools",
+  "name": "geraet_ersetzen",
+  "single": true,
+  "icon": "🔁"
+ },
+ {
   "id": "notifications",
   "title": "Notifications",
   "description": "Notification center in FHEMWEB: updates, problems and hints of all modules with a button, e.g. a new Zigbee2MQTT version with Update button",
@@ -638,7 +647,7 @@
  {
   "id": "mitemp",
   "title": "Xiaomi temperature sensor",
-  "description": "Xiaomi BLE temperature/humidity sensor",
+  "description": "Xiaomi BLE temperature/humidity sensor MJ_HT_V1, values from the shared Bluetooth scan (also via ESPHome Bluetooth proxies)",
   "category": "bt",
   "name": "mi_temp",
   "logo": "xiaomi.png",
@@ -773,7 +782,7 @@
  {
   "id": "miflora",
   "title": "Xiaomi plant sensor",
-  "description": "Xiaomi Mi Flora plant sensor",
+  "description": "Xiaomi Mi Flora plant sensor, values from the shared Bluetooth scan (also via ESPHome Bluetooth proxies), battery once a day",
   "category": "bt",
   "name": "mi_plant",
   "logo": "xiaomi.png",

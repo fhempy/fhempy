@@ -13,6 +13,7 @@ Utility community.
 import asyncio
 import secrets
 import struct
+import time
 
 UART_TX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"  # write
 UART_RX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"  # notify
@@ -131,6 +132,11 @@ REGISTERS = [
 ]
 
 
+FRAME_HEADERS = (b"\x55\xaa", b"\x55\xab", b"\x5a\xa5")
+# chunks of one frame arrive within milliseconds
+CHUNK_GAP = 1.0
+
+
 def crc16(data):
     return struct.pack("<H", ~sum(data) & 0xFFFF)
 
@@ -143,22 +149,34 @@ class Transport:
         self.client = client
         self.logger = logger
         self._buffer = bytearray()
+        self._last_chunk = 0.0
         self._frames = asyncio.Queue()
 
     async def start(self):
         await self.client.start_notify(UART_RX, self._on_uart)
 
     def _on_uart(self, _char, data):
-        if data[:2] in (b"\x55\xaa", b"\x55\xab", b"\x5a\xa5"):
-            self._buffer = bytearray(data)
-        else:
-            self._buffer += data
-        if len(self._buffer) >= 3 and len(self._buffer) >= self._frame_length(
-            self._buffer
-        ):
-            frame = bytes(self._buffer)
+        now = time.monotonic()
+        if self._buffer and now - self._last_chunk > CHUNK_GAP:
+            # the rest of the pending frame got lost, don't wait for it forever
+            self.logger.debug(f"Dropping incomplete frame {self._buffer.hex()}")
             self._buffer = bytearray()
-            self._frames.put_nowait(frame)
+        self._last_chunk = now
+        # Only a chunk that arrives while no frame is pending starts a new
+        # frame. Encrypted continuation chunks can start with header bytes.
+        if self._buffer or data[:2] in FRAME_HEADERS:
+            self._buffer += data
+        else:
+            self.logger.debug(f"Ignoring data outside of a frame {bytes(data).hex()}")
+            return
+        while len(self._buffer) >= 3:
+            length = self._frame_length(self._buffer)
+            if len(self._buffer) < length:
+                return
+            self._frames.put_nowait(bytes(self._buffer[:length]))
+            self._buffer = self._buffer[length:]
+            if self._buffer[:2] not in FRAME_HEADERS:
+                self._buffer = bytearray()
 
     async def _write(self, data, chunk=20):
         for i in range(0, len(data), chunk):

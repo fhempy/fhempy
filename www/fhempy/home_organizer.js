@@ -1,7 +1,7 @@
 /* Rooms (fhempy home_organizer): rooms of the home, technical groups and
    devices without room on one page. Devices are dragged into rooms (or
    tapped and then the room is tapped), their technical rooms stay. */
-/* global FW_cmd, FW_root, $ */
+/* global fhempyPageApi, $ */
 function fhempyRooms(device) {
   "use strict";
   var T = {
@@ -34,47 +34,17 @@ function fhempyRooms(device) {
   };
   var ICON = { light: "💡", dimmer: "💡", blind: "🪟", thermostat: "🌡️", switch: "🔌", outlet: "🔌", contact: "🚪", motion: "🏃",
     temperature: "🌡️", humidity: "💧", media: "🎵", lock: "🔒", fan: "🌀", smoke: "🔥", water: "💧", inputs: "🎛️" };
+  var api = fhempyPageApi(device), call = api.call;
   var root = $("#fhempyRooms");
   var data = null, lang = "EN", chosen = null;
 
   function tr() { return T[lang] || T.EN; }
   function fmt(text, values) { return text.replace(/\{(\w)\}/g, function (m, k) { return values[k] !== undefined ? values[k] : m; }); }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
-  function b64(obj) {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-  function call(cmd, cb) {
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (answer) {
-      var parsed;
-      try { parsed = JSON.parse(answer); } catch (e) { parsed = { error: answer }; }
-      cb(parsed);
-    });
-  }
   function load() { call("get " + device + " overview", show); }
-  // FHEM answers a set empty when fhempy needs longer than 50 ms, the result
-  // is fetched with get reply <rid> then
   function apply(ops) {
     root.addClass("busy");
-    var rid = Math.random().toString(36).slice(2);
-    var tries = 0;
-    function poll() {
-      call("get " + device + " reply " + rid, function (res) {
-        if (res.pending && ++tries < 80) { setTimeout(poll, 250); return; }
-        show(res.pending ? { error: "FHEM did not answer" } : res);
-      });
-    }
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + device + " apply " + b64({ ops: ops, rid: rid })) + "&XHR=1", function (answer) {
-      var parsed = null;
-      try { parsed = JSON.parse(answer); } catch (e) { parsed = null; }
-      if (parsed && parsed.rooms) {
-        call("get " + device + " reply " + rid, function () { /* drop the stored copy */ });
-        show(parsed);
-      } else if (answer && String(answer).trim() && !parsed) {
-        show({ error: String(answer) });
-      } else {
-        poll();
-      }
-    });
+    api.apply({ ops: ops }, show);
   }
 
   function css() {
