@@ -453,7 +453,8 @@ async def test_a_restart_during_the_check_waits_again(fake, mocker):
     await asyncio.sleep(0.05)
     assert not device.check["done"] and fake.listening == []
     # the start is over
-    device._quiet_until = device.check["grace"] = 0
+    device._quiet_until = 0
+    device.check["started"] -= 300
     device._wake.set()
     await wait_for(lambda: device.check["done"])
     await device.Undefine(device.hash)
