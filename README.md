@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 99 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 100 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -256,7 +256,7 @@ Click a category to see its modules. Each module's README explains its options, 
 </details>
 
 <details>
-<summary><b>🧰 Information & tools</b> (35)</summary>
+<summary><b>🧰 Information & tools</b> (36)</summary>
 
 |Module | Description|
 |-------|------------|
