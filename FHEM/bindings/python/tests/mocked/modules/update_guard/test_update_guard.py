@@ -349,7 +349,7 @@ async def test_everything_fine(fake, mocker):
     await wait_for(lambda: fake.published)
     title, _, fields = fake.published[-1]
     assert "everything is fine" in title["EN"] and fields["level"] == "info"
-    assert "ok       Plug" in await device.get_report(None, {})
+    assert "ok       Plug" in device.get_report(None, {})
     await device.Undefine(device.hash)
 
     # a normal restart doesn't check or notify again
@@ -384,11 +384,11 @@ async def test_problem_reconnect_and_rollback(fake, mocker):
 
     # connect again: the device works
     fake.rows["Plug"] = row(now + 10)
-    await device.set_reconnect(None, {})
+    device.set_reconnect(None, {})
     await wait_for(lambda: device.check["done"])
     assert any("IOWrite" in c and "'Define'" in c for c in fake.commands)
     assert readings["state"] == "ok"
-    assert "No fhempy device" in await device.set_reconnect(None, {})
+    assert "No fhempy device" in device.set_reconnect(None, {})
 
     fake.commands.clear()
     await device.set_rollback(None, {})
@@ -406,7 +406,7 @@ async def test_problem_reconnect_and_rollback(fake, mocker):
 async def test_check_by_hand_and_delete(fake, mocker):
     device = await define(mocker, "2.40.0")
     fake.rows = {"Plug": row(time.time() - 30)}
-    await device.set_check(None, {})
+    device.set_check(None, {})
     await wait_for(lambda: mock_fhem.readings[NAME]["state"] == "checking")
     assert device.check["kind"] == "manual" and not device.can_rollback()
     # not known for a day yet: only checked for errors

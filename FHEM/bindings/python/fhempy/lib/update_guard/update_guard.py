@@ -462,23 +462,26 @@ class update_guard(generic.FhemModule):
             if check is None or check["done"]:
                 await self._wake.wait()
                 self._wake.clear()
-                continue
-            # nothing is asked while the devices start
-            start_time = check["started"] + check["grace"] - time.time()
-            if start_time > 0:
-                await self.wait(start_time)
-                if self.check is check:
-                    self.extend_grace()
-                continue
-            if not await self.decide():
-                await asyncio.sleep(RETRY_DELAY)
-                continue
-            if self.check is not check or check["done"]:
-                continue
-            now = time.time()
-            if await self.wait(max(1, watch.next_wake(check, now) - now)):
-                # several events at once: read and write once
-                await asyncio.sleep(EVENT_DELAY)
+            else:
+                await self.check_step(check)
+
+    async def check_step(self, check):
+        # nothing is asked while the devices start
+        start_time = check["started"] + check["grace"] - time.time()
+        if start_time > 0:
+            await self.wait(start_time)
+            if self.check is check:
+                self.extend_grace()
+            return
+        if not await self.decide():
+            await asyncio.sleep(RETRY_DELAY)
+            return
+        if self.check is not check or check["done"]:
+            return
+        now = time.time()
+        if await self.wait(max(1, watch.next_wake(check, now) - now)):
+            # several events at once: read and write once
+            await asyncio.sleep(EVENT_DELAY)
 
     async def wait(self, seconds):
         """until something happened (True) or the time is over (False)"""
@@ -660,7 +663,7 @@ class update_guard(generic.FhemModule):
 
     # --- commands ------------------------------------------------------------
 
-    async def set_check(self, hash, params):
+    def set_check(self, hash, params):
         self.create_async_task(self.manual_check())
 
     async def manual_check(self):
@@ -668,7 +671,7 @@ class update_guard(generic.FhemModule):
             self.start_check(time.time(), "manual", __version__)
             await self.publish()
 
-    async def set_reconnect(self, hash, params):
+    def set_reconnect(self, hash, params):
         names = self.problem_fhempy_devices()
         if not names:
             return "No fhempy device with a problem since the update."
@@ -714,7 +717,7 @@ class update_guard(generic.FhemModule):
         )
         self.create_async_task(fhem.sendCommandHash(self.hash, cmd))
 
-    async def get_report(self, hash, params):
+    def get_report(self, hash, params):
         lines = [self.result_text(self.lang)]
         if self.check is None:
             return lines[0]
@@ -731,7 +734,7 @@ class update_guard(generic.FhemModule):
             lines.append(f"{'skipped':8} {name} ({reason})")
         return "\n".join(lines)
 
-    async def get_learned(self, hash, params):
+    def get_learned(self, hash, params):
         lines = []
         for name, item in sorted(self.learner.devices.items()):
             if not watch.is_device(name, item):

@@ -233,49 +233,37 @@ def plan(devices, started, grace, interval, ignore=None):
     return {"devices": items, "skipped": skipped}
 
 
+def decide_device(item, row, started, now):
+    """(status, error text) of a device which didn't report yet"""
+    bad = is_bad(row)
+    if row["t"] > started and not bad:
+        return OK, ""
+    error = error_text(row)
+    if error == item["error_before"] and not bad:
+        # an old error text, not the reason
+        error = ""
+    if now < item["deadline"]:
+        return WAITING, error
+    if bad:
+        return ERROR, error
+    return (SILENT, error) if item["value"] else (OK, "")
+
+
 def evaluate(check, rows, now, queried=()):
     """rows: current sample of the devices which didn't report yet (queried:
-    the names asked for, a name without row was deleted).
-    Returns the names whose status changed."""
-    changed = []
+    the names asked for, a name without row was deleted). Deleted and
+    disabled devices are dropped from the check."""
     started = check["started"]
-    for name, item in list(check["devices"].items()):
-        if item["status"] == OK:
-            continue
+    devices = {}
+    for name, item in check["devices"].items():
         row = rows.get(name)
-        if row is None:
-            if name in queried:
-                # deleted in the meantime
-                del check["devices"][name]
-                changed.append(name)
-            continue
-        if row.get("disabled"):
-            # switched off by the user
-            del check["devices"][name]
-            changed.append(name)
-            continue
-        bad = is_bad(row)
-        error = error_text(row)
-        if error == item.get("error_before") and not bad:
-            # an old error text, not the reason
-            error = ""
-        if row["t"] > started and not bad:
-            status = OK
-        elif now >= item["deadline"]:
-            if bad:
-                status = ERROR
-            else:
-                status = SILENT if item["value"] else OK
-        else:
-            status = WAITING
-        if status == OK:
-            error = ""
-            item["reported"] = row["t"] > started
-        if status != item["status"] or error != item.get("error", ""):
-            item["status"] = status
-            item["error"] = error
-            changed.append(name)
-    return changed
+        if item["status"] == OK or (row is None and name not in queried):
+            devices[name] = item
+        elif row is not None and not row.get("disabled"):
+            item["status"], item["error"] = decide_device(item, row, started, now)
+            item["reported"] = item["status"] == OK and row["t"] > started
+            devices[name] = item
+    check["devices"] = devices
 
 
 def summary(check):

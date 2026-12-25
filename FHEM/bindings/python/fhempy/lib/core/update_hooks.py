@@ -47,7 +47,7 @@ async def _call(callback, target):
 async def before_update(target):
     if not _callbacks:
         return
-    tasks = [asyncio.ensure_future(_call(cb, target)) for cb in list(_callbacks)]
+    tasks = [asyncio.ensure_future(_call(cb, target)) for cb in _callbacks]
     _, pending = await asyncio.wait(tasks, timeout=TIMEOUT)
     for task in pending:
         logger.warning("Callback before the update took too long, update goes on")
