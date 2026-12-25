@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 97 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 98 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -255,7 +255,7 @@ Click a category to see its modules. Each module's README explains its options, 
 </details>
 
 <details>
-<summary><b>🧰 Information & tools</b> (33)</summary>
+<summary><b>🧰 Information & tools</b> (34)</summary>
 
 |Module | Description|
 |-------|------------|
@@ -271,6 +271,7 @@ Click a category to see its modules. Each module's README explains its options, 
 |[github_backup](FHEM/bindings/python/fhempy/lib/github_backup/)|Backup FHEM config to GitHub|
 |[github_restore](FHEM/bindings/python/fhempy/lib/github_restore/)|Restore FHEM config from GitHub|
 |[habits](FHEM/bindings/python/fhempy/lib/habits/README.md)|Learns what you switch by hand (e.g. light on with the motion sensor) and suggests it as automation after 3 times in a row|
+|[house_ghost](FHEM/bindings/python/fhempy/lib/house_ghost/README.md)|House Ghost: smart home game, a ghost hides in a room, lamps flicker and the speaker gives hints, find it and catch it with a small light task, every lamp is back as before afterwards|
 |[home_organizer](FHEM/bindings/python/fhempy/lib/home_organizer/README.md)|Rooms: sets up the rooms of the home in one page, tells technical groups (Zigbee, MQTT2_DEVICE, Logs) apart, devices by drag and drop, the dashboard shows only real rooms|
 |[ikos](FHEM/bindings/python/fhempy/lib/ikos/README.md)|Check prices for Ikos resorts|
 |[mcp_server](FHEM/bindings/python/fhempy/lib/mcp_server/README.md)|Control FHEM with AI apps (Claude, LM Studio...), the AI can also create automations for you|

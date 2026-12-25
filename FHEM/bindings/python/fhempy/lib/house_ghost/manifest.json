@@ -1,0 +1,12 @@
+{
+  "requirements": [],
+  "installer": {
+    "title": "House Ghost",
+    "description": "Smart home game: a ghost hides in one of your rooms, lights flicker and the speaker gives hints, find it and catch it with a small light task",
+    "category": "tools",
+    "order": 60,
+    "name": "hausgeist",
+    "single": true,
+    "icon": "👻"
+  }
+}
