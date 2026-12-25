@@ -798,6 +798,15 @@
   ]
  },
  {
+  "id": "house_ghost",
+  "title": "House Ghost",
+  "description": "Smart home game: a ghost hides in one of your rooms, lights flicker and the speaker gives hints, find it and catch it with a small light task",
+  "category": "tools",
+  "name": "hausgeist",
+  "single": true,
+  "icon": "👻"
+ },
+ {
   "id": "object_detection",
   "title": "Object detection",
   "description": "TensorFlow Lite object detection in camera streams or images",
