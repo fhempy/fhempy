@@ -677,7 +677,7 @@
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
     devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), quiet: {},
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
-    byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
+    byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], watch: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
   };
   function fhemUrl(query) { return root + (query || ""); }
   function noAnswer(kind) { var e = new Error(kind); e.fhth = kind; return e; }
@@ -1400,7 +1400,7 @@
     var covered = {};
     rooms.forEach(function (r) { (S.byRoom[r.name] || []).forEach(function (n) { covered[n] = 1; }); });
     var shown = [S.tiles.inside, S.tiles.outside].map(function (x) { return String(x || "").split(":")[0]; });
-    S.favorites.concat(shown, S.detail ? [S.detail] : []).forEach(function (n) { if (S.devices[n] && !covered[n]) parts.push(n); });
+    S.favorites.concat(shown, S.detail ? [S.detail] : [], S.watch).forEach(function (n) { if (S.devices[n] && !covered[n]) parts.push(n); });
     return parts.join(",") || ".*";
   }
   function listen(filter) {
@@ -2046,13 +2046,15 @@
     dsiAsked[name] = 1;
     if (dsiWanted.push(name) === 1) setTimeout(loadDsi, 0);
   }
+  function stateCells(names) {
+    // not with map: Perl in devStateIcon may write to $_, a name of the list then
+    return cmd("{ my @c;; foreach my $d (qw(" + names.join(" ") + ")) { push(@c, $defs{$d} ? (FW_devState($d, ''))[2] : '') } toJSON(\\@c) }").then(function (text) { return JSON.parse(text); });
+  }
   function loadDsi() {
     var names = dsiWanted.filter(function (n) { return /^[A-Za-z0-9._]+$/.test(n); });
     dsiWanted = [];
     if (!names.length) return;
-    // not with map: Perl in devStateIcon may write to $_, a name of the list then
-    cmd("{ my @c;; foreach my $d (qw(" + names.join(" ") + ")) { push(@c, $defs{$d} ? (FW_devState($d, ''))[2] : '') } toJSON(\\@c) }").then(function (text) {
-      var cells = JSON.parse(text);
+    stateCells(names).then(function (cells) {
       names.forEach(function (n, i) {
         if (!S.devices[n] || DSI[n] || !cells[i] || typeof cells[i] !== "string") return;
         var cell = el("td", { informId: n });
@@ -6584,15 +6586,49 @@
         '<td class="nm">' + nameOf(n, d) + '</td><td class="ty">' + esc(d.type) + '</td><td class="ro">' + esc(String(d.room).replace(/,/g, ", ")) + '</td><td class="st">' + (d.I ? esc(stateText(d).slice(0, 120)) : "") + "</td></tr>";
     };
     // the first screen at once, the long rest right after it
-    var added = 0, visit = S.visit;
+    var added = 0, visit = S.visit, trs = {};
+    /* The rooms are live on every page. The other devices only get into the live
+       channel while they are on the screen: FHEM has work with every event of a
+       device in there, and this list has all of them. */
+    var near = {}, sightTimer = 0, sight = window.IntersectionObserver && new window.IntersectionObserver(function (list) {
+      list.forEach(function (x) { var n = x.target.getAttribute("data-name"); if (x.isIntersecting) near[n] = 1; else delete near[n]; });
+      clearTimeout(sightTimer);
+      sightTimer = setTimeout(watchNear, 250);
+    }, { rootMargin: "300px 0px" });
+    var watchNear = function () {
+      if (S.visit !== visit) { sight.disconnect(); return; }
+      var home = {};
+      homeRooms().forEach(function (r) { (S.byRoom[r.name] || []).forEach(function (n) { home[n] = 1; }); });
+      var out = Object.keys(near).filter(function (n) { return S.devices[n] && !home[n]; }).sort(), fresh = out.filter(function (n) { return S.watch.indexOf(n) < 0; });
+      if (!fresh.length) return;
+      S.watch = out;
+      listen(homeFilter());
+      // what they missed until now
+      jsonlist(fresh.join(",") + " STATE").then(function (res) {
+        var late = res.map(function (r) {
+          var d = S.devices[r.Name], now = (r.Internals || {}).STATE;
+          if (!d || now === undefined || String(d.I.STATE) === String(now)) return "";
+          d.I.STATE = now;
+          touch(r.Name);
+          return r.Name;
+        }).filter(function (n) { return n && trs[n] && q(".st", trs[n]).hasAttribute("informId"); });
+        return late.length && stateCells(late).then(function (cells) { late.forEach(function (n, i) { if (typeof cells[i] === "string") q(".st", trs[n]).innerHTML = cells[i]; }); });
+      }).catch(function () { return null; });
+    };
     var add = function (count) {
       var part = names.slice(added, added + count);
       added += part.length;
       tbody.insertAdjacentHTML("beforeend", part.map(rowOf).join(""));
+      part.forEach(function (n, i) { var tr = tbody.rows[added - part.length + i]; trs[n] = tr; if (sight) sight.observe(tr); });
       if (!content) return;
       qa("tr[data-name]", tbody).slice(-part.length).forEach(function (tr) {
         var row = rows[tr.getAttribute("data-name")], cell = row && row.querySelector("td[informId]"), st = q(".st", tr);
-        if (cell) { st.textContent = ""; st.appendChild(cell.firstElementChild || cell); }
+        if (!cell) return;
+        // with its informId FHEMWEB keeps the cell up to date here
+        st.textContent = "";
+        while (cell.firstChild) st.appendChild(cell.firstChild);
+        st.setAttribute("informId", cell.getAttribute("informId"));
+        cell.removeAttribute("informId");
       });
       if (picking) picking.mark();
     };
@@ -6643,9 +6679,12 @@
       if (tr && !e.target.closest("a")) go(detailUrl(tr.getAttribute("data-name")));
     });
     if (begin.on) pickMode();
-    // without the cells of FHEMWEB the state is written here
-    if (!content) S.listeners.push(function (names) {
-      qa("tr[data-name]", tbody).forEach(function (tr) { var n = tr.getAttribute("data-name"); if (names[n] && S.devices[n]) setText(q(".st", tr), stateText(S.devices[n]).slice(0, 120)); });
+    // without the cell of FHEMWEB the state is written here
+    S.listeners.push(function (names) {
+      Object.keys(names).forEach(function (n) {
+        var st = trs[n] && S.devices[n] && q(".st", trs[n]);
+        if (st && !st.hasAttribute("informId")) setText(st, stateText(S.devices[n]).slice(0, 120));
+      });
     });
     if (!content) return;
     content.classList.add("fhth-keep-hidden");
@@ -6996,6 +7035,7 @@
     S.onHold = null;
     S.listeners = [];
     S.eventListeners = [];
+    S.watch = [];
     S.timers.forEach(clearInterval);
     S.timers = [];
     S.redraw = S.onPageClick = S.arrange = S.drag = null;
