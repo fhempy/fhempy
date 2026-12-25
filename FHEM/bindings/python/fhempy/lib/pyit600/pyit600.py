@@ -187,6 +187,37 @@ class pyit600(generic.FhemModule):
                             ).group(1)
                             name = name.replace(" ", "")
                             name = name.replace("'", "")
+                            status = re.search(
+                                "available=(.+?),",
+                                str(climate_devices.get(climate_device_id)),
+                            ).group(1)
+
+                            if (
+                                name == "unknown"
+                                or self._attr_readings_device_id == "on"
+                            ):
+                                await fhem.readingsSingleUpdate(
+                                    self.hash,
+                                    climate_device_id + "_available",
+                                    status,
+                                    1,
+                                )
+                            else:
+                                await fhem.readingsSingleUpdate(
+                                    self.hash, name + "_available", status, 1
+                                )
+                        except AttributeError:
+                            _LOGGER.info(
+                                f"Error on reading device name or available status!"
+                            )
+
+                        try:
+                            name = re.search(
+                                "name=" "(.+?)" ",",
+                                str(climate_devices.get(climate_device_id)),
+                            ).group(1)
+                            name = name.replace(" ", "")
+                            name = name.replace("'", "")
                             curtemp = re.search(
                                 "current_temperature=(.+?),",
                                 str(climate_devices.get(climate_device_id)),
@@ -314,6 +345,37 @@ class pyit600(generic.FhemModule):
                                 climate_device_id,
                                 climate_devices.get(climate_device_id),
                                 1,
+                            )
+
+                        try:
+                            name = re.search(
+                                "name=" "(.+?)" ",",
+                                str(climate_devices.get(climate_device_id)),
+                            ).group(1)
+                            name = name.replace(" ", "")
+                            name = name.replace("'", "")
+                            status = re.search(
+                                "available=(.+?),",
+                                str(climate_devices.get(climate_device_id)),
+                            ).group(1)
+
+                            if (
+                                name == "unknown"
+                                or self._attr_readings_device_id == "on"
+                            ):
+                                await fhem.readingsSingleUpdateIfChanged(
+                                    self.hash,
+                                    climate_device_id + "_available",
+                                    status,
+                                    1,
+                                )
+                            else:
+                                await fhem.readingsSingleUpdateIfChanged(
+                                    self.hash, name + "_available", status, 1
+                                )
+                        except AttributeError:
+                            _LOGGER.info(
+                                f"Error on reading device name or available status!"
                             )
 
                         try:
