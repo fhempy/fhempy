@@ -122,11 +122,11 @@ class PassiveSensor(generic.FhemModule):
             await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "online", 1)
             if self.auto_update() and self._flush_due():
                 await self.flush()
-            await self.advertisement_received()
+            self.advertisement_received()
         except Exception:
             self.logger.exception("Failed to update readings")
 
-    async def advertisement_received(self):
+    def advertisement_received(self):
         """Hook for subclasses, called after every advertisement."""
 
     def auto_update(self):
@@ -176,7 +176,7 @@ class PassiveSensor(generic.FhemModule):
         )
         self._schedule_offline()
 
-    async def set_attr_hci_device(self, hash):
+    def set_attr_hci_device(self, hash):
         if self.blemonitor is None:
             return
         self._unregister()

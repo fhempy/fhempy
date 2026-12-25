@@ -84,7 +84,7 @@ class miflora(PassiveSensor):
         self._battery_due_at = 0
         self._read_battery_if_due()
 
-    async def advertisement_received(self):
+    def advertisement_received(self):
         self._read_battery_if_due()
 
     def _read_battery_if_due(self):
@@ -138,5 +138,5 @@ class miflora(PassiveSensor):
         if self.auto_update():
             await self.flush()
 
-    async def set_attr_battery_interval(self, hash):
+    def set_attr_battery_interval(self, hash):
         self._battery_due_at = 0
