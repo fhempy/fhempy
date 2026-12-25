@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 98 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 99 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -255,7 +255,7 @@ Click a category to see its modules. Each module's README explains its options, 
 </details>
 
 <details>
-<summary><b>🧰 Information & tools</b> (34)</summary>
+<summary><b>🧰 Information & tools</b> (35)</summary>
 
 |Module | Description|
 |-------|------------|
@@ -287,6 +287,7 @@ Click a category to see its modules. Each module's README explains its options, 
 |[system_monitor](FHEM/bindings/python/fhempy/lib/system_monitor/README.md)|CPU load, temperature, real clock history, memory, SD card and the processes which use the CPU, warnings for heat, under-voltage and a full disk; replaces SYSMON without forking FHEM, also on fhempy peers|
 |[system_update](FHEM/bindings/python/fhempy/lib/system_update/README.md)|Keeps the Raspberry Pi up to date: security updates every night, backup before and health check after each update, critical packages only on your click|
 |[timeline](FHEM/bindings/python/fhempy/lib/timeline/README.md)|What happened at home, e.g. during the holidays: all events as readable story per day, without technical noise|
+|[update_guard](FHEM/bindings/python/fhempy/lib/update_guard/README.md)|Checks after each fhempy update whether all devices still work, tells which ones don't and why, with buttons to connect them again or go back to the previous version|
 |[voice_assistant](FHEM/bindings/python/fhempy/lib/voice_assistant/README.md)|Talk to FHEM by voice or text: questions, switching and automations with Gemini, Claude or Ollama, microphone button in FHEMWEB and the dashboard|
 |[websitetests](FHEM/bindings/python/fhempy/lib/websitetests/)|Do some basic website checks|
 |[wienerlinien](FHEM/bindings/python/fhempy/lib/wienerlinien/README.md)|Wiener Linien departure times|

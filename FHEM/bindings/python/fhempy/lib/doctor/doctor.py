@@ -46,6 +46,7 @@ TOOL_FHEMPY = {
     "notifications",
     "mcp_server",
     "system_update",
+    "update_guard",
     "github_backup",
     "github_restore",
     "wireguard",
