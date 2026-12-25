@@ -1,7 +1,7 @@
 /* Replace a device (fhempy device_replace): three steps, old device, new
    device, check and replace. Everything technical is in small grey text,
    the decisions are in plain words. */
-/* global FW_cmd, FW_root, $ */
+/* global fhempyPageApi, $ */
 function fhempyReplace(device) {
   "use strict";
   var T = {
@@ -66,6 +66,7 @@ function fhempyReplace(device) {
         color_temperature: "Color temperature", water: "Water", smoke: "Smoke" }
     }
   };
+  var api = fhempyPageApi(device), call = api.call, apply = api.apply;
   var root = $("#fhempyReplace");
   var lang = "EN", list = null, old = null, cand = null, prev = null, choice = {}, cmds = {}, showMore = false, last = null;
 
@@ -73,41 +74,6 @@ function fhempyReplace(device) {
   function fmt(text, v) { return text.replace(/\{(\w)\}/g, function (m, k) { return v[k] !== undefined ? v[k] : m; }); }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
   function label(d) { return d.alias || d.name; }
-  function b64(obj) {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-  function call(cmd, cb) {
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (answer) {
-      var parsed;
-      try { parsed = JSON.parse(answer); } catch (e) { parsed = { error: answer || "?" }; }
-      cb(parsed);
-    });
-  }
-  // FHEM answers a set empty when fhempy needs longer than 50 ms, the
-  // result is fetched with get reply <rid> then
-  function apply(data, cb) {
-    var rid = Math.random().toString(36).slice(2), tries = 0;
-    data.rid = rid;
-    function poll() {
-      call("get " + device + " reply " + rid, function (res) {
-        if (res.pending && ++tries < 240) { setTimeout(poll, 250); return; }
-        cb(res.pending ? { error: "FHEM did not answer" } : res);
-      });
-    }
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + device + " apply " + b64(data)) + "&XHR=1", function (answer) {
-      var parsed = null;
-      try { parsed = JSON.parse(answer); } catch (e) { parsed = null; }
-      if (parsed && (parsed.history || parsed.error)) {
-        call("get " + device + " reply " + rid, function () { /* drop the stored copy */ });
-        cb(parsed);
-      } else if (answer && String(answer).trim() && !parsed) {
-        cb({ error: String(answer) });
-      } else {
-        poll();
-      }
-    });
-  }
-
   function css() {
     if ($("#fhempyReplaceCss").length) return;
     $("head").append('<style id="fhempyReplaceCss">' +

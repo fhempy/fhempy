@@ -50,8 +50,9 @@ def page_html(name, function, script):
     device = json.dumps(name).replace("<", generic._JS_ESCAPED_LT)
     return (
         f'<div id="{function}"></div><script>'
+        'jQuery.getScript(FW_root+"/fhempy/page_api.js",function(){'
         f'jQuery.getScript(FW_root+"/fhempy/{script}",'
-        f"function(){{{function}({device})}})</script>"
+        f"function(){{{function}({device})}})}})</script>"
     )
 
 
