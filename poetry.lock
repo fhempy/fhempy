@@ -1297,22 +1297,6 @@ cffi = [
 ]
 
 [[package]]
-name = "btlewrap"
-version = "0.1.1"
-description = "wrapper around different bluetooth low energy backends"
-optional = false
-python-versions = "*"
-groups = ["all"]
-files = [
-    {file = "btlewrap-0.1.1.tar.gz", hash = "sha256:f3befbeed3a6c5abf99dc0d6bbaab570868a5175e52252d53c45bd78c85cc294"},
-]
-
-[package.extras]
-bluepy = ["bluepy"]
-pygatt = ["pygatt"]
-testing = ["pytest"]
-
-[[package]]
 name = "btsocket"
 version = "0.3.1"
 description = "Python library for BlueZ Bluetooth Management API"
@@ -3148,42 +3132,6 @@ click = "*"
 pycryptodome = "*"
 requests = "*"
 tzlocal = "*"
-
-[[package]]
-name = "miflora"
-version = "0.7.2"
-description = "Library to read data from Mi Flora sensor"
-optional = false
-python-versions = ">=3.6"
-groups = ["all"]
-files = [
-    {file = "miflora-0.7.2-py3-none-any.whl", hash = "sha256:6a059c450849f79854a4a4eec18f37628274c9f0419c2e3dde451e9115069b8b"},
-    {file = "miflora-0.7.2.tar.gz", hash = "sha256:1df7a28b728af57b7cad4726e4b9d576f9e0652528d3b1f6c3ca1ca1066f7640"},
-]
-
-[package.dependencies]
-btlewrap = ">=0.0.10,<0.2"
-
-[package.extras]
-testing = ["pytest"]
-
-[[package]]
-name = "mitemp-bt"
-version = "0.0.5"
-description = "Library to read data from Mi Temperature and Humidity Sensor (V2) using Bluetooth LE with LCD display"
-optional = false
-python-versions = "*"
-groups = ["all"]
-files = [
-    {file = "mitemp_bt-0.0.5-py3-none-any.whl", hash = "sha256:056d6172f4b92c19aab8a2f5f746068cffa9c0bf27091657f8bb5aaae2a53c9e"},
-    {file = "mitemp_bt-0.0.5.tar.gz", hash = "sha256:fd3cfe0edce8aa81b99714f262b661ca6802a1a845d29eafc2621606923caf6c"},
-]
-
-[package.dependencies]
-btlewrap = ">=0.0.8"
-
-[package.extras]
-testing = ["pytest"]
 
 [[package]]
 name = "ml-dtypes"
@@ -6704,4 +6652,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "da90c7cd086ef2fcaf31224d9dff0140f9ed2b85c8869d58385ddb6876f71129"
+content-hash = "7d8fe8f9cbd92dd1fc189cd01dd39f52615be011fe7dd87c4ae3280ade1fb509"
