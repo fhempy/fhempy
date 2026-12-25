@@ -12,6 +12,15 @@ timeout_compat.install()
 
 _LOGGER = logging.getLogger(__name__)
 
+# (field of the climate device, suffix of the reading)
+DEVICE_READINGS = (
+    ("available", "available"),
+    ("current_temperature", "curtemp"),
+    ("target_temperature", "targtemp"),
+    ("hvac_action", "hvac_action"),
+    ("current_humidity", "humidity"),
+)
+
 
 class pyit600(generic.FhemModule):
     def __init__(self, logger):
@@ -20,7 +29,7 @@ class pyit600(generic.FhemModule):
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
         await super().Define(hash, args, argsh)
-        
+
         self.attr_config = {
             "update_interval": {
                 "default": 60,
@@ -128,28 +137,12 @@ class pyit600(generic.FhemModule):
 
     async def update_readings(self):
         while True:
-            _LOGGER.debug(f"update reading")
+            _LOGGER.debug("update reading")
             await self.update_readings_once()
             await asyncio.sleep(self._attr_update_interval)
 
     async def update_readings_once(self):
-        for remaining_attempts in reversed(range(60)):
-            try:
-                await self.gateway.poll_status(send_callback=False)
-                break
-            except Exception as e:
-                if remaining_attempts == 0:
-                    # start_login connects again
-                    raise e
-                else:
-                    _LOGGER.info(
-                        f"Connection timeout - remaining attempts: %d",
-                        remaining_attempts,
-                    )
-                    await fhem.readingsSingleUpdate(
-                        self.hash, "state", "Connection timeout: retrying ...", 1
-                    )
-                    await asyncio.sleep(self._attr_update_interval)
+        await self._poll_with_retry()
 
         try:
             climate_devices = self.gateway.get_climate_devices()
@@ -158,348 +151,70 @@ class pyit600(generic.FhemModule):
                 await fhem.readingsSingleUpdate(
                     self.hash, "state", "No device found", 1
                 )
+                return
+
+            await fhem.readingsSingleUpdateIfChanged(self.hash, "state", "online", 1)
+
+            if self._is_full_update_due():
+                self.min_interval_timer = 1
+                update = fhem.readingsSingleUpdate
             else:
-                await fhem.readingsSingleUpdateIfChanged(
-                    self.hash, "state", "online", 1
-                )
+                self.min_interval_timer += 1
+                update = fhem.readingsSingleUpdateIfChanged
 
-                if (self._attr_update_readings == "always") or (
-                    (self._attr_update_min_interval > 0)
-                    and (self.min_interval_timer >= self._attr_update_min_interval)
-                ):
-
-                    self.min_interval_timer = 1
-
-                    for climate_device_id in climate_devices:
-
-                        if self._attr_readings_cmpl_dev_str == "on":
-                            await fhem.readingsSingleUpdate(
-                                self.hash,
-                                climate_device_id,
-                                climate_devices.get(climate_device_id),
-                                1,
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            status = re.search(
-                                "available=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdate(
-                                    self.hash,
-                                    climate_device_id + "_available",
-                                    status,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdate(
-                                    self.hash, name + "_available", status, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or available status!"
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            curtemp = re.search(
-                                "current_temperature=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdate(
-                                    self.hash,
-                                    climate_device_id + "_curtemp",
-                                    curtemp,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdate(
-                                    self.hash, name + "_curtemp", curtemp, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or current temperature!"
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            targtemp = re.search(
-                                "target_temperature=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdate(
-                                    self.hash,
-                                    climate_device_id + "_targtemp",
-                                    targtemp,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdate(
-                                    self.hash, name + "_targtemp", targtemp, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or target temperature!"
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            hvac_act = re.search(
-                                "hvac_action=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdate(
-                                    self.hash,
-                                    climate_device_id + "_hvac_action",
-                                    hvac_act,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdate(
-                                    self.hash, name + "_hvac_action", hvac_act, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or hvac_action!"
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            humidity = re.search(
-                                "current_humidity=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdate(
-                                    self.hash,
-                                    climate_device_id + "_humidity",
-                                    humidity,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdate(
-                                    self.hash, name + "_humidity", humidity, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or current humidity!"
-                            )							
-
-                else:
-                    self.min_interval_timer += 1
-
-                    for climate_device_id in climate_devices:
-                        if self._attr_readings_cmpl_dev_str == "on":
-                            await fhem.readingsSingleUpdateIfChanged(
-                                self.hash,
-                                climate_device_id,
-                                climate_devices.get(climate_device_id),
-                                1,
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            status = re.search(
-                                "available=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdateIfChanged(
-                                    self.hash,
-                                    climate_device_id + "_available",
-                                    status,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdateIfChanged(
-                                    self.hash, name + "_available", status, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or available status!"
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            curtemp = re.search(
-                                "current_temperature=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdateIfChanged(
-                                    self.hash,
-                                    climate_device_id + "_curtemp",
-                                    curtemp,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdateIfChanged(
-                                    self.hash, name + "_curtemp", curtemp, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or current temperature!"
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            targtemp = re.search(
-                                "target_temperature=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdateIfChanged(
-                                    self.hash,
-                                    climate_device_id + "_targtemp",
-                                    targtemp,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdateIfChanged(
-                                    self.hash, name + "_targtemp", targtemp, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or target temperature!"
-                            )
-
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            hvac_act = re.search(
-                                "hvac_action=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdateIfChanged(
-                                    self.hash,
-                                    climate_device_id + "_hvac_action",
-                                    hvac_act,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdateIfChanged(
-                                    self.hash, name + "_hvac_action", hvac_act, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or hvac_action!"
-                            )
-                        
-                        try:
-                            name = re.search(
-                                "name=" "(.+?)" ",",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-                            name = name.replace(" ", "")
-                            name = name.replace("'", "")
-                            humidity = re.search(
-                                "current_humidity=(.+?),",
-                                str(climate_devices.get(climate_device_id)),
-                            ).group(1)
-
-                            if (
-                                name == "unknown"
-                                or self._attr_readings_device_id == "on"
-                            ):
-                                await fhem.readingsSingleUpdate(
-                                    self.hash,
-                                    climate_device_id + "_humidity",
-                                    humidity,
-                                    1,
-                                )
-                            else:
-                                await fhem.readingsSingleUpdate(
-                                    self.hash, name + "_humidity", humidity, 1
-                                )
-                        except AttributeError:
-                            _LOGGER.info(
-                                f"Error on reading device name or current humidity!"
-                            )
+            for device_id, device in climate_devices.items():
+                await self._update_device_readings(update, device_id, device)
         except Exception:
             self.logger.exception("Failed to update readings")
+
+    async def _poll_with_retry(self):
+        for remaining_attempts in reversed(range(60)):
+            try:
+                await self.gateway.poll_status(send_callback=False)
+                return
+            except Exception:
+                if remaining_attempts == 0:
+                    # start_login connects again
+                    raise
+                _LOGGER.info(
+                    "Connection timeout - remaining attempts: %d",
+                    remaining_attempts,
+                )
+                await fhem.readingsSingleUpdate(
+                    self.hash, "state", "Connection timeout: retrying ...", 1
+                )
+                await asyncio.sleep(self._attr_update_interval)
+
+    def _is_full_update_due(self):
+        if self._attr_update_readings == "always":
+            return True
+        return (
+            self._attr_update_min_interval > 0
+            and self.min_interval_timer >= self._attr_update_min_interval
+        )
+
+    async def _update_device_readings(self, update, device_id, device):
+        if self._attr_readings_cmpl_dev_str == "on":
+            await update(self.hash, device_id, device, 1)
+
+        device_str = str(device)
+        name = self._find_value(device_str, "name")
+        if name is None:
+            _LOGGER.info("Error on reading device name!")
+            return
+        name = name.replace(" ", "").replace("'", "")
+
+        if name == "unknown" or self._attr_readings_device_id == "on":
+            name = device_id
+
+        for field, suffix in DEVICE_READINGS:
+            value = self._find_value(device_str, field)
+            if value is None:
+                _LOGGER.info("Error on reading %s!", field)
+                continue
+            await update(self.hash, f"{name}_{suffix}", value, 1)
+
+    @staticmethod
+    def _find_value(device_str, field):
+        match = re.search(f"{field}=(.+?),", device_str)
+        return match.group(1) if match else None
