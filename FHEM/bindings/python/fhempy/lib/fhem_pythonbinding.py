@@ -28,7 +28,14 @@ from . import (
 )
 from .autodiscovery import first_start
 from .getting_started import first_start as start_checklist
-from .core import loop_watchdog, memory, startup_gate, worker_groups, workers
+from .core import (
+    loop_watchdog,
+    memory,
+    startup_gate,
+    update_hooks,
+    worker_groups,
+    workers,
+)
 from .core.loop_watchdog import LoopWatchdog
 from .core.peer_installer import peer_installer
 from .core.zeroconf import zeroconf
@@ -1032,6 +1039,8 @@ class fhempy:
             return
         self._updating = True
         try:
+            # e.g. update_guard remembers which devices report values
+            await update_hooks.before_update(package)
             await fhem.readingsSingleUpdate(
                 hash, "update_status", f"installing {package}", 1
             )

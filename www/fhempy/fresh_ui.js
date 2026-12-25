@@ -4577,7 +4577,7 @@
       }
       // names without a widget: FHEM does not say if they need a value
       var PLAIN = /^(on|off|toggle|up|down|stop|open|close|start|play|pause|next|previous|mute|unmute|lock|unlock)$/, TIMER = /^((on|off)-(for-timer|till|till-overnight)|intervals|blink|attrTemplate)$/;
-      var RISKY = /^(reboot|restart|shutdown|factory|reset|delete|remove|clear|erase|unpair|unregister|format)/i;
+      var RISKY = /^(reboot|restart|shutdown|factory|reset|delete|remove|clear|erase|unpair|unregister|format|rollback)/i;
       function direct(c) { return dev.sets[c] === "noArg" || (!dev.sets[c] && PLAIN.test(c)); }
       function commandsHtml(names, alone) {
         if (!names.length) return "";

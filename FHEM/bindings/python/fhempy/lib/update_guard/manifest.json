@@ -1,0 +1,15 @@
+{
+  "requirements": [],
+  "worker": {
+    "core": true
+  },
+  "installer": {
+    "title": "Update guard",
+    "description": "Checks after each fhempy update whether all devices still work, tells which ones don't and why, with buttons to connect them again or go back to the previous version",
+    "category": "tools",
+    "order": 14,
+    "name": "update_guard",
+    "single": true,
+    "icon": "🛡️"
+  }
+}
