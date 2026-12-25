@@ -2,6 +2,48 @@
 
 <!-- version list -->
 
+## v2.39.0 (2026-12-25)
+
+### Bug Fixes
+
+- **doctor**: Page stays in place when deleting
+  ([#1488](https://github.com/fhempy/fhempy/pull/1488),
+  [`44cefde`](https://github.com/fhempy/fhempy/commit/44cefdeac77d8d23ce88b44eb538cb123c1f816c))
+
+- **scooter**: Don't take continuation chunks with header bytes as new frame
+  ([#1494](https://github.com/fhempy/fhempy/pull/1494),
+  [`74c7c72`](https://github.com/fhempy/fhempy/commit/74c7c72b2763b087a01e0a94a406463b84406813))
+
+### Features
+
+- **device_replace**: Replace a broken device, also by another manufacturer
+  ([#1493](https://github.com/fhempy/fhempy/pull/1493),
+  [`bccae49`](https://github.com/fhempy/fhempy/commit/bccae49874723e80c8acbb8f7bff9160c88273f4))
+
+- **fresh_ui**: A tap on the indoor temperature shows its history
+  ([#1487](https://github.com/fhempy/fhempy/pull/1487),
+  [`4edbf0a`](https://github.com/fhempy/fhempy/commit/4edbf0a06144db0d3011217f16848af9294feff8))
+
+- **homekit**: Find devices, readable readings and set commands per device type
+  ([#1490](https://github.com/fhempy/fhempy/pull/1490),
+  [`d7dc3cf`](https://github.com/fhempy/fhempy/commit/d7dc3cfc4cc0473b5b0151c652ed2a94716ca311))
+
+- **house_ghost**: New smart home game House Ghost (Hausgeist)
+  ([#1491](https://github.com/fhempy/fhempy/pull/1491),
+  [`2c5333f`](https://github.com/fhempy/fhempy/commit/2c5333f1d939cc6d25b6150d0ba1d4f440001098))
+
+- **mitemp, miflora**: Values from the shared Bluetooth scan instead of bluepy polling
+  ([#1492](https://github.com/fhempy/fhempy/pull/1492),
+  [`8095dd3`](https://github.com/fhempy/fhempy/commit/8095dd3f4c402c65570d6dc02c732e22de421684))
+
+- **pyit600**: Additional reading "available" ([#1489](https://github.com/fhempy/fhempy/pull/1489),
+  [`b104f21`](https://github.com/fhempy/fhempy/commit/b104f21af58293d90192168c957159ba76706ad3))
+
+- **update_guard**: New module, checks after each update whether all devices still work
+  ([#1495](https://github.com/fhempy/fhempy/pull/1495),
+  [`131022b`](https://github.com/fhempy/fhempy/commit/131022b871d09f82f92fc9345c467f10c33ccf5a))
+
+
 ## v2.38.2 (2026-12-25)
 
 ### Bug Fixes
