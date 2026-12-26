@@ -19,7 +19,7 @@ import time
 from .. import fhem, generic, utils
 from ..core import fhemweb
 from ..fhem_modules import UPDATE_HINT
-from . import classify, story, why
+from . import classify, search, story, why
 from .store import CARRY_DAYS, Store, day_of, day_start
 
 FLUSH_INTERVAL = 60
@@ -36,6 +36,9 @@ INFO_RELOAD_DELAY = 5
 # their repeats are bundled)
 FREQUENT_PER_HOUR = 60
 DEFAULT_DAYS = 7
+# get find: entries by default and at most
+FIND_ENTRIES = 100
+FIND_MAX_ENTRIES = 2000
 MAX_DAYS = 31
 # get history: at most this many events are read one by one for more than a
 # week, hourly values otherwise
@@ -250,6 +253,14 @@ class timeline(generic.FhemModule):
                     },
                     "help": "Timeline as JSON, from/to as YYYY-MM-DD "
                     "(default: last 7 days). Used by the detail page.",
+                },
+                "find": {
+                    "args": ["limit", "text"],
+                    "text": True,
+                    "help": "Newest entries (at most limit) of the whole story "
+                    "which match all words of the text, e.g. <code>100 terrace "
+                    "door open</code>, as JSON like entries. Used by the search of "
+                    "the detail page.",
                 },
                 "trends": {
                     "args": ["day"],
@@ -998,6 +1009,62 @@ class timeline(generic.FhemModule):
             "first": self.store.first_ts(),
             "actions": self.store.actions(start - why.MATCH_BEFORE, end),
         }
+
+    async def get_find(self, hash, params):
+        if self.store is None:
+            return self.not_ready()
+        words = search.words_of(params.get("text"))
+        try:
+            limit = min(max(int(params.get("limit")), 1), FIND_MAX_ENTRIES)
+        except (TypeError, ValueError):
+            limit = 0
+        if not words or not limit:
+            return json.dumps({"error": f"Use find {FIND_ENTRIES} <words>"})
+
+        async def build():
+            await self.flush()
+            return await utils.run_blocking(
+                functools.partial(self.find_json, words, limit, time.time())
+            )
+
+        end = day_start(datetime.date.today().isoformat()) + 86400
+        return await self.answer(f"find {limit} {' '.join(words)}", end, build)
+
+    def find_json(self, words, limit, now):
+        found = search.find_series(words, self.store.story_series(), self.infos)
+        rows = {}
+        for key, rest in found.items():
+            newest, more = self.store.newest_story(
+                *key, search.rows_needed(rest, limit)
+            )
+            rows[key] = (visible_rows(self._hidden_rules, newest), more)
+        absences = self.store.absences(0, now)
+        entries, more = search.find_entries(
+            found, rows, limit, (self.infos, absences, now)
+        )
+        if entries:
+            devices = {entry["device"] for entry in entries}
+            first = entries[0]["ts"] - why.MATCH_BEFORE
+            why.attach(entries, self.store.actions(first, now, devices), self.infos)
+        days = {}
+        for entry in reversed(entries):
+            days.setdefault(day_of(entry["ts"]), []).insert(0, entry)
+        return dumps(
+            {
+                "count": len(entries),
+                "more": more,
+                "days": [
+                    {
+                        "day": day,
+                        "entries": day_entries,
+                        "hidden": 0,
+                        "trends": [],
+                        "absent": False,
+                    }
+                    for day, day_entries in days.items()
+                ],
+            }
+        )
 
     async def get_trends(self, hash, params):
         if self.store is None:

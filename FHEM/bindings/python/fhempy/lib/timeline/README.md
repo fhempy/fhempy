@@ -14,6 +14,13 @@ on the device page as a story per day, newest first:
 
 ![Timeline with a few days of holidays: the opened terrace door while nobody was at home is highlighted](screenshot.png)
 
+## Search
+
+The search field filters the days on the page while you type and then searches the whole story, up to 2 years back:
+*terrace door open* shows every time the door was open, the newest first. The words are looked for in the name, alias
+and room of the device and in the name of the reading, words like *open*, *on*, *motion* or *away* (also in German) in
+the value. `get timeline find 100 terrace door open` returns the same as JSON.
+
 ## Set up
 
 ```

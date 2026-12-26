@@ -10,7 +10,7 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.timeline import classify, story, why
+from fhempy.lib.timeline import classify, search, story, why
 from fhempy.lib.timeline.store import Store, day_of, day_start, events_source
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
@@ -1308,3 +1308,87 @@ async def test_history_for_curves(mocker, tmp_path, monkeypatch):
     assert data["values"] == []
     assert len(data["hours"]) >= 720
     await module.Undefine(hash)
+
+
+def test_search_whole_story(tmp_path):
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time()
+    old = now - 400 * 86400
+    events = [
+        (old, "door", "state", "open", "story", "security"),
+        (old + 600, "door", "state", "closed", "story", "security"),
+        (now - 7200, "light1", "state", "on", "story", "light"),
+        (now - 7199.5, "light2", "state", "on", "story", "light"),
+        (now - 7199, "light3", "state", "on", "story", "light"),
+        (now - 3600, "light1", "state", "off", "story", "light"),
+        (now - 50, "hall", "status", "booting", "story", "devices"),
+    ]
+    store.add(events, {}, {}, [(old - 1, "door", "open", "user", "WEB", "WEB", "")])
+
+    def find(text, limit=100):
+        data = json.loads(module.find_json(search.words_of(text), limit, now))
+        found = [e for day in data["days"] for e in reversed(day["entries"])]
+        assert data["count"] == len(found)
+        return [e["text"] for e in found], data
+
+    texts, data = find("Terrace offen")
+    assert texts == ["Terrace door open"]
+    (day,) = data["days"]
+    assert day["day"] == day_of(old)
+    assert day["entries"][0]["end"] == old + 600
+    assert day["entries"][0]["cause"]["source"] == "user"
+    # also by room and by the value which ended it
+    assert find("hall closed")[0] == ["Terrace door open"]
+    assert find("door on")[0] == []
+    # devices switched together are found one by one, newest first
+    assert find("living an")[0] == [
+        "Light corner on",
+        "Light table on",
+        "Light sofa on",
+    ]
+    texts, data = find("living an", 2)
+    assert texts == ["Light corner on", "Light table on"]
+    assert data["more"]
+    # no device has this name: looked for in the values
+    assert find("booting")[0] == ["Hallway: status booting"]
+    assert find("nonsense")[0] == []
+    module._hidden_rules = parse_rules("door:state")
+    assert find("terrace")[0] == []
+    # only the newest rows of a reading are read: older entries of others
+    # aren't shown as if nothing was missing in between
+    module._hidden_rules = []
+    store.add(
+        [
+            (now - 1000 + i * 2, "light1", "state", v, "story", "light")
+            for i, v in enumerate(["on", "off"] * 100)
+        ],
+        {},
+        {},
+    )
+    texts, data = find("light", 10)
+    assert set(texts) == {"Light sofa on"}
+    assert data["more"]
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_get_find(tmp_path):
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    module._pending.append((time.time(), "door", "state", "open", "story", "security"))
+    data = json.loads(
+        await module.get_find(None, {"limit": "5", "text": "Terrace Open"})
+    )
+    assert data["count"] == 1
+    assert "error" in json.loads(
+        await module.get_find(None, {"limit": "x", "text": "a"})
+    )
+    assert "error" in json.loads(await module.get_find(None, {"limit": "5"}))
+    module.store.close()
