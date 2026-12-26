@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "4591182815";
+  var CSS_HASH = "770c1f6617";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -330,7 +330,7 @@
       attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
       attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
       pvTitle: "Vorschau", pvState: "Zustand {s}", pvRun: "Vorschau ausführen", pvAsk: "Der Code führt Befehle aus, darum erst auf Knopfdruck.", pvLine: "Zeile {n}: {e}", pvSlow: "Der Code braucht zu lange.", pvNone: "Kein Symbol, FHEM zeigt den Zustand als Text.", pvOff: "FHEM kann hier keine Vorschau zeichnen.",
-      edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", cmdsTitle: "FHEM-Befehle", cmdsRun: "{n} Befehle ausführen", cmdsAnyway: "Trotzdem ausführen", cmdsOk: "Syntax in Ordnung", cmdsMore: "+{n} weitere", cmdsHint: "Ein Befehl pro Zeile", cmdsAt: "Befehl {i} von {n} …", cmdsDone: "✓ {n} Befehle ausgeführt", cmdsStop: "Angehalten: {i} ausgeführt, {n} noch offen. Zeile 1 korrigieren oder überspringen.", cmdsSkip: "Überspringen", cmdsStopIt: "Anhalten", cmdsDouble: "; verdoppeln", cmdsKeys: "Strg+Enter führt aus",
+      edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", cmdsTitle: "FHEM-Befehle", ansTitle: "Antwort", ansCopy: "Antwort kopieren", cmdsRun: "{n} Befehle ausführen", cmdsAnyway: "Trotzdem ausführen", cmdsOk: "Syntax in Ordnung", cmdsMore: "+{n} weitere", cmdsHint: "Ein Befehl pro Zeile", cmdsAt: "Befehl {i} von {n} …", cmdsDone: "✓ {n} Befehle ausgeführt", cmdsStop: "Angehalten: {i} ausgeführt, {n} noch offen. Zeile 1 korrigieren oder überspringen.", cmdsSkip: "Überspringen", cmdsStopIt: "Anhalten", cmdsDouble: "; verdoppeln", cmdsKeys: "Strg+Enter führt aus",
       edErr_semi: "Zeile {n}: Im Perl-Code muss ; doppelt stehen (;;), sonst trennt FHEM dort den Befehl", edErr_cmd: "Zeile {n}: Den Befehl {c} kennt FHEM nicht", edErr_dev: "Zeile {n}: Das Gerät {c} gibt es nicht", edErr_type: "Zeile {n}: Den Gerätetyp {c} gibt es nicht", edErr_args: "Zeile {n}: Bei {c} fehlt noch etwas", edErr_tail: "Zeile {n}: Nach dem Perl-Code steht noch Text",
       edErr_open: "Zeile {n}: {c} wird nicht geschlossen", edErr_wrong: "Zeile {n}: {c} passt nicht zur Klammer davor", edErr_extra: "Zeile {n}: {c} ist zu viel", edErr_text: "Zeile {n}: Text wird nicht beendet",
       yes: "Ja", no: "Nein", back: "Zurück",
@@ -435,7 +435,7 @@
       attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
       attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
       pvTitle: "Preview", pvState: "State {s}", pvRun: "Run preview", pvAsk: "The code runs commands, so it waits for your tap.", pvLine: "Line {n}: {e}", pvSlow: "The code takes too long.", pvNone: "No icon, FHEM shows the state as text.", pvOff: "FHEM can't draw a preview here.",
-      edFormat: "Format", edLine: "1 line", edLines: "{n} lines", cmdsTitle: "FHEM commands", cmdsRun: "Run {n} commands", cmdsAnyway: "Run anyway", cmdsOk: "Syntax is fine", cmdsMore: "+{n} more", cmdsHint: "One command per line", cmdsAt: "Command {i} of {n} …", cmdsDone: "✓ {n} commands done", cmdsStop: "Stopped: {i} done, {n} left. Correct line 1 or skip it.", cmdsSkip: "Skip", cmdsStopIt: "Stop", cmdsDouble: "Double the ;", cmdsKeys: "Ctrl+Enter runs",
+      edFormat: "Format", edLine: "1 line", edLines: "{n} lines", cmdsTitle: "FHEM commands", ansTitle: "Answer", ansCopy: "Copy the answer", cmdsRun: "Run {n} commands", cmdsAnyway: "Run anyway", cmdsOk: "Syntax is fine", cmdsMore: "+{n} more", cmdsHint: "One command per line", cmdsAt: "Command {i} of {n} …", cmdsDone: "✓ {n} commands done", cmdsStop: "Stopped: {i} done, {n} left. Correct line 1 or skip it.", cmdsSkip: "Skip", cmdsStopIt: "Stop", cmdsDouble: "Double the ;", cmdsKeys: "Ctrl+Enter runs",
       edErr_semi: "Line {n}: write ; twice (;;) in Perl code, else FHEM cuts the command there", edErr_cmd: "Line {n}: FHEM does not know the command {c}", edErr_dev: "Line {n}: there is no device {c}", edErr_type: "Line {n}: there is no device type {c}", edErr_args: "Line {n}: something is missing after {c}", edErr_tail: "Line {n}: there is text after the Perl code",
       edErr_open: "Line {n}: {c} is never closed", edErr_wrong: "Line {n}: {c} does not fit the bracket before", edErr_extra: "Line {n}: one {c} too many", edErr_text: "Line {n}: the text has no end",
       yes: "Yes", no: "No", back: "Back",
@@ -5028,12 +5028,15 @@
     ta.value = text;
     ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
+    ta.style.top = "0";
     ta.style.opacity = "0";
+    var before = document.activeElement;
     document.body.appendChild(ta);
     ta.select();
     var ok = false;
     try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
     ta.remove();
+    if (before && before.focus) before.focus({ preventScroll: true });
     return ok;
   }
   // FHEMWEB mostly runs on plain http, where the clipboard API is missing or refused
@@ -5635,7 +5638,7 @@
   function openPalette(prefill) {
     if (q(".fhth-palette")) return;
     var o = overlay('<div class="fhth-palette"><div class="fhth-palin">' + ic("search", "lg") + '<input type="text" autocomplete="off" spellcheck="false" placeholder="' + esc(t("search")) + '"><span class="hint">' + esc(t("tipCmd")) + "</span></div>" +
-      '<div class="fhth-pallist"></div><pre class="fhth-palout fhth-keep-hidden"></pre>' +
+      '<div class="fhth-pallist"></div><div class="fhth-palout fhth-keep-hidden"></div>' +
       '<div class="fhth-palfoot"><span><span class="fhth-kbd">↑</span><span class="fhth-kbd">↓</span>' + esc(t("keySelect")) + '</span><span><span class="fhth-kbd">↵</span>' + esc(t("keyOpen")) +
       '</span><span><span class="fhth-kbd">Tab</span>' + esc(t("keyTab")) + '</span><span><span class="fhth-kbd">&gt;</span>' + esc(t("keyCmd")) + '</span><span style="margin-left:auto"><span class="fhth-kbd">Esc</span>' + esc(t("keyClose")) + "</span></div></div>");
     var input = q("input", o.el), list = q(".fhth-pallist", o.el), out = q(".fhth-palout", o.el);
@@ -5745,10 +5748,11 @@
           out.classList.remove("fhth-keep-hidden");
           res = String(res || "").trim();
           out.classList.toggle("ok", !res);
-          out.textContent = res || t("done", { ms: Date.now() - start });
+          out.innerHTML = res ? answerHtml(res, { err: isError(res) }) : esc(t("done", { ms: Date.now() - start }));
+          out.scrollTop = 0;
           answers = {};
           search();
-        }, function (e) { out.classList.remove("fhth-keep-hidden", "ok"); out.textContent = whyText(e); });
+        }, function (e) { out.classList.remove("fhth-keep-hidden", "ok"); out.innerHTML = answerHtml(whyText(e), { err: true }); });
       }
     }
     // several commands or one that does not fit: the window becomes their editor
@@ -5800,6 +5804,19 @@
     input.value = prefill || "";
     input.focus();
     search();
+  }
+
+  /* What FHEM answered to a command: a box of its own with a button that copies
+     all of it, also what is cut off here. opt: { err, time, hint, max } */
+  function answerHtml(text, opt) {
+    var n = text.split("\n").length, cut = opt.max && text.length > opt.max;
+    return '<div class="fhth-ans' + (opt.err ? " err" : "") + '"' + (cut ? ' data-full="' + esc(text) + '"' : "") + "><header>" + ic(opt.err ? "triangle-alert" : "corner-down-right", "sm") + "<b>" + esc(t(opt.err ? "error" : "ansTitle")) + "</b>" +
+      (n > 1 ? "<small>" + esc(t("edLines", { n: n })) + "</small>" : "") + (opt.time || "") + '<button type="button" class="fhth-iconbtn" data-copyans title="' + esc(t("ansCopy")) + '" aria-label="' + esc(t("ansCopy")) + '">' + ic("copy", "sm") + '</button></header><div class="tx">' +
+      esc(cut ? text.slice(0, opt.max) + " …" : text) + "</div>" + (opt.hint ? '<div class="hint">' + opt.hint + "</div>" : "") + "</div>";
+  }
+  function copyAnswer(button) {
+    var box = button.closest(".fhth-ans");
+    copyText(box.getAttribute("data-full") || q(".tx", box).textContent);
   }
 
   /* ---------- editor for commands ----------
@@ -5880,10 +5897,10 @@
       return cmd(c).then(function (res) {
         res = String(res || "").replace(/\s+$/, "");
         if (!res) { opt.out('<div class="ok">' + late() + esc(t("done", { ms: Date.now() - start })) + "</div>"); return true; }
-        if (!isError(res) && !DEFINING.test(c)) { opt.out('<div class="o">' + late() + esc(res) + "</div>"); return true; }
-        opt.out('<div class="er">' + late() + "✗ " + esc(res.length > 600 ? res.slice(0, 600) + " …" : res) + hintFor(c, res) + "</div>");
+        if (!isError(res) && !DEFINING.test(c)) { opt.out(answerHtml(res, { time: late() })); return true; }
+        opt.out(answerHtml(res, { err: true, time: late(), max: 600, hint: hintFor(c, res).trim() }));
         return false;
-      }, function (e) { opt.out('<div class="er">' + late() + "✗ " + esc(whyText(e)) + "</div>"); return false; });
+      }, function (e) { opt.out(answerHtml(whyText(e), { err: true, time: late() })); return false; });
     }
     function run() {
       var all = text(), list = code.commands(all), lines = all.split("\n"), i = 0;
@@ -7130,6 +7147,8 @@
     }
   }
   function onClick(e) {
+    var ans = e.target.closest("[data-copyans]");
+    if (ans) { copyAnswer(ans); return; }
     var a = e.target.closest("[data-act]");
     if (!a || !app || !app.contains(a) || a.closest("[data-dev]")) return;
     var act = a.getAttribute("data-act");
