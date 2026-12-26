@@ -10,6 +10,7 @@ from fhempy.lib import fhem
 from fhempy.lib.habits import conditions, importer, model, stats
 from fhempy.lib.habits import habits as habits_module
 from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
+from fhempy.lib.habits.history import History
 from fhempy.lib.habits.miner import (
     Miner,
     Rule,
@@ -446,11 +447,16 @@ def test_store_keeps_series_and_rules(tmp_path):
         evening(m, day)
     store = Store(str(tmp_path / "habits" / "habits.db"))
     store.open()
-    store.write(m.history.take_changes(), m.to_json())
-    # thinned out values are deleted in the database too
+    assert not store.merge_due()
+    cleared, inserted = m.history.take_changes()
+    assert cleared
+    store.write(inserted, m.to_json(), m.history.snapshot())
+    # thinned out values are left out when they are loaded
     for i in range(500):
         m.handle_event(START + 6 * 86400 + i * 60, "power", "power", str(i * 10))
-    store.write(m.history.take_changes())
+    cleared, inserted = m.history.take_changes()
+    assert not cleared and inserted
+    store.write(inserted)
     store.close()
 
     store = Store(str(tmp_path / "habits" / "habits.db"))
@@ -828,6 +834,52 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
     store.close()
     assert rows
     assert any(r["status"] == "accepted" for r in saved["rules"])
+
+
+def test_store_sorts_the_new_values_once_a_day(tmp_path, monkeypatch):
+    """Sorting every value into the table of the series right away wrote more
+    than a gigabyte a day"""
+    history = History()
+    store = Store(str(tmp_path / "habits.db"))
+    store.open()
+
+    def count(table):
+        return store._db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+    history.take_changes()
+    for i in range(500):
+        history.record("power:power", START + i, float(1000 * (i % 7)))
+        history.record("lamp:state", START + i, "on" if i % 2 else "off")
+    store.write(history.take_changes()[1])
+    assert (count("series"), count("pending")) == (0, 1000)
+    now = time.time()
+    monkeypatch.setattr("time.time", lambda: now + 86401)
+    assert store.merge_due()
+    history.record("power:power", START + 500, 12345.0)
+    inserted = history.take_changes()[1]
+    store.write(inserted, None, history.snapshot())
+    assert not store.merge_due()
+    assert (count("series"), count("pending")) == (history.total, 0)
+    store.close()
+
+    store.open()
+    assert not store.merge_due()
+    _, rows = store.load()
+    store.close()
+    loaded = History()
+    loaded.load_rows(rows)
+    assert loaded.series == history.series
+
+
+def test_series_stored_too_long_are_thinned_out_when_loaded():
+    pins = [START + 3]
+    history = History(lambda: pins)
+    history.load_rows([("power:power", START + i, float(i * 10)) for i in range(5000)])
+    times, values = history.series["power:power"]
+    assert len(times) == 400 == history.total
+    # still known: the value of the observation
+    assert history.at(START + 3)["power:power"] == 30.0
+    assert values[-1] == 49990.0
 
 
 def test_parse_logged_events():
