@@ -998,11 +998,11 @@ class timeline(generic.FhemModule):
             self._announce.add(key)
             return json.dumps({"loading": key})
 
-    async def complete(self, get, params, timeout=COMPLETE_TIMEOUT):
+    async def complete(self, get, params):
         """the whole answer of a get as dict for other modules, e.g. the
         dashboard: waits until it is prepared, FHEM isn't waiting for it.
         get: get_entries, get_trends or get_device"""
-        async with asyncio.timeout(timeout):
+        async with asyncio.timeout(COMPLETE_TIMEOUT):
             while True:
                 data = json.loads(await get(self.hash, params))
                 if not isinstance(data, dict) or "loading" not in data:
@@ -1132,24 +1132,6 @@ class timeline(generic.FhemModule):
             "actions": self.store.actions(start - why.MATCH_BEFORE, end),
         }
 
-    def with_context(self, rows, start, end):
-        """visible story rows with the events around the period which belong to
-        them: a light on from 23:00 to 0:30 has its duration on both days"""
-        rows = visible_rows(self._hidden_rules, rows)
-        ended, active = story.context_keys(rows)
-        before, after = [], []
-        for key in ended:
-            found = visible_rows(
-                self._hidden_rules, self.store.story_around(*key, start, False)
-            )
-            before += story.until_inactive(found)
-        for key in active:
-            found = visible_rows(
-                self._hidden_rules, self.store.story_around(*key, end, True)
-            )
-            after += story.until_inactive(found)
-        return sorted(before) + rows + sorted(after)
-
     async def get_find(self, hash, params):
         if self.store is None:
             return self.not_ready()
@@ -1205,6 +1187,24 @@ class timeline(generic.FhemModule):
                 ],
             }
         )
+
+    def with_context(self, rows, start, end):
+        """visible story rows with the events around the period which belong to
+        them: a light on from 23:00 to 0:30 has its duration on both days"""
+        rows = visible_rows(self._hidden_rules, rows)
+        ended, active = story.context_keys(rows)
+        before, after = [], []
+        for key in ended:
+            found = visible_rows(
+                self._hidden_rules, self.store.story_around(*key, start, False)
+            )
+            before += story.until_inactive(found)
+        for key in active:
+            found = visible_rows(
+                self._hidden_rules, self.store.story_around(*key, end, True)
+            )
+            after += story.until_inactive(found)
+        return sorted(before) + rows + sorted(after)
 
     async def get_trends(self, hash, params):
         if self.store is None:
