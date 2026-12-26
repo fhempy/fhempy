@@ -95,26 +95,16 @@ class warema(FhemModule):
         self.hash["ROOM"] = self._warema_room
         (position, ismoving, date) = state
 
-        self._warema_position = str(int(position))
-        self.hash["POSITION"] = self._warema_position
-
+        self._warema_position = int(position)
         self._warema_ismoving = ismoving
-        self.hash["ISMOVING"] = self._warema_ismoving
-
-        if self._warema_position == 0:
-            pos = "open"
-        elif self._warema_position == 100:
-            pos = "closed"
-        else:
-            pos = self._warema_position
 
         await fhem.readingsBeginUpdate(self.hash)
-        await fhem.readingsBulkUpdate(self.hash, "state", pos)
-        await fhem.readingsBulkUpdate(self.hash, "room", self._warema_room)
-        await fhem.readingsBulkUpdate(self.hash, "channel", self._warema_channel)
-        await fhem.readingsBulkUpdate(self.hash, "position", self._warema_position)
-        await fhem.readingsBulkUpdate(self.hash, "ismoving", self._warema_ismoving)
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "room", self._warema_room)
+        await fhem.readingsBulkUpdateIfChanged(
+            self.hash, "channel", self._warema_channel
+        )
         await fhem.readingsEndUpdate(self.hash, 1)
+        await self.updateDeviceReadings()
 
     async def update_task(self):
         await self.connect()
@@ -191,7 +181,7 @@ class warema(FhemModule):
             pos = self._warema_position
 
         await fhem.readingsBeginUpdate(self.hash)
-        await fhem.readingsBulkUpdate(self.hash, "state", pos)
-        await fhem.readingsBulkUpdate(self.hash, "position", self._warema_position)
-        await fhem.readingsBulkUpdate(self.hash, "ismoving", self._warema_ismoving)
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "state", pos)
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "position", self._warema_position)
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "ismoving", self._warema_ismoving)
         await fhem.readingsEndUpdate(self.hash, 1)

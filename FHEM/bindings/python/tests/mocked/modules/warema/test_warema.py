@@ -48,3 +48,25 @@ async def test_move_runs_outside_the_event_loop(mocker):
     assert threads and threading.main_thread() not in threads
     assert device._warema_position == 100
     assert mock_fhem.readings["shade"]["state"] == "closed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("position", "state"), [(0, "open"), (100, "closed"), (40, 40)]
+)
+async def test_state_after_the_start(mocker, position, state):
+    """the first state was "0" or "100" instead of open or closed"""
+    _, device = await make_device(mocker)
+    mock_fhem.readings.pop("shade", None)
+    mocker.patch.object(
+        device, "_connect", return_value=({}, "Kitchen", (position, False, None))
+    )
+    always = mocker.patch("fhempy.lib.fhem.readingsBulkUpdate")
+
+    await device.connect()
+
+    always.assert_not_called()
+    readings = mock_fhem.readings["shade"]
+    assert readings["state"] == state
+    assert readings["position"] == position
+    assert readings["room"] == "Kitchen"
