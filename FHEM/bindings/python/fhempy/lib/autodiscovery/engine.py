@@ -105,25 +105,49 @@ def legacy_cmd(legacy):
     )
 
 
-def replace_cmd(old, legacy_type, definition):
-    """Perl code which deletes the device old of the old module and defines
+def replace_cmd(old, legacy_type, definition, release=""):
+    """Perl code which removes the device old of the old module and defines
     it again with the same name: definition is everything after the name.
-    The attributes are taken over directly: an attr command per attribute
-    would ask fhempy each time while FHEM waits, and the new module isn't
-    loaded yet (FHEM froze for seconds per attribute). The module reads its
-    attributes when it starts. Returns an error or ''."""
+    release: Perl code of the module which ends what the old device ($h)
+    still has open, run once it's gone. Returns an error or ''.
+
+    There is no DELETED event as with the delete command: structure,
+    readingsGroup and LightScene would drop the device from their
+    definition. Attributes and readings stay. The attributes are set before
+    the define, so the module finds them, and once more with the attr command
+    because FHEM prepares some of them (userReadings, event-on-...). The new
+    module isn't asked about each one (it isn't loaded yet, FHEM would freeze
+    for seconds per attribute). If the define fails, the old device is
+    defined again."""
     return (
         f"my $o = {fhem.perlString(old)};; "
         f"my $t = {fhem.perlString(legacy_type)};; "
         f"my $def = {fhem.perlString(definition)};; "
+        "my $h = $main::defs{$o};; "
         'return "$o is no $t device (anymore)" '
-        "if (($main::defs{$o}{TYPE} // '') ne $t);; "
-        "my %a = %{$main::attr{$o} // {}};; "
-        "my $r = CommandDelete(undef, $o);; return $r if ($r);; "
-        '$r = CommandDefine(undef, "$o $def");; return $r if ($r);; '
-        "foreach my $k (grep { $_ ne 'IODev' } keys %a) { "
-        "$main::attr{$o}{$k} = $a{$k};; "
-        "} return '';;"
+        "if (!$h || ($h->{TYPE} // '') ne $t);; "
+        "my %attrs = %{$main::attr{$o} // {}};; "
+        "my $r = CallFn($o, 'UndefFn', $h, $o);; return $r if ($r);; "
+        "RemoveInternalTimer($h);; removeFromNtfyHash($o);; "
+        "delete $main::defs{$o};; delete $main::attr{$o};; "
+        f"{release} "
+        "my $set = sub { my ($d, $io) = @_;; "
+        "my %n = map { $_ => $attrs{$_} } "
+        "grep { $io || $_ ne 'IODev' } keys %attrs;; "
+        "$main::attr{$o} = { %n };; "
+        'my $e = CommandDefine(undef, "$o $d");; return $e if ($e);; '
+        "my $x = $main::defs{$o};; "
+        "$x->{READINGS}{$_} //= $h->{READINGS}{$_} "
+        "foreach (keys %{$h->{READINGS} // {}});; "
+        "local $main::modules{$x->{TYPE}}{AttrFn} = undef;; "
+        "foreach my $k (sort { ($b eq 'userattr') <=> ($a eq 'userattr') "
+        "|| $a cmp $b } keys %n) { "
+        'CommandAttr(undef, "-silent $o $k $n{$k}");; '
+        "$main::attr{$o}{$k} = $n{$k};; "
+        "} return '';; };; "
+        "$r = $set->($def, 0);; return '' if (!$r);; "
+        "my $e = $set->(join(' ', $t, grep { defined } $h->{DEF}), 1);; "
+        'return $e ? "$r, $o could not be restored: $e" : $r;;'
     )
 
 
@@ -870,14 +894,24 @@ class Engine:
         return ""
 
     async def _replace(self, hash, candidate, args):
-        """Switch over from the old FHEM module: the old device is deleted and
-        defined again with the same name and attributes."""
+        """Switch over from the old FHEM module: the device is defined again
+        with the same name, attributes and readings."""
         old = candidate["replaces"]
         definition = f"fhempy {candidate['module']}"
         if args:
             definition += " " + " ".join(define_arg(arg) for arg in args)
+        # imported before: nothing of the old module may run between the
+        # switch over and its cleanup
+        discovery = await self._module_discovery(candidate["module"])
+        release = getattr(discovery, "release_cmd", None)
         ret = await fhem.sendCommandHash(
-            hash, replace_cmd(old, candidate["legacy"]["type"], definition)
+            hash,
+            replace_cmd(
+                old,
+                candidate["legacy"]["type"],
+                definition,
+                release() if release is not None else "",
+            ),
         )
         if ret:
             return ret
@@ -888,15 +922,6 @@ class Engine:
             f"to {candidate['module']}"
         )
         # the module cleans up what is left of the old module
-        try:
-            discovery = await utils.run_blocking(
-                functools.partial(
-                    importlib.import_module,
-                    f"fhempy.lib.{candidate['module']}.discovery",
-                )
-            )
-        except ImportError:
-            return ""
         cleanup = getattr(discovery, "replaced_cmd", None)
         if cleanup is not None:
             ret = await fhem.sendCommandHash(
@@ -905,6 +930,18 @@ class Engine:
             if ret:
                 self.logger.warning(f"Cleanup after switching over {old}: {ret}")
         return ""
+
+    @staticmethod
+    async def _module_discovery(module):
+        """discovery.py of the module, None if it has none"""
+        try:
+            return await utils.run_blocking(
+                functools.partial(
+                    importlib.import_module, f"fhempy.lib.{module}.discovery"
+                )
+            )
+        except ImportError:
+            return None
 
     async def recreate(self, candidate_id):
         """Sets up the existing device of the candidate again like a new

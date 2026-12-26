@@ -46,8 +46,11 @@ SOURCE_COMMANDS = {
     "aux": "AUX",
     "airplay": "AIRPLAY",
     "tv": "PRODUCT",
+    "hdmi1": "PRODUCT",
     "hdmi": "HDMI_1",
 }
+# inputs of soundbars are accounts of the source PRODUCT
+PRODUCT_ACCOUNTS = {"tv": "TV", "hdmi1": "HDMI_1"}
 
 PRESETS = 6
 CHANNELS = 20
@@ -56,6 +59,10 @@ SAVE_CHANNELS = [f"{n:02d}" for n in range(PRESETS + 1, CHANNELS + 1)]
 DOUBLE_TAP = 1.0  # seconds between two presses of the same preset button
 HTTP_PREFIXES = ("http://", "https://")
 ON_OFF = "on,off"
+TONE_MAX = 4  # bass and treble of soundbars: -4 to 4 in steps of 25
+TONE_STEP = 25
+BALANCE_MAX = 7
+NO_SAVED_STATE = "No saved state, store it with set saveState first"
 TIMER_COMMANDS = (
     "on-for-timer",
     "off-for-timer",
@@ -91,6 +98,54 @@ def _volume(value):
     if not 0 <= number <= 100:
         raise ValueError("expected 0 to 100")
     return number
+
+
+def _limited(value, limit):
+    """number between -limit and limit"""
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError):
+        number = limit + 1
+    if abs(number) > limit:
+        raise ValueError(f"expected -{limit} to {limit}")
+    return number
+
+
+def _wait(params):
+    """optional delay in seconds of restoreState and restoreVolAndOff"""
+    try:
+        return max(0.0, float(params.get("seconds") or 0))
+    except ValueError:
+        return 0.0
+
+
+def play_info(state, playing):
+    """reading playinfo1 of BOSEST: what is playing in one HTML text"""
+    if state not in ("playing", "buffering"):
+        return state
+    item = playing.get("item") or {}
+    track, artist = playing["track"], playing["artist"]
+    source = item.get("source", "")
+    if source == "PRODUCT":
+        return f"playing {item.get('account', '')}"
+    if source == "BLUETOOTH":
+        return f"playing <i>{track}</i><br>via <i>{playing['station']}</i>"
+    if source == "TUNEIN":
+        # track is the station, artist "artist - title"
+        parts = artist.split(" - ")
+        if len(parts) != 2:
+            return f"playing <i>{track}</i>"
+        return f"playing on <i>{track}</i>: <i>{parts[1]}</i><br>by <i>{parts[0]}</i>"
+    title = track or playing["station"] or item.get("name", "")
+    text = f"playing <i>{title}</i>"
+    return f"{text}<br>by <i>{artist}</i>" if artist else text
+
+
+def play_info_short(info):
+    """reading playinfo2 of BOSEST: playinfo1 in one line for FHEMWEB"""
+    info = re.sub(r"playing( on)? ", "", info, count=1)
+    info = re.sub(r"\(\d{4}\)", "", info, count=1).replace("<br>", " ", 1)
+    return re.sub(r"\s", "&nbsp;", info)
 
 
 def _port(value):
@@ -240,6 +295,13 @@ class bose_soundtouch(generic.FhemModule):
         self.supported_urls = set()
         self.capabilities = {}
         self.bass_range = None
+        # only soundbars and stereo pairs have these
+        self.tone = None
+        self.dialog = None
+        self.balance = None
+        self._saved_state = None
+        self._mute_words = None
+        self._saved_channels = set()
         self.zone = {"master": "", "members": []}
         self._setup_task = None
         self._setup_attempted = False
@@ -252,6 +314,11 @@ class bose_soundtouch(generic.FhemModule):
         self._speech_done = None
         self._speech_location = ""
         self._speech_seen = False
+        # last station before a speech, and the speech the speaker would
+        # play again when it's switched on
+        self._last_item = None
+        self._stale_clip = ""
+        self._clip = ""
         self._switch_source = None
         self._tap = ("", 0.0)
         self._last_zone_change = 0.0
@@ -350,6 +417,14 @@ class bose_soundtouch(generic.FhemModule):
                     "play the same."
                 ),
             },
+            "originHandler": {
+                "default": "",
+                "help": (
+                    "Perl code run by set origin, $DEVICE and $ORIGIN are replaced "
+                    "by the device name and the value, e.g. "
+                    "<code>myRadio('$DEVICE','$ORIGIN')</code>"
+                ),
+            },
             "autoAddDLNAServers": {
                 "default": "0",
                 "options": "0,1",
@@ -364,6 +439,7 @@ class bose_soundtouch(generic.FhemModule):
         for number in SAVE_CHANNELS:
             attr_config[f"channel_{number}"] = {
                 "default": "",
+                "function": "update_saved_channels",
                 "help": (
                     "Channel 7 to 20: itemName|type|location|source|sourceAccount, "
                     "best stored with set saveChannel."
@@ -431,6 +507,34 @@ class bose_soundtouch(generic.FhemModule):
         if not have:
             return "bluetooth,bt-discover,aux"
         return ",".join(cmd for cmd, source in SOURCE_COMMANDS.items() if source in have)
+
+    def _tone_config(self):
+        """bass, treble, dialog and balance, what the speaker has"""
+        config = {}
+        tone = {"options": f"slider,-{TONE_MAX},1,{TONE_MAX}"}
+        if self.bass_range is not None:
+            config["bass"] = {
+                "args": ["bass"],
+                "options": "slider,1,1,10",
+                "help": "Bass 1 to 10.",
+            }
+        elif self.tone is not None:
+            config["bass"] = {"args": ["bass"], **tone, "help": "Bass -4 to 4."}
+        if self.tone is not None:
+            config["treble"] = {"args": ["treble"], **tone, "help": "Treble -4 to 4."}
+        if self.dialog is not None:
+            config["dialog"] = {
+                "args": ["value"],
+                "options": "on,off,toggle",
+                "help": "Dialog mode of the soundbar: speech is clearer.",
+            }
+        if self.balance is not None:
+            config["balance"] = {
+                "args": ["balance"],
+                "options": f"slider,-{BALANCE_MAX},1,{BALANCE_MAX}",
+                "help": "Left/right balance -7 to 7.",
+            }
+        return config
 
     def _others(self):
         return sorted(n for n in bose_soundtouch.speakers if n != self.hash["NAME"])
@@ -526,6 +630,32 @@ class bose_soundtouch(generic.FhemModule):
                 "args": ["name"],
                 **({"options": ",".join(connected)} if connected else {}),
             },
+            "playNotification": {"help": "Plays a short tone."},
+            "origin": {
+                "args": ["origin"],
+                "text": True,
+                "help": (
+                    "tv, bluetooth or aux: switch to this source. Anything else runs "
+                    "the attribute originHandler with this value."
+                ),
+            },
+            "saveState": {
+                "help": "Remember volume, sound settings and what is playing."
+            },
+            "restoreState": {
+                "args": ["seconds"],
+                "params": {"seconds": {"optional": True, "default": "0"}},
+                "help": "Play what saveState remembered, optional after x seconds.",
+            },
+            "restoreVolAndOff": {
+                "args": ["seconds"],
+                "params": {"seconds": {"optional": True, "default": "0"}},
+                "help": (
+                    "Restore the volume saveState remembered and switch off, optional "
+                    "after x seconds."
+                ),
+            },
+            "reboot": {"help": "Restart the speaker."},
             "toggle": {},
             "on-for-timer": {"args": ["seconds"]},
             "off-for-timer": {"args": ["seconds"]},
@@ -576,12 +706,7 @@ class bose_soundtouch(generic.FhemModule):
                 )
             },
         }
-        if self.bass_range is not None:
-            set_config["bass"] = {
-                "args": ["bass"],
-                "options": "slider,1,1,10",
-                "help": "Bass 1 to 10.",
-            }
+        set_config.update(self._tone_config())
         if self.capabilities.get("clockDisplay"):
             set_config["clock"] = {"args": ["value"], "options": "enable,disable"}
         await self.set_set_config(set_config)
@@ -653,12 +778,52 @@ class bose_soundtouch(generic.FhemModule):
         value = params["value"]
         if value not in ("on", "off", "toggle"):
             return "choose on, off or toggle"
-        muted = await fhem.ReadingsVal(hash["NAME"], "mute", "false") == "true"
+        muted = await fhem.ReadingsVal(hash["NAME"], "mute", "off") in ("on", "true")
         if value == "toggle" or (value == "on") != muted:
             return await self._run_set(self._client().key("MUTE"))
         return ""
 
+    async def _set_tone(self, bass=None, treble=None):
+        old_bass, old_treble = self.tone
+        await self._client().set_tone_controls(
+            old_bass if bass is None else bass * TONE_STEP,
+            old_treble if treble is None else treble * TONE_STEP,
+        )
+
+    async def set_treble(self, hash, params):
+        if self.tone is None:
+            return "This speaker has no treble setting"
+        try:
+            value = _limited(params["treble"], TONE_MAX)
+        except ValueError as exc:
+            return f"treble: {exc}"
+        return await self._run_set(self._set_tone(treble=value))
+
+    async def set_dialog(self, hash, params):
+        if self.dialog is None:
+            return "This speaker has no dialog mode"
+        value = params["value"]
+        if value not in ("on", "off", "toggle"):
+            return "choose on, off or toggle"
+        wanted = not self.dialog if value == "toggle" else value == "on"
+        return await self._run_set(self._client().set_dialog(wanted))
+
+    async def set_balance(self, hash, params):
+        if self.balance is None:
+            return "This speaker has no balance setting"
+        try:
+            value = _limited(params["balance"], BALANCE_MAX)
+        except ValueError as exc:
+            return f"balance: {exc}"
+        return await self._run_set(self._client().set_balance(value))
+
     async def set_bass(self, hash, params):
+        if self.bass_range is None and self.tone is not None:
+            try:
+                value = _limited(params["bass"], TONE_MAX)
+            except ValueError as exc:
+                return f"bass: {exc}"
+            return await self._run_set(self._set_tone(bass=value))
         if self.bass_range is None:
             return "This speaker has no bass setting"
         try:
@@ -706,6 +871,7 @@ class bose_soundtouch(generic.FhemModule):
         value = channel_value(item)
         await fhem.CommandAttr(hash, f"{hash['NAME']} channel_{number:02d} {value}")
         setattr(self, f"_attr_channel_{number:02d}", value)
+        await self.update_saved_channels()
         return ""
 
     async def set_recent(self, hash, params):
@@ -730,12 +896,89 @@ class bose_soundtouch(generic.FhemModule):
             return "repeat one is not supported by Spotify"
         return await self._run_set(self._client().key(keys[params["value"]]))
 
+    # -- origin, saved state, reboot -----------------------------------------
+
+    async def _set_origin(self, value):
+        await fhem.readingsSingleUpdateIfChanged(self.hash, "origin", value, 1)
+
+    async def set_origin(self, hash, params):
+        origin = params["origin"]
+        if origin.lower() in ("tv", "bluetooth", "aux"):
+            return await self.set_source(hash, {"source": origin.lower()})
+        if re.search(r"[\"'\\$@`]", origin):
+            # it becomes part of the Perl code of originHandler
+            return "origin must not contain quotes, backslashes, $ or @"
+        await self._set_origin(origin)
+        if not self._attr_originHandler:
+            return "Set the attribute originHandler first"
+        # after this command: the handler may use set commands of this device
+        self.create_async_task(self._run_origin_handler(origin))
+        return ""
+
+    async def _run_origin_handler(self, origin):
+        name = self.hash["NAME"]
+        error = await fhem.sendCommandHash(
+            self.hash,
+            f"my $n = {fhem.perlString(name)};; "
+            f"my $o = {fhem.perlString(origin)};; "
+            "my $handler = AttrVal($n, 'originHandler', '');; "
+            "$handler =~ s/\\$DEVICE/$n/g;; $handler =~ s/\\$ORIGIN/$o/g;; "
+            "eval($handler);; return $@;;",
+        )
+        if error:
+            self.logger.warning(f"{name}: originHandler failed: {error}")
+
+    async def set_saveState(self, hash, params):
+        try:
+            self._saved_state = await self._save_state()
+        except api.SoundTouchError as exc:
+            return f"SoundTouch: {exc}"
+        return ""
+
+    async def set_restoreState(self, hash, params):
+        return self._restore_later(_wait(params), volume_and_off=False)
+
+    async def set_restoreVolAndOff(self, hash, params):
+        return self._restore_later(_wait(params), volume_and_off=True)
+
+    def _restore_later(self, delay, volume_and_off):
+        if self._saved_state is None:
+            return NO_SAVED_STATE
+        self.create_async_task(
+            self._restore_saved(self._saved_state, delay, volume_and_off)
+        )
+        return ""
+
+    async def _restore_saved(self, saved, delay, volume_and_off):
+        await asyncio.sleep(delay)
+        try:
+            await self._restore_state(saved, volume_and_off)
+            await self._set_origin(saved["origin"])
+        except api.SoundTouchError as exc:
+            self.logger.warning(
+                f"{self.hash['NAME']}: restoring the state failed: {exc}"
+            )
+
+    async def set_playNotification(self, hash, params):
+        return await self._run_set(self._client().play_notification())
+
+    async def set_reboot(self, hash, params):
+        try:
+            async with api.Console(self._client().host) as console:
+                await console.reboot()
+        except api.SoundTouchError as exc:
+            return f"SoundTouch: {exc}"
+        self._restart_until = asyncio.get_running_loop().time() + 300
+        await fhem.readingsSingleUpdate(self.hash, "state", "rebooting", 1)
+        return ""
+
     # -- source -------------------------------------------------------------
 
     async def set_source(self, hash, params):
         wanted = params["source"]
         if wanted not in SOURCE_COMMANDS:
             return f"Unknown source {wanted}"
+        await self._set_origin(wanted.upper())
         try:
             await self.switch_source(wanted)
         except api.SoundTouchError as exc:
@@ -752,10 +995,14 @@ class bose_soundtouch(generic.FhemModule):
             if "/enterBluetoothPairing" in self.supported_urls:
                 await client.bluetooth_pairing()
                 return
-        elif self.now_playing.get("source") == source and connection != "DISCOVERABLE":
+        elif (
+            self.now_playing.get("source") == source
+            and wanted not in PRODUCT_ACCOUNTS
+            and connection != "DISCOVERABLE"
+        ):
             return
         if source in ("AUX", "BLUETOOTH", "PRODUCT", "HDMI_1") and wanted != "bt-discover":
-            account = next(
+            account = PRODUCT_ACCOUNTS.get(wanted) or next(
                 (s["account"] for s in self.sources if s["source"] == source), ""
             ) or (source if source == "AUX" else "")
             await client.select({"source": source, "account": account, "name": wanted})
@@ -1161,7 +1408,7 @@ class bose_soundtouch(generic.FhemModule):
         current = await self._current_volume()
         saved = await self._save_state()
         item = cloud.stream_item(title, url)
-        self._speech_location = item["location"]
+        self._speech_location = self._clip = item["location"]
         self._speech_seen = False
         self._speech_done = asyncio.Event()
         try:
@@ -1190,22 +1437,57 @@ class bose_soundtouch(generic.FhemModule):
         elif self._speech_seen:
             self._speech_done.set()
 
+    async def _skip_stale_clip(self, playing, item):
+        """A speaker switched off after a speech continues with the speech when
+        it's switched on again: play the station from before instead."""
+        location = item.get("location", "")
+        if playing["source"] in STANDBY_SOURCES:
+            self._stale_clip, self._clip = self._clip or self._stale_clip, ""
+            return
+        if not location or location == self._clip:
+            return
+        if location != self._stale_clip:
+            self._last_item, self._stale_clip = item, ""
+            return
+        self._stale_clip = ""
+        last = self._last_item or next(
+            (r for r in self.recents if r["location"] != location), None
+        )
+        if last is not None:
+            await self._client().select(last)
+
     async def _save_state(self):
         client = self._client()
         bass = await client.bass() if self.bass_range is not None else None
         return {
             "volume": await self._current_volume(),
             "bass": bass,
+            "tone": self.tone,
+            "dialog": self.dialog,
+            "balance": self.balance,
+            "origin": await fhem.ReadingsVal(self.hash["NAME"], "origin", ""),
             "standby": self._standby(),
             "item": (self.now_playing or {}).get("item"),
             "play_status": (self.now_playing or {}).get("play_status", ""),
         }
+
+    async def _restore_sound(self, client, saved):
+        if None not in (saved["tone"], self.tone) and saved["tone"] != self.tone:
+            await client.set_tone_controls(*saved["tone"])
+        if None not in (saved["dialog"], self.dialog) and saved["dialog"] != self.dialog:
+            await client.set_dialog(saved["dialog"])
+        if (
+            None not in (saved["balance"], self.balance)
+            and saved["balance"] != self.balance
+        ):
+            await client.set_balance(saved["balance"])
 
     async def _restore_state(self, saved, off_after):
         client = self._client()
         await client.set_volume(saved["volume"])
         if saved["bass"] is not None:
             await client.set_bass(saved["bass"])
+        await self._restore_sound(client, saved)
         if off_after or saved["standby"]:
             await self._power(False)
             return
@@ -1356,6 +1638,10 @@ class bose_soundtouch(generic.FhemModule):
         self.info = info
         self.client = client
         self.bass_range = await client.bass_capabilities()
+        # like BOSEST: soundbars have bass and treble instead of bass
+        self.tone = None if self.bass_range is not None else await client.tone_controls()
+        self.dialog = await client.dialog()
+        self.balance = await client.balance()
         self.supported_urls = await client.supported_urls()
         self.capabilities = await client.capabilities()
         await self.ensure_cloud()
@@ -1388,6 +1674,8 @@ class bose_soundtouch(generic.FhemModule):
         await self.update_zone(self.zone)
         if self.bass_range is not None:
             await self.update_bass(await client.bass())
+        await self.update_sound()
+        await self.update_saved_channels()
         await self.update_clock()
 
     async def handle_event(self, root):
@@ -1401,6 +1689,9 @@ class bose_soundtouch(generic.FhemModule):
             "recentsUpdated": self._on_recents,
             "zoneUpdated": self._on_zone,
             "bassUpdated": self._on_bass,
+            "audioproducttonecontrols": self._on_tone,
+            "audiodspcontrols": self._on_dialog,
+            "balanceUpdated": self._on_balance,
             "sourcesUpdated": self._on_sources,
             "infoUpdated": self._on_info,
             "nameUpdated": self._on_info,
@@ -1448,6 +1739,21 @@ class bose_soundtouch(generic.FhemModule):
     async def _on_bass(self, update):
         if self.bass_range is not None:
             await self.update_bass(await self._client().bass())
+
+    async def _on_tone(self, update):
+        if self.tone is not None:
+            self.tone = await self._client().tone_controls() or self.tone
+            await self.update_sound()
+
+    async def _on_dialog(self, update):
+        if self.dialog is not None:
+            self.dialog = bool(await self._client().dialog())
+            await self.update_sound()
+
+    async def _on_balance(self, update):
+        if self.balance is not None:
+            self.balance = await self._client().balance() or 0
+            await self.update_sound()
 
     async def _on_sources(self, update):
         self.sources = await self._client().sources()
@@ -1500,18 +1806,62 @@ class bose_soundtouch(generic.FhemModule):
             value = "on" if config.attrib["userEnable"] == "true" else "off"
             await fhem.readingsSingleUpdateIfChanged(self.hash, "clockDisplay", value, 1)
 
+    async def _mute_word(self, muted):
+        """BOSEST reports on/off since version 3.0 (2026), before it was
+        true/false. A device keeps the words it already has, its rules use
+        them (the reading is taken over from BOSEST)."""
+        if self._mute_words is None:
+            old = await fhem.ReadingsVal(self.hash["NAME"], "mute", "")
+            self._mute_words = (
+                ("true", "false") if old in ("true", "false") else ("on", "off")
+            )
+        return self._mute_words[0 if muted else 1]
+
     async def update_volume(self, volume):
+        mute = await self._mute_word(volume["mute"])
         await fhem.readingsBeginUpdate(self.hash)
         try:
             await fhem.readingsBulkUpdateIfChanged(self.hash, "volume", volume["volume"])
-            await fhem.readingsBulkUpdateIfChanged(
-                self.hash, "mute", "true" if volume["mute"] else "false"
-            )
+            await fhem.readingsBulkUpdateIfChanged(self.hash, "mute", mute)
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
 
     async def update_bass(self, bass):
         await fhem.readingsSingleUpdateIfChanged(self.hash, "bass", bass + 10, 1)
+
+    async def update_sound(self):
+        """bass, treble, dialog and balance of soundbars and stereo pairs"""
+        values = {}
+        if self.tone is not None:
+            values["bass"], values["treble"] = (round(v / TONE_STEP) for v in self.tone)
+        if self.dialog is not None:
+            values["dialog"] = "on" if self.dialog else "off"
+        if self.balance is not None:
+            values["balance"] = self.balance
+        if values:
+            await self._update_readings(values)
+
+    async def _update_readings(self, values):
+        await fhem.readingsBeginUpdate(self.hash)
+        try:
+            for reading, value in values.items():
+                await fhem.readingsBulkUpdateIfChanged(self.hash, reading, value)
+        finally:
+            await fhem.readingsEndUpdate(self.hash, 1)
+
+    async def update_saved_channels(self, hash=None):
+        """readings channel_07 to channel_20: names of the stored channels"""
+        values = {}
+        for number in range(PRESETS + 1, CHANNELS + 1):
+            item = self.channel_item(number)
+            reading = f"channel_{number:02d}"
+            if item is not None:
+                self._saved_channels.add(reading)
+                values[reading] = item["name"]
+            elif reading in self._saved_channels:
+                values[reading] = "-"
+        if values:
+            await self._update_readings(values)
 
     async def update_presets(self, presets):
         self.presets = presets
@@ -1564,6 +1914,7 @@ class bose_soundtouch(generic.FhemModule):
             state = PLAY_STATES.get(playing["play_status"], "playing")
         item = playing.get("item") or {}
         channel = self.current_channel(item)
+        info = play_info(state, playing)
         values = {
             "stationName": playing["station"],
             "track": playing["track"],
@@ -1591,14 +1942,12 @@ class bose_soundtouch(generic.FhemModule):
             "connectionStatusInfo": playing["connection_status"],
             "channel": channel,
             "state": state,
+            "playinfo1": info,
+            "playinfo2": play_info_short(info),
         }
-        await fhem.readingsBeginUpdate(self.hash)
-        try:
-            for reading, value in values.items():
-                await fhem.readingsBulkUpdateIfChanged(self.hash, reading, value)
-        finally:
-            await fhem.readingsEndUpdate(self.hash, 1)
+        await self._update_readings(values)
         self._speech_progress(playing)
+        await self._skip_stale_clip(playing, item)
         if self._switch_source is not None:
             await self._continue_source_switch(playing)
         elif self._speech_done is None:

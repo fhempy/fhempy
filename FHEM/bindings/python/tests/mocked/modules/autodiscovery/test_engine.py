@@ -691,10 +691,12 @@ async def test_ble_monitor_steps_back_for_modules_with_own_rule(engine, fhem_moc
 # FHEM with an old BOSEST main device and two BOSEST speakers
 _PERL_REPLACE_HARNESS = r"""
 use strict; use warnings; use JSON;
-our (%defs, %attr, @log);
+our (%defs, %attr, %modules, @log);
+%main::modules = (fhempy => { AttrFn => 'fhempy_Attr' });
 %main::defs = (
   bosest => { TYPE => 'BOSEST', DEVICEID => '0' },
-  kitchen => { TYPE => 'BOSEST', DEVICEID => 'A0B1C2D3E4F5' },
+  kitchen => { TYPE => 'BOSEST', DEVICEID => 'A0B1C2D3E4F5', DEF => 'A0B1C2D3E4F5',
+               READINGS => { mute => { VAL => 'on' } } },
   bath => { TYPE => 'BOSEST', DEVICEID => '112233445566' },
 );
 %main::attr = (
@@ -704,10 +706,24 @@ our (%defs, %attr, @log);
 sub main::AttrVal { my ($d, $a, $def) = @_; return $main::attr{$d}{$a} // $def }
 sub main::CommandDelete { my (undef, $d) = @_; push @log, "delete $d";
   delete $main::defs{$d}; delete $main::attr{$d}; return undef }
-sub main::CommandDefine { my (undef, $d) = @_; push @log, "define $d";
-  my ($n, $t) = split / /, $d; $main::defs{$n} = { TYPE => $t }; return undef }
-sub main::CommandAttr { my (undef, $a) = @_; push @log, "attr $a";
-  my ($d, $k, $v) = split / /, $a, 3; $main::attr{$d}{$k} = $v; return undef }
+sub main::CommandDefine { my (undef, $d) = @_;
+  my ($n, $t) = split / /, $d;
+  # the attributes are there already when the module starts
+  push @log, "define $d (" . join(',', sort keys %{$main::attr{$n}}) . ")";
+  if ($t eq 'broken') { delete $main::attr{$n}; return 'no such module' }
+  $main::defs{$n} = { TYPE => $t }; return undef }
+sub main::CommandAttr { my (undef, $a) = @_;
+  $a =~ s/^-silent //;
+  my ($d, $k, $v) = split / /, $a, 3;
+  my $asked = $main::modules{$main::defs{$d}{TYPE}}{AttrFn} ? ' asks module' : '';
+  # like FHEM: only known attributes of the BOSEST main device
+  return "unknown attribute $k" if ($d eq 'bosest' && !$main::known{$k});
+  push @log, "attr $a$asked";
+  $main::attr{$d}{$k} = $v; return undef }
+sub main::addToDevAttrList { $main::known{$_[1]} = 1 }
+sub main::CallFn { push @log, "$_[1] $_[0]"; return undef }
+sub main::RemoveInternalTimer { push @log, "timers $_[0]{DEVICEID}" }
+sub main::removeFromNtfyHash { }
 local $/; my $msg = JSON->new->allow_nonref->decode(<STDIN>);
 for my $cmd (@{$msg->{commands}}) {
   my $ret = eval $cmd; die $@ if $@; push @log, "ret $ret";
@@ -743,7 +759,10 @@ def test_switch_over_keeps_name_and_attributes():
         [
             engine_module.legacy_cmd(legacy),
             engine_module.replace_cmd(
-                "kitchen", "BOSEST", "fhempy bose_soundtouch A0B1C2D3E4F5"
+                "kitchen",
+                "BOSEST",
+                "fhempy bose_soundtouch A0B1C2D3E4F5",
+                discovery.release_cmd(),
             ),
             discovery.replaced_cmd("kitchen", "A0B1C2D3E4F5"),
             "join(',', map { \"$_=$main::attr{kitchen}{$_}\" } "
@@ -757,12 +776,20 @@ def test_switch_over_keeps_name_and_attributes():
     )
     assert log[0] == "ret kitchen"
     assert log[1:4] == [
-        "delete kitchen",
-        "define kitchen fhempy bose_soundtouch A0B1C2D3E4F5",
-        "ret ",
+        "UndefFn kitchen",
+        "timers A0B1C2D3E4F5",
+        "define kitchen fhempy bose_soundtouch A0B1C2D3E4F5 "
+        "(channel_07,myattr,room,userattr)",
     ]
-    # attributes are taken over without asking fhempy (no attr command)
-    assert not any(line.startswith("attr kitchen") for line in log)
+    # no delete command: structure, readingsGroup and LightScene would drop it
+    assert "delete kitchen" not in log
+    # FHEM prepares e.g. userReadings in the attr command, fhempy isn't asked
+    assert [line for line in log if line.startswith("attr kitchen")] == [
+        "attr kitchen userattr myattr",
+        "attr kitchen channel_07 Radio|stationurl|/v1/x|TUNEIN|",
+        "attr kitchen myattr x",
+        "attr kitchen room Kitchen",
+    ]
     assert (
         "ret channel_07=Radio|stationurl|/v1/x|TUNEIN|,myattr=x,room=Kitchen,"
         "userattr=myattr"
@@ -774,13 +801,37 @@ def test_switch_over_keeps_name_and_attributes():
     ) == ["ret nothing is no BOSEST device (anymore)"]
 
 
+def test_switch_over_keeps_readings_and_module_functions():
+    log = _perl_run(
+        [
+            engine_module.replace_cmd("kitchen", "BOSEST", "fhempy bose_soundtouch X"),
+            "$main::defs{kitchen}{READINGS}{mute}{VAL}",
+            "$main::modules{fhempy}{AttrFn}",
+        ]
+    )
+    assert log[-2:] == ["ret on", "ret fhempy_Attr"]
+
+
+def test_failed_switch_over_restores_the_old_device():
+    log = _perl_run(
+        [
+            engine_module.replace_cmd("kitchen", "BOSEST", "broken X"),
+            "$main::defs{kitchen}{TYPE} . $main::defs{kitchen}{READINGS}{mute}{VAL}",
+            "$main::attr{kitchen}{room} . $main::attr{kitchen}{IODev}",
+        ]
+    )
+    assert "ret no such module" in log
+    assert any(line.startswith("define kitchen BOSEST A0B1C2D3E4F5") for line in log)
+    assert log[-2:] == ["ret BOSESTon", "ret Kitchenold"]
+
+
 @pytest.mark.asyncio
 async def test_old_module_device_is_offered_as_switch_over(engine, mocker):
     commands = []
 
     async def send(hash, cmd):
         commands.append(cmd)
-        if "{TYPE} // '') ne $t" in cmd and "CommandDelete" not in cmd:
+        if "{TYPE} // '') ne $t" in cmd and "CommandDefine" not in cmd:
             return "kitchen"
         return ""
 
@@ -799,7 +850,7 @@ async def test_old_module_device_is_offered_as_switch_over(engine, mocker):
     assert found["replaces"] == "kitchen" and found["name"] == "kitchen"
     assert await engine.create({"NAME": "ad"}, found["id"], "", {}) == ""
     assert any(
-        "CommandDelete(undef, $o)" in c and "fhempy bose_soundtouch A0B1C2D3E4F5" in c
+        "CommandDefine(undef" in c and "fhempy bose_soundtouch A0B1C2D3E4F5" in c
         for c in commands
     )
     assert any("ignoreDeviceIDs" in c for c in commands)

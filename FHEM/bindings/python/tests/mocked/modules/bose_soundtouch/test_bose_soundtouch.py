@@ -65,6 +65,7 @@ class FakeSpeaker:
         self.ws = None
         self.supported = ["/info"]
         self.capabilities = "<capabilities />"
+        self.pages = {}
 
     def info(self):
         return f"""<info deviceID="{DEVICE_ID}"><name>Kitchen</name>
@@ -99,6 +100,7 @@ class FakeSpeaker:
             'friendly_name="Music Box" model_description="" location="" />'
             "</ListMediaServersResponse>",
         }
+        pages.update(self.pages)
         if path not in pages:
             raise web.HTTPNotFound()
         return web.Response(text=pages[path], content_type="text/xml")
@@ -229,7 +231,7 @@ async def test_define_reads_speaker_and_switches_to_local_cloud(speaker):
         assert reading("recent_01") == "Recent"
         assert reading("recent_02") == "-"
         assert reading("volume") == 20
-        assert reading("mute") == "false"
+        assert reading("mute") == "off"
         assert reading("deviceID") == DEVICE_ID
         assert reading("deviceName") == "Kitchen"
         assert reading("softwareVersion") == "27.0.6.46330"
@@ -306,7 +308,7 @@ async def test_websocket_updates_readings(speaker):
             "<muteenabled>true</muteenabled></volume></volumeUpdated></updates>"
         )
         await wait_for(lambda: reading("volume") == 42)
-        assert reading("mute") == "true"
+        assert reading("mute") == "on"
         await speaker.ws.send_str(
             f'<updates deviceID="{DEVICE_ID}"><nowPlayingUpdated><nowPlaying '
             f'deviceID="{DEVICE_ID}" source="STANDBY"><ContentItem source="STANDBY" '
@@ -738,3 +740,183 @@ async def test_unreachable_speaker_is_not_searched_again_and_again(mocker):
     with pytest.raises(api.SoundTouchError):
         await module.resolve_host()
     assert search.call_count == 1
+
+
+def posted(speaker, path):
+    return [body for p, body in speaker.posts if p == path]
+
+
+@pytest.mark.asyncio
+async def test_soundbar_commands_of_bosest(speaker):
+    speaker.pages = {
+        "/audioproducttonecontrols": '<audioproducttonecontrols><bass value="50" '
+        'minValue="-100" maxValue="100" step="25"/><treble value="-25" '
+        'minValue="-100" maxValue="100" step="25"/></audioproducttonecontrols>',
+        "/audiodspcontrols": '<audiodspcontrols audiomode="AUDIO_MODE_NORMAL"/>',
+        "/balance": "<balance><balanceAvailable>true</balanceAvailable>"
+        "<actualBalance>3</actualBalance></balance>",
+        "/playNotification": "<status>ok</status>",
+    }
+    module, hash = await define(free_tcp_port())
+    try:
+        await wait_for(lambda: reading("balance") == 3)
+        assert (reading("bass"), reading("treble")) == (2, -1)
+        assert reading("dialog") == "off"
+
+        async def run(*args):
+            return await module.Set(hash, ["x", *args], {})
+
+        assert await run("bass", "-4") == ""
+        assert 'bass value="-100"/><treble value="-25"' in posted(
+            speaker, "/audioproducttonecontrols"
+        )[-1]
+        assert await run("treble", "2") == ""
+        assert 'bass value="50"/><treble value="50"' in posted(
+            speaker, "/audioproducttonecontrols"
+        )[-1]
+        assert "expected -4 to 4" in await run("bass", "9")
+        assert await run("dialog", "on") == ""
+        assert "AUDIO_MODE_DIALOG" in posted(speaker, "/audiodspcontrols")[-1]
+        assert await run("balance", "-7") == ""
+        assert "<targetBalance>-7<" in posted(speaker, "/balance")[-1]
+        assert "expected -7 to 7" in await run("balance", "x")
+        assert await run("source", "hdmi1") == ""
+        assert 'sourceAccount="HDMI_1"' in posted(speaker, "/select")[-1]
+        assert reading("origin") == "HDMI1"
+        assert await run("playNotification") == ""
+        assert await run("reboot") == ""
+        await wait_for(lambda: "sys reboot" in speaker.console_commands)
+    finally:
+        await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_saved_state_and_origin(speaker, mocker):
+    module, hash = await define(free_tcp_port())
+    try:
+        await wait_for(lambda: reading("cloud_setup") == "done", timeout=20)
+
+        async def run(*args):
+            return await module.Set(hash, ["x", *args], {})
+
+        assert "saveState" in await run("restoreState")
+        assert await run("saveState") == ""
+        speaker.posts.clear()
+        assert await run("restoreState", "0.1") == ""
+        await wait_for(lambda: posted(speaker, "/select"))
+        assert "s24896" in posted(speaker, "/select")[-1]
+        assert "<volume>20</volume>" in posted(speaker, "/volume")
+        assert await run("restoreVolAndOff") == ""
+        await wait_for(lambda: any("POWER" in b for b in posted(speaker, "/key")))
+
+        assert "originHandler" in await run("origin", "jazz")
+        assert reading("origin") == "jazz"
+        module._attr_originHandler = "myRadio('$DEVICE','$ORIGIN')"
+        send = mocker.patch(
+            "fhempy.lib.bose_soundtouch.bose_soundtouch.fhem.sendCommandHash",
+            mocker.AsyncMock(return_value=""),
+            create=True,
+        )
+        assert await run("origin", "jazz") == ""
+        await wait_for(lambda: send.await_count == 1)
+        assert "originHandler" in send.await_args.args[1]
+        # it becomes Perl code
+        assert "must not contain" in await run("origin", "');system('x")
+    finally:
+        await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_mute_keeps_the_words_of_the_device(speaker):
+    mock_fhem.readings[NAME] = {"mute": "false"}
+    module, hash = await define(free_tcp_port())
+    try:
+        await wait_for(lambda: reading("volume") == 20)
+        assert reading("mute") == "false"
+        assert await module._mute_word(True) == "true"
+        # names of the stored channels like BOSEST
+        module._attr_channel_08 = "Jazz|stationurl|/v1/x|TUNEIN|"
+        await module.update_saved_channels()
+        assert reading("channel_08") == "Jazz"
+        module._attr_channel_08 = ""
+        await module.update_saved_channels()
+        assert reading("channel_08") == "-"
+        assert reading("channel_09") is None
+    finally:
+        await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_speaker_does_not_repeat_the_last_speech(mocker):
+    from fhempy.lib.bose_soundtouch import bose_soundtouch as bs
+
+    module = bs.bose_soundtouch(mocker.MagicMock())
+    module.client = mocker.AsyncMock()
+    radio, clip = {"location": "/v1/radio"}, {"location": "/station?data=clip"}
+    on, off = {"source": "TUNEIN"}, {"source": "STANDBY"}
+    await module._skip_stale_clip(on, radio)
+    module._clip = clip["location"]
+    await module._skip_stale_clip(on, clip)
+    await module._skip_stale_clip(off, {})
+    assert module.client.select.await_count == 0
+    # switched on again: the speaker would play the speech once more
+    await module._skip_stale_clip(on, clip)
+    module.client.select.assert_awaited_once_with(radio)
+    await module._skip_stale_clip(on, radio)
+    assert module.client.select.await_count == 1
+
+
+def test_play_info_like_bosest():
+    from fhempy.lib.bose_soundtouch import bose_soundtouch as bs
+
+    playing = {
+        "track": "Radio One",
+        "artist": "Band - Song (2020)",
+        "station": "Radio One",
+        "item": {"source": "TUNEIN"},
+    }
+    info = bs.play_info("playing", playing)
+    assert info == "playing on <i>Radio One</i>: <i>Song (2020)</i><br>by <i>Band</i>"
+    assert bs.play_info_short(info) == (
+        "<i>Radio&nbsp;One</i>:&nbsp;<i>Song&nbsp;</i>&nbsp;by&nbsp;<i>Band</i>"
+    )
+    assert bs.play_info("online", playing) == "online"
+    playing["item"] = {"source": "PRODUCT", "account": "TV"}
+    assert bs.play_info("playing", playing) == "playing TV"
+
+
+@pytest.mark.asyncio
+async def test_speakers_of_one_account_save_at_the_same_time(tmp_path):
+    from fhempy.lib.bose_soundtouch import cloud
+
+    store = cloud.Store(str(tmp_path), logger)
+    store.load()
+    store.account(ACCOUNT, create=True)
+    await asyncio.gather(*(store.save(ACCOUNT) for _ in range(30)))
+    saved = json.loads((tmp_path / f"{ACCOUNT}.json").read_text(encoding="utf-8"))
+    assert saved["sources"]
+
+
+@pytest.mark.asyncio
+async def test_bosest_speakers_without_mdns_are_found(mocker):
+    from fhempy.lib.bose_soundtouch import api, discovery
+
+    mocker.patch.object(discovery, "_browse", side_effect=OSError("no multicast"))
+    mocker.patch.object(
+        discovery.fhem,
+        "sendCommandHash",
+        mocker.AsyncMock(return_value="192.0.2.5"),
+        create=True,
+    )
+    mocker.patch.object(
+        api.SoundTouchClient,
+        "info",
+        mocker.AsyncMock(
+            return_value={"device_id": DEVICE_ID, "name": "Kitchen", "type": "ST 10"}
+        ),
+    )
+    ctx = mocker.MagicMock()
+    ctx.hash = {"NAME": "ad"}
+    await discovery.search(ctx)
+    assert ctx.found.call_args.kwargs["ip"] == "192.0.2.5"
+    assert ctx.found.call_args.kwargs["device_id"] == DEVICE_ID
