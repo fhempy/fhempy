@@ -10,7 +10,7 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.timeline import classify, story, why
+from fhempy.lib.timeline import away, classify, search, story, why
 from fhempy.lib.timeline.store import Store, day_of, day_start, events_source
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
@@ -1437,3 +1437,205 @@ async def test_complete_waits_for_prepared_answers():
 
         with pytest.raises(TimeoutError):
             await module.complete(never, {}, timeout=0.05)
+
+
+def test_search_whole_story(tmp_path):
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time()
+    old = now - 400 * 86400
+    events = [
+        (old, "door", "state", "open", "story", "security"),
+        (old + 600, "door", "state", "closed", "story", "security"),
+        (now - 7200, "light1", "state", "on", "story", "light"),
+        (now - 7199.5, "light2", "state", "on", "story", "light"),
+        (now - 7199, "light3", "state", "on", "story", "light"),
+        (now - 3600, "light1", "state", "off", "story", "light"),
+        (now - 50, "hall", "status", "booting", "story", "devices"),
+    ]
+    store.add(events, {}, {}, [(old - 1, "door", "open", "user", "WEB", "WEB", "")])
+
+    def find(text, limit=100):
+        data = json.loads(module.find_json(search.words_of(text), limit, now))
+        found = [e for day in data["days"] for e in reversed(day["entries"])]
+        assert data["count"] == len(found)
+        return [e["text"] for e in found], data
+
+    texts, data = find("Terrace offen")
+    assert texts == ["Terrace door open"]
+    (day,) = data["days"]
+    assert day["day"] == day_of(old)
+    assert day["entries"][0]["end"] == old + 600
+    assert day["entries"][0]["cause"]["source"] == "user"
+    # also by room and by the value which ended it
+    assert find("hall closed")[0] == ["Terrace door open"]
+    assert find("door on")[0] == []
+    # devices switched together are found one by one, newest first
+    assert find("living an")[0] == [
+        "Light corner on",
+        "Light table on",
+        "Light sofa on",
+    ]
+    texts, data = find("living an", 2)
+    assert texts == ["Light corner on", "Light table on"]
+    assert data["more"]
+    # no device has this name: looked for in the values
+    assert find("booting")[0] == ["Hallway: status booting"]
+    assert find("nonsense")[0] == []
+    module._hidden_rules = parse_rules("door:state")
+    assert find("terrace")[0] == []
+    # only the newest rows of a reading are read: older entries of others
+    # aren't shown as if nothing was missing in between
+    module._hidden_rules = []
+    store.add(
+        [
+            (now - 1000 + i * 2, "light1", "state", v, "story", "light")
+            for i, v in enumerate(["on", "off"] * 100)
+        ],
+        {},
+        {},
+    )
+    texts, data = find("light", 10)
+    assert set(texts) == {"Light sofa on"}
+    assert data["more"]
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_get_find(tmp_path):
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    module._pending.append((time.time(), "door", "state", "open", "story", "security"))
+    data = json.loads(
+        await module.get_find(None, {"limit": "5", "text": "Terrace Open"})
+    )
+    assert data["count"] == 1
+    assert "error" in json.loads(
+        await module.get_find(None, {"limit": "x", "text": "a"})
+    )
+    assert "error" in json.loads(await module.get_find(None, {"limit": "5"}))
+    module.store.close()
+
+
+@pytest.mark.asyncio
+async def test_last_story_right_away(mocker, monkeypatch, tmp_path):
+    """open pages and notifies get a new event within seconds, a burst of
+    events only once"""
+    monkeypatch.setattr("fhempy.lib.timeline.timeline.STORY_DELAY", 0.05)
+    told = mocker.patch.object(fhem, "readingsSingleUpdate", mocker.AsyncMock())
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    now = time.time()
+    await module.handle_events(
+        [(now, "light1", "state", "on"), (now, "door", "state", "open")], {}
+    )
+    # no story
+    await module.handle_events([(now, "hall", "temperature", "20")], {})
+    await asyncio.sleep(0.2)
+    told.assert_awaited_once_with(module.hash, "last_story", "Terrace door open", 1)
+    await module.handle_events([(now, "hall", "temperature", "21")], {})
+    await asyncio.sleep(0.1)
+    assert told.await_count == 1
+    await module.handle_events([(now + 1, "door", "state", "closed")], {})
+    await asyncio.sleep(0.1)
+    assert told.await_args.args[2] == "Terrace door closed"
+    module.store.close()
+
+
+@pytest.mark.asyncio
+async def test_summary_after_absence(mocker, tmp_path):
+    published = mocker.patch(
+        "fhempy.lib.timeline.timeline.notify.publish", mocker.AsyncMock()
+    )
+    told = mocker.patch.object(fhem, "readingsSingleUpdate", mocker.AsyncMock())
+    mocker.patch.object(fhem, "AttrVal", mocker.AsyncMock(return_value="DE"))
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module._attr_away_summary = 20
+    module.store = store = Store(str(tmp_path / "t.db"))
+    store.open()
+    end = day_start("2026-08-20") + 43200
+    start = end - 14 * 86400
+
+    await module.update_absence(start, "absent")
+    await module.update_absence(start + 3600, "home")
+    # a short absence
+    published.assert_not_awaited()
+
+    await module.update_absence(start + 7200, "gone")
+    await module.update_absence(end, "home")
+    title = published.await_args.args[2]
+    assert title == {
+        "DE": "14 Tage weg: alles ruhig",
+        "EN": "14 days away: everything quiet",
+    }
+    assert published.await_args.kwargs["level"] == "info"
+
+    motions = [
+        (start + 90000 + i * 3600, "hall", "motion", v, "story", "presence")
+        for i, v in enumerate(["motion", "nomotion"] * 3)
+    ]
+    store.add(
+        [
+            (start + 86400, "door", "state", "open", "story", "security"),
+            (start + 86700, "door", "state", "closed", "story", "security"),
+            (start + 90000, "light1", "state", "on", "story", "light"),
+            # coming home: no alert
+            (end - 60, "door", "state", "open", "story", "security"),
+            *motions,
+        ],
+        {},
+        {},
+    )
+    await module.update_absence(start + 7201, "gone")
+    await module.update_absence(end, "home")
+    title, text = published.await_args.args[2:4]
+    assert title["DE"] == "14 Tage weg: Terrace door offen 1× und mehr"
+    assert text["DE"] == (
+        "Terrace door offen, 07.08. 12:00 · Hallway Bewegung, 3×. Sonst ruhig."
+    )
+    assert text["EN"] == (
+        "Terrace door open, Aug 07, 12:00 · Hallway motion, 3×. Otherwise quiet."
+    )
+    assert published.await_args.kwargs["level"] == "warning"
+    assert told.await_args.args[1:3] == ("away_summary", f"{title['DE']}. {text['DE']}")
+
+    published.reset_mock()
+    module._attr_away_summary = 0
+    await module.update_absence(start + 7202, "gone")
+    await module.update_absence(end, "home")
+    published.assert_not_awaited()
+    store.close()
+
+
+def test_summary_alarm_first_and_short():
+    def entry(i, reading, value, category):
+        name = f"Sensor {i}"
+        return {
+            "device": f"d{i}",
+            "label": name,
+            "reading": reading,
+            "value": value,
+            "category": category,
+            "text": f"{name}: {reading} {value}",
+            "alert": True,
+            "count": 1,
+            "ts": i,
+        }
+
+    entries = [entry(i, "motion", "motion", "presence") for i in range(7)]
+    entries.append(entry(9, "smoke", "smoke", "security"))
+    title, text = away.summary(entries, 0, 30 * 3600, "DE")
+    assert title == "30 Stunden weg: Sensor 9 Rauch 1× und mehr"
+    assert text.startswith("Sensor 9 Rauch, ")
+    assert text.endswith(" · 3 weitere. Sonst ruhig.")

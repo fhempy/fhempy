@@ -17,13 +17,16 @@ import shutil
 import time
 
 from .. import fhem, generic, utils
-from ..core import fhemweb
+from ..core import fhemweb, notify
 from ..fhem_modules import UPDATE_HINT
-from . import classify, story, why
+from . import away, classify, search, story, why
 from .store import CARRY_DAYS, Store, day_of, day_start
 
 FLUSH_INTERVAL = 60
 READINGS_INTERVAL = 60
+# the reading last_story tells open pages about new events, at most once in
+# this time (s)
+STORY_DELAY = 2
 CLEANUP_INTERVAL = 6 * 3600
 # seconds between two chunks of the cleanup
 CLEANUP_PAUSE = 0.05
@@ -38,6 +41,9 @@ FREQUENT_PER_HOUR = 60
 # they are shown again when they didn't change that often for this long (s)
 FREQUENT_QUIET = 3 * 86400
 DEFAULT_DAYS = 7
+# get find: entries by default and at most
+FIND_ENTRIES = 100
+FIND_MAX_ENTRIES = 2000
 MAX_DAYS = 31
 # get history: at most this many events are read one by one for more than a
 # week, hourly values otherwise
@@ -58,6 +64,7 @@ ANSWER_MAX_AGE_PAST = 3600
 ANSWERS_KEPT = 24
 # absences of at least this long are offered as periods, e.g. holidays
 PERIOD_MIN_SECONDS = 20 * 3600
+AWAY_SUMMARY_HOURS = 20
 ROOM = "Timeline"
 ROOM_ICON = "time_calendar"
 DEVICE_ICON = "time_calendar"
@@ -196,6 +203,7 @@ class timeline(generic.FhemModule):
         self._story_today = 0
         self._hidden_today = 0
         self._last_story = ""
+        self._story_task = None
         self._open_error = None
         # get key -> (time prepared, end of the range, JSON answer)
         self._answers = collections.OrderedDict()
@@ -255,6 +263,14 @@ class timeline(generic.FhemModule):
                     },
                     "help": "Timeline as JSON, from/to as YYYY-MM-DD "
                     "(default: last 7 days). Used by the detail page.",
+                },
+                "find": {
+                    "args": ["limit", "text"],
+                    "text": True,
+                    "help": "Newest entries (at most limit) of the whole story "
+                    "which match all words of the text, e.g. <code>100 terrace "
+                    "door open</code>, as JSON like entries. Used by the search of "
+                    "the detail page.",
                 },
                 "trends": {
                     "args": ["day"],
@@ -325,6 +341,14 @@ class timeline(generic.FhemModule):
                     "default": 730,
                     "format": "int",
                     "help": "Days the story and the daily curves are kept.",
+                },
+                "away_summary": {
+                    "default": AWAY_SUMMARY_HOURS,
+                    "format": "int",
+                    "help": "After an absence of at least this many hours a "
+                    "notification (module notifications) and the reading "
+                    "away_summary tell what was unusual meanwhile, 0: never. "
+                    "Needs a RESIDENTS device.",
                 },
                 "keep_details_days": {
                     "default": 14,
@@ -585,6 +609,7 @@ class timeline(generic.FhemModule):
             self.story_pending(ts)
             self._story_today += 1
             self._last_story = story.entry_text(self.infos, device, reading, value)
+            self.tell_story()
             if info.get("TYPE") == classify.RESIDENTS_TYPE and reading == "state":
                 self.create_async_task(self.update_absence(ts, value))
             return
@@ -592,6 +617,20 @@ class timeline(generic.FhemModule):
         self._hidden_today += 1
         if layer == classify.TREND:
             self.aggregate(ts, device, reading, value, category)
+
+    def tell_story(self):
+        """last_story right away: a notify can use it and open pages show the
+        new event. Several events at once are one update"""
+        if self._story_task is not None and not self._story_task.done():
+            return
+
+        async def tell_later():
+            await asyncio.sleep(STORY_DELAY)
+            await fhem.readingsSingleUpdate(
+                self.hash, "last_story", self._last_story, 1
+            )
+
+        self._story_task = self.create_async_task(tell_later())
 
     def story_pending(self, ts):
         if self._story_pending_since is None or ts < self._story_pending_since:
@@ -625,10 +664,52 @@ class timeline(generic.FhemModule):
             if not state:
                 return
         absent = state in classify.ABSENT_STATES
-        await utils.run_blocking(
+        start = await utils.run_blocking(
             functools.partial(self.store.absence_changed, ts, absent)
         )
         self.invalidate()
+        hours = self._attr_away_summary
+        if start is not None and hours > 0 and ts - start >= hours * 3600:
+            try:
+                await self.publish_away(start, ts)
+            except Exception:
+                # also called at the start, recording is more important
+                self.logger.exception("Failed to summarize the absence")
+
+    async def publish_away(self, start, end):
+        """somebody is at home again: what was unusual meanwhile"""
+        await self.flush()
+        texts, alert = await utils.run_blocking(
+            functools.partial(self.away_texts, start, end)
+        )
+        language = str(await fhem.AttrVal("global", "language", "EN")).upper()
+        title, text = texts["DE" if language == "DE" else "EN"]
+        await fhem.readingsSingleUpdate(
+            self.hash, "away_summary", f"{title}. {text}", 1
+        )
+        await notify.publish(
+            self.hash,
+            "away",
+            {lang: texts[lang][0] for lang in away.LANGUAGES},
+            {lang: texts[lang][1] for lang in away.LANGUAGES},
+            level="warning" if alert else "info",
+            revision=str(int(start)),
+            actions=[
+                notify.link(
+                    {"DE": "Timeline öffnen", "EN": "Open the timeline"},
+                    f"?detail={self.hash['NAME']}",
+                )
+            ],
+        )
+
+    def away_texts(self, start, end):
+        rows = visible_rows(self._hidden_rules, self.store.story(start, end))
+        entries = story.build_entries(rows, self.infos, [(start, end)], end)
+        found = away.alerts(entries)
+        for entry in found:
+            entry["label"] = story.label(self.infos, entry["device"])
+        texts = {lang: away.summary(found, start, end, lang) for lang in away.LANGUAGES}
+        return texts, bool(found)
 
     async def flush(self):
         async with self._flush_lock:
@@ -672,10 +753,6 @@ class timeline(generic.FhemModule):
         await fhem.readingsBulkUpdateIfChanged(
             self.hash, "hidden_events_today", self._hidden_today
         )
-        if self._last_story:
-            await fhem.readingsBulkUpdateIfChanged(
-                self.hash, "last_story", self._last_story
-            )
         await fhem.readingsBulkUpdateIfChanged(
             self.hash, "database_size", f"{size / 1e6:.1f} MB"
         )
@@ -1057,6 +1134,62 @@ class timeline(generic.FhemModule):
             )
             after += story.until_inactive(found)
         return sorted(before) + rows + sorted(after)
+
+    async def get_find(self, hash, params):
+        if self.store is None:
+            return self.not_ready()
+        words = search.words_of(params.get("text"))
+        try:
+            limit = min(max(int(params.get("limit")), 1), FIND_MAX_ENTRIES)
+        except (TypeError, ValueError):
+            limit = 0
+        if not words or not limit:
+            return json.dumps({"error": f"Use find {FIND_ENTRIES} <words>"})
+
+        async def build():
+            await self.flush()
+            return await utils.run_blocking(
+                functools.partial(self.find_json, words, limit, time.time())
+            )
+
+        end = day_start(datetime.date.today().isoformat()) + 86400
+        return await self.answer(f"find {limit} {' '.join(words)}", end, build)
+
+    def find_json(self, words, limit, now):
+        found = search.find_series(words, self.store.story_series(), self.infos)
+        rows = {}
+        for key, rest in found.items():
+            newest, more = self.store.newest_story(
+                *key, search.rows_needed(rest, limit)
+            )
+            rows[key] = (visible_rows(self._hidden_rules, newest), more)
+        absences = self.store.absences(0, now)
+        entries, more = search.find_entries(
+            found, rows, limit, (self.infos, absences, now)
+        )
+        if entries:
+            devices = {entry["device"] for entry in entries}
+            first = entries[0]["ts"] - why.MATCH_BEFORE
+            why.attach(entries, self.store.actions(first, now, devices), self.infos)
+        days = {}
+        for entry in reversed(entries):
+            days.setdefault(day_of(entry["ts"]), []).insert(0, entry)
+        return dumps(
+            {
+                "count": len(entries),
+                "more": more,
+                "days": [
+                    {
+                        "day": day,
+                        "entries": day_entries,
+                        "hidden": 0,
+                        "trends": [],
+                        "absent": False,
+                    }
+                    for day, day_entries in days.items()
+                ],
+            }
+        )
 
     async def get_trends(self, hash, params):
         if self.store is None:
