@@ -10,7 +10,7 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden", removeEnv: "Entfernen",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢" },
       loading: "Prüfe …"
     },
     EN: {
@@ -19,7 +19,7 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide", removeEnv: "Remove",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢" },
       loading: "Checking …"
     }
   };
@@ -57,7 +57,7 @@ function fhempyDoctor(device) {
     ["topMore", "Alle {n} zeigen", "Show all {n}"], ["topLess", "Weniger zeigen", "Show less"],
     ["presence", "Umstellen", "Switch"], ["presenceAll", "Alle umstellen und CPU sparen", "Switch all and save CPU"],
     ["presenceUndoAll", "Alle rückgängig", "Undo all"], ["presenceKeep", "Passt so", "Keep"],
-    ["sysmon", "Umstellen und CPU sparen", "Switch and save CPU"], ["sysmonUndo", "Rückgängig", "Undo"], ["sysmonKeep", "Passt so", "Keep"]
+    ["sysmon", "Umstellen und CPU sparen", "Switch and save CPU"], ["sysmonUndo", "Rückgängig", "Undo"], ["sysmonKeep", "Passt so", "Keep"], ["jsonXs", "Installieren und beschleunigen", "Install and speed up"]
   ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
   var RULES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
   var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {}, ask = {}, focus = null;

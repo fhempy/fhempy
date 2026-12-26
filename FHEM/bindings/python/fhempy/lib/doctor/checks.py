@@ -5,7 +5,7 @@ A finding is a dict:
     id      stable key (ignore list, fix commands)
     level   error, warning or info
     kind    battery, dead, offline, rule, missing, missing_ref, stale, state,
-            log, unsaved, motd, unused, no_data, module,
+            log, unsaved, motd, unused, no_data, module, json,
             disk
     device  device name (if any)
     title   one line, e.g. "Battery of Window Bath low (8 %)"

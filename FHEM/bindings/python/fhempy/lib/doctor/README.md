@@ -28,6 +28,7 @@ define doctor fhempy doctor
 | 📦 **Python environments no longer needed** | fhempy modules with conflicting requirements get their own Python environment (`.fhempy/workers/<group>/venv`, often a few hundred MB). When all devices of the module are deleted, it is listed with its size; *Remove* frees the space, fhempy creates it again when the module is used again |
 | ⚡ **Presence checks which load the CPU** | PRESENCE devices in mode `local-bluetooth` or `lan-ping`: for every check FHEM forks its whole Perl process. *Switch all and save CPU* moves them to fhempy's [bt_presence](../bt_presence/README.md) and [arp_presence](../arp_presence/README.md), see below |
 | 🖥️ **SYSMON which loads the CPU** | SYSMON in mode `local` forks the whole FHEM process for every query. *Switch and save CPU* moves it to fhempy's [system_monitor](../system_monitor/README.md), see below |
+| 🐢 **Slow JSON in FHEM** | BindingsIo uses the pure Perl JSON::PP, which reads fhempy's messages about 50 times slower than Cpanel::JSON::XS. *Install and speed up* installs `libcpanel-json-xs-perl` and reloads BindingsIo, see below |
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
 
@@ -76,6 +77,12 @@ FHEM's SYSMON collects its values with BlockingCall (attribute `nonblocking`, de
 
 *Switch and save CPU* deletes the SYSMON device and defines it again under the **same name** as `fhempy system_monitor`, the same way as PRESENCE above (structures, rules, plots and readingsGroups keep working). The interval (INTERVAL_BASE × first multiplier), `filesystems` (SYSMON without it: `root:/`, so the reading stays `root`), `network-interfaces` (SYSMON without it: eth0/wlan0 if they had values), `disable` and all general attributes are taken over. `user-defined`, `user-fn` and `exclude` don't exist in system_monitor and are listed in the finding. Only `local` SYSMON devices are offered, telnet/ssh query another computer. *Undo* brings SYSMON back, *Keep* forgets the old definition. Save afterwards.
 
+## Fast JSON in FHEM
+
+FHEM reads every message of fhempy with JSON. Without Cpanel::JSON::XS (or JSON::XS) BindingsIo falls back to the pure Perl JSON::PP: a readings message and its reply take about 87 µs instead of 1.8 µs (PC), large answers like the device list took 1-1.5 s instead of 80 ms on a Raspberry Pi 2.
+
+*Install and speed up* is offered when fhempy runs on the FHEM computer. It runs `apt-get install libcpanel-json-xs-perl` in the background (as root, or with `sudo -n` if sudo needs no password), then reloads 10_BindingsIo, which uses it right away without a restart. If that isn't possible the finding shows the error and the command to run by hand (`sudo apt install libcpanel-json-xs-perl`, then restart FHEM). For a fhempy on another computer only the command is shown.
+
 ## How it works
 
 Nothing is polled. FHEM hands every log line to the device (`%logInform`, like the event monitor of FHEMWEB), lines of level 0–2 are collected and fhempy is told with one event at most every 2 seconds (reading `log_new`). At start the end of the current log file is read once. Devices are checked again after changes in FHEM (define, delete, attr, save) and once an hour, because whether a device went quiet is a question of time.
@@ -102,6 +109,7 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor fix presence:<name>` / `fix presence:all` | switches PRESENCE (local-bluetooth, lan-ping) to bt_presence/arp_presence under the same name |
 | `set doctor fix presence_undo:<name>` / `fix presence_undo:all` / `fix presence_keep` | brings the PRESENCE devices back / forgets the old definitions |
 | `set doctor fix sysmon:<name>` / `fix sysmon_undo:all` / `fix sysmon_keep` | switches SYSMON (local) to system_monitor under the same name / brings it back / forgets the old definition |
+| `set doctor fix json_xs` | installs Cpanel::JSON::XS (`libcpanel-json-xs-perl`) and reloads BindingsIo |
 | `get doctor findings` | all findings as JSON |
 | `get doctor events` | top list of the events of the last 24 hours as JSON |
 | `get doctor history hour` / `history day` | errors and warnings per hour / day as JSON |
