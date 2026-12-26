@@ -355,6 +355,13 @@ class tuya_cloud_device:
             )
         await self.update_readings_dict(device.status)
 
+    async def _update_value(self, code, value):
+        # unchanged values don't cause events
+        reading = self._convert_code2fhem(code)
+        await fhem.readingsBulkUpdateIfChanged(
+            self.hash, reading, self._convert_value2fhem(code, value)
+        )
+
     async def update_readings_arr(self, status_arr):
         async with self.readings_update_lock:
             await fhem.readingsBeginUpdate(self.hash)
@@ -365,11 +372,7 @@ class tuya_cloud_device:
                             status["code"], json.loads(status["value"])
                         )
                     else:
-                        await fhem.readingsBulkUpdate(
-                            self.hash,
-                            self._convert_code2fhem(status["code"]),
-                            self._convert_value2fhem(status["code"], status["value"]),
-                        )
+                        await self._update_value(status["code"], status["value"])
             except Exception:
                 self.logger.exception(
                     f"Exception in handling status values from tuya: {status_arr}"
@@ -378,10 +381,10 @@ class tuya_cloud_device:
 
     async def update_readings_dict(self, status_dic):
         async with self.readings_update_lock:
-            if self.last_status != status_dic:
-                self.last_status = status_dic
-            else:
+            if status_dic == self.last_status:
                 return
+            # a copy, the SDK changes the dictionary of the device in place
+            self.last_status = dict(status_dic)
 
             await fhem.readingsBeginUpdate(self.hash)
             try:
@@ -412,11 +415,7 @@ class tuya_cloud_device:
                                 "energy",
                                 round(self.energy, 3),
                             )
-                        await fhem.readingsBulkUpdate(
-                            self.hash,
-                            self._convert_code2fhem(st_name),
-                            self._convert_value2fhem(st_name, status_dic[st_name]),
-                        )
+                        await self._update_value(st_name, status_dic[st_name])
             except Exception:
                 self.logger.exception("Failed to update readings")
             await fhem.readingsEndUpdate(self.hash, 1)
@@ -440,7 +439,7 @@ class tuya_cloud_device:
         green = int(rgb[1] * 255)
         blue = int(rgb[2] * 255)
         rgb_hex = f"{red:02x}{green:02x}{blue:02x}"
-        await fhem.readingsBulkUpdate(
+        await fhem.readingsBulkUpdateIfChanged(
             self.hash,
             hsv_code,
             rgb_hex,
