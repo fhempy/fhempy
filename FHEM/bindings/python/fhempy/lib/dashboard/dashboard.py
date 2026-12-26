@@ -2262,8 +2262,10 @@ class dashboard(generic.FhemModule):
             tiles, mode, off, close, lock, heat=message.get("heat") is True
         )
         failed = await self.run_steps(tablet, steps)
-        alarm = None if again else await self.routine_alarm(
-            tablet, mode, message.get("alarm")
+        alarm = (
+            None
+            if again
+            else await self.routine_alarm(tablet, mode, message.get("alarm"))
         )
         if not again:
             self.undo[tablet["id"]] = {
@@ -2585,16 +2587,25 @@ class dashboard(generic.FhemModule):
                     return instance
         return None
 
+    async def timeline_answer(self, instance, get, params):
+        """the complete answer, an answer which isn't ready yet must not look
+        like a quiet day"""
+        try:
+            return await instance.complete(get, params)
+        except TimeoutError:
+            self.logger.warning("The timeline didn't answer in time")
+            return {"error": "The timeline is busy", "starting": True}
+
     async def timeline_day(self, day):
         instance = self.timeline_device()
         if instance is None:
             return {"error": "no timeline"}
-        entries = json.loads(
-            await instance.get_entries(instance.hash, {"from": day, "to": day})
+        entries = await self.timeline_answer(
+            instance, instance.get_entries, {"from": day, "to": day}
         )
-        trends = json.loads(await instance.get_trends(instance.hash, {"day": day}))
         if "error" in entries:
             return entries
+        trends = await self.timeline_answer(instance, instance.get_trends, {"day": day})
         found = entries.get("days") or [{}]
         return {
             "day": day,
@@ -2611,15 +2622,15 @@ class dashboard(generic.FhemModule):
         if instance is None or not devices:
             return {}
         day = datetime.date.today().isoformat()
-        trends = json.loads(await instance.get_trends(instance.hash, {"day": day}))
+        trends = await self.timeline_answer(instance, instance.get_trends, {"day": day})
         return model.sparks(trends.get("trends", []), devices)
 
     async def timeline_device_history(self, device):
         instance = self.timeline_device()
         if instance is None:
             return {"error": "no timeline"}
-        return json.loads(
-            await instance.get_device(instance.hash, {"device": device, "days": "1"})
+        return await self.timeline_answer(
+            instance, instance.get_device, {"device": device, "days": "1"}
         )
 
     # --- energy over days ---
