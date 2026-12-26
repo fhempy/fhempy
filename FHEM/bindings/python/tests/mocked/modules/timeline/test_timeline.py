@@ -185,6 +185,59 @@ def test_story_repeated_states():
     assert entries[1]["count"] == 1 and entries[2]["count"] == 1
 
 
+def test_story_over_midnight(tmp_path):
+    """each day on its own shows how long the light was on"""
+    module = timeline(logger)
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    midnight = day_start("2026-01-06")
+    on, again, off = midnight - 3600, midnight - 1800, midnight + 1800
+    module.store.add(
+        [
+            (on - 7200, "light1", "state", "off", "story", "light"),
+            (on, "light1", "state", "on", "story", "light"),
+            (again, "light1", "state", "on", "story", "light"),
+            (off, "light1", "state", "off", "story", "light"),
+            # on again shortly after: an own entry of the new day
+            (off + 60, "light1", "state", "on", "story", "light"),
+            (off + 7200, "light1", "state", "off", "story", "light"),
+            # already closed the day before
+            (on + 1, "door", "state", "closed", "story", "security"),
+            (off, "door", "state", "closed", "story", "security"),
+            # the end of motion is no entry
+            (midnight - 60, "hall", "motion", "motion", "story", "presence"),
+            (midnight + 60, "hall", "motion", "nomotion", "story", "presence"),
+        ],
+        {},
+        {},
+    )
+
+    def day(start):
+        rows = module.with_context(
+            module.store.story(start, start + 86400), start, start + 86400
+        )
+        entries = story.build_entries(
+            rows, INFOS, [], midnight + 36000, start, start + 86400
+        )
+        return [
+            (e["text"], e["ts"], e.get("since"), e["end"], e["running"])
+            for e in entries
+        ]
+
+    assert day(midnight - 86400) == [
+        ("Light sofa off", on - 7200, None, None, False),
+        ("Light sofa on", on, None, off, False),
+        ("Terrace door closed", on + 1, None, None, False),
+        ("Hallway motion", midnight - 60, None, midnight + 60, False),
+    ]
+    assert day(midnight) == [
+        ("Light sofa off", off, on, None, False),
+        ("Light sofa on", off + 60, None, off + 7200, False),
+    ]
+    module.store.close()
+
+
 def test_story_off_again_is_no_change():
     # off, a hidden or ignored "initializing" after a reconnect, off again
     entries = build(

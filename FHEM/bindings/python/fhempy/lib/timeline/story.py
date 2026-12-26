@@ -7,6 +7,7 @@ Pure functions, no FHEM access."""
 import collections
 import datetime
 import functools
+import math
 import re
 import time
 
@@ -258,6 +259,28 @@ def _continue_entry(previous, ts, value):
     return True
 
 
+def context_keys(rows):
+    """story rows of a period, sorted by ts -> ((device, reading) which ended
+    something that began before the period, (device, reading) still e.g. on at
+    its end)"""
+    first, last = {}, {}
+    for _, device, reading, value, _ in rows:
+        first.setdefault((device, reading), value.lower())
+        last[(device, reading)] = value.lower()
+    return (
+        [key for key, value in first.items() if value in INACTIVE_VALUES],
+        [key for key, value in last.items() if value in ACTIVE_VALUES],
+    )
+
+
+def until_inactive(rows):
+    """rows up to and including the first one which ends something"""
+    for i, row in enumerate(rows):
+        if row[3].lower() in INACTIVE_VALUES:
+            return rows[: i + 1]
+    return rows
+
+
 def _finish_entry(entry, infos, absences, now):
     entry["alert"] = _is_alert(entry, infos, absences, now)
     if not entry["duration"]:
@@ -270,13 +293,26 @@ def _finish_entry(entry, infos, absences, now):
     del entry["duration"]
 
 
-def build_entries(rows, infos, absences, now):
-    """rows: (ts, device, reading, value, category) sorted by ts"""
+def _ended_later(entry, ts, start):
+    """True if the event at ts ended an entry which began before start"""
+    return entry is not None and entry["ts"] < start <= ts and entry["end"] == ts
+
+
+def build_entries(rows, infos, absences, now, start=0, end=math.inf):
+    """rows: (ts, device, reading, value, category) sorted by ts, also the ones
+    around start and end which began or ended something (see context_keys).
+    Only entries between start and end are returned. "off" of a light which
+    was already on at start is an entry with since, when it was switched on."""
     entries = []
     last = {}
     for ts, device, reading, value, category in rows:
         key = (device, reading)
-        if _continue_entry(last.get(key), ts, value) or value.lower() in SILENT_VALUES:
+        since = None
+        if _continue_entry(last.get(key), ts, value):
+            if not _ended_later(last[key], ts, start):
+                continue
+            since = last.pop(key)["ts"]
+        if value.lower() in SILENT_VALUES:
             continue
         entry = {
             "ts": ts,
@@ -293,9 +329,12 @@ def build_entries(rows, infos, absences, now):
             "duration": value.lower() in ACTIVE_VALUES,
             "on_change": classify.on_change(infos.get(device, {}), reading),
         }
+        if since is not None:
+            entry["since"] = since
         entries.append(entry)
         last[key] = entry
 
+    entries = [entry for entry in entries if start <= entry["ts"] < end]
     for entry in entries:
         _finish_entry(entry, infos, absences, now)
     return group_entries(entries)
@@ -808,7 +847,9 @@ def build(
     actions=(),
 ):
     """the response of get entries, newest day first"""
-    entries = build_entries(rows, infos, absences, now)
+    entries = build_entries(
+        rows, infos, absences, now, day_start(first_day), day_start(last_day) + 86400
+    )
     if actions:
         why.attach(entries, actions, infos)
     by_day = collections.defaultdict(list)

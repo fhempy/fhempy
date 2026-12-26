@@ -101,6 +101,11 @@ CLEANUP_CHUNK = 2000
 MIGRATE_CHUNK = 2000
 
 
+# events read before or after a period to find when something still on was
+# switched on or off, devices may repeat their state in between
+CONTEXT_EVENTS = 20
+
+
 def day_of(ts):
     return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
@@ -414,6 +419,25 @@ class Store:
                     (device, start, end),
                 ).fetchall()
         return sorted(rows)
+
+    def story_around(self, device, reading, ts, after, limit=CONTEXT_EVENTS):
+        """the story events of a reading next to ts, the nearest first: before
+        ts, or from ts on with after. Rows like story()"""
+        rows = []
+        where = "ts >= ? ORDER BY ts" if after else "ts < ? ORDER BY ts DESC"
+        with self._lock:
+            for sid in self._ids(device, ("story",), reading)["story"]:
+                rows += self._story_rows(
+                    f"series = ? AND {where} LIMIT ?", (sid, ts, limit)
+                )
+            if self._legacy:
+                rows += self._db.execute(
+                    f"SELECT ts, device, reading, value, category FROM {LEGACY_TABLE}"
+                    f" WHERE layer = 'story' AND device = ? AND reading = ? AND {where}"
+                    " LIMIT ?",
+                    (device, reading, ts, limit),
+                ).fetchall()
+        return sorted(rows, key=lambda row: row[0], reverse=not after)[:limit]
 
     def device_hourly(self, device, start, end):
         with self._lock:
