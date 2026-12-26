@@ -33,6 +33,7 @@ from . import (
     presence,
     storage,
     sysmon,
+    zigbee,
 )
 
 CHECK_INTERVAL = 3600
@@ -140,6 +141,15 @@ class doctor(generic.FhemModule):
         # SYSMON devices switched to system_monitor, the same way
         self.sysmon_applied = {}
         self.sysmon_errors = []
+        # Zigbee2MQTT: settings of the running ones, devices naming last_seen,
+        # what was changed {bridge: {setting: [old, new]}}, changes in
+        # progress {bridge: {"wanted", "old"}} and why the last one failed
+        self.zigbee_bridges = {}
+        self.zigbee_devices = set()
+        self.zigbee_usage = None
+        self.zigbee_applied = {}
+        self.zigbee_pending = {}
+        self.zigbee_errors = {}
         # installation of Cpanel::JSON::XS (json_backend)
         self.json_xs_running = False
         self.json_xs_error = ""
@@ -195,6 +205,8 @@ class doctor(generic.FhemModule):
                     "message until it comes again), events:<device> or "
                     "events:all (event-on-change-reading for the readings "
                     "no rule uses), events_undo:<device> or events_undo:all, "
+                    "zigbee:<bridge>/<setting> or zigbee:<bridge>/all (settings "
+                    "of Zigbee2MQTT), zigbee_undo:<bridge>, "
                     "remove_env:<group> (Python environment of fhempy modules "
                     "without devices).",
                 },
@@ -339,6 +351,8 @@ class doctor(generic.FhemModule):
         self.presence_applied = applied if isinstance(applied, dict) else {}
         applied = data.get("sysmon_applied")
         self.sysmon_applied = applied if isinstance(applied, dict) else {}
+        applied = data.get("zigbee_applied")
+        self.zigbee_applied = applied if isinstance(applied, dict) else {}
         stored = self._read_json(self.events_path())
         buckets = stored.get("buckets")
         self.event_buckets = buckets if isinstance(buckets, list) else []
@@ -369,6 +383,7 @@ class doctor(generic.FhemModule):
                 "event_applied": self.event_applied,
                 "presence_applied": self.presence_applied,
                 "sysmon_applied": self.sysmon_applied,
+                "zigbee_applied": self.zigbee_applied,
             },
             ensure_ascii=False,
         )
@@ -580,6 +595,9 @@ class doctor(generic.FhemModule):
                 await self.publish()
             return
         if device != "global":
+            if reading in ("zigbee_settings", "zigbee_settings_error"):
+                await self.zigbee_event(reading, value)
+                return
             if reading in SOLVED_READINGS:
                 self.schedule_check([device])
             return
@@ -1140,6 +1158,122 @@ class doctor(generic.FhemModule):
         await self.evaluate_events(reset=False)
         return ""
 
+    # --- settings of Zigbee2MQTT ----------------------------------------------
+
+    async def zigbee_findings(self, data, infos, lang):
+        found = zigbee.bridges(data)
+        self.zigbee_bridges = found
+        self.zigbee_devices = set(data.get("zigbee") or {})
+        self.zigbee_usage = None
+        if zigbee.needs_usage(found):
+            answer = await fhem.sendCommandHash(self.hash, zigbee.usage_command())
+            self.zigbee_usage = self._json(answer, None)
+        changed = zigbee.forget_changed(found, self.zigbee_applied)
+        finished = [
+            bridge
+            for bridge, pending in self.zigbee_pending.items()
+            if bridge in found
+            and pending["wanted"].items() <= found[bridge]["settings"].items()
+        ]
+        for bridge in finished:
+            pending = self.zigbee_pending.pop(bridge)
+            if not pending["undo"]:
+                applied = self.zigbee_applied.setdefault(bridge, {})
+                for name, value in pending["wanted"].items():
+                    applied[name] = [pending["old"][name], value]
+                changed = True
+            self.logger.info(f"Zigbee2MQTT {bridge}: changed {pending['wanted']}")
+        if changed:
+            await self.save()
+        return zigbee.findings(
+            found,
+            self.zigbee_usage,
+            self.zigbee_applied,
+            lang,
+            hidden=self.ignored | self.read,
+            running=self.zigbee_pending,
+            errors=self.zigbee_errors,
+        ) + zigbee.key_findings(await self.zigbee_default_key(infos), lang)
+
+    async def zigbee_default_key(self, infos):
+        """zigbee2mqtt device whose configuration has the public key or None"""
+        for name, info in infos.items():
+            if info.get("FHEMPYTYPE") == "zigbee2mqtt":
+                path = os.path.join(os.getcwd(), *zigbee.CONFIG_FILE)
+                if await utils.run_blocking(
+                    functools.partial(zigbee.read_default_key, path)
+                ):
+                    return name
+                return None
+        return None
+
+    async def zigbee_event(self, reading, value):
+        """the autodiscovery device tells about new settings or an error"""
+        if reading == "zigbee_settings_error":
+            if value in ("", "-") or not self.zigbee_pending:
+                return
+            for bridge in sorted(self.zigbee_pending):
+                self.zigbee_failed(bridge, str(value))
+        await self.check([])
+
+    def zigbee_failed(self, bridge, error):
+        if self.zigbee_pending.pop(bridge, None) is not None:
+            self.zigbee_errors[bridge] = error
+            self.logger.warning(f"Zigbee2MQTT {bridge}: settings not changed: {error}")
+
+    async def change_zigbee(self, target):
+        """target: <bridge>/<setting> or <bridge>/all"""
+        bridge, _, setting = target.rpartition("/")
+        info = self.zigbee_bridges.get(bridge)
+        if info is None:
+            return zigbee.text(await self.language(), "gone")
+        wanted = zigbee.suggestions(info, self.zigbee_usage)
+        if setting == "all":
+            hidden = self.ignored | self.read
+            wanted = {
+                name: value
+                for name, value in wanted.items()
+                if zigbee.setting_id(bridge, name) not in hidden
+            }
+        else:
+            wanted = {n: v for n, v in wanted.items() if n == setting}
+        await self.start_zigbee_change(bridge, info, wanted, undo=False)
+        return ""
+
+    async def undo_zigbee(self, bridge):
+        info = self.zigbee_bridges.get(bridge)
+        if info is None:
+            return zigbee.text(await self.language(), "gone")
+        applied = self.zigbee_applied.get(bridge, {})
+        wanted = {name: old for name, (old, _) in applied.items()}
+        await self.start_zigbee_change(bridge, info, wanted, undo=True)
+        return ""
+
+    async def start_zigbee_change(self, bridge, info, wanted, undo):
+        """changes in the background, Zigbee2MQTT can take longer than FHEM
+        waits for a set"""
+        if not wanted or bridge in self.zigbee_pending:
+            return
+        old = {name: info["settings"].get(name) for name in wanted}
+        pending = {"wanted": wanted, "old": old, "undo": undo}
+        self.zigbee_pending[bridge] = pending
+        self.zigbee_errors.pop(bridge, None)
+        self.create_async_task(
+            self._change_zigbee(info["device"], bridge, wanted, pending)
+        )
+        await self.check([])
+
+    async def _change_zigbee(self, device, bridge, wanted, pending):
+        cmd = zigbee.set_command(device, bridge, wanted)
+        error = str(await fhem.sendCommandHash(self.hash, cmd) or "").strip()
+        if not error:
+            # normally the event of the new settings ends it before
+            await asyncio.sleep(zigbee.CHANGE_TIMEOUT)
+            error = zigbee.text(await self.language(), "no_answer")
+        if self.zigbee_pending.get(bridge) is pending:
+            self.zigbee_failed(bridge, error)
+            await self.check([])
+
     # --- checks -------------------------------------------------------------
 
     def _json(self, answer, default):
@@ -1202,7 +1336,7 @@ class doctor(generic.FhemModule):
             " json_slow => [grep { ($defs{$_}{TYPE} // '') eq 'BindingsIo'"
             " && ($defs{$_}{JSON_BACKEND} // '') =~ /PP/ } keys %defs],"
             " json_local => ($me && $me->{IODev} && $me->{IODev}{localBinding}"
-            " ? 1 : 0)})"
+            " ? 1 : 0), zigbee => " + zigbee.SETTINGS_PERL + "})"
         )
         return self._json(await fhem.sendCommandHash(self.hash, cmd), None)
 
@@ -1256,6 +1390,7 @@ class doctor(generic.FhemModule):
             findings += json_backend.findings(
                 data, lang, self.json_xs_running, self.json_xs_error
             )
+            findings += await self.zigbee_findings(data, infos, lang)
             findings += checks.module_findings(self.envs, used_types, lang)
             findings += events.findings(
                 self.event_report, self.event_applied, lang, infos
@@ -1298,7 +1433,10 @@ class doctor(generic.FhemModule):
             f["device"]
             for f in self.findings
             if f["level"] == "error" and f.get("device")
-        } - own
+        }
+        # changed settings of Zigbee2MQTT are shown right away
+        wanted |= self.zigbee_devices
+        wanted -= own
         if wanted == self._watched or self._stopping:
             return
         for name in self._watched - wanted:
@@ -1479,9 +1617,14 @@ class doctor(generic.FhemModule):
         return ""
 
     async def set_ignore(self, hash, params):
-        self.ignored.add(str(params["id"]))
+        id_ = str(params["id"])
+        self.ignored.add(id_)
         await self.save()
-        await self.publish()
+        if id_.startswith(zigbee.PREFIX):
+            # the summary doesn't list hidden settings
+            await self.check([])
+        else:
+            await self.publish()
         return ""
 
     async def set_unignore_all(self, hash, params):
@@ -1693,6 +1836,15 @@ class doctor(generic.FhemModule):
             self.sysmon_errors = []
             await self.save()
             await self.check()
+            return ""
+        if fix.startswith(zigbee.PREFIX):
+            return await self.change_zigbee(fix[len(zigbee.PREFIX) :])
+        if fix.startswith("zigbee_undo:"):
+            return await self.undo_zigbee(fix[len("zigbee_undo:") :])
+        if fix.startswith("zigbee_keep:"):
+            self.zigbee_applied.pop(fix[len("zigbee_keep:") :], None)
+            await self.save()
+            await self.check([])
             return ""
         if fix == "presence_keep":
             self.presence_applied = {}
