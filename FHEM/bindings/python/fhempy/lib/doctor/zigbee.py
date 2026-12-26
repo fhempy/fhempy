@@ -8,7 +8,6 @@ Pure functions, doctor.py talks to FHEM.
 """
 
 import json
-import re
 
 from .. import fhem
 
@@ -212,8 +211,12 @@ def suggestions(info, usage):
     return result
 
 
+# start of the ids and fixes of settings
+PREFIX = "zigbee:"
+
+
 def setting_id(bridge, setting):
-    return f"zigbee:{bridge}/{setting}"
+    return f"{PREFIX}{bridge}/{setting}"
 
 
 def _name(info, found):
@@ -339,15 +342,18 @@ def forget_changed(found, applied):
     """drops applied settings which have another value meanwhile (undo or
     changed by hand), True if there were any"""
     changed = False
-    for bridge in list(applied):
-        if bridge not in found:
+    for bridge, info in found.items():
+        changes = applied.get(bridge)
+        if not changes:
             continue
-        settings = found[bridge]["settings"]
-        for setting, (_, new) in list(applied[bridge].items()):
-            if settings.get(setting) != new:
-                del applied[bridge][setting]
-                changed = True
-        if not applied[bridge]:
+        settings = info["settings"]
+        kept = {name: c for name, c in changes.items() if settings.get(name) == c[1]}
+        if len(kept) == len(changes):
+            continue
+        changed = True
+        if kept:
+            applied[bridge] = kept
+        else:
             del applied[bridge]
     return changed
 
@@ -368,31 +374,43 @@ def _numbers(words):
         return None
 
 
+def _without_comment(line):
+    return line.split("#", 1)[0].strip()
+
+
+def _flow_list(lines):
+    """[1, 3, ...] over one or several lines, also GENERATE or !secret.yaml"""
+    value = ""
+    for line in lines:
+        value += line
+        if not value.startswith("[") or "]" in value:
+            break
+    return value.strip("[]").split(",")
+
+
+def _block_list(lines):
+    """one "- 1" per line"""
+    items = []
+    for line in lines:
+        if not line.startswith("-"):
+            break
+        items.append(line[1:])
+    return items
+
+
 def has_default_key(config):
     """config: text of configuration.yaml. Only the key is needed, fhempy
     itself has no YAML parser."""
-    lines = config.splitlines()
+    lines = [_without_comment(line) for line in config.splitlines()]
     for i, line in enumerate(lines):
-        match = re.match(r"\s*network_key\s*:\s*(.*?)\s*(?:#.*)?$", line)
-        if not match:
-            continue
-        if match.group(1):
-            # [1, 3, ...], GENERATE or !secret.yaml, maybe over several lines
-            value = match.group(1)
-            for more in lines[i + 1 :]:
-                if not value.startswith("[") or "]" in value:
-                    break
-                value += more.strip()
-            return _numbers(value.strip("[]").split(",")) == DEFAULT_KEY
-        items = []
-        for item in lines[i + 1 :]:
-            entry = re.match(r"\s*-\s*([^#]*)", item)
-            if not entry:
-                break
-            items.append(entry.group(1))
-        return _numbers(items) == DEFAULT_KEY
+        name, colon, value = line.partition(":")
+        if colon and name.strip() == "network_key":
+            value = value.strip()
+            following = lines[i + 1 :]
+            words = _flow_list([value, *following]) if value else _block_list(following)
+            return _numbers(words) == DEFAULT_KEY
     # without a key Zigbee2MQTT uses the default
-    return bool(re.search(r"^mqtt\s*:", config, re.M))
+    return any(line.startswith("mqtt:") for line in lines)
 
 
 def read_default_key(path):

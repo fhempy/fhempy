@@ -1169,11 +1169,14 @@ class doctor(generic.FhemModule):
             answer = await fhem.sendCommandHash(self.hash, zigbee.usage_command())
             self.zigbee_usage = self._json(answer, None)
         changed = zigbee.forget_changed(found, self.zigbee_applied)
-        for bridge, pending in list(self.zigbee_pending.items()):
-            settings = found.get(bridge, {}).get("settings", {})
-            if any(settings.get(k) != v for k, v in pending["wanted"].items()):
-                continue
-            del self.zigbee_pending[bridge]
+        finished = [
+            bridge
+            for bridge, pending in self.zigbee_pending.items()
+            if bridge in found
+            and pending["wanted"].items() <= found[bridge]["settings"].items()
+        ]
+        for bridge in finished:
+            pending = self.zigbee_pending.pop(bridge)
             if not pending["undo"]:
                 applied = self.zigbee_applied.setdefault(bridge, {})
                 for name, value in pending["wanted"].items():
@@ -1209,7 +1212,7 @@ class doctor(generic.FhemModule):
         if reading == "zigbee_settings_error":
             if value in ("", "-") or not self.zigbee_pending:
                 return
-            for bridge in list(self.zigbee_pending):
+            for bridge in sorted(self.zigbee_pending):
                 self.zigbee_failed(bridge, str(value))
         await self.check([])
 
@@ -1234,7 +1237,8 @@ class doctor(generic.FhemModule):
             }
         else:
             wanted = {n: v for n, v in wanted.items() if n == setting}
-        return await self.start_zigbee_change(bridge, info, wanted, undo=False)
+        await self.start_zigbee_change(bridge, info, wanted, undo=False)
+        return ""
 
     async def undo_zigbee(self, bridge):
         info = self.zigbee_bridges.get(bridge)
@@ -1242,13 +1246,14 @@ class doctor(generic.FhemModule):
             return zigbee.text(await self.language(), "gone")
         applied = self.zigbee_applied.get(bridge, {})
         wanted = {name: old for name, (old, _) in applied.items()}
-        return await self.start_zigbee_change(bridge, info, wanted, undo=True)
+        await self.start_zigbee_change(bridge, info, wanted, undo=True)
+        return ""
 
     async def start_zigbee_change(self, bridge, info, wanted, undo):
         """changes in the background, Zigbee2MQTT can take longer than FHEM
         waits for a set"""
         if not wanted or bridge in self.zigbee_pending:
-            return ""
+            return
         old = {name: info["settings"].get(name) for name in wanted}
         pending = {"wanted": wanted, "old": old, "undo": undo}
         self.zigbee_pending[bridge] = pending
@@ -1257,7 +1262,6 @@ class doctor(generic.FhemModule):
             self._change_zigbee(info["device"], bridge, wanted, pending)
         )
         await self.check([])
-        return ""
 
     async def _change_zigbee(self, device, bridge, wanted, pending):
         cmd = zigbee.set_command(device, bridge, wanted)
@@ -1613,13 +1617,14 @@ class doctor(generic.FhemModule):
         return ""
 
     async def set_ignore(self, hash, params):
-        self.ignored.add(str(params["id"]))
+        id_ = str(params["id"])
+        self.ignored.add(id_)
         await self.save()
-        if str(params["id"]).startswith("zigbee:"):
+        if id_.startswith(zigbee.PREFIX):
             # the summary doesn't list hidden settings
             await self.check([])
-            return ""
-        await self.publish()
+        else:
+            await self.publish()
         return ""
 
     async def set_unignore_all(self, hash, params):
@@ -1832,8 +1837,8 @@ class doctor(generic.FhemModule):
             await self.save()
             await self.check()
             return ""
-        if fix.startswith("zigbee:"):
-            return await self.change_zigbee(fix[len("zigbee:") :])
+        if fix.startswith(zigbee.PREFIX):
+            return await self.change_zigbee(fix[len(zigbee.PREFIX) :])
         if fix.startswith("zigbee_undo:"):
             return await self.undo_zigbee(fix[len("zigbee_undo:") :])
         if fix.startswith("zigbee_keep:"):
