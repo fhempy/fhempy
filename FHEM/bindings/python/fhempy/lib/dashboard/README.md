@@ -18,7 +18,7 @@ minute on the tablet itself.
 - tap the icon of a tile to switch, tap the rest of the tile (or hold it) for the details; swiping sideways over a dimmer or blind tile dims or moves it. The details have: dimming by dragging, target temperature, blinds, history of the day with temperature and humidity curves (if a timeline device exists)
 - *History* shows the [timeline](../timeline/README.md) of every day, if a timeline device exists; *Home* shows what happened last in the whole home (today, after a quiet day also yesterday)
 - scenes and unlocking need a second tap (*Tap again*), so nothing starts by accident
-- when a device doesn't react or FHEM refuses the command, the tablet says so with *Try again*
+- when a device doesn't react or FHEM refuses the command, the tile jumps back to the real state at once and the tablet says why, with *Try again* (also for scenes)
 - timers: the details of a light, switch or fan offer *Switch off in* 15 min, 30 min, 1 h or 2 h (*Switch on for* when it is off), the tile shows the time left. FHEM runs the timer (a temporary `at`), so it works with the tablet off too; switching off by hand ends it
 - colour lights: the details have colours and a colour strip, white lights a strip from warm to cold; the tile shows the colour as a small dot. Found by the set commands (`rgb`/`hex` colour pickers, `ct`/`color_temp` in mired or kelvin), e.g. HUEDevice, zigbee2mqtt, Shelly
 - push messages of the [push](../push/README.md) module are shown on the tablets as well
@@ -159,7 +159,8 @@ rain and low/high, and sunrise and sunset. The screensaver shows the next hours 
 them with one tap), lights and switches, and at night the open blinds. One tap switches off the lights and switches
 (not those left on with *All off*), fans (also the fan of a ceiling light), music players, speakers and TVs, and, at night, closes the blinds. Players with
 on/off (e.g. BOSEST, dlna_dmr) are switched off, the others (e.g. googlecast) are paused when they play. *Undo* brings back how it was before, for 10
-minutes. When it gets hot (26° or more outside or in the forecast of the next 10 hours), *Leave home* offers to close the open
+minutes. A few seconds after the tap the tablet checks what really is off and locked: only those count as done, devices
+which stayed on or unlocked are named with *Try again* for just them (undo stays the one of the first tap). When it gets hot (26° or more outside or in the forecast of the next 10 hours), *Leave home* offers to close the open
 blinds too; they only close when you tap *Close*. *Leave home* also offers to start robot vacuums (*Start cleaning*, never by itself). Unlocked locks are locked as well, but only when every door contact is closed, and undo never unlocks them. With an alarm system (attribute `alarm_system`) it is armed as well: *home* at night, *away* when leaving; one tap
 on its line leaves it disarmed. Arming is not undone, disarming needs the PIN. When windows are open and rain, storm or frost comes in the next hours, the list says so (from the hourly
 forecast of `openmeteo_weather`).

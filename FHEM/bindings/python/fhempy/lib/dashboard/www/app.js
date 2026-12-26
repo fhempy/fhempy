@@ -51,7 +51,7 @@
     rtNight: "Gute Nacht", rtAway: "Haus verlassen", rtNightLead: "Das ist noch offen oder an. Mit „Gute Nacht“ gehen Licht und Musik aus und die Rollläden gehen zu.", rtAwayLead: "Das ist noch offen oder an. Beim Gehen geht alles aus, was nicht anbleiben soll.",
     rtAllFine: "Alles zu und aus.", rtBlinds: "{n} Rollläden offen", rtBlind: "1 Rollladen offen", rtBlindsSub: "gehen zu", rtGoNight: "Gute Nacht", rtGoAway: "Los geht’s", rtOff: "geht aus", rtSecOff: "Geht aus · {n}", rtSecClose: "Geht zu", rtSecStays: "Bleibt an · {n}", rtSecOpen: "Noch offen · {n}", rtOffTag: "Aus", rtGoIn: "Los geht’s · {n} s", rtGoNightIn: "Gute Nacht · {n} s", rtAutoStop: "Nicht automatisch", rtAutoHint: "Geht in {n} Sekunden von selbst los.", rtSecAlarm: "Alarmanlage", rtSecLock: "Wird verriegelt · {n}", rtSecVacuum: "Während du weg bist", rtSecHeat: "Es wird heiß · bis {t}°", rtHeatOffer: "gegen die Hitze schließen?", rtHeatClose: "Schließen", rtVacStart: "Saugen starten", rtVacStarted: "Saugt", rtLocks: "alle Türen sind zu", rtLockTag: "Zu", rtLockDoor: "Tür offen, bleibt offen", rtAlarmTag: "Scharf", rtAlarmTap: "antippen: unscharf lassen", rtAlarmStays: "Bleibt unscharf · antippen zum Scharfschalten",
     warnrain: "Regen ab {t}", warnstorm: "Sturm oder Gewitter ab {t}", warnfrost: "Frost ab {t}", warnWindows: "Fenster offen: {names}",
-    rtDoneNight: "Gute Nacht! {n} Geräte aus.", rtDoneAway: "Tschüss! {n} Geräte aus.", rtDoneNone: "Alles war schon aus.", rtFailed: "Nicht reagiert: {names}", undo: "Rückgängig", undone: "Wieder wie vorher.",
+    rtDoneNight: "Gute Nacht! {n} Geräte aus.", rtDoneAway: "Tschüss! {n} Geräte aus.", rtDoneNone: "Alles war schon aus.", rtFailed: "Nicht reagiert: {names}", rtLeft: "Noch nicht aus oder zu: {names}", rtRunning: "Läuft … gleich kommt, ob alles geklappt hat.", undo: "Rückgängig", undone: "Wieder wie vorher.",
     wall: "An der Wand", couch: "Bei der Couch", door: "Bei der Tür",
     wallList: ["Immer an, Bildschirmschoner mit Uhr", "Startet mit dem ganzen Zuhause", "Wacht auf bei Bewegung im Raum", "Warnungen groß oben"],
     couchList: ["Startet im eigenen Raum", "Licht, Szenen, Rollläden zuerst", "Kein Bildschirmschoner", "Tagsüber hell, abends dunkel"],
@@ -157,7 +157,7 @@
     rtNight: "Good night", rtAway: "Leave home", rtNightLead: "Still open or on. “Good night” switches the lights and music off and closes the blinds.", rtAwayLead: "Still open or on. Leaving switches off everything that should not stay on.",
     rtAllFine: "Everything closed and off.", rtBlinds: "{n} blinds open", rtBlind: "1 blind open", rtBlindsSub: "will close", rtGoNight: "Good night", rtGoAway: "Let’s go", rtOff: "goes off", rtSecOff: "Goes off · {n}", rtSecClose: "Will close", rtSecStays: "Stays on · {n}", rtSecOpen: "Still open · {n}", rtOffTag: "Off", rtGoIn: "Let’s go · {n} s", rtGoNightIn: "Good night · {n} s", rtAutoStop: "Not automatically", rtAutoHint: "Starts by itself in {n} seconds.", rtSecAlarm: "Alarm system", rtSecLock: "Will lock · {n}", rtSecVacuum: "While you are away", rtSecHeat: "It gets hot · up to {t}°", rtHeatOffer: "close them against the heat?", rtHeatClose: "Close", rtVacStart: "Start cleaning", rtVacStarted: "Cleaning", rtLocks: "all doors are closed", rtLockTag: "Lock", rtLockDoor: "a door is open, stays unlocked", rtAlarmTag: "Armed", rtAlarmTap: "tap to leave it disarmed", rtAlarmStays: "Stays disarmed · tap to arm",
     warnrain: "Rain from {t}", warnstorm: "Storm or thunder from {t}", warnfrost: "Frost from {t}", warnWindows: "Windows open: {names}",
-    rtDoneNight: "Good night! {n} devices off.", rtDoneAway: "Bye! {n} devices off.", rtDoneNone: "Everything was off already.", rtFailed: "Did not react: {names}", undo: "Undo", undone: "Back as before.",
+    rtDoneNight: "Good night! {n} devices off.", rtDoneAway: "Bye! {n} devices off.", rtDoneNone: "Everything was off already.", rtFailed: "Did not react: {names}", rtLeft: "Not off or locked yet: {names}", rtRunning: "Running … you'll see in a moment whether everything worked.", undo: "Undo", undone: "Back as before.",
     wall: "On the wall", couch: "At the couch", door: "At the door",
     wallList: ["Always on, screensaver with clock", "Starts with the whole home", "Wakes up on motion in the room", "Warnings big at the top"],
     couchList: ["Starts in its own room", "Lights, scenes, blinds first", "No screensaver", "Bright by day, dark at night"],
@@ -1048,6 +1048,7 @@
     S.last[id] = { action: action, value: value, optimistic: optimistic };
     if (tile && optimistic) {
       var before = JSON.parse(JSON.stringify(tile.state));
+      S.last[id].before = before;
       // thermostats on batteries take minutes, a value that was already set sends no event
       var tell = tile.kind !== "thermostat" && Object.keys(optimistic).some(function (k) { return JSON.stringify(before[k]) !== JSON.stringify(optimistic[k]); });
       clearTimeout(S.pending[id]);
@@ -2543,15 +2544,23 @@
     var p = routinePlan(mode);
     send({ type: "action", action: "routine", mode: mode, off: p.off.filter(function (x) { return !x.tile.keep_on; }).map(function (x) { return x.id; }), close: p.blinds.map(function (x) { return x.id; }), heat: mode === "away" && p.blinds.length > 0, lock: p.locks.map(function (x) { return x.id; }), alarm: p.alarm && rtAlarmOn() ? p.alarm.mode : null });
     closeSheet();
+    // the server checks after a few seconds what really is off
+    showToast(t("rtRunning"), null, 15000);
   }
+  // "done" counts only devices which really are off or locked a few seconds
+  // later, the others are named with "Try again" for just them
   function routineDone(m) {
-    var text = m.done ? t(m.mode === "night" ? "rtDoneNight" : "rtDoneAway", { n: m.done }) : t("rtDoneNone");
+    var left = m.left || [];
+    var text = m.done ? t(m.mode === "night" ? "rtDoneNight" : "rtDoneAway", { n: m.done }) : left.length ? "" : t("rtDoneNone");
     if (m.alarm) { text += " " + t("asDone", { mode: alarmModeText(m.alarm) }); }
-    if (m.failed && m.failed.length) { text += " " + t("rtFailed", { names: m.failed.join(", ") }); }
-    var ms = Math.max(5000, Math.min(60000, (m.until || 0) * 1000 - Date.now()));
+    if (left.length) { text += " " + t("rtLeft", { names: left.map(function (x) { return x.name; }).join(", ") }); }
+    var ms = left.length ? 30000 : Math.max(5000, Math.min(60000, (m.until || 0) * 1000 - Date.now()));
     S.undoUntil = m.undo ? m.until : 0;
+    S.rtAgain = !left.length ? null : { type: "action", action: "routine", mode: m.mode, again: true, close: [],
+      off: left.filter(function (x) { return x.kind !== "lock"; }).map(function (x) { return x.id; }),
+      lock: left.filter(function (x) { return x.kind === "lock"; }).map(function (x) { return x.id; }) };
     if (S.tab === "home") { renderContent(); }
-    showToast(text, null, ms, m.undo ? '<button class="pill" data-undo="1">' + esc(t("undo")) + "</button>" : "");
+    showToast(text.trim(), null, ms, (left.length ? '<button class="pill" data-rtagain="1">' + esc(t("retry")) + "</button>" : "") + (m.undo ? '<button class="pill" data-undo="1">' + esc(t("undo")) + "</button>" : ""));
   }
 
   // ---------- settings ----------
@@ -3887,9 +3896,17 @@
       '<button class="pill" data-alloffagain="' + esc(left.map(function (x) { return x.id; }).join("\n")) + '">' + esc(t("offAgain")) + "</button>");
   }
   function hideToast() { var el = document.getElementById("toast"); if (el && el.parentNode) { el.parentNode.removeChild(el); } }
+  // a command FHEM refused: the tile jumps back at once, the toast says why
+  // and offers to try again
   function failed(m) {
-    if (m.id && S.pending[m.id]) { clearTimeout(S.pending[m.id]); delete S.pending[m.id]; }
-    showToast(t("failed", { name: m.name || "", reason: m.reason || "" }), m.id && S.last[m.id] ? m.id : null, 10000);
+    var tile = m.id && S.tiles[m.id], last = m.id && S.last[m.id];
+    if (m.id && S.pending[m.id]) {
+      clearTimeout(S.pending[m.id]); delete S.pending[m.id];
+      if (tile && last && last.before) { tile.state = JSON.parse(JSON.stringify(last.before)); updateTile(m.id); if (S.sheet && S.sheet.id === m.id) { renderSheet(); } }
+    }
+    S.retryMsg = m.retry || null;
+    showToast(t("failed", { name: m.name || "", reason: m.reason || "" }), last ? m.id : null, 10000,
+      m.retry ? '<button class="pill" data-retrymsg="1">' + esc(t("retry")) + "</button>" : "");
   }
   function retry(id) {
     hideToast();
@@ -4359,6 +4376,8 @@
     if (target.id === "sheet") { closeSheet(); return; }
     if ((el = closest(target, "data-reload"))) { location.reload(); return; }
     if ((el = closest(target, "data-retry"))) { retry(el.getAttribute("data-retry")); return; }
+    if ((el = closest(target, "data-retrymsg"))) { if (S.retryMsg) { send(S.retryMsg); } S.retryMsg = null; hideToast(); return; }
+    if ((el = closest(target, "data-rtagain"))) { if (S.rtAgain) { send(S.rtAgain); showToast(t("rtRunning"), null, 15000); } S.rtAgain = null; return; }
     if (viewClick(target)) { return; }
     if ((el = closest(target, "data-slats")) && S.sheet && S.sheet.id) { var sv = +el.getAttribute("data-slats"); act(S.sheet.id, "slats", sv, { slats: sv }); renderSheet(); return; }
     if ((el = closest(target, "data-do"))) {

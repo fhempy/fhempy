@@ -1938,6 +1938,27 @@ def _lock(tiles, lock_ids, steps):
             steps.append((item["id"], "lock", None))
 
 
+def routine_left(tiles, steps, failed=()):
+    """devices of good night / leaving home which are not as wanted a few
+    seconds later: set failed, still on or still unlocked. Blinds take
+    longer than the check and are left out. [{"id", "name", "kind"}]"""
+    left, seen = [], set()
+    for device, action, _ in steps:
+        item = tiles.get(device)
+        if item is None or device in seen:
+            continue
+        state = item["state"]
+        stays = device in failed
+        if action == "off" and item["kind"] in SWITCHABLE:
+            stays = stays or bool(state.get("on"))
+        elif action == "lock":
+            stays = stays or state.get("locked") is False
+        if stays:
+            seen.add(device)
+            left.append({"id": device, "name": item["name"], "kind": item["kind"]})
+    return left
+
+
 # the alarm system mode of good night and leaving home
 ROUTINE_ALARM = {"night": "home", "away": "away"}
 

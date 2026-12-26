@@ -45,6 +45,9 @@ HEADER_DELAY = 0.5
 ALL_OFF_GROUP = 4
 ALL_OFF_PAUSE = 0.4
 ALL_OFF_CHECK = 6
+# seconds after good night / leaving home until the result is checked:
+# the tablet hears "done" only for devices which really are off or locked
+ROUTINE_CHECK = 6
 
 
 # settings stay open this long after the PIN, wrong PINs: PIN_TRIES within
@@ -2242,10 +2245,12 @@ class dashboard(generic.FhemModule):
 
     async def action_routine(self, tablet, message):
         """good night or leaving home: lights and switches off, at night the
-        blinds down, and remember how it was for undo"""
+        blinds down, and remember how it was for undo. With again=True only
+        the devices which stayed on are switched again, undo stays as it was."""
         mode = message.get("mode")
         if mode not in model.ROUTINES:
             return
+        again = message.get("again") is True
         tiles = {
             i: t for i, t in self.data["tiles"].items() if self.allowed_tile(tablet, t)
         }
@@ -2256,23 +2261,33 @@ class dashboard(generic.FhemModule):
             tiles, mode, off, close, lock, heat=message.get("heat") is True
         )
         failed = await self.run_steps(tablet, steps)
-        alarm = await self.routine_alarm(tablet, mode, message.get("alarm"))
-        self.undo[tablet["id"]] = {
-            "until": time.time() + model.UNDO_SECONDS,
-            "steps": undo,
-        }
-        await self.send_to_tablet(
-            tablet,
-            {
-                "type": "routine",
-                "mode": mode,
-                "done": len(steps) - len(failed),
-                "failed": failed,
-                "undo": bool(undo),
-                "until": self.undo[tablet["id"]]["until"],
-                "alarm": alarm,
-            },
+        alarm = None if again else await self.routine_alarm(
+            tablet, mode, message.get("alarm")
         )
+        if not again:
+            self.undo[tablet["id"]] = {
+                "until": time.time() + model.UNDO_SECONDS,
+                "steps": undo,
+            }
+        result = {"type": "routine", "mode": mode, "again": again, "alarm": alarm}
+        self.create_async_task(self.check_routine(tablet, steps, failed, result))
+
+    async def check_routine(self, tablet, steps, failed, result):
+        """tell the tablet a moment later what really is off and locked"""
+        if steps:
+            await asyncio.sleep(ROUTINE_CHECK)
+        left = model.routine_left(self.data["tiles"], steps, failed)
+        entry = self.undo.get(tablet["id"]) or {}
+        result.update(
+            {
+                "done": len({d for d, _, _ in steps}) - len(left),
+                "failed": [x["name"] for x in left if x["id"] in failed],
+                "left": left,
+                "undo": bool(entry.get("steps")) and entry["until"] > time.time(),
+                "until": entry.get("until", 0),
+            }
+        )
+        await self.send_to_tablet(tablet, result)
 
     async def routine_alarm(self, tablet, mode, wanted):
         """arm the alarm system after the lights went off, if the tablet
@@ -2298,10 +2313,12 @@ class dashboard(generic.FhemModule):
         if entry is None or entry["until"] < time.time():
             return
         failed = await self.run_steps(tablet, entry["steps"])
-        await self.send_to_tablet(tablet, {"type": "undone", "failed": failed})
+        tiles = self.data["tiles"]
+        names = [tiles[i]["name"] for i in failed if i in tiles]
+        await self.send_to_tablet(tablet, {"type": "undone", "failed": names})
 
     async def run_steps(self, tablet, steps):
-        """(device, action, value) one after the other, names that failed"""
+        """(device, action, value) one after the other, devices that failed"""
         failed = []
         for device, action, value in steps:
             item = self.data["tiles"].get(device)
@@ -2313,7 +2330,7 @@ class dashboard(generic.FhemModule):
                 continue
             for arg in args:
                 if await self.fhem_set_error(tablet, device, arg):
-                    failed.append(item["name"])
+                    failed.append(device)
                     await self.send_tile(item)
                     break
         return failed
@@ -2412,7 +2429,13 @@ class dashboard(generic.FhemModule):
                 tablet, scene["device"], f"scene {scene['scene']}"
             )
             if error:
-                await self.send_failed(tablet, None, scene["name"], error)
+                await self.send_failed(
+                    tablet,
+                    None,
+                    scene["name"],
+                    error,
+                    retry={"type": "action", "action": "scene", "id": scene["id"]},
+                )
 
     # --- timers: switch off in 15 min ... ---
 
@@ -2536,13 +2559,17 @@ class dashboard(generic.FhemModule):
             return str(result)
         return ""
 
-    async def send_failed(self, tablet, tile_id, name, error):
+    async def send_failed(self, tablet, tile_id, name, error, retry=None):
+        """retry: the message the tablet sends again with "Try again" when
+        the failed command was no tile command"""
         message = {
             "type": "failed",
             "id": tile_id,
             "name": name,
             "reason": model.short_error(error),
         }
+        if retry is not None:
+            message["retry"] = retry
         await self.send_to_tablet(tablet, message)
 
     # --- timeline ---
