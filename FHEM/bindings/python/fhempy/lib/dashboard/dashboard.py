@@ -23,6 +23,7 @@ import tempfile
 import time
 
 from .. import fhem, generic, utils
+from ..fhem_modules import UPDATE_HINT
 from ..version import __version__
 from . import go2rtc, media, model, tablet_view, views
 
@@ -1295,7 +1296,7 @@ class dashboard(generic.FhemModule):
         self._listening = names + ["global"]
         if not await fhem.setEventDevices(self.hash, self._listening):
             await self.update_state(
-                "FHEM update needed: run 'update all' and restart FHEM, "
+                f"FHEM update needed: {UPDATE_HINT}, "
                 "otherwise the tablets don't show changes"
             )
             return

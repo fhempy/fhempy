@@ -12,6 +12,7 @@ import signal
 
 from .. import fhem, generic, utils
 from ..core import child_process, fhemweb, pending_restore
+from ..fhem_modules import UPDATE_HINT
 from ..matter import server
 from . import devices as bridge_devices
 from . import runtime
@@ -497,7 +498,7 @@ class matter_bridge(generic.FhemModule):
         if not self._events_supported:
             await self.update_state(
                 "FHEM update needed",
-                "Run 'update all' in FHEM and restart FHEM, otherwise the "
+                f"In FHEM {UPDATE_HINT}, otherwise the "
                 "Matter apps don't see changes of your devices.",
             )
         elif commissioned:
@@ -665,7 +666,7 @@ class matter_bridge(generic.FhemModule):
         if not self._events_supported:
             await self.update_state(
                 "FHEM update needed",
-                "Run 'update all' in FHEM and restart FHEM, otherwise the "
+                f"In FHEM {UPDATE_HINT}, otherwise the "
                 "Matter apps don't see changes of your devices.",
             )
 

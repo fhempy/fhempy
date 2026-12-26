@@ -20,6 +20,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import notify
+from ..fhem_modules import UPDATE_HINT
 from ..timeline import classify
 from . import importer
 from . import miner as miner_mod
@@ -721,7 +722,7 @@ class habits(generic.FhemModule):
             await fhem.readingsSingleUpdate(
                 self.hash,
                 "state",
-                "FHEM update needed: run 'update all' and restart FHEM",
+                f"FHEM update needed: {UPDATE_HINT}",
                 1,
             )
             return

@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 
 RAW_URL = "https://raw.githubusercontent.com/fhempy/fhempy/v{version}/{path}"
 CONTROLS_FILE = "controls_pythonbinding.txt"
+# argument of FHEM update which works without fhempy as FHEM update source
+CONTROLS_URL = "https://raw.githubusercontent.com/fhempy/fhempy/master/" + CONTROLS_FILE
+# for users whose FHEM modules are too old because the installation failed
+UPDATE_HINT = f"run 'update all {CONTROLS_URL}' and restart FHEM"
 VERSION_KEY = "fhempy_modules_version"
 # commands with this name are handled by BindingsIo outside of device functions
 COMMAND_NAME = "fhempy_modules"

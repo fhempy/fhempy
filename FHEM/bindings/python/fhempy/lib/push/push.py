@@ -22,6 +22,7 @@ import time
 from urllib.parse import urlsplit, urlunsplit
 
 from .. import fhem, generic
+from ..fhem_modules import CONTROLS_URL
 from ..remote_access.remote_access import LOOK_ATTRIBUTES, fhem_address, qr_image
 from . import certs
 
@@ -659,7 +660,7 @@ class push(generic.FhemModule):
             f"fhempyPush({config_json})}}).fail(function(x,status){{"
             # e.g. file missing or not readable for FHEM: say so instead of Loading...
             "jQuery('#fhempyPush').text('FHEM could not load www/fhempy/push.js ('"
-            "+(x.status||status)+'). Please run: update force pythonbinding');"
+            f"+(x.status||status)+'). Please run: update force {CONTROLS_URL}');"
             "});</script>"
         )
 
