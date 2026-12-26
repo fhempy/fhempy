@@ -1,7 +1,7 @@
 UPD 2026-12-26_16:24:48 62463 FHEM/10_BindingsIo.pm
 UPD 2022-08-12_18:31:17 4663 FHEM/10_PythonBinding.pm
 UPD 2022-08-12_18:30:57 3253 FHEM/10_PythonModule.pm
-UPD 2026-12-17_17:40:00 31312 FHEM/10_fhempy.pm
+UPD 2026-12-26_21:04:57 40845 FHEM/10_fhempy.pm
 UPD 2026-11-04_18:37:09 10248 FHEM/10_fhempyServer.pm
 UPD 2026-11-28_19:01:07 8406 FHEM/bindings/python/bin/fhempy
 UPD 2026-12-14_18:56:46 11564 FHEM/bindings/python/bin/start_fhempy.py
@@ -13,7 +13,7 @@ UPD 2026-12-25_21:51:28 22855 www/fhempy/device_replace.js
 UPD 2026-10-22_23:42:33 4236 www/fhempy/discover_upnp.png
 UPD 2026-12-23_23:17:58 41403 www/fhempy/discovery.js
 UPD 2026-10-22_23:42:33 962 www/fhempy/dlna_dmr.svg
-UPD 2026-12-26_16:45:16 32207 www/fhempy/doctor.js
+UPD 2026-12-26_21:04:57 36647 www/fhempy/doctor.js
 UPD 2026-12-24_10:19:49 299346 www/fhempy/doif_editor.js
 UPD 2026-12-23_23:17:58 6414 www/fhempy/doif_editor_inject.js
 UPD 2026-12-23_23:17:58 20117 www/fhempy/doif_editor_pro.js
