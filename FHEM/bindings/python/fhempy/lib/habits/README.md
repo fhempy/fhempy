@@ -174,5 +174,6 @@ rate, lowest p-value, shortest delay.
 | `automation_room` | Habits | room of the created automations |
 | `push` | 1 | send new suggestions to the phones of the push module |
 
-What habits learned is stored in the SQLite database `.fhempy/habits/<name>.db`: new values every 10 seconds, the
-rules every hour and after each accept or reject.
+What habits learned is stored in the SQLite database `.fhempy/habits/<name>.db`: new values once a minute, the
+rules every 6 hours, when fhempy stops and after each accept or reject. Once a day the values are sorted and the ones
+which aren't needed any more are removed, this keeps the writes on SD cards and USB sticks low.

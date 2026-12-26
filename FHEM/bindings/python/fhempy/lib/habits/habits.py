@@ -29,9 +29,9 @@ from .model import importance, probability
 from .store import Store
 
 # new values of the time series are written to the database this often
-FLUSH_INTERVAL = 10
-# the learned rules (a few hundred kB), not too often on SD cards
-SAVE_INTERVAL = 3600
+FLUSH_INTERVAL = 60
+# the learned rules (up to some MB), not too often on SD cards
+SAVE_INTERVAL = 6 * 3600
 # suggestions listed in the notification
 NOTIFY_SUGGESTIONS = 3
 # readings candidates and suggestions are updated at least this often
@@ -644,10 +644,19 @@ class habits(generic.FhemModule):
             return
         async with self._write_lock:
             state = self.miner.to_json() if with_state else None
-            changes = self.miner.history.take_changes()
-            await utils.run_blocking(
-                functools.partial(self._store.write, changes, state)
-            )
+            history = self.miner.history
+            cleared, inserted = history.take_changes()
+            series = None
+            if cleared or self._store.merge_due():
+                series = history.snapshot()
+            try:
+                await utils.run_blocking(
+                    functools.partial(self._store.write, inserted, state, series)
+                )
+            except Exception:
+                # values which got lost are part of the next snapshot
+                history.cleared = history.cleared or cleared
+                raise
         if with_state:
             self._dirty = False
 
