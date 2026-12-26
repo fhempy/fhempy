@@ -13,6 +13,8 @@ use Time::HiRes qw(time clock_gettime CLOCK_PROCESS_CPUTIME_ID);
 use Color;
 
 our $init_done;
+# device name -> BindingsIo while fhempy_defineOn defines the device
+our %fhempy_newIODev;
 
 
 sub
@@ -100,6 +102,7 @@ fhempy_defaultIODev($)
 
   my $attrIo = AttrVal($name, "IODev", "");
   return $attrIo if ($attrIo ne "");
+  return $fhempy_newIODev{$name} if (defined($fhempy_newIODev{$name}));
 
   my $currentIo = ref($hash->{IODev}) eq "HASH" ? $hash->{IODev}{NAME} : undef;
   return $currentIo if (defined($currentIo) && defined($defs{$currentIo}));
@@ -110,6 +113,25 @@ fhempy_defaultIODev($)
   return $local[0] if (@local);
   return "fhempy_local" if (defined($defs{fhempy_local}));
   return undef;
+}
+
+# Defines a device directly on the given BindingsIo (peer). With define and a
+# later attr IODev the module would be installed and started on the local
+# fhempy first. $def: like the arguments of define, "<name> fhempy <module> ..."
+# Used by the module installer (www/fhempy/modules.js)
+sub
+fhempy_defineOn($$)
+{
+  my ($io, $def) = @_;
+
+  if (!defined($defs{$io}) || $defs{$io}{TYPE} ne "BindingsIo") {
+    return "$io is not a BindingsIo device, use one of: ".fhempy_IODevList();
+  }
+  my ($name) = split(" ", $def);
+  local $fhempy_newIODev{$name} = $io;
+  my $ret = CommandDefine(undef, $def);
+  return $ret if ($ret);
+  return CommandAttr(undef, "$name IODev $io");
 }
 
 sub
@@ -194,6 +216,8 @@ fhempy_Attr($$$)
     if ($cmd eq "set" && (!defined($defs{$attrVal}) || $defs{$attrVal}{TYPE} ne "BindingsIo")) {
       return "$attrVal is not a BindingsIo device, use one of: ".fhempy_IODevList();
     }
+    # fhempy_defineOn: the device runs there already
+    return undef if ($cmd eq "set" && ($fhempy_newIODev{$name} // "") eq $attrVal);
     my $ret = IOWrite($hash, $hash, "Undefine", [], {});
     return $ret if (defined($ret) && $ret ne "");
     InternalTimer(gettimeofday(), "fhempy_changedIODev", $hash, 0);

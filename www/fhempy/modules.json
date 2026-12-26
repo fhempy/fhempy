@@ -6,6 +6,7 @@
   "category": "tools",
   "name": "fhempy_start",
   "single": true,
+  "peer": false,
   "icon": "🚀"
  },
  {
@@ -76,6 +77,7 @@
   "category": "tools",
   "name": "timeline",
   "single": true,
+  "peer": false,
   "icon": "🕰️"
  },
  {
@@ -85,6 +87,7 @@
   "category": "tools",
   "name": "automations",
   "single": true,
+  "peer": false,
   "icon": "🧩"
  },
  {
@@ -94,6 +97,7 @@
   "category": "tools",
   "name": "fresh_ui",
   "single": true,
+  "peer": false,
   "icon": "✨"
  },
  {
@@ -103,6 +107,7 @@
   "category": "tools",
   "name": "habits",
   "single": true,
+  "peer": false,
   "icon": "🧠"
  },
  {
@@ -184,6 +189,7 @@
   "category": "tools",
   "name": "search",
   "single": true,
+  "peer": false,
   "icon": "🔍"
  },
  {
@@ -224,6 +230,7 @@
   "category": "tools",
   "name": "rooms",
   "single": true,
+  "peer": false,
   "icon": "🏠"
  },
  {
@@ -233,6 +240,7 @@
   "category": "tools",
   "name": "doctor",
   "single": true,
+  "peer": false,
   "icon": "🩺"
  },
  {
@@ -242,6 +250,7 @@
   "category": "tools",
   "name": "geraet_ersetzen",
   "single": true,
+  "peer": false,
   "icon": "🔁"
  },
  {
@@ -251,6 +260,7 @@
   "category": "tools",
   "name": "notifications",
   "single": true,
+  "peer": false,
   "icon": "🔔"
  },
  {
@@ -268,6 +278,7 @@
   "category": "tools",
   "name": "update_guard",
   "single": true,
+  "peer": false,
   "icon": "🛡️"
  },
  {
@@ -604,6 +615,7 @@
   "category": "tools",
   "name": "restore",
   "single": true,
+  "peer": false,
   "logo": "github.png",
   "params": [
    {
@@ -822,6 +834,7 @@
   "category": "tools",
   "name": "hausgeist",
   "single": true,
+  "peer": false,
   "icon": "👻"
  },
  {

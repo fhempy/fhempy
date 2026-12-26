@@ -84,7 +84,7 @@ A warning goes away a bit below its limit (temperature 5 °C, memory 5 points, d
 
 ## Another computer (fhempy peer)
 
-system_monitor measures the computer its fhempy runs on. For a second computer with its own fhempy ([peer](../../../../../../docs/peers.md), FHEM creates a `fhempy_peer_<IP>` device for it), define a second one and set its IODev to that peer:
+system_monitor measures the computer its fhempy runs on. For a second computer with its own fhempy ([peer](../../../../../../docs/peers.md), FHEM creates a `fhempy_peer_<IP>` device for it), set up a second one with "+ Install modules" and choose the peer in "Runs on", or on the command line:
 
 ```
 define sysmon_garage fhempy system_monitor

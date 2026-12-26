@@ -10,6 +10,7 @@
     "order": 14,
     "name": "update_guard",
     "single": true,
+    "peer": false,
     "icon": "🛡️"
   }
 }
