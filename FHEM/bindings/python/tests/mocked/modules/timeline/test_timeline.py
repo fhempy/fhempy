@@ -14,6 +14,7 @@ from fhempy.lib.timeline import classify, story, why
 from fhempy.lib.timeline.store import Store, day_of, day_start, events_source
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
+    FREQUENT_QUIET,
     SKIP_EVENTS,
     matches,
     parse_rules,
@@ -491,8 +492,9 @@ def test_store(tmp_path):
     store.absence_changed(now - 10, False)
     assert store.long_absences(3600) == [(now - 100_000, now - 10)]
     assert store.absences(now - 1000, now) == [(now - 100_000, now - 10)]
-    store.add_frequent("hall", "action")
-    assert store.frequent() == {("hall", "action")}
+    store.add_frequent("hall", "action", 5.0)
+    store.add_frequent("hall", "action", 7.0)
+    assert store.frequent() == {("hall", "action"): 7.0}
     store.cleanup(14, 730)
     assert store.first_ts() == now
     store.add(
@@ -940,7 +942,47 @@ async def test_frequent_readings_are_hidden(mocker, tmp_path, monkeypatch):
     # stored as story (bundled) until the limit was reached
     assert max(e["count"] for e in entries) > 1
     assert sum(day["hidden"] for day in data["days"]) == 70 - FREQUENT_PER_HOUR
+    day = day_of(start + 69)
+    noisy = json.loads(await module.Get(hash, ["tl2", "noisy", day], {}))
+    assert [r["frequent"] for r in noisy["readings"]] == [True]
+
+    info = INFOS["light1"]
+
+    def layer(ts, value="on", device="light1"):
+        return module.layer_of(ts, device, "state", value, info)[0]
+
+    # still hidden on quiet days, shown again after three of them
+    busy = module._frequent[("light1", "state")]
+    assert layer(busy + 86400) == "tech"
+    assert layer(busy + FREQUENT_QUIET + 1) == "story"
+    assert module._frequent == {}
+    # often again: the time is counted from the last busy hour
+    times = [busy + 10 * 86400 + i for i in range(FREQUENT_PER_HOUR + 1)]
+    assert [layer(ts) for ts in times][-1] == "tech"
+    times = [ts + 2 * 86400 for ts in times]
+    assert {layer(ts) for ts in times} == {"tech"}
+    assert layer(times[0] + FREQUENT_QUIET - 10) == "tech"
+    # Always show wins, however often it changes
+    module._show_rules = parse_rules("light2:state")
+    assert {layer(busy + i, device="light2") for i in range(200)} == {"story"}
     await module.Undefine(hash)
+
+
+def test_frequent_of_old_databases(tmp_path):
+    """hidden for good by an older version: shown again after quiet days"""
+    path = str(tmp_path / "t.db")
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE frequent (device TEXT NOT NULL, reading TEXT NOT NULL,"
+        " PRIMARY KEY (device, reading))"
+    )
+    db.execute("INSERT INTO frequent VALUES ('light1', 'state')")
+    db.commit()
+    db.close()
+    store = Store(path)
+    store.open()
+    assert store.frequent()[("light1", "state")] == pytest.approx(time.time(), abs=60)
+    store.close()
 
 
 @pytest.mark.asyncio

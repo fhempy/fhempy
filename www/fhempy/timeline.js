@@ -1400,6 +1400,8 @@
         var share = total ? Math.round(row.count * 100 / total) : 0;
         html += '<div class="ftlNoisy"><span>' + row.count.toLocaleString() + "×</span><span>" +
           deviceLink(row.device, row.text) + (share ? ' <span style="opacity:0.6">' + share + " %</span>" : "") +
+          (row.frequent ? ' <span class="ftlAway" title="More than 60 changes per hour. It is shown again when it ' +
+            "changes less often for 3 days, or right away with 'Always show'\">too frequent</span>" : "") +
           "</span>" + actionsHtml(row, i, "data-ignorereading") + "</div>";
       });
     }

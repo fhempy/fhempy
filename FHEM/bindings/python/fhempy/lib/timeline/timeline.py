@@ -35,6 +35,8 @@ INFO_RELOAD_DELAY = 5
 # story readings changing more often become tech (not security/presence,
 # their repeats are bundled)
 FREQUENT_PER_HOUR = 60
+# they are shown again when they didn't change that often for this long (s)
+FREQUENT_QUIET = 3 * 86400
 DEFAULT_DAYS = 7
 MAX_DAYS = 31
 # get history: at most this many events are read one by one for more than a
@@ -183,7 +185,8 @@ class timeline(generic.FhemModule):
         self._hourly = {}
         self._hidden = collections.Counter()
         self._recent = {}
-        self._frequent = set()
+        # (device, reading) -> when it last changed too often
+        self._frequent = {}
         self._hidden_rules = set()
         self._show_rules = set()
         self._flush_lock = asyncio.Lock()
@@ -476,7 +479,7 @@ class timeline(generic.FhemModule):
             if words[2] in INFO_ATTRS:
                 self.schedule_reload()
 
-    def layer_of(self, device, reading, value, info):
+    def layer_of(self, ts, device, reading, value, info):
         if matches(self._hidden_rules, device, reading, value):
             return classify.TECH, classify.DEVICES
         layer, category = classify.classify(info, reading, value)
@@ -484,32 +487,57 @@ class timeline(generic.FhemModule):
             if layer != classify.STORY and category == classify.DEVICES:
                 category = classify.device_category(info)
             return classify.STORY, category
-        if layer == classify.STORY and (device, reading) in self._frequent:
+        # security and presence: their repeats are bundled
+        if (
+            layer == classify.STORY
+            and category not in (classify.SECURITY, classify.PRESENCE)
+            and self.check_frequent(ts, device, reading)
+        ):
             return classify.TECH, category
         return layer, category
 
-    def check_frequent(self, ts, device, reading, category):
-        if category in (classify.SECURITY, classify.PRESENCE):
-            return False
-        recent = self._recent.setdefault((device, reading), collections.deque())
+    def check_frequent(self, ts, device, reading):
+        """counts the changes of a story reading, returns True if it changes
+        too often to be shown"""
+        key = (device, reading)
+        busy = self._frequent.get(key)
+        recent = self._recent.setdefault(key, collections.deque())
         recent.append(ts)
         while recent and recent[0] < ts - 3600:
             recent.popleft()
-        if len(recent) <= FREQUENT_PER_HOUR:
+        if len(recent) > FREQUENT_PER_HOUR:
+            # starts counting again: written at most once per 60 changes
+            recent.clear()
+            self._frequent[key] = ts
+            self.create_async_task(
+                utils.run_blocking(
+                    functools.partial(self.store.add_frequent, device, reading, ts)
+                )
+            )
+            if busy is None:
+                self.logger.info(
+                    f"{device}:{reading} changes more than {FREQUENT_PER_HOUR} times "
+                    "per hour, it is hidden in the timeline until it changes less "
+                    f"often for {FREQUENT_QUIET // 86400} days "
+                    f"(set {self.hash['NAME']} show {device}:{reading} to always "
+                    "show it)"
+                )
+            return True
+        if busy is None:
             return False
-        del self._recent[(device, reading)]
-        self._frequent.add((device, reading))
+        if ts - busy < FREQUENT_QUIET:
+            return True
+        del self._frequent[key]
         self.logger.info(
-            f"{device}:{reading} changes more than {FREQUENT_PER_HOUR} times "
-            "per hour, it is hidden in the timeline from now on "
-            f"(set {self.hash['NAME']} show {device}:{reading} to show it)"
+            f"{device}:{reading} doesn't change that often anymore, it is shown "
+            "in the timeline again"
         )
         self.create_async_task(
             utils.run_blocking(
-                functools.partial(self.store.add_frequent, device, reading)
+                functools.partial(self.store.forget_frequent, device, reading)
             )
         )
-        return True
+        return False
 
     async def handle_events(self, events, skipped, sets=()):
         if self.store is None or self._stopping:
@@ -548,11 +576,7 @@ class timeline(generic.FhemModule):
         if info is None:
             self.schedule_reload()
             info = {"NAME": device}
-        layer, category = self.layer_of(device, reading, value, info)
-        if layer == classify.STORY and self.check_frequent(
-            ts, device, reading, category
-        ):
-            layer = classify.TECH
+        layer, category = self.layer_of(ts, device, reading, value, info)
         self._pending.append((ts, device, reading, value, layer, category))
         if layer != classify.TREND and classify.is_setpoint(reading):
             # also a curve, together with the measured temperature
@@ -775,7 +799,8 @@ class timeline(generic.FhemModule):
         self._show_rules = parse_rules(self._attr_always_show)
         self.invalidate()
         if (device, reading) in self._frequent:
-            self._frequent.discard((device, reading))
+            del self._frequent[(device, reading)]
+            self._recent.pop((device, reading), None)
             await utils.run_blocking(
                 functools.partial(self.store.forget_frequent, device, reading)
             )
@@ -1359,6 +1384,8 @@ class timeline(generic.FhemModule):
                         "count": count,
                         "value": value,
                         "text": f"{story.label(self.infos, device)}: {reading}",
+                        # hidden because it changes too often
+                        "frequent": (device, reading) in self._frequent,
                         "on_change": classify.on_change(
                             self.infos.get(device, {}), reading
                         ),

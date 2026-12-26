@@ -40,6 +40,8 @@ Every reading lands in one of three layers, nothing has to be configured:
 fhempy decides by the name of the reading, its value (few fixed values or numbers), how often it changes and the
 device: notify, at, DOIF, FileLog, gateways and dummies without room are never part of the story. A reading which
 changes more than 60 times per hour is hidden automatically (not for doors, motion and presence, these are bundled).
+It is marked *too frequent* in the list of hidden events and shown again when it changes less often for 3 days, or right away
+with *Always show*.
 The most frequent technical events (RSSI, linkquality, last seen...) are only counted by FHEM and never sent to
 fhempy.
 
