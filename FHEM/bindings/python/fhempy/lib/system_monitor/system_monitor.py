@@ -202,6 +202,7 @@ class system_monitor(generic.FhemModule):
         self.rows = []
         self.changes = Changes()
         self.warnings = {}
+        self._warnings_checked = False
         self.temp_avg = None
         self.values = {}
         self._wake = asyncio.Event()
@@ -547,9 +548,12 @@ class system_monitor(generic.FhemModule):
     async def update_warnings(self, out):
         found = self.check_warnings()
         notifications = str(self._attr_notifications) != "off"
+        if not self._warnings_checked:
+            # warnings which are over since the last run of fhempy
+            self._warnings_checked = True
+            await notify.withdraw_others(self.hash, "", found if notifications else [])
         for key in set(self.warnings) - set(found):
-            if notifications:
-                await notify.withdraw(self.hash, key)
+            await notify.resolved(self.hash, key)
         for key, (title, message) in found.items():
             if key not in self.warnings and notifications:
                 await notify.publish(

@@ -22,8 +22,8 @@ Nothing else has to be set up. It learns on its own and checks every following f
 - `state` connecting, `connection` or `error` don't count as a value.
 
 **The result**
-- It is shown on the device page and in the [notification center](../notifications/README.md).
-- With a problem, the notification has a button to connect the devices again (fhempy devices only). The device page also has a button to go back to the previous version. It asks before it installs anything, the guard never goes back on its own.
+- It is shown on the device page.
+- Devices with a problem are also reported in the [notification center](../notifications/README.md). The notification disappears when all of them work again. It has a button to connect the devices again (fhempy devices only). The device page also has a button to go back to the previous version. It asks before it installs anything, the guard never goes back on its own.
 - After going back, `autoUpdate` doesn't install the rejected version again. The next version is installed as usual.
 - The guard keeps watching devices with a problem and reports when they work again.
 
@@ -48,7 +48,7 @@ Nothing else has to be set up. It learns on its own and checks every following f
 |---|---|---|
 | `ignore` | | Regular expression of device names which aren't checked, e.g. `Test_.*` |
 | `grace` | `300` | Seconds after the start before devices are expected to report. If fhempy starts the devices one by one on a busy system, it is 30 minutes |
-| `notifications` | `on` | Result of each check in the notification center |
+| `notifications` | `on` | `on`: devices which don't work any more are reported in the notification center |
 
 ## Readings
 

@@ -952,6 +952,21 @@ async def notify_update():
         logger.exception("Failed to hand the update to the notification center")
 
 
+async def update_installed():
+    """the update notification is done, don't wait for the next look for a
+    release (it comes back if there is a newer version than the new one)"""
+    if not io_name:
+        return
+    from .core import notify
+
+    try:
+        await notify.withdraw({"NAME": io_name}, "update")
+        # another process has the notification center: before the restart
+        await asyncio.wait_for(notify.drained(), 5)
+    except Exception:
+        logger.exception("Failed to remove the update notification")
+
+
 async def send_latest_release():
     while True:
         try:

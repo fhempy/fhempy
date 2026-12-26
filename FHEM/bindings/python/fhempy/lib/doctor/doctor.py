@@ -57,6 +57,11 @@ TOOL_FHEMPY = {
 LEVELS = ("error", "warning", "info")
 # errors listed in the notification
 NOTIFY_TITLES = 5
+# a log error which didn't come again for this long is over: it stays in the
+# list of the page, but not in the notification
+NOTIFY_LOG_HOURS = 24
+# readings which show that an error of a device or rule is solved
+SOLVED_READINGS = ("connection", "error")
 HISTORY_SAVE_DELAY = 60
 # log messages remembered as read
 MAX_LOG_READ = 500
@@ -94,6 +99,10 @@ class doctor(generic.FhemModule):
         self.findings = []
         # error ids of the last notification (None: not sent since start)
         self._notified = None
+        # [error ids, revision] of the notification, also after a restart
+        self.notified = None
+        # devices with errors, their events tell when an error is solved
+        self._watched = set()
         self.history = history.new()
         self._history_task = None
         self.checked = None
@@ -256,7 +265,7 @@ class doctor(generic.FhemModule):
     # FHEM FUNCTION
     async def Undefine(self, hash):
         self._stopping = True
-        for name in ("global", self.hash["NAME"]):
+        for name in {"global", self.hash["NAME"]} | self._watched:
             fhem.unregister_event_listener(name, self.handle_event)
         await self.event_stats(0)
         await self.log_hook(False)
@@ -306,6 +315,10 @@ class doctor(generic.FhemModule):
             if isinstance(log_read, dict)
             else {}
         )
+        notified = data.get("notified")
+        self.notified = (
+            notified if isinstance(notified, list) and len(notified) == 2 else None
+        )
         self.history = history.clean(self._read_json(self.history_path()))
         applied = data.get("event_applied")
         self.event_applied = applied if isinstance(applied, dict) else {}
@@ -339,6 +352,7 @@ class doctor(generic.FhemModule):
                 "ignored": sorted(self.ignored),
                 "read": sorted(self.read),
                 "log_read": self.log_read,
+                "notified": self.notified,
                 "event_applied": self.event_applied,
                 "presence_applied": self.presence_applied,
                 "sysmon_applied": self.sysmon_applied,
@@ -551,6 +565,10 @@ class doctor(generic.FhemModule):
             if reading == "log_new":
                 await self.add_log(await self.log_new())
                 await self.publish()
+            return
+        if device != "global":
+            if reading in SOLVED_READINGS:
+                self.schedule_check([device])
             return
         words = str(value).split(" ")
         if words[0] in ("DEFINED", "DELETED", "RENAMED", "MODIFIED", "ATTR"):
@@ -1248,7 +1266,26 @@ class doctor(generic.FhemModule):
                 await self.save()
             self.logfile = data.get("logfile", "")
             self.checked = time.time()
+            await self.watch_errors()
             await self.publish()
+
+    async def watch_errors(self):
+        """events of the devices with errors: a solved one is gone right
+        away, not with the next check in an hour"""
+        own = {"global", self.hash["NAME"]}
+        wanted = {
+            f["device"]
+            for f in self.findings
+            if f["level"] == "error" and f.get("device")
+        } - own
+        if wanted == self._watched or self._stopping:
+            return
+        for name in self._watched - wanted:
+            fhem.unregister_event_listener(name, self.handle_event)
+        for name in wanted - self._watched:
+            fhem.register_event_listener(name, self.handle_event)
+        self._watched = wanted
+        await fhem.setEventDevices(self.hash, sorted(own | wanted))
 
     def mark_tools(self, infos):
         for info in infos.values():
@@ -1302,7 +1339,16 @@ class doctor(generic.FhemModule):
             )
         await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
         await fhem.readingsEndUpdate(self.hash, 1)
-        await self.notify_errors([f for f in items if f["level"] == "error"], lang)
+        # time of the log lines, e.g. 2026.12.05 10:00:01
+        limit = datetime.datetime.now() - datetime.timedelta(hours=NOTIFY_LOG_HOURS)
+        limit = limit.strftime("%Y.%m.%d %H:%M:%S")
+        errors = [
+            f
+            for f in items
+            if f["level"] == "error"
+            and not (f["kind"] == "log" and f["last"].replace("-", ".") < limit)
+        ]
+        await self.notify_errors(errors, lang)
         # the page waits for a new version after a set: FHEM answers a set
         # empty when fhempy needs longer than 50 ms
         self.version += 1
@@ -1315,6 +1361,12 @@ class doctor(generic.FhemModule):
         if ids == self._notified:
             return
         self._notified = ids
+        # a solved error doesn't bring a dismissed notification back
+        known, revision = self.notified or [[], ""]
+        if not revision or not set(ids) <= set(known):
+            revision = hashlib.sha256("\n".join(ids).encode()).hexdigest()[:12]
+        self.notified = [ids, revision] if ids else None
+        await self.save()
         if not ids:
             await notify.withdraw(self.hash, "errors")
             return
@@ -1328,7 +1380,6 @@ class doctor(generic.FhemModule):
         if n > NOTIFY_TITLES:
             more = n - NOTIFY_TITLES
             lines.append(f"- … {more} weitere" if de else f"- … {more} more")
-        revision = hashlib.sha256("\n".join(ids).encode()).hexdigest()[:12]
         await notify.publish(
             self.hash,
             "errors",

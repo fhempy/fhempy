@@ -1118,8 +1118,8 @@ class openwrt(
                 {"down_since": 0, "next": 0, "pause": RESTART_MIN, "notified": False},
             )
             if tunnel["state"] != "disconnected":
-                if watch["notified"]:
-                    await notify.withdraw(self.hash, f"tunnel_{iface}")
+                # also one from before a restart of fhempy
+                await notify.resolved(self.hash, f"tunnel_{iface}")
                 watch.update(down_since=0, next=0, pause=RESTART_MIN, notified=False)
                 continue
             if not watch["down_since"]:
@@ -1817,6 +1817,7 @@ class openwrt(
         settings = self.config["tunnels"].get(iface)
         if iface not in self.tunnels() and not settings:
             return f"Unknown tunnel {iface}"
+        await notify.resolved(self.hash, f"tunnel_{iface}")
         settings = settings or {"interface": iface, "own": False}
         if self.config.get("hotspot_via") == iface:
             return "The own Wi-Fi goes through this tunnel, change it first"

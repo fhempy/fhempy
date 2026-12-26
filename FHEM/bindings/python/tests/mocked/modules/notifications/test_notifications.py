@@ -331,3 +331,50 @@ async def test_fhem_round_trip_waits_after_the_start(mocker, monkeypatch):
     await notify.withdraw({"NAME": "core"}, "update")
     await notify.drained()
     assert len(sent) == 1
+
+
+@pytest.mark.asyncio
+async def test_resolved_removes_a_notification_from_before_a_restart(
+    mocker, tmp_path, monkeypatch
+):
+    module, hash, fake = await setup(mocker, tmp_path, monkeypatch)
+    producer = {"NAME": "vpn"}
+    try:
+        await notify.publish(producer, "down", "VPN down")
+        await notify.publish(producer, "warning_1", "Storm")
+        await notify.publish(producer, "warning_2", "Rain")
+        # restart of fhempy: nothing known about what was published
+        notify._pending.clear()
+        await notify.resolved(producer, "down")
+        assert "vpn:down" not in module.items
+        # every further call is for free
+        withdraw = mocker.spy(module, "withdraw")
+        await notify.resolved(producer, "down")
+        withdraw.assert_not_called()
+        # keys which aren't known any more
+        await notify.withdraw_others(producer, "warning_", ["warning_2"])
+        assert list(module.items) == ["vpn:warning_2"]
+    finally:
+        await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "event, gone",
+    [
+        ("RENAMED z2m zigbee", True),
+        ("ATTR z2m disable 1", True),
+        ("ATTR z2m disable 0", False),
+        ("ATTR z2m room Zigbee", False),
+        ("MODIFIED z2m", False),
+    ],
+)
+async def test_renamed_and_disabled_devices(mocker, tmp_path, monkeypatch, event, gone):
+    module, hash, fake = await setup(mocker, tmp_path, monkeypatch)
+    try:
+        await notify.publish({"NAME": "z2m"}, "update", "Update", revision="1")
+        await module.handle_global("global", "global", event)
+        assert ("z2m:update" not in module.items) == gone
+        assert (notify.pending()["z2m:update"] is None) == gone
+    finally:
+        await module.Undefine(hash)

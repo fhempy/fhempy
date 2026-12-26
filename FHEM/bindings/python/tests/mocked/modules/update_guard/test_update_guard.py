@@ -287,6 +287,7 @@ def fake(mocker, tmp_path, monkeypatch):
     mocker.patch.object(fhem, "setEventDevices", fake.set_event_devices)
     mocker.patch.object(fhem, "io_name", "fhempy_local")
     mocker.patch("fhempy.lib.core.notify.publish", fake.publish)
+    fake.resolved = mocker.patch("fhempy.lib.core.notify.resolved", mocker.AsyncMock())
     mocker.patch.object(mod, "EVENT_DELAY", 0)
     yield fake
     mock_fhem.attributes.pop(NAME, None)
@@ -346,15 +347,15 @@ async def test_everything_fine(fake, mocker):
         "alle geprüften Geräte melden sich (2)."
     )
     assert fake.listening == []
-    await wait_for(lambda: fake.published)
-    title, _, fields = fake.published[-1]
-    assert "everything is fine" in title["EN"] and fields["level"] == "info"
+    # nothing to do: no notification, one from before is gone
+    assert fake.published == []
+    fake.resolved.assert_awaited_with(device.hash, "result")
     assert "ok       Plug" in device.get_report(None, {})
     await device.Undefine(device.hash)
 
     # a normal restart doesn't check or notify again
     device = await define(mocker, "2.40.1")
-    assert device.check["done"] and len(fake.published) == 1
+    assert device.check["done"] and fake.published == []
     assert readings["state"] == "ok"
     await device.Undefine(device.hash)
 
@@ -372,6 +373,7 @@ async def test_problem_reconnect_and_rollback(fake, mocker):
     assert readings["problem_devices"] == "Plug"
     assert readings["result"].endswith("1 Gerät funktioniert nicht mehr.")
     await wait_for(lambda: fake.published)
+    fake.resolved.reset_mock()
     _, message, fields = fake.published[-1]
     assert fields["level"] == "warning"
     assert message["DE"] == "- Plug: timeout <b>"
@@ -390,6 +392,8 @@ async def test_problem_reconnect_and_rollback(fake, mocker):
     await wait_for(lambda: device.check["done"])
     assert any("IOWrite" in c and "'Define'" in c for c in fake.commands)
     assert readings["state"] == "ok"
+    fake.resolved.assert_awaited_with(device.hash, "result")
+    assert len(fake.published) == 1 and "notified" not in device.check
     assert "No fhempy device" in device.set_reconnect(None, {})
 
     fake.commands.clear()
