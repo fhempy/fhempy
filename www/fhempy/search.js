@@ -42,7 +42,7 @@
     fan: "🌀", smoke: "🔥", water: "💧", presence: "👤", vacuum: "🧹", button: "🔘", sensor: "📟" };
   var ICONS = { action: "⚡", device: "▣", room: "⌂", page: "☰", reading: "≈", command: "›_", complete: "↳", help: "?" };
 
-  var state = { open: false, items: [], sel: 0, seq: 0, timer: null, lastQuery: null, answers: {}, asking: false, again: false, fresh: false };
+  var state = { open: false, items: [], sel: 0, seq: 0, timer: null, lastQuery: null, answers: {}, asking: 0, wait: null, again: false, fresh: false };
 
   function tr() { return T[lang] || T.EN; }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
@@ -200,7 +200,14 @@
 
   /* no waiting for the next key: the question goes out at once, one at a
      time (the newest text when the answer is there), and answers for the
-     same text are kept while the box is open */
+     same text are kept while the box is open. FW_cmd tells nothing about an
+     error: without an answer the next question goes out after ASK_WAIT */
+  var ASK_WAIT = 1000;
+  function answered(seq) {
+    if (state.asking !== seq) return;
+    clearTimeout(state.wait);
+    state.asking = 0;
+  }
   function schedule() {
     clearTimeout(state.timer);
     if (state.asking) { state.again = true; return; }
@@ -216,14 +223,19 @@
     if (state.answers[text]) { render(state.answers[text]); return; }
     var ask = { q: text };
     if (state.fresh) { ask.fresh = 1; state.fresh = false; }
-    state.asking = true;
+    state.asking = seq;
+    clearTimeout(state.wait);
+    state.wait = setTimeout(function () {
+      answered(seq);
+      if (state.again && state.open) { state.again = false; query(); }
+    }, ASK_WAIT);
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + device + " query " + b64(ask)) + "&XHR=1", function (answer) {
-      state.asking = false;
+      answered(seq);
       var data;
       try { data = JSON.parse(answer); } catch (e) { data = { results: [], error: answer }; }
       if (data.lang && T[data.lang]) lang = data.lang;
       if (!data.pending && !data.error) state.answers[text] = data.results || [];
-      if (state.again) {
+      if (state.again && !state.asking) {
         state.again = false;
         if (($(".fsq-in input").val() || "") !== text) { query(); return; }
       }
