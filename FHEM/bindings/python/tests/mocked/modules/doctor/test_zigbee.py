@@ -205,7 +205,9 @@ async def current(module, hash):
 async def idle(module):
     for _ in range(100):
         if not module.zigbee_pending:
-            return
+            # the check which noticed it still has to finish its findings
+            async with module._lock:
+                return
         await asyncio.sleep(0.02)
     raise AssertionError("change still pending")
 
