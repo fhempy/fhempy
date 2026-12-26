@@ -6,6 +6,8 @@ calls collect() in a thread.
 """
 
 import os
+import re
+import struct
 import time
 
 KB = 1024
@@ -20,6 +22,44 @@ UNDERVOLTAGE_BOOT = 0x10000
 THROTTLED_BOOT = 0x20000 | 0x40000 | 0x80000
 # thermal zones which measure the CPU (first found wins), else zone 0
 CPU_ZONE_TYPES = ("cpu-thermal", "cpu_thermal", "x86_pkg_temp", "soc_thermal")
+# Raspberry Pi revision code: bit 23 = new style, bits 20-22 = memory size
+REVISION_NEW = 1 << 23
+REVISION_MEMORY = [256 * MB, 512 * MB] + [(1 << n) * 1024 * MB for n in range(5)]
+# ARM only tells a number for its cores (CPU part in /proc/cpuinfo)
+ARM_IMPLEMENTER = 0x41
+ARM_CORES = {
+    0xB76: "ARM1176",
+    0xC07: "Cortex-A7",
+    0xC08: "Cortex-A8",
+    0xC09: "Cortex-A9",
+    0xC0F: "Cortex-A15",
+    0xD03: "Cortex-A53",
+    0xD04: "Cortex-A35",
+    0xD05: "Cortex-A55",
+    0xD07: "Cortex-A57",
+    0xD08: "Cortex-A72",
+    0xD09: "Cortex-A73",
+    0xD0A: "Cortex-A75",
+    0xD0B: "Cortex-A76",
+    0xD0C: "Neoverse-N1",
+    0xD0D: "Cortex-A77",
+    0xD41: "Cortex-A78",
+}
+# what mainboards without a real name write into their DMI fields
+DMI_PLACEHOLDERS = {
+    "",
+    "default string",
+    "none",
+    "not applicable",
+    "not specified",
+    "o.e.m.",
+    "oem",
+    "system manufacturer",
+    "system product name",
+    "system version",
+    "to be filled by o.e.m.",
+    "unknown",
+}
 
 
 def _path(root, rel):
@@ -177,17 +217,20 @@ def cpu_frequency(root):
     return None
 
 
+def cpufreq_policies(root):
+    """cpufreq directories, one for each group of cores with the same clock"""
+    base = "sys/devices/system/cpu/cpufreq"
+    try:
+        names = sorted(os.listdir(_path(root, base)))
+    except OSError:
+        return []
+    return [f"{base}/{n}" for n in names if n.startswith("policy")]
+
+
 def time_in_state(root):
     """{MHz: time in 10 ms} of the first cpufreq policy since boot, {} if
     the kernel doesn't count it (cpufreq stats)"""
-    base = "sys/devices/system/cpu/cpufreq"
-    try:
-        policies = sorted(
-            p for p in os.listdir(_path(root, base)) if p.startswith("policy")
-        )
-    except OSError:
-        policies = []
-    paths = [f"{base}/{p}/stats/time_in_state" for p in policies]
+    paths = [f"{p}/stats/time_in_state" for p in cpufreq_policies(root)]
     paths.append("sys/devices/system/cpu/cpu0/cpufreq/stats/time_in_state")
     for rel in paths:
         text = read_text(root, rel)
@@ -391,6 +434,116 @@ def ticks_per_second():
         return os.sysconf("SC_CLK_TCK")
     except (AttributeError, ValueError, OSError):
         return 100
+
+
+def _hex(value):
+    try:
+        return int(value, 16)
+    except ValueError:
+        return None
+
+
+def cpuinfo(root):
+    """([{key: value}] of each core, {key: value} of the whole board) from
+    /proc/cpuinfo; the board lines (Revision, Model) are at the end"""
+    cores, board = [], {}
+    for line in (read_text(root, "proc/cpuinfo") or "").splitlines():
+        key, _, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        if key == "processor":
+            cores.append({})
+        elif key in ("Revision", "Model"):
+            board[key] = value
+        elif key and cores:
+            cores[-1][key] = value
+    return cores, board
+
+
+def core_name(core):
+    """readable name of a core, "" if unknown"""
+    if _hex(core.get("CPU implementer", "")) == ARM_IMPLEMENTER:
+        name = ARM_CORES.get(_hex(core.get("CPU part", "")))
+        if name:
+            return name
+    name = re.sub(r"\((R|TM)\)", "", core.get("model name", ""), flags=re.IGNORECASE)
+    # the clock in the name of Intel CPUs isn't the highest one
+    name = name.partition("@")[0].strip().removesuffix("CPU")
+    return " ".join(name.split())
+
+
+def cpu_names(cores):
+    """[(name, number of cores)], more than one for big and small cores"""
+    counts = {}
+    for core in cores:
+        name = core_name(core)
+        counts[name] = counts.get(name, 0) + 1
+    return list(counts.items())
+
+
+def dmi(root, field):
+    value = " ".join((read_text(root, f"sys/class/dmi/id/{field}") or "").split())
+    return "" if value.lower() in DMI_PLACEHOLDERS else value
+
+
+def model(root, board):
+    """like Raspberry Pi 4 Model B Rev 1.4, for a PC manufacturer and type,
+    None if the system doesn't tell"""
+    for rel in ("proc/device-tree/model", "sys/firmware/devicetree/base/model"):
+        name = (read_text(root, rel) or "").strip("\0 \n")
+        if name:
+            return name
+    if board.get("Model"):
+        return board["Model"]
+    for vendor_field, name_field in (
+        ("sys_vendor", "product_name"),
+        ("board_vendor", "board_name"),
+    ):
+        vendor, name = dmi(root, vendor_field), dmi(root, name_field)
+        if vendor.upper() == "LENOVO" and vendor_field == "sys_vendor":
+            # the name is only an order number there
+            name = dmi(root, "product_version") or name
+        if name:
+            known = name.lower().startswith(vendor.lower())
+            return name if known else f"{vendor} {name}"
+    return None
+
+
+def installed_memory(root, board):
+    """bytes: installed size on a Raspberry Pi (its revision code tells),
+    else what the kernel can use, which is a bit less"""
+    revision = _hex(board.get("Revision", ""))
+    if revision is not None and revision & REVISION_NEW:
+        size = (revision >> 20) & 7
+        if size < len(REVISION_MEMORY):
+            return REVISION_MEMORY[size]
+    return meminfo(root).get("MemTotal")
+
+
+def os_name(root):
+    """e.g. "Debian GNU/Linux 13 (trixie)" or None"""
+    for rel in ("etc/os-release", "usr/lib/os-release"):
+        for line in (read_text(root, rel) or "").splitlines():
+            if line.startswith("PRETTY_NAME="):
+                return line.partition("=")[2].strip().strip("\"'") or None
+    return None
+
+
+def hardware(root="/"):
+    """what the computer is; doesn't change while it runs. No serial number
+    and no MAC address: people post this in forums."""
+    cores, board = cpuinfo(root)
+    clocks = [read_int(root, f"{p}/cpuinfo_max_freq") for p in cpufreq_policies(root)]
+    return {
+        "model": model(root, board),
+        "cpus": cpu_names(cores),
+        "max_mhz": max((c for c in clocks if c), default=0) // 1000 or None,
+        "machine": os.uname().machine,
+        # a 64 bit kernel often runs with a 32 bit system on a Raspberry Pi
+        "bits": struct.calcsize("P") * 8,
+        "memory": installed_memory(root, board),
+        "os": os_name(root),
+        "kernel": (read_text(root, "proc/sys/kernel/osrelease") or "").strip() or None,
+    }
 
 
 def collect(root="/", filesystems=(), interfaces=(), with_processes=True):
