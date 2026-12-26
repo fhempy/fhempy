@@ -2,6 +2,157 @@
 
 <!-- version list -->
 
+## v2.39.1 (2026-12-26)
+
+### Bug Fixes
+
+- **alphaesscloud**: Events only for changed values
+  ([#1522](https://github.com/fhempy/fhempy/pull/1522),
+  [`e6e3134`](https://github.com/fhempy/fhempy/commit/e6e313498294ad7e38a6c735b9921b5e113199b6))
+
+- **bindingsio**: Fhempy works with attr global encoding unicode
+  ([#1529](https://github.com/fhempy/fhempy/pull/1529),
+  [`9790c95`](https://github.com/fhempy/fhempy/commit/9790c957a4c16bc4f16745cfc4849b332a110315))
+
+- **bose_soundtouch**: Switch over from BOSEST keeps rules, readings and all commands
+  ([#1531](https://github.com/fhempy/fhempy/pull/1531),
+  [`a7e1568`](https://github.com/fhempy/fhempy/commit/a7e15687a4b7d4e8b95044f1bd66f825072ab6c3))
+
+- **core**: Install fhempy without adding it as FHEM update source
+  ([#1501](https://github.com/fhempy/fhempy/pull/1501),
+  [`5cb7506`](https://github.com/fhempy/fhempy/commit/5cb75064d2a6878230da298cf5938bc5f32c4563))
+
+- **core**: Send readings bundled per device without waiting for FHEM
+  ([#1503](https://github.com/fhempy/fhempy/pull/1503),
+  [`8e5dbfa`](https://github.com/fhempy/fhempy/commit/8e5dbfa1f2e46594b6fa1e5edf70e41318f890e1))
+
+- **dashboard**: History isn't empty while the timeline prepares its answer
+  ([#1508](https://github.com/fhempy/fhempy/pull/1508),
+  [`e8396bd`](https://github.com/fhempy/fhempy/commit/e8396bd3e398dae6e9e8684a37818248b24d43fa))
+
+- **goodwe**: Events only for changed values ([#1521](https://github.com/fhempy/fhempy/pull/1521),
+  [`8288183`](https://github.com/fhempy/fhempy/commit/82881834d845e2d7b84b7db3c2e5bfe072bac01d))
+
+- **home_organizer, device_replace**: Pages wait for the answer instead of showing "?"
+  ([#1530](https://github.com/fhempy/fhempy/pull/1530),
+  [`4a54e25`](https://github.com/fhempy/fhempy/commit/4a54e250d122fe7565539523cc796c7665b15bee))
+
+- **notifications**: Remove notifications as soon as their subject is done
+  ([#1496](https://github.com/fhempy/fhempy/pull/1496),
+  [`c08fcae`](https://github.com/fhempy/fhempy/commit/c08fcae5b1ec7acd768dd9db37c2a342a0818d15))
+
+- **search**: Search answers every key right away
+  ([#1500](https://github.com/fhempy/fhempy/pull/1500),
+  [`5299df9`](https://github.com/fhempy/fhempy/commit/5299df93f5a10cd7cf5952ae28b9b746724cf114))
+
+- **search**: Search works again after a request without an answer
+  ([#1502](https://github.com/fhempy/fhempy/pull/1502),
+  [`a993921`](https://github.com/fhempy/fhempy/commit/a993921de2ea489b71c7d6163e5135cd93f8301a))
+
+- **timeline**: Duration of entries which go on after midnight
+  ([#1507](https://github.com/fhempy/fhempy/pull/1507),
+  [`283137e`](https://github.com/fhempy/fhempy/commit/283137e1fcd327ae66d7d660ac2e32cc3531bcc3))
+
+- **timeline**: Show readings again which changed too often only for a while
+  ([#1509](https://github.com/fhempy/fhempy/pull/1509),
+  [`ec10f6e`](https://github.com/fhempy/fhempy/commit/ec10f6e77c3e4944eb52f9d8ef5e80177772b4a9))
+
+- **tuya, tuya_cloud**: Spread requests, report only changed values
+  ([#1526](https://github.com/fhempy/fhempy/pull/1526),
+  [`19d4192`](https://github.com/fhempy/fhempy/commit/19d419299708f11902ad4445a545551dea99952e))
+
+- **warema**: Open or closed right after the start, fewer events
+  ([#1523](https://github.com/fhempy/fhempy/pull/1523),
+  [`7029482`](https://github.com/fhempy/fhempy/commit/7029482cb976fed3b153f1a8316f0f86a0c1ef99))
+
+- **zappi**: Energy of today was always 0, fewer events
+  ([#1520](https://github.com/fhempy/fhempy/pull/1520),
+  [`4e27ae0`](https://github.com/fhempy/fhempy/commit/4e27ae0d49d9bc83fbc90594f42651c75f1dfcf6))
+
+- **zigbee2mqtt**: Create an own network key for new installations
+  ([#1505](https://github.com/fhempy/fhempy/pull/1505),
+  [`d7ce382`](https://github.com/fhempy/fhempy/commit/d7ce38247a5746089477a87eff588df02be89046))
+
+### Features
+
+- **bose_soundtouch**: Show the steps of the switch over from BOSEST and a way back
+  ([#1533](https://github.com/fhempy/fhempy/pull/1533),
+  [`fb2a6c9`](https://github.com/fhempy/fhempy/commit/fb2a6c9a9cdf6621b627d96a2911520e3f5df179))
+
+- **dashboard**: Energy page shows GoodWe, RCT, Huawei and AlphaESS inverters
+  ([#1518](https://github.com/fhempy/fhempy/pull/1518),
+  [`6159b85`](https://github.com/fhempy/fhempy/commit/6159b85449fd75797d24ab6b889f22adda74f5f6))
+
+- **dashboard**: Honest states, failed commands with retry, hold to unlock
+  ([#1498](https://github.com/fhempy/fhempy/pull/1498),
+  [`bcffb0d`](https://github.com/fhempy/fhempy/commit/bcffb0d37520e26c1f429aad8254ba91409a8bed))
+
+- **doctor**: Measure and suggest what causes load spikes
+  ([#1528](https://github.com/fhempy/fhempy/pull/1528),
+  [`9e0e0f7`](https://github.com/fhempy/fhempy/commit/9e0e0f72b1808cb5963c631248dc06b0e02dab0e))
+
+- **doctor**: Offer fast JSON (Cpanel::JSON::XS) for FHEM with one click
+  ([#1504](https://github.com/fhempy/fhempy/pull/1504),
+  [`abf431e`](https://github.com/fhempy/fhempy/commit/abf431ec94846e2c949fd4924c7f79b731989223))
+
+- **doctor**: Suggest and change Zigbee2MQTT settings with one click
+  ([#1506](https://github.com/fhempy/fhempy/pull/1506),
+  [`add40c3`](https://github.com/fhempy/fhempy/commit/add40c373b912c8d693edce563b306c636f5bcd6))
+
+- **fresh_ui**: Answers of the command line stand out and can be copied
+  ([#1525](https://github.com/fhempy/fhempy/pull/1525),
+  [`502dd13`](https://github.com/fhempy/fhempy/commit/502dd13bb732cb386240436eb8fa22cc454a7718))
+
+- **tibber**: Right cheapest times, set cheapest_window, fewer events
+  ([#1519](https://github.com/fhempy/fhempy/pull/1519),
+  [`4c7d9bc`](https://github.com/fhempy/fhempy/commit/4c7d9bcd985eaff9a4efb68a9cd3f84cbc912966))
+
+- **timeline**: New events appear without reloading the page
+  ([#1511](https://github.com/fhempy/fhempy/pull/1511),
+  [`6861651`](https://github.com/fhempy/fhempy/commit/68616517b5a1cb719c2ddb2625eeec376bab1f6f))
+
+- **timeline**: Search the whole story ([#1510](https://github.com/fhempy/fhempy/pull/1510),
+  [`3330eba`](https://github.com/fhempy/fhempy/commit/3330ebab15b09254048d7c8a8f6c6433155b3cb6))
+
+- **timeline**: Summary of what happened when you come home
+  ([#1513](https://github.com/fhempy/fhempy/pull/1513),
+  [`9f3ef56`](https://github.com/fhempy/fhempy/commit/9f3ef5612bf69cdf85825925fbade16b9ec22191))
+
+### Performance Improvements
+
+- **fresh_ui**: Change the live devices without a new connection
+  ([#1532](https://github.com/fhempy/fhempy/pull/1532),
+  [`b6089c9`](https://github.com/fhempy/fhempy/commit/b6089c9b2a4a3c0d7f78cb10ece38bf857a2b97b))
+
+- **fresh_ui, core**: Don't ask every FileLog for its set commands
+  ([#1527](https://github.com/fhempy/fhempy/pull/1527),
+  [`7d7d508`](https://github.com/fhempy/fhempy/commit/7d7d5085e0514103c9992bd4d83eeeeb20aeecbf))
+
+- **habits**: 95 % less writes to the SD card or USB stick
+  ([#1516](https://github.com/fhempy/fhempy/pull/1516),
+  [`a380489`](https://github.com/fhempy/fhempy/commit/a38048956a7fe1e3866ec947a5c60ae89abc4b8c))
+
+- **habits**: Learning no longer blocks fhempy ([#1517](https://github.com/fhempy/fhempy/pull/1517),
+  [`48129b8`](https://github.com/fhempy/fhempy/commit/48129b846bd35327a0dc56ef3c8f187586fa36e5))
+
+- **timeline**: Page doesn't wait 5 seconds for an answer which is ready
+  ([#1512](https://github.com/fhempy/fhempy/pull/1512),
+  [`a0751aa`](https://github.com/fhempy/fhempy/commit/a0751aa44fdb8573191959776047a590e7d774b5))
+
+- **timeline**: Write much less to the disk ([#1515](https://github.com/fhempy/fhempy/pull/1515),
+  [`7a1f0f2`](https://github.com/fhempy/fhempy/commit/7a1f0f2586f65f8988f2cefedf51aa512622c8b3))
+
+### Testing
+
+- **core**: Two tests don't fail on slow runners anymore
+  ([#1514](https://github.com/fhempy/fhempy/pull/1514),
+  [`39e0b78`](https://github.com/fhempy/fhempy/commit/39e0b780a10c98dde01f0dce6acfe3bec4db42e2))
+
+- **doctor**: Test for Zigbee2MQTT settings doesn't fail on slow runners anymore
+  ([#1524](https://github.com/fhempy/fhempy/pull/1524),
+  [`1a48359`](https://github.com/fhempy/fhempy/commit/1a48359ca2bb1cbbdae45e65d281e29b5d6f6edb))
+
+
 ## v2.39.0 (2026-12-25)
 
 ### Bug Fixes
