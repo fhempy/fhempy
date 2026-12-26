@@ -23,7 +23,17 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import notify
-from . import checks, envs, events, history, plots, presence, storage, sysmon
+from . import (
+    checks,
+    envs,
+    events,
+    history,
+    json_backend,
+    plots,
+    presence,
+    storage,
+    sysmon,
+)
 
 CHECK_INTERVAL = 3600
 GLOBAL_DELAY = 5
@@ -130,6 +140,9 @@ class doctor(generic.FhemModule):
         # SYSMON devices switched to system_monitor, the same way
         self.sysmon_applied = {}
         self.sysmon_errors = []
+        # installation of Cpanel::JSON::XS (json_backend)
+        self.json_xs_running = False
+        self.json_xs_error = ""
         # all device names of FHEM (also snippets, which aren't checked)
         self._names = set()
         # own Python environments of worker groups without devices (scanned
@@ -1176,6 +1189,7 @@ class doctor(generic.FhemModule):
             " grep { defined($attr{$d}{$_}) } (" + refs + ")},"
             " DEF => ($h->{TYPE} =~ /^(?:" + def_types + ")$/"
             " ? ($h->{DEF} // '') : '') } }"
+            " my $me = $defs{" + fhem.perlString(self.hash["NAME"]) + "};"
             " my ($ed) = grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'doif_editor' }"
             " sort keys %defs;"
             " my $lf = ResolveDateWildcards(AttrVal('global', 'logfile', ''),"
@@ -1184,7 +1198,11 @@ class doctor(generic.FhemModule):
             " to_json({devices => \\%r, unsaved => scalar(@structChangeHist),"
             " names => [grep { !$defs{$_}{TEMPORARY} } keys %defs],"
             " logfile => $lf,"
-            " motd => AttrVal('global', 'motd', ''), editor => ($ed // '')})"
+            " motd => AttrVal('global', 'motd', ''), editor => ($ed // ''),"
+            " json_slow => [grep { ($defs{$_}{TYPE} // '') eq 'BindingsIo'"
+            " && ($defs{$_}{JSON_BACKEND} // '') =~ /PP/ } keys %defs],"
+            " json_local => ($me && $me->{IODev} && $me->{IODev}{localBinding}"
+            " ? 1 : 0)})"
         )
         return self._json(await fhem.sendCommandHash(self.hash, cmd), None)
 
@@ -1235,6 +1253,9 @@ class doctor(generic.FhemModule):
                 )
             findings += storage.findings(self.storage, lang)
             findings += checks.global_findings(data, lang)
+            findings += json_backend.findings(
+                data, lang, self.json_xs_running, self.json_xs_error
+            )
             findings += checks.module_findings(self.envs, used_types, lang)
             findings += events.findings(
                 self.event_report, self.event_applied, lang, infos
@@ -1572,6 +1593,48 @@ class doctor(generic.FhemModule):
             for id_ in oldest[: len(self.log_read) - MAX_LOG_READ]:
                 del self.log_read[id_]
 
+    async def install_json_xs(self):
+        """installs Cpanel::JSON::XS in the background (apt can take minutes,
+        FHEM doesn't wait that long for set) and lets BindingsIo use it"""
+        lang = await self.language()
+        command = json_backend.install_command()
+        if command is None:
+            return json_backend.text(lang, "no_apt", p=json_backend.PACKAGE)
+        if self.json_xs_running:
+            return ""
+        self.json_xs_running = True
+        self.json_xs_error = ""
+        self.create_async_task(self._install_json_xs(command, lang))
+        await self.check()
+        return ""
+
+    async def _install_json_xs(self, command, lang):
+        try:
+            self.logger.info(f"Installing {json_backend.PACKAGE}")
+            error = await json_backend.install(command)
+            if error:
+                self.logger.warning(
+                    f"Installing {json_backend.PACKAGE} failed: {error}"
+                )
+                self.json_xs_error = json_backend.text(
+                    lang, "failed", e=error, c=json_backend.MANUAL_COMMAND
+                )
+                return
+            await fhem.sendCommandHash(self.hash, json_backend.RELOAD_PERL)
+            await asyncio.sleep(json_backend.RELOAD_WAIT)
+            result = str(
+                await fhem.sendCommandHash(self.hash, json_backend.BACKEND_PERL) or ""
+            )
+            if "XS" not in result:
+                self.json_xs_error = json_backend.text(
+                    lang, "reload_failed", e=result or "?"
+                )
+                return
+            self.logger.info(f"BindingsIo uses {result} now")
+        finally:
+            self.json_xs_running = False
+            await self.check()
+
     async def set_fix(self, hash, params):
         fix = str(params["id"])
         if fix == "save":
@@ -1586,6 +1649,8 @@ class doctor(generic.FhemModule):
             )
             await self.check()
             return str(result or "")
+        if fix == "json_xs":
+            return await self.install_json_xs()
         if fix.startswith("events:"):
             target = fix[len("events:") :]
             if target == "all":
