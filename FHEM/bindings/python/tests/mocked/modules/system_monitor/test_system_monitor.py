@@ -454,7 +454,7 @@ async def test_hardware_is_read_and_written_once(setup, mocker):
     readings = await step(device)
     assert readings["hardware"] == "Raspberry Pi 4 Model B Rev 1.4"
     assert readings["hardware_ram"] == "4 GB"
-    answer = await device.get_hardware(device.hash, {})
+    answer = device.get_hardware(device.hash, {})
     assert answer.splitlines()[0] == "Model:   Raspberry Pi 4 Model B Rev 1.4"
     assert "abcdef01" not in answer + str(readings)
     again = mocker.patch.object(sysinfo, "hardware")

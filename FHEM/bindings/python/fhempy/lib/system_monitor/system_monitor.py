@@ -655,7 +655,7 @@ class system_monitor(generic.FhemModule):
             return "unknown"
         return duration_text(seconds)
 
-    async def get_hardware(self, hash, params):
+    def get_hardware(self, hash, params):
         values = hardware_readings(self.hardware or {})
         if not values:
             return "No measurement yet, try again in a minute."
