@@ -331,10 +331,10 @@
     html += (d.deleted && !st.created ? '<div class="fdHint">Deleted in FHEM, Create sets it up again.</div>' : "") +
       (d.replaces && !st.created ? '<div class="fdHint"><b>' +
         tr("Switch over: ", "Umstieg: ") + "</b>" + esc(d.replaces) + " " +
-        tr("uses an old FHEM module. It is deleted and defined again with the same name for this module, " +
-          "the attributes are kept, so notifies and DOIFs keep working.",
-          "nutzt ein altes FHEM-Modul. Es wird gelöscht und mit gleichem Namen für dieses Modul neu definiert, " +
-          "die Attribute bleiben erhalten, notify und DOIF funktionieren weiter.") + "</div>" : "") +
+        tr("uses an old FHEM module. It is defined again with the same name for this module, attributes " +
+          "and readings are kept, so notifies and DOIFs keep working. Save the configuration afterwards.",
+          "nutzt ein altes FHEM-Modul. Es wird mit gleichem Namen für dieses Modul neu definiert, Attribute " +
+          "und Readings bleiben erhalten, notify und DOIF funktionieren weiter. Danach die Konfiguration speichern.") + "</div>" : "") +
       (d.hint && !x ? '<div class="fdHint">' + esc(d.hint) + "</div>" : "");
     if (st.created) {
       /* a click on the link opens the new device */

@@ -106,6 +106,11 @@ its `manifest.json`. One rule or a list of rules:
   fills its params) or `set` (`set: {device, command, args}` runs a set on a controller
   device, e.g. Matter pairing; the controller is created if needed)
 
+- `replaces`: `{type, internal, value}` of an old FHEM module: its device is offered as
+  *Switch over*, name, attributes and readings stay. `lib/<module>/discovery.py` may have
+  `release_cmd()` (Perl code which ends what the old device `$h` still has open) and
+  `replaced_cmd(old_name, value)` (Perl code which cleans up afterwards)
+
 A `search()` reports devices with `ctx.found(ip=..., title=..., <key>=...)`, helpers are
 `await ctx.udp_broadcast(port, payload, wait)`, `await ctx.udp_listen(ports, wait)` and
 `await ctx.hostname(ip)`. `ctx.hash` is for questions to FHEM. Example: [goodwe/discovery.py](FHEM/bindings/python/fhempy/lib/goodwe/discovery.py).
