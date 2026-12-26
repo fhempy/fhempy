@@ -68,7 +68,7 @@ UPD 2026-10-22_23:42:33 2763 www/fhempy/seatconnect.png
 UPD 2026-10-22_23:42:33 6458 www/fhempy/skodaconnect.png
 UPD 2026-10-22_23:42:33 6247 www/fhempy/spotify.png
 UPD 2026-10-22_23:42:33 3499 www/fhempy/tibber.png
-UPD 2026-12-24_18:09:58 84329 www/fhempy/timeline.js
+UPD 2026-12-26_17:26:02 92038 www/fhempy/timeline.js
 UPD 2026-12-23_23:17:58 9534 www/fhempy/tuya.js
 UPD 2026-10-22_23:42:33 3449 www/fhempy/tuya.png
 UPD 2026-12-23_23:17:58 45268 www/fhempy/voice_assistant.js
