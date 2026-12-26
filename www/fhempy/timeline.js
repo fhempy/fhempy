@@ -257,6 +257,7 @@
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(command) + "&XHR=1", function (r) {
       var key = loadingKey(r);
       if (key === null) {
+        asked = {};
         callback(r);
         return;
       }
@@ -276,10 +277,37 @@
     }
   }
 
+  // key -> functions which ask again once the answer is ready
   var preparedWaiters = {};
+  // key -> time of the event: it often arrives before the answer of the get
+  var preparedSeen = {};
+  var PREPARED_VALID = 5000;
+  // without the event (longpoll off or interrupted) asked again after this
+  // time (ms), then after longer ones
+  var ASK_FIRST = 500;
+  var ASK_MAX = 5000;
+  var asked = {};
+
+  function watchPrepared() {
+    if (!window.FW_widgets) return;
+    FW_widgets.fhempyTimelinePrepared = {
+      updateLine: function (d) {
+        if (!d || d[0] !== device + "-prepared") return;
+        var waiters = preparedWaiters[d[1]] || [];
+        if (!waiters.length) preparedSeen[d[1]] = Date.now();
+        waiters.slice().forEach(function (f) { f(); });
+      },
+    };
+  }
 
   function whenPrepared(key, callback) {
     var name = device;
+    var seen = preparedSeen[key];
+    delete preparedSeen[key];
+    if (seen && Date.now() - seen < PREPARED_VALID) {
+      callback();
+      return;
+    }
     var waiters = preparedWaiters[key] || (preparedWaiters[key] = []);
     var done = false;
     function run() {
@@ -291,17 +319,9 @@
       if (device === name) callback();
     }
     waiters.push(run);
-    // without longpoll, or if the event came before the answer of the get
-    var timer = setTimeout(run, window.FW_widgets && $("body").attr("longpoll") !== "0" ? 5000 : 2000);
-    if (!window.FW_widgets) return;
-    FW_widgets.fhempyTimelinePrepared = {
-      updateLine: function (d) {
-        if (!d || d[0] !== device + "-prepared") return;
-        (preparedWaiters[d[1]] || []).slice().forEach(function (f) {
-          f();
-        });
-      },
-    };
+    var wait = Math.min(ASK_MAX, ASK_FIRST * Math.pow(2, asked[key] || 0));
+    asked[key] = (asked[key] || 0) + 1;
+    var timer = setTimeout(run, wait);
   }
 
   function load(from, to, append) {
@@ -1873,6 +1893,7 @@
     bind();
     bindTips();
     watchStory();
+    watchPrepared();
     var today = dayIso(new Date());
     // today and yesterday first, older days follow when scrolling down
     load(addDays(today, -1), today, false);
