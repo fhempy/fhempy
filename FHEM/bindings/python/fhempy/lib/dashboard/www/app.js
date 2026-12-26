@@ -1713,7 +1713,8 @@
     if (cached && !force && (cached.loading || Date.now() - cached.at < 60000)) { return; }
     S.timeline[day] = { loading: true, at: Date.now(), data: cached && cached.data };
     api("api/timeline?day=" + day).then(function (data) {
-      S.timeline[day] = { at: Date.now(), data: data };
+      // the timeline is still starting: no quiet day, ask again soon
+      S.timeline[day] = data && data.starting ? { at: Date.now() - 50000, data: null } : { at: Date.now(), data: data };
       if (S.tab === "home" || S.tab === "history" || S.tab.indexOf("room:") === 0) { renderContent(); }
     }).catch(function () { S.timeline[day] = { at: Date.now(), data: null }; });
   }
