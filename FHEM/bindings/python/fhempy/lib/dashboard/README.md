@@ -17,7 +17,7 @@ minute on the tablet itself.
 - *Home* warns when a room is heated while its window is open, room cards suggest airing at high humidity
 - tap the icon of a tile to switch, tap the rest of the tile (or hold it) for the details; swiping sideways over a dimmer or blind tile dims or moves it. The details have: dimming by dragging, target temperature, blinds, history of the day with temperature and humidity curves (if a timeline device exists)
 - *History* shows the [timeline](../timeline/README.md) of every day, if a timeline device exists; *Home* shows what happened last in the whole home (today, after a quiet day also yesterday)
-- scenes and unlocking need a second tap (*Tap again*), so nothing starts by accident
+- scenes need a second tap (*Tap again*), so nothing starts by accident; unlocking a lock or a car needs *press and hold* for 1.2 seconds (the button fills up), a short tap only says so. Locking stays one tap
 - when a device doesn't react or FHEM refuses the command, the tile jumps back to the real state at once and the tablet says why, with *Try again* (also for scenes)
 - timers: the details of a light, switch or fan offer *Switch off in* 15 min, 30 min, 1 h or 2 h (*Switch on for* when it is off), the tile shows the time left. FHEM runs the timer (a temporary `at`), so it works with the tablet off too; switching off by hand ends it
 - colour lights: the details have colours and a colour strip, white lights a strip from warm to cold; the tile shows the colour as a small dot. Found by the set commands (`rgb`/`hex` colour pickers, `ct`/`color_temp` in mired or kelvin), e.g. HUEDevice, zigbee2mqtt, Shelly

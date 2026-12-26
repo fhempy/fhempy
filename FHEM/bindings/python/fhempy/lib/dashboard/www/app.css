@@ -231,6 +231,11 @@ body.light .fact.pres { background: #D9F3EE; color: #0F6B5C; }
 .pill { height: 44px; padding: 0 18px; border-radius: 22px; background: rgba(255,255,255,.08); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 500; white-space: nowrap; }
 .pill.on, .pill.primary { background: var(--tx); color: #0B0E13; font-weight: 600; }
 .pill.danger { background: #371C21; color: #ffb3b5; }
+/* press and hold to unlock: fills up in 1.2 s */
+.pill.hold { position: relative; overflow: hidden; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.pill.hold .hfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255,90,95,.45); pointer-events: none; }
+.pill.hold.holding .hfill { width: 100%; transition: width 1.2s linear; }
+.pill.hold .hlbl { position: relative; display: inline-flex; align-items: center; gap: 6px; pointer-events: none; }
 .actions { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
 .actions .pill { flex: 1; height: 54px; border-radius: 27px; }
 .allclear { display: flex; align-items: center; gap: 14px; color: var(--green); font-size: 18px; font-weight: 600; padding: 10px 0; }

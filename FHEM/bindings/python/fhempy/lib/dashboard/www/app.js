@@ -61,7 +61,7 @@
     pickAll: "Alle", pickNone: "Keine", pickDone: "Fertig", pickCount: "{n} von {m} Räumen", pickDevices: "{n} Geräte", pickDevice: "1 Gerät", pickBack: "Zurück", roomsDragHint: "Zum Sortieren an ⠿ ziehen. Der Schalter blendet einen Raum auf diesem Tablet aus.",
     newVersion: "Neue Version des Dashboards.", reloadNow: "Neu laden",
     connLost: "Verbindung weg, versuche neu …", readonly: "Dieses Tablet darf nur anzeigen.",
-    tapHint: "Tipp auf das Symbol schaltet, Tipp auf die Kachel zeigt die Details.", confirmTap: "Nochmal tippen", unlockSure: "Nochmal tippen zum Entriegeln",
+    tapHint: "Tipp auf das Symbol schaltet, Tipp auf die Kachel zeigt die Details.", confirmTap: "Nochmal tippen", holdUnlock: "Zum Entriegeln gedrückt halten",
     noReaction: "„{name}“ hat nicht reagiert.", failed: "„{name}“ ging nicht: {reason}", retry: "Nochmal",
     inputsHint: "Werte dieser Automatik", inputSet: "Übernehmen", inputRun: "Ausführen",
     fan: "Ventilator", fanOff: "Aus", fanLow: "Niedrig", fanMedium: "Mittel", fanHigh: "Hoch", pullToFan: "Ziehen für die Stufe",
@@ -77,7 +77,7 @@
     language: "Sprache",
     vwStart: "Starten", vwPause: "Pause", vwStop: "Stopp", vwDock: "Zur Station", vwLocate: "Suchen", vwBattery: "Akku", vwArea: "Fläche", vwDuration: "Dauer", vwFan: "Saugstärke", vwError: "Fehler", vwCleaning: "Saugt",
     vwSoc: "Akku", vwFuel: "Tank", vwRange: "Reichweite", vwCharging: "Lädt", vwNotCharging: "Lädt nicht", vwPlugged: "Eingesteckt", vwUnplugged: "Nicht eingesteckt", vwMileage: "Kilometerstand", vwLocked: "Verriegelt", vwUnlocked: "Offen",
-    vwChargeStart: "Laden starten", vwChargeStop: "Laden stoppen", vwClimateStart: "Klima an", vwClimateStop: "Klima aus", vwUpdate: "Aktualisieren", vwLock: "Verriegeln", vwUnlock: "Entriegeln", vwUnlockSure: "Nochmal tippen zum Entriegeln", vwRemaining: "Noch",
+    vwChargeStart: "Laden starten", vwChargeStop: "Laden stoppen", vwClimateStart: "Klima an", vwClimateStop: "Klima aus", vwUpdate: "Aktualisieren", vwLock: "Verriegeln", vwUnlock: "Entriegeln", vwRemaining: "Noch",
     vwPower: "Ladeleistung", vwEnergy: "Geladen", vwMode: "Modus", vwFlow: "Vorlauf", vwReturn: "Rücklauf", vwOutside: "Außen", vwDhw: "Warmwasser", vwCompressor: "Verdichter", vwCop: "COP", vwHpPower: "Leistung", vwDhwBoost: "Warmwasser einmalig", vwCompOn: "läuft", vwCompOff: "aus",
     vwMoisture: "Bodenfeuchte", vwNext: "Nächster Start", vwWatering: "Bewässert", vwDry: "Trocken",
     vwViewAs: "Anzeigen als", vwViewLead: "Eigene Ansicht für Geräte, die mehr als ein Schalter sind. Erkannt an Befehlen und Readings, hier änderbar.", vwNormal: "Normal", vwvacuum: "Saugroboter", vwcar: "Auto", vwwallbox: "Wallbox", vwheatpump: "Wärmepumpe", vwirrigation: "Bewässerung", vwDetected: "erkannt",
@@ -167,7 +167,7 @@
     pickAll: "All", pickNone: "None", pickDone: "Done", pickCount: "{n} of {m} rooms", pickDevices: "{n} devices", pickDevice: "1 device", pickBack: "Back", roomsDragHint: "Drag ⠿ to sort. The switch hides a room on this tablet.",
     newVersion: "New version of the dashboard.", reloadNow: "Reload",
     connLost: "Connection lost, retrying …", readonly: "This tablet may only show.",
-    tapHint: "Tap the icon to switch, tap the tile for the details.", confirmTap: "Tap again", unlockSure: "Tap again to unlock",
+    tapHint: "Tap the icon to switch, tap the tile for the details.", confirmTap: "Tap again", holdUnlock: "Press and hold to unlock",
     noReaction: "“{name}” didn't react.", failed: "“{name}” didn't work: {reason}", retry: "Try again",
     inputsHint: "Values of this automation", inputSet: "Apply", inputRun: "Run",
     fan: "Fan", fanOff: "Off", fanLow: "Low", fanMedium: "Medium", fanHigh: "High", pullToFan: "Drag to set the speed",
@@ -183,7 +183,7 @@
     language: "Language",
     vwStart: "Start", vwPause: "Pause", vwStop: "Stop", vwDock: "Back to dock", vwLocate: "Locate", vwBattery: "Battery", vwArea: "Area", vwDuration: "Duration", vwFan: "Suction", vwError: "Error", vwCleaning: "Cleaning",
     vwSoc: "Battery", vwFuel: "Fuel", vwRange: "Range", vwCharging: "Charging", vwNotCharging: "Not charging", vwPlugged: "Plugged in", vwUnplugged: "Not plugged in", vwMileage: "Mileage", vwLocked: "Locked", vwUnlocked: "Unlocked",
-    vwChargeStart: "Start charging", vwChargeStop: "Stop charging", vwClimateStart: "Climate on", vwClimateStop: "Climate off", vwUpdate: "Update", vwLock: "Lock", vwUnlock: "Unlock", vwUnlockSure: "Tap again to unlock", vwRemaining: "Left",
+    vwChargeStart: "Start charging", vwChargeStop: "Stop charging", vwClimateStart: "Climate on", vwClimateStop: "Climate off", vwUpdate: "Update", vwLock: "Lock", vwUnlock: "Unlock", vwRemaining: "Left",
     vwPower: "Charging power", vwEnergy: "Charged", vwMode: "Mode", vwFlow: "Flow", vwReturn: "Return", vwOutside: "Outside", vwDhw: "Hot water", vwCompressor: "Compressor", vwCop: "COP", vwHpPower: "Power", vwDhwBoost: "Hot water once", vwCompOn: "running", vwCompOff: "off",
     vwMoisture: "Soil moisture", vwNext: "Next start", vwWatering: "Watering", vwDry: "Dry",
     vwViewAs: "Show as", vwViewLead: "Own view for devices which are more than a switch. Found by their commands and readings, changed here.", vwNormal: "Normal", vwvacuum: "Robot vacuum", vwcar: "Car", vwwallbox: "Wallbox", vwheatpump: "Heat pump", vwirrigation: "Irrigation", vwDetected: "detected",
@@ -904,7 +904,8 @@
     var acts = (v.actions || []).filter(function (a) { return VIEW_ACTIONS[a]; });
     if (acts.length && !ro) {
       html += '<div class="group"><div class="actions vacts">' + acts.map(function (a) {
-        return '<button class="pill' + (a === "unlock" ? " danger" : "") + '" data-vact="' + a + '">' + I(VIEW_ACTIONS[a][1], 20) + " " + esc(t(VIEW_ACTIONS[a][0])) + "</button>";
+        if (a === "unlock") { return holdButton('data-vact="unlock"', I(VIEW_ACTIONS[a][1], 20) + " " + esc(t(VIEW_ACTIONS[a][0]))); }
+        return '<button class="pill" data-vact="' + a + '">' + I(VIEW_ACTIONS[a][1], 20) + " " + esc(t(VIEW_ACTIONS[a][0])) + "</button>";
       }).join("") + "</div></div>";
     }
     if (v.modes && v.modes.length && !ro) {
@@ -926,7 +927,8 @@
     var el, id = S.sheet && S.sheet.id; if (!id) { return false; }
     if ((el = closest(target, "data-vact"))) {
       var a = el.getAttribute("data-vact");
-      if (a === "unlock" && !armed(el, "vunlock:" + id, t("vwUnlockSure"))) { return true; }
+      // unlocking needs a hold, see holdStart
+      if (a === "unlock") { return true; }
       act(id, a); return true;
     }
     if ((el = closest(target, "data-vmode"))) {
@@ -1908,7 +1910,7 @@
     } else if (k === "thermostat") {
       body += '<div class="tring">' + climateHtml(tile) + "</div>";
     } else if (k === "lock") {
-      body += '<div class="group"><div class="actions"><button class="pill' + (st.locked ? " on" : "") + '" data-do="lock">' + I("lock", 20) + " " + esc(t("lock")) + '</button><button class="pill danger" data-do="unlock">' + I("unlock", 20) + " " + esc(t("unlock")) + "</button></div></div>";
+      body += '<div class="group"><div class="actions"><button class="pill' + (st.locked ? " on" : "") + '" data-do="lock">' + I("lock", 20) + " " + esc(t("lock")) + '</button>' + holdButton('data-do="unlock"', I("unlock", 20) + " " + esc(t("unlock"))) + "</div></div>";
     } else if (k === "contact" && S.tablet && !S.tablet.readonly) {
       body += mayOpenHtml(tile);
     } else if (k === "temperature" || k === "humidity") {
@@ -3917,7 +3919,48 @@
     if (!S.tablet || !S.tablet.place || S.tablet.readonly || store("dashTapHint")) { return; }
     store("dashTapHint", "1"); showToast(t("tapHint"), null, 9000);
   }
-  // scenes and unlocking need a second tap within 4 s
+  // unlocking: press and hold 1.2 s, the button fills up meanwhile. A short
+  // tap only says to hold. Locking stays one tap.
+  var HOLD_MS = 1200, hold = null;
+  function holdButton(attr, label) {
+    return '<button class="pill danger hold" ' + attr + ' data-hold="1" aria-label="' + esc(t("holdUnlock")) + '"><i class="hfill"></i><span class="hlbl">' + label + "</span></button>";
+  }
+  function holdStart(el) {
+    holdEnd(false);
+    var id = S.sheet && S.sheet.id; if (!id) { return; }
+    el.classList.add("holding");
+    hold = { el: el, id: id, at: Date.now(), timer: setTimeout(function () {
+      var h = hold; hold = null; if (!h) { return; }
+      h.el.classList.remove("holding");
+      if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) { /* not allowed */ } }
+      act(h.id, "unlock", null, S.tiles[h.id] && S.tiles[h.id].kind === "lock" ? { locked: false } : null);
+      if (S.sheet && S.sheet.id === h.id) { renderSheet(); }
+    }, HOLD_MS) };
+  }
+  function holdEnd(tell) {
+    var h = hold; if (!h) { return; }
+    hold = null; clearTimeout(h.timer);
+    if (h.el.isConnected) {
+      h.el.classList.remove("holding");
+      if (tell) {
+        var lbl = h.el.querySelector(".hlbl"), html = lbl ? lbl.innerHTML : "";
+        if (lbl) { lbl.textContent = t("holdUnlock"); setTimeout(function () { if (lbl.isConnected) { lbl.innerHTML = html; } }, 2000); }
+      }
+    }
+  }
+  document.addEventListener("pointerdown", function (ev) {
+    var el = closest(ev.target, "data-hold"); if (!el || ev.button > 0) { return; }
+    holdStart(el);
+  });
+  document.addEventListener("pointerup", function () { holdEnd(true); });
+  document.addEventListener("pointercancel", function () { holdEnd(false); });
+  document.addEventListener("keydown", function (ev) {
+    if ((ev.key === "Enter" || ev.key === " ") && !ev.repeat && closest(ev.target, "data-hold")) { ev.preventDefault(); holdStart(closest(ev.target, "data-hold")); }
+  });
+  document.addEventListener("keyup", function (ev) { if (ev.key === "Enter" || ev.key === " ") { holdEnd(true); } });
+  document.addEventListener("contextmenu", function (ev) { if (closest(ev.target, "data-hold")) { ev.preventDefault(); } });
+
+  // scenes need a second tap within 4 s
   function armed(el, key, label) {
     var a = S.arm;
     if (a && a.key === key && Date.now() - a.at < 4000) { disarm(); return true; }
@@ -4382,7 +4425,8 @@
     if ((el = closest(target, "data-slats")) && S.sheet && S.sheet.id) { var sv = +el.getAttribute("data-slats"); act(S.sheet.id, "slats", sv, { slats: sv }); renderSheet(); return; }
     if ((el = closest(target, "data-do"))) {
       var sid = S.sheet.id, what = el.getAttribute("data-do");
-      if (what === "unlock" && !armed(el, "unlock:" + sid, t("unlockSure"))) { return; }
+      // unlocking needs a hold, see holdStart
+      if (what === "unlock") { return; }
       if (what === "on") { act(sid, "on", null, { on: true }); } else if (what === "off") { act(sid, "off", null, { on: false }); } else if (what === "up") { act(sid, "position", 100, { position: 100 }); } else if (what === "down") { act(sid, "position", 0, { position: 0 }); } else if (what === "stop") { act(sid, "stop"); } else { act(sid, what, null, { locked: what === "lock" }); }
       renderSheet(); return;
     }
