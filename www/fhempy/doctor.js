@@ -10,7 +10,7 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden", removeEnv: "Entfernen",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝", load: "⏱️" },
       loading: "Prüfe …"
     },
     EN: {
@@ -19,7 +19,7 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide", removeEnv: "Remove",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝", load: "⏱️" },
       loading: "Checking …"
     }
   };
@@ -57,11 +57,23 @@ function fhempyDoctor(device) {
     ["topMore", "Alle {n} zeigen", "Show all {n}"], ["topLess", "Weniger zeigen", "Show less"],
     ["presence", "Umstellen", "Switch"], ["presenceAll", "Alle umstellen und CPU sparen", "Switch all and save CPU"],
     ["presenceUndoAll", "Alle rückgängig", "Undo all"], ["presenceKeep", "Passt so", "Keep"],
-    ["sysmon", "Umstellen und CPU sparen", "Switch and save CPU"], ["sysmonUndo", "Rückgängig", "Undo"], ["sysmonKeep", "Passt so", "Keep"], ["zigbee", "Ändern", "Change"], ["zigbeeAll", "Alle ändern", "Change all"], ["zigbeeUndo", "Rückgängig", "Undo"], ["zigbeeKeep", "Passt so", "Keep"], ["jsonXs", "Installieren und beschleunigen", "Install and speed up"]
+    ["sysmon", "Umstellen und CPU sparen", "Switch and save CPU"], ["sysmonUndo", "Rückgängig", "Undo"], ["sysmonKeep", "Passt so", "Keep"], ["zigbee", "Ändern", "Change"], ["zigbeeAll", "Alle ändern", "Change all"], ["zigbeeUndo", "Rückgängig", "Undo"], ["zigbeeKeep", "Passt so", "Keep"], ["jsonXs", "Installieren und beschleunigen", "Install and speed up"],
+    ["spikesTitle", "Lastspitzen in FHEM", "Load spikes in FHEM"], ["spikes_measure", "Jetzt 5 Minuten messen", "Measure for 5 minutes now"],
+    ["spikesSpan", "{t} · {m} min gemessen · {n} Spitzen", "{t} · measured for {m} min · {n} spikes"],
+    ["spikesWeb", "{n} weitere kamen nur vom Öffnen von FHEM-Seiten.", "{n} more came only from opening FHEM pages."],
+    ["spikesRun", "Messung läuft, noch etwa {m} min.", "Measuring, about {m} min left."],
+    ["spikesNone", "Noch nicht gemessen. Die erste Messung startet 15 Minuten nach dem Start von selbst.", "Not measured yet. The first measurement starts by itself 15 minutes after the start."],
+    ["spikesOff", "Noch nicht gemessen.", "Not measured yet."], ["spikesZero", "Kein Gerät hat eine Lastspitze ausgelöst.", "No device caused a load spike."],
+    ["spikesHelp", "Eine Spitze heißt: FHEM braucht in 0,1 s mehr als 45 % eines Kerns. Beim Raspberry Pi steigt dann oft der Takt. fhempy selbst ist nicht dabei.", "A spike means: FHEM needs more than 45 % of a core within 0.1 s. On a Raspberry Pi the clock often goes up then. fhempy itself isn't included."],
+    ["colSpikes", "pro Stunde", "per hour"], ["colMs", "Dauer", "Time"], ["colWork", "Rechenzeit", "CPU time"], ["spikeHint", "Hinweis unten", "see note below"],
+    ["messages", "Umstellen", "Change"], ["messagesAll", "Alle umstellen", "Change all"],
+    ["shelly", "Alle 5 Minuten senden", "Send every 5 minutes"], ["shellyAll", "Alle auf 5 Minuten stellen", "Set all to 5 minutes"], ["shellyUndo", "Rückgängig", "Undo"], ["shellyKeep", "Passt so", "Keep"],
+    ["twin", "Cloud-Gerät abschalten", "Turn off the cloud device"], ["twinUndo", "Rückgängig", "Undo"], ["twinKeep", "Passt so", "Keep"]
   ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
   var RULES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
   var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {}, ask = {}, focus = null;
   var hist = null, unit = "hour", sel = null, det = null, top = null, topAll = false;
+  var spikes = null, spikeAll = false, spikeTimer = null;
 
   function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
@@ -110,6 +122,7 @@ function fhempyDoctor(device) {
       show();
       loadHistory();
       loadTop();
+      loadSpikes();
       if (done) done();
     });
   }
@@ -145,6 +158,40 @@ function fhempyDoctor(device) {
     if (rows.length > 15) h += '<div class="dc-x"><a data-act="topall">' + esc(tr(topAll ? "topLess" : "topMore", { n: rows.length })) + "</a></div>";
     box.html(h);
   }
+  function loadSpikes() {
+    cmd("get " + device + " spikes", function (r) {
+      try { spikes = JSON.parse(r); } catch (e) { spikes = null; }
+      clearTimeout(spikeTimer);
+      // the result comes once, right after the measurement
+      if (spikes && spikes.running) spikeTimer = setTimeout(function () { load(); }, (spikes.running + 3) * 1000);
+      keep(drawSpikes);
+    });
+  }
+  function drawSpikes() {
+    var box = root.find(".dc-spikes");
+    if (!box.length || !spikes) return;
+    var rows = spikes.top || [], m = spikes.measured, h = '<div class="dc-hh"><b>' + esc(tr("spikesTitle")) + "</b>";
+    if (m) {
+      h += '<span class="s">' + esc(tr("spikesSpan", { t: when(m.replace("T", " ").replaceAll("-", ".")).slice(0, -3), m: Math.max(1, Math.round(spikes.seconds / 60)), n: fmt(spikes.spikes - spikes.web) })) + "</span>";
+    }
+    h += '<span class="sp"></span>' + (spikes.running ? "" : '<button type="button" class="dc-mb" data-fix="spikes_measure">' + esc(tr("spikes_measure")) + "</button>") + "</div>";
+    if (spikes.running) h += '<div class="dc-tr"><b>' + esc(tr("spikesRun", { m: Math.max(1, Math.ceil(spikes.running / 60)) })) + "</b></div>";
+    else if (!m) h += '<div class="dc-tr">' + esc(tr(spikes.on ? "spikesNone" : "spikesOff")) + "</div>";
+    else if (!rows.length) h += '<div class="dc-tr">' + esc(tr("spikesZero")) + "</div>";
+    if (rows.length) {
+      h += '<table class="dc-tt"><tr><th>' + esc(tr("colDev")) + '</th><th class="n">' + esc(tr("colSpikes")) + '</th><th class="n">' + esc(tr("colMs")) +
+        "</th><th>" + esc(tr("colWork")) + "</th><th></th></tr>";
+      (spikeAll ? rows : rows.slice(0, 10)).forEach(function (r) {
+        h += "<tr><td>" + (r.device ? a({ name: r.device, label: r.label }, "dc-a") : esc(r.label)) + '</td><td class="n">' + fmt(r.per_hour) +
+          '</td><td class="n">' + fmt(r.ms) + ' ms</td><td class="st">' + esc(r.workers.map(function (w) { return w.label + " " + w.share + " %"; }).join(", ")) +
+          '</td><td class="st safe">' + (r.suggestion ? esc(tr("spikeHint")) : "") + "</td></tr>";
+      });
+      h += "</table>";
+      if (rows.length > 10) h += '<div class="dc-x"><a data-act="spikeall">' + esc(tr(spikeAll ? "topLess" : "topMore", { n: rows.length })) + "</a></div>";
+    }
+    h += '<div class="dc-x">' + (spikes.web ? esc(tr("spikesWeb", { n: fmt(spikes.web) })) + " " : "") + esc(tr("spikesHelp")) + "</div>";
+    box.html(h);
+  }
   function loadHistory() {
     cmd("get " + device + (focus ? " history_of " + unit + " " + focus : " history " + unit), function (r) {
       try { hist = JSON.parse(r); } catch (e) { hist = null; }
@@ -170,7 +217,7 @@ function fhempyDoctor(device) {
   }
   function showHistory() { keep(drawHistory); }
   function drawHistory() {
-    var box = root.find(".dc-hist").not(".dc-top10");
+    var box = root.find(".dc-hist").first();
     if (!box.length || !hist) return;
     var b = hist.buckets || [], max = 1, any = false;
     b.forEach(function (x) {
@@ -240,7 +287,7 @@ function fhempyDoctor(device) {
       ".dc-f.error{border-left-color:#C62828}.dc-f.warning{border-left-color:#E3A008}.dc-f.info{border-left-color:#3D7FC4}" +
       ".dc-r{display:flex;align-items:flex-start;gap:10px}.dc-i{font-size:var(--fs-l,18px);line-height:22px}.dc-t{flex:1;min-width:0}.dc-t b{display:block;font-weight:600;word-break:break-word}" +
       ".dc-t p{margin:3px 0 0;color:#4A525E;font-size:var(--fs-m,13px);line-height:1.4}.dc-d{margin:8px 0 0;background:#F6F7F9;border-radius:8px;padding:8px 10px;font:var(--fs-s,12px)/1.45 var(--mono,ui-monospace,Menlo,Consolas,monospace);white-space:pre-wrap;word-break:break-word;color:#3D4450}" +
-      ".dc-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.dc-b button,.dc-top button{height:28px;padding:0 12px;border-radius:14px;border:1px solid #E3E6EB;background:#fff;font-weight:600;font-size:var(--fs-s,12.5px);cursor:pointer;color:#1C2128}" +
+      ".dc-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.dc-b button,.dc-top button,.dc-mb{height:28px;padding:0 12px;border-radius:14px;border:1px solid #E3E6EB;background:#fff;font-weight:600;font-size:var(--fs-s,12.5px);cursor:pointer;color:#1C2128}" +
       ".dc-b button.p,.dc-top button.p{background:#3D7FC4;border-color:#3D7FC4;color:#fff}.dc-b button.q{border:0;color:#69717D;background:transparent}" +
       ".dc-a{color:inherit;text-decoration:underline;text-decoration-color:#9DB8D8;text-underline-offset:2px}.dc-a:hover{color:#3D7FC4}" +
       ".dc-l{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:var(--fs-s,12.5px);color:#69717D}" +
@@ -319,7 +366,7 @@ function fhempyDoctor(device) {
     if (x.delete) return { primary: false, html: '<button type="button" class="d" data-del="' + esc(f.id) + '">' + esc(tr("del")) + "</button>" };
     if (x.log) return data.logfile ? btn(false, "data-go", FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile), tr("log")) : null;
     if (x.fix === "forget_log") return btn(true, "data-fix", f.id, tr("forget"));
-    if (x.fix) return btn(x.fix !== "events_measure" && x.fix.indexOf("presence_undo") !== 0 && x.fix.indexOf("sysmon_undo") !== 0 && x.fix.indexOf("zigbee_undo") !== 0, "data-fix", x.fix, tr(x.label || x.fix));
+    if (x.fix) return btn(!/^(events|spikes)_measure$/.test(x.fix) && !/^(presence|sysmon|zigbee|shelly|twin)_undo/.test(x.fix), "data-fix", x.fix, tr(x.label || x.fix));
     return null;
   }
   function buttons(f) {
@@ -343,7 +390,7 @@ function fhempyDoctor(device) {
       '</span><span class="sp"></span>' +
       (items.length ? '<button type="button" data-act="read">' + esc(tr("allRead")) + "</button>" : "") +
       '<button type="button" data-act="check">' + esc(tr("again")) + "</button></div>";
-    var histBox = '<div class="dc-hist"></div><div class="dc-hist dc-top10"></div>';
+    var histBox = '<div class="dc-hist"></div><div class="dc-hist dc-spikes"></div><div class="dc-hist dc-top10"></div>';
     if (!items.length) {
       h += '<div class="dc-ok" style="margin-bottom:14px"><span style="font-size:30px">✅</span><div><b>' + esc(tr("ok")) + "</b>" + esc(tr("okSub")) + "</div></div>" + histBox;
     } else {
@@ -366,6 +413,7 @@ function fhempyDoctor(device) {
     if (data.ignored) h += '<div class="dc-x">' + esc(tr("ignored", { n: data.ignored })) + ' · <a data-act="unignore">' + esc(tr("unignore")) + "</a></div>";
     root.html(h);
     drawHistory();
+    drawSpikes();
     drawTop();
   }
   // FHEM answers a set empty when fhempy needs longer than 50 ms: the page
@@ -431,6 +479,7 @@ function fhempyDoctor(device) {
   });
   root.on("click", "[data-act=read]", function () { setThen("mark_all_read"); });
   root.on("click", "[data-act=topall]", function () { topAll = !topAll; showTop(); });
+  root.on("click", "[data-act=spikeall]", function () { spikeAll = !spikeAll; keep(drawSpikes); });
   root.on("click", "[data-act=unread]", function () { setThen("unread_all"); });
 
   css();

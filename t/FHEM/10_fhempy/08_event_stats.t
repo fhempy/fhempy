@@ -7,7 +7,7 @@ our %defs;
 our %modules;
 
 InternalTimer(time()+0.5, sub {
-	plan(12);
+	plan(18);
 
 	CommandDefine(undef, q[fhempy_local BindingsIo 10.33.11.27:15733 fhempy]);
 	RemoveInternalTimer($defs{fhempy_local});
@@ -54,7 +54,26 @@ InternalTimer(time()+0.5, sub {
 	ok((grep { $_ eq q[n_temp] } @{$dev->{users}}), q[notify gets the events]);
 	is($users->{users}{n_temp}{REGEXP}{REGEXP}, q[sensor:temperature.*], q[regexp of the notify]);
 
+	# 12 values in one go every 30 seconds, single events between them
+	my %burst;
+	foreach my $i (0 .. 4) {
+		fhempy_countBurst(\%burst, 4, 1000 + $i * 30 + $_ * 0.1) foreach (0 .. 2);
+		fhempy_countBurst(\%burst, 1, 1015 + $i * 30);
+	}
+	is($burst{bursts}, 5, q[bursts counted once, single events aren't]);
+	is($burst{events}, 60, q[events of the bursts]);
+	is($burst{intervals}, {30 => 4}, q[seconds between them]);
+
+	CommandSetReading(undef, q[sensor ] . join(q[ ], q[rssi], $_)) foreach (1 .. 12);
+	is(fhempy_eventStats(q[doc], 1)->{bursts}{sensor}{bursts}, 1, q[bursts of a device]);
+
+	# another device to listen to while counting
+	fhempy_setEventDevices(q[doc], q[global,doc,other]);
+	CommandSetReading(undef, q[sensor rssi 5]);
+	is(fhempy_eventStats(q[doc], 1)->{devices}{sensor}, {rssi => [1, 0]}, q[still counts all devices]);
+
 	is(fhempy_setEventStats(q[doc], 0), U(), q[counting stopped]);
+	like($hash->{NOTIFYDEV}, qr/other/, q[listens to the new devices afterwards]);
 	like($hash->{NOTIFYDEV}, qr/doc/, q[listens to its devices again]);
 
 	exit(0);
