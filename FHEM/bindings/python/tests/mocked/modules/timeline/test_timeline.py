@@ -1490,6 +1490,34 @@ async def test_get_find(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_last_story_right_away(mocker, monkeypatch, tmp_path):
+    """open pages and notifies get a new event within seconds, a burst of
+    events only once"""
+    monkeypatch.setattr("fhempy.lib.timeline.timeline.STORY_DELAY", 0.05)
+    told = mocker.patch.object(fhem, "readingsSingleUpdate", mocker.AsyncMock())
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    now = time.time()
+    await module.handle_events(
+        [(now, "light1", "state", "on"), (now, "door", "state", "open")], {}
+    )
+    # no story
+    await module.handle_events([(now, "hall", "temperature", "20")], {})
+    await asyncio.sleep(0.2)
+    told.assert_awaited_once_with(module.hash, "last_story", "Terrace door open", 1)
+    await module.handle_events([(now, "hall", "temperature", "21")], {})
+    await asyncio.sleep(0.1)
+    assert told.await_count == 1
+    await module.handle_events([(now + 1, "door", "state", "closed")], {})
+    await asyncio.sleep(0.1)
+    assert told.await_args.args[2] == "Terrace door closed"
+    module.store.close()
+
+
+@pytest.mark.asyncio
 async def test_complete_waits_for_prepared_answers(monkeypatch):
     """other modules (dashboard) never get {"loading": ...}, which looked like
     a day without entries"""

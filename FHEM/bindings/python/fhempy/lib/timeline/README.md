@@ -15,6 +15,8 @@ on the device page as a story per day, newest first:
 
 ![Timeline with a few days of holidays: the opened terrace door while nobody was at home is highlighted](screenshot.png)
 
+An open page shows new events by itself, a few seconds after they happened.
+
 ## Search
 
 The search field filters the days on the page while you type and then searches the whole story, up to 2 years back:
@@ -118,7 +120,7 @@ a device history or stopping fhempy writes them right away.
 
 - `state`: recording, starting or what is wrong
 - `story_events_today`, `hidden_events_today`
-- `last_story`: text of the last story event, e.g. for a notify
+- `last_story`: text of the last story event, e.g. for a notify. Updated 2 seconds after the event
 - `database_size`
 - `prepared`: the last answer of a get which was prepared in the background (see below)
 
