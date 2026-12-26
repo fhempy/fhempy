@@ -24,9 +24,9 @@ InternalTimer(time()+0.5, sub {
 		return BindingsIo_decodeJson($replies[-1]);
 	};
 
-	subtest 'fhempy can detect protocol 2' => sub {
+	subtest 'fhempy can detect protocol 3' => sub {
 		plan(1);
-		is (BindingsIo_protocol(), 2, q[protocol 2]);
+		is (BindingsIo_protocol(), 3, q[protocol 3: operations and readings without reply]);
 	};
 
 	subtest 'values are data, not Perl code' => sub {

@@ -432,6 +432,7 @@ async def test_single_updates_as_list(structured):
 async def test_capabilities_are_detected(monkeypatch):
     # BindingsIo replies its protocol: 2 operations, 1 readings lists, 0 Perl
     replies = {
+        "3": (True, True),
         "2": (True, True),
         2: (True, True),
         "1": (True, False),
@@ -444,9 +445,11 @@ async def test_capabilities_are_detected(monkeypatch):
         )
         await fhem.detect_capabilities()
         assert (fhem.structured_readings, fhem.operations) == expected
+        assert fhem.readings_without_reply is (str(reply) == "3")
     fhem.updateConnection(fhem.wsconnection)
     assert fhem.structured_readings is False
     assert fhem.operations is False
+    assert fhem.readings_without_reply is False
 
 
 @pytest.fixture
@@ -689,3 +692,88 @@ async def test_dispatch_shared_record():
     ]
     assert skipped == {}
     assert sets == [(1.6, "lamp", "on", "user", "FHEMWEB", "WEB", "")]
+
+
+@pytest.fixture
+def without_reply(monkeypatch):
+    pb = fhem_pythonbinding.fhempy(FakeWebsocket())
+    fhem.updateConnection(pb)
+    monkeypatch.setattr(fhem, "structured_readings", True)
+    monkeypatch.setattr(fhem, "operations", True)
+    monkeypatch.setattr(fhem, "readings_without_reply", True)
+    yield pb.wsconnection.sent
+    fhem.updateConnection(None)
+
+
+@pytest.mark.asyncio
+async def test_single_updates_of_a_device_are_sent_together(without_reply):
+    hash = {"NAME": "dev_together"}
+    for i in range(5):
+        await fhem.readingsSingleUpdate(hash, f"r{i}", i, 1)
+    # nothing waited for FHEM, the updates go out in the next loop iteration
+    assert without_reply == []
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert without_reply == [
+        {
+            "NAME": "dev_together",
+            "msgtype": "command",
+            "noreply": 1,
+            "readings": [[f"r{i}", str(i), None, 0] for i in range(5)],
+            "trigger": 1,
+        }
+    ]
+    assert not fhem.update_locks["dev_together"].locked()
+
+
+@pytest.mark.asyncio
+async def test_bulk_and_single_updates_keep_their_order(without_reply):
+    hash = {"NAME": "dev_order"}
+    await fhem.readingsBeginUpdate(hash)
+    await fhem.readingsBulkUpdate(hash, "a", 1)
+    await fhem.readingsEndUpdate(hash, 1)
+    await fhem.readingsSingleUpdateIfChanged(hash, "b", 2, 1)
+    await fhem.readingsSingleUpdate(hash, "c", 3, 0)
+    await fhem.readingsSingleUpdate({"NAME": "other"}, "d", 4, 1)
+    await fhem.flush_readings()
+    assert [(m["NAME"], m["trigger"], m["readings"]) for m in without_reply] == [
+        ("dev_order", 1, [["a", "1", None, 0], ["b", "2", None, 1]]),
+        # another trigger value is another readings update in FHEM
+        ("dev_order", 0, [["c", "3", None, 0]]),
+        ("other", 1, [["d", "4", None, 0]]),
+    ]
+    assert all("awaitId" not in m for m in without_reply)
+
+
+@pytest.mark.asyncio
+async def test_commands_are_sent_after_waiting_readings(without_reply):
+    hash = {"NAME": "dev_cmd"}
+    await fhem.readingsSingleUpdate(hash, "state", "on", 1)
+    task = asyncio.create_task(fhem.send_and_wait("dev_cmd", "ReadingsVal(...)"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert [m.get("noreply") for m in without_reply] == [1, None]
+    assert without_reply[1]["command"] == "ReadingsVal(...)"
+    task.cancel()
+
+
+@pytest.mark.asyncio
+async def test_waiting_readings_are_dropped_on_new_connection(without_reply):
+    await fhem.readingsSingleUpdate({"NAME": "dev_drop"}, "state", "on", 1)
+    fhem.updateConnection(fhem.wsconnection)
+    await asyncio.sleep(0)
+    assert without_reply == []
+    assert fhem.pending_readings == {}
+
+
+@pytest.mark.asyncio
+async def test_readings_with_closed_connection_are_dropped(monkeypatch):
+    fhem.updateConnection(fhem_pythonbinding.fhempy(ClosedWebsocket()))
+    monkeypatch.setattr(fhem, "structured_readings", True)
+    monkeypatch.setattr(fhem, "readings_without_reply", True)
+    try:
+        assert await fhem.readingsSingleUpdate({"NAME": "d"}, "a", 1, 1) == ""
+        await fhem.flush_readings()
+        assert fhem.pending_readings == {}
+    finally:
+        fhem.updateConnection(None)

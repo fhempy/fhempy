@@ -721,3 +721,20 @@ def test_manifests_are_read_once_for_many_threads(monkeypatch, tmp_path):
     for t in threads:
         t.join()
     assert sorted(reads) == ["mod_a", "mod_b"]
+
+
+@pytest.mark.asyncio
+async def test_readings_of_workers_are_sent_without_reply(monkeypatch):
+    sent = []
+    monkeypatch.setattr(fhem, "readings_without_reply", True)
+    monkeypatch.setattr(fhem, "queue_readings", lambda *args: sent.append(args))
+    router = workers.Router(None)
+    msg = {
+        "NAME": "hello",
+        "msgtype": "command",
+        "noreply": 1,
+        "readings": [["state", "on", None, 0]],
+        "trigger": 1,
+    }
+    router.from_worker(SentWorker(), json.dumps(msg))
+    assert sent == [("hello", [["state", "on", None, 0]], 1)]
