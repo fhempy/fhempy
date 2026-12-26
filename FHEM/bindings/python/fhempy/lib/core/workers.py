@@ -719,6 +719,10 @@ class Router:
             return
         if not isinstance(msg, dict):
             return
+        if msg.get("msgtype") == "command" and msg.get("noreply"):
+            # readings of a worker device, nobody waits for a reply
+            self._readings(msg)
+            return
         if msg.get("msgtype") == "command" and "awaitId" in msg:
             worker.create_task(self._command(worker, msg))
             return
@@ -735,6 +739,23 @@ class Router:
                 self.binding.msg_handling_completed(forwarded)
                 fhem.setFunctionInactive(forwarded)
         worker.create_task(self.binding._send_reply(_as_text(message)))
+
+    def _readings(self, msg):
+        name = msg.get("NAME")
+        readings = msg.get("readings")
+        if not isinstance(name, str) or not isinstance(readings, list):
+            return
+        if fhem.readings_without_reply:
+            fhem.queue_readings(name, readings, msg.get("trigger"))
+        else:
+            # FHEM was downgraded meanwhile, it replies to every update
+            self.binding.create_background_task(
+                fhem.sendCommandName(
+                    name,
+                    None,
+                    fields={"readings": readings, "trigger": msg.get("trigger")},
+                )
+            )
 
     async def _command(self, worker, msg):
         worker_id = msg.pop("awaitId")

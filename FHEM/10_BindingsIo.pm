@@ -1316,7 +1316,11 @@ sub BindingsIo_processCommand($$) {
           Log3 $hash, 1, "BindingsIo ($hash->{NAME}):    ".$key." = ".($json->{$key} // "");
         }
     };
-    Log3 $hash, 4, "BindingsIo($hash->{NAME}): processCommand ($json->{awaitId}): ".$command;
+    # readings updates of protocol 3 come without awaitId, fhempy doesn't
+    # wait for their reply
+    my $noreply = $json->{noreply};
+    my $awaitId = int($json->{awaitId} // 0);
+    Log3 $hash, 4, "BindingsIo($hash->{NAME}): processCommand ($awaitId): ".$command;
     # set commands of fhempy devices are attributed to them (habits)
     local $main::BindingsIo_commandFrom = $json->{NAME};
     if (defined($op)) {
@@ -1332,18 +1336,19 @@ sub BindingsIo_processCommand($$) {
     if ($@) {
       Log3 $hash, 1, "BindingsIo ($hash->{NAME}): ERROR failed (".$command."): ".$@;
       %res = (
-        awaitId => int($json->{awaitId}),
+        awaitId => $awaitId,
         error => 1,
         errorText => $@,
         result => $ret
       );
     } else {
       %res = (
-        awaitId => int($json->{awaitId}),
+        awaitId => $awaitId,
         error => 0,
         result => $ret
       );
     }
+    return if ($noreply);
     my $utf8msg = BindingsIo_encodeJson(\%res);
     Log3 $hash, 4, "BindingsIo ($hash->{NAME}): <<< WS: ".$utf8msg;
     if (length $utf8msg > 0) {
@@ -1377,10 +1382,11 @@ sub BindingsIo_readings($) {
 }
 
 # Protocol of the structured commands fhempy may send instead of Perl code:
-# 1 = readings lists (BindingsIo_readings), 2 = operations ("op" + "args").
+# 1 = readings lists (BindingsIo_readings), 2 = operations ("op" + "args"),
+# 3 = readings lists with "noreply" (no reply, fhempy doesn't wait for it).
 # fhempy asks for it once after connecting.
 sub BindingsIo_protocol() {
-  return 2;
+  return 3;
 }
 
 sub BindingsIo_attrList($$) {
