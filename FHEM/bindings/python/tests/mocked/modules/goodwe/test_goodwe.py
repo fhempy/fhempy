@@ -51,6 +51,21 @@ async def test_set_operation_mode(mocker):
 
 
 @pytest.mark.asyncio
+async def test_only_changed_values_create_events(mocker):
+    device, testhash = await setup_device(mocker)
+    power = MagicMock(id_="ppv", unit="W")
+    power.name = "PV Power"
+    device.inverter = MagicMock()
+    device.inverter.sensors.return_value = [power]
+    always = mocker.patch("fhempy.lib.fhem.readingsBulkUpdate")
+
+    await device.handle_data({"ppv": 3000})
+
+    always.assert_not_called()
+    assert mock_fhem.readings["testinverter"]["pv_power_W"] == 3000
+
+
+@pytest.mark.asyncio
 async def test_set_operation_mode_error(mocker):
     device, testhash = await setup_device(mocker)
     device.inverter = MagicMock()
