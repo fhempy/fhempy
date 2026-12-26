@@ -211,6 +211,25 @@ def suggestions(info, usage):
     return result
 
 
+def covered_readings(found, usage, hidden=()):
+    """MESSAGE_READINGS no bridge sends any more or which are suggested to be
+    turned off for all devices: no suggestion for single devices then"""
+    if not found:
+        return set()
+    return {
+        reading
+        for reading in MESSAGE_READINGS
+        if all(
+            info["settings"].get(reading, "disable") in ("disable", "off")
+            or (
+                reading in suggestions(info, usage)
+                and setting_id(bridge, reading) not in hidden
+            )
+            for bridge, info in found.items()
+        )
+    }
+
+
 # start of the ids and fixes of settings
 PREFIX = "zigbee:"
 
