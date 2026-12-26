@@ -9,6 +9,7 @@ function fhempyReplace(device) {
     title: ["Gerät ersetzen", "Replace a device"],
     intro: ["Ein Gerät ist kaputt oder du hast ein besseres gekauft? Lerne das neue Gerät wie gewohnt an. Danach übernimmt es hier Namen, Raum, Automationen und Verlauf des alten, auch von einem anderen Hersteller.",
       "A device broke or you bought a better one? Pair the new device as usual. Then it takes over name, room, automations and history of the old one here, also from another manufacturer."],
+    failed: ["Das hat nicht geklappt, es wurde nichts geändert.", "That didn't work, nothing was changed."],
     step1: ["Welches Gerät wird ersetzt?", "Which device is replaced?"],
     step2: ["Welches ist das neue Gerät?", "Which one is the new device?"],
     step3: ["Bitte kurz prüfen", "Please check"],
@@ -113,7 +114,7 @@ function fhempyReplace(device) {
   var T = { DE: texts(TEXTS, 0), EN: texts(TEXTS, 1) };
   var api = fhempyPageApi(device), call = api.call, apply = api.apply;
   var root = $("#fhempyReplace");
-  var lang = "EN", list = null, old = null, cand = null, prev = null, choice = {}, cmds = {}, showMore = false, last = null;
+  var lang = api.lang, list = null, old = null, cand = null, prev = null, choice = {}, cmds = {}, showMore = false, last = null;
 
   function tr() { return T[lang] || T.EN; }
   function fmt(text, v) { return text.replace(/\{(\w)\}/g, function (m, k) { return v[k] !== undefined ? v[k] : m; }); }
@@ -193,7 +194,7 @@ function fhempyReplace(device) {
     call("get " + device + " devices", function (res) {
       root.removeClass("busy");
       if (res.error) { root.html(head() + error(res.error)); return; }
-      list = res; lang = res.lang || lang; old = null; cand = null; prev = null; choice = {}; cmds = {}; showMore = false;
+      list = res; lang = api.lang = res.lang || lang; old = null; cand = null; prev = null; choice = {}; cmds = {}; showMore = false;
       step1();
     });
   }
@@ -328,7 +329,7 @@ function fhempyReplace(device) {
     apply({ action: "replace", old: prev.old.name, new: prev.new.name, readings: choice, commands: cmds }, function (res) {
       root.removeClass("busy");
       if (res.error || !res.done) {
-        root.append(error(res.error || (res.errors || []).join("\n") || "?"));
+        root.append(error(res.error || (res.errors || []).join("\n") || t.failed));
         root.find("[data-go]").text(t.go);
         return;
       }
@@ -354,7 +355,7 @@ function fhempyReplace(device) {
     root.addClass("busy");
     apply({ action: "undo", id: id }, function (res) {
       root.removeClass("busy");
-      if (res.error || !res.undone) { root.append(error(res.error || (res.errors || []).join("\n") || "?")); return; }
+      if (res.error || !res.undone) { root.append(error(res.error || (res.errors || []).join("\n") || t.failed)); return; }
       root.html(head() + '<div class="dr-ok"><b>↩ ' + esc(res.errors && res.errors.length ? t.undoneBut : t.undone) + "</b>" + esc((res.errors || []).join(" · ")) + "</div>" + saveHint(res) + '<div class="dr-act"><button type="button" class="dr-b" data-again="1">' +
         esc(t.again) + "</button></div>");
       root.find("[data-again]").on("click", start);
@@ -362,6 +363,6 @@ function fhempyReplace(device) {
   }
 
   css();
-  root.html('<p class="dr-note">' + esc(T.EN.loading) + "</p>");
+  root.html('<p class="dr-note">' + esc(tr().loading) + "</p>");
   start();
 }

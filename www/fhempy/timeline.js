@@ -253,8 +253,15 @@
   // FHEM is frozen while fhempy answers a get: an answer which isn't ready
   // right away is prepared in the background, the get answers
   // {"loading": key} and the reading prepared changes to key once it's ready
-  function cmd(command, callback) {
+  // an empty answer of a get: FHEM stopped waiting for fhempy, ask again
+  function cmd(command, callback, tries) {
+    tries = tries || 0;
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(command) + "&XHR=1", function (r) {
+      if (command.indexOf("get ") === 0 && !String(r || "").trim()) {
+        if (tries < 5) setTimeout(function () { cmd(command, callback, tries + 1); }, 1000 * (tries + 1));
+        else callback(JSON.stringify({ error: "FHEM or fhempy is busy and didn't answer. Please reload the page in a minute." }));
+        return;
+      }
       var key = loadingKey(r);
       if (key === null) {
         asked = {};

@@ -11,7 +11,7 @@ function fhempyDoctor(device) {
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
       kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝", load: "⏱️" },
-      loading: "Prüfe …"
+      loading: "Prüfe …", noAnswer: "FHEM oder fhempy ist gerade beschäftigt und hat nicht geantwortet. Bitte die Seite in einer Minute neu laden."
     },
     EN: {
       title: "Health check", ok: "Everything is fine", okSub: "No errors, no empty batteries, nothing in the log.",
@@ -20,7 +20,7 @@ function fhempyDoctor(device) {
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
       kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝", load: "⏱️" },
-      loading: "Checking …"
+      loading: "Checking …", noAnswer: "FHEM or fhempy is busy and didn't answer. Please reload the page in a minute."
     }
   };
   // texts of the history: key, German, English
@@ -71,7 +71,7 @@ function fhempyDoctor(device) {
     ["twin", "Cloud-Gerät abschalten", "Turn off the cloud device"], ["twinUndo", "Rückgängig", "Undo"], ["twinKeep", "Passt so", "Keep"]
   ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
   var RULES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
-  var root = $("#fhempyDoctor"), lang = "EN", data = null, open = {}, ask = {}, focus = null;
+  var root = $("#fhempyDoctor"), lang = /^de/i.test(navigator.language || "") ? "DE" : "EN", data = null, open = {}, ask = {}, focus = null;
   var hist = null, unit = "hour", sel = null, det = null, top = null, topAll = false;
   var spikes = null, spikeAll = false, spikeTimer = null;
 
@@ -114,9 +114,17 @@ function fhempyDoctor(device) {
       if (Math.abs(by) >= 1) el.scrollTop += by;
     });
   }
-  function load(done) {
+  // FHEM answers empty when fhempy didn't answer in time (e.g. right after a
+  // start): ask again, then say so instead of showing an empty box
+  function load(done, tries) {
+    tries = tries || 0;
     cmd("get " + device + " findings", function (r) {
-      try { data = JSON.parse(r); } catch (e) { root.html('<div class="dc-e">' + esc(r) + "</div>"); return; }
+      try { data = JSON.parse(r); } catch (e) {
+        var text = String(r || "").trim();
+        if (!text && tries < 5) { setTimeout(function () { load(done, tries + 1); }, 1000 * (tries + 1)); return; }
+        root.html('<div class="dc-e">' + esc(text || tr("noAnswer")) + "</div>");
+        return;
+      }
       lang = data.lang === "DE" ? "DE" : "EN";
       if (focus && !(data.findings || []).some(function (f) { return f.id === focus; })) focus = null;
       show();
@@ -485,6 +493,6 @@ function fhempyDoctor(device) {
   root.on("click", "[data-act=unread]", function () { setThen("unread_all"); });
 
   css();
-  root.html('<div class="dc-x">' + esc(T.EN.loading) + "</div>");
+  root.html('<div class="dc-x">' + esc(tr("loading")) + "</div>");
   load();
 }

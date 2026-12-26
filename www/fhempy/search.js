@@ -232,7 +232,10 @@
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + device + " query " + b64(ask)) + "&XHR=1", function (answer) {
       answered(seq);
       var data;
-      try { data = JSON.parse(answer); } catch (e) { data = { results: [], error: answer }; }
+      try { data = JSON.parse(answer); } catch (e) {
+        // empty: FHEM stopped waiting for fhempy, that isn't "nothing found"
+        data = String(answer || "").trim() ? { results: [], error: answer } : { pending: true, wait: 1000 };
+      }
       if (data.lang && T[data.lang]) lang = data.lang;
       if (!data.pending && !data.error) state.answers[text] = data.results || [];
       if (state.again && !state.asking) {
@@ -240,7 +243,7 @@
         if (($(".fsq-in input").val() || "") !== text) { query(); return; }
       }
       if (seq !== state.seq || !state.open) return;
-      if (data.pending) { $(".fsq-list").html('<div class="fsq-e">' + esc(tr().busy) + "</div>"); state.lastQuery = null; state.timer = setTimeout(query, 300); return; }
+      if (data.pending) { $(".fsq-list").html('<div class="fsq-e">' + esc(tr().busy) + "</div>"); state.lastQuery = null; state.timer = setTimeout(query, data.wait || 300); return; }
       render(data.results || []);
     });
   }
