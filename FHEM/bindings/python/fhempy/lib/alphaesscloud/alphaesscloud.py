@@ -169,9 +169,9 @@ class alphaesscloud(generic.FhemModule):
             for key, value in itemlist.items():
                 if isinstance(value, dict):
                     for sub_key, sub_value in value.items():
-                        await fhem.readingsBulkUpdate(self.hash, sub_key, sub_value)
+                        await fhem.readingsBulkUpdateIfChanged(self.hash, sub_key, sub_value)
                 else:
-                        await fhem.readingsBulkUpdate(self.hash, key, value)
+                        await fhem.readingsBulkUpdateIfChanged(self.hash, key, value)
             await fhem.readingsEndUpdate(self.hash, 1)
 
 
