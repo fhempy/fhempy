@@ -1432,12 +1432,36 @@
         if (old && window.WebSocket && old instanceof WebSocket && old.readyState === 0) {
           // still connecting: change the filter when it is through
           old.addEventListener("open", function () { if (window.FW_pollConn === old) setLongpollFilter(S.filter || filter); });
-        } else if (old) {
-          if ("onclose" in old) { old.onclose = null; old.onerror = null; old.onmessage = null; }
-          FW_longpoll();
-        }
+        } else if (old && window.WebSocket && old instanceof WebSocket && old.readyState === 1) {
+          switchFilter(filter).catch(function () { return false; }).then(function (done) {
+            // a newer channel has read the attribute when it opened
+            if (!done && window.FW_pollConn === old && S.filter === filter) reopen(old);
+          });
+        } else if (old) reopen(old);
       } catch (e) { /* none */ }
     }
+  }
+  function reopen(old) {
+    if ("onclose" in old) { old.onclose = null; old.onerror = null; old.onmessage = null; }
+    FW_longpoll();
+  }
+  /* Gives the open channel other devices. A new channel is expensive: FHEM
+     forgets who listens to which device whenever one opens and works it out
+     again with the next event, for all devices at once, and nothing else runs
+     in FHEM meanwhile. As FW_initInform does, the devices which are new in the
+     channel send what changed since the page was made; the log only wants what
+     happens from now on. */
+  function switchFilter(filter) {
+    var perl = function (v) { return "'" + String(v).replace(/[\\']/g, "\\$&") + "'"; };
+    var id = document.body.getAttribute("fw_id");
+    if (!id) return Promise.resolve(false);
+    return cmd("{ " + fhemArg("my $c = $FW_id2inform{" + perl(id) + "}; my $i = $c ? $c->{inform} : undef; " +
+      "if (!$i || !$i->{devices} || !$c->{websocket}) { 'no channel' } else { " +
+      "my $f = " + perl(filter) + "; my %d = map { $_ => 1 } devspec2array($f); $d{global} = 1 if ($i->{addglobal}); $d{'#FHEMWEB:' . $c->{SNAME}} = 1; " +
+      "my %new = map { $_ => 1 } grep { !$i->{devices}{$_} } keys %d; " +
+      "$i->{devices} = \\%d; $i->{filter} = $f; %FW_visibleDeviceHash = FW_visibleDevices(); " +
+      "my $late = $f eq '.*' ? '' : FW_roomStatesForInform({ inform => { %$i, devices => \\%new } }, FmtDateTime($i->{since})); " +
+      "FW_addToWritebuffer($c, $late) if ($late =~ m/\\S/); 'switched' }") + " }").then(function (text) { return text.trim() === "switched"; });
   }
   /* everything about some devices; the objects stay the same for all pages */
   /* A finger or the mouse is on the way to a device: its values are asked for
