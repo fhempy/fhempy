@@ -12,7 +12,7 @@ define habits fhempy habits
 ```
 
 Or use the *Habits* tile in *Install modules* of the fhempy device. Nothing else has to be configured, habits learns
-from all devices. The FHEM modules of fhempy have to be up to date (`update all`, restart FHEM), otherwise the state
+from all devices. The FHEM modules of fhempy have to be up to date (`update all https://raw.githubusercontent.com/fhempy/fhempy/master/controls_pythonbinding.txt`, restart FHEM), otherwise the state
 says *FHEM update needed*.
 
 New suggestions appear on the device page with *Accept* and *Reject* buttons, as readings `suggestion_<n>` and, if

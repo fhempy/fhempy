@@ -18,6 +18,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import fhemweb
+from ..fhem_modules import UPDATE_HINT
 from . import classify, story, why
 from .store import CARRY_DAYS, Store, day_of, day_start
 
@@ -409,7 +410,7 @@ class timeline(generic.FhemModule):
             await fhem.readingsSingleUpdate(
                 self.hash,
                 "state",
-                "FHEM update needed: run 'update all' and restart FHEM",
+                f"FHEM update needed: {UPDATE_HINT}",
                 1,
             )
             return False

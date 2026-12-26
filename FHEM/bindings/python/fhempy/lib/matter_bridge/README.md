@@ -24,7 +24,7 @@ On the first start fhempy installs matter.js, this takes a few minutes. Watch th
 - A hub of your app in the same network: Apple TV or HomePod for Apple Home; Nest Hub, Nest Mini,
   Nest Audio, Chromecast with Google TV or Google TV Streamer for Google Home; an Echo device
   for Alexa.
-- FHEM must be up to date (`update all` and restart FHEM), so that fhempy gets the changes of
+- FHEM must be up to date (`update all https://raw.githubusercontent.com/fhempy/fhempy/master/controls_pythonbinding.txt` and restart FHEM), so that fhempy gets the changes of
   your devices.
 
 ## 2. Choose your devices
@@ -133,7 +133,7 @@ voice assistant, e.g. *"Hey Google, turn on the living room light"*.
 
 ## Troubleshooting
 
-- **state "FHEM update needed"**: run `update all` in FHEM and restart FHEM. Without it the
+- **state "FHEM update needed"**: run `update all https://raw.githubusercontent.com/fhempy/fhempy/master/controls_pythonbinding.txt` in FHEM and restart FHEM. Without it the
   apps don't see changes of your devices.
 - **The app can't find the bridge**: phone, hub and FHEM must be in the same network, IPv6 must
   be enabled in the router. Check that nothing else uses port 5550.

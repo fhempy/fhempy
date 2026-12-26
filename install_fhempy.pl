@@ -7,11 +7,14 @@
 
 my $controls = "https://raw.githubusercontent.com/fhempy/fhempy/master/controls_pythonbinding.txt";
 
-my $ret = fhem("update add $controls", 1);
+my $ret;
 {
   # wait for the download, the modules are loaded right afterwards
   local $attr{global}{updateInBackground} = 0;
-  $ret = fhem("update all pythonbinding", 1);
+  # with the URL FHEM downloads the files once without adding an update source:
+  # later fhempy updates bring the matching FHEM files themselves, FHEM update
+  # would install the files of the master branch instead
+  $ret = fhem("update all $controls", 1);
 }
 
 # the local fhempy might have another name than fhempy_local
