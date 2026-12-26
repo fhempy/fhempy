@@ -5672,8 +5672,9 @@
     }
     /* every key gets an answer at once: what is still shown is narrowed to
        the new text right away, the question goes out without waiting (one at
-       a time, the newest text next) and answers are kept for the same text */
-    var answers = {}, asking = false, wanted = null;
+       a time, the newest text next, after a second also without an answer) and
+       answers are kept for the same text */
+    var answers = {}, asking = 0, wanted = null;
     function fits(it, query) {
       var hay = (it.title + " " + (it.sub || "") + " " + (it.device || "")).toLowerCase();
       return query.toLowerCase().split(/\s+/).every(function (w) { return !w || hay.indexOf(w) >= 0; });
@@ -5694,15 +5695,16 @@
     function ask(text) {
       var query = text.charAt(0) === ">" ? text.slice(1).replace(/^\s+/, "") : text;
       if (asking) { wanted = text; return; }
-      asking = true;
-      var mine = ++seq;
+      var mine = asking = ++seq, late = setTimeout(next, 1000);
       // the page knows every state: FHEM need not be asked for them again
       module("query", S.list ? { q: query, st: 0 } : { q: query }).then(function (res) {
         if (res && res.results && !res.pending) answers[text] = res.results;
         if (mine === seq && text === input.value) show(text, query, (res && res.results) || []);
       }, function () { /* the header tells that FHEM is not there */ }).then(next, next);
       function next() {
-        asking = false;
+        clearTimeout(late);
+        if (asking !== mine) return;
+        asking = 0;
         var after = wanted;
         wanted = null;
         if (after !== null && after === input.value && !answers[after]) ask(after);
