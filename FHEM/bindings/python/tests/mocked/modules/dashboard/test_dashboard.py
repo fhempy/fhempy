@@ -1485,6 +1485,16 @@ def test_connection_reading_means_unreachable():
     assert not model.unreachable({"readings": {"connection": "online"}})
 
 
+def test_reachable_and_lwt_readings_mean_unreachable():
+    # HUEDevice/deCONZ: reachable 0, Tasmota: LWT Offline
+    assert model.unreachable({"readings": {"reachable": "0"}})
+    assert model.unreachable({"readings": {"reachable": "false"}})
+    assert not model.unreachable({"readings": {"reachable": "1"}})
+    assert model.unreachable({"readings": {"LWT": "Offline"}})
+    assert not model.unreachable({"readings": {"LWT": "Online"}})
+    assert "reachable" in model.READINGS and "LWT" in model.READINGS
+
+
 def test_maintenance_and_co2():
     fake = FakeFhem()
     tiles = model.build(fake.infos(fake.devices))["tiles"]
@@ -1682,6 +1692,38 @@ async def test_calendar_in_header(module):
     head = module.make_header()
     assert head["calendar"]["bins"] == [{"what": "Gelb", "day": 1}]
     assert any(e["summary"] == "Zahnarzt" for e in head["calendar"]["entries"])
+    assert head["calendar"]["failed"] == []
+
+
+def test_calendar_failures():
+    text = "\n".join(
+        [
+            "Familie|1|2|Zahnarzt",
+            "#state|Familie|triggered",
+            "#state|Arbeit|error (no or empty data)",
+            "#state|Schule|Error (could not open file)",
+            "#state||error (no name)",
+        ]
+    )
+    assert model.calendar_failures(text) == ["Arbeit", "Schule"]
+    # the state lines are no entries
+    assert [e["summary"] for e in model.parse_calendar(text)] == ["Zahnarzt"]
+    assert model.calendar([], 0, ["Arbeit"])["failed"] == ["Arbeit"]
+
+
+@pytest.mark.asyncio
+async def test_failed_calendar_in_header(module, mocker):
+    module.fake.calendar_states = {"Familie": "error (no or empty data)"}
+    module.calendar_events = await module.fetch_calendars()
+    head = module.make_header()
+    assert head["calendar"]["failed"] == ["Familie"]
+    # the entries of the last good read stay
+    assert head["calendar"]["entries"]
+    # FHEM gave no answer at all: the old entries stay, all may be outdated
+    mocker.patch("fhempy.lib.fhem.sendCommandHash", side_effect=RuntimeError("gone"))
+    events = await module.fetch_calendars()
+    assert events == module.calendar_events
+    assert module.make_header()["calendar"]["failed"] == [model.CALENDAR_ALL]
 
 
 def test_weather_warning():
@@ -1717,6 +1759,73 @@ def test_weather_warning():
 def test_weather_warning_in_header():
     infos = FakeFhem().infos(["Wetter"])
     assert model.weather(infos)["warn"] == {"kind": "rain", "at": "20:00"}
+
+
+def test_routine_left():
+    tiles = {
+        "lamp": {"id": "lamp", "name": "Lamp", "kind": "light", "state": {"on": True}},
+        "plug": {"id": "plug", "name": "Plug", "kind": "outlet", "state": {}},
+        "door": {"id": "door", "name": "Door", "kind": "lock", "state": {"locked": False}},
+        "blind": {"id": "blind", "name": "Blind", "kind": "blind", "state": {"position": 80}},
+        "tv": {"id": "tv", "name": "TV", "kind": "outlet", "state": {"on": False}},
+    }
+    steps = [
+        ("lamp", "off", None),
+        ("plug", "off", None),
+        ("door", "lock", None),
+        ("blind", "position", 0),
+        ("tv", "off", None),
+    ]
+    # the blind is still moving, the TV failed although it is off now
+    left = model.routine_left(tiles, steps, ["tv"])
+    assert [x["id"] for x in left] == ["lamp", "door", "tv"]
+    assert left[1] == {"id": "door", "name": "Door", "kind": "lock"}
+
+
+@pytest.mark.asyncio
+async def test_routine_names_what_stayed_on_and_again_keeps_undo(module):
+    _, answer = await pair(module)
+    tiles = module.data["tiles"]
+    on = [
+        i
+        for i, t in tiles.items()
+        if t["kind"] in model.SWITCHABLE and t["state"].get("on")
+    ]
+    assert len(on) >= 2
+    module.fake.silent.add(on[0])
+    async with aiohttp.ClientSession() as session:
+        ws, _ = await connect(session, module, answer["token"])
+        base_msg = {"type": "action", "action": "routine", "mode": "night"}
+        await ws.send_json({**base_msg, "off": on, "close": []})
+        done = await next_of(ws, "routine")
+        # set worked, but the device did not switch: not counted as done
+        assert [x["id"] for x in done["left"]] == [on[0]]
+        assert done["failed"] == [] and done["done"] == len(on) - 1
+        undo = module.undo[module.tablet_by_token(answer["token"])["id"]]
+        assert len(undo["steps"]) == len(on)
+        # "Try again" for just that device, undo stays the one of the routine
+        module.fake.silent.clear()
+        module.fake.sets.clear()
+        await ws.send_json({**base_msg, "off": [on[0]], "close": [], "again": True})
+        again = await next_of(ws, "routine")
+        assert again["again"] and again["left"] == [] and again["done"] == 1
+        assert module.fake.sets == [f"{on[0]} off"]
+        assert module.undo[module.tablet_by_token(answer["token"])["id"]] is undo
+        assert again["undo"]
+        await ws.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_scene_can_be_tried_again(module):
+    _, answer = await pair(module)
+    scene = module.data["scenes"][0]
+    module.fake.fail[scene["device"]] = "Unknown scene"
+    async with aiohttp.ClientSession() as session:
+        ws, _ = await connect(session, module, answer["token"])
+        await ws.send_json({"type": "action", "action": "scene", "id": scene["id"]})
+        failed = await next_of(ws, "failed")
+        assert failed["retry"] == {"type": "action", "action": "scene", "id": scene["id"]}
+        await ws.close()
 
 
 def test_routine_steps():
@@ -1838,6 +1947,11 @@ def test_routine_media_commands():
     assert [model.command(item, cast, a, v) for _, a, v in steps] == [["pause"]]
 
 
+@pytest.fixture(autouse=True)
+def quick_routine_check(mocker):
+    mocker.patch.object(dash_module, "ROUTINE_CHECK", 0.05)
+
+
 @pytest.mark.asyncio
 async def test_good_night_and_undo(module):
     _, answer = await pair(module)
@@ -1864,6 +1978,7 @@ async def test_good_night_and_undo(module):
         )
         done = await next_of(ws, "routine")
         assert done["mode"] == "night" and done["undo"] and done["failed"] == []
+        assert done["left"] == [] and done["done"] >= len(on)
         assert f"{on[0]} off" in module.fake.sets
         assert f"{open_blind} pct 0" in module.fake.sets
         module.fake.sets.clear()

@@ -175,7 +175,11 @@ READINGS = READINGS + ("fan", "fan_pct", "fan_mode")
 CO2_READINGS = ("co2", "CO2", "carbonDioxide", "carbon_dioxide")
 # reachability: HomeMatic Activity, zigbee2mqtt/MQTT availability
 # connection: the same values for all fhempy modules (core/connection.py)
-REACH_READINGS = ("Activity", "availability", "connection")
+# LWT: Tasmota and other MQTT devices ("Offline")
+REACH_READINGS = ("Activity", "availability", "connection", "LWT")
+# readings which say 0/false when the device is gone (HUEDevice, deCONZ)
+REACHABLE_READINGS = ("reachable",)
+NOT_REACHABLE = ("0", "false", "no")
 UNREACHABLE_WORDS = (
     "dead",
     "unreachable",
@@ -184,7 +188,7 @@ UNREACHABLE_WORDS = (
     "not connected",
     "auth_error",
 )
-READINGS = READINGS + CO2_READINGS + REACH_READINGS
+READINGS = READINGS + CO2_READINGS + REACH_READINGS + REACHABLE_READINGS
 
 
 # waste collection devices (e.g. ABFALL): text and days of the next pickup
@@ -703,6 +707,10 @@ def unreachable(info):
     for name in REACH_READINGS + ("state",):
         value = str(_reading(info, name) or "").strip().lower()
         if value in UNREACHABLE_WORDS:
+            return True
+    for name in REACHABLE_READINGS:
+        value = str(_reading(info, name) or "").strip().lower()
+        if value in NOT_REACHABLE:
             return True
     return False
 
@@ -1549,6 +1557,26 @@ def parse_calendar(text):
     return result
 
 
+# failed calendars when FHEM could not be asked at all
+CALENDAR_ALL = "*"
+# lines of fetch_calendars with the state of a calendar: '#state|name|state'
+CALENDAR_STATE = "#state|"
+
+
+def calendar_failures(text):
+    """names of the calendars which could not be read: FHEM's Calendar sets
+    its state to 'error (...)' and keeps the entries of the last good read,
+    the day would look emptier than it is"""
+    failed = []
+    for line in str(text or "").splitlines():
+        if not line.startswith(CALENDAR_STATE):
+            continue
+        name, _, state = line[len(CALENDAR_STATE) :].rpartition("|")
+        if name and state.strip().lower().startswith("error"):
+            failed.append(name)
+    return sorted(set(failed), key=str.lower)
+
+
 def bin_calendars(events):
     """calendars mostly holding pickups of waste: there every entry is a
     pickup, also "Gelb" or "Papier" alone. Found by the entries, not by the
@@ -1573,10 +1601,11 @@ def _bin_shown(event, day, allday, now):
     return allday or day == 1 or event["start"] > now - 3600
 
 
-def calendar(events, now):
+def calendar(events, now, failed=()):
     """what the tablets show of the calendars: the entries of the next
-    CALENDAR_DAYS days (each tablet chooses how many of them it shows) and
-    the pickups of waste of today and tomorrow"""
+    CALENDAR_DAYS days (each tablet chooses how many of them it shows), the
+    pickups of waste of today and tomorrow and the calendars which could not
+    be read (CALENDAR_ALL: FHEM gave no answer at all)"""
     bin_cals = bin_calendars(events)
     entries, bins = [], []
     for event in events:
@@ -1607,7 +1636,11 @@ def calendar(events, now):
                 "now": event["start"] <= now,
             }
         )
-    return {"entries": entries[:CALENDAR_ENTRIES], "bins": bins}
+    return {
+        "entries": entries[:CALENDAR_ENTRIES],
+        "bins": bins,
+        "failed": list(failed),
+    }
 
 
 def bin_devices(infos):
@@ -1903,6 +1936,27 @@ def _lock(tiles, lock_ids, steps):
             and item["state"].get("locked") is False
         ):
             steps.append((item["id"], "lock", None))
+
+
+def routine_left(tiles, steps, failed=()):
+    """devices of good night / leaving home which are not as wanted a few
+    seconds later: set failed, still on or still unlocked. Blinds take
+    longer than the check and are left out. [{"id", "name", "kind"}]"""
+    left, seen = [], set()
+    for device, action, _ in steps:
+        item = tiles.get(device)
+        if item is None or device in seen:
+            continue
+        state = item["state"]
+        stays = device in failed
+        if action == "off" and item["kind"] in SWITCHABLE:
+            stays = stays or bool(state.get("on"))
+        elif action == "lock":
+            stays = stays or state.get("locked") is False
+        if stays:
+            seen.add(device)
+            left.append({"id": device, "name": item["name"], "kind": item["kind"]})
+    return left
 
 
 # the alarm system mode of good night and leaving home

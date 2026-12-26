@@ -21,7 +21,7 @@
     pairTitle: "Tablet verbinden", pairText: "Öffne in FHEM das Gerät des Dashboards und scanne den QR-Code mit der Kamera dieses Tablets. Oder gib den Code ein, der dort steht.",
     pairButton: "Verbinden", pairWrong: "Der Code stimmt nicht oder ist abgelaufen. Lade die Seite in FHEM neu für einen neuen Code.",
     whereTitle: "Wo steht dieses Tablet?", whereText: "Wir haben {rooms} Räume und {tiles} Geräte gefunden. Wähle den Platz, den Rest machen wir.",
-    chMaint: "Wartung", chMaintN: "{n} Geräte", ovMaint: "Wartung", ovMaintLead: "Diese Geräte brauchen Aufmerksamkeit.", mtUnreachable: "nicht erreichbar", mtSilent: "keine Werte {t}", mtOk: "Alles in Ordnung.", mtBattery: "Batterie schwach",
+    chMaint: "Wartung", chMaintN: "{n} Geräte", ovMaint: "Wartung", ovMaintLead: "Diese Geräte brauchen Aufmerksamkeit.", mtUnreachable: "nicht erreichbar", mtSilent: "keine Werte {t}", mtOk: "Alles in Ordnung.", mtBattery: "Batterie schwach", goneNow: "Nicht erreichbar", goneSilent: "Keine Werte {t}", chSecGone: "{n} nicht erreichbar", calFailed: "Kalender „{names}“ nicht erreichbar, Einträge vielleicht veraltet", calFailedAll: "Kalender gerade nicht lesbar, Einträge vielleicht veraltet",
     offDone: "{n} Geräte aus.", offLeft: "Noch an: {names}", offAgain: "Nochmal",
     pinTitle: "PIN eingeben", pinLead: "Die Einstellungen sind mit einer PIN geschützt.", pinWrong: "Falsche PIN.", pinWait: "Zu viele Versuche. Bitte in 5 Minuten nochmal.", pinOpen: "Entsperrt für 10 Minuten.", pinLocked: "Gesperrt, bitte PIN eingeben.", pinOk: "OK",
     xmas: "Weihnachten", xmasDays: "Noch {n} Tage", xmasEve: "Heiligabend", xmasLead: "Bleibt bei „Gerade an“ und „Alles aus“ außen vor. Gute Nacht und Haus verlassen schalten sie trotzdem aus.", xmasAllOn: "Alles an", xmasAllOff: "Alles aus", xmasDeco: "Weihnachtsdeko", xmasDecoHint: "Diese Geräte zählen in der Weihnachtszeit als Deko. Gilt für alle Tablets.", xmasSeason: "Weihnachtszeit", xmasSeasonLead: "Automatisch: ab dem ersten Advent bis 6. Januar", xmasAuto: "Automatisch", xmasSuggest: "Vorschlag",
@@ -51,7 +51,7 @@
     rtNight: "Gute Nacht", rtAway: "Haus verlassen", rtNightLead: "Das ist noch offen oder an. Mit „Gute Nacht“ gehen Licht und Musik aus und die Rollläden gehen zu.", rtAwayLead: "Das ist noch offen oder an. Beim Gehen geht alles aus, was nicht anbleiben soll.",
     rtAllFine: "Alles zu und aus.", rtBlinds: "{n} Rollläden offen", rtBlind: "1 Rollladen offen", rtBlindsSub: "gehen zu", rtGoNight: "Gute Nacht", rtGoAway: "Los geht’s", rtOff: "geht aus", rtSecOff: "Geht aus · {n}", rtSecClose: "Geht zu", rtSecStays: "Bleibt an · {n}", rtSecOpen: "Noch offen · {n}", rtOffTag: "Aus", rtGoIn: "Los geht’s · {n} s", rtGoNightIn: "Gute Nacht · {n} s", rtAutoStop: "Nicht automatisch", rtAutoHint: "Geht in {n} Sekunden von selbst los.", rtSecAlarm: "Alarmanlage", rtSecLock: "Wird verriegelt · {n}", rtSecVacuum: "Während du weg bist", rtSecHeat: "Es wird heiß · bis {t}°", rtHeatOffer: "gegen die Hitze schließen?", rtHeatClose: "Schließen", rtVacStart: "Saugen starten", rtVacStarted: "Saugt", rtLocks: "alle Türen sind zu", rtLockTag: "Zu", rtLockDoor: "Tür offen, bleibt offen", rtAlarmTag: "Scharf", rtAlarmTap: "antippen: unscharf lassen", rtAlarmStays: "Bleibt unscharf · antippen zum Scharfschalten",
     warnrain: "Regen ab {t}", warnstorm: "Sturm oder Gewitter ab {t}", warnfrost: "Frost ab {t}", warnWindows: "Fenster offen: {names}",
-    rtDoneNight: "Gute Nacht! {n} Geräte aus.", rtDoneAway: "Tschüss! {n} Geräte aus.", rtDoneNone: "Alles war schon aus.", rtFailed: "Nicht reagiert: {names}", undo: "Rückgängig", undone: "Wieder wie vorher.",
+    rtDoneNight: "Gute Nacht! {n} Geräte aus.", rtDoneAway: "Tschüss! {n} Geräte aus.", rtDoneNone: "Alles war schon aus.", rtFailed: "Nicht reagiert: {names}", rtLeft: "Noch nicht aus oder zu: {names}", rtRunning: "Läuft … gleich kommt, ob alles geklappt hat.", undo: "Rückgängig", undone: "Wieder wie vorher.",
     wall: "An der Wand", couch: "Bei der Couch", door: "Bei der Tür",
     wallList: ["Immer an, Bildschirmschoner mit Uhr", "Startet mit dem ganzen Zuhause", "Wacht auf bei Bewegung im Raum", "Warnungen groß oben"],
     couchList: ["Startet im eigenen Raum", "Licht, Szenen, Rollläden zuerst", "Kein Bildschirmschoner", "Tagsüber hell, abends dunkel"],
@@ -61,7 +61,7 @@
     pickAll: "Alle", pickNone: "Keine", pickDone: "Fertig", pickCount: "{n} von {m} Räumen", pickDevices: "{n} Geräte", pickDevice: "1 Gerät", pickBack: "Zurück", roomsDragHint: "Zum Sortieren an ⠿ ziehen. Der Schalter blendet einen Raum auf diesem Tablet aus.",
     newVersion: "Neue Version des Dashboards.", reloadNow: "Neu laden",
     connLost: "Verbindung weg, versuche neu …", readonly: "Dieses Tablet darf nur anzeigen.",
-    tapHint: "Tipp auf das Symbol schaltet, Tipp auf die Kachel zeigt die Details.", confirmTap: "Nochmal tippen", unlockSure: "Nochmal tippen zum Entriegeln",
+    tapHint: "Tipp auf das Symbol schaltet, Tipp auf die Kachel zeigt die Details.", confirmTap: "Nochmal tippen", holdUnlock: "Zum Entriegeln gedrückt halten",
     noReaction: "„{name}“ hat nicht reagiert.", failed: "„{name}“ ging nicht: {reason}", retry: "Nochmal",
     inputsHint: "Werte dieser Automatik", inputSet: "Übernehmen", inputRun: "Ausführen",
     fan: "Ventilator", fanOff: "Aus", fanLow: "Niedrig", fanMedium: "Mittel", fanHigh: "Hoch", pullToFan: "Ziehen für die Stufe",
@@ -77,7 +77,7 @@
     language: "Sprache",
     vwStart: "Starten", vwPause: "Pause", vwStop: "Stopp", vwDock: "Zur Station", vwLocate: "Suchen", vwBattery: "Akku", vwArea: "Fläche", vwDuration: "Dauer", vwFan: "Saugstärke", vwError: "Fehler", vwCleaning: "Saugt",
     vwSoc: "Akku", vwFuel: "Tank", vwRange: "Reichweite", vwCharging: "Lädt", vwNotCharging: "Lädt nicht", vwPlugged: "Eingesteckt", vwUnplugged: "Nicht eingesteckt", vwMileage: "Kilometerstand", vwLocked: "Verriegelt", vwUnlocked: "Offen",
-    vwChargeStart: "Laden starten", vwChargeStop: "Laden stoppen", vwClimateStart: "Klima an", vwClimateStop: "Klima aus", vwUpdate: "Aktualisieren", vwLock: "Verriegeln", vwUnlock: "Entriegeln", vwUnlockSure: "Nochmal tippen zum Entriegeln", vwRemaining: "Noch",
+    vwChargeStart: "Laden starten", vwChargeStop: "Laden stoppen", vwClimateStart: "Klima an", vwClimateStop: "Klima aus", vwUpdate: "Aktualisieren", vwLock: "Verriegeln", vwUnlock: "Entriegeln", vwRemaining: "Noch",
     vwPower: "Ladeleistung", vwEnergy: "Geladen", vwMode: "Modus", vwFlow: "Vorlauf", vwReturn: "Rücklauf", vwOutside: "Außen", vwDhw: "Warmwasser", vwCompressor: "Verdichter", vwCop: "COP", vwHpPower: "Leistung", vwDhwBoost: "Warmwasser einmalig", vwCompOn: "läuft", vwCompOff: "aus",
     vwMoisture: "Bodenfeuchte", vwNext: "Nächster Start", vwWatering: "Bewässert", vwDry: "Trocken",
     vwViewAs: "Anzeigen als", vwViewLead: "Eigene Ansicht für Geräte, die mehr als ein Schalter sind. Erkannt an Befehlen und Readings, hier änderbar.", vwNormal: "Normal", vwvacuum: "Saugroboter", vwcar: "Auto", vwwallbox: "Wallbox", vwheatpump: "Wärmepumpe", vwirrigation: "Bewässerung", vwDetected: "erkannt",
@@ -127,7 +127,7 @@
     pairTitle: "Connect tablet", pairText: "Open the dashboard device in FHEM and scan the QR code with the camera of this tablet, or enter the code shown there.",
     pairButton: "Connect", pairWrong: "Wrong or expired code. Reload the page in FHEM for a new code.",
     whereTitle: "Where is this tablet?", whereText: "We found {rooms} rooms and {tiles} devices. Choose the place, we do the rest.",
-    chMaint: "Maintenance", chMaintN: "{n} devices", ovMaint: "Maintenance", ovMaintLead: "These devices need attention.", mtUnreachable: "not reachable", mtSilent: "no values {t}", mtOk: "Everything is fine.", mtBattery: "battery low",
+    chMaint: "Maintenance", chMaintN: "{n} devices", ovMaint: "Maintenance", ovMaintLead: "These devices need attention.", mtUnreachable: "not reachable", mtSilent: "no values {t}", mtOk: "Everything is fine.", mtBattery: "battery low", goneNow: "Not reachable", goneSilent: "No values {t}", chSecGone: "{n} not reachable", calFailed: "Calendar “{names}” not reachable, entries may be outdated", calFailedAll: "Calendars can't be read right now, entries may be outdated",
     offDone: "{n} devices off.", offLeft: "Still on: {names}", offAgain: "Try again",
     pinTitle: "Enter PIN", pinLead: "The settings are protected by a PIN.", pinWrong: "Wrong PIN.", pinWait: "Too many tries. Please try again in 5 minutes.", pinOpen: "Unlocked for 10 minutes.", pinLocked: "Locked, please enter the PIN.", pinOk: "OK",
     xmas: "Christmas", xmasDays: "{n} days to go", xmasEve: "Christmas Eve", xmasLead: "Stays out of “On now” and “All off”. Good night and leaving home still switch it off.", xmasAllOn: "All on", xmasAllOff: "All off", xmasDeco: "Christmas decoration", xmasDecoHint: "These devices count as decoration in the Christmas season. Applies to all tablets.", xmasSeason: "Christmas season", xmasSeasonLead: "Automatic: from the first Sunday of Advent to 6 January", xmasAuto: "Automatic", xmasSuggest: "suggestion",
@@ -157,7 +157,7 @@
     rtNight: "Good night", rtAway: "Leave home", rtNightLead: "Still open or on. “Good night” switches the lights and music off and closes the blinds.", rtAwayLead: "Still open or on. Leaving switches off everything that should not stay on.",
     rtAllFine: "Everything closed and off.", rtBlinds: "{n} blinds open", rtBlind: "1 blind open", rtBlindsSub: "will close", rtGoNight: "Good night", rtGoAway: "Let’s go", rtOff: "goes off", rtSecOff: "Goes off · {n}", rtSecClose: "Will close", rtSecStays: "Stays on · {n}", rtSecOpen: "Still open · {n}", rtOffTag: "Off", rtGoIn: "Let’s go · {n} s", rtGoNightIn: "Good night · {n} s", rtAutoStop: "Not automatically", rtAutoHint: "Starts by itself in {n} seconds.", rtSecAlarm: "Alarm system", rtSecLock: "Will lock · {n}", rtSecVacuum: "While you are away", rtSecHeat: "It gets hot · up to {t}°", rtHeatOffer: "close them against the heat?", rtHeatClose: "Close", rtVacStart: "Start cleaning", rtVacStarted: "Cleaning", rtLocks: "all doors are closed", rtLockTag: "Lock", rtLockDoor: "a door is open, stays unlocked", rtAlarmTag: "Armed", rtAlarmTap: "tap to leave it disarmed", rtAlarmStays: "Stays disarmed · tap to arm",
     warnrain: "Rain from {t}", warnstorm: "Storm or thunder from {t}", warnfrost: "Frost from {t}", warnWindows: "Windows open: {names}",
-    rtDoneNight: "Good night! {n} devices off.", rtDoneAway: "Bye! {n} devices off.", rtDoneNone: "Everything was off already.", rtFailed: "Did not react: {names}", undo: "Undo", undone: "Back as before.",
+    rtDoneNight: "Good night! {n} devices off.", rtDoneAway: "Bye! {n} devices off.", rtDoneNone: "Everything was off already.", rtFailed: "Did not react: {names}", rtLeft: "Not off or locked yet: {names}", rtRunning: "Running … you'll see in a moment whether everything worked.", undo: "Undo", undone: "Back as before.",
     wall: "On the wall", couch: "At the couch", door: "At the door",
     wallList: ["Always on, screensaver with clock", "Starts with the whole home", "Wakes up on motion in the room", "Warnings big at the top"],
     couchList: ["Starts in its own room", "Lights, scenes, blinds first", "No screensaver", "Bright by day, dark at night"],
@@ -167,7 +167,7 @@
     pickAll: "All", pickNone: "None", pickDone: "Done", pickCount: "{n} of {m} rooms", pickDevices: "{n} devices", pickDevice: "1 device", pickBack: "Back", roomsDragHint: "Drag ⠿ to sort. The switch hides a room on this tablet.",
     newVersion: "New version of the dashboard.", reloadNow: "Reload",
     connLost: "Connection lost, retrying …", readonly: "This tablet may only show.",
-    tapHint: "Tap the icon to switch, tap the tile for the details.", confirmTap: "Tap again", unlockSure: "Tap again to unlock",
+    tapHint: "Tap the icon to switch, tap the tile for the details.", confirmTap: "Tap again", holdUnlock: "Press and hold to unlock",
     noReaction: "“{name}” didn't react.", failed: "“{name}” didn't work: {reason}", retry: "Try again",
     inputsHint: "Values of this automation", inputSet: "Apply", inputRun: "Run",
     fan: "Fan", fanOff: "Off", fanLow: "Low", fanMedium: "Medium", fanHigh: "High", pullToFan: "Drag to set the speed",
@@ -183,7 +183,7 @@
     language: "Language",
     vwStart: "Start", vwPause: "Pause", vwStop: "Stop", vwDock: "Back to dock", vwLocate: "Locate", vwBattery: "Battery", vwArea: "Area", vwDuration: "Duration", vwFan: "Suction", vwError: "Error", vwCleaning: "Cleaning",
     vwSoc: "Battery", vwFuel: "Fuel", vwRange: "Range", vwCharging: "Charging", vwNotCharging: "Not charging", vwPlugged: "Plugged in", vwUnplugged: "Not plugged in", vwMileage: "Mileage", vwLocked: "Locked", vwUnlocked: "Unlocked",
-    vwChargeStart: "Start charging", vwChargeStop: "Stop charging", vwClimateStart: "Climate on", vwClimateStop: "Climate off", vwUpdate: "Update", vwLock: "Lock", vwUnlock: "Unlock", vwUnlockSure: "Tap again to unlock", vwRemaining: "Left",
+    vwChargeStart: "Start charging", vwChargeStop: "Stop charging", vwClimateStart: "Climate on", vwClimateStop: "Climate off", vwUpdate: "Update", vwLock: "Lock", vwUnlock: "Unlock", vwRemaining: "Left",
     vwPower: "Charging power", vwEnergy: "Charged", vwMode: "Mode", vwFlow: "Flow", vwReturn: "Return", vwOutside: "Outside", vwDhw: "Hot water", vwCompressor: "Compressor", vwCop: "COP", vwHpPower: "Power", vwDhwBoost: "Hot water once", vwCompOn: "running", vwCompOff: "off",
     vwMoisture: "Soil moisture", vwNext: "Next start", vwWatering: "Watering", vwDry: "Dry",
     vwViewAs: "Show as", vwViewLead: "Own view for devices which are more than a switch. Found by their commands and readings, changed here.", vwNormal: "Normal", vwvacuum: "Robot vacuum", vwcar: "Car", vwwallbox: "Wallbox", vwheatpump: "Heat pump", vwirrigation: "Irrigation", vwDetected: "detected",
@@ -756,13 +756,29 @@
 
   // state like FHEMWEB (attr fhem_state): parts [{text, href}] from FHEM
   function tileLook(tile) {
-    var look = ownLook(tile), parts = tile.fhem_state && tile.state && tile.state.fhem;
+    var look = ownLook(tile), parts = tile.fhem_state && tile.state && tile.state.fhem, gone = goneText(tile);
+    if (gone) { look.cls = "gone"; look.sub = gone; look.bar = null; return look; }
     if (parts && parts.length) {
       look.sub = parts.map(function (p) { return p.text; }).join("");
       look.parts = parts;
     }
     return look;
   }
+  // a device which is not reachable or a sensor silent for two days shows
+  // that instead of its last value: a window "closed" might be open
+  var SILENT_MS = 48 * 3600 * 1000;
+  function silentSince(st) {
+    if (!st || !st.seen) { return ""; }
+    var when = new Date(st.seen.replace(" ", "T") + ":00:00").getTime();
+    return when && when < Date.now() - SILENT_MS ? st.seen + ":00:00" : "";
+  }
+  function goneText(tile) {
+    var st = tile.state || {};
+    if (st.unreachable) { return t("goneNow"); }
+    var silent = silentSince(st);
+    return silent ? t("goneSilent", { t: since(silent) }) : "";
+  }
+  function isGone(tile) { return !!goneText(tile); }
   function subHtml(look) {
     if (!look.parts) { return esc(look.sub); }
     return look.parts.map(function (p) {
@@ -888,7 +904,8 @@
     var acts = (v.actions || []).filter(function (a) { return VIEW_ACTIONS[a]; });
     if (acts.length && !ro) {
       html += '<div class="group"><div class="actions vacts">' + acts.map(function (a) {
-        return '<button class="pill' + (a === "unlock" ? " danger" : "") + '" data-vact="' + a + '">' + I(VIEW_ACTIONS[a][1], 20) + " " + esc(t(VIEW_ACTIONS[a][0])) + "</button>";
+        if (a === "unlock") { return holdButton('data-vact="unlock"', I(VIEW_ACTIONS[a][1], 20) + " " + esc(t(VIEW_ACTIONS[a][0]))); }
+        return '<button class="pill" data-vact="' + a + '">' + I(VIEW_ACTIONS[a][1], 20) + " " + esc(t(VIEW_ACTIONS[a][0])) + "</button>";
       }).join("") + "</div></div>";
     }
     if (v.modes && v.modes.length && !ro) {
@@ -910,7 +927,8 @@
     var el, id = S.sheet && S.sheet.id; if (!id) { return false; }
     if ((el = closest(target, "data-vact"))) {
       var a = el.getAttribute("data-vact");
-      if (a === "unlock" && !armed(el, "vunlock:" + id, t("vwUnlockSure"))) { return true; }
+      // unlocking needs a hold, see holdStart
+      if (a === "unlock") { return true; }
       act(id, a); return true;
     }
     if ((el = closest(target, "data-vmode"))) {
@@ -940,6 +958,7 @@
       body = '<div class="ic' + (TAP_TOGGLES[tile.kind] && !tile.measure ? " sw" : "") + '">' + (tile.kind === "blind" ? winMini(tile.state.position) : I(look.icon)) + '</div><div><div class="n">' + esc(tile.name) + '</div><div class="s">' + subHtml(look) + "</div></div>";
     }
     var extra = "";
+    if (look.cls === "gone" && (climate || tile.kind === "media" || tile.measure)) { extra += '<div class="gonetag">' + esc(look.sub) + "</div>"; }
     if (look.bar !== null && look.bar !== undefined) { extra += '<div class="bar" style="width:' + look.bar + '%"></div>'; }
     if (tile.state.fan && tile.state.fan.mode && tile.state.fan.mode !== "off" && !editState) { extra += '<div class="fanbadge">' + I("fan", 18) + "</div>"; }
     if (timerLeft(tile) && !editState) { extra += '<div class="tbadge">' + I("timer", 15) + " " + esc(timerText(timerLeft(tile))) + "</div>"; }
@@ -1031,6 +1050,7 @@
     S.last[id] = { action: action, value: value, optimistic: optimistic };
     if (tile && optimistic) {
       var before = JSON.parse(JSON.stringify(tile.state));
+      S.last[id].before = before;
       // thermostats on batteries take minutes, a value that was already set sends no event
       var tell = tile.kind !== "thermostat" && Object.keys(optimistic).some(function (k) { return JSON.stringify(before[k]) !== JSON.stringify(optimistic[k]); });
       clearTimeout(S.pending[id]);
@@ -1294,6 +1314,8 @@
     ids.forEach(function (id) {
       var tile = S.tiles[id], st = tile.state;
       if (tile.kind === "motion") { motion++; if (st.occupied) { someone = true; } else if (st.since && st.since > quiet) { quiet = st.since; } }
+      // a sensor which is gone shows no temperature of the room
+      if ((tile.kind === "thermostat" || tile.kind === "temperature" || tile.kind === "humidity") && isGone(tile)) { return; }
       if (tempId === null && (tile.kind === "thermostat" || tile.kind === "temperature") && climateOf(tile).temp !== undefined) { tempId = id; }
       if (humid === null && st.humidity !== undefined && st.humidity !== null) { humid = st.humidity; }
       if ((tile.kind === "light" || tile.kind === "dimmer") && st.on) { lights++; } else if ((tile.kind === "switch" || tile.kind === "outlet") && st.on && !tile.measure) { other++; }
@@ -1888,7 +1910,7 @@
     } else if (k === "thermostat") {
       body += '<div class="tring">' + climateHtml(tile) + "</div>";
     } else if (k === "lock") {
-      body += '<div class="group"><div class="actions"><button class="pill' + (st.locked ? " on" : "") + '" data-do="lock">' + I("lock", 20) + " " + esc(t("lock")) + '</button><button class="pill danger" data-do="unlock">' + I("unlock", 20) + " " + esc(t("unlock")) + "</button></div></div>";
+      body += '<div class="group"><div class="actions"><button class="pill' + (st.locked ? " on" : "") + '" data-do="lock">' + I("lock", 20) + " " + esc(t("lock")) + '</button>' + holdButton('data-do="unlock"', I("unlock", 20) + " " + esc(t("unlock"))) + "</div></div>";
     } else if (k === "contact" && S.tablet && !S.tablet.readonly) {
       body += mayOpenHtml(tile);
     } else if (k === "temperature" || k === "humidity") {
@@ -2524,15 +2546,23 @@
     var p = routinePlan(mode);
     send({ type: "action", action: "routine", mode: mode, off: p.off.filter(function (x) { return !x.tile.keep_on; }).map(function (x) { return x.id; }), close: p.blinds.map(function (x) { return x.id; }), heat: mode === "away" && p.blinds.length > 0, lock: p.locks.map(function (x) { return x.id; }), alarm: p.alarm && rtAlarmOn() ? p.alarm.mode : null });
     closeSheet();
+    // the server checks after a few seconds what really is off
+    showToast(t("rtRunning"), null, 15000);
   }
+  // "done" counts only devices which really are off or locked a few seconds
+  // later, the others are named with "Try again" for just them
   function routineDone(m) {
-    var text = m.done ? t(m.mode === "night" ? "rtDoneNight" : "rtDoneAway", { n: m.done }) : t("rtDoneNone");
+    var left = m.left || [];
+    var text = m.done ? t(m.mode === "night" ? "rtDoneNight" : "rtDoneAway", { n: m.done }) : left.length ? "" : t("rtDoneNone");
     if (m.alarm) { text += " " + t("asDone", { mode: alarmModeText(m.alarm) }); }
-    if (m.failed && m.failed.length) { text += " " + t("rtFailed", { names: m.failed.join(", ") }); }
-    var ms = Math.max(5000, Math.min(60000, (m.until || 0) * 1000 - Date.now()));
+    if (left.length) { text += " " + t("rtLeft", { names: left.map(function (x) { return x.name; }).join(", ") }); }
+    var ms = left.length ? 30000 : Math.max(5000, Math.min(60000, (m.until || 0) * 1000 - Date.now()));
     S.undoUntil = m.undo ? m.until : 0;
+    S.rtAgain = !left.length ? null : { type: "action", action: "routine", mode: m.mode, again: true, close: [],
+      off: left.filter(function (x) { return x.kind !== "lock"; }).map(function (x) { return x.id; }),
+      lock: left.filter(function (x) { return x.kind === "lock"; }).map(function (x) { return x.id; }) };
     if (S.tab === "home") { renderContent(); }
-    showToast(text, null, ms, m.undo ? '<button class="pill" data-undo="1">' + esc(t("undo")) + "</button>" : "");
+    showToast(text.trim(), null, ms, (left.length ? '<button class="pill" data-rtagain="1">' + esc(t("retry")) + "</button>" : "") + (m.undo ? '<button class="pill" data-undo="1">' + esc(t("undo")) + "</button>" : ""));
   }
 
   // ---------- settings ----------
@@ -2550,9 +2580,11 @@
   }
   function calendarHtml() {
     // how far ahead this tablet shows the calendar: today ... 14 days
-    var days = calDays(), entries = ((S.header && S.header.calendar && S.header.calendar.entries) || []).filter(function (e) { return e.day < days; });
-    if (!entries.length) { return ""; }
-    var html = "", last = -1, now = new Date();
+    var cal = (S.header && S.header.calendar) || {}, days = calDays(), entries = (cal.entries || []).filter(function (e) { return e.day < days; });
+    // a calendar which could not be read: the day is not as empty as it looks
+    var failed = cal.failed || [], warn = !failed.length ? "" : '<div class="calfail">' + I("x", 18) + "<span>" + esc(failed.indexOf("*") >= 0 ? t("calFailedAll") : t("calFailed", { names: failed.join(", ") })) + "</span></div>";
+    if (!entries.length && !warn) { return ""; }
+    var html = warn, last = -1, now = new Date();
     entries.forEach(function (e) {
       if (e.day !== last) { html += '<div class="section">' + esc(e.day === 0 ? t("calTitle") : e.day === 1 ? t("calTomorrow") : dateText(new Date(now.getFullYear(), now.getMonth(), now.getDate() + e.day))) + "</div>"; last = e.day; }
       html += '<div class="lrow"><span class="lt">' + esc(e.allday ? t("calAllDay") : e.now ? t("calNow") : e.at) + '</span><span class="ld" style="background:' + (e.now ? "var(--amber)" : "#5AA9FF") + '"></span><span class="lx">' + esc(e.summary) + "</span></div>";
@@ -2800,14 +2832,12 @@
   // devices which need attention: not reachable, a sensor without values for
   // two days, a low battery
   function maintenance() {
-    var result = [], limit = Date.now() - 48 * 3600 * 1000;
+    var result = [];
     shownTiles().forEach(function (x) {
       var st = x.tile.state;
       if (st.unreachable) { result.push({ id: x.id, tile: x.tile, room: x.room, why: "unreachable" }); return; }
-      if (st.seen) {
-        var when = new Date(st.seen.replace(" ", "T") + ":00:00").getTime();
-        if (when && when < limit) { result.push({ id: x.id, tile: x.tile, room: x.room, why: "silent", since: st.seen + ":00:00" }); return; }
-      }
+      var silent = silentSince(st);
+      if (silent) { result.push({ id: x.id, tile: x.tile, room: x.room, why: "silent", since: silent }); return; }
       if (st.battery_low) { result.push({ id: x.id, tile: x.tile, room: x.room, why: "battery" }); }
     });
     return result;
@@ -2816,7 +2846,7 @@
     return visibleRooms().map(function (room) {
       var c = { room: room.name };
       room.tiles.forEach(function (id) {
-        var tl = S.tiles[id]; if (!tl) { return; }
+        var tl = S.tiles[id]; if (!tl || isGone(tl)) { return; }
         if (tl.kind === "thermostat" && c.thermostat === undefined) {
           c.thermostat = id; c.target = tl.state.target;
           if (tl.state.current !== undefined) { c.temp = tl.state.current; c.id = id; }
@@ -2909,8 +2939,8 @@
     }
     var sec = all.filter(function (x) { return SEC_KINDS[x.tile.kind]; }), sys = alarmInfo().system;
     if (sec.length || sys) {
-      var open = sec.filter(function (x) { return secOpen(x.tile); }).length, alarms = alarmList().length;
-      chips += chip("security", sys ? "shield" : "lock", alarms ? "alarm" : open ? "warn" : "", t("chSecurity"), alarms ? t("alAlarm") + "!" : open ? t("chSecOpen", { n: open }) : sys && sys.mode ? alarmModeText(sys.mode) : t("chSecOk"));
+      var open = sec.filter(function (x) { return secOpen(x.tile); }).length, alarms = alarmList().length, gone = sec.filter(function (x) { return isGone(x.tile); }).length;
+      chips += chip("security", sys ? "shield" : "lock", alarms ? "alarm" : open || gone ? "warn" : "", t("chSecurity"), alarms ? t("alAlarm") + "!" : open ? t("chSecOpen", { n: open }) : gone ? t("chSecGone", { n: gone }) : sys && sys.mode ? alarmModeText(sys.mode) : t("chSecOk"));
     }
     // only when something needs to be done
     var todo = maintenance();
@@ -2974,7 +3004,8 @@
           x.why === "battery" ? t("mtBattery") : x.why === "silent" ? t("mtSilent", { t: since(x.since) }) : t("mtUnreachable"));
       }) : '<div class="allclear">' + I("check", 26) + " " + esc(t("mtOk")) + "</div>";
     } else if (kind === "security") {
-      var sec = all.filter(function (x) { return secOpen(x.tile); }), detectors = all.filter(function (x) { return x.tile.kind === "smoke" || x.tile.kind === "water"; });
+      var sec = all.filter(function (x) { return secOpen(x.tile); }), detectors = all.filter(function (x) { return (x.tile.kind === "smoke" || x.tile.kind === "water") && !isGone(x.tile); });
+      var gone = all.filter(function (x) { return SEC_KINDS[x.tile.kind] && isGone(x.tile) && !secOpen(x.tile) && !x.tile.state.alarm; });
       var loud = detectors.filter(function (x) { return x.tile.state.alarm; });
       title = alarmInfo().system || detectors.length ? t("chSecurity") : t("ovSecurity");
       body = alarmSystemHtml(ro);
@@ -2983,10 +3014,11 @@
       } else if (detectors.length) {
         body += '<div class="row"><div class="ic" style="background:#34D39926;color:#34D399">' + I("smoke") + '</div><div class="t"><b>' + esc(t("alDetectors")) + "</b><span>" + esc(t("alAllCalm", { n: detectors.length })) + "</span></div></div>";
       }
+      if (gone.length) { body += byRoom(gone, function (x) { return ovRow(x, x.tile.kind === "contact" ? (x.tile.door ? "door" : "win") : KIND_ICON[x.tile.kind] || "x", "#FF8A3D", goneText(x.tile)); }); }
       body += sec.length ? byRoom(sec, function (x) {
         if (x.tile.kind === "lock") { return ovRow(x, "unlock", "#FF8A3D", t("unlocked"), ro ? "" : '<button class="pill" data-ovlock="' + esc(x.id) + '">' + esc(t("lock")) + "</button>"); }
         return ovRow(x, x.tile.door ? "door" : "win", "#FF8A3D", (x.tile.state.tilted ? t("tilted") : t("open")) + " " + since(x.tile.state.since));
-      }) : '<div class="allclear">' + I("check", 26) + " " + esc(t("ovSecOk")) + "</div>";
+      }) : gone.length ? "" : '<div class="allclear">' + I("check", 26) + " " + esc(t("ovSecOk")) + "</div>";
       var allowed = all.filter(function (x) { return x.tile.kind === "contact" && x.tile.state.closed === false && mayOpenNow(x.tile.may_open); });
       if (allowed.length) {
         body += '<div class="section"><span>' + esc(t("moAllowed")) + "</span></div>" + byRoom(allowed, function (x) { return ovRow(x, x.tile.door ? "door" : "win", "#8E8E93", t("open") + " " + since(x.tile.state.since) + " · " + t("moUntil", { t: x.tile.may_open.split("-")[1] })); });
@@ -3866,9 +3898,17 @@
       '<button class="pill" data-alloffagain="' + esc(left.map(function (x) { return x.id; }).join("\n")) + '">' + esc(t("offAgain")) + "</button>");
   }
   function hideToast() { var el = document.getElementById("toast"); if (el && el.parentNode) { el.parentNode.removeChild(el); } }
+  // a command FHEM refused: the tile jumps back at once, the toast says why
+  // and offers to try again
   function failed(m) {
-    if (m.id && S.pending[m.id]) { clearTimeout(S.pending[m.id]); delete S.pending[m.id]; }
-    showToast(t("failed", { name: m.name || "", reason: m.reason || "" }), m.id && S.last[m.id] ? m.id : null, 10000);
+    var tile = m.id && S.tiles[m.id], last = m.id && S.last[m.id];
+    if (m.id && S.pending[m.id]) {
+      clearTimeout(S.pending[m.id]); delete S.pending[m.id];
+      if (tile && last && last.before) { tile.state = JSON.parse(JSON.stringify(last.before)); updateTile(m.id); if (S.sheet && S.sheet.id === m.id) { renderSheet(); } }
+    }
+    S.retryMsg = m.retry || null;
+    showToast(t("failed", { name: m.name || "", reason: m.reason || "" }), last ? m.id : null, 10000,
+      m.retry ? '<button class="pill" data-retrymsg="1">' + esc(t("retry")) + "</button>" : "");
   }
   function retry(id) {
     hideToast();
@@ -3879,7 +3919,48 @@
     if (!S.tablet || !S.tablet.place || S.tablet.readonly || store("dashTapHint")) { return; }
     store("dashTapHint", "1"); showToast(t("tapHint"), null, 9000);
   }
-  // scenes and unlocking need a second tap within 4 s
+  // unlocking: press and hold 1.2 s, the button fills up meanwhile. A short
+  // tap only says to hold. Locking stays one tap.
+  var HOLD_MS = 1200, hold = null;
+  function holdButton(attr, label) {
+    return '<button class="pill danger hold" ' + attr + ' data-hold="1" aria-label="' + esc(t("holdUnlock")) + '"><i class="hfill"></i><span class="hlbl">' + label + "</span></button>";
+  }
+  function holdStart(el) {
+    holdEnd(false);
+    var id = S.sheet && S.sheet.id; if (!id) { return; }
+    el.classList.add("holding");
+    hold = { el: el, id: id, at: Date.now(), timer: setTimeout(function () {
+      var h = hold; hold = null; if (!h) { return; }
+      h.el.classList.remove("holding");
+      if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) { /* not allowed */ } }
+      act(h.id, "unlock", null, S.tiles[h.id] && S.tiles[h.id].kind === "lock" ? { locked: false } : null);
+      if (S.sheet && S.sheet.id === h.id) { renderSheet(); }
+    }, HOLD_MS) };
+  }
+  function holdEnd(tell) {
+    var h = hold; if (!h) { return; }
+    hold = null; clearTimeout(h.timer);
+    if (h.el.isConnected) {
+      h.el.classList.remove("holding");
+      if (tell) {
+        var lbl = h.el.querySelector(".hlbl"), html = lbl ? lbl.innerHTML : "";
+        if (lbl) { lbl.textContent = t("holdUnlock"); setTimeout(function () { if (lbl.isConnected) { lbl.innerHTML = html; } }, 2000); }
+      }
+    }
+  }
+  document.addEventListener("pointerdown", function (ev) {
+    var el = closest(ev.target, "data-hold"); if (!el || ev.button > 0) { return; }
+    holdStart(el);
+  });
+  document.addEventListener("pointerup", function () { holdEnd(true); });
+  document.addEventListener("pointercancel", function () { holdEnd(false); });
+  document.addEventListener("keydown", function (ev) {
+    if ((ev.key === "Enter" || ev.key === " ") && !ev.repeat && closest(ev.target, "data-hold")) { ev.preventDefault(); holdStart(closest(ev.target, "data-hold")); }
+  });
+  document.addEventListener("keyup", function (ev) { if (ev.key === "Enter" || ev.key === " ") { holdEnd(true); } });
+  document.addEventListener("contextmenu", function (ev) { if (closest(ev.target, "data-hold")) { ev.preventDefault(); } });
+
+  // scenes need a second tap within 4 s
   function armed(el, key, label) {
     var a = S.arm;
     if (a && a.key === key && Date.now() - a.at < 4000) { disarm(); return true; }
@@ -4338,11 +4419,14 @@
     if (target.id === "sheet") { closeSheet(); return; }
     if ((el = closest(target, "data-reload"))) { location.reload(); return; }
     if ((el = closest(target, "data-retry"))) { retry(el.getAttribute("data-retry")); return; }
+    if ((el = closest(target, "data-retrymsg"))) { if (S.retryMsg) { send(S.retryMsg); } S.retryMsg = null; hideToast(); return; }
+    if ((el = closest(target, "data-rtagain"))) { if (S.rtAgain) { send(S.rtAgain); showToast(t("rtRunning"), null, 15000); } S.rtAgain = null; return; }
     if (viewClick(target)) { return; }
     if ((el = closest(target, "data-slats")) && S.sheet && S.sheet.id) { var sv = +el.getAttribute("data-slats"); act(S.sheet.id, "slats", sv, { slats: sv }); renderSheet(); return; }
     if ((el = closest(target, "data-do"))) {
       var sid = S.sheet.id, what = el.getAttribute("data-do");
-      if (what === "unlock" && !armed(el, "unlock:" + sid, t("unlockSure"))) { return; }
+      // unlocking needs a hold, see holdStart
+      if (what === "unlock") { return; }
       if (what === "on") { act(sid, "on", null, { on: true }); } else if (what === "off") { act(sid, "off", null, { on: false }); } else if (what === "up") { act(sid, "position", 100, { position: 100 }); } else if (what === "down") { act(sid, "position", 0, { position: 0 }); } else if (what === "stop") { act(sid, "stop"); } else { act(sid, what, null, { locked: what === "lock" }); }
       renderSheet(); return;
     }
