@@ -108,11 +108,7 @@ async def withdraw(hash, key):
 
 async def withdraw_all(hash):
     """removes all notifications of the device, e.g. it was deleted"""
-    prefix = hash["NAME"] + ":"
-    for key in _pending:
-        if key.startswith(prefix):
-            _pending[key] = None
-    return await _send(hash, "withdraw " + encode({"prefix": prefix}))
+    return await withdraw_others(hash, "", ())
 
 
 async def resolved(hash, key):
