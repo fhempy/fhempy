@@ -449,6 +449,8 @@ class dashboard(generic.FhemModule):
         self.sun = None
         # entries of the FHEM Calendar devices, see model.parse_calendar
         self.calendar_events = []
+        # names of the calendars which could not be read
+        self.calendar_failed = []
         # device -> reading time of a notice ticked off on a tablet
         self.dismissed = {}
 
@@ -1065,14 +1067,19 @@ class dashboard(generic.FhemModule):
             " next if (!defined($defs{$c}) || $defs{$c}{TYPE} ne 'Calendar');"
             ' my $t = CommandGet(undef, "$c events format:custom=\\"\\$t1|\\$t2|\\$S\\"'
             f" limit:from=0,to=+{model.CALENDAR_DAYS}d\") // '';"
-            ' foreach my $l (split(/\\n/, $t)) { push(@r, "$c|$l") } }'
+            ' foreach my $l (split(/\\n/, $t)) { push(@r, "$c|$l") }'
+            f' push(@r, "{model.CALENDAR_STATE}" . AttrVal($c, "alias", $c)'
+            ' . "|" . ReadingsVal($c, "state", "")) }'
             ' join("\\n", @r)'
         )
         try:
             result = await fhem.sendCommandHash(self.hash, code)
         except Exception as err:
             self.logger.error(f"Failed to read the calendars: {err}")
+            # the old entries stay, the tablets say they may be outdated
+            self.calendar_failed = [model.CALENDAR_ALL]
             return self.calendar_events
+        self.calendar_failed = model.calendar_failures(result)
         return model.parse_calendar(result)
 
     async def calendar_loop(self):
@@ -1244,7 +1251,9 @@ class dashboard(generic.FhemModule):
     def make_header(self):
         head = model.header(self._head_infos, self.data["tiles"])
         head["sun"] = self.sun
-        head["calendar"] = model.calendar(self.calendar_events, time.time())
+        head["calendar"] = model.calendar(
+            self.calendar_events, time.time(), self.calendar_failed
+        )
         head["calendar"]["bins"] += head.pop("bins", [])
         head["christmas"] = model.christmas_header(
             datetime.date.today(),

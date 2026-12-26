@@ -21,7 +21,7 @@
     pairTitle: "Tablet verbinden", pairText: "Öffne in FHEM das Gerät des Dashboards und scanne den QR-Code mit der Kamera dieses Tablets. Oder gib den Code ein, der dort steht.",
     pairButton: "Verbinden", pairWrong: "Der Code stimmt nicht oder ist abgelaufen. Lade die Seite in FHEM neu für einen neuen Code.",
     whereTitle: "Wo steht dieses Tablet?", whereText: "Wir haben {rooms} Räume und {tiles} Geräte gefunden. Wähle den Platz, den Rest machen wir.",
-    chMaint: "Wartung", chMaintN: "{n} Geräte", ovMaint: "Wartung", ovMaintLead: "Diese Geräte brauchen Aufmerksamkeit.", mtUnreachable: "nicht erreichbar", mtSilent: "keine Werte {t}", mtOk: "Alles in Ordnung.", mtBattery: "Batterie schwach",
+    chMaint: "Wartung", chMaintN: "{n} Geräte", ovMaint: "Wartung", ovMaintLead: "Diese Geräte brauchen Aufmerksamkeit.", mtUnreachable: "nicht erreichbar", mtSilent: "keine Werte {t}", mtOk: "Alles in Ordnung.", mtBattery: "Batterie schwach", goneNow: "Nicht erreichbar", goneSilent: "Keine Werte {t}", chSecGone: "{n} nicht erreichbar", calFailed: "Kalender „{names}“ nicht erreichbar, Einträge vielleicht veraltet", calFailedAll: "Kalender gerade nicht lesbar, Einträge vielleicht veraltet",
     offDone: "{n} Geräte aus.", offLeft: "Noch an: {names}", offAgain: "Nochmal",
     pinTitle: "PIN eingeben", pinLead: "Die Einstellungen sind mit einer PIN geschützt.", pinWrong: "Falsche PIN.", pinWait: "Zu viele Versuche. Bitte in 5 Minuten nochmal.", pinOpen: "Entsperrt für 10 Minuten.", pinLocked: "Gesperrt, bitte PIN eingeben.", pinOk: "OK",
     xmas: "Weihnachten", xmasDays: "Noch {n} Tage", xmasEve: "Heiligabend", xmasLead: "Bleibt bei „Gerade an“ und „Alles aus“ außen vor. Gute Nacht und Haus verlassen schalten sie trotzdem aus.", xmasAllOn: "Alles an", xmasAllOff: "Alles aus", xmasDeco: "Weihnachtsdeko", xmasDecoHint: "Diese Geräte zählen in der Weihnachtszeit als Deko. Gilt für alle Tablets.", xmasSeason: "Weihnachtszeit", xmasSeasonLead: "Automatisch: ab dem ersten Advent bis 6. Januar", xmasAuto: "Automatisch", xmasSuggest: "Vorschlag",
@@ -127,7 +127,7 @@
     pairTitle: "Connect tablet", pairText: "Open the dashboard device in FHEM and scan the QR code with the camera of this tablet, or enter the code shown there.",
     pairButton: "Connect", pairWrong: "Wrong or expired code. Reload the page in FHEM for a new code.",
     whereTitle: "Where is this tablet?", whereText: "We found {rooms} rooms and {tiles} devices. Choose the place, we do the rest.",
-    chMaint: "Maintenance", chMaintN: "{n} devices", ovMaint: "Maintenance", ovMaintLead: "These devices need attention.", mtUnreachable: "not reachable", mtSilent: "no values {t}", mtOk: "Everything is fine.", mtBattery: "battery low",
+    chMaint: "Maintenance", chMaintN: "{n} devices", ovMaint: "Maintenance", ovMaintLead: "These devices need attention.", mtUnreachable: "not reachable", mtSilent: "no values {t}", mtOk: "Everything is fine.", mtBattery: "battery low", goneNow: "Not reachable", goneSilent: "No values {t}", chSecGone: "{n} not reachable", calFailed: "Calendar “{names}” not reachable, entries may be outdated", calFailedAll: "Calendars can't be read right now, entries may be outdated",
     offDone: "{n} devices off.", offLeft: "Still on: {names}", offAgain: "Try again",
     pinTitle: "Enter PIN", pinLead: "The settings are protected by a PIN.", pinWrong: "Wrong PIN.", pinWait: "Too many tries. Please try again in 5 minutes.", pinOpen: "Unlocked for 10 minutes.", pinLocked: "Locked, please enter the PIN.", pinOk: "OK",
     xmas: "Christmas", xmasDays: "{n} days to go", xmasEve: "Christmas Eve", xmasLead: "Stays out of “On now” and “All off”. Good night and leaving home still switch it off.", xmasAllOn: "All on", xmasAllOff: "All off", xmasDeco: "Christmas decoration", xmasDecoHint: "These devices count as decoration in the Christmas season. Applies to all tablets.", xmasSeason: "Christmas season", xmasSeasonLead: "Automatic: from the first Sunday of Advent to 6 January", xmasAuto: "Automatic", xmasSuggest: "suggestion",
@@ -756,13 +756,29 @@
 
   // state like FHEMWEB (attr fhem_state): parts [{text, href}] from FHEM
   function tileLook(tile) {
-    var look = ownLook(tile), parts = tile.fhem_state && tile.state && tile.state.fhem;
+    var look = ownLook(tile), parts = tile.fhem_state && tile.state && tile.state.fhem, gone = goneText(tile);
+    if (gone) { look.cls = "gone"; look.sub = gone; look.bar = null; return look; }
     if (parts && parts.length) {
       look.sub = parts.map(function (p) { return p.text; }).join("");
       look.parts = parts;
     }
     return look;
   }
+  // a device which is not reachable or a sensor silent for two days shows
+  // that instead of its last value: a window "closed" might be open
+  var SILENT_MS = 48 * 3600 * 1000;
+  function silentSince(st) {
+    if (!st || !st.seen) { return ""; }
+    var when = new Date(st.seen.replace(" ", "T") + ":00:00").getTime();
+    return when && when < Date.now() - SILENT_MS ? st.seen + ":00:00" : "";
+  }
+  function goneText(tile) {
+    var st = tile.state || {};
+    if (st.unreachable) { return t("goneNow"); }
+    var silent = silentSince(st);
+    return silent ? t("goneSilent", { t: since(silent) }) : "";
+  }
+  function isGone(tile) { return !!goneText(tile); }
   function subHtml(look) {
     if (!look.parts) { return esc(look.sub); }
     return look.parts.map(function (p) {
@@ -940,6 +956,7 @@
       body = '<div class="ic' + (TAP_TOGGLES[tile.kind] && !tile.measure ? " sw" : "") + '">' + (tile.kind === "blind" ? winMini(tile.state.position) : I(look.icon)) + '</div><div><div class="n">' + esc(tile.name) + '</div><div class="s">' + subHtml(look) + "</div></div>";
     }
     var extra = "";
+    if (look.cls === "gone" && (climate || tile.kind === "media" || tile.measure)) { extra += '<div class="gonetag">' + esc(look.sub) + "</div>"; }
     if (look.bar !== null && look.bar !== undefined) { extra += '<div class="bar" style="width:' + look.bar + '%"></div>'; }
     if (tile.state.fan && tile.state.fan.mode && tile.state.fan.mode !== "off" && !editState) { extra += '<div class="fanbadge">' + I("fan", 18) + "</div>"; }
     if (timerLeft(tile) && !editState) { extra += '<div class="tbadge">' + I("timer", 15) + " " + esc(timerText(timerLeft(tile))) + "</div>"; }
@@ -1294,6 +1311,8 @@
     ids.forEach(function (id) {
       var tile = S.tiles[id], st = tile.state;
       if (tile.kind === "motion") { motion++; if (st.occupied) { someone = true; } else if (st.since && st.since > quiet) { quiet = st.since; } }
+      // a sensor which is gone shows no temperature of the room
+      if ((tile.kind === "thermostat" || tile.kind === "temperature" || tile.kind === "humidity") && isGone(tile)) { return; }
       if (tempId === null && (tile.kind === "thermostat" || tile.kind === "temperature") && climateOf(tile).temp !== undefined) { tempId = id; }
       if (humid === null && st.humidity !== undefined && st.humidity !== null) { humid = st.humidity; }
       if ((tile.kind === "light" || tile.kind === "dimmer") && st.on) { lights++; } else if ((tile.kind === "switch" || tile.kind === "outlet") && st.on && !tile.measure) { other++; }
@@ -2550,9 +2569,11 @@
   }
   function calendarHtml() {
     // how far ahead this tablet shows the calendar: today ... 14 days
-    var days = calDays(), entries = ((S.header && S.header.calendar && S.header.calendar.entries) || []).filter(function (e) { return e.day < days; });
-    if (!entries.length) { return ""; }
-    var html = "", last = -1, now = new Date();
+    var cal = (S.header && S.header.calendar) || {}, days = calDays(), entries = (cal.entries || []).filter(function (e) { return e.day < days; });
+    // a calendar which could not be read: the day is not as empty as it looks
+    var failed = cal.failed || [], warn = !failed.length ? "" : '<div class="calfail">' + I("x", 18) + "<span>" + esc(failed.indexOf("*") >= 0 ? t("calFailedAll") : t("calFailed", { names: failed.join(", ") })) + "</span></div>";
+    if (!entries.length && !warn) { return ""; }
+    var html = warn, last = -1, now = new Date();
     entries.forEach(function (e) {
       if (e.day !== last) { html += '<div class="section">' + esc(e.day === 0 ? t("calTitle") : e.day === 1 ? t("calTomorrow") : dateText(new Date(now.getFullYear(), now.getMonth(), now.getDate() + e.day))) + "</div>"; last = e.day; }
       html += '<div class="lrow"><span class="lt">' + esc(e.allday ? t("calAllDay") : e.now ? t("calNow") : e.at) + '</span><span class="ld" style="background:' + (e.now ? "var(--amber)" : "#5AA9FF") + '"></span><span class="lx">' + esc(e.summary) + "</span></div>";
@@ -2800,14 +2821,12 @@
   // devices which need attention: not reachable, a sensor without values for
   // two days, a low battery
   function maintenance() {
-    var result = [], limit = Date.now() - 48 * 3600 * 1000;
+    var result = [];
     shownTiles().forEach(function (x) {
       var st = x.tile.state;
       if (st.unreachable) { result.push({ id: x.id, tile: x.tile, room: x.room, why: "unreachable" }); return; }
-      if (st.seen) {
-        var when = new Date(st.seen.replace(" ", "T") + ":00:00").getTime();
-        if (when && when < limit) { result.push({ id: x.id, tile: x.tile, room: x.room, why: "silent", since: st.seen + ":00:00" }); return; }
-      }
+      var silent = silentSince(st);
+      if (silent) { result.push({ id: x.id, tile: x.tile, room: x.room, why: "silent", since: silent }); return; }
       if (st.battery_low) { result.push({ id: x.id, tile: x.tile, room: x.room, why: "battery" }); }
     });
     return result;
@@ -2816,7 +2835,7 @@
     return visibleRooms().map(function (room) {
       var c = { room: room.name };
       room.tiles.forEach(function (id) {
-        var tl = S.tiles[id]; if (!tl) { return; }
+        var tl = S.tiles[id]; if (!tl || isGone(tl)) { return; }
         if (tl.kind === "thermostat" && c.thermostat === undefined) {
           c.thermostat = id; c.target = tl.state.target;
           if (tl.state.current !== undefined) { c.temp = tl.state.current; c.id = id; }
@@ -2909,8 +2928,8 @@
     }
     var sec = all.filter(function (x) { return SEC_KINDS[x.tile.kind]; }), sys = alarmInfo().system;
     if (sec.length || sys) {
-      var open = sec.filter(function (x) { return secOpen(x.tile); }).length, alarms = alarmList().length;
-      chips += chip("security", sys ? "shield" : "lock", alarms ? "alarm" : open ? "warn" : "", t("chSecurity"), alarms ? t("alAlarm") + "!" : open ? t("chSecOpen", { n: open }) : sys && sys.mode ? alarmModeText(sys.mode) : t("chSecOk"));
+      var open = sec.filter(function (x) { return secOpen(x.tile); }).length, alarms = alarmList().length, gone = sec.filter(function (x) { return isGone(x.tile); }).length;
+      chips += chip("security", sys ? "shield" : "lock", alarms ? "alarm" : open || gone ? "warn" : "", t("chSecurity"), alarms ? t("alAlarm") + "!" : open ? t("chSecOpen", { n: open }) : gone ? t("chSecGone", { n: gone }) : sys && sys.mode ? alarmModeText(sys.mode) : t("chSecOk"));
     }
     // only when something needs to be done
     var todo = maintenance();
@@ -2974,7 +2993,8 @@
           x.why === "battery" ? t("mtBattery") : x.why === "silent" ? t("mtSilent", { t: since(x.since) }) : t("mtUnreachable"));
       }) : '<div class="allclear">' + I("check", 26) + " " + esc(t("mtOk")) + "</div>";
     } else if (kind === "security") {
-      var sec = all.filter(function (x) { return secOpen(x.tile); }), detectors = all.filter(function (x) { return x.tile.kind === "smoke" || x.tile.kind === "water"; });
+      var sec = all.filter(function (x) { return secOpen(x.tile); }), detectors = all.filter(function (x) { return (x.tile.kind === "smoke" || x.tile.kind === "water") && !isGone(x.tile); });
+      var gone = all.filter(function (x) { return SEC_KINDS[x.tile.kind] && isGone(x.tile) && !secOpen(x.tile) && !x.tile.state.alarm; });
       var loud = detectors.filter(function (x) { return x.tile.state.alarm; });
       title = alarmInfo().system || detectors.length ? t("chSecurity") : t("ovSecurity");
       body = alarmSystemHtml(ro);
@@ -2983,10 +3003,11 @@
       } else if (detectors.length) {
         body += '<div class="row"><div class="ic" style="background:#34D39926;color:#34D399">' + I("smoke") + '</div><div class="t"><b>' + esc(t("alDetectors")) + "</b><span>" + esc(t("alAllCalm", { n: detectors.length })) + "</span></div></div>";
       }
+      if (gone.length) { body += byRoom(gone, function (x) { return ovRow(x, x.tile.kind === "contact" ? (x.tile.door ? "door" : "win") : KIND_ICON[x.tile.kind] || "x", "#FF8A3D", goneText(x.tile)); }); }
       body += sec.length ? byRoom(sec, function (x) {
         if (x.tile.kind === "lock") { return ovRow(x, "unlock", "#FF8A3D", t("unlocked"), ro ? "" : '<button class="pill" data-ovlock="' + esc(x.id) + '">' + esc(t("lock")) + "</button>"); }
         return ovRow(x, x.tile.door ? "door" : "win", "#FF8A3D", (x.tile.state.tilted ? t("tilted") : t("open")) + " " + since(x.tile.state.since));
-      }) : '<div class="allclear">' + I("check", 26) + " " + esc(t("ovSecOk")) + "</div>";
+      }) : gone.length ? "" : '<div class="allclear">' + I("check", 26) + " " + esc(t("ovSecOk")) + "</div>";
       var allowed = all.filter(function (x) { return x.tile.kind === "contact" && x.tile.state.closed === false && mayOpenNow(x.tile.may_open); });
       if (allowed.length) {
         body += '<div class="section"><span>' + esc(t("moAllowed")) + "</span></div>" + byRoom(allowed, function (x) { return ovRow(x, x.tile.door ? "door" : "win", "#8E8E93", t("open") + " " + since(x.tile.state.since) + " · " + t("moUntil", { t: x.tile.may_open.split("-")[1] })); });

@@ -144,6 +144,9 @@ are found by what an entry says (bin, Tonne, Müll, Altpapier, Gelber Sack, recy
 that mostly holds pickups counts as one, also a bare *Gelb* or *Papier*. Devices with the readings `next_text` and
 `next_days` (e.g. ABFALL) work the same way.
 
+When a calendar can't be read (its state is `error (...)`, FHEM keeps the entries of the last good read), the calendar
+card says so above the entries, so a day doesn't look emptier than it is.
+
 ## Weather
 
 A tap on the weather in the header shows the next 24 hours as a curve with the chance of rain, the next days with
@@ -183,8 +186,13 @@ with *Reload*. A wall tablet in the screensaver reloads by itself.
 ## Maintenance and fresh air
 
 A *Maintenance* chip on *Home* appears only when something needs to be done: a device that is not reachable (HomeMatic
-`Activity dead`, `availability offline` of zigbee2mqtt/MQTT, or a state like *unreachable*), a temperature or humidity
-sensor without new values for two days, or a low battery. A tap lists them by room.
+`Activity dead`, `availability offline` of zigbee2mqtt/MQTT, `LWT Offline` of Tasmota, `reachable 0` of HUE/deCONZ,
+or a state like *unreachable*), a temperature or humidity sensor without new values for two days, or a low battery. A
+tap lists them by room.
+
+Such a device never shows its last value as if it were current: the tile turns grey and says *Not reachable* or *No
+values for 3 days* instead of *Closed* or the old temperature. Room cards and the *Climate* chip leave such sensors
+out, and the *Security* chip counts windows, locks and detectors that are not reachable instead of saying *All closed*.
 
 A room card says *Air out* when the humidity is 65 % or more, or the CO₂ (`co2`, `CO2`, `carbonDioxide`) is 1400 ppm or
 more, as long as no window of the room is open already.

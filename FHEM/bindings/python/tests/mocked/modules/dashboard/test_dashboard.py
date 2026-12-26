@@ -1485,6 +1485,16 @@ def test_connection_reading_means_unreachable():
     assert not model.unreachable({"readings": {"connection": "online"}})
 
 
+def test_reachable_and_lwt_readings_mean_unreachable():
+    # HUEDevice/deCONZ: reachable 0, Tasmota: LWT Offline
+    assert model.unreachable({"readings": {"reachable": "0"}})
+    assert model.unreachable({"readings": {"reachable": "false"}})
+    assert not model.unreachable({"readings": {"reachable": "1"}})
+    assert model.unreachable({"readings": {"LWT": "Offline"}})
+    assert not model.unreachable({"readings": {"LWT": "Online"}})
+    assert "reachable" in model.READINGS and "LWT" in model.READINGS
+
+
 def test_maintenance_and_co2():
     fake = FakeFhem()
     tiles = model.build(fake.infos(fake.devices))["tiles"]
@@ -1682,6 +1692,38 @@ async def test_calendar_in_header(module):
     head = module.make_header()
     assert head["calendar"]["bins"] == [{"what": "Gelb", "day": 1}]
     assert any(e["summary"] == "Zahnarzt" for e in head["calendar"]["entries"])
+    assert head["calendar"]["failed"] == []
+
+
+def test_calendar_failures():
+    text = "\n".join(
+        [
+            "Familie|1|2|Zahnarzt",
+            "#state|Familie|triggered",
+            "#state|Arbeit|error (no or empty data)",
+            "#state|Schule|Error (could not open file)",
+            "#state||error (no name)",
+        ]
+    )
+    assert model.calendar_failures(text) == ["Arbeit", "Schule"]
+    # the state lines are no entries
+    assert [e["summary"] for e in model.parse_calendar(text)] == ["Zahnarzt"]
+    assert model.calendar([], 0, ["Arbeit"])["failed"] == ["Arbeit"]
+
+
+@pytest.mark.asyncio
+async def test_failed_calendar_in_header(module, mocker):
+    module.fake.calendar_states = {"Familie": "error (no or empty data)"}
+    module.calendar_events = await module.fetch_calendars()
+    head = module.make_header()
+    assert head["calendar"]["failed"] == ["Familie"]
+    # the entries of the last good read stay
+    assert head["calendar"]["entries"]
+    # FHEM gave no answer at all: the old entries stay, all may be outdated
+    mocker.patch("fhempy.lib.fhem.sendCommandHash", side_effect=RuntimeError("gone"))
+    events = await module.fetch_calendars()
+    assert events == module.calendar_events
+    assert module.make_header()["calendar"]["failed"] == [model.CALENDAR_ALL]
 
 
 def test_weather_warning():
