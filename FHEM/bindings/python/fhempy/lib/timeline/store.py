@@ -124,16 +124,21 @@ def events_view_sql(old_layers, legacy):
     return f"CREATE VIEW {EVENTS_VIEW} AS " + " UNION ALL ".join(parts)
 
 
+def _names(db):
+    """names of all tables, views and indexes"""
+    return {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+
+
 def events_source(db):
     """name of the table with all events in a timeline database opened by
     another module: the view of 2.28, else the table of older versions"""
-    names = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+    names = _names(db)
     return EVENTS_VIEW if EVENTS_VIEW in names else LEGACY_TABLE
 
 
 def hourly_source(db):
     """name of the table with all hourly values, see events_source"""
-    names = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+    names = _names(db)
     return HOURLY_VIEW if HOURLY_VIEW in names else "hourly"
 
 
@@ -278,7 +283,7 @@ class Store:
         self._db.commit()
 
     def _check_legacy(self):
-        names = {row[0] for row in self._db.execute("SELECT name FROM sqlite_master")}
+        names = _names(self._db)
         self._legacy = LEGACY_TABLE in names
         self._legacy_story_index = LEGACY_STORY_INDEX in names
         self._old = {}
