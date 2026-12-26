@@ -205,12 +205,16 @@ def test_evaluate_reads_psi_swap_and_memory(monkeypatch, tmp_path):
     monkeypatch.setattr(startup_gate, "PROC", str(tmp_path))
     write_proc(tmp_path, 0, 0, 0, 500000)
     first = startup_gate._snapshot()
-    first["time"] -= 1
+
+    def second():
+        # exactly one second later, however slow the test runs
+        return startup_gate._snapshot() | {"time": first["time"] + 1}
+
     write_proc(tmp_path, 100_000, 100_000, 10, 500000)
-    assert startup_gate.evaluate(first, startup_gate._snapshot()) == []
+    assert startup_gate.evaluate(first, second()) == []
 
     write_proc(tmp_path, 600_000, 800_000, 500, 50000, loadavg="40")
-    reasons = startup_gate.evaluate(first, startup_gate._snapshot(), True)
+    reasons = startup_gate.evaluate(first, second(), True)
     kinds = [r.split()[0] for r in reasons]
     assert kinds == ["cpu", "io", "swapping", "memory", "load"]
 

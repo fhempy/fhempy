@@ -39,9 +39,11 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, hidden INTEGER)",
     # nobody at home, end NULL while still absent
     "CREATE TABLE IF NOT EXISTS absences (start REAL PRIMARY KEY, end REAL)",
-    # readings which became tech because they change too often
+    # readings which are tech because they change too often, busy: when they
+    # last did
     "CREATE TABLE IF NOT EXISTS frequent ("
-    " device TEXT NOT NULL, reading TEXT NOT NULL, PRIMARY KEY (device, reading))",
+    " device TEXT NOT NULL, reading TEXT NOT NULL, busy REAL,"
+    " PRIMARY KEY (device, reading))",
     # set commands with who issued them: source user/fhempy/auto, module (client
     # TYPE, DOIF, notify...), by (FHEMWEB, the DOIF, the fhempy device) and
     # trigger ("device: event" or "timer") of fhempy_setSource
@@ -101,6 +103,11 @@ CLEANUP_CHUNK = 2000
 MIGRATE_CHUNK = 2000
 
 
+# events read before or after a period to find when something still on was
+# switched on or off, devices may repeat their state in between
+CONTEXT_EVENTS = 20
+
+
 def day_of(ts):
     return datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
@@ -141,6 +148,13 @@ class Store:
             if "last" not in columns:
                 # databases of versions before 2.14
                 self._db.execute("ALTER TABLE hourly ADD COLUMN last REAL")
+            columns = [
+                row[1] for row in self._db.execute("PRAGMA table_info(frequent)")
+            ]
+            if "busy" not in columns:
+                # hidden for good before, now until they are quiet for a while
+                self._db.execute("ALTER TABLE frequent ADD COLUMN busy REAL")
+                self._db.execute("UPDATE frequent SET busy = ?", (time.time(),))
             self._db.commit()
             for row in self._db.execute(
                 "SELECT id, device, reading, layer, category FROM series"
@@ -414,6 +428,25 @@ class Store:
                     (device, start, end),
                 ).fetchall()
         return sorted(rows)
+
+    def story_around(self, device, reading, ts, after, limit=CONTEXT_EVENTS):
+        """the story events of a reading next to ts, the nearest first: before
+        ts, or from ts on with after. Rows like story()"""
+        rows = []
+        where = "ts >= ? ORDER BY ts" if after else "ts < ? ORDER BY ts DESC"
+        with self._lock:
+            for sid in self._ids(device, ("story",), reading)["story"]:
+                rows += self._story_rows(
+                    f"series = ? AND {where} LIMIT ?", (sid, ts, limit)
+                )
+            if self._legacy:
+                rows += self._db.execute(
+                    f"SELECT ts, device, reading, value, category FROM {LEGACY_TABLE}"
+                    f" WHERE layer = 'story' AND device = ? AND reading = ? AND {where}"
+                    " LIMIT ?",
+                    (device, reading, ts, limit),
+                ).fetchall()
+        return sorted(rows, key=lambda row: row[0], reverse=not after)[:limit]
 
     def device_hourly(self, device, start, end):
         with self._lock:
@@ -703,13 +736,21 @@ class Store:
             ).fetchall()
 
     def frequent(self):
+        """(device, reading) -> when it last changed too often"""
         with self._lock:
-            return set(self._db.execute("SELECT device, reading FROM frequent"))
+            return {
+                (device, reading): busy or 0
+                for device, reading, busy in self._db.execute(
+                    "SELECT device, reading, busy FROM frequent"
+                )
+            }
 
-    def add_frequent(self, device, reading):
+    def add_frequent(self, device, reading, busy):
         with self._lock:
             self._db.execute(
-                "INSERT OR IGNORE INTO frequent VALUES (?, ?)", (device, reading)
+                "INSERT OR REPLACE INTO frequent (device, reading, busy)"
+                " VALUES (?, ?, ?)",
+                (device, reading, busy),
             )
             self._db.commit()
 

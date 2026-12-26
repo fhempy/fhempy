@@ -13,6 +13,7 @@ import importlib
 import json
 import re
 import time
+import uuid
 
 import ifaddr
 
@@ -20,6 +21,7 @@ from .. import fhem, utils
 from ..core import mqtt_ha
 from ..esphome_device import mqtt_switch
 from . import details as details_module
+from . import zigbee_settings
 
 MDNS_TYPE = "_mqtt._tcp.local."
 LOCAL_HOST = "127.0.0.1"
@@ -35,6 +37,10 @@ BRIDGE_DEVICES_TOPIC = "+/bridge/devices"
 # permit_join (retained, sent again on every change)
 BRIDGE_STATE_TOPIC = "+/bridge/state"
 BRIDGE_INFO_TOPIC = "+/bridge/info"
+# answers to changed settings (zigbee_settings)
+BRIDGE_OPTIONS_TOPIC = "+/bridge/response/options"
+# seconds Zigbee2MQTT has to answer
+OPTIONS_TIMEOUT = 15
 # longest pairing time Zigbee2MQTT allows
 PERMIT_JOIN_TIME = 254
 # new devices offered within this time share one request for their states
@@ -85,6 +91,8 @@ class MqttDiscovery:
         self.bridge = {}
         # (broker, base topic) -> online, info (z2m info seen), pairing, until
         self.zigbee = {}
+        # transaction -> future with the answer to changed settings
+        self._transactions = {}
         self._states_task = None
         self._watch_tasks = set()
         self.mode = "auto"
@@ -203,6 +211,7 @@ class MqttDiscovery:
                     await client.subscribe(BRIDGE_DEVICES_TOPIC)
                     await client.subscribe(BRIDGE_STATE_TOPIC)
                     await client.subscribe(BRIDGE_INFO_TOPIC)
+                    await client.subscribe(BRIDGE_OPTIONS_TOPIC)
                     # ESPHome, Zigbee2MQTT... send their discovery again
                     await client.publish(BIRTH_TOPIC, "online")
                     self._clients[key] = client
@@ -241,7 +250,7 @@ class MqttDiscovery:
         are known without polling, z2m sends both again on every change"""
         base, _, kind = topic.rpartition("/bridge/")
         key = (tuple(broker), base)
-        before = self.zigbee_status()
+        before = (self.zigbee_status(), self.zigbee_settings())
         bridge = self.zigbee.setdefault(
             key, {"online": False, "info": False, "pairing": False, "until": None}
         )
@@ -255,9 +264,11 @@ class MqttDiscovery:
             bridge["info"] = True
             bridge["pairing"] = bool(info["permit_join"])
             bridge["until"] = pairing_end(info) if bridge["pairing"] else None
+            bridge["settings"] = zigbee_settings.read(info)
+            bridge["details"] = zigbee_settings.details(info)
         if not bridge["online"] and not bridge["info"]:
             del self.zigbee[key]
-        if self.zigbee_status() != before:
+        if (self.zigbee_status(), self.zigbee_settings()) != before:
             self.engine.zigbee_changed()
 
     def _zigbee_lost(self, broker=None):
@@ -306,6 +317,70 @@ class MqttDiscovery:
                 errors.append(f"{base}: {exc}")
         return "\n".join(errors)
 
+    # --- Zigbee2MQTT settings ---
+
+    def zigbee_settings(self):
+        """{bridge id: {base, settings, version, adapter, address, channel}}
+        of the running Zigbee2MQTT"""
+        result = {}
+        seen = set()
+        for key in self.running_bridges():
+            bridge = self.zigbee[key]
+            if not bridge.get("settings"):
+                continue
+            broker, base = key
+            # one Zigbee2MQTT on a broker which is known with two addresses
+            same = (base, bridge["details"]["address"])
+            if same[1] and same in seen:
+                continue
+            seen.add(same)
+            result[zigbee_settings.bridge_id(broker, base)] = {
+                "base": base,
+                "settings": bridge["settings"],
+                **bridge["details"],
+            }
+        return result
+
+    async def change_zigbee_settings(self, bridge, wanted):
+        """Sets the settings of a Zigbee2MQTT and restarts it if needed,
+        returns an error text or ''. The new values arrive with bridge/info."""
+        for broker, base in self.running_bridges():
+            if zigbee_settings.bridge_id(broker, base) == bridge:
+                break
+        else:
+            return f"Zigbee2MQTT {bridge} isn't running"
+        client = self._clients[broker]
+        transaction = f"fhempy-{uuid.uuid4().hex}"
+        answer = asyncio.get_running_loop().create_future()
+        self._transactions[transaction] = answer
+        payload = {
+            "options": zigbee_settings.options(wanted),
+            "transaction": transaction,
+        }
+        try:
+            await client.publish(f"{base}/bridge/request/options", json.dumps(payload))
+            result = await asyncio.wait_for(answer, OPTIONS_TIMEOUT)
+            if result.get("status") != "ok":
+                return str(result.get("error") or "Zigbee2MQTT refused the change")
+            data = result.get("data")
+            if isinstance(data, dict) and data.get("restart_required"):
+                await client.publish(f"{base}/bridge/request/restart", "")
+        except asyncio.TimeoutError:
+            return "Zigbee2MQTT didn't answer"
+        except Exception as exc:
+            return f"MQTT: {exc}"
+        finally:
+            del self._transactions[transaction]
+        return ""
+
+    def handle_options_answer(self, payload):
+        answer = parse_json(payload)
+        if not isinstance(answer, dict):
+            return
+        future = self._transactions.get(answer.get("transaction"))
+        if future is not None and not future.done():
+            future.set_result(answer)
+
     # --- discovery messages ---
 
     async def handle_message(self, broker, topic, payload):
@@ -313,6 +388,9 @@ class MqttDiscovery:
             self.handle_state(topic, payload)
         if topic.endswith("/bridge/devices"):
             self.bridge.update(details_module.bridge_devices(payload))
+            return
+        if topic.endswith("/bridge/response/options"):
+            self.handle_options_answer(payload)
             return
         if topic.endswith("/bridge/state") or topic.endswith("/bridge/info"):
             self.handle_bridge(broker, topic, payload)

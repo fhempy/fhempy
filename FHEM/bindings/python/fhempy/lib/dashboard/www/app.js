@@ -1770,7 +1770,7 @@
     var periods = (data.periods || []).slice(-2).map(function (p) { return '<span class="fact">' + esc(t("away")) + " " + esc(p.start.slice(8, 10) + "." + p.start.slice(5, 7) + ". – " + p.end.slice(8, 10) + "." + p.end.slice(5, 7) + ".") + "</span>"; }).join(" ");
     var entries = (data.entries || []).slice().reverse();
     var list = entries.length ? entries.map(function (e) {
-      var sub = e.children ? e.children.map(function (c) { return c.short || c.text; }).slice(0, 4).join(", ") : (e.end ? clockText(new Date(e.ts * 1000)) + " – " + clockText(new Date(e.end * 1000)) : "");
+      var sub = e.children ? e.children.map(function (c) { return c.short || c.text; }).slice(0, 4).join(", ") : (e.end || e.since ? clockText(new Date((e.since || e.ts) * 1000)) + " – " + clockText(new Date((e.since ? e.ts : e.end) * 1000)) : "");
       return '<div class="row"><span style="color:var(--mu);width:52px;text-align:right;font-variant-numeric:tabular-nums">' + entryTime(e) + '</span><div class="ic" style="background:' + entryColor(e) + '26;color:' + entryColor(e) + '">' + I(categoryIcon(e)) +
         '</div><div class="t"><b style="font-size:16px;font-weight:500">' + esc(e.text) + (e.count > 1 ? " · " + e.count + "×" : "") + "</b><span>" + esc(sub) + "</span></div>" + (e.room ? '<span class="fact">' + esc(String(e.room).split(",")[0]) + "</span>" : "") + "</div>";
     }).join("") : '<div class="empty">' + esc(t("quiet")) + "</div>";
