@@ -418,6 +418,9 @@ class Miner:
         self.min_confidence = MIN_CONFIDENCE
         self.max_p_value = MAX_P_VALUE
         self.physical = True
+        # True: the owner evaluates the touched rules (next_evaluation,
+        # finish_evaluation), e.g. in another thread
+        self.background = False
         # is_dark(timestamp) -> True/False/None
         self.is_dark = lambda timestamp: None
         # device -> info dict (TYPE, genericDeviceType, sets)
@@ -440,6 +443,8 @@ class Miner:
         self.by_action = collections.defaultdict(set)
         self.by_target = collections.defaultdict(set)
         self.time_rules = set()  # keys of the rules of a time of day
+        # next time a time rule has to be checked, None: not known
+        self._time_deadline = None
         self.action_counts = collections.Counter()
         # actions which followed a change of another device by itself
         self.coupled_actions = collections.Counter()
@@ -559,6 +564,7 @@ class Miner:
         self.by_target[rule.action[0]].add(key)
         if rule.kind == "time":
             self.time_rules.add(key)
+            self._time_deadline = None
         return rule
 
     def _remove_rule(self, key):
@@ -1219,7 +1225,8 @@ class Miner:
         self._add_rule(rule)
 
     def _pinned_times(self):
-        """times of all observations, the history keeps their values"""
+        """times of all observations, the history keeps their values. Times
+        of observations which are gone stay until the next start."""
         if self._pins is None:
             self._pins = sorted(
                 {o[2] for rule in self.rules.values() for o in rule.observations}
@@ -1228,7 +1235,11 @@ class Miner:
 
     def _observe(self, rule, timestamp, outcome, sid):
         rule.last_seen = timestamp
-        self._pins = None
+        if self._pins is not None:
+            # collecting all of them again for each observation is slow
+            index = bisect.bisect_left(self._pins, sid)
+            if index == len(self._pins) or self._pins[index] != sid:
+                self._pins.insert(index, sid)
         rule.observations.append([round(timestamp, 1), outcome, sid])
         if len(rule.observations) > MAX_OBSERVATIONS:
             rule.observations = rule.observations[-MAX_OBSERVATIONS:]
@@ -1255,6 +1266,13 @@ class Miner:
             rule = self.rules.get(key)
             if rule is not None:
                 self._observe(rule, occurred, 0, sid)
+        if self._time_deadline is None or now >= self._time_deadline:
+            self._check_time_rules(now)
+        self._trim_recent(now)
+
+    def _check_time_rules(self, now):
+        """resolve the rules of a time of day which has passed: misses"""
+        self._time_deadline = None
         today = day_number(now)
         start = local_day(now)
         for rule in map(self.rules.get, self.time_rules):
@@ -1273,12 +1291,11 @@ class Miner:
             if self.in_state(rule.action):
                 continue
             self._observe(rule, deadline, 0, self.snapshot(now))
-        self._trim_recent(now)
 
     def next_deadline(self, now):
         """time of the next advance() which changes something"""
         times = [occurred + self.window + 2.5 for occurred, _ in self.pending.values()]
-        if self._eval_queue:
+        if self._eval_queue and not self.background:
             # evaluation of touched rules continues
             times.append(now)
         times.extend(m[3] + SETTLE_SECONDS + 0.5 for m in self.moving.values())
@@ -1286,8 +1303,17 @@ class Miner:
             times.append(self.burst[-1][0] + BURST_SECONDS + 0.5)
         if self.leave_checks:
             times.append(self.leave_checks[0][0] + LEAVE_CONFIRM + 0.5)
+        if self._time_deadline is None:
+            self._time_deadline = self._next_time_rule(now)
+        times.append(max(self._time_deadline, now + 1))
+        return min(times)
+
+    def _next_time_rule(self, now):
+        """when the next time of day is over, the start of the next day at
+        the latest"""
         today = day_number(now)
         start = local_day(now)
+        times = [start + 86400]
         for rule in map(self.rules.get, self.time_rules):
             if rule.kind != "time" or rule.status in (
                 "rejected",
@@ -1299,8 +1325,8 @@ class Miner:
                 deadline = start + 86400 + (rule.trigger[1] + self.time_tolerance) * 60
             else:
                 deadline = start + (rule.trigger[1] + self.time_tolerance) * 60
-            times.append(max(deadline, now + 1))
-        return min(times) if times else None
+            times.append(deadline)
+        return min(times)
 
     # --- statistics ---
 
@@ -1508,7 +1534,36 @@ class Miner:
             group["rules"][rule.key] = rule
         self._evaluate_queued()
 
+    def has_evaluations(self):
+        return bool(self._eval_queue)
+
+    def next_evaluation(self):
+        """(group, rule) of the next touched rule to analyse, None if there
+        is none. finish_evaluation() has to be called with the analysis."""
+        while self._eval_queue:
+            action, group = next(iter(self._eval_queue.items()))
+            while group["rules"]:
+                _, rule = group["rules"].popitem(last=False)
+                if rule.key in self.rules and self._may_suggest(rule):
+                    return group, rule
+            del self._eval_queue[action]
+            self._suggest_group(action, group["items"])
+        return None
+
+    def finish_evaluation(self, group, rule, analysis):
+        """the result of next_evaluation(). Dropped if the rule got a new
+        observation meanwhile: it is queued again then."""
+        if (
+            self._eval_queue.get(rule.action) is group
+            and rule.key not in group["rules"]
+            and self._enough_evidence(analysis)
+            and self.qualifies(analysis)
+        ):
+            group["items"].append((rule, analysis))
+
     def _evaluate_queued(self, budget=None):
+        if self.background:
+            return
         budget = EVAL_BUDGET if budget is None else budget
         deadline = time.monotonic() + budget
         self._model_budget = MODEL_FITS_PER_ROUND
