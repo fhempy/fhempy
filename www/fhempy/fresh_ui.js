@@ -918,11 +918,16 @@
       d.alias = d.A.alias || d.name;
       d.kind = kindOf(d);
     }
+    /* The set commands of a device. FileLog looks through all devices for the
+       choices of "absorb" each time it is asked: with many FileLogs this took
+       longer than all other devices together. Its commands are always the same
+       (as in core/catalog.py), the page of a FileLog still asks for them. */
+    var SETS_PERL = 'sub { my $h = $defs{$_[0]};; $h->{TYPE} ne "FileLog" ? getAllSets($_[0]) : ($h->{REGEXP} // "") =~ m/^(?:fakelog|\\Q$_[0]\\E)$/ ? "clear:noArg" : "absorb addRegexpPart clear:noArg removeRegexpPart reopen:noArg" }';
     /* set commands decide what a device is; they hardly ever change */
     function loadSets(names, ready) {
       if (!names.length) return Promise.resolve();
       var part = names.slice(0, 60), rest = names.slice(60);
-      return cmd('{ join("\\n", map { $defs{$_} ? "$_\\t".getAllSets($_) : () } split(",", "' + part.join(",") + '")) }').then(function (text) {
+      return cmd('{ join("\\n", map { $defs{$_} ? "$_\\t".' + SETS_PERL + '->($_) : () } split(",", "' + part.join(",") + '")) }').then(function (text) {
         var got = 0;
         String(text || "").split("\n").forEach(function (l) {
           var i = l.indexOf("\t"), d = i > 0 && S.devices[l.slice(0, i)];
@@ -958,7 +963,7 @@
         "foreach my $k (keys %$r) { $r{$k} = [$s->($r->{$k}{VAL}), $s->($r->{$k}{TIME} // '')] if($R{$k} && ref($r->{$k}) eq 'HASH' && defined($r->{$k}{VAL})) }",
         "$at{$d} = push(@out, [$d, \\%i, \\%a, \\%r]) - 1 }",
         withSets ? 'foreach my $d (sort { $b->[1] <=> $a->[1] } map { [$_, (grep { $_ eq $room } split(",", $attr{$_}{room} // "")) ? 1 : 0] } sort keys %at) { last if(gettimeofday() - $t0 > 0.25)' +
-          ";; push(@{$out[$at{$d->[0]}]}, $s->(getAllSets($d->[0]))) }" : "",
+          ";; push(@{$out[$at{$d->[0]}]}, $s->(" + SETS_PERL + "->($d->[0]))) }" : "",
         "toJSON(\\@out) }"].filter(Boolean).join(";; ")).then(function (text) {
         var res = null;
         try { res = JSON.parse(text); } catch (e) { /* Perl is forbidden here, or an old FHEM */ }
