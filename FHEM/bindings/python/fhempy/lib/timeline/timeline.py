@@ -24,6 +24,9 @@ from .store import CARRY_DAYS, Store, day_of, day_start
 
 FLUSH_INTERVAL = 60
 READINGS_INTERVAL = 60
+# the reading last_story tells open pages about new events, at most once in
+# this time (s)
+STORY_DELAY = 2
 CLEANUP_INTERVAL = 6 * 3600
 # seconds between two chunks of the cleanup
 CLEANUP_PAUSE = 0.05
@@ -194,6 +197,7 @@ class timeline(generic.FhemModule):
         self._story_today = 0
         self._hidden_today = 0
         self._last_story = ""
+        self._story_task = None
         self._open_error = None
         # get key -> (time prepared, end of the range, JSON answer)
         self._answers = collections.OrderedDict()
@@ -570,6 +574,7 @@ class timeline(generic.FhemModule):
             self.story_pending(ts)
             self._story_today += 1
             self._last_story = story.entry_text(self.infos, device, reading, value)
+            self.tell_story()
             if info.get("TYPE") == classify.RESIDENTS_TYPE and reading == "state":
                 self.create_async_task(self.update_absence(ts, value))
             return
@@ -577,6 +582,20 @@ class timeline(generic.FhemModule):
         self._hidden_today += 1
         if layer == classify.TREND:
             self.aggregate(ts, device, reading, value, category)
+
+    def tell_story(self):
+        """last_story right away: a notify can use it and open pages show the
+        new event. Several events at once are one update"""
+        if self._story_task is not None and not self._story_task.done():
+            return
+
+        async def tell_later():
+            await asyncio.sleep(STORY_DELAY)
+            await fhem.readingsSingleUpdate(
+                self.hash, "last_story", self._last_story, 1
+            )
+
+        self._story_task = self.create_async_task(tell_later())
 
     def story_pending(self, ts):
         if self._story_pending_since is None or ts < self._story_pending_since:
@@ -657,10 +676,6 @@ class timeline(generic.FhemModule):
         await fhem.readingsBulkUpdateIfChanged(
             self.hash, "hidden_events_today", self._hidden_today
         )
-        if self._last_story:
-            await fhem.readingsBulkUpdateIfChanged(
-                self.hash, "last_story", self._last_story
-            )
         await fhem.readingsBulkUpdateIfChanged(
             self.hash, "database_size", f"{size / 1e6:.1f} MB"
         )
