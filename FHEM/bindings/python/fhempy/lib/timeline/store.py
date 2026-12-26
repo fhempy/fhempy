@@ -448,6 +448,38 @@ class Store:
                 ).fetchall()
         return sorted(rows, key=lambda row: row[0], reverse=not after)[:limit]
 
+    def story_series(self):
+        """(device, reading) of all readings with story events"""
+        with self._lock:
+            found = {key[:2] for key in self._series if key[2] == "story"}
+            if self._legacy:
+                found |= set(
+                    self._db.execute(
+                        f"SELECT DISTINCT device, reading FROM {LEGACY_TABLE}"
+                        " WHERE layer = 'story'"
+                    )
+                )
+        return sorted(found)
+
+    def newest_story(self, device, reading, limit):
+        """the newest story events of a reading, sorted by ts like story(), and
+        True if there are older ones"""
+        rows = []
+        with self._lock:
+            for sid in self._ids(device, ("story",), reading)["story"]:
+                rows += self._story_rows(
+                    "series = ? ORDER BY ts DESC LIMIT ?", (sid, limit + 1)
+                )
+            if self._legacy:
+                rows += self._db.execute(
+                    f"SELECT ts, device, reading, value, category FROM {LEGACY_TABLE}"
+                    " WHERE layer = 'story' AND device = ? AND reading = ?"
+                    " ORDER BY ts DESC LIMIT ?",
+                    (device, reading, limit + 1),
+                ).fetchall()
+        rows.sort()
+        return rows[-limit:], len(rows) > limit
+
     def device_hourly(self, device, start, end):
         with self._lock:
             return self._db.execute(
