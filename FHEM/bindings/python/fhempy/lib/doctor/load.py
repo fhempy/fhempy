@@ -277,7 +277,9 @@ def usage_command(names):
         " next if ($defs{$d}{TEMPORARY}); my $a = $attr{$d} // {};"
         " my $t = join(\"\\n\", $defs{$d}{DEF} // '', map { $a->{$_} // '' }"
         " grep { $_ ne 'comment' } keys %$a);"
-        " foreach my $n (@n) { next if ($n eq $d);"
+        # index first: a pattern which changes with every name is compiled for
+        # each device again, FHEM stood still for almost a second
+        " foreach my $n (@n) { next if ($n eq $d || index($t, $n) < 0);"
         " push(@{$u{$n}}, $d) if ($t =~ /(?<![\\w.\\-])\\Q$n\\E(?![\\w\\-]|\\.\\w)/)"
         " } } to_json(\\%u)"
     )
