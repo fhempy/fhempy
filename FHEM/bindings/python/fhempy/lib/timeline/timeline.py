@@ -740,9 +740,19 @@ class timeline(generic.FhemModule):
         while not self._stopping:
             await asyncio.sleep(FLUSH_INTERVAL)
             await self.flush()
+            if self.store.merge_due():
+                await self.merge()
             if time.time() - last_readings >= READINGS_INTERVAL:
                 last_readings = time.time()
                 await self.update_readings()
+
+    async def merge(self):
+        """a few times a day: the new events into the sorted tables"""
+        try:
+            await utils.run_blocking(functools.partial(self.store.merge))
+        except Exception:
+            # they are kept and shown, the next merge tries again
+            self.logger.exception("Failed to sort the new events of the timeline")
 
     async def update_readings(self):
         size = await utils.run_blocking(functools.partial(self.store.size))
@@ -759,31 +769,36 @@ class timeline(generic.FhemModule):
         await fhem.readingsEndUpdate(self.hash, 1)
 
     async def migrate(self):
-        """moves the events of a database of a version before 2.28 into the
-        series tables (half the size), in small chunks with pauses: the
-        timeline works meanwhile and shows old and moved events"""
+        """moves the events of a database of an older version into the tables
+        of this version, in chunks with pauses: the timeline works meanwhile and
+        shows old and moved events"""
         store = self.store
-        if not await utils.run_blocking(functools.partial(store.needs_migration)):
-            return
+        moved = await self.migrate_with(store.needs_migration, store.migrate_step)
+        moved = await self.migrate_with(store.needs_move, store.move_step) or moved
+        if moved and not self._stopping:
+            await self.compact_if_possible()
+
+    async def migrate_with(self, needed, step):
+        """runs step until it is done -> True if there was something to do"""
+        if not await utils.run_blocking(needed):
+            return False
         self.logger.info(
             "Moving the timeline events into the compact format in the"
             " background, on large databases this takes a while"
         )
-        moved = 0
         started = time.monotonic()
         while not self._stopping:
-            count = await utils.run_blocking(functools.partial(store.migrate_step))
-            if not count:
+            chunk = time.monotonic()
+            if not await utils.run_blocking(step):
                 break
-            moved += count
-            await asyncio.sleep(MIGRATE_PAUSE)
-        if self._stopping:
-            return
-        self.logger.info(
-            f"Timeline events moved into the compact format ({moved} events,"
-            f" {time.monotonic() - started:.0f} s)"
-        )
-        await self.compact_if_possible()
+            # half of the time for the others, also on a slow computer
+            await asyncio.sleep(max(MIGRATE_PAUSE, time.monotonic() - chunk))
+        if not self._stopping:
+            self.logger.info(
+                "Timeline events moved into the compact format"
+                f" ({time.monotonic() - started:.0f} s)"
+            )
+        return True
 
     async def compact_if_possible(self):
         """VACUUM once after the migration if the disk has room for it: the

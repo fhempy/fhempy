@@ -2,6 +2,8 @@ import asyncio
 import datetime
 import json
 import logging
+import os
+import random
 import re
 import sqlite3
 import time
@@ -11,7 +13,15 @@ from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
 from fhempy.lib.timeline import away, classify, search, story, why
-from fhempy.lib.timeline.store import Store, day_of, day_start, events_source
+from fhempy.lib.timeline.store import (
+    MERGE_SECONDS,
+    Store,
+    add_hour,
+    day_of,
+    day_start,
+    events_source,
+    hourly_source,
+)
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
     FREQUENT_QUIET,
@@ -518,27 +528,248 @@ def test_cleanup_in_chunks(tmp_path):
     store = Store(str(tmp_path / "t.db"))
     store.open()
     now = time.time()
-    old = now - 20 * 86400
+    old = (now // 86400 - 20) * 86400 + 100
     store.add(
-        [(old + i, "hall", "rssi", str(i), "tech", "devices") for i in range(5)]
+        [
+            (old + i, "hall", f"rssi{r}", str(i), "tech", "devices")
+            for i in range(2)
+            for r in range(3)
+        ]
         + [(old, "hall", "temperature", "20", "trend", "climate")]
         + [(old, "door", "state", "open", "story", "security")]
-        + [(now, "hall", "rssi", "1", "tech", "devices")],
+        + [(now, "hall", "rssi1", "1", "tech", "devices")],
         {},
         {},
     )
-    # a few rows per step, the lock is free in between
-    assert [store.cleanup_step(14, 730, limit=2) for _ in range(5)] == [1, 2, 2, 1, 0]
+    # a few readings per step, the lock is free in between
+    steps = [store.cleanup_step(14, 730, limit=3) for _ in range(4)]
+    assert steps == [1, 4, 2, 0]
     # the story of 20 days ago stays, only the hidden events are gone
     assert [row[3] for row in store.story(0, now + 10)] == ["open"]
-    assert store.details(0, now + 10) == [(now, "hall", "rssi", "1", "tech")]
-    # along the index, not over the whole file
-    for layer in ("story", "tech"):
-        plan = store._db.execute(
-            f"EXPLAIN QUERY PLAN SELECT rowid FROM ev_{layer} WHERE ts < ? LIMIT 2",
-            (now,),
+    assert store.details(0, now + 10) == [(now, "hall", "rssi1", "1", "tech")]
+    assert store._days == {"trend": [], "tech": [int(now // 86400)]}
+    # a day is deleted when its last event is old enough
+    assert store.cleanup_step(0, 730) == 0
+    store.close()
+
+
+def test_merge_changes_no_answer(tmp_path):
+    """events are appended, merged into the sorted tables, after a restart or a
+    failed merge: always the same answers"""
+    path = str(tmp_path / "t.db")
+    store = Store(path)
+    store.open()
+    midnight = time.time() // 86400 * 86400
+    now = midnight + 7200
+    rng = random.Random(1)
+    readings = [
+        ("hall", "temperature", "trend", "climate"),
+        ("hall", "rssi", "tech", "devices"),
+        ("hall", "motion", "story", "presence"),
+        ("door", "state", "story", "security"),
+        ("door", "power", "trend", "energy"),
+    ]
+    events, everything = [], []
+    for i in range(600):
+        ts = now - 4 * 86400 + i * 576 + rng.random()
+        device, reading, layer, category = rng.choice(readings)
+        events.append((ts, device, reading, str(i), layer, category))
+
+    def answers():
+        return (
+            store.story(0, now),
+            store.story(midnight - 90000, midnight),
+            store.device_story("door", midnight - 90000, now),
+            store.story_around("door", "state", midnight, True, 3),
+            store.story_around("door", "state", midnight, False, 3),
+            store.newest_story("door", "state", 5),
+            store.last_events("hall", midnight + 60, 7, story_only=False),
+            store.last_events("door", now, 7),
+            store.details(midnight - 7200, now, 20),
+            store.noisy(midnight - 7200, now),
+            store.reading_span("hall", "temperature", midnight - 90000, midnight),
+            store.reading_events("hall", "temperature", midnight - 90000, midnight),
+            store.reading_hourly("hall", "temperature", 0, now),
+            sorted(store.hourly(midnight - 90000, now)),
+            sorted(store.device_hourly("door", 0, now)),
+            sorted(store.values_before(midnight)),
+            sorted(store.values_before(midnight, {"hall"})),
+            store.first_ts(),
+        )
+
+    def view():
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        rows = db.execute(
+            f"SELECT ts, device, reading, value, layer, category"
+            f" FROM {events_source(db)} ORDER BY ts"
         ).fetchall()
-        assert f"ev_{layer}_ts" in str(plan)
+        hours = db.execute(
+            "SELECT device, reading, hour, MIN(min), MAX(max), SUM(n)"
+            f" FROM {hourly_source(db)} GROUP BY 1, 2, 3"
+        ).fetchall()
+        db.close()
+        return rows, hours
+
+    for start in range(0, 600, 50):
+        chunk = events[start : start + 50]
+        hours = {}
+        for ts, device, reading, value, layer, category in chunk:
+            if layer == "trend":
+                number = float(value)
+                add_hour(
+                    hours,
+                    (int(ts // 3600 * 3600), device, reading),
+                    [category, number, number, number, 1, number],
+                )
+        store.add(chunk, hours, {})
+        everything += chunk
+        seen = answers(), view()
+        assert seen[1][0] == everything
+        if start % 100 == 50:
+            store.merge()
+            assert store._recent_count == 0
+            assert (answers(), view()) == seen
+        if start % 150 == 100:
+            store.close()
+            store = Store(path)
+            store.open()
+            assert (answers(), view()) == seen
+    assert seen[0][0] == [
+        (ts, d, r, v, c) for ts, d, r, v, layer, c in events if layer == "story"
+    ]
+
+    store.add([(now, "door", "state", "x", "story", "security")], {}, {})
+    seen = answers(), view()
+    hours, store._merge_hours = store._merge_hours, lambda: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        store.merge()
+    assert (answers(), view()) == seen
+    store._merge_hours = hours
+    store.merge()
+    assert (answers(), view()) == seen
+    store.close()
+
+
+def test_merge_due(tmp_path, monkeypatch):
+    store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time()
+    assert not store.merge_due(now)
+    store.add([(now, "door", "state", "open", "story", "security")], {}, {})
+    assert not store.merge_due(now + 60)
+    assert store.merge_due(now + MERGE_SECONDS)
+    monkeypatch.setattr("fhempy.lib.timeline.store.MERGE_ROWS", 1)
+    assert store.merge_due(now + 60)
+    store.close()
+
+
+def test_few_writes(tmp_path):
+    """hundreds of readings: a flush appends, it doesn't write a page of the
+    sorted tables for each reading"""
+    store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time() // 3600 * 3600
+
+    def add(minute):
+        ts = now + minute * 60
+        rows = [
+            (ts, f"dev{i}", "temperature", "20", "trend", "climate") for i in range(300)
+        ]
+        hours = {
+            (int(now), f"dev{i}", "temperature"): ["climate", 20, 20, 20, 1, 20]
+            for i in range(300)
+        }
+        store.add(rows, hours, {})
+
+    for minute in range(5):
+        add(minute)
+        store.merge()
+    store._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    add(6)
+    # pages of 4 kB: 300 rows of about 20 and 40 bytes
+    assert os.path.getsize(store.path + "-wal") < 20 * 4096
+    store.close()
+
+
+SERIES_SCHEMA = [
+    statement
+    for layer in ("story", "trend", "tech")
+    for statement in (
+        f"CREATE TABLE ev_{layer} ("
+        " ts REAL NOT NULL, series INTEGER NOT NULL, value TEXT NOT NULL)",
+        f"CREATE INDEX ev_{layer}_ts ON ev_{layer} (ts)",
+        f"CREATE INDEX ev_{layer}_series_ts ON ev_{layer} (series, ts)",
+    )
+] + [
+    "CREATE TABLE series ("
+    " id INTEGER PRIMARY KEY, device TEXT NOT NULL, reading TEXT NOT NULL,"
+    " layer TEXT NOT NULL, category TEXT NOT NULL,"
+    " UNIQUE (device, reading, layer, category))",
+]
+
+
+def test_hidden_events_of_older_versions_are_copied(tmp_path):
+    path = str(tmp_path / "t.db")
+    now = time.time()
+    db = sqlite3.connect(path)
+    for statement in SERIES_SCHEMA:
+        db.execute(statement)
+    series = [
+        (1, "hall", "rssi", "tech", "devices"),
+        (2, "hall", "temperature", "trend", "climate"),
+        (3, "door", "state", "story", "security"),
+    ]
+    db.executemany("INSERT INTO series VALUES (?, ?, ?, ?, ?)", series)
+    for sid, layer in ((1, "tech"), (2, "trend"), (3, "story")):
+        db.executemany(
+            f"INSERT INTO ev_{layer} VALUES (?, ?, ?)",
+            [(now - 200_000 + i * 20_000, sid, str(i)) for i in range(10)],
+        )
+    db.commit()
+    db.close()
+
+    def view():
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        rows = db.execute("SELECT * FROM all_events ORDER BY ts, device").fetchall()
+        db.close()
+        return sorted(rows)
+
+    store = Store(path)
+    store.open()
+    assert store.needs_move()
+    store.add([(now, "hall", "rssi", "new", "tech", "devices")], {}, {})
+    store.merge()
+    before = all_queries(store, now), view()
+    assert len(before[1]) == 31
+    assert before[0][3][0] == 21
+    steps = 0
+    while store.move_step(limit=4):
+        steps += 1
+        assert (all_queries(store, now), view()) == before
+        if steps == 2:
+            # interrupted
+            store.close()
+            store = Store(path)
+            store.open()
+            assert (all_queries(store, now), view()) == before
+    assert steps >= 4
+    assert not store.needs_move()
+    assert (all_queries(store, now), view()) == before
+    store.close()
+    db = sqlite3.connect(path)
+    names = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+    assert "ev_tech" not in names and "ev_story" in names
+    # an older version was used again meanwhile
+    db.execute("CREATE TABLE ev_tech (ts REAL, series INTEGER, value TEXT)")
+    db.execute("INSERT INTO ev_tech VALUES (?, 1, 'older version')", (now + 5,))
+    db.commit()
+    db.close()
+    store = Store(path)
+    store.open()
+    assert len(view()) == 32
+    while store.move_step():
+        pass
+    assert len(view()) == 32
     store.close()
 
 
