@@ -331,9 +331,18 @@ html.fhth-dark .fhth-overlay { background:rgba(0,0,0,.6); }
 .fhth-evt.new { background:color-mix(in srgb,var(--accent) 7%,transparent); }
 .fhth-evlist { max-height:calc(100vh - 290px); min-height:200px; overflow-y:auto; }
 .fhth-console { background:var(--surface); font-family:var(--mono); font-size:var(--fs-code); line-height:1.65; padding:14px 16px; max-height:min(420px,45vh); overflow-y:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); }
-.fhth-console .p { color:var(--accent-text); } .fhth-console .o { color:var(--muted); }
-.fhth-console .ok { color:var(--ok-text); } .fhth-console .er { color:var(--err); }
-.fhth-console .er u { cursor:pointer; }
+.fhth-console .p { color:var(--accent-text); } .fhth-console .ok { color:var(--ok-text); }
+/* the answer of FHEM: a box of its own, its head with the copy button stays in sight */
+.fhth-ans { border-left:3px solid var(--md-primary); border-radius:4px 10px 10px 4px; background:var(--md-low); color:var(--text); }
+.fhth-palout .fhth-ans { background:var(--surface); }
+/* the box around scrolls with its padding: nothing may show above the head */
+.fhth-ans header { position:sticky; top:-14px; z-index:1; display:flex; align-items:center; gap:8px; min-height:40px; padding:0 4px 0 12px; border-radius:inherit; background:inherit; font-family:var(--font); font-size:var(--fs-s); color:var(--muted); white-space:nowrap; }
+.fhth-palout .fhth-ans header { top:-10px; }
+.fhth-ans header b { font-weight:600; color:var(--accent-text); } .fhth-ans header small { font-size:var(--fs-s); }
+.fhth-ans header time { float:none; margin:0; } .fhth-ans header .fhth-iconbtn { margin-left:auto; }
+.fhth-ans .tx, .fhth-ans .hint { padding:0 12px 10px; }
+.fhth-ans.err { border-left-color:var(--err); } .fhth-ans.err header b, .fhth-ans.err header > .i, .fhth-ans.err .tx { color:var(--err); }
+.fhth-ans .hint u { cursor:pointer; color:var(--accent-text); }
 .fhth-cmdbox { border-top:1px solid var(--border); padding:10px 12px; } .fhth-cmdbox [hidden] { display:none !important; }
 .fhth-cmdbox .fhth-ed { min-height:0; max-height:min(560px,56vh); } .fhth-cmdbox .fhth-ed .bar { display:none; }
 .fhth-cmdbox .foot { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; padding-top:10px; scroll-margin-bottom:110px; } .fhth-cmdbox .st { flex:1 1 150px; min-width:0; font-size:var(--fs-s); line-height:1.4; color:var(--muted); } .fhth-cmdbox.bad .st { flex-basis:300px; color:var(--err); }
