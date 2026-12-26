@@ -108,11 +108,36 @@ async def withdraw(hash, key):
 
 async def withdraw_all(hash):
     """removes all notifications of the device, e.g. it was deleted"""
-    prefix = hash["NAME"] + ":"
+    return await withdraw_others(hash, "", ())
+
+
+async def resolved(hash, key):
+    """the problem doesn't exist (any more): like withdraw, but cheap enough
+    for every poll. It sends something only after a notification and once
+    after the start (a notification stored before a restart)"""
+    name = full_key(hash, key)
+    if name in _pending and _pending[name] is None:
+        return ""
+    return await withdraw(hash, key)
+
+
+async def withdraw_others(hash, prefix, keep):
+    """removes the notifications whose key starts with prefix except keep:
+    for keys which aren't known after a restart, e.g. warning ids"""
+    prefix = full_key(hash, prefix)
+    names = [full_key(hash, key) for key in keep]
     for key in _pending:
-        if key.startswith(prefix):
+        if key.startswith(prefix) and key not in names:
             _pending[key] = None
-    return await _send(hash, "withdraw " + encode({"prefix": prefix}))
+    return await _send(hash, "withdraw " + encode({"prefix": prefix, "keep": names}))
+
+
+def forget(name):
+    """the device was deleted, renamed or disabled: a notification device
+    which starts later doesn't get its notifications any more"""
+    for key in _pending:
+        if key.startswith(name + ":"):
+            _pending[key] = None
 
 
 async def login_failed(hash, service, relogin=None, message=None, _connection=True):
@@ -154,12 +179,7 @@ async def login_ok(hash, _connection=True):
 
         if connection.status(hash) != connection.ONLINE:
             await connection.update(hash, connection.ONLINE)
-    key = full_key(hash, "login")
-    # called after every successful request: withdraw once after start (a
-    # warning stored before a restart) and after each warning, not each time
-    if key in _pending and _pending[key] is None:
-        return ""
-    return await withdraw(hash, "login")
+    return await resolved(hash, "login")
 
 
 def pending():

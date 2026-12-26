@@ -44,7 +44,8 @@ class geosphere(generic.FhemModule):
         self._warn_status = None
         self._warn_loaded = 0
         self._warnings_unavailable = False
-        self._published = set()
+        # None: not known after the start
+        self._published = None
         self._state = {}
 
     # FHEM FUNCTION
@@ -498,6 +499,13 @@ class geosphere(generic.FhemModule):
 
     async def _update_notifications(self, warnings):
         current = set()
+        if self._published is None:
+            # warnings which ended while fhempy didn't run
+            keep = [f"warning_{w['id']}" for w in warnings]
+            await notify.withdraw_others(
+                self.hash, "warning_", keep if self._attr_notifications else []
+            )
+            self._published = set()
         if self._attr_notifications:
             now = datetime.now(timezone.utc)
             for warning in warnings:

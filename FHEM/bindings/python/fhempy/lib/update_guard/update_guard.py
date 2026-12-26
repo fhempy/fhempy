@@ -288,8 +288,8 @@ class update_guard(generic.FhemModule):
                 "notifications": {
                     "default": "on",
                     "options": "on,off",
-                    "help": "Result of each check in the notification center "
-                    "(and on phones with push).",
+                    "help": "Devices which don't work any more in the "
+                    "notification center (and on phones with push).",
                 },
             }
         )
@@ -666,32 +666,31 @@ class update_guard(generic.FhemModule):
             return False
 
     async def notify_result(self):
+        """devices with a problem; the notification is gone when all of them
+        work again or the next check starts"""
         check = self.check
-        if check is None or self._attr_notifications == "off":
-            return
-        phase = watch.phase(check)
         problems = self.problem_names()
-        key = [phase, *problems]
-        if phase == "checking" or key == check.get("notified"):
+        if not problems or self._attr_notifications == "off":
+            if check is not None:
+                check.pop("notified", None)
+            await notify.resolved(self.hash, "result")
+            return
+        key = ["problems", *problems]
+        if key == check.get("notified"):
             return
         check["notified"] = key
         name = self.hash["NAME"]
-        message = ""
         actions = []
-        if problems:
-            message = {lang: self.problem_lines(problems, lang) for lang in TEXTS}
-            if self.problem_fhempy_devices():
-                actions.append(
-                    notify.action(both("reconnect"), f"set {name} reconnect")
-                )
-            # going back asks first, on the device page
-            actions.append(notify.link(both("show"), f"?detail={name}"))
+        if self.problem_fhempy_devices():
+            actions.append(notify.action(both("reconnect"), f"set {name} reconnect"))
+        # going back asks first, on the device page
+        actions.append(notify.link(both("show"), f"?detail={name}"))
         await notify.publish(
             self.hash,
             "result",
             {lang: self.result_text(lang) for lang in TEXTS},
-            message,
-            level="warning" if problems else "info",
+            {lang: self.problem_lines(problems, lang) for lang in TEXTS},
+            level="warning",
             revision=f"{check['started']}:" + ",".join(key),
             actions=actions,
         )

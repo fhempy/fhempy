@@ -18,6 +18,8 @@ Every notification has
 
 Nothing is polled: the open FHEMWEB pages get every change right away over their existing connection.
 
+A notification disappears on its own as soon as its subject is done: the update is installed, the error is solved, the login works again. The same happens when its device is deleted, renamed or disabled.
+
 ## On the phone (optional)
 
 With a [push](../push/README.md) device new notifications are sent to the phones too, with the buttons:
@@ -57,6 +59,8 @@ await notify.publish(
 )
 await notify.withdraw(self.hash, "update")  # e.g. after the update
 ```
+
+Every notification needs a `withdraw` when its subject is done, also if that happened while fhempy didn't run. `await notify.resolved(self.hash, "offline")` is made for that: call it with every poll which works, it only sends something after a notification and once after the start. For keys which aren't known after a restart (e.g. warning ids) use `await notify.withdraw_others(self.hash, "warning_", current_keys)`.
 
 `notify.link(label, "?detail=<device>")` is a button which opens a page instead of running a command (FHEMWEB address starting with `?` or `/`, or `https://...`).
 

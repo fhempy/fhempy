@@ -1061,6 +1061,7 @@ class fhempy:
             await fhem.readingsSingleUpdate(
                 hash, "update_status", f"installed {package}", 1
             )
+            await fhem.update_installed()
             await self.restart(hash)
         finally:
             self._updating = False

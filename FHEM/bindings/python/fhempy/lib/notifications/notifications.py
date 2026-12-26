@@ -309,9 +309,16 @@ class notifications(generic.FhemModule):
 
     async def handle_global(self, device, reading, value):
         event, _, rest = str(value).partition(" ")
-        # notifications of a deleted device are gone with it
-        if event == "DELETED" and rest and " " not in rest:
-            await self.withdraw({"prefix": rest + ":"})
+        words = rest.split(" ")
+        # notifications of a deleted device are gone with it, a renamed one
+        # publishes under its new name (the buttons have the old one)
+        if (
+            (event == "DELETED" and rest and len(words) == 1)
+            or (event == "RENAMED" and len(words) == 2)
+            or (event == "ATTR" and words[1:] == ["disable", "1"])
+        ):
+            notify.forget(words[0])
+            await self.withdraw({"prefix": words[0] + ":"})
         elif event in ("ATTR", "DELETEATTR") and rest.startswith("global language"):
             await self.set_attr_language(self.hash)
 
@@ -486,7 +493,8 @@ class notifications(generic.FhemModule):
         key = str(data.get("key") or "")
         prefix = str(data.get("prefix") or "")
         if prefix:
-            keys = [k for k in self.items if k.startswith(prefix)]
+            keep = data.get("keep") or []
+            keys = [k for k in self.items if k.startswith(prefix) and k not in keep]
         else:
             keys = [key] if key in self.items else []
         if not keys:

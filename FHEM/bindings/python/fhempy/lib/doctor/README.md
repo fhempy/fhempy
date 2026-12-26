@@ -82,7 +82,7 @@ Nothing is polled. FHEM hands every log line to the device (`%logInform`, like t
 
 Readings: `state` (`ok`, `2 errors, 5 warnings`), `errors`, `warnings`, `infos`. A notify on `doctor:errors:.*` can send a push message.
 
-With a [notifications](../notifications/README.md) device, open errors also show up in the notification center: one entry "3 errors in FHEM" with the first five errors and a button to this page. When you dismiss it, it comes back as soon as a new error is found. It is removed when there are no errors left (fixed, marked as read or ignored).
+With a [notifications](../notifications/README.md) device, open errors also show up in the notification center: one entry "3 errors in FHEM" with the first five errors and a button to this page. When you dismiss it, it comes back as soon as a new error is found. Solving one of several errors doesn't bring it back. It is removed when there are no errors left (fixed, marked as read or ignored). Errors of the FHEM log leave the notification when they didn't come again for 24 hours, the list on this page keeps them.
 
 ## Commands
 
