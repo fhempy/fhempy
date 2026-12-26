@@ -681,6 +681,7 @@ def public(candidates):
         "deleted",
         "can_recreate",
         "replaces",
+        "setup_page",
     )
     result = []
     for c in candidates:

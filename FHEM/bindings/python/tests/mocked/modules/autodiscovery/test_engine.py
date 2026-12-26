@@ -724,6 +724,11 @@ sub main::addToDevAttrList { $main::known{$_[1]} = 1 }
 sub main::CallFn { push @log, "$_[1] $_[0]"; return undef }
 sub main::RemoveInternalTimer { push @log, "timers $_[0]{DEVICEID}" }
 sub main::removeFromNtfyHash { }
+sub main::setKeyValue { $main::kv{$_[0]} = $_[1]; return undef }
+sub main::getKeyValue { return (undef, $main::kv{$_[0]}) }
+sub main::toJSON { return JSON->new->canonical->allow_nonref->encode($_[0]) }
+sub main::CommandDeleteAttr { my ($d, $k) = split / /, $_[1];
+  push @log, "deleteattr $_[1]"; delete $main::attr{$d}{$k}; return undef }
 local $/; my $msg = JSON->new->allow_nonref->decode(<STDIN>);
 for my $cmd (@{$msg->{commands}}) {
   my $ret = eval $cmd; die $@ if $@; push @log, "ret $ret";
@@ -801,6 +806,46 @@ def test_switch_over_keeps_name_and_attributes():
     ) == ["ret nothing is no BOSEST device (anymore)"]
 
 
+def test_way_back_to_bosest():
+    from fhempy.lib.bose_soundtouch import discovery, progress
+
+    device_id, other = "A0B1C2D3E4F5", "112233445566"
+
+    def switch(name, value):
+        definition = f"fhempy bose_soundtouch {value}"
+        return [
+            engine_module.replace_cmd(name, "BOSEST", definition),
+            discovery.replaced_cmd(name, value),
+        ]
+
+    log = _perl_run(
+        [
+            *switch("kitchen", device_id),
+            progress.origin_cmd(device_id),
+            "$main::attr{kitchen}{local_cloud} = 'on'",
+            progress.main_missing_cmd(),
+            progress.back_cmd("kitchen", device_id),
+            progress.origin_cmd(device_id),
+            "join(',', sort keys %{$main::attr{kitchen}})",
+            # the main device is gone after the last speaker, but remembered
+            "$main::attr{bosest}{staticIPs} = '192.0.2.1'",
+            "$main::defs{kitchen}{DEVICEID} = 0; delete $main::defs{kitchen}",
+            *switch("bath", other),
+            progress.main_missing_cmd(),
+        ]
+    )
+    assert 'ret {"bosest":"yes","left":["bath"]}' in log
+    assert "ret exists" in log
+    # BOSEST doesn't take a speaker its main device ignores
+    back = log.index("deleteattr bosest ignoreDeviceIDs")
+    assert any(
+        line.startswith(f"define kitchen BOSEST {device_id}") for line in log[back:]
+    )
+    assert 'ret {"bosest":"no","left":["bath"]}' in log
+    assert "ret channel_07,myattr,room,userattr" in log
+    assert log[-1] == 'ret {"attr":{"staticIPs":"192.0.2.1"},"name":"bosest"}'
+
+
 def test_switch_over_keeps_readings_and_module_functions():
     log = _perl_run(
         [
@@ -848,7 +893,10 @@ async def test_old_module_device_is_offered_as_switch_over(engine, mocker):
     await engine.found(candidate, rule)
     found = engine.candidates["bose_soundtouch:A0B1C2D3E4F5"]
     assert found["replaces"] == "kitchen" and found["name"] == "kitchen"
-    assert await engine.create({"NAME": "ad"}, found["id"], "", {}) == ""
+    # clicked in two browsers at the same time: only one device
+    clicks = [engine.create({"NAME": "ad"}, found["id"], "", {}) for _ in range(2)]
+    assert await asyncio.gather(*clicks) == ["", ""]
+    assert len([c for c in commands if "kitchen_2" in c or "$def" in c]) == 1
     assert any(
         "CommandDefine(undef" in c and "fhempy bose_soundtouch A0B1C2D3E4F5" in c
         for c in commands

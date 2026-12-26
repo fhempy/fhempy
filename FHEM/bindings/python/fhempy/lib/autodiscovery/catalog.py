@@ -217,6 +217,8 @@ def candidate(entry, rule, values, source):
     for key in ("logo", "icon"):
         if entry.get(key):
             found[key] = entry[key]
+    if rule.get("setup_page"):
+        found["setup_page"] = rule["setup_page"]
     replaces = rule.get("replaces")
     if replaces and found["action"] == "define":
         # a device of an old FHEM module which the module replaces

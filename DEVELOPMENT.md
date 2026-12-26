@@ -110,6 +110,9 @@ its `manifest.json`. One rule or a list of rules:
   *Switch over*, name, attributes and readings stay. `lib/<module>/discovery.py` may have
   `release_cmd()` (Perl code which ends what the old device `$h` still has open) and
   `replaced_cmd(old_name, value)` (Perl code which cleans up afterwards)
+- `setup_page`: JavaScript file in `www/fhempy` of a module which needs some time after the
+  define. It sets `fhempySetupPages.<module> = function (element, device)`, which draws the
+  progress into the tile.
 
 A `search()` reports devices with `ctx.found(ip=..., title=..., <key>=...)`, helpers are
 `await ctx.udp_broadcast(port, payload, wait)`, `await ctx.udp_listen(ports, wait)` and

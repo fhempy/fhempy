@@ -107,6 +107,7 @@
      "{device_id}"
     ],
     "hint": "{hint}",
+    "setup_page": "bose_soundtouch.js",
     "replaces": {
      "type": "BOSEST",
      "internal": "DEVICEID",

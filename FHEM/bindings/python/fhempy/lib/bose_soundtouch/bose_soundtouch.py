@@ -10,6 +10,8 @@ module BOSEST, so notifies, DOIFs and dashboards keep working.
 """
 
 import asyncio
+import html
+import json
 import re
 import secrets
 import socket
@@ -21,7 +23,7 @@ import aiohttp
 
 from .. import fhem, generic, utils
 from ..core import tts
-from . import api, cloud, discovery, other_cloud
+from . import api, cloud, discovery, other_cloud, progress
 
 USAGE = (
     "Usage: define <name> fhempy bose_soundtouch <deviceID|IP>\n"
@@ -270,6 +272,9 @@ def local_ip_for(host):
 
 # seconds between mDNS searches for a speaker whose address doesn't answer
 SEARCH_EVERY = 600
+# after the restart: how often and every how many seconds the presets are read
+PRESET_CHECKS = 6
+PRESET_WAIT = 4
 # longest notify sound (the speaker reports when it ends)
 NOTIFY_SECONDS = 120
 
@@ -305,6 +310,10 @@ class bose_soundtouch(generic.FhemModule):
         self.zone = {"master": "", "members": []}
         self._setup_task = None
         self._setup_attempted = False
+        # steps of the switch over for the browser
+        self.progress = progress.Progress()
+        self._presets_before = set()
+        self._going_back = False
         self._errors = None
         self._restart_until = 0.0
         # mDNS search only now and then: it costs every device in the network
@@ -457,6 +466,8 @@ class bose_soundtouch(generic.FhemModule):
         for other in bose_soundtouch.speakers.values():
             if other is not self and hasattr(other, "hash"):
                 utils.create_background_task(other.update_set_config())
+                if other.progress.left:
+                    utils.create_background_task(other.update_origin())
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
@@ -485,6 +496,13 @@ class bose_soundtouch(generic.FhemModule):
         if command in TIMER_COMMANDS:
             return await self.timer_command(command, args[2:])
         return await super().Set(hash, args, argsh)
+
+    # FHEM FUNCTION
+    async def Get(self, hash, args, argsh):
+        # used by FHEMWEB, not listed: it's nothing for the user
+        if len(args) > 1 and args[1] == "setup_status":
+            return json.dumps(self.progress.status())
+        return await super().Get(hash, args, argsh)
 
     def set_attr_local_cloud(self, hash):
         if self.client is not None and self.info:
@@ -706,6 +724,14 @@ class bose_soundtouch(generic.FhemModule):
                 )
             },
         }
+        if self.progress.from_bosest:
+            set_config["back_to_bosest"] = {
+                "help": (
+                    "Defines the device again for the old FHEM module BOSEST, with "
+                    "the same name and attributes. The speaker gets the Bose "
+                    "addresses back and restarts once."
+                )
+            }
         set_config.update(self._tone_config())
         if self.capabilities.get("clockDisplay"):
             set_config["clock"] = {"args": ["value"], "options": "enable,disable"}
@@ -1576,11 +1602,71 @@ class bose_soundtouch(generic.FhemModule):
         return ""
 
     def set_local_cloud_setup(self, hash, params):
-        if self.client is None:
-            return "Speaker is not connected"
         self._setup_attempted = False
+        if self.client is None:
+            # not reachable: try it again right away, the rest follows
+            self.progress.set("connect")
+            self._restart_until = 0.0
+            self._errors.retry_now()
+            return ""
         self.start_cloud_setup(force=True)
         return ""
+
+    def set_back_to_bosest(self, hash, params):
+        if self._going_back:
+            return ""
+        self._going_back = True
+        # not a task of the device: it goes on after the Undefine
+        utils.create_background_task(self._back_to_bosest())
+        return ""
+
+    async def _back_to_bosest(self):
+        name = self.hash["NAME"]
+        self.progress.set("back")
+        if self._setup_task is not None:
+            self._setup_task.cancel()
+        try:
+            error = await self._define_bosest(name)
+        except Exception as exc:
+            self.logger.exception(f"{name}: back to BOSEST failed")
+            error = str(exc) or exc.__class__.__name__
+        if error:
+            self._going_back = False
+            self.progress.fail("back", str(error))
+
+    async def _define_bosest(self, name):
+        loaded = await fhem.sendCommandHash(self.hash, "LoadModule('BOSEST')")
+        if loaded != "BOSEST":
+            return "98_BOSEST.pm can't be loaded"
+        try:
+            if self.cloud_kind(await self._client().info()) == "fhempy":
+                await self._switch_urls(api.BOSE_URLS, "switched back to Bose")
+        except api.SoundTouchError as exc:
+            # the device goes back anyway, the speaker may be broken
+            self.logger.warning(f"{name}: the speaker keeps the cloud of fhempy: {exc}")
+        error = await progress.restore_main(self.hash)
+        if error:
+            return error
+        return await fhem.sendCommandHash(
+            self.hash, progress.back_cmd(name, self.device_id)
+        )
+
+    async def update_origin(self):
+        """was it a BOSEST device, and which speakers still are"""
+        answer = await fhem.sendCommandHash(
+            self.hash, progress.origin_cmd(self.device_id)
+        )
+        try:
+            origin = json.loads(answer)
+            left = list(origin["left"])
+            bosest = origin["bosest"] == "yes"
+        except (TypeError, ValueError, KeyError):
+            return
+        changed = bosest != self.progress.from_bosest
+        self.progress.left = left
+        self.progress.from_bosest = bosest
+        if changed:
+            await self.update_set_config()
 
     # -- connection ---------------------------------------------------------
 
@@ -1623,10 +1709,12 @@ class bose_soundtouch(generic.FhemModule):
                 self._errors.failed(f"SoundTouch {self.target} failed")
             self.client = None
             await fhem.readingsSingleUpdateIfChanged(self.hash, "presence", "offline", 1)
+            if self.progress.phase == "connect" and self.device_id:
+                await self.update_origin()
             delay = self._errors.next_delay(maximum=120)
             if asyncio.get_running_loop().time() < self._restart_until:
                 delay = 5  # the speaker restarts after the switch, back soon
-            await asyncio.sleep(delay)
+            await self._errors.wait(delay, maximum=delay)
 
     async def connect_and_listen(self):
         host = await self.resolve_host()
@@ -1649,6 +1737,7 @@ class bose_soundtouch(generic.FhemModule):
         await self.refresh_all()
         await fhem.readingsSingleUpdateIfChanged(self.hash, "presence", "online", 1)
         self._errors.success()
+        await self.update_origin()
         self.start_cloud_setup()
         try:
             await self.auto_add_dlna()
@@ -2003,6 +2092,7 @@ class bose_soundtouch(generic.FhemModule):
                 f"port {self._attr_cloud_port} is in use, set attribute cloud_port",
                 1,
             )
+            self.progress.fail("port", str(self._attr_cloud_port))
             raise api.SoundTouchError(
                 f"local cloud can't listen on port {self._attr_cloud_port}: {exc}"
             ) from exc
@@ -2019,6 +2109,8 @@ class bose_soundtouch(generic.FhemModule):
             pass
 
     def start_cloud_setup(self, force=False):
+        if self._going_back:
+            return
         if self._setup_task is not None and not self._setup_task.done():
             return
         self._setup_task = self.create_async_task(self.cloud_setup(force))
@@ -2042,6 +2134,8 @@ class bose_soundtouch(generic.FhemModule):
                 await self._switch_urls(api.BOSE_URLS, "switched back to Bose")
             else:
                 await self._setup_state("off")
+            self.progress.started = False
+            self.progress.set("off")
             return
 
         if marge == urls["margeServerUrl"] and not force:
@@ -2061,9 +2155,12 @@ class bose_soundtouch(generic.FhemModule):
                 "failed: the speaker did not keep the new addresses, "
                 "try set local_cloud_setup"
             )
+            self.progress.fail("not_kept")
             return
 
         self._setup_attempted = True
+        self.progress.start()
+        self._presets_before = set()
         try:
             await self._setup_state("saving presets")
             account = info["account"]
@@ -2073,19 +2170,45 @@ class bose_soundtouch(generic.FhemModule):
             await self._remember(client, info, account)
             await self._setup_state("switching over")
             await self._switch_urls(urls, "speaker restarts")
+            self.progress.set("restart")
         except api.SoundTouchError as exc:
             self.logger.warning(f"Switching {self.hash['NAME']} to the local cloud failed: {exc}")
             await self._setup_state(f"failed: {exc}")
+            self.progress.fail("error", str(exc))
 
     async def _setup_done(self, client, info):
         await self._set_other_cloud(None)
+        if self.progress.phase in ("restart", "check"):
+            self.progress.set("check")
+            await self._setup_state("checking presets")
+            await self._check_presets(client)
         await self._remember(client, info)
         note = self._cloud_note
         await self._setup_state(f"done, but: {note}" if note else "done")
+        await self.update_origin()
+        if self.progress.phase != "done":
+            self.progress.set("done")
+        self.progress.note = note or ""
+
+    async def _check_presets(self, client):
+        """The speaker reads its presets from fhempy after the restart, that
+        takes a few seconds"""
+        missing = self._presets_before
+        for attempt in range(PRESET_CHECKS):
+            if attempt:
+                await asyncio.sleep(PRESET_WAIT)
+            missing = self._presets_before - set(await client.presets())
+            if not missing:
+                break
+        self.progress.presets = {
+            "saved": len(self._presets_before),
+            "missing": len(missing),
+        }
 
     async def _take_over(self, found, force, own_url):
         """True if the speaker may be switched over from the other cloud"""
         if force:
+            self.progress.start()
             await self._setup_state(f"undoing the changes of {other_cloud.summary(found)}")
             self._cloud_note = await other_cloud.undo(
                 self.session, found, self.device_id, self.host, own_url
@@ -2102,11 +2225,13 @@ class bose_soundtouch(generic.FhemModule):
                 "the USB stick with remote_services, restart the speaker, then "
                 "set local_cloud_setup (fhempy removes the file)"
             )
+            self.progress.fail("other_cloud", other_cloud.summary(found))
             return False
         await self._setup_state(
             f"waiting: {other_cloud.summary(found)} is still active, "
             "take over on the device page or with set local_cloud_setup"
         )
+        self.progress.set("waiting", detail=other_cloud.summary(found))
         return False
 
     async def _set_other_cloud(self, found):
@@ -2121,16 +2246,26 @@ class bose_soundtouch(generic.FhemModule):
     # FHEM FUNCTION
     async def FW_detailFn(self, hash, args, argsh):
         page = await super().FW_detailFn(hash, args, argsh)
-        if not self.other_cloud:
-            return page
-        box = other_cloud.detail_html(self.other_cloud, hash["NAME"], self.german)
+        box = self.setup_html(hash["NAME"])
+        if self.other_cloud:
+            box += other_cloud.detail_html(self.other_cloud, hash["NAME"], self.german)
         return box + (page or "")
+
+    def setup_html(self, name):
+        """steps of the switch over, empty as long as there is nothing to tell"""
+        values = html.escape(json.dumps([name, self.progress.status()]), quote=True)
+        return (
+            f"<div id='fhempyBoseSetup' data-setup='{values}'></div><script>"
+            "jQuery.getScript(FW_root+'/fhempy/bose_soundtouch.js',function(){"
+            "fhempyBoseSetup.page('#fhempyBoseSetup')})</script>"
+        )
 
     async def _remember(self, client, info, account=None):
         account = account or info["account"]
         if not api.ACCOUNT_ID.match(account or ""):
             return
         presets = await client.presets()
+        self._presets_before = self._presets_before or set(presets)
         recents = await client.recents()
         info = dict(info, ip=self.host, device_id=self.device_id)
         self.cloud.store.add_device(account, info, presets, recents, self.sources)

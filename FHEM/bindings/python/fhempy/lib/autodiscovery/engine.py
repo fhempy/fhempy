@@ -28,6 +28,7 @@ from zeroconf import IPVersion
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo
 
 from .. import fhem, utils
+from ..core.replace_device import replace_cmd
 from ..core.ssdp import ssdp
 from ..core.zeroconf import zeroconf
 from . import catalog
@@ -102,52 +103,6 @@ def legacy_cmd(legacy):
         "next if (($main::defs{$d}{TYPE} // '') ne $t);; "
         "return $d if ((($main::defs{$d}{$i} // '') =~ tr/A-Z/a-z/r) eq $v);; "
         "} return '';;"
-    )
-
-
-def replace_cmd(old, legacy_type, definition, release=""):
-    """Perl code which removes the device old of the old module and defines
-    it again with the same name: definition is everything after the name.
-    release: Perl code of the module which ends what the old device ($h)
-    still has open, run once it's gone. Returns an error or ''.
-
-    There is no DELETED event as with the delete command: structure,
-    readingsGroup and LightScene would drop the device from their
-    definition. Attributes and readings stay. The attributes are set before
-    the define, so the module finds them, and once more with the attr command
-    because FHEM prepares some of them (userReadings, event-on-...). The new
-    module isn't asked about each one (it isn't loaded yet, FHEM would freeze
-    for seconds per attribute). If the define fails, the old device is
-    defined again."""
-    return (
-        f"my $o = {fhem.perlString(old)};; "
-        f"my $t = {fhem.perlString(legacy_type)};; "
-        f"my $def = {fhem.perlString(definition)};; "
-        "my $h = $main::defs{$o};; "
-        'return "$o is no $t device (anymore)" '
-        "if (!$h || ($h->{TYPE} // '') ne $t);; "
-        "my %attrs = %{$main::attr{$o} // {}};; "
-        "my $r = CallFn($o, 'UndefFn', $h, $o);; return $r if ($r);; "
-        "RemoveInternalTimer($h);; removeFromNtfyHash($o);; "
-        "delete $main::defs{$o};; delete $main::attr{$o};; "
-        f"{release} "
-        "my $set = sub { my ($d, $io) = @_;; "
-        "my %n = map { $_ => $attrs{$_} } "
-        "grep { $io || $_ ne 'IODev' } keys %attrs;; "
-        "$main::attr{$o} = { %n };; "
-        'my $e = CommandDefine(undef, "$o $d");; return $e if ($e);; '
-        "my $x = $main::defs{$o};; "
-        "$x->{READINGS}{$_} //= $h->{READINGS}{$_} "
-        "foreach (keys %{$h->{READINGS} // {}});; "
-        "local $main::modules{$x->{TYPE}}{AttrFn} = undef;; "
-        "foreach my $k (sort { ($b eq 'userattr') <=> ($a eq 'userattr') "
-        "|| $a cmp $b } keys %n) { "
-        'CommandAttr(undef, "-silent $o $k $n{$k}");; '
-        "$main::attr{$o}{$k} = $n{$k};; "
-        "} return '';; };; "
-        "$r = $set->($def, 0);; return '' if (!$r);; "
-        "my $e = $set->(join(' ', $t, grep { defined } $h->{DEF}), 1);; "
-        'return $e ? "$r, $o could not be restored: $e" : $r;;'
     )
 
 
@@ -235,6 +190,8 @@ class Engine:
         self._popup_task = None
         self._mdns_pending = set()
         self._background = set()
+        # candidate id: running create()
+        self._creating = {}
         self.ble_state = "off"
         self.running = False
         self.mqtt = MqttDiscovery(self)
@@ -858,7 +815,18 @@ class Engine:
         await self._notify_frontends()
 
     async def create(self, hash, candidate_id, name, params):
-        """Creates the device, returns an error text or ''."""
+        """Creates the device, returns an error text or ''. A second click
+        meanwhile (e.g. in another browser) gets the result of the first."""
+        running = self._creating.get(candidate_id)
+        if running is None:
+            running = asyncio.ensure_future(
+                self._create(hash, candidate_id, name, params)
+            )
+            self._creating[candidate_id] = running
+            running.add_done_callback(lambda _: self._creating.pop(candidate_id, None))
+        return await asyncio.shield(running)
+
+    async def _create(self, hash, candidate_id, name, params):
         candidate = self.candidates.get(candidate_id)
         if candidate is None:
             return f"Device {candidate_id} isn't found (anymore)"
@@ -873,6 +841,9 @@ class Engine:
         for i in range(len(candidate["params"])):
             if params.get(i):
                 args.append(params[i])
+        # the old device may have been renamed or defined again since the last
+        # check, a second device with another name would be created then
+        await self.find_legacy(candidate)
         if candidate["action"] == "callback":
             ret = await candidate["create"]()
         elif candidate["action"] == "set":

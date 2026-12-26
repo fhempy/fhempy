@@ -243,6 +243,11 @@ async def test_define_reads_speaker_and_switches_to_local_cloud(speaker):
         await wait_for(lambda: reading("cloud_setup") == "done")
         assert reading("state") == "playing"
         assert reading("presence") == "online"
+        # steps for the browser
+        await wait_for(lambda: module.progress.phase == "done")
+        status = json.loads(await module.Get(hash, ["x", "setup_status"], {}))
+        assert (status["done"], status["visible"]) == (4, True)
+        assert status["presets"] == {"saved": 2, "missing": 0}
 
         # the local cloud gives the speaker its presets back
         async with aiohttp.ClientSession() as session:
@@ -920,3 +925,60 @@ async def test_bosest_speakers_without_mdns_are_found(mocker):
     await discovery.search(ctx)
     assert ctx.found.call_args.kwargs["ip"] == "192.0.2.5"
     assert ctx.found.call_args.kwargs["device_id"] == DEVICE_ID
+
+
+def test_progress_explains_what_went_wrong(mocker):
+    from fhempy.lib.bose_soundtouch import progress as progress_module
+
+    clock = mocker.patch.object(progress_module.time, "monotonic", return_value=1000.0)
+    steps = progress_module.Progress()
+    # not switched over in this run: nothing on the device page
+    assert steps.status()["phase"] == "connect" and not steps.status()["visible"]
+    clock.return_value += progress_module.CONNECT_TIME + 1
+    assert steps.status()["error"] == "offline" and not steps.status()["visible"]
+
+    steps.start()
+    steps.set("restart")
+    assert (steps.status()["phase"], steps.status()["done"]) == ("restart", 2)
+    clock.return_value += progress_module.RESTART_TIME + 1
+    status = steps.status()
+    assert (status["phase"], status["error"], status["done"]) == ("failed", "not_back", 2)
+    # plugged in again: it goes on by itself
+    steps.set("check")
+    assert steps.status()["phase"] == "check"
+    steps.fail("not_kept")
+    assert (steps.status()["done"], steps.status()["error"]) == (3, "not_kept")
+    steps.set("done")
+    assert steps.status()["visible"]
+    clock.return_value += progress_module.SHOW_RESULT + 1
+    assert not steps.status()["visible"]
+
+
+@pytest.mark.asyncio
+async def test_back_to_bosest(speaker, mocker):
+    from fhempy.lib import fhem
+
+    module, hash = await define(free_tcp_port())
+    commands = []
+
+    async def answer(hash, command, *args, **kwargs):
+        commands.append(command)
+        if "LoadModule" in command:
+            return "BOSEST"
+        if "left =>" in command:
+            return '{"bosest":"yes","left":["bath"]}'
+        return "exists" if "my @m" in command else ""
+
+    try:
+        mocker.patch.object(fhem, "sendCommandHash", answer)
+        await wait_for(lambda: module.progress.phase == "done", timeout=20)
+        await wait_for(lambda: module.progress.from_bosest)
+        assert module.progress.status()["left"] == ["bath"]
+        speaker.rebooted.clear()
+        assert await module.Set(hash, ["x", "back_to_bosest"], {}) == ""
+        await wait_for(lambda: any(f"BOSEST {DEVICE_ID}" in c for c in commands))
+        # the speaker got the Bose addresses back
+        assert speaker.rebooted.is_set()
+        assert "bose.com" in speaker.urls["margeServerUrl"]
+    finally:
+        await module.Undefine(hash)
