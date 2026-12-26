@@ -7,7 +7,8 @@ use strict;
 use warnings;
 
 use JSON;
-use Time::HiRes qw(time);
+use Scalar::Util ();
+use Time::HiRes qw(time clock_gettime CLOCK_PROCESS_CPUTIME_ID);
 
 use Color;
 
@@ -222,6 +223,12 @@ fhempy_setEventDevices($$)
 
   if (!defined($devspec) || $devspec eq "") {
     setDisableNotifyFn($hash, 1);
+    return undef;
+  }
+  if ($hash->{".eventStats"}) {
+    # the doctor counts the events of all devices: only what is sent changes
+    $hash->{".eventStatsNotifyDev"} = $devspec;
+    $hash->{".eventStatsForward"} = { map { $_ => 1 } devspec2array($devspec) };
     return undef;
   }
   setDisableNotifyFn($hash, 0);
@@ -754,6 +761,7 @@ fhempy_setEventStats($$)
   if (!$hash->{".eventStats"}) {
     $hash->{".eventStats"} = {};
     $hash->{".eventStatsStart"} = gettimeofday();
+    $hash->{".eventBursts"} = {};
     setNotifyDev($hash, undef);
     setDisableNotifyFn($hash, 0);
   }
@@ -771,6 +779,7 @@ fhempy_stopEventStats($)
   my $before = delete $hash->{".eventStatsNotifyDev"} // "";
   delete $hash->{".eventStats"};
   delete $hash->{".eventStatsStart"};
+  delete $hash->{".eventBursts"};
   if (%$forward) {
     setNotifyDev($hash, $before);
   } else {
@@ -787,6 +796,8 @@ fhempy_countEvents($$$)
   my $devName = $dev->{NAME};
   my $forward = $hash->{".eventStatsForward"}{$devName} ? 1 : 0;
   return $forward if ($devName eq "global" || $dev->{TEMPORARY});
+  my $now = gettimeofday();
+  fhempy_countBurst($hash->{".eventBursts"}{$devName} //= {}, scalar(@{$events}), $now);
   my $stats = ($hash->{".eventStats"}{$devName} //= {});
   foreach my $event (@{$events}) {
     next if (!defined($event));
@@ -801,7 +812,40 @@ fhempy_countEvents($$$)
   return $forward;
 }
 
-# counted so far: {seconds => ..., devices => {device => {reading => [events, repeated]}}},
+# Many events of a device in one go (less than a second between them) are a
+# burst, which keeps FHEM busy for a moment. Counted with the seconds since
+# the last one (up to 2 minutes), so the doctor finds devices which send
+# everything every few seconds.
+sub
+fhempy_countBurst($$$)
+{
+  my ($burst, $count, $now) = @_;
+  if (!defined($burst->{last}) || $now - $burst->{last} > 1 || $now < $burst->{last}) {
+    $burst->{start} = $now;
+    $burst->{now} = 0;
+  }
+  $burst->{last} = $now;
+  my $before = $burst->{now};
+  $burst->{now} += $count;
+  # events of one burst from which on it counts
+  my $min = 10;
+  return undef if ($burst->{now} < $min);
+  if ($before >= $min) {
+    $burst->{events} += $count;
+    return undef;
+  }
+  $burst->{events} += $burst->{now};
+  $burst->{bursts}++;
+  if (defined($burst->{previous})) {
+    my $interval = int($burst->{start} - $burst->{previous} + 0.5);
+    $burst->{intervals}{$interval}++ if ($interval >= 0 && $interval <= 120);
+  }
+  $burst->{previous} = $burst->{start};
+  return undef;
+}
+
+# counted so far: {seconds => ..., devices => {device => {reading => [events, repeated]}},
+# bursts => {device => {bursts => ..., events => ..., intervals => {seconds => count}}}},
 # $reset starts counting again (the last values are kept)
 sub
 fhempy_eventStats($;$)
@@ -825,9 +869,237 @@ fhempy_eventStats($;$)
     }
     $devices{$d} = \%counted if (%counted);
   }
+  my %bursts;
+  foreach my $d (keys %{$hash->{".eventBursts"}}) {
+    my $burst = $hash->{".eventBursts"}{$d};
+    if ($burst->{bursts}) {
+      $bursts{$d} = { bursts => $burst->{bursts}, events => $burst->{events},
+                      intervals => { %{$burst->{intervals} // {}} } };
+      delete @$burst{qw(bursts events intervals)} if ($reset);
+    }
+    delete $hash->{".eventBursts"}{$d} if ($reset && !$defs{$d});
+  }
   my $seconds = $now - $hash->{".eventStatsStart"};
   $hash->{".eventStatsStart"} = $now if ($reset);
-  return { seconds => $seconds, devices => \%devices };
+  return { seconds => $seconds, devices => \%devices, bursts => \%bursts };
+}
+
+# Called by the doctor: finds out for $seconds what causes load spikes in FHEM
+# (more than 45 % of a core within 100 ms, enough for the ondemand governor
+# to raise the clock). Meanwhile CallFn, DoTrigger and HandleTimeout of
+# fhem.pl are wrapped (a few microseconds per call), afterwards the original
+# functions are back and the reading spikes_measured of $name tells it.
+# A spike belongs to the device which started it: its timer or, for data from
+# an IO device or a network connection, the first device with an event.
+our (%fhempy_spikes, %fhempy_spikesOrig);
+my $fhempy_spikeWindow = 0.1;
+my $fhempy_spikeLimit = 0.45;
+
+sub
+fhempy_measureSpikes($$)
+{
+  my ($name, $seconds) = @_;
+  return "Unknown device $name" if (!defined($defs{$name}));
+  return "running" if ($fhempy_spikes{active});
+  my $cpu = eval { clock_gettime(CLOCK_PROCESS_CPUTIME_ID) };
+  return "CPU time not available" if (!defined($cpu) || $cpu < 0);
+  my $now = Time::HiRes::time();
+  %fhempy_spikes = (active => 1, name => $name, until => $now + $seconds, pid => $$,
+                    start => $now, window => $now, cpu0 => $cpu, last => $cpu,
+                    origin => "", fixed => 0, worker => "", spikes => 0, web => 0,
+                    causes => {}, byOrigin => {}, byWorker => {});
+  my %wrappers = (CallFn => \&fhempy_spikeCallFn, DoTrigger => \&fhempy_spikeDoTrigger,
+                  HandleTimeout => \&fhempy_spikeHandleTimeout);
+  no strict "refs";
+  no warnings qw(redefine prototype);
+  foreach my $fn (keys %wrappers) {
+    $fhempy_spikesOrig{$fn} = \&{"main::$fn"};
+    # called through a closure: a reload of this file keeps working
+    my $wrapper = $wrappers{$fn};
+    my $new = sub { return $wrapper->(@_) };
+    &Scalar::Util::set_prototype($new, prototype($fhempy_spikesOrig{$fn}));
+    $fhempy_spikes{wrapper}{$fn} = $new;
+    *{"main::$fn"} = $new;
+  }
+  return undef;
+}
+
+# result of the last measurement: {seconds, cpu (% of a core), spikes, web
+# (spikes because of open pages), causes => {device => {spikes, ms, workers =>
+# {device => ms}}}}, "" is FHEM itself
+sub
+fhempy_spikeResult()
+{
+  return $fhempy_spikes{result};
+}
+
+sub
+fhempy_spikesActive()
+{
+  return $fhempy_spikes{active} && $$ == $fhempy_spikes{pid};
+}
+
+# charges the CPU time since the last call to what ran until now
+sub
+fhempy_spikeTick()
+{
+  my $s = \%fhempy_spikes;
+  my $cpu = clock_gettime(CLOCK_PROCESS_CPUTIME_ID);
+  my $used = $cpu - $s->{last};
+  $s->{last} = $cpu;
+  $s->{byOrigin}{$s->{origin}}{$s->{worker}} += $used;
+  my $now = Time::HiRes::time();
+  my $wall = $now - $s->{window};
+  return if ($wall >= 0 && $wall < $fhempy_spikeWindow);
+
+  my ($sum, $web, %origins) = (0, 0);
+  foreach my $origin (keys %{$s->{byOrigin}}) {
+    foreach my $worker (keys %{$s->{byOrigin}{$origin}}) {
+      my $time = $s->{byOrigin}{$origin}{$worker};
+      $sum += $time;
+      if ($origin eq "FHEMWEB" || $worker eq "FHEMWEB") {
+        $web += $time;
+      } else {
+        $origins{$origin} += $time;
+      }
+    }
+  }
+  # the window may end long after the work: what follows is only waiting
+  my $limit = $fhempy_spikeLimit * $fhempy_spikeWindow;
+  if ($sum >= $limit) {
+    $s->{spikes}++;
+    if ($sum - $web < $limit) {
+      # only because of an open page
+      $s->{web}++;
+    } else {
+      my ($cause) = sort { $origins{$b} <=> $origins{$a} } grep { $_ ne "" } keys %origins;
+      $cause = "" if (!defined($cause) || $origins{$cause} < $sum / 4);
+      my $c = ($s->{causes}{$cause} //= { spikes => 0, ms => 0, workers => {} });
+      $c->{spikes}++;
+      $c->{ms} += $sum * 1000;
+      my $workers = $s->{byOrigin}{$cause};
+      $c->{workers}{$_} += $workers->{$_} * 1000 foreach (keys %$workers);
+    }
+  }
+  $s->{byOrigin} = {};
+  $s->{window} = $now;
+}
+
+sub
+fhempy_spikeRun($$$$$)
+{
+  my ($origin, $worker, $fn, $want, $args) = @_;
+  fhempy_spikeTick();
+  my @ret;
+  {
+    # back to the caller also when FHEM code dies
+    local $fhempy_spikes{origin} = $origin;
+    local $fhempy_spikes{worker} = $worker;
+    if ($want) { @ret = $fn->(@$args) } else { $ret[0] = $fn->(@$args) }
+    fhempy_spikeTick() if (fhempy_spikesActive());
+  }
+  return $want ? @ret : $ret[0];
+}
+
+# connections and IO devices only pass on data of other devices
+sub
+fhempy_spikeOrigin($)
+{
+  my ($hash) = @_;
+  my $type = $hash->{TYPE} // "";
+  return "FHEMWEB" if ($type eq "FHEMWEB");
+  return "" if ($hash->{TEMPORARY} || $hash->{Clients} || $type eq "BindingsIo" ||
+                ($modules{$type} && $modules{$type}{Clients}));
+  return $hash->{NAME} // "";
+}
+
+sub
+fhempy_spikeCallFn
+{
+  my ($d, $n) = @_;
+  my $orig = $fhempy_spikesOrig{CallFn};
+  return $orig->(@_) if (!fhempy_spikesActive() || !defined($d) || !$defs{$d} || !$defs{$d}{TYPE} ||
+                         !$modules{$defs{$d}{TYPE}}{$n});
+  my $origin = $fhempy_spikes{origin};
+  $origin = fhempy_spikeOrigin($defs{$d}) if ($origin eq "");
+  my $worker = $defs{$d}{TYPE} eq "FHEMWEB" ? "FHEMWEB" : $defs{$d}{TEMPORARY} ? "" : $d;
+  return fhempy_spikeRun($origin, $worker, $orig, wantarray, \@_);
+}
+
+sub
+fhempy_spikeDoTrigger
+{
+  my ($d) = @_;
+  my $orig = $fhempy_spikesOrig{DoTrigger};
+  return $orig->(@_) if (!fhempy_spikesActive() || !defined($d) || !$defs{$d});
+  my $origin = $fhempy_spikes{origin} ne "" ? $fhempy_spikes{origin} : $defs{$d}{TEMPORARY} ? "" : $d;
+  return fhempy_spikeRun($origin, "", $orig, wantarray, \@_);
+}
+
+sub
+fhempy_spikeHandleTimeout
+{
+  my $orig = $fhempy_spikesOrig{HandleTimeout};
+  return $orig->(@_) if (!fhempy_spikesActive());
+  my $now = Time::HiRes::time();
+  if ($now >= $fhempy_spikes{until}) {
+    fhempy_spikeFinish();
+    return $orig->(@_);
+  }
+  my @wrapped;
+  fhempy_spikeWrapTimer($now, \@wrapped);
+  my @ret = wantarray ? $orig->(@_) : scalar($orig->(@_));
+  $_->[0]{FN} = $_->[1] foreach (@wrapped);
+  return wantarray ? @ret : $ret[0];
+}
+
+# Several timers can be due at once, each one belongs to its own device. Only
+# the very next one is wrapped, so RemoveInternalTimer still finds the others.
+sub
+fhempy_spikeWrapTimer($$)
+{
+  my ($now, $wrapped) = @_;
+  our @intAtA;
+  my $at = $intAtA[0];
+  return if (!$at || !$at->{FN} || !$at->{TRIGGERTIME} || $at->{TRIGGERTIME} > $now);
+  my $arg = $at->{ARG};
+  my $dev;
+  if (ref($arg)) {
+    $dev = eval { $arg->{NAME} // $arg->{hash}{NAME} };
+  } elsif (defined($arg) && $arg =~ /^(?:\w+:)?([\w.]+)/) {
+    $dev = $1;
+  }
+  my $hash = defined($dev) ? $defs{$dev} : undef;
+  my $origin = $hash ? fhempy_spikeOrigin($hash) : "";
+  my $fn = $at->{FN};
+  push(@$wrapped, [$at, $fn]);
+  $at->{FN} = sub {
+    no strict "refs";
+    my @args = @_;
+    fhempy_spikeRun($origin, $origin, sub { &{$fn}(@args) }, 0, []);
+    fhempy_spikeWrapTimer($now, $wrapped) if (fhempy_spikesActive());
+  };
+}
+
+sub
+fhempy_spikeFinish()
+{
+  fhempy_spikeTick();
+  my $s = \%fhempy_spikes;
+  $s->{active} = 0;
+  {
+    no strict "refs";
+    no warnings qw(redefine prototype);
+    foreach my $fn (keys %fhempy_spikesOrig) {
+      # wrapped once more by somebody else: stays, it only passes on now
+      *{"main::$fn"} = $fhempy_spikesOrig{$fn} if (\&{"main::$fn"} == $s->{wrapper}{$fn});
+    }
+  }
+  my $seconds = Time::HiRes::time() - $s->{start};
+  $s->{result} = { seconds => $seconds, spikes => $s->{spikes}, web => $s->{web}, causes => $s->{causes},
+                   cpu => ($s->{last} - $s->{cpu0}) / $seconds * 100 };
+  my $hash = $defs{$s->{name}};
+  readingsSingleUpdate($hash, "spikes_measured", $s->{spikes}, 1) if ($hash);
 }
 
 # What the doctor needs to know before it leaves out repeated events of

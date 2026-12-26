@@ -73,6 +73,9 @@ sub BindingsIo_octetsData($) {
   } elsif ($ref eq "" && defined($data)) {
     # numbers stay numbers (a regex match would make them strings)
     return $data if (!(B::svref_2object(\$data)->FLAGS & B::SVp_POK));
+    # also numbers which were written to the log or a string before, a new
+    # string would get quotes in JSON (fhempy doesn't find awaitId "4")
+    return $data if ($data !~ m/[^\x00-\x7F]/);
     return BindingsIo_toOctets($data);
   }
   return $data;
@@ -89,8 +92,9 @@ sub BindingsIo_encodeJson($) {
 
 sub BindingsIo_decodeJson($) {
   my ($str) = @_;
-  # FHEM expects UTF-8 bytes
+  # FHEM expects UTF-8 bytes, characters with attr global encoding unicode
   $str = Encode::encode("UTF-8", $str) if utf8::is_utf8($str);
+  $str = Encode::decode("UTF-8", $str) if ($main::unicodeEncoding);
   return $json_codec->decode($str);
 }
 
@@ -435,10 +439,10 @@ BindingsIo_writeAll($$) {
 }
 
 # like DevIo_SimpleWrite of a websocket text message, but sent completely
+# $msg: UTF-8 bytes of BindingsIo_encodeJson
 sub
 BindingsIo_SimpleWrite($$) {
   my ($hash, $msg) = @_;
-  $msg = Encode::encode('UTF-8', $msg) if ($main::unicodeEncoding);
   return BindingsIo_writeFrame($hash, 0x1, $msg);
 }
 

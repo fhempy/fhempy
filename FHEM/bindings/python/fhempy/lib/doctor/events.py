@@ -11,6 +11,11 @@ counts every hour and keeps the last 24 hours (top list). A reading is
 only offered if nothing which reacts on events of the device uses it: rules
 (DOIF, notify, watchdog ...) which name it, or name the device without a
 reading, or whose regexp matches it. Pure functions, doctor.py talks to FHEM.
+
+event-on-change-reading .* doesn't help for devices which send a time stamp or
+the signal strength with every message (last_seen, linkquality of Zigbee2MQTT):
+these always change. They are taken out of the attribute, so they are still
+updated but create no events.
 """
 
 import datetime
@@ -43,6 +48,13 @@ REPEAT_MEANS_SOMETHING = re.compile(
     r"last_?cmd)$",
     re.IGNORECASE,
 )
+# readings which are different in nearly every message without the device having
+# changed: time of the message and signal strength
+MESSAGE_READINGS = ("last_seen", "elapsed", "linkquality")
+# events per hour of these readings from which a device is listed
+MIN_MESSAGES_PER_HOUR = 60
+# FHEM: all readings only send events on changes
+ALL_ON_CHANGE = ".*"
 # not devices of the home
 SKIP_TYPES = {
     "DOIF",
@@ -110,9 +122,21 @@ TEXTS = {
         "used_by": " (verwendet in {u})",
         "more": "… und {n} weitere Geräte",
         "done": "Event-Diät aktiv für {n} Geräte",
-        "done_help": "Bei diesen Geräten kommen Events nur noch bei Änderungen: "
-        "{l}. Rückgängig stellt die alten Attribute wieder her.",
+        "done_help": "Bei diesen Geräten kommen Events nur noch bei Änderungen, "
+        "die etwas sagen: {l}. Rückgängig stellt die alten Attribute wieder her.",
         "measured": "Gezählt in den letzten {h} Stunden (Stand {t}).",
+        "messages": "{n} Geräte senden trotz event-on-change-reading bei jeder "
+        "Nachricht Events",
+        "messages_help": "{r} ändern sich mit jeder Nachricht, deshalb hilft "
+        "„event-on-change-reading .*“ dort nicht. Danach werden diese Werte "
+        "weiter aktualisiert, lösen aber kein Event mehr aus. Alles andere "
+        "meldet sich wie bisher bei jeder Änderung. Danach „Jetzt speichern“.",
+        "message": "{d}: ≈ {e} Events/Stunde nur durch {r}",
+        "message_help": "{r} ändern sich mit jeder Nachricht, deshalb hilft "
+        "„event-on-change-reading .*“ hier nicht. Keine Regel verwendet sie. Neu "
+        "ist {a}: die Werte werden weiter aktualisiert, lösen aber kein Event "
+        "mehr aus. Alles andere bleibt, wie es ist.",
+        "message_logged": "Fehlt danach im Log: {l}.",
     },
     "EN": {
         "summary": "{n} devices often send the same value again "
@@ -133,9 +157,21 @@ TEXTS = {
         "used_by": " (used in {u})",
         "more": "… and {n} more devices",
         "done": "Event diet active for {n} devices",
-        "done_help": "These devices only send events on changes: {l}. Undo "
-        "restores the old attributes.",
+        "done_help": "These devices only send events on changes that matter: "
+        "{l}. Undo restores the old attributes.",
         "measured": "Counted in the last {h} hours (as of {t}).",
+        "messages": "{n} devices send events with every message despite "
+        "event-on-change-reading",
+        "messages_help": "{r} change with every message, so "
+        "“event-on-change-reading .*” doesn't help there. Afterwards these "
+        "values are still updated but create no events any more. Everything "
+        "else is reported on every change as before. Save afterwards.",
+        "message": "{d}: ≈ {e} events/hour only because of {r}",
+        "message_help": "{r} change with every message, so "
+        "“event-on-change-reading .*” doesn't help here. No rule uses them. New "
+        "is {a}: the values are still updated but create no events any more. "
+        "Everything else stays as it is.",
+        "message_logged": "Missing in the log afterwards: {l}.",
     },
 }
 
@@ -205,6 +241,29 @@ def total_per_hour(stats):
         if isinstance(c, (list, tuple)) and c
     )
     return events * 3600.0 / seconds
+
+
+def message_candidates(stats, infos=None):
+    """[{"name", "readings": {reading: events per hour}}]: devices whose
+    MESSAGE_READINGS create many events with a new value, most first"""
+    seconds = float((stats or {}).get("seconds") or 0)
+    if seconds < 60:
+        return []
+    factor = 3600.0 / seconds
+    result = []
+    for name, readings in ((stats or {}).get("devices") or {}).items():
+        info = (infos or {}).get(name) or {}
+        if info.get("TYPE") in SKIP_TYPES or info.get("TOOL"):
+            continue
+        found = {
+            r: readings[r][0] * factor
+            for r in MESSAGE_READINGS
+            if r in readings and readings[r][1] < readings[r][0] / 2
+        }
+        if sum(found.values()) >= MIN_MESSAGES_PER_HOUR:
+            result.append({"name": name, "readings": found})
+    result.sort(key=lambda c: (-sum(c["readings"].values()), c["name"].lower()))
+    return result
 
 
 # --- who uses the events --------------------------------------------------------
@@ -340,6 +399,7 @@ def add_bucket(buckets, stats, now):
                 "end": now.isoformat(timespec="seconds"),
                 "seconds": seconds,
                 "devices": (stats or {}).get("devices") or {},
+                "bursts": (stats or {}).get("bursts") or {},
             }
         )
     limit = now - datetime.timedelta(seconds=KEEP_SECONDS)
@@ -349,23 +409,70 @@ def add_bucket(buckets, stats, now):
     return buckets
 
 
+def _add_events(devices, bucket):
+    for name, readings in (bucket.get("devices") or {}).items():
+        target = devices.setdefault(name, {})
+        for reading, counts in (readings or {}).items():
+            try:
+                events, repeated = int(counts[0]), int(counts[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            entry = target.setdefault(reading, [0, 0])
+            entry[0] += events
+            entry[1] += repeated
+
+
+def _add_bursts(bursts, bucket):
+    for name, burst in (bucket.get("bursts") or {}).items():
+        total = bursts.setdefault(name, {"bursts": 0, "events": 0, "intervals": {}})
+        total["bursts"] += int(burst.get("bursts") or 0)
+        total["events"] += int(burst.get("events") or 0)
+        for interval, count in (burst.get("intervals") or {}).items():
+            before = total["intervals"].get(interval, 0)
+            total["intervals"][interval] = before + int(count)
+
+
 def aggregate(buckets, current=None):
     """the counts of all buckets (and what FHEM counted since) as one"""
     devices = {}
+    bursts = {}
     seconds = 0.0
     for bucket in list(buckets or []) + ([current] if current else []):
         seconds += float(bucket.get("seconds") or 0)
-        for name, readings in (bucket.get("devices") or {}).items():
-            target = devices.setdefault(name, {})
-            for reading, counts in (readings or {}).items():
-                try:
-                    events, repeated = int(counts[0]), int(counts[1])
-                except (TypeError, ValueError, IndexError):
-                    continue
-                entry = target.setdefault(reading, [0, 0])
-                entry[0] += events
-                entry[1] += repeated
-    return {"seconds": seconds, "devices": devices}
+        _add_events(devices, bucket)
+        _add_bursts(bursts, bucket)
+    return {"seconds": seconds, "devices": devices, "bursts": bursts}
+
+
+def checked_devices(found, checked):
+    """candidates with what check_device found out about their readings"""
+    devices = []
+    for c in found:
+        result = checked.get(c["name"])
+        if result is None:
+            continue
+        offered = set(c["readings"])
+        devices.append(
+            dict(
+                c,
+                safe=[r for r in result["safe"] if r in offered],
+                risky={r: u for r, u in result["risky"].items() if r in offered},
+                logged=result["logged"],
+                listens=result["listens"],
+            )
+        )
+    return devices
+
+
+def message_plans(noisy, data):
+    """message_candidates whose attribute can leave the readings out"""
+    result = []
+    for c in noisy:
+        device = data["devices"].get(c["name"])
+        plan = device and plan_messages(device, data["users"])
+        if plan:
+            result.append(dict(plan, name=c["name"], rates=c["readings"]))
+    return result
 
 
 def top_readings(counts, limit=TOP):
@@ -435,6 +542,37 @@ def plan_attrs(eocr, eour, readings):
     return new_eocr, new_eour
 
 
+def plan_messages(data, users_map):
+    """data: the device from fhempy_eventUsers -> {"eocr": new
+    event-on-change-reading without MESSAGE_READINGS, "readings", "logged"},
+    None if the attribute isn't .* or rules use the readings. Without the
+    attribute every reading creates events anyway, that is the event diet."""
+    items = split_attr(data.get("eocr"))
+    if ALL_ON_CHANGE not in items:
+        return None
+    present = [r for r in MESSAGE_READINGS if r in (data.get("readings") or {})]
+    checked = check_device(data, present, users_map)
+    named = set()
+    for user in _users(data, users_map):
+        # a log which asks for the reading wants it
+        if user.get("TYPE") in LOG_USERS:
+            source = f"{user.get('DEF')} {user.get('REGEXP')}"
+            named.update(r for r in present if r in source)
+    readings = [
+        r
+        for r in checked["safe"]
+        if r not in named and not _forced(data.get("eour"), r) and r not in items
+    ]
+    if not readings:
+        return None
+    others = "(?!" + "|".join(f"{r}$" for r in readings) + ").*"
+    return {
+        "eocr": ",".join(others if i == ALL_ON_CHANGE else i for i in items),
+        "readings": readings,
+        "logged": checked["logged"],
+    }
+
+
 # --- findings -------------------------------------------------------------------
 
 
@@ -502,6 +640,74 @@ def findings(report, applied, lang, infos=None):
                 ),
                 "fixes": [{"fix": "events_undo:all", "label": "eventsUndoAll"}],
                 "links": [_link(n, infos) for n in names],
+            }
+        )
+    return result
+
+
+def message_devices(report, applied, covered):
+    """devices of the report whose readings create events for nothing, without
+    the readings which are taken care of elsewhere (covered)"""
+    result = []
+    for d in (report or {}).get("messages", []):
+        if d["name"] in (applied or {}):
+            continue
+        rates = {
+            r: e
+            for r, e in d["rates"].items()
+            if r in d["readings"] and r not in covered
+        }
+        if sum(rates.values()) >= MIN_MESSAGES_PER_HOUR:
+            result.append(dict(d, rates=rates))
+    return result
+
+
+def message_findings(devices, lang, infos=None):
+    """devices: message_devices()"""
+    result = []
+    if len(devices) > 1:
+        names = dict.fromkeys(r for d in devices for r in d["readings"])
+        lines = [
+            f"{_label(d['name'], infos)}: {number(sum(d['rates'].values()), lang)}/h"
+            for d in devices[MAX_FINDINGS:]
+        ]
+        result.append(
+            {
+                "id": "messages",
+                "level": "info",
+                "kind": "events",
+                "title": text(lang, "messages", n=len(devices)),
+                "detail": "\n".join(lines),
+                "help": text(lang, "messages_help", r=", ".join(names)),
+                "fixes": [{"fix": "messages:all", "label": "messagesAll"}],
+                "links": [_link(d["name"], infos) for d in devices[:MAX_FINDINGS]],
+            }
+        )
+    for d in devices[:MAX_FINDINGS]:
+        name = d["name"]
+        help_ = text(lang, "message_help", r=", ".join(d["readings"]), a=d["eocr"])
+        if d["logged"]:
+            help_ += " " + text(lang, "message_logged", l=", ".join(d["logged"]))
+        result.append(
+            {
+                "id": f"messages:{name}",
+                "level": "info",
+                "kind": "events",
+                "device": name,
+                "title": text(
+                    lang,
+                    "message",
+                    d=_label(name, infos),
+                    e=number(sum(d["rates"].values()), lang),
+                    r=", ".join(d["rates"]),
+                ),
+                "detail": "",
+                "help": help_,
+                "fixes": [
+                    {"fix": f"messages:{name}", "label": "messages"},
+                    {"open": name},
+                ],
+                "links": [_link(name, infos)],
             }
         )
     return result

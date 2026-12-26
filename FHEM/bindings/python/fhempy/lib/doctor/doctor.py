@@ -21,6 +21,8 @@ import re
 import socket
 import time
 
+import aiohttp
+
 from .. import fhem, generic, utils
 from ..core import notify
 from . import (
@@ -29,8 +31,11 @@ from . import (
     events,
     history,
     json_backend,
+    load,
     plots,
     presence,
+    shelly,
+    spikes,
     storage,
     sysmon,
     zigbee,
@@ -74,6 +79,7 @@ NOTIFY_LOG_HOURS = 24
 # readings which show that an error of a device or rule is solved
 SOLVED_READINGS = ("connection", "error")
 HISTORY_SAVE_DELAY = 60
+NOTHING_TO_CHANGE = "nothing to change"
 # log messages remembered as read
 MAX_LOG_READ = 500
 # seconds the attributes of switched PRESENCE devices are tried (fhempy
@@ -150,6 +156,23 @@ class doctor(generic.FhemModule):
         self.zigbee_applied = {}
         self.zigbee_pending = {}
         self.zigbee_errors = {}
+        # Shellys found by their MQTT topics {MAC: ...}, changed ones {MAC:
+        # {"device", "ip", "old", "new"}} and why a change failed
+        self.shellies = {}
+        self.shelly_applied = {}
+        self.shelly_errors = {}
+        self._shelly_lock = asyncio.Lock()
+        # cloud devices turned off because they also exist locally {name: old
+        # value of the attribute disable}
+        self.twin_applied = {}
+        self.twin_errors = {}
+        self.twin_users = {}
+        # the governor holds the highest clock long (load.ondemand)
+        self.ondemand = None
+        # load spikes per device: the last measurement, end of the running one
+        self.spike_report = None
+        self.spikes_until = 0
+        self._spike_task = None
         # installation of Cpanel::JSON::XS (json_backend)
         self.json_xs_running = False
         self.json_xs_error = ""
@@ -189,6 +212,10 @@ class doctor(generic.FhemModule):
                     "help": "Evaluates the events counted so far now (top "
                     "list, readings which repeat the same value)."
                 },
+                "spikes_measure": {
+                    "help": "Measures for 5 minutes which devices cause load "
+                    "spikes in FHEM."
+                },
                 "delete": {
                     "args": ["name"],
                     "help": "Deletes a device or rule which is unused for "
@@ -207,6 +234,11 @@ class doctor(generic.FhemModule):
                     "no rule uses), events_undo:<device> or events_undo:all, "
                     "zigbee:<bridge>/<setting> or zigbee:<bridge>/all (settings "
                     "of Zigbee2MQTT), zigbee_undo:<bridge>, "
+                    "messages:<device> or messages:all (no events for readings "
+                    "which change with every message), shelly:<MAC> or "
+                    "shelly:all (send all values every 5 minutes), shelly_undo, "
+                    "twin:<device> (turn off a cloud device which also exists "
+                    "locally), twin_undo, "
                     "remove_env:<group> (Python environment of fhempy modules "
                     "without devices).",
                 },
@@ -230,6 +262,11 @@ class doctor(generic.FhemModule):
                 "events": {
                     "args": [],
                     "help": "Top list of the events of the last 24 hours as JSON.",
+                },
+                "spikes": {
+                    "args": [],
+                    "help": "Devices which caused load spikes in FHEM during "
+                    "the last measurement as JSON.",
                 },
                 "history_detail": {
                     "args": ["unit", "key"],
@@ -275,6 +312,12 @@ class doctor(generic.FhemModule):
                     "options": "0,1",
                     "help": "1: FHEM counts the events of all devices (top "
                     "list, readings which repeat the same value).",
+                },
+                "spike_stats": {
+                    "default": "1",
+                    "options": "0,1",
+                    "help": "1: FHEM measures every 6 hours for 5 minutes "
+                    "which devices cause load spikes.",
                 },
             }
         )
@@ -353,11 +396,17 @@ class doctor(generic.FhemModule):
         self.sysmon_applied = applied if isinstance(applied, dict) else {}
         applied = data.get("zigbee_applied")
         self.zigbee_applied = applied if isinstance(applied, dict) else {}
+        applied = data.get("shelly_applied")
+        self.shelly_applied = applied if isinstance(applied, dict) else {}
+        applied = data.get("twin_applied")
+        self.twin_applied = applied if isinstance(applied, dict) else {}
         stored = self._read_json(self.events_path())
         buckets = stored.get("buckets")
         self.event_buckets = buckets if isinstance(buckets, list) else []
         report = stored.get("report")
         self.event_report = report if isinstance(report, dict) else None
+        report = stored.get("spikes")
+        self.spike_report = report if isinstance(report, dict) else None
 
     def events_path(self):
         return self.data_path()[: -len(".json")] + "_events.json"
@@ -384,6 +433,8 @@ class doctor(generic.FhemModule):
                 "presence_applied": self.presence_applied,
                 "sysmon_applied": self.sysmon_applied,
                 "zigbee_applied": self.zigbee_applied,
+                "shelly_applied": self.shelly_applied,
+                "twin_applied": self.twin_applied,
             },
             ensure_ascii=False,
         )
@@ -425,6 +476,8 @@ class doctor(generic.FhemModule):
         self.create_async_task(self.check_loop, restart=True)
         self._event_task = self.create_async_task(self.event_loop, restart=True)
         self.create_async_task(self.plot_loop, restart=True)
+        self.create_async_task(self.shelly_loop, restart=True)
+        self._spike_task = self.create_async_task(self.spike_loop, restart=True)
 
     async def sample_storage(self):
         """whether a disk started or stopped being low"""
@@ -588,11 +641,16 @@ class doctor(generic.FhemModule):
 
     # --- events -------------------------------------------------------------
 
+    async def handle_own_event(self, reading):
+        if reading == "log_new":
+            await self.add_log(await self.log_new())
+            await self.publish()
+        elif reading == "spikes_measured":
+            await self.spikes_measured()
+
     async def handle_event(self, device, reading, value):
         if device == self.hash["NAME"]:
-            if reading == "log_new":
-                await self.add_log(await self.log_new())
-                await self.publish()
+            await self.handle_own_event(reading)
             return
         if device != "global":
             if reading in ("zigbee_settings", "zigbee_settings_error"):
@@ -702,7 +760,8 @@ class doctor(generic.FhemModule):
             self.mark_tools(infos)
             found = events.candidates(total, infos)[: events.MAX_DEVICES]
             top = events.top_readings(total)
-            names = sorted({c["name"] for c in found} | {row[0] for row in top})
+            noisy = events.message_candidates(total, infos)[: events.MAX_DEVICES]
+            names = sorted({c["name"] for c in found + noisy} | {row[0] for row in top})
             data = await self.fetch_event_users(names)
             checked = {}
             for name in names:
@@ -711,23 +770,6 @@ class doctor(generic.FhemModule):
                     continue
                 readings = sorted(device.get("readings") or {})
                 checked[name] = events.check_device(device, readings, data["users"])
-            devices = []
-            for c in found:
-                if c["name"] not in checked:
-                    continue
-                result = checked[c["name"]]
-                offered = set(c["readings"])
-                devices.append(
-                    dict(
-                        c,
-                        safe=[r for r in result["safe"] if r in offered],
-                        risky={
-                            r: u for r, u in result["risky"].items() if r in offered
-                        },
-                        logged=result["logged"],
-                        listens=result["listens"],
-                    )
-                )
             factor = 3600.0 / total["seconds"] if total["seconds"] else 0
             rows = []
             for name, reading, count, repeated in top:
@@ -752,7 +794,9 @@ class doctor(generic.FhemModule):
                     c[0] for r in total["devices"].values() for c in r.values()
                 ),
                 "total_per_hour": events.total_per_hour(total),
-                "devices": devices,
+                "devices": events.checked_devices(found, checked),
+                "messages": events.message_plans(noisy, data),
+                "bursts": load.bursts(total, infos),
                 "top": rows,
             }
             await self.save_events()
@@ -760,7 +804,11 @@ class doctor(generic.FhemModule):
 
     async def save_events(self):
         text = json.dumps(
-            {"buckets": self.event_buckets, "report": self.event_report},
+            {
+                "buckets": self.event_buckets,
+                "report": self.event_report,
+                "spikes": self.spike_report,
+            },
             ensure_ascii=False,
             separators=(",", ":"),
         )
@@ -782,7 +830,7 @@ class doctor(generic.FhemModule):
         wanted = {d["name"]: d for d in report.get("devices", [])}
         names = [n for n in names if n in wanted and n not in self.event_applied]
         if not names:
-            return "nothing to change"
+            return NOTHING_TO_CHANGE
         data = await self.fetch_event_users(names)
         errors = []
         for name in names:
@@ -821,6 +869,46 @@ class doctor(generic.FhemModule):
         await self.check(names)
         return "\n".join(errors)
 
+    def message_devices(self):
+        """devices whose readings change with every message, without those
+        which Zigbee2MQTT doesn't send any more (soon)"""
+        covered = zigbee.covered_readings(
+            self.zigbee_bridges, self.zigbee_usage, self.ignored | self.read
+        )
+        return events.message_devices(self.event_report, self.event_applied, covered)
+
+    async def apply_messages(self, target):
+        """no events for readings which change with every message, checked
+        right before against FHEM; undo is the one of the event diet"""
+        names = [d["name"] for d in self.message_devices()]
+        if target != "all":
+            names = [n for n in names if n == target]
+        if not names:
+            return NOTHING_TO_CHANGE
+        data = await self.fetch_event_users(names)
+        errors = []
+        for name in names:
+            device = data["devices"].get(name)
+            plan = device and events.plan_messages(device, data["users"])
+            if not plan:
+                continue
+            error = await self.set_attr_quietly(
+                name, "event-on-change-reading", plan["eocr"]
+            )
+            if error:
+                errors.append(f"{name}: {error}")
+                continue
+            self.event_applied[name] = {
+                "eocr": device.get("eocr", ""),
+                "eour": device.get("eour", ""),
+                "readings": plan["readings"],
+                "time": events.now_text(),
+            }
+            self.logger.info(f"{name}: no events for {', '.join(plan['readings'])}")
+        await self.save()
+        await self.check(names)
+        return "\n".join(errors)
+
     async def undo_events(self, names):
         errors = []
         for name in names:
@@ -837,6 +925,189 @@ class doctor(generic.FhemModule):
         await self.save()
         await self.check(names)
         return "\n".join(errors)
+
+    # --- Shelly: period of all values -----------------------------------------
+
+    async def shelly_loop(self):
+        await asyncio.sleep(shelly.DELAY)
+        while not self._stopping:
+            await self.check_shellies()
+            await asyncio.sleep(shelly.INTERVAL)
+
+    async def check_shellies(self):
+        """asks the Shellys FHEM knows how often they send everything"""
+        async with self._shelly_lock:
+            answer = await fhem.sendCommandHash(self.hash, shelly.QUERY)
+            entries = shelly.addresses(self._json(answer, {}))
+            found = {}
+            if entries:
+                async with aiohttp.ClientSession() as session:
+                    found = await shelly.scan(session, entries)
+                await self.shelly_users(found)
+            if self._stopping or found == self.shellies:
+                return
+            self.shellies = found
+            # changed by hand since
+            for mac, old in list(self.shelly_applied.items()):
+                if mac in found and found[mac]["period"] != old["new"]:
+                    del self.shelly_applied[mac]
+        await self.check([])
+
+    async def shelly_users(self, found):
+        """what uses the measured values of the Shellys: rules reacting on
+        them and fhempy devices naming the Shelly (appliance_monitor ...)"""
+        names = sorted({n for s in found.values() for n in s["devices"]})
+        data = await self.fetch_event_users(names)
+        for entry in found.values():
+            used = set()
+            for name in entry["devices"]:
+                device = data["devices"].get(name)
+                if device is None:
+                    continue
+                measured = [
+                    r for r in device.get("readings") or {} if shelly.MEASURED.search(r)
+                ]
+                checked = events.check_device(device, measured, data["users"])
+                for users in checked["risky"].values():
+                    used.update(users)
+                used.update(
+                    u["NAME"]
+                    for u in data["users"].values()
+                    if u.get("TYPE") == "fhempy"
+                    and checks.uses(str(u.get("DEF") or ""), name)
+                )
+            entry["used"] = sorted(used)
+
+    async def change_shelly(self, session, mac, ip, period, lang):
+        """error or ''"""
+        try:
+            if not await shelly.change(session, ip, mac, period):
+                return shelly.text(lang, "ignored")
+        except TimeoutError:
+            return shelly.text(lang, "gone", ip=ip)
+        except shelly.ShellyError as exc:
+            self.logger.info(f"Shelly {ip} not changed: {exc}")
+            return shelly.text(lang, "gone", ip=ip)
+        return ""
+
+    async def apply_shelly(self, target):
+        lang = await self.language()
+        macs = shelly.suggested(self.shellies, self.shelly_applied)
+        if target == "all":
+            macs = shelly.safe(self.shellies, self.shelly_applied)
+        elif target in macs:
+            macs = [target]
+        else:
+            return NOTHING_TO_CHANGE
+        async with self._shelly_lock, aiohttp.ClientSession() as session:
+            for mac in macs:
+                entry = self.shellies[mac]
+                error = await self.change_shelly(
+                    session, mac, entry["ip"], shelly.PERIOD, lang
+                )
+                if error:
+                    self.shelly_errors[mac] = error
+                    continue
+                self.shelly_errors.pop(mac, None)
+                self.shelly_applied[mac] = {
+                    "device": entry["devices"][0],
+                    "ip": entry["ip"],
+                    "old": entry["period"],
+                    "new": shelly.PERIOD,
+                }
+                entry["period"] = shelly.PERIOD
+        await self.save()
+        await self.check([])
+        return ""
+
+    async def undo_shelly(self):
+        lang = await self.language()
+        async with self._shelly_lock, aiohttp.ClientSession() as session:
+            for mac, old in list(self.shelly_applied.items()):
+                # the address may have changed since
+                ip = (self.shellies.get(mac) or old)["ip"]
+                error = await self.change_shelly(session, mac, ip, old["old"], lang)
+                if error:
+                    self.shelly_errors[mac] = error
+                    continue
+                self.shelly_errors.pop(mac, None)
+                del self.shelly_applied[mac]
+                if mac in self.shellies:
+                    self.shellies[mac]["period"] = old["old"]
+        await self.save()
+        await self.check([])
+        return ""
+
+    # --- the same Tuya device twice -------------------------------------------
+
+    async def twin_usage(self, found):
+        """{name: what uses it} of the devices which could be turned off, {}
+        if FHEM didn't answer: then nothing is offered"""
+        names = [t["name"] for t in found]
+        if not names:
+            return {}
+        answer = await fhem.sendCommandHash(self.hash, load.usage_command(names))
+        named = self._json(answer, None)
+        if not isinstance(named, dict):
+            return {}
+        data = await self.fetch_event_users(names)
+        return {
+            n: load.twin_usage(n, named, data) for n in names if n in data["devices"]
+        }
+
+    async def twin_findings(self, infos, lang, full):
+        # turned on again or deleted by hand since
+        for name in list(self.twin_applied):
+            if str((infos.get(name) or {}).get("disable", "0")) != "1":
+                del self.twin_applied[name]
+        found = load.twins(infos)
+        # FHEM looks through all definitions and attributes: not after every
+        # change, the button asks again anyway
+        if full or {t["name"] for t in found} - set(self.twin_users):
+            self.twin_users = await self.twin_usage(found)
+        return load.twin_findings(
+            found,
+            self.twin_users,
+            self.twin_applied,
+            lang,
+            infos,
+            self.twin_errors,
+        )
+
+    async def apply_twin(self, name):
+        """turns the cloud device off, only if nothing uses it right now and
+        the other one still works"""
+        await self.check()
+        found = [t for t in load.twins(self._devices or {}) if t["name"] == name]
+        usage = await self.twin_usage(found)
+        if name not in usage or usage[name]["used"]:
+            return NOTHING_TO_CHANGE
+        error = await self.set_attr_quietly(name, "disable", "1")
+        if error:
+            self.twin_errors[name] = error
+        else:
+            self.twin_errors.pop(name, None)
+            # was off or not set, the same for FHEM
+            self.twin_applied[name] = ""
+            self.logger.info(f"{name}: turned off, same device as {found[0]['keep']}")
+        await self.save()
+        await self.check([name])
+        return ""
+
+    async def undo_twins(self):
+        names = list(self.twin_applied)
+        for name in names:
+            error = await self.set_attr_quietly(
+                name, "disable", self.twin_applied[name]
+            )
+            if error:
+                self.twin_errors[name] = error
+            else:
+                self.twin_errors.pop(name, None)
+                del self.twin_applied[name]
+        await self.save()
+        await self.check(names)
+        return ""
 
     # --- PRESENCE -> bt_presence / arp_presence -------------------------------
 
@@ -1158,6 +1429,76 @@ class doctor(generic.FhemModule):
         await self.evaluate_events(reset=False)
         return ""
 
+    # --- load spikes per device ------------------------------------------------
+
+    async def spike_loop(self):
+        await asyncio.sleep(spikes.DELAY)
+        while not self._stopping and str(self._attr_spike_stats) == "1":
+            await self.measure_spikes()
+            await asyncio.sleep(spikes.INTERVAL)
+
+    def set_attr_spike_stats(self, hash):
+        if self._stopping or self.checked is None:
+            return
+        if self._spike_task is not None:
+            self._spike_task.cancel()
+        self._spike_task = self.create_async_task(self.spike_loop, restart=True)
+
+    async def measure_spikes(self):
+        """FHEM measures and sets the reading spikes_measured at the end"""
+        name = fhem.perlString(self.hash["NAME"])
+        cmd = (
+            "defined(&fhempy_measureSpikes) ? "
+            f"(fhempy_measureSpikes({name}, {spikes.MEASURE}) // 'ok') : 'old'"
+        )
+        result = str(await fhem.sendCommandHash(self.hash, cmd))
+        if result == "ok":
+            self.spikes_until = time.time() + spikes.MEASURE
+        elif result != "running":
+            self.logger.info(f"Load spikes can't be measured: {result}")
+            return f"Load spikes can't be measured: {result}"
+        # the page shows that it is running
+        await self.publish()
+        return ""
+
+    async def spikes_measured(self):
+        cmd = (
+            "defined(&fhempy_spikeResult) ? to_json(fhempy_spikeResult() // {}) : '{}'"
+        )
+        result = self._json(await fhem.sendCommandHash(self.hash, cmd), {})
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        self.spikes_until = 0
+        report = spikes.report(result, now)
+        if report is None:
+            return
+        self.spike_report = report
+        await self.save_events()
+        await self.check([])
+
+    async def set_spikes_measure(self, hash, params):
+        return await self.measure_spikes()
+
+    async def get_spikes(self, hash, params):
+        lang = await self.language()
+        last = self.spike_report or {}
+        rows = spikes.rows(
+            last, spikes.covered(self.findings), self._devices or {}, lang
+        )
+        return dumps(
+            {
+                "lang": lang,
+                "on": str(self._attr_spike_stats) == "1",
+                # seconds until the running measurement ends
+                "running": max(0, round(self.spikes_until - time.time())),
+                "measured": last.get("measured", ""),
+                "seconds": last.get("seconds", 0),
+                "cpu": last.get("cpu", 0),
+                "spikes": last.get("spikes", 0),
+                "web": last.get("web", 0),
+                "top": rows,
+            }
+        )
+
     # --- settings of Zigbee2MQTT ----------------------------------------------
 
     async def zigbee_findings(self, data, infos, lang):
@@ -1310,6 +1651,7 @@ class doctor(generic.FhemModule):
             " $r{$d} = {NAME => $d, TYPE => $h->{TYPE},"
             " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''), STATE => ($h->{STATE} // ''),"
             " alias => AttrVal($d, 'alias', ''), disable => AttrVal($d, 'disable', 0),"
+            " DEVICEID => (!ref($h->{DEVICEID}) ? $h->{DEVICEID} : undef),"
             " presence => ($h->{TYPE} eq 'PRESENCE' ? +{map { $_ => ($h->{$_} // '') }"
             " qw(MODE ADDRESS INTERVAL_NORMAL INTERVAL_PRESENT)} : undef),"
             " sysmon => ($h->{TYPE} eq 'SYSMON' ? +{(map { $_ => ($h->{$_} // '') }"
@@ -1392,9 +1734,11 @@ class doctor(generic.FhemModule):
             )
             findings += await self.zigbee_findings(data, infos, lang)
             findings += checks.module_findings(self.envs, used_types, lang)
+            findings += events.message_findings(self.message_devices(), lang, infos)
             findings += events.findings(
                 self.event_report, self.event_applied, lang, infos
             )
+            findings += await self.load_findings(infos, lang, changed is None)
             # switched devices which were deleted or changed by hand since
             for name in list(self.presence_applied):
                 info = infos.get(name)
@@ -1412,6 +1756,9 @@ class doctor(generic.FhemModule):
             findings += sysmon.findings(
                 infos, self.sysmon_applied, lang, self.sysmon_errors
             )
+            findings += spikes.findings(
+                self.spike_report, spikes.covered(findings), lang, infos
+            )
             self.findings = findings
             history.add_open(self.history, findings, datetime.datetime.now())
             self.history_changed()
@@ -1424,6 +1771,28 @@ class doctor(generic.FhemModule):
             self.checked = time.time()
             await self.watch_errors()
             await self.publish()
+
+    async def load_findings(self, infos, lang, full):
+        """what makes FHEM or the CPU busy for a moment again and again"""
+        if full:
+            self.ondemand = await utils.run_blocking(functools.partial(load.ondemand))
+        for found in (self.shellies, self.shelly_applied):
+            for mac, entry in list(found.items()):
+                names = entry.get("devices") or [entry["device"]]
+                if not any(n in infos for n in names):
+                    del found[mac]
+        own = {n for s in self.shellies.values() for n in s["devices"]}
+        return [
+            *shelly.findings(
+                self.shellies, self.shelly_applied, lang, infos, self.shelly_errors
+            ),
+            *load.burst_findings(
+                (self.event_report or {}).get("bursts"), own, lang, infos
+            ),
+            *await self.twin_findings(infos, lang, full),
+            *load.bosest_findings(infos, lang),
+            *load.ondemand_findings(self.ondemand, lang),
+        ]
 
     async def watch_errors(self):
         """events of the devices with errors: a solved one is gone right
@@ -1614,6 +1983,7 @@ class doctor(generic.FhemModule):
         await self.check()
         # takes longer, the page gets the result with the next version
         self.create_async_task(self.check_plots())
+        self.create_async_task(self.check_shellies())
         return ""
 
     async def set_ignore(self, hash, params):
@@ -1805,6 +2175,24 @@ class doctor(generic.FhemModule):
             else:
                 names = [target]
             return await self.apply_events(names)
+        if fix.startswith("messages:"):
+            return await self.apply_messages(fix[len("messages:") :])
+        if fix.startswith(shelly.PREFIX):
+            return await self.apply_shelly(fix[len(shelly.PREFIX) :])
+        if fix == "shelly_undo":
+            return await self.undo_shelly()
+        if fix.startswith(load.TWIN):
+            return await self.apply_twin(fix[len(load.TWIN) :])
+        if fix == "twin_undo":
+            return await self.undo_twins()
+        if fix in ("shelly_keep", "twin_keep"):
+            if fix == "shelly_keep":
+                self.shelly_applied = {}
+            else:
+                self.twin_applied = {}
+            await self.save()
+            await self.check([])
+            return ""
         if fix.startswith("events_undo:"):
             target = fix[len("events_undo:") :]
             names = list(self.event_applied) if target == "all" else [target]
@@ -1857,6 +2245,8 @@ class doctor(generic.FhemModule):
         if fix == "events_measure":
             await self.evaluate_events(reset=False)
             return ""
+        if fix == "spikes_measure":
+            return await self.measure_spikes()
         if fix.startswith("log:"):
             for key in [k for k in self.log_groups if checks.log_id(k) == fix]:
                 self.remember_read(key, self.log_groups.pop(key)["last"])
