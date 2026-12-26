@@ -19,11 +19,14 @@ import time
 from .. import fhem, generic, utils
 from ..core import fhemweb
 from ..fhem_modules import UPDATE_HINT
-from . import classify, story, why
+from . import classify, search, story, why
 from .store import CARRY_DAYS, Store, day_of, day_start
 
 FLUSH_INTERVAL = 60
 READINGS_INTERVAL = 60
+# the reading last_story tells open pages about new events, at most once in
+# this time (s)
+STORY_DELAY = 2
 CLEANUP_INTERVAL = 6 * 3600
 # seconds between two chunks of the cleanup
 CLEANUP_PAUSE = 0.05
@@ -35,7 +38,12 @@ INFO_RELOAD_DELAY = 5
 # story readings changing more often become tech (not security/presence,
 # their repeats are bundled)
 FREQUENT_PER_HOUR = 60
+# they are shown again when they didn't change that often for this long (s)
+FREQUENT_QUIET = 3 * 86400
 DEFAULT_DAYS = 7
+# get find: entries by default and at most
+FIND_ENTRIES = 100
+FIND_MAX_ENTRIES = 2000
 MAX_DAYS = 31
 # get history: at most this many events are read one by one for more than a
 # week, hourly values otherwise
@@ -47,6 +55,8 @@ CARRY_SECONDS = CARRY_DAYS * 86400
 # FHEM is frozen while it waits for the answer of a get: an answer not ready
 # after this long is prepared in the background (s), see answer
 ANSWER_WAIT = 0.3
+# longest wait of other modules for a prepared answer (s)
+COMPLETE_TIMEOUT = 60
 # prepared answers of ranges up to now are this old at most (s), older ranges
 # only change with the rules or the cleanup
 ANSWER_MAX_AGE = 60
@@ -181,7 +191,8 @@ class timeline(generic.FhemModule):
         self._hourly = {}
         self._hidden = collections.Counter()
         self._recent = {}
-        self._frequent = set()
+        # (device, reading) -> when it last changed too often
+        self._frequent = {}
         self._hidden_rules = set()
         self._show_rules = set()
         self._flush_lock = asyncio.Lock()
@@ -191,6 +202,7 @@ class timeline(generic.FhemModule):
         self._story_today = 0
         self._hidden_today = 0
         self._last_story = ""
+        self._story_task = None
         self._open_error = None
         # get key -> (time prepared, end of the range, JSON answer)
         self._answers = collections.OrderedDict()
@@ -250,6 +262,14 @@ class timeline(generic.FhemModule):
                     },
                     "help": "Timeline as JSON, from/to as YYYY-MM-DD "
                     "(default: last 7 days). Used by the detail page.",
+                },
+                "find": {
+                    "args": ["limit", "text"],
+                    "text": True,
+                    "help": "Newest entries (at most limit) of the whole story "
+                    "which match all words of the text, e.g. <code>100 terrace "
+                    "door open</code>, as JSON like entries. Used by the search of "
+                    "the detail page.",
                 },
                 "trends": {
                     "args": ["day"],
@@ -474,7 +494,7 @@ class timeline(generic.FhemModule):
             if words[2] in INFO_ATTRS:
                 self.schedule_reload()
 
-    def layer_of(self, device, reading, value, info):
+    def layer_of(self, ts, device, reading, value, info):
         if matches(self._hidden_rules, device, reading, value):
             return classify.TECH, classify.DEVICES
         layer, category = classify.classify(info, reading, value)
@@ -482,32 +502,57 @@ class timeline(generic.FhemModule):
             if layer != classify.STORY and category == classify.DEVICES:
                 category = classify.device_category(info)
             return classify.STORY, category
-        if layer == classify.STORY and (device, reading) in self._frequent:
+        # security and presence: their repeats are bundled
+        if (
+            layer == classify.STORY
+            and category not in (classify.SECURITY, classify.PRESENCE)
+            and self.check_frequent(ts, device, reading)
+        ):
             return classify.TECH, category
         return layer, category
 
-    def check_frequent(self, ts, device, reading, category):
-        if category in (classify.SECURITY, classify.PRESENCE):
-            return False
-        recent = self._recent.setdefault((device, reading), collections.deque())
+    def check_frequent(self, ts, device, reading):
+        """counts the changes of a story reading, returns True if it changes
+        too often to be shown"""
+        key = (device, reading)
+        busy = self._frequent.get(key)
+        recent = self._recent.setdefault(key, collections.deque())
         recent.append(ts)
         while recent and recent[0] < ts - 3600:
             recent.popleft()
-        if len(recent) <= FREQUENT_PER_HOUR:
+        if len(recent) > FREQUENT_PER_HOUR:
+            # starts counting again: written at most once per 60 changes
+            recent.clear()
+            self._frequent[key] = ts
+            self.create_async_task(
+                utils.run_blocking(
+                    functools.partial(self.store.add_frequent, device, reading, ts)
+                )
+            )
+            if busy is None:
+                self.logger.info(
+                    f"{device}:{reading} changes more than {FREQUENT_PER_HOUR} times "
+                    "per hour, it is hidden in the timeline until it changes less "
+                    f"often for {FREQUENT_QUIET // 86400} days "
+                    f"(set {self.hash['NAME']} show {device}:{reading} to always "
+                    "show it)"
+                )
+            return True
+        if busy is None:
             return False
-        del self._recent[(device, reading)]
-        self._frequent.add((device, reading))
+        if ts - busy < FREQUENT_QUIET:
+            return True
+        del self._frequent[key]
         self.logger.info(
-            f"{device}:{reading} changes more than {FREQUENT_PER_HOUR} times "
-            "per hour, it is hidden in the timeline from now on "
-            f"(set {self.hash['NAME']} show {device}:{reading} to show it)"
+            f"{device}:{reading} doesn't change that often anymore, it is shown "
+            "in the timeline again"
         )
         self.create_async_task(
             utils.run_blocking(
-                functools.partial(self.store.add_frequent, device, reading)
+                functools.partial(self.store.forget_frequent, device, reading)
             )
         )
-        return True
+        return False
 
     async def handle_events(self, events, skipped, sets=()):
         if self.store is None or self._stopping:
@@ -546,11 +591,7 @@ class timeline(generic.FhemModule):
         if info is None:
             self.schedule_reload()
             info = {"NAME": device}
-        layer, category = self.layer_of(device, reading, value, info)
-        if layer == classify.STORY and self.check_frequent(
-            ts, device, reading, category
-        ):
-            layer = classify.TECH
+        layer, category = self.layer_of(ts, device, reading, value, info)
         self._pending.append((ts, device, reading, value, layer, category))
         if layer != classify.TREND and classify.is_setpoint(reading):
             # also a curve, together with the measured temperature
@@ -559,6 +600,7 @@ class timeline(generic.FhemModule):
             self.story_pending(ts)
             self._story_today += 1
             self._last_story = story.entry_text(self.infos, device, reading, value)
+            self.tell_story()
             if info.get("TYPE") == classify.RESIDENTS_TYPE and reading == "state":
                 self.create_async_task(self.update_absence(ts, value))
             return
@@ -566,6 +608,20 @@ class timeline(generic.FhemModule):
         self._hidden_today += 1
         if layer == classify.TREND:
             self.aggregate(ts, device, reading, value, category)
+
+    def tell_story(self):
+        """last_story right away: a notify can use it and open pages show the
+        new event. Several events at once are one update"""
+        if self._story_task is not None and not self._story_task.done():
+            return
+
+        async def tell_later():
+            await asyncio.sleep(STORY_DELAY)
+            await fhem.readingsSingleUpdate(
+                self.hash, "last_story", self._last_story, 1
+            )
+
+        self._story_task = self.create_async_task(tell_later())
 
     def story_pending(self, ts):
         if self._story_pending_since is None or ts < self._story_pending_since:
@@ -646,10 +702,6 @@ class timeline(generic.FhemModule):
         await fhem.readingsBulkUpdateIfChanged(
             self.hash, "hidden_events_today", self._hidden_today
         )
-        if self._last_story:
-            await fhem.readingsBulkUpdateIfChanged(
-                self.hash, "last_story", self._last_story
-            )
         await fhem.readingsBulkUpdateIfChanged(
             self.hash, "database_size", f"{size / 1e6:.1f} MB"
         )
@@ -773,7 +825,8 @@ class timeline(generic.FhemModule):
         self._show_rules = parse_rules(self._attr_always_show)
         self.invalidate()
         if (device, reading) in self._frequent:
-            self._frequent.discard((device, reading))
+            del self._frequent[(device, reading)]
+            self._recent.pop((device, reading), None)
             await utils.run_blocking(
                 functools.partial(self.store.forget_frequent, device, reading)
             )
@@ -879,6 +932,19 @@ class timeline(generic.FhemModule):
             self._announce.add(key)
             return json.dumps({"loading": key})
 
+    async def complete(self, get, params):
+        """the whole answer of a get as dict for other modules, e.g. the
+        dashboard: waits until it is prepared, FHEM isn't waiting for it.
+        get: get_entries, get_trends or get_device"""
+        async with asyncio.timeout(COMPLETE_TIMEOUT):
+            while True:
+                data = json.loads(await get(self.hash, params))
+                if not isinstance(data, dict) or "loading" not in data:
+                    return data
+                done = self._preparing.get(data["loading"])
+                if done is not None:
+                    await asyncio.shield(done)
+
     @staticmethod
     def answer_valid(cached):
         prepared, end, _ = cached
@@ -940,7 +1006,8 @@ class timeline(generic.FhemModule):
         end = day_start(last.isoformat()) + 86400
         return await self.answer(
             f"entries {first} {last}",
-            end,
+            # something still on at the end may be switched off the day after
+            end + 86400,
             functools.partial(self.entries_answer, start, end, first, last),
         )
 
@@ -991,13 +1058,87 @@ class timeline(generic.FhemModule):
 
     def query(self, start, end, first, last):
         return {
-            "story": visible_rows(self._hidden_rules, self.store.story(start, end)),
+            "story": self.with_context(self.store.story(start, end), start, end),
             "hidden": self.store.hidden(first.isoformat(), last.isoformat()),
             "absences": self.store.absences(start - 86400, end),
             "periods": self.store.long_absences(PERIOD_MIN_SECONDS),
             "first": self.store.first_ts(),
             "actions": self.store.actions(start - why.MATCH_BEFORE, end),
         }
+
+    async def get_find(self, hash, params):
+        if self.store is None:
+            return self.not_ready()
+        words = search.words_of(params.get("text"))
+        try:
+            limit = min(max(int(params.get("limit")), 1), FIND_MAX_ENTRIES)
+        except (TypeError, ValueError):
+            limit = 0
+        if not words or not limit:
+            return json.dumps({"error": f"Use find {FIND_ENTRIES} <words>"})
+
+        async def build():
+            await self.flush()
+            return await utils.run_blocking(
+                functools.partial(self.find_json, words, limit, time.time())
+            )
+
+        end = day_start(datetime.date.today().isoformat()) + 86400
+        return await self.answer(f"find {limit} {' '.join(words)}", end, build)
+
+    def find_json(self, words, limit, now):
+        found = search.find_series(words, self.store.story_series(), self.infos)
+        rows = {}
+        for key, rest in found.items():
+            newest, more = self.store.newest_story(
+                *key, search.rows_needed(rest, limit)
+            )
+            rows[key] = (visible_rows(self._hidden_rules, newest), more)
+        absences = self.store.absences(0, now)
+        entries, more = search.find_entries(
+            found, rows, limit, (self.infos, absences, now)
+        )
+        if entries:
+            devices = {entry["device"] for entry in entries}
+            first = entries[0]["ts"] - why.MATCH_BEFORE
+            why.attach(entries, self.store.actions(first, now, devices), self.infos)
+        days = {}
+        for entry in reversed(entries):
+            days.setdefault(day_of(entry["ts"]), []).insert(0, entry)
+        return dumps(
+            {
+                "count": len(entries),
+                "more": more,
+                "days": [
+                    {
+                        "day": day,
+                        "entries": day_entries,
+                        "hidden": 0,
+                        "trends": [],
+                        "absent": False,
+                    }
+                    for day, day_entries in days.items()
+                ],
+            }
+        )
+
+    def with_context(self, rows, start, end):
+        """visible story rows with the events around the period which belong to
+        them: a light on from 23:00 to 0:30 has its duration on both days"""
+        rows = visible_rows(self._hidden_rules, rows)
+        ended, active = story.context_keys(rows)
+        before, after = [], []
+        for key in ended:
+            found = visible_rows(
+                self._hidden_rules, self.store.story_around(*key, start, False)
+            )
+            before += story.until_inactive(found)
+        for key in active:
+            found = visible_rows(
+                self._hidden_rules, self.store.story_around(*key, end, True)
+            )
+            after += story.until_inactive(found)
+        return sorted(before) + rows + sorted(after)
 
     async def get_trends(self, hash, params):
         if self.store is None:
@@ -1054,7 +1195,10 @@ class timeline(generic.FhemModule):
 
     def device_json(self, device, start, end, now):
         data = self.query_device(device, start, end)
-        entries = story.build_entries(data["story"], self.infos, data["absences"], now)
+        rows = self.with_context(data["story"], start, end)
+        entries = story.build_entries(
+            rows, self.infos, data["absences"], now, start, end
+        )
         why.attach(entries, data["actions"], self.infos)
         activity = story.build_activity(data["story"], self.infos, now)
         entries.reverse()
@@ -1322,6 +1466,8 @@ class timeline(generic.FhemModule):
                         "count": count,
                         "value": value,
                         "text": f"{story.label(self.infos, device)}: {reading}",
+                        # hidden because it changes too often
+                        "frequent": (device, reading) in self._frequent,
                         "on_change": classify.on_change(
                             self.infos.get(device, {}), reading
                         ),

@@ -5,6 +5,7 @@ on the device page as a story per day, newest first:
 
 - doors and windows, locks, motion, lights, thermostats and who came home or left
 - *on* and *off* become one entry with a duration ("Light sofa on, 3 h 12 min")
+- something which goes on after midnight has its duration on both days ("Light sofa off, after 1 h 30 min")
 - repeats are bundled ("Hallway motion, 14× until 09:15")
 - devices switched together, e.g. by a scene, become one entry ("3 lights on")
 - days without anything to tell are merged into one line
@@ -13,6 +14,15 @@ on the device page as a story per day, newest first:
 - absences of a day or more are offered as buttons, e.g. *Away Aug 12 – Aug 26*
 
 ![Timeline with a few days of holidays: the opened terrace door while nobody was at home is highlighted](screenshot.png)
+
+An open page shows new events by itself, a few seconds after they happened.
+
+## Search
+
+The search field filters the days on the page while you type and then searches the whole story, up to 2 years back:
+*terrace door open* shows every time the door was open, the newest first. The words are looked for in the name, alias
+and room of the device and in the name of the reading, words like *open*, *on*, *motion* or *away* (also in German) in
+the value. `get timeline find 100 terrace door open` returns the same as JSON.
 
 ## Set up
 
@@ -39,6 +49,8 @@ Every reading lands in one of three layers, nothing has to be configured:
 fhempy decides by the name of the reading, its value (few fixed values or numbers), how often it changes and the
 device: notify, at, DOIF, FileLog, gateways and dummies without room are never part of the story. A reading which
 changes more than 60 times per hour is hidden automatically (not for doors, motion and presence, these are bundled).
+It is marked *too frequent* in the list of hidden events and shown again when it changes less often for 3 days, or right away
+with *Always show*.
 The most frequent technical events (RSSI, linkquality, last seen...) are only counted by FHEM and never sent to
 fhempy.
 
@@ -108,7 +120,7 @@ a device history or stopping fhempy writes them right away.
 
 - `state`: recording, starting or what is wrong
 - `story_events_today`, `hidden_events_today`
-- `last_story`: text of the last story event, e.g. for a notify
+- `last_story`: text of the last story event, e.g. for a notify. Updated 2 seconds after the event
 - `database_size`
 - `prepared`: the last answer of a get which was prepared in the background (see below)
 

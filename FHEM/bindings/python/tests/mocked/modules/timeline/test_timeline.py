@@ -10,10 +10,11 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.timeline import classify, story, why
+from fhempy.lib.timeline import classify, search, story, why
 from fhempy.lib.timeline.store import Store, day_of, day_start, events_source
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
+    FREQUENT_QUIET,
     SKIP_EVENTS,
     matches,
     parse_rules,
@@ -183,6 +184,59 @@ def test_story_repeated_states():
         ("on", at(11_640), None, True),
     ]
     assert entries[1]["count"] == 1 and entries[2]["count"] == 1
+
+
+def test_story_over_midnight(tmp_path):
+    """each day on its own shows how long the light was on"""
+    module = timeline(logger)
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    midnight = day_start("2026-01-06")
+    on, again, off = midnight - 3600, midnight - 1800, midnight + 1800
+    module.store.add(
+        [
+            (on - 7200, "light1", "state", "off", "story", "light"),
+            (on, "light1", "state", "on", "story", "light"),
+            (again, "light1", "state", "on", "story", "light"),
+            (off, "light1", "state", "off", "story", "light"),
+            # on again shortly after: an own entry of the new day
+            (off + 60, "light1", "state", "on", "story", "light"),
+            (off + 7200, "light1", "state", "off", "story", "light"),
+            # already closed the day before
+            (on + 1, "door", "state", "closed", "story", "security"),
+            (off, "door", "state", "closed", "story", "security"),
+            # the end of motion is no entry
+            (midnight - 60, "hall", "motion", "motion", "story", "presence"),
+            (midnight + 60, "hall", "motion", "nomotion", "story", "presence"),
+        ],
+        {},
+        {},
+    )
+
+    def day(start):
+        rows = module.with_context(
+            module.store.story(start, start + 86400), start, start + 86400
+        )
+        entries = story.build_entries(
+            rows, INFOS, [], midnight + 36000, start, start + 86400
+        )
+        return [
+            (e["text"], e["ts"], e.get("since"), e["end"], e["running"])
+            for e in entries
+        ]
+
+    assert day(midnight - 86400) == [
+        ("Light sofa off", on - 7200, None, None, False),
+        ("Light sofa on", on, None, off, False),
+        ("Terrace door closed", on + 1, None, None, False),
+        ("Hallway motion", midnight - 60, None, midnight + 60, False),
+    ]
+    assert day(midnight) == [
+        ("Light sofa off", off, on, None, False),
+        ("Light sofa on", off + 60, None, off + 7200, False),
+    ]
+    module.store.close()
 
 
 def test_story_off_again_is_no_change():
@@ -438,8 +492,9 @@ def test_store(tmp_path):
     store.absence_changed(now - 10, False)
     assert store.long_absences(3600) == [(now - 100_000, now - 10)]
     assert store.absences(now - 1000, now) == [(now - 100_000, now - 10)]
-    store.add_frequent("hall", "action")
-    assert store.frequent() == {("hall", "action")}
+    store.add_frequent("hall", "action", 5.0)
+    store.add_frequent("hall", "action", 7.0)
+    assert store.frequent() == {("hall", "action"): 7.0}
     store.cleanup(14, 730)
     assert store.first_ts() == now
     store.add(
@@ -887,7 +942,47 @@ async def test_frequent_readings_are_hidden(mocker, tmp_path, monkeypatch):
     # stored as story (bundled) until the limit was reached
     assert max(e["count"] for e in entries) > 1
     assert sum(day["hidden"] for day in data["days"]) == 70 - FREQUENT_PER_HOUR
+    day = day_of(start + 69)
+    noisy = json.loads(await module.Get(hash, ["tl2", "noisy", day], {}))
+    assert [r["frequent"] for r in noisy["readings"]] == [True]
+
+    info = INFOS["light1"]
+
+    def layer(ts, value="on", device="light1"):
+        return module.layer_of(ts, device, "state", value, info)[0]
+
+    # still hidden on quiet days, shown again after three of them
+    busy = module._frequent[("light1", "state")]
+    assert layer(busy + 86400) == "tech"
+    assert layer(busy + FREQUENT_QUIET + 1) == "story"
+    assert module._frequent == {}
+    # often again: the time is counted from the last busy hour
+    times = [busy + 10 * 86400 + i for i in range(FREQUENT_PER_HOUR + 1)]
+    assert [layer(ts) for ts in times][-1] == "tech"
+    times = [ts + 2 * 86400 for ts in times]
+    assert {layer(ts) for ts in times} == {"tech"}
+    assert layer(times[0] + FREQUENT_QUIET - 10) == "tech"
+    # Always show wins, however often it changes
+    module._show_rules = parse_rules("light2:state")
+    assert {layer(busy + i, device="light2") for i in range(200)} == {"story"}
     await module.Undefine(hash)
+
+
+def test_frequent_of_old_databases(tmp_path):
+    """hidden for good by an older version: shown again after quiet days"""
+    path = str(tmp_path / "t.db")
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE frequent (device TEXT NOT NULL, reading TEXT NOT NULL,"
+        " PRIMARY KEY (device, reading))"
+    )
+    db.execute("INSERT INTO frequent VALUES ('light1', 'state')")
+    db.commit()
+    db.close()
+    store = Store(path)
+    store.open()
+    assert store.frequent()[("light1", "state")] == pytest.approx(time.time(), abs=60)
+    store.close()
 
 
 @pytest.mark.asyncio
@@ -1308,3 +1403,150 @@ async def test_history_for_curves(mocker, tmp_path, monkeypatch):
     assert data["values"] == []
     assert len(data["hours"]) >= 720
     await module.Undefine(hash)
+
+
+def test_search_whole_story(tmp_path):
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time()
+    old = now - 400 * 86400
+    events = [
+        (old, "door", "state", "open", "story", "security"),
+        (old + 600, "door", "state", "closed", "story", "security"),
+        (now - 7200, "light1", "state", "on", "story", "light"),
+        (now - 7199.5, "light2", "state", "on", "story", "light"),
+        (now - 7199, "light3", "state", "on", "story", "light"),
+        (now - 3600, "light1", "state", "off", "story", "light"),
+        (now - 50, "hall", "status", "booting", "story", "devices"),
+    ]
+    store.add(events, {}, {}, [(old - 1, "door", "open", "user", "WEB", "WEB", "")])
+
+    def find(text, limit=100):
+        data = json.loads(module.find_json(search.words_of(text), limit, now))
+        found = [e for day in data["days"] for e in reversed(day["entries"])]
+        assert data["count"] == len(found)
+        return [e["text"] for e in found], data
+
+    texts, data = find("Terrace offen")
+    assert texts == ["Terrace door open"]
+    (day,) = data["days"]
+    assert day["day"] == day_of(old)
+    assert day["entries"][0]["end"] == old + 600
+    assert day["entries"][0]["cause"]["source"] == "user"
+    # also by room and by the value which ended it
+    assert find("hall closed")[0] == ["Terrace door open"]
+    assert find("door on")[0] == []
+    # devices switched together are found one by one, newest first
+    assert find("living an")[0] == [
+        "Light corner on",
+        "Light table on",
+        "Light sofa on",
+    ]
+    texts, data = find("living an", 2)
+    assert texts == ["Light corner on", "Light table on"]
+    assert data["more"]
+    # no device has this name: looked for in the values
+    assert find("booting")[0] == ["Hallway: status booting"]
+    assert find("nonsense")[0] == []
+    module._hidden_rules = parse_rules("door:state")
+    assert find("terrace")[0] == []
+    # only the newest rows of a reading are read: older entries of others
+    # aren't shown as if nothing was missing in between
+    module._hidden_rules = []
+    store.add(
+        [
+            (now - 1000 + i * 2, "light1", "state", v, "story", "light")
+            for i, v in enumerate(["on", "off"] * 100)
+        ],
+        {},
+        {},
+    )
+    texts, data = find("light", 10)
+    assert set(texts) == {"Light sofa on"}
+    assert data["more"]
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_get_find(tmp_path):
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    module._pending.append((time.time(), "door", "state", "open", "story", "security"))
+    data = json.loads(
+        await module.get_find(None, {"limit": "5", "text": "Terrace Open"})
+    )
+    assert data["count"] == 1
+    assert "error" in json.loads(
+        await module.get_find(None, {"limit": "x", "text": "a"})
+    )
+    assert "error" in json.loads(await module.get_find(None, {"limit": "5"}))
+    module.store.close()
+
+
+@pytest.mark.asyncio
+async def test_last_story_right_away(mocker, monkeypatch, tmp_path):
+    """open pages and notifies get a new event within seconds, a burst of
+    events only once"""
+    monkeypatch.setattr("fhempy.lib.timeline.timeline.STORY_DELAY", 0.05)
+    told = mocker.patch.object(fhem, "readingsSingleUpdate", mocker.AsyncMock())
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    now = time.time()
+    await module.handle_events(
+        [(now, "light1", "state", "on"), (now, "door", "state", "open")], {}
+    )
+    # no story
+    await module.handle_events([(now, "hall", "temperature", "20")], {})
+    await asyncio.sleep(0.2)
+    told.assert_awaited_once_with(module.hash, "last_story", "Terrace door open", 1)
+    await module.handle_events([(now, "hall", "temperature", "21")], {})
+    await asyncio.sleep(0.1)
+    assert told.await_count == 1
+    await module.handle_events([(now + 1, "door", "state", "closed")], {})
+    await asyncio.sleep(0.1)
+    assert told.await_args.args[2] == "Terrace door closed"
+    module.store.close()
+
+
+@pytest.mark.asyncio
+async def test_complete_waits_for_prepared_answers(monkeypatch):
+    """other modules (dashboard) never get {"loading": ...}, which looked like
+    a day without entries"""
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    calls = []
+
+    async def build():
+        await asyncio.sleep(0.5)
+        calls.append(1)
+        return json.dumps({"days": [{"entries": ["door"]}]})
+
+    async def get(hash, params):
+        return await module.answer("entries x", time.time() - 10, build)
+
+    async def announce(*args):
+        pass
+
+    module._announce = set()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fhem, "readingsSingleUpdate", announce)
+        assert json.loads(await get(None, {})) == {"loading": "entries x"}
+        assert await module.complete(get, {}) == {"days": [{"entries": ["door"]}]}
+        assert calls == [1]
+
+        async def never(hash, params):
+            module._preparing["x"] = asyncio.get_running_loop().create_future()
+            return '{"loading": "x"}'
+
+        monkeypatch.setattr("fhempy.lib.timeline.timeline.COMPLETE_TIMEOUT", 0.05)
+        with pytest.raises(TimeoutError):
+            await module.complete(never, {})

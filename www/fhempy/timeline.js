@@ -19,6 +19,20 @@
   var WIDE_MIN = 1100;
   var NARROW_MAX = 520;
   var filter = { categories: {}, search: "" };
+  // while the whole story is searched: days are the results, found.days the
+  // days loaded before, found.more: there are older results
+  var found = null;
+  var searchTimer = null;
+  var SEARCH_WAIT = 600;
+  var SEARCH_LIMIT = 100;
+
+  // new events while the page is open, see watchStory
+  var refreshTimer = null;
+  var refreshing = false;
+  var stale = false;
+  var newSince = Infinity;
+  var REFRESH_WAIT = 300;
+  var REFRESH_PAUSE = 3000;
 
   var categoryInfo = {
     security: { title: "Security", color: "#d0662a" },
@@ -132,6 +146,10 @@
       "@media (max-width:600px){#fhempyTimelineCurve .ftcStats{grid-template-columns:repeat(2,minmax(0,1fr))}" +
       "#fhempyTimelineCurve .ftcChips{margin-left:0;width:100%;justify-content:center}#fhempyTimelineCurve .ftcNav{justify-content:center}}" +
       "#fhempyTimeline .ftlQuiet{opacity:0.75;font-size:var(--fs-m,13px);padding-left:68px}" +
+      "#fhempyTimeline .ftlSearchInfo{opacity:0.75;font-size:var(--fs-m,13px)}" +
+      "@keyframes ftlNew{from{background:rgba(75,139,190,0.35)}to{background:transparent}}" +
+      "#fhempyTimeline .ftlNew{animation:ftlNew 4s ease-out}" +
+      "@media (prefers-reduced-motion:reduce){#fhempyTimeline .ftlNew{animation:none}}" +
       "#fhempyTimeline .ftlMore{margin:14px 0;text-align:center}" +
       "#fhempyTimeline .ftlButton{display:inline-block;padding:4px 16px;border-radius:14px;background:#4B8BBE;color:#fff;cursor:pointer;font-weight:600}" +
       "#fhempyTimeline .ftlEmpty{opacity:0.75;margin:16px 0}" +
@@ -213,7 +231,9 @@
     var today = dayIso(new Date());
     if (day === today) return "Today";
     if (day === addDays(today, -1)) return "Yesterday";
-    return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "long" });
+    var format = { weekday: "short", day: "numeric", month: "long" };
+    if (d.getFullYear() !== new Date().getFullYear()) format.year = "numeric";
+    return d.toLocaleDateString(undefined, format);
   }
 
   function shortDate(day) {
@@ -306,6 +326,13 @@
 
   function load(from, to, append) {
     if (loading) return;
+    if (!append) {
+      // Today, 7 days... end the search
+      clearTimeout(searchTimer);
+      filter.search = "";
+      if (found) days = found.days;
+      found = null;
+    }
     loading = true;
     renderLoading();
     cmd("get " + device + " entries " + from + " " + to, function (r) {
@@ -336,15 +363,146 @@
     });
   }
 
+  // event based: FHEMWEB sends the reading last_story via longpoll after each
+  // event of the story
+  function watchStory() {
+    if (!window.FW_widgets) return;
+    FW_widgets.fhempyTimelineStory = {
+      updateLine: function (d) {
+        if (d && d[0] === device + "-last_story") storyChanged(REFRESH_WAIT);
+      },
+    };
+    $(document).off("visibilitychange.fhempyTimeline").on("visibilitychange.fhempyTimeline", function () {
+      if (stale && !document.hidden) storyChanged(0);
+    });
+  }
+
+  function storyChanged(wait) {
+    stale = true;
+    // nobody looks at it: loaded once when the page is visible again
+    if (refreshTimer || refreshing || document.hidden || !$("#fhempyTimeline").length) return;
+    refreshTimer = setTimeout(function () {
+      refreshTimer = null;
+      refresh();
+    }, wait);
+  }
+
+  // loads the newest days again and shows what is new without moving the list
+  function refresh() {
+    var shown = found ? found.days : days;
+    var today = dayIso(new Date()), yesterday = addDays(today, -1);
+    if (loading || $("#fhempyTimeline .ftlNo").length) {
+      // loading or a question like "Hide from story" is open
+      storyChanged(REFRESH_PAUSE);
+      return;
+    }
+    // older days are shown, e.g. a holiday
+    if (!shown.length || shown[0].day < yesterday) return;
+    stale = false;
+    refreshing = true;
+    // yesterday too: something on since yesterday may be off now
+    var from = shown[shown.length - 1].day < today ? yesterday : today;
+    var name = device;
+    cmd("get " + device + " entries " + from + " " + today, function (r) {
+      refreshing = false;
+      if (device !== name) return;
+      var data;
+      try { data = JSON.parse(r); } catch (e) { data = {}; }
+      if (data.days) showNew(shown, data.days);
+      // events meanwhile, at most one request every few seconds
+      if (stale) storyChanged(REFRESH_PAUSE);
+    });
+  }
+
+  function newestTs(list) {
+    return list.reduce(function (ts, day) {
+      return day.entries.reduce(function (t, e) { return Math.max(t, e.ts); }, ts);
+    }, 0);
+  }
+
+  function showNew(shown, fresh) {
+    // other days were loaded meanwhile
+    if (shown !== (found ? found.days : days)) return;
+    var old = shown.filter(function (d) { return d.day >= fresh[fresh.length - 1].day; });
+    fresh.forEach(function (day) {
+      var before = old.filter(function (d) { return d.day === day.day; })[0];
+      if (before && before.trends) day.trends = before.trends;
+    });
+    if (JSON.stringify(old) === JSON.stringify(fresh)) return;
+    newSince = newestTs(old);
+    var list = fresh.concat(shown.filter(function (d) { return d.day < fresh[fresh.length - 1].day; }));
+    if (found) {
+      // seen when the search ends
+      found.days = list;
+      return;
+    }
+    days = list;
+    var box = $("#fhempyTimeline .ftlScroll");
+    var top = box.scrollTop() || 0, height = box.length ? box[0].scrollHeight : 0;
+    keepScroll = true;
+    render();
+    newSince = Infinity;
+    // scrolled down: the entries on the screen stay where they are
+    box = $("#fhempyTimeline .ftlScroll");
+    if (top > 20 && box.length) box.scrollTop(top + box[0].scrollHeight - height);
+  }
+
   function loadOlder() {
-    if (!days.length) return;
+    if (!days.length || found) return;
     var oldest = days[days.length - 1].day;
     load(addDays(oldest, -7), addDays(oldest, -1), true);
   }
 
+  // typing filters the days on the page right away, after a short pause (or
+  // Enter) the whole story is searched
+  function searchChanged(now) {
+    clearTimeout(searchTimer);
+    var text = filter.search.trim();
+    if (!text) {
+      endSearch();
+      return;
+    }
+    if (text.length < 2 || (found && found.text === text)) return;
+    searchTimer = setTimeout(function () { find(text, SEARCH_LIMIT); }, now ? 0 : SEARCH_WAIT);
+  }
+
+  function find(text, limit) {
+    var name = device;
+    var place = $("#fhempyTimeline .ftlSearchInfo").text("Searching all days…");
+    cmd("get " + device + " find " + limit + " " + text, function (r) {
+      // something else was typed meanwhile
+      if (device !== name || filter.search.trim() !== text) return;
+      var data;
+      try { data = JSON.parse(r); } catch (e) { data = { error: r }; }
+      if (data.error) {
+        place.text(data.error);
+        return;
+      }
+      keepScroll = !!found && found.text === text;
+      found = { text: text, days: found ? found.days : days, more: data.more, count: data.count, limit: limit };
+      days = data.days;
+      render();
+    });
+  }
+
+  function endSearch() {
+    clearTimeout(searchTimer);
+    if (!found) return;
+    days = found.days;
+    found = null;
+    keepScroll = false;
+    render();
+  }
+
+  function searchInfo() {
+    if (!found) return "";
+    if (!found.count) return "Nothing found in the whole story";
+    return (found.more ? "Newest " : "") + found.count + (found.count === 1 ? " entry" : " entries") + " of all days";
+  }
+
   function visible(entry) {
     if (filter.categories[entry.category] === false) return false;
-    if (!filter.search) return true;
+    if (!filter.search || (found && found.text === filter.search.trim())) return true;
     var text = (entry.text + " " + (entry.room || "") + " " + entry.device).toLowerCase();
     if (text.indexOf(filter.search) >= 0) return true;
     return (entry.children || []).some(visible);
@@ -414,6 +572,9 @@
       parts.push(entry.count + "× until " + clock(entry.end));
     } else if (entry.count > 1) {
       parts.push(entry.count + "×");
+    } else if (entry.since) {
+      // switched on on another day
+      parts.push("after " + duration(entry.ts - entry.since));
     } else if (entry.end && entry.end - entry.ts >= 5) {
       // shorter: a pulse like a relay switching for a second, "0 s" says nothing
       parts.push(duration(entry.end - entry.ts));
@@ -452,7 +613,7 @@
   }
 
   function entryHtml(entry) {
-    var html = '<div class="ftlEntry' + (entry.alert ? " ftlAlert" : "") + '">' +
+    var html = '<div class="ftlEntry' + (entry.alert ? " ftlAlert" : "") + (entry.ts > newSince ? " ftlNew" : "") + '">' +
       '<span class="ftlTime">' + clock(entry.ts) + "</span>" + dot(entry.category) +
       '<div class="ftlText">' + deviceLink(entry.device, entry.text);
     var meta = entryMeta(entry);
@@ -763,7 +924,8 @@
       html += '<span class="ftlChip' + (filter.categories[c] === false ? "" : " ftlOn") + '" data-category="' + c + '">' +
         dot(c) + esc(categoryInfo[c].title) + "</span>";
     });
-    html += '<input type="search" class="ftlSearch" placeholder="Search devices, rooms" value="' + esc(filter.search) + '">';
+    html += '<input type="search" class="ftlSearch" placeholder="Search all days, e.g. door open" title="Devices, rooms, readings and values like open, on or motion" value="' + esc(filter.search) + '">' +
+      '<span class="ftlSearchInfo">' + esc(searchInfo()) + "</span>";
     return html + "</div>";
   }
 
@@ -784,7 +946,7 @@
     root.toggleClass("ftlNarrow", root.width() < NARROW_MAX);
     var scrollTop = root.find(".ftlScroll").scrollTop() || 0;
     var html = barHtml() + '<div class="ftlScroll">';
-    if (!days.length) {
+    if (!days.length && !found) {
       html += '<div class="ftlEmpty">Nothing recorded yet. The timeline fills up as soon as something happens at home.</div>';
     }
     var quiet = [];
@@ -792,14 +954,17 @@
     eagerLeft = window.IntersectionObserver ? EAGER_ENTRIES : Infinity;
     days.forEach(function (day) {
       if (day.entries.filter(visible).length === 0) {
-        quiet.push(day);
+        // days between the results aren't quiet
+        if (!found) quiet.push(day);
         return;
       }
       if (quiet.length) { html += quietHtml(quiet); quiet = []; }
       html += dayHtml(day);
     });
     if (quiet.length) html += quietHtml(quiet);
-    if (days.length && days[days.length - 1].day > firstDay) {
+    if (found) {
+      if (found.more) html += '<div class="ftlMore"><span class="ftlButton ftlFindMore">Show more results</span></div>';
+    } else if (days.length && days[days.length - 1].day > firstDay) {
       html += '<div class="ftlMore"><span class="ftlButton ftlOlder">Show older days</span></div>';
     }
     html += "</div>";
@@ -1417,6 +1582,8 @@
         var share = total ? Math.round(row.count * 100 / total) : 0;
         html += '<div class="ftlNoisy"><span>' + row.count.toLocaleString() + "×</span><span>" +
           deviceLink(row.device, row.text) + (share ? ' <span style="opacity:0.6">' + share + " %</span>" : "") +
+          (row.frequent ? ' <span class="ftlAway" title="More than 60 changes per hour. It is shown again when it ' +
+            "changes less often for 3 days, or right away with 'Always show'\">too frequent</span>" : "") +
           "</span>" + actionsHtml(row, i, "data-ignorereading") + "</div>";
       });
     }
@@ -1567,7 +1734,18 @@
     });
     root.on("input", ".ftlSearch", function () {
       filter.search = $(this).val().toLowerCase();
-      render();
+      if (filter.search.trim() || !found) render();
+      searchChanged(false);
+    });
+    root.on("keydown", ".ftlSearch", function (e) {
+      if (e.key !== "Enter") return;
+      // the page of FHEMWEB is a form
+      e.preventDefault();
+      searchChanged(true);
+    });
+    root.on("click", ".ftlFindMore", function () {
+      $(this).text("Searching…");
+      find(found.text, found.limit * 4);
     });
     root.on("click", ".ftlOlder", loadOlder);
     // the page can be opened again without a page load
@@ -1613,7 +1791,7 @@
   function hide(target) {
     cmd("set " + device + " hide " + target, function (r) {
       if (r && r.trim()) return;
-      days.forEach(function (day) {
+      days.concat(found ? found.days : []).forEach(function (day) {
         day.entries = day.entries.filter(function (e) { return !ruleMatches(target, e); });
       });
       render();
@@ -1714,6 +1892,7 @@
     days = [];
     bind();
     bindTips();
+    watchStory();
     watchPrepared();
     var today = dayIso(new Date());
     // today and yesterday first, older days follow when scrolling down
