@@ -16,7 +16,7 @@ function fhempyRooms(device) {
       reasons: { user: "von dir festgelegt", system: "von FHEM", module: "Name eines Modultyps", name: "am Namen erkannt",
         logic: "nur Logik und Gateways", overlap: "die Geräte sind auch in echten Räumen", guess: "vermutet" },
       why: { sibling: "wie das Gerät daneben", name: "am Namen erkannt" },
-      summary: "{r} Räume · {g} technische Gruppen · {u} Geräte ohne Raum", loading: "Lädt …"
+      summary: "{r} Räume · {g} technische Gruppen · {u} Geräte ohne Raum", loading: "Lädt …", failed: "Die Räume konnten nicht geladen werden. Bitte die Seite neu laden."
     },
     EN: {
       title: "Set up rooms", intro: "FHEM uses the attribute room for two things: rooms of the home and technical groups like Zigbee or Logs. This page keeps them apart. Technical groups stay, the dashboard only shows the rooms of the home.",
@@ -29,14 +29,14 @@ function fhempyRooms(device) {
       reasons: { user: "set by you", system: "by FHEM", module: "name of a module type", name: "recognized by the name",
         logic: "only logic and gateways", overlap: "its devices are in real rooms too", guess: "guessed" },
       why: { sibling: "like the device next to it", name: "recognized by the name" },
-      summary: "{r} rooms · {g} technical groups · {u} devices without room", loading: "Loading …"
+      summary: "{r} rooms · {g} technical groups · {u} devices without room", loading: "Loading …", failed: "The rooms could not be loaded. Please reload the page."
     }
   };
   var ICON = { light: "💡", dimmer: "💡", blind: "🪟", thermostat: "🌡️", switch: "🔌", outlet: "🔌", contact: "🚪", motion: "🏃",
     temperature: "🌡️", humidity: "💧", media: "🎵", lock: "🔒", fan: "🌀", smoke: "🔥", water: "💧", inputs: "🎛️" };
   var api = fhempyPageApi(device), call = api.call;
   var root = $("#fhempyRooms");
-  var data = null, lang = "EN", chosen = null;
+  var data = null, lang = api.lang, chosen = null;
 
   function tr() { return T[lang] || T.EN; }
   function fmt(text, values) { return text.replace(/\{(\w)\}/g, function (m, k) { return values[k] !== undefined ? values[k] : m; }); }
@@ -85,9 +85,9 @@ function fhempyRooms(device) {
 
   function show(answer) {
     root.removeClass("busy");
-    if (answer.error || !answer.rooms) { root.html('<div class="ho-err">' + esc(answer.error || "?") + "</div>"); return; }
+    if (answer.error || !answer.rooms) { root.html('<div class="ho-err">' + esc(answer.error || tr().failed) + "</div>"); return; }
     data = answer;
-    if (answer.lang) lang = answer.lang;
+    if (answer.lang) lang = api.lang = answer.lang;
     var t = tr();
     var h = '<div class="ho-h"><h2>' + esc(t.title) + '</h2><span class="ho-sum">' +
       esc(fmt(t.summary, { r: data.rooms.length, g: data.technical.length, u: data.unassigned.length })) + "</span></div>";

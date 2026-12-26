@@ -14,7 +14,7 @@ import time
 import uuid
 
 from .. import fhem, generic, utils
-from ..core import catalog
+from ..core import catalog, page_answers
 from ..home_organizer.home_organizer import (
     decode,
     dumps,
@@ -60,6 +60,7 @@ class device_replace(generic.FhemModule):
         super().__init__(logger)
         self.history = []
         self._replies = {}
+        self._answers = page_answers.PageAnswers(self)
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -208,7 +209,23 @@ class device_replace(generic.FhemModule):
 
     # --- pages --------------------------------------------------------------
 
+    # reading all devices can take longer than FHEM waits for a get
     async def get_devices(self, hash, params):
+        return await self._answers.get("devices", self.build_devices)
+
+    async def get_candidates(self, hash, params):
+        old = params.get("old", "")
+        return await self._answers.get(
+            f"candidates {old}", functools.partial(self.build_candidates, old)
+        )
+
+    async def get_preview(self, hash, params):
+        old, new = params.get("old", ""), params.get("new", "")
+        return await self._answers.get(
+            f"preview {old} {new}", functools.partial(self.build_preview, old, new)
+        )
+
+    async def build_devices(self):
         try:
             devices = await self.scan()
         except ValueError as exc:
@@ -224,8 +241,7 @@ class device_replace(generic.FhemModule):
             }
         )
 
-    async def get_candidates(self, hash, params):
-        old_name = params.get("old", "")
+    async def build_candidates(self, old_name):
         try:
             devices = await self.scan()
         except ValueError as exc:
@@ -244,11 +260,9 @@ class device_replace(generic.FhemModule):
         scored.sort(key=lambda d: -d["score"])
         return dumps({"old": summary(old), "candidates": scored})
 
-    async def get_preview(self, hash, params):
+    async def build_preview(self, old_name, new_name):
         try:
-            old, new, flat_old, flat_new, others = await self.plan_for(
-                params.get("old", ""), params.get("new", "")
-            )
+            _, _, flat_old, flat_new, others = await self.plan_for(old_name, new_name)
         except ValueError as exc:
             return dumps({"error": str(exc)})
         data = plan.preview(flat_old, flat_new, others)

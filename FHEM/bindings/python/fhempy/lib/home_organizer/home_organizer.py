@@ -18,7 +18,7 @@ import os
 import re
 
 from .. import fhem, generic, utils
-from ..core import catalog
+from ..core import catalog, page_answers
 from ..dashboard import model as dashboard_model
 from . import classify
 
@@ -198,6 +198,7 @@ class home_organizer(generic.FhemModule):
         self._stopping = False
         self._lock = asyncio.Lock()
         self._replies = {}
+        self._answers = page_answers.PageAnswers(self)
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -572,7 +573,8 @@ class home_organizer(generic.FhemModule):
         return ""
 
     async def get_overview(self, hash, params):
-        return await self.answer()
+        # reading all devices takes longer than FHEM waits in large setups
+        return await self._answers.get("overview", self.answer)
 
 
 def _quote(text):
