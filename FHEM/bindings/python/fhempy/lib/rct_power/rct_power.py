@@ -1,16 +1,22 @@
-
 from fhempy.lib.rct_power.api import RctPowerApiClient, ValidApiResponse
 from rctclient.registry import REGISTRY
 
 from .. import fhem, generic, utils
 
 
-class rct_power(generic.FhemModule):
+# names of the objects of the inverter
+GRID_POWER = "g_sync.p_ac_grid_sum_lp"
+LOAD_POWER = "g_sync.p_ac_load_sum_lp"
+BATTERY_SOC = "battery.soc"
+STRING_A_POWER = "dc_conv.dc_conv_struct[0].p_dc_lp"
+STRING_B_POWER = "dc_conv.dc_conv_struct[1].p_dc_lp"
 
+
+class rct_power(generic.FhemModule):
     DEFAULT_OBJECTS = [
         "inverter_sn",
         "db.temp1",
-        "battery.soc",
+        BATTERY_SOC,
         "battery.soc_target",
         "battery.cycles",
         "battery.soh",
@@ -21,7 +27,7 @@ class rct_power(generic.FhemModule):
         "battery.temperature",
         "battery.efficiency",
         "g_sync.p_acc_lp",
-        "g_sync.p_ac_grid_sum_lp",
+        GRID_POWER,
         "g_sync.p_ac_sum_lp",
         "energy.e_ac_day",
         "energy.e_grid_feed_day",
@@ -31,9 +37,9 @@ class rct_power(generic.FhemModule):
 
     # read for pv_power and load_power, they get no readings of their own
     ENERGY_OBJECTS = [
-        "g_sync.p_ac_load_sum_lp",
-        "dc_conv.dc_conv_struct[0].p_dc_lp",
-        "dc_conv.dc_conv_struct[1].p_dc_lp",
+        LOAD_POWER,
+        STRING_A_POWER,
+        STRING_B_POWER,
     ]
 
     def __init__(self, logger):
@@ -292,20 +298,20 @@ class rct_power(generic.FhemModule):
         strings = [
             values[name]
             for name in (
-                "dc_conv.dc_conv_struct[0].p_dc_lp",
-                "dc_conv.dc_conv_struct[1].p_dc_lp",
+                STRING_A_POWER,
+                STRING_B_POWER,
             )
             if name in values
         ]
         if strings:
             result["pv_power"] = round(sum(strings))
-        if "g_sync.p_ac_grid_sum_lp" in values:
-            result["grid_power"] = round(values["g_sync.p_ac_grid_sum_lp"])
-        if "g_sync.p_ac_load_sum_lp" in values:
-            result["load_power"] = round(values["g_sync.p_ac_load_sum_lp"])
-        if "battery.soc" in values:
+        if GRID_POWER in values:
+            result["grid_power"] = round(values[GRID_POWER])
+        if LOAD_POWER in values:
+            result["load_power"] = round(values[LOAD_POWER])
+        if BATTERY_SOC in values:
             # the inverter reports 0 to 1
-            result["battery_soc"] = round(values["battery.soc"] * 100)
+            result["battery_soc"] = round(values[BATTERY_SOC] * 100)
         return result
 
     async def update_readings(self):
