@@ -8,7 +8,7 @@ import socket
 import aiohttp
 
 from .. import fhem
-from . import api
+from . import api, progress
 
 SERVICE_TYPE = "_soundtouch._tcp.local."
 logger = logging.getLogger(__name__)
@@ -135,7 +135,9 @@ def release_cmd():
     return (
         "eval { Mojo::IOLoop->remove($h->{helper}{mojoping}) "
         "if ($h->{helper}{mojoping});; "
-        # closes its connections when it's destroyed
+        # closes its connections when it's destroyed, BOSEST reports that once
+        # more: without userReadings, FHEM would log a stack trace for them
+        "delete $h->{'.userReadings'};; "
         "delete $h->{helper}{useragent};; };; "
     )
 
@@ -143,8 +145,10 @@ def release_cmd():
 def replaced_cmd(old_name, device_id):
     """Perl code run after a BOSEST speaker was switched over: the BOSEST
     main device must not define the speaker again (attribute
-    ignoreDeviceIDs), without BOSEST speakers left it is deleted."""
+    ignoreDeviceIDs), without BOSEST speakers left it is deleted. Remembers
+    what set back_to_bosest needs."""
     return (
+        f"{progress.remember_cmd(device_id)}"
         f"my $id = {fhem.perlString(device_id)};; "
         "foreach my $d (sort keys %main::defs) { "
         "next if (($main::defs{$d}{TYPE} // '') ne 'BOSEST');; "
@@ -157,6 +161,8 @@ def replaced_cmd(old_name, device_id):
         "addToDevAttrList($d, 'ignoreDeviceIDs');; "
         "my $e = CommandAttr(undef, \"$d ignoreDeviceIDs \" . join(',', "
         "grep { $_ ne '' } (split(',', $ig), $id)));; return $e if ($e);; "
-        "} else { CommandDelete(undef, $d);; } "
+        "} else { "
+        f"{progress.remember_main_cmd()}"
+        "CommandDelete(undef, $d);; } "
         "} return '';;"
     )

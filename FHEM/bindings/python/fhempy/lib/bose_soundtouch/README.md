@@ -10,8 +10,8 @@ No USB stick, no app and no technical knowledge needed:
 1. Open **+ Install modules** or the autodiscovery in FHEMWEB: every SoundTouch speaker in
    your network shows up. Click *Set up*.
 2. fhempy saves the presets of the speaker and switches it over to fhempy. The speaker
-   restarts once (about one minute), the reading `cloud_setup` shows the progress and ends
-   with `done`.
+   restarts once (about one minute). The tile in autodiscovery and the device page show the
+   steps live, the reading `cloud_setup` ends with `done`.
 3. That's it. The preset buttons on the speaker and on the remote, the radio stations and
    multiroom work again.
 
@@ -31,8 +31,11 @@ switched over. Speakers which BOSEST only finds with `staticIPs` are offered as 
 - Switch over all speakers: BOSEST and bose_soundtouch devices can't form a multiroom group.
 - Save the FHEM configuration afterwards (*Save config*). Without it the BOSEST devices are
   back after a restart of FHEM, and the speakers are offered again.
-- Back to BOSEST: `attr <name> local_cloud off` gives the speaker the Bose addresses back,
-  then restore the FHEM configuration from before the switch over.
+- If a step fails, the page explains what to do and offers *Try again* and *Back to BOSEST*.
+- Back to BOSEST at any time: `set <name> back_to_bosest` gives the speaker the Bose
+  addresses back and defines the device for BOSEST again, with the same name and attributes.
+  The BOSEST main device comes back as well if it was deleted. If the speaker can't be
+  reached, it keeps the addresses of fhempy.
 
 ## AfterTouch, soundcork and others
 
@@ -112,6 +115,7 @@ Additional commands of fhempy:
 | `remove_preset 1..6` | |
 | `notify <url> [volume]` | plays a short mp3, e.g. a door bell, then what played before continues |
 | `local_cloud_setup` | switch the speaker over to fhempy again, normally not needed |
+| `back_to_bosest` | define the device for the FHEM module BOSEST again (only for speakers switched over from BOSEST) |
 
 Pressing the same preset button twice within one second starts `playEverywhere` (or ends the
 group on the master), like with BOSEST.

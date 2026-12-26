@@ -22,6 +22,10 @@
 (function () {
   "use strict";
 
+  /* every popup loads this script again: an open dialog goes on with its
+     devices and what the user started there */
+  if (window.fhempyDiscovery && $(".fhempyDiscovery .fdResults").length) return;
+
   var base = (typeof FW_root !== "undefined" ? FW_root : "/fhem") + "/fhempy/";
   var dev = "";
   var devices = [];
@@ -106,7 +110,7 @@
       ".fhempyDiscovery label{font-size:var(--fs-s,12px);font-weight:600;display:block;margin-top:5px}" +
       ".fhempyDiscovery .fdDone{font-size:var(--fs-s,12px);color:#3fa34d;font-weight:600}" +
       ".fhempyDiscovery .fdDone a{color:inherit;text-decoration:underline}" +
-      ".fhempyDiscovery a.fdBtn.fdOpen{text-decoration:none;display:inline-block}" +
+      ".fhempyDiscovery a.fdBtn.fdOpen{color:#fff!important;text-decoration:none;display:inline-block}" +
       ".fhempyDiscovery .fdErr{font-size:var(--fs-s,12px);color:#d64545;white-space:pre-wrap}" +
       ".fhempyDiscovery .fdZigbee{margin:0 0 12px;padding:10px 14px;border-radius:12px;border:1px solid rgba(75,139,190,0.6);background:rgba(75,139,190,0.12)}" +
       ".fhempyDiscovery .fdZigbee.fdOn{border-color:#e0a000;background:rgba(224,160,0,0.14)}" +
@@ -335,7 +339,11 @@
           "and readings are kept, so notifies and DOIFs keep working. Save the configuration afterwards.",
           "nutzt ein altes FHEM-Modul. Es wird mit gleichem Namen für dieses Modul neu definiert, Attribute " +
           "und Readings bleiben erhalten, notify und DOIF funktionieren weiter. Danach die Konfiguration speichern.") + "</div>" : "") +
-      (d.hint && !x ? '<div class="fdHint">' + esc(d.hint) + "</div>" : "");
+      (d.hint && !x && !(st.created && d.setup_page) ? '<div class="fdHint">' + esc(d.hint) + "</div>" : "");
+    if (st.created && st.device && d.setup_page) {
+      /* the module shows its own progress, see setupPages() */
+      return html + '<div class="fdSetup" data-i="' + i + '"></div>' + openButton(st.device) + "</div></div>";
+    }
     if (st.created) {
       /* a click on the link opens the new device */
       var done = d.action == "set" ? tr("pairing started, see the " + d.kind + " device", "Anlernen gestartet, siehe " + d.kind + "-Gerät") :
@@ -419,6 +427,7 @@
     var html = count["new"] ? '<div class="fdList">' + groups["new"] + "</div>" :
       '<div class="fdEmpty">' + (filter ? "No device matches the search." : (empty || "No new devices found yet.")) + "</div>";
     results.html(html + more("fhem", "Already in FHEM") + more("ignored", "Ignored"));
+    setupPages(results);
     results.find(".fdToggle").click(function () {
       var d = devices[$(this).closest(".fdTile").data("i")];
       var st = state[d.id] = state[d.id] || {};
@@ -446,6 +455,17 @@
         d.status = "new";
         render(container, empty);
       });
+    });
+  }
+
+  /* modules which need some time after the define (manifest: setup_page)
+     draw their progress into the tile: fhempySetupPages[module](element, device) */
+  function setupPages(results) {
+    results.find(".fdSetup").each(function () {
+      var div = this, d = devices[$(div).data("i")], device = state[d.id].device;
+      function draw() { window.fhempySetupPages[d.module](div, device); }
+      if ((window.fhempySetupPages || {})[d.module]) draw();
+      else $.getScript(base + d.setup_page, draw);
     });
   }
 
@@ -578,6 +598,8 @@
     devices.forEach(function (d) { known[d.id] = 1; });
     if ($("#fhempyDiscoveryList").length) {
       found.forEach(function (d) { if (!known[d.id]) devices.push(d); });
+      var open = $("#fhempyDiscoveryList .fdResults").parent();
+      if (open.length) { render(open); return; }
     } else {
       devices = found;
     }
