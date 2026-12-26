@@ -394,6 +394,9 @@
       parts.push(entry.count + "× until " + clock(entry.end));
     } else if (entry.count > 1) {
       parts.push(entry.count + "×");
+    } else if (entry.since) {
+      // switched on on another day
+      parts.push("after " + duration(entry.ts - entry.since));
     } else if (entry.end && entry.end - entry.ts >= 5) {
       // shorter: a pulse like a relay switching for a second, "0 s" says nothing
       parts.push(duration(entry.end - entry.ts));

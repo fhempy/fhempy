@@ -940,7 +940,8 @@ class timeline(generic.FhemModule):
         end = day_start(last.isoformat()) + 86400
         return await self.answer(
             f"entries {first} {last}",
-            end,
+            # something still on at the end may be switched off the day after
+            end + 86400,
             functools.partial(self.entries_answer, start, end, first, last),
         )
 
@@ -991,13 +992,31 @@ class timeline(generic.FhemModule):
 
     def query(self, start, end, first, last):
         return {
-            "story": visible_rows(self._hidden_rules, self.store.story(start, end)),
+            "story": self.with_context(self.store.story(start, end), start, end),
             "hidden": self.store.hidden(first.isoformat(), last.isoformat()),
             "absences": self.store.absences(start - 86400, end),
             "periods": self.store.long_absences(PERIOD_MIN_SECONDS),
             "first": self.store.first_ts(),
             "actions": self.store.actions(start - why.MATCH_BEFORE, end),
         }
+
+    def with_context(self, rows, start, end):
+        """visible story rows with the events around the period which belong to
+        them: a light on from 23:00 to 0:30 has its duration on both days"""
+        rows = visible_rows(self._hidden_rules, rows)
+        ended, active = story.context_keys(rows)
+        before, after = [], []
+        for key in ended:
+            found = visible_rows(
+                self._hidden_rules, self.store.story_around(*key, start, False)
+            )
+            before += story.until_inactive(found)
+        for key in active:
+            found = visible_rows(
+                self._hidden_rules, self.store.story_around(*key, end, True)
+            )
+            after += story.until_inactive(found)
+        return sorted(before) + rows + sorted(after)
 
     async def get_trends(self, hash, params):
         if self.store is None:
@@ -1054,7 +1073,10 @@ class timeline(generic.FhemModule):
 
     def device_json(self, device, start, end, now):
         data = self.query_device(device, start, end)
-        entries = story.build_entries(data["story"], self.infos, data["absences"], now)
+        rows = self.with_context(data["story"], start, end)
+        entries = story.build_entries(
+            rows, self.infos, data["absences"], now, start, end
+        )
         why.attach(entries, data["actions"], self.infos)
         activity = story.build_activity(data["story"], self.infos, now)
         entries.reverse()

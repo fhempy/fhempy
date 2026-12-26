@@ -5,6 +5,7 @@ on the device page as a story per day, newest first:
 
 - doors and windows, locks, motion, lights, thermostats and who came home or left
 - *on* and *off* become one entry with a duration ("Light sofa on, 3 h 12 min")
+- something which goes on after midnight has its duration on both days ("Light sofa off, after 1 h 30 min")
 - repeats are bundled ("Hallway motion, 14× until 09:15")
 - devices switched together, e.g. by a scene, become one entry ("3 lights on")
 - days without anything to tell are merged into one line
