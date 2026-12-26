@@ -52,13 +52,20 @@ async def test_all_default_objects_are_read(mocker):
 
     await device.update_readings()
 
-    assert len(requested) == len(rct_power.DEFAULT_OBJECTS)
-    for name in rct_power.DEFAULT_OBJECTS:
+    objects = rct_power.DEFAULT_OBJECTS + rct_power.ENERGY_OBJECTS
+    assert len(requested) == len(objects)
+    for name in objects:
         assert REGISTRY.get_by_name(name).object_id in requested
     readings = mock_fhem.readings["testrct"]
     assert readings["battery.temperature"] == "1.50"
     assert readings["power_mng.soc_max"] == "1.50"
     assert readings["state"] == "connected"
+    # the dashboard reads the same names from all inverters
+    assert readings["pv_power"] == 3
+    assert readings["load_power"] == 2
+    assert readings["grid_power"] == 2
+    assert readings["battery_soc"] == 150
+    assert not any("[" in name for name in readings)
 
 
 @pytest.mark.asyncio

@@ -127,6 +127,22 @@ class alphaesscloud(generic.FhemModule):
 
     
 
+    @staticmethod
+    def energy_readings(data):
+        """readings with the same names and signs for all inverters, the
+        dashboard shows them: W, grid_power is positive while power is bought"""
+        names = {
+            "ppv": "pv_power",
+            "pgrid": "grid_power",
+            "pload": "load_power",
+            "soc": "battery_soc",
+        }
+        return {
+            reading: round(data[key])
+            for key, reading in names.items()
+            if isinstance(data.get(key), (int, float))
+        }
+
     async def update_data_from_cloud(self):
             """
             Updates the data from the cloud for the AlphaESS device.
@@ -148,6 +164,9 @@ class alphaesscloud(generic.FhemModule):
                     lastPower = await self.client.getLastPowerData(self.serial)
                     if lastPower != None:
                         await self.update_readings_from_itemlist(lastPower)
+                        await self.update_readings_from_itemlist(
+                            self.energy_readings(lastPower)
+                        )
                     self._errors.success()
                 except Exception:
                     self._errors.failed("Failed to update data from AlphaESS cloud")

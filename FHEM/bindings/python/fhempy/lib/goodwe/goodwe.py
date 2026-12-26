@@ -115,6 +115,25 @@ class goodwe(generic.FhemModule):
                 await fhem.readingsSingleUpdate(self.hash, "state", "error", 1)
             await self._errors.wait(self._attr_interval)
 
+    @staticmethod
+    def energy_readings(data):
+        """readings with the same names and signs for all inverters, the
+        dashboard shows them: W, grid_power is positive while power is bought.
+        The names of the sensors differ between the families of inverters,
+        their grid power is positive while power is sold."""
+
+        def first(*names):
+            return next((data[n] for n in names if data.get(n) is not None), None)
+
+        grid = first("active_power", "meter_active_power", "pgrid")
+        values = {
+            "pv_power": first("ppv", "ppv_total"),
+            "grid_power": None if grid is None else -grid,
+            "load_power": first("house_consumption"),
+            "battery_soc": first("battery_soc"),
+        }
+        return {name: value for name, value in values.items() if value is not None}
+
     async def handle_data(self, runtime_data):
         await fhem.readingsBeginUpdate(self.hash)
         try:
@@ -128,6 +147,8 @@ class goodwe(generic.FhemModule):
                         reading,
                         runtime_data[sensor.id_],
                     )
+            for reading, value in self.energy_readings(runtime_data).items():
+                await fhem.readingsBulkUpdateIfChanged(self.hash, reading, value)
             await fhem.readingsBulkUpdateIfChanged(self.hash, "state", "connected")
         except Exception:
             self.logger.exception("Failed to update readings")

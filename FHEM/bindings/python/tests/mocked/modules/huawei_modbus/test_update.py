@@ -78,3 +78,29 @@ async def test_state_offline_when_connect_fails(mocker):
     await asyncio.sleep(0.5)
     assert mock_fhem.readings["offlineinverter"]["state"] == "offline"
     await device.Undefine(testhash)
+
+
+@pytest.mark.asyncio
+async def test_energy_readings_for_the_dashboard():
+    from fhempy.lib.dashboard import model
+
+    await check_and_install_dependencies("huawei_modbus")
+    from fhempy.lib.huawei_modbus.huawei_modbus import huawei_modbus
+
+    readings = huawei_modbus.energy_readings(
+        {
+            "input_power": 3000,
+            "active_power": 2900,
+            "power_meter_active_power": 2000,
+            "storage_state_of_capacity": 55.0,
+        }
+    )
+    info = {"NAME": "pv", "FHEMPYTYPE": "huawei_modbus", "readings": readings}
+    assert model.energy({"pv": info}) == {
+        "solar": 3000,
+        "grid": -2000,
+        "load": 900,
+        "battery": 55,
+    }
+    # no meter
+    assert huawei_modbus.energy_readings({"input_power": 1}) == {"pv_power": 1}

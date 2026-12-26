@@ -20,3 +20,7 @@ appID: your developer ID
 appSecret: the app key you created
 serial: the SN of the inverter to monitor
 
+## Readings for the dashboard
+Besides the values of the inverter, all inverter modules write the same readings, the [dashboard](../dashboard/README.md)
+shows them on its energy page: `pv_power`, `grid_power` (positive while power is bought, negative while it is sold),
+`load_power` (all in W) and `battery_soc` (%), as far as the inverter reports them.

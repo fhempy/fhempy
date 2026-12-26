@@ -29,6 +29,13 @@ class rct_power(generic.FhemModule):
         "energy.e_grid_load_day",
     ]
 
+    # read for pv_power and load_power, they get no readings of their own
+    ENERGY_OBJECTS = [
+        "g_sync.p_ac_load_sum_lp",
+        "dc_conv.dc_conv_struct[0].p_dc_lp",
+        "dc_conv.dc_conv_struct[1].p_dc_lp",
+    ]
+
     def __init__(self, logger):
         super().__init__(logger)
         self._errors = utils.ErrorLogger(logger)
@@ -276,6 +283,31 @@ class rct_power(generic.FhemModule):
                 self._errors.failed("Failed to update readings")
             await self._errors.wait(self._attr_interval)
 
+    @staticmethod
+    def energy_readings(values):
+        """readings with the same names and signs for all inverters, the
+        dashboard shows them: W, grid_power is positive while power is bought.
+        values: object name -> value"""
+        result = {}
+        strings = [
+            values[name]
+            for name in (
+                "dc_conv.dc_conv_struct[0].p_dc_lp",
+                "dc_conv.dc_conv_struct[1].p_dc_lp",
+            )
+            if name in values
+        ]
+        if strings:
+            result["pv_power"] = round(sum(strings))
+        if "g_sync.p_ac_grid_sum_lp" in values:
+            result["grid_power"] = round(values["g_sync.p_ac_grid_sum_lp"])
+        if "g_sync.p_ac_load_sum_lp" in values:
+            result["load_power"] = round(values["g_sync.p_ac_load_sum_lp"])
+        if "battery.soc" in values:
+            # the inverter reports 0 to 1
+            result["battery_soc"] = round(values["battery.soc"] * 100)
+        return result
+
     async def update_readings(self):
         await fhem.readingsBeginUpdate(self.hash)
         try:
@@ -297,8 +329,19 @@ class rct_power(generic.FhemModule):
                         self._unknown_objects.add(val)
                         self.logger.warning(f"Unknown RCT object {val}, skipping it")
 
+            energy_ids = set()
+            if self._attr_default_device_readings == "on":
+                energy_ids = {
+                    REGISTRY.get_by_name(name).object_id
+                    for name in rct_power.ENERGY_OBJECTS
+                    if name not in retrieve_objects
+                }
+                object_ids.extend(energy_ids)
+
             response = await self.rctclient.async_get_data(object_ids)
             for object_id in response:
+                if object_id in energy_ids:
+                    continue
                 if self._attr_error_reading == "on":
                     await fhem.readingsBulkUpdateIfChanged(
                         self.hash,
@@ -343,6 +386,15 @@ class rct_power(generic.FhemModule):
                             reading,
                             response[object_id].cause,
                         )
+
+            values = {
+                answer.object_name: answer.value
+                for answer in response.values()
+                if isinstance(answer, ValidApiResponse)
+                and isinstance(answer.value, (int, float))
+            }
+            for reading, value in self.energy_readings(values).items():
+                await self.readingsBulkUpdate(self.hash, reading, value)
 
             await fhem.readingsBulkUpdateIfChanged(self.hash, "state", "connected")
             self._errors.success()
