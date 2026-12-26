@@ -79,6 +79,7 @@ NOTIFY_LOG_HOURS = 24
 # readings which show that an error of a device or rule is solved
 SOLVED_READINGS = ("connection", "error")
 HISTORY_SAVE_DELAY = 60
+NOTHING_TO_CHANGE = "nothing to change"
 # log messages remembered as read
 MAX_LOG_READ = 500
 # seconds the attributes of switched PRESENCE devices are tried (fhempy
@@ -640,13 +641,16 @@ class doctor(generic.FhemModule):
 
     # --- events -------------------------------------------------------------
 
+    async def handle_own_event(self, reading):
+        if reading == "log_new":
+            await self.add_log(await self.log_new())
+            await self.publish()
+        elif reading == "spikes_measured":
+            await self.spikes_measured()
+
     async def handle_event(self, device, reading, value):
         if device == self.hash["NAME"]:
-            if reading == "log_new":
-                await self.add_log(await self.log_new())
-                await self.publish()
-            elif reading == "spikes_measured":
-                await self.spikes_measured()
+            await self.handle_own_event(reading)
             return
         if device != "global":
             if reading in ("zigbee_settings", "zigbee_settings_error"):
@@ -766,29 +770,6 @@ class doctor(generic.FhemModule):
                     continue
                 readings = sorted(device.get("readings") or {})
                 checked[name] = events.check_device(device, readings, data["users"])
-            devices = []
-            for c in found:
-                if c["name"] not in checked:
-                    continue
-                result = checked[c["name"]]
-                offered = set(c["readings"])
-                devices.append(
-                    dict(
-                        c,
-                        safe=[r for r in result["safe"] if r in offered],
-                        risky={
-                            r: u for r, u in result["risky"].items() if r in offered
-                        },
-                        logged=result["logged"],
-                        listens=result["listens"],
-                    )
-                )
-            messages = []
-            for c in noisy:
-                device = data["devices"].get(c["name"])
-                plan = device and events.plan_messages(device, data["users"])
-                if plan:
-                    messages.append(dict(plan, name=c["name"], rates=c["readings"]))
             factor = 3600.0 / total["seconds"] if total["seconds"] else 0
             rows = []
             for name, reading, count, repeated in top:
@@ -813,8 +794,8 @@ class doctor(generic.FhemModule):
                     c[0] for r in total["devices"].values() for c in r.values()
                 ),
                 "total_per_hour": events.total_per_hour(total),
-                "devices": devices,
-                "messages": messages,
+                "devices": events.checked_devices(found, checked),
+                "messages": events.message_plans(noisy, data),
                 "bursts": load.bursts(total, infos),
                 "top": rows,
             }
@@ -849,7 +830,7 @@ class doctor(generic.FhemModule):
         wanted = {d["name"]: d for d in report.get("devices", [])}
         names = [n for n in names if n in wanted and n not in self.event_applied]
         if not names:
-            return "nothing to change"
+            return NOTHING_TO_CHANGE
         data = await self.fetch_event_users(names)
         errors = []
         for name in names:
@@ -903,7 +884,7 @@ class doctor(generic.FhemModule):
         if target != "all":
             names = [n for n in names if n == target]
         if not names:
-            return "nothing to change"
+            return NOTHING_TO_CHANGE
         data = await self.fetch_event_users(names)
         errors = []
         for name in names:
@@ -1017,7 +998,7 @@ class doctor(generic.FhemModule):
         elif target in macs:
             macs = [target]
         else:
-            return "nothing to change"
+            return NOTHING_TO_CHANGE
         async with self._shelly_lock, aiohttp.ClientSession() as session:
             for mac in macs:
                 entry = self.shellies[mac]
@@ -1100,7 +1081,7 @@ class doctor(generic.FhemModule):
         found = [t for t in load.twins(self._devices or {}) if t["name"] == name]
         usage = await self.twin_usage(found)
         if name not in usage or usage[name]["used"]:
-            return "nothing to change"
+            return NOTHING_TO_CHANGE
         error = await self.set_attr_quietly(name, "disable", "1")
         if error:
             self.twin_errors[name] = error
@@ -1456,7 +1437,7 @@ class doctor(generic.FhemModule):
             await self.measure_spikes()
             await asyncio.sleep(spikes.INTERVAL)
 
-    async def set_attr_spike_stats(self, hash):
+    def set_attr_spike_stats(self, hash):
         if self._stopping or self.checked is None:
             return
         if self._spike_task is not None:

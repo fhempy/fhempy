@@ -106,6 +106,12 @@ def is_lan_ip(value):
     return ip.is_private and not (ip.is_loopback or ip.is_link_local)
 
 
+def _mac_of(readings, reading):
+    """MAC address which belongs to an ip reading (wifi_ip -> wifi_mac)"""
+    wanted = reading.lower()[:-2] + "mac"
+    return next((_mac(v) for n, v in readings.items() if n.lower() == wanted), "")
+
+
 def addresses(data):
     """answer of QUERY -> [{"device", "ip", "macs": MAC addresses (or their
     end) one of which the Shelly must have}]"""
@@ -121,14 +127,7 @@ def addresses(data):
         for reading, ip in sorted(readings.items()):
             if not reading.lower().endswith("ip") or not is_lan_ip(ip):
                 continue
-            mac = next(
-                (
-                    _mac(value)
-                    for name, value in readings.items()
-                    if name.lower() == reading.lower()[:-2] + "mac"
-                ),
-                "",
-            )
+            mac = _mac_of(readings, reading)
             macs = [mac] if len(mac) == 12 else ids
             if macs:
                 result.append({"device": device, "ip": ip, "macs": macs})

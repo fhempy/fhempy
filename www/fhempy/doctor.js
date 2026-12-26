@@ -163,9 +163,21 @@ function fhempyDoctor(device) {
       try { spikes = JSON.parse(r); } catch (e) { spikes = null; }
       clearTimeout(spikeTimer);
       // the result comes once, right after the measurement
-      if (spikes && spikes.running) spikeTimer = setTimeout(function () { load(); }, (spikes.running + 3) * 1000);
+      if (spikes?.running) spikeTimer = setTimeout(function () { load(); }, (spikes.running + 3) * 1000);
       keep(drawSpikes);
     });
+  }
+  function spikeTable(rows) {
+    var h = '<table class="dc-tt"><tr><th>' + esc(tr("colDev")) + '</th><th class="n">' + esc(tr("colSpikes")) + '</th><th class="n">' + esc(tr("colMs")) +
+      "</th><th>" + esc(tr("colWork")) + "</th><th></th></tr>";
+    (spikeAll ? rows : rows.slice(0, 10)).forEach(function (r) {
+      h += "<tr><td>" + (r.device ? a({ name: r.device, label: r.label }, "dc-a") : esc(r.label)) + '</td><td class="n">' + fmt(r.per_hour) +
+        '</td><td class="n">' + fmt(r.ms) + ' ms</td><td class="st">' + esc(r.workers.map(function (w) { return w.label + " " + w.share + " %"; }).join(", ")) +
+        '</td><td class="st safe">' + (r.suggestion ? esc(tr("spikeHint")) : "") + "</td></tr>";
+    });
+    h += "</table>";
+    if (rows.length > 10) h += '<div class="dc-x"><a data-act="spikeall">' + esc(tr(spikeAll ? "topLess" : "topMore", { n: rows.length })) + "</a></div>";
+    return h;
   }
   function drawSpikes() {
     var box = root.find(".dc-spikes");
@@ -178,17 +190,7 @@ function fhempyDoctor(device) {
     if (spikes.running) h += '<div class="dc-tr"><b>' + esc(tr("spikesRun", { m: Math.max(1, Math.ceil(spikes.running / 60)) })) + "</b></div>";
     else if (!m) h += '<div class="dc-tr">' + esc(tr(spikes.on ? "spikesNone" : "spikesOff")) + "</div>";
     else if (!rows.length) h += '<div class="dc-tr">' + esc(tr("spikesZero")) + "</div>";
-    if (rows.length) {
-      h += '<table class="dc-tt"><tr><th>' + esc(tr("colDev")) + '</th><th class="n">' + esc(tr("colSpikes")) + '</th><th class="n">' + esc(tr("colMs")) +
-        "</th><th>" + esc(tr("colWork")) + "</th><th></th></tr>";
-      (spikeAll ? rows : rows.slice(0, 10)).forEach(function (r) {
-        h += "<tr><td>" + (r.device ? a({ name: r.device, label: r.label }, "dc-a") : esc(r.label)) + '</td><td class="n">' + fmt(r.per_hour) +
-          '</td><td class="n">' + fmt(r.ms) + ' ms</td><td class="st">' + esc(r.workers.map(function (w) { return w.label + " " + w.share + " %"; }).join(", ")) +
-          '</td><td class="st safe">' + (r.suggestion ? esc(tr("spikeHint")) : "") + "</td></tr>";
-      });
-      h += "</table>";
-      if (rows.length > 10) h += '<div class="dc-x"><a data-act="spikeall">' + esc(tr(spikeAll ? "topLess" : "topMore", { n: rows.length })) + "</a></div>";
-    }
+    if (rows.length) h += spikeTable(rows);
     h += '<div class="dc-x">' + (spikes.web ? esc(tr("spikesWeb", { n: fmt(spikes.web) })) + " " : "") + esc(tr("spikesHelp")) + "</div>";
     box.html(h);
   }

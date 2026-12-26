@@ -409,6 +409,29 @@ def add_bucket(buckets, stats, now):
     return buckets
 
 
+def _add_events(devices, bucket):
+    for name, readings in (bucket.get("devices") or {}).items():
+        target = devices.setdefault(name, {})
+        for reading, counts in (readings or {}).items():
+            try:
+                events, repeated = int(counts[0]), int(counts[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            entry = target.setdefault(reading, [0, 0])
+            entry[0] += events
+            entry[1] += repeated
+
+
+def _add_bursts(bursts, bucket):
+    for name, burst in (bucket.get("bursts") or {}).items():
+        total = bursts.setdefault(name, {"bursts": 0, "events": 0, "intervals": {}})
+        total["bursts"] += int(burst.get("bursts") or 0)
+        total["events"] += int(burst.get("events") or 0)
+        for interval, count in (burst.get("intervals") or {}).items():
+            before = total["intervals"].get(interval, 0)
+            total["intervals"][interval] = before + int(count)
+
+
 def aggregate(buckets, current=None):
     """the counts of all buckets (and what FHEM counted since) as one"""
     devices = {}
@@ -416,24 +439,40 @@ def aggregate(buckets, current=None):
     seconds = 0.0
     for bucket in list(buckets or []) + ([current] if current else []):
         seconds += float(bucket.get("seconds") or 0)
-        for name, readings in (bucket.get("devices") or {}).items():
-            target = devices.setdefault(name, {})
-            for reading, counts in (readings or {}).items():
-                try:
-                    events, repeated = int(counts[0]), int(counts[1])
-                except (TypeError, ValueError, IndexError):
-                    continue
-                entry = target.setdefault(reading, [0, 0])
-                entry[0] += events
-                entry[1] += repeated
-        for name, burst in (bucket.get("bursts") or {}).items():
-            total = bursts.setdefault(name, {"bursts": 0, "events": 0, "intervals": {}})
-            total["bursts"] += int(burst.get("bursts") or 0)
-            total["events"] += int(burst.get("events") or 0)
-            for interval, count in (burst.get("intervals") or {}).items():
-                before = total["intervals"].get(interval, 0)
-                total["intervals"][interval] = before + int(count)
+        _add_events(devices, bucket)
+        _add_bursts(bursts, bucket)
     return {"seconds": seconds, "devices": devices, "bursts": bursts}
+
+
+def checked_devices(found, checked):
+    """candidates with what check_device found out about their readings"""
+    devices = []
+    for c in found:
+        result = checked.get(c["name"])
+        if result is None:
+            continue
+        offered = set(c["readings"])
+        devices.append(
+            dict(
+                c,
+                safe=[r for r in result["safe"] if r in offered],
+                risky={r: u for r, u in result["risky"].items() if r in offered},
+                logged=result["logged"],
+                listens=result["listens"],
+            )
+        )
+    return devices
+
+
+def message_plans(noisy, data):
+    """message_candidates whose attribute can leave the readings out"""
+    result = []
+    for c in noisy:
+        device = data["devices"].get(c["name"])
+        plan = device and plan_messages(device, data["users"])
+        if plan:
+            result.append(dict(plan, name=c["name"], rates=c["readings"]))
+    return result
 
 
 def top_readings(counts, limit=TOP):

@@ -230,9 +230,8 @@ def burst_findings(found, known, lang, infos):
 # --- the same Tuya device twice -------------------------------------------------
 
 
-def twins(infos):
-    """[{"name", "keep"}]: name is the same Tuya device as keep, which works
-    (local if possible)"""
+def _same_tuya_device(infos):
+    """names of the enabled Tuya devices for each device id"""
     groups = {}
     for name, info in infos.items():
         module = info.get("FHEMPYTYPE")
@@ -242,8 +241,14 @@ def twins(infos):
         if str(info.get("disable", "0")) == "1":
             continue
         groups.setdefault(device_id, []).append(name)
+    return groups.values()
+
+
+def twins(infos):
+    """[{"name", "keep"}]: name is the same Tuya device as keep, which works
+    (local if possible)"""
     result = []
-    for names in groups.values():
+    for names in _same_tuya_device(infos):
         names.sort(key=lambda n: (TUYA.index(infos[n]["FHEMPYTYPE"]), n.lower()))
         keep = next((n for n in names if _online(infos[n])), None)
         if keep is None:
@@ -402,6 +407,8 @@ def ondemand(root="/"):
         return None
     factor = sysinfo.read_int(root, f"{ONDEMAND}/sampling_down_factor") or 0
     rate = sysinfo.read_int(root, f"{ONDEMAND}/sampling_rate") or 0
+    if rate <= 0:
+        return None
     hold = factor * rate / 1e6
     shares = sysinfo.clock_shares({}, sysinfo.time_in_state(root))
     if hold < MIN_HOLD or len(shares) < 2:
