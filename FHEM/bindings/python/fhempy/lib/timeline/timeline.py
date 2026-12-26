@@ -17,9 +17,9 @@ import shutil
 import time
 
 from .. import fhem, generic, utils
-from ..core import fhemweb
+from ..core import fhemweb, notify
 from ..fhem_modules import UPDATE_HINT
-from . import classify, story, why
+from . import away, classify, story, why
 from .store import CARRY_DAYS, Store, day_of, day_start
 
 FLUSH_INTERVAL = 60
@@ -54,6 +54,7 @@ ANSWER_MAX_AGE_PAST = 3600
 ANSWERS_KEPT = 24
 # absences of at least this long are offered as periods, e.g. holidays
 PERIOD_MIN_SECONDS = 20 * 3600
+AWAY_SUMMARY_HOURS = 20
 ROOM = "Timeline"
 ROOM_ICON = "time_calendar"
 DEVICE_ICON = "time_calendar"
@@ -320,6 +321,14 @@ class timeline(generic.FhemModule):
                     "default": 730,
                     "format": "int",
                     "help": "Days the story and the daily curves are kept.",
+                },
+                "away_summary": {
+                    "default": AWAY_SUMMARY_HOURS,
+                    "format": "int",
+                    "help": "After an absence of at least this many hours a "
+                    "notification (module notifications) and the reading "
+                    "away_summary tell what was unusual meanwhile, 0: never. "
+                    "Needs a RESIDENTS device.",
                 },
                 "keep_details_days": {
                     "default": 14,
@@ -599,10 +608,52 @@ class timeline(generic.FhemModule):
             if not state:
                 return
         absent = state in classify.ABSENT_STATES
-        await utils.run_blocking(
+        start = await utils.run_blocking(
             functools.partial(self.store.absence_changed, ts, absent)
         )
         self.invalidate()
+        hours = self._attr_away_summary
+        if start is not None and hours > 0 and ts - start >= hours * 3600:
+            try:
+                await self.publish_away(start, ts)
+            except Exception:
+                # also called at the start, recording is more important
+                self.logger.exception("Failed to summarize the absence")
+
+    async def publish_away(self, start, end):
+        """somebody is at home again: what was unusual meanwhile"""
+        await self.flush()
+        texts, alert = await utils.run_blocking(
+            functools.partial(self.away_texts, start, end)
+        )
+        language = str(await fhem.AttrVal("global", "language", "EN")).upper()
+        title, text = texts["DE" if language == "DE" else "EN"]
+        await fhem.readingsSingleUpdate(
+            self.hash, "away_summary", f"{title}. {text}", 1
+        )
+        await notify.publish(
+            self.hash,
+            "away",
+            {lang: texts[lang][0] for lang in away.LANGUAGES},
+            {lang: texts[lang][1] for lang in away.LANGUAGES},
+            level="warning" if alert else "info",
+            revision=str(int(start)),
+            actions=[
+                notify.link(
+                    {"DE": "Timeline öffnen", "EN": "Open the timeline"},
+                    f"?detail={self.hash['NAME']}",
+                )
+            ],
+        )
+
+    def away_texts(self, start, end):
+        rows = visible_rows(self._hidden_rules, self.store.story(start, end))
+        entries = story.build_entries(rows, self.infos, [(start, end)], end)
+        found = away.alerts(entries)
+        for entry in found:
+            entry["label"] = story.label(self.infos, entry["device"])
+        texts = {lang: away.summary(found, start, end, lang) for lang in away.LANGUAGES}
+        return texts, bool(found)
 
     async def flush(self):
         async with self._flush_lock:
