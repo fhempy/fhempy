@@ -106,7 +106,7 @@ class goodwe(generic.FhemModule):
                 await self.handle_data(runtime_data)
 
                 operation_mode = await self.inverter.get_operation_mode()
-                await fhem.readingsSingleUpdate(
+                await fhem.readingsSingleUpdateIfChanged(
                     self.hash, "operation_mode", self.get_enum_name(operation_mode), 1
                 )
                 self._errors.success()
@@ -123,7 +123,7 @@ class goodwe(generic.FhemModule):
                     reading = utils.gen_reading_name(sensor.name)
                     if sensor.unit:
                         reading += "_" + sensor.unit
-                    await fhem.readingsBulkUpdate(
+                    await fhem.readingsBulkUpdateIfChanged(
                         self.hash,
                         reading,
                         runtime_data[sensor.id_],
