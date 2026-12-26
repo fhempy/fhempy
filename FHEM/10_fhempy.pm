@@ -903,6 +903,8 @@ fhempy_measureSpikes($$)
   return "running" if ($fhempy_spikes{active});
   my $cpu = eval { clock_gettime(CLOCK_PROCESS_CPUTIME_ID) };
   return "CPU time not available" if (!defined($cpu) || $cpu < 0);
+  # left behind when somebody else wrapped the functions during the last one
+  fhempy_spikeRestore();
   my $now = Time::HiRes::time();
   %fhempy_spikes = (active => 1, name => $name, until => $now + $seconds, pid => $$,
                     start => $now, window => $now, cpu0 => $cpu, last => $cpu,
@@ -913,15 +915,33 @@ fhempy_measureSpikes($$)
   no strict "refs";
   no warnings qw(redefine prototype);
   foreach my $fn (keys %wrappers) {
-    $fhempy_spikesOrig{$fn} = \&{"main::$fn"};
-    # called through a closure: a reload of this file keeps working
+    # each wrapper keeps its own original: one which is still called after
+    # its measurement must never reach itself through a later one
+    my $orig = $fhempy_spikesOrig{$fn} = \&{"main::$fn"};
     my $wrapper = $wrappers{$fn};
-    my $new = sub { return $wrapper->(@_) };
-    &Scalar::Util::set_prototype($new, prototype($fhempy_spikesOrig{$fn}));
+    my $new = sub { return $wrapper->($orig, \@_) };
+    &Scalar::Util::set_prototype($new, prototype($orig));
     $fhempy_spikes{wrapper}{$fn} = $new;
     *{"main::$fn"} = $new;
   }
+  # ends it also when the wrapper of HandleTimeout was replaced
+  InternalTimer($now + $seconds + 5, sub {
+    fhempy_spikeFinish() if (fhempy_spikesActive() && $fhempy_spikes{start} == $now);
+  }, undef);
   return undef;
+}
+
+# back to the original functions, except where somebody else wrapped them
+# once more: that wrapper stays and only passes on
+sub
+fhempy_spikeRestore()
+{
+  my $wrapper = $fhempy_spikes{wrapper} // {};
+  no strict "refs";
+  no warnings qw(redefine prototype);
+  foreach my $fn (keys %$wrapper) {
+    *{"main::$fn"} = $fhempy_spikesOrig{$fn} if (\&{"main::$fn"} == $wrapper->{$fn});
+  }
 }
 
 # result of the last measurement: {seconds, cpu (% of a core), spikes, web
@@ -1016,39 +1036,39 @@ fhempy_spikeOrigin($)
 sub
 fhempy_spikeCallFn
 {
-  my ($d, $n) = @_;
-  my $orig = $fhempy_spikesOrig{CallFn};
-  return $orig->(@_) if (!fhempy_spikesActive() || !defined($d) || !$defs{$d} || !$defs{$d}{TYPE} ||
+  my ($orig, $args) = @_;
+  my ($d, $n) = @$args;
+  return $orig->(@$args) if (!fhempy_spikesActive() || !defined($d) || !$defs{$d} || !$defs{$d}{TYPE} ||
                          !$modules{$defs{$d}{TYPE}}{$n});
   my $origin = $fhempy_spikes{origin};
   $origin = fhempy_spikeOrigin($defs{$d}) if ($origin eq "");
   my $worker = $defs{$d}{TYPE} eq "FHEMWEB" ? "FHEMWEB" : $defs{$d}{TEMPORARY} ? "" : $d;
-  return fhempy_spikeRun($origin, $worker, $orig, wantarray, \@_);
+  return fhempy_spikeRun($origin, $worker, $orig, wantarray, $args);
 }
 
 sub
 fhempy_spikeDoTrigger
 {
-  my ($d) = @_;
-  my $orig = $fhempy_spikesOrig{DoTrigger};
-  return $orig->(@_) if (!fhempy_spikesActive() || !defined($d) || !$defs{$d});
+  my ($orig, $args) = @_;
+  my ($d) = @$args;
+  return $orig->(@$args) if (!fhempy_spikesActive() || !defined($d) || !$defs{$d});
   my $origin = $fhempy_spikes{origin} ne "" ? $fhempy_spikes{origin} : $defs{$d}{TEMPORARY} ? "" : $d;
-  return fhempy_spikeRun($origin, "", $orig, wantarray, \@_);
+  return fhempy_spikeRun($origin, "", $orig, wantarray, $args);
 }
 
 sub
 fhempy_spikeHandleTimeout
 {
-  my $orig = $fhempy_spikesOrig{HandleTimeout};
-  return $orig->(@_) if (!fhempy_spikesActive());
+  my ($orig, $args) = @_;
+  return $orig->(@$args) if (!fhempy_spikesActive());
   my $now = Time::HiRes::time();
   if ($now >= $fhempy_spikes{until}) {
     fhempy_spikeFinish();
-    return $orig->(@_);
+    return $orig->(@$args);
   }
   my @wrapped;
   fhempy_spikeWrapTimer($now, \@wrapped);
-  my @ret = wantarray ? $orig->(@_) : scalar($orig->(@_));
+  my @ret = wantarray ? $orig->(@$args) : scalar($orig->(@$args));
   $_->[0]{FN} = $_->[1] foreach (@wrapped);
   return wantarray ? @ret : $ret[0];
 }
@@ -1087,14 +1107,7 @@ fhempy_spikeFinish()
   fhempy_spikeTick();
   my $s = \%fhempy_spikes;
   $s->{active} = 0;
-  {
-    no strict "refs";
-    no warnings qw(redefine prototype);
-    foreach my $fn (keys %fhempy_spikesOrig) {
-      # wrapped once more by somebody else: stays, it only passes on now
-      *{"main::$fn"} = $fhempy_spikesOrig{$fn} if (\&{"main::$fn"} == $s->{wrapper}{$fn});
-    }
-  }
+  fhempy_spikeRestore();
   my $seconds = Time::HiRes::time() - $s->{start};
   $s->{result} = { seconds => $seconds, spikes => $s->{spikes}, web => $s->{web}, causes => $s->{causes},
                    cpu => ($s->{last} - $s->{cpu0}) / $seconds * 100 };

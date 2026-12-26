@@ -1,6 +1,8 @@
 import json
 import logging
 import re
+import shutil
+import subprocess
 
 import pytest
 import pytest_asyncio
@@ -474,3 +476,23 @@ async def test_messages_changed_and_undone(module):
     assert "messages:sensor" not in by_id(module.findings)
     await fix(module, "events_undo:all")
     assert attrs["event-on-change-reading"] == ".*"
+
+
+def test_usage_command():
+    """devices which name another one, but not a longer or shorter name"""
+    perl = shutil.which("perl")
+    if perl is None:
+        pytest.skip("no perl")
+    code = (
+        "use JSON::PP; sub to_json { JSON::PP->new->encode($_[0]) }"
+        " our %defs = (lamp => {}, n_a => {DEF => 'lamp:on set x on'},"
+        " n_b => {DEF => 'lamp.on'}, n_c => {DEF => 'lamp2 my-lamp my.lamp'},"
+        " web => {DEF => 'lamp', TEMPORARY => 1}, d => {});"
+        " our %attr = (d => {stateFormat => '[lamp:state]', comment => 'plug'},"
+        " lamp => {alias => 'lamp'}); sub x { "
+        + load.usage_command(["lamp", "plug"])
+        + " } print x();"
+    )
+    result = subprocess.run([perl, "-e", code], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"lamp": ["d", "n_a"]}
