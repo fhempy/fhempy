@@ -906,11 +906,11 @@ class timeline(generic.FhemModule):
             self._announce.add(key)
             return json.dumps({"loading": key})
 
-    async def complete(self, get, params, timeout=COMPLETE_TIMEOUT):
+    async def complete(self, get, params):
         """the whole answer of a get as dict for other modules, e.g. the
         dashboard: waits until it is prepared, FHEM isn't waiting for it.
         get: get_entries, get_trends or get_device"""
-        async with asyncio.timeout(timeout):
+        async with asyncio.timeout(COMPLETE_TIMEOUT):
             while True:
                 data = json.loads(await get(self.hash, params))
                 if not isinstance(data, dict) or "loading" not in data:

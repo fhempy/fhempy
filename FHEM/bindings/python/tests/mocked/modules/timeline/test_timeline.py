@@ -1406,7 +1406,7 @@ async def test_history_for_curves(mocker, tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_complete_waits_for_prepared_answers():
+async def test_complete_waits_for_prepared_answers(monkeypatch):
     """other modules (dashboard) never get {"loading": ...}, which looked like
     a day without entries"""
     module = timeline(logger)
@@ -1435,5 +1435,6 @@ async def test_complete_waits_for_prepared_answers():
             module._preparing["x"] = asyncio.get_running_loop().create_future()
             return '{"loading": "x"}'
 
+        monkeypatch.setattr("fhempy.lib.timeline.timeline.COMPLETE_TIMEOUT", 0.05)
         with pytest.raises(TimeoutError):
-            await module.complete(never, {}, timeout=0.05)
+            await module.complete(never, {})
