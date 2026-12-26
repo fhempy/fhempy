@@ -21,7 +21,7 @@ UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png
 UPD 2026-10-22_23:42:33 2360 www/fhempy/esphome.png
 UPD 2026-12-25_07:54:46 131199 www/fhempy/fresh_ui.css
-UPD 2026-12-25_22:03:18 572431 www/fhempy/fresh_ui.js
+UPD 2026-12-26_12:09:23 574464 www/fhempy/fresh_ui.js
 UPD 2026-12-22_06:58:06 34672 www/fhempy/fresh_ui.woff2
 UPD 2026-12-24_15:24:30 31385 www/fhempy/fresh_ui_code.js
 UPD 2026-12-23_09:07:32 158203 www/fhempy/fresh_ui_icons.js
@@ -63,7 +63,7 @@ UPD 2026-10-25_18:55:02 3328 www/fhempy/push_sw.js
 UPD 2026-10-22_23:42:33 7223 www/fhempy/pyit600.png
 UPD 2026-10-22_23:42:33 6531 www/fhempy/rct_power.png
 UPD 2026-10-22_23:42:33 4899 www/fhempy/ring.png
-UPD 2026-12-23_23:17:58 17841 www/fhempy/search.js
+UPD 2026-12-26_12:09:23 18716 www/fhempy/search.js
 UPD 2026-10-22_23:42:33 2763 www/fhempy/seatconnect.png
 UPD 2026-10-22_23:42:33 6458 www/fhempy/skodaconnect.png
 UPD 2026-10-22_23:42:33 6247 www/fhempy/spotify.png
