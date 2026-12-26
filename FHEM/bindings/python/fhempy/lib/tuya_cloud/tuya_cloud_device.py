@@ -365,7 +365,7 @@ class tuya_cloud_device:
                             status["code"], json.loads(status["value"])
                         )
                     else:
-                        await fhem.readingsBulkUpdate(
+                        await fhem.readingsBulkUpdateIfChanged(
                             self.hash,
                             self._convert_code2fhem(status["code"]),
                             self._convert_value2fhem(status["code"], status["value"]),
@@ -379,7 +379,8 @@ class tuya_cloud_device:
     async def update_readings_dict(self, status_dic):
         async with self.readings_update_lock:
             if self.last_status != status_dic:
-                self.last_status = status_dic
+                # the SDK changes the dictionary of the device in place
+                self.last_status = status_dic.copy()
             else:
                 return
 
@@ -412,7 +413,7 @@ class tuya_cloud_device:
                                 "energy",
                                 round(self.energy, 3),
                             )
-                        await fhem.readingsBulkUpdate(
+                        await fhem.readingsBulkUpdateIfChanged(
                             self.hash,
                             self._convert_code2fhem(st_name),
                             self._convert_value2fhem(st_name, status_dic[st_name]),
@@ -440,7 +441,7 @@ class tuya_cloud_device:
         green = int(rgb[1] * 255)
         blue = int(rgb[2] * 255)
         rgb_hex = f"{red:02x}{green:02x}{blue:02x}"
-        await fhem.readingsBulkUpdate(
+        await fhem.readingsBulkUpdateIfChanged(
             self.hash,
             hsv_code,
             rgb_hex,
