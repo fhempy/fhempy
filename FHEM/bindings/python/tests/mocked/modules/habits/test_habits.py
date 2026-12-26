@@ -429,6 +429,16 @@ def test_busy_reading_is_kept_for_old_observations():
     assert 5 <= condition["v"] < 900
 
 
+def test_times_of_observations_are_kept_up_to_date():
+    m = make_miner()
+    assert m._pinned_times() == []
+    for day in range(4):
+        noon(m, day)
+        evening(m, day)
+    expected = {o[2] for r in m.rules.values() for o in r.observations}
+    assert m._pinned_times() == sorted(expected)
+
+
 def test_store_keeps_series_and_rules(tmp_path):
     m = make_miner()
     for day in range(5):
@@ -757,6 +767,8 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
                 [[f"{t + 3599:.3f}", "light", "off", "user", "FHEMWEB"]],
             ],
         )
+    # the analysis runs in the background
+    await module._evaluation
     assert mock_fhem.readings["hb"]["suggestions"] >= 1
     text = await module.Get(hash, ["hb", "suggestions"], {})
     assert "When Hallway motion: motion on" in text
@@ -1527,6 +1539,38 @@ def test_evaluation_continues_in_the_next_rounds(monkeypatch):
     assert not m._eval_queue
     rules = event_suggestions(m)
     assert [r.key for r in rules] == ["event|motion|motion|on|>|light|on"]
+
+
+def test_evaluation_in_the_background_suggests_the_same():
+    m = make_miner()
+    m.background = True
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+        # nothing is analysed by advance() and no timer is needed for it
+        assert m.has_evaluations() and not event_suggestions(m)
+        while (job := m.next_evaluation()) is not None:
+            group, rule = job
+            m.finish_evaluation(group, rule, m.analyse(rule, START + day * 86400))
+        if event_suggestions(m):
+            break
+    assert [r.key for r in event_suggestions(m)] == [
+        "event|motion|motion|on|>|light|on"
+    ]
+
+
+def test_background_result_of_a_changed_rule_is_dropped():
+    """a new observation while the rule is analysed: analysed again"""
+    m = make_miner()
+    m.background = True
+    for day in range(4):
+        noon(m, day)
+        evening(m, day)
+    group, rule = m.next_evaluation()
+    m._evaluate_soon([rule], START + 5 * 86400)
+    m.finish_evaluation(group, rule, m.analyse(rule, START + 5 * 86400))
+    assert all(item[0] is not rule for item in group["items"])
+    assert rule.key in group["rules"]
 
 
 def test_history_drop_keeps_pinned_values_fast():

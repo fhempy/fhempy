@@ -410,6 +410,8 @@ class habits(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.miner = Miner()
+        # the analysis takes up to seconds on a Pi, the event loop goes on
+        self.miner.background = True
         # open suggestions of the last notification (None: none sent yet)
         self._notified = None
         self._stopping = False
@@ -419,6 +421,7 @@ class habits(generic.FhemModule):
         self._shown_actions = None
         self._counters_updated = 0.0
         self._write_lock = asyncio.Lock()
+        self._evaluation = None
         self._sun = {}
         self._aliases = {}
         self._fhempy_types = {}
@@ -1005,9 +1008,31 @@ class habits(generic.FhemModule):
                 m.handle_event(timestamp, device, reading, value)
         m.advance(time.time())
         self._dirty = True
+        self.evaluate_rules()
         await self.process_suggestions()
         await self.update_counters()
         self.schedule()
+
+    def evaluate_rules(self):
+        """analyse the touched rules in the background, one after the other"""
+        if not self.miner.has_evaluations():
+            return
+        if self._evaluation is None or self._evaluation.done():
+            self._evaluation = self.create_async_task(self._evaluate_rules())
+
+    async def _evaluate_rules(self):
+        while not self._stopping and self._importing is None:
+            job = self.miner.next_evaluation()
+            if job is None:
+                break
+            group, rule = job
+            try:
+                analysis = await self._analyse(rule, False, True)
+            except Exception:
+                self.logger.exception(f"Failed to evaluate {rule.key}")
+                continue
+            self.miner.finish_evaluation(group, rule, analysis)
+        await self.process_suggestions()
 
     async def update_counters(self):
         """user actions right away, the number of candidates once a minute"""
@@ -1044,6 +1069,7 @@ class habits(generic.FhemModule):
         await self.update_sun()
         self.miner.advance(time.time())
         self._dirty = True
+        self.evaluate_rules()
         await self.process_suggestions()
         await self.update_counters()
         self.schedule()
