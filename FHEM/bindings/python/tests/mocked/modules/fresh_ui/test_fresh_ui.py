@@ -462,6 +462,14 @@ async def test_query_log_modules(mocker):
     )
     first = answer["results"][0]
     assert first["device"] == "wz_Lampe" and first["state"] == "on"
+    # the page knows all states: FHEM is not asked for them
+    asked = len(fake.commands)
+    answer = json.loads(
+        await module.get_query(hash, {"data": theme.encode({"q": "steh", "st": 0})})
+    )
+    assert answer["results"][0]["device"] == "wz_Lampe"
+    assert "state" not in answer["results"][0]
+    assert len(fake.commands) == asked
     assert "error" in json.loads(await module.get_query(hash, {"data": "a=b"}))
     # a long command runs as a whole, never only its beginning
     line = "attr wz_Lampe comment " + "x" * 400 + "; { 1 }"

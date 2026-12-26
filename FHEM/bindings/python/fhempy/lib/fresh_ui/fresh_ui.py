@@ -28,7 +28,13 @@ import time
 from .. import fhem, generic, utils
 from ..core import catalog
 from ..search import engine
-from ..search.search import HIDDEN_ROOMS, build_catalog, search_fields
+from ..search.search import (
+    HIDDEN_ROOMS,
+    LANGUAGE_MAX_AGE,
+    StateCache,
+    build_catalog,
+    search_fields,
+)
 from ..version import __version__
 from .changes import ALL_NAMES, Changes, config_command, undo_commands
 
@@ -322,6 +328,7 @@ class fresh_ui(generic.FhemModule):
         self._settings = clean_settings({})
         self._catalog = None
         self._catalog_time = 0
+        self._states = StateCache()
         self._build_task = None
         self._rebuild_task = None
         self._stopping = False
@@ -472,11 +479,17 @@ class fresh_ui(generic.FhemModule):
     async def language(self):
         lang = str(getattr(self, "_attr_language", "") or "")
         if not lang:
-            lang = str(
-                await fhem.sendCommandHash(
-                    self.hash, "AttrVal('global', 'language', 'EN')"
+            # asked once a minute, not with every key of the search
+            known, when = getattr(self, "_global_language", ("", 0))
+            if known and time.time() - when < LANGUAGE_MAX_AGE:
+                lang = known
+            else:
+                lang = str(
+                    await fhem.sendCommandHash(
+                        self.hash, "AttrVal('global', 'language', 'EN')"
+                    )
                 )
-            )
+                self._global_language = (lang, time.time())
         return "DE" if lang.upper() == "DE" else "EN"
 
     async def publish(self):
@@ -739,20 +752,6 @@ class fresh_ui(generic.FhemModule):
             self.refresh()
         return self._catalog
 
-    async def current_states(self, names):
-        if not names:
-            return {}
-        items = ",".join(fhem.perlString(n) for n in names)
-        cmd = (
-            "my %r; foreach my $d (" + items + ") { next if (!$defs{$d});"
-            " $r{$d} = substr(ReadingsVal($d, 'state', $defs{$d}{STATE} // ''),"
-            " 0, 60) } to_json(\\%r)"
-        )
-        try:
-            return json.loads(await fhem.sendCommandHash(self.hash, cmd))
-        except (TypeError, ValueError):
-            return {}
-
     async def get_query(self, hash, params):
         try:
             data = decode(params.get("data", ""))
@@ -770,7 +769,10 @@ class fresh_ui(generic.FhemModule):
         for result in results:
             if result.get("device") and result["device"] not in names:
                 names.append(result["device"])
-        states = await self.current_states(names[:STATE_RESULTS])
+        if isinstance(data, dict) and data.get("st") == 0:
+            # the page knows the states of all devices itself
+            return dumps({"results": results})
+        states = await self._states.get(self.hash, names[:STATE_RESULTS])
         for result in results:
             state = states.get(result.get("device"), "???")
             if state != "???" and result["kind"] in ("device", "action"):

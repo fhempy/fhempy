@@ -5670,22 +5670,62 @@
       var s = q(".fhth-palitem.sel", list);
       if (s && s.scrollIntoView) s.scrollIntoView({ block: "nearest" });
     }
-    var search = debounce(function () {
+    /* every key gets an answer at once: what is still shown is narrowed to
+       the new text right away, the question goes out without waiting (one at
+       a time, the newest text next) and answers are kept for the same text */
+    var answers = {}, asking = false, wanted = null;
+    function fits(it, query) {
+      var hay = (it.title + " " + (it.sub || "") + " " + (it.device || "")).toLowerCase();
+      return query.toLowerCase().split(/\s+/).every(function (w) { return !w || hay.indexOf(w) >= 0; });
+    }
+    function withStates(list) {
+      return list.map(function (it) {
+        var d = it.device && (it.kind === "device" || it.kind === "action") && S.devices[it.device];
+        if (!d) return it;
+        var st = stateOf(d).slice(0, 60);
+        return st && st !== "???" ? Object.assign({}, it, { state: st }) : it;
+      });
+    }
+    function show(text, query, res) {
+      items = S.list ? withStates(res) : res.slice();
+      if (text.charAt(0) === ">" && !items.some(function (x) { return x.kind === "command"; })) items.unshift({ kind: "command", title: query, sub: t("run"), go: { cmd: query } });
+      sel = 0; draw(query);
+    }
+    function ask(text) {
+      var query = text.charAt(0) === ">" ? text.slice(1).replace(/^\s+/, "") : text;
+      if (asking) { wanted = text; return; }
+      asking = true;
+      var mine = ++seq;
+      // the page knows every state: FHEM need not be asked for them again
+      module("query", S.list ? { q: query, st: 0 } : { q: query }).then(function (res) {
+        if (res && res.results && !res.pending) answers[text] = res.results;
+        if (mine === seq && text === input.value) show(text, query, (res && res.results) || []);
+      }, function () { /* the header tells that FHEM is not there */ }).then(next, next);
+      function next() {
+        asking = false;
+        var after = wanted;
+        wanted = null;
+        if (after !== null && after === input.value && !answers[after]) ask(after);
+      }
+    }
+    function search() {
       var text = input.value;
       var query = text.charAt(0) === ">" ? text.slice(1).replace(/^\s+/, "") : text;
       many = text.charAt(0) === ">" ? [] : Bulk.find(query);
       if (!query.trim()) {
+        ++seq;
+        wanted = null;
         items = recent().map(function (r) { r.recent = true; return r; });
         sel = 0; draw(""); return;
       }
-      var mine = ++seq;
-      module("query", { q: query }).then(function (res) {
-        if (mine !== seq) return;
-        items = (res && res.results) || [];
-        if (text.charAt(0) === ">" && !items.some(function (x) { return x.kind === "command"; })) items.unshift({ kind: "command", title: query, sub: t("run"), go: { cmd: query } });
-        sel = 0; draw(query);
-      });
-    }, 120);
+      if (answers[text]) { ++seq; wanted = null; show(text, query, answers[text]); return; }
+      // until FHEM answers: what is shown and still fits
+      if (items.length && !items[0].recent) {
+        var still = items.filter(function (it) { return it.kind !== "command" && fits(it, query); });
+        if (still.length) { items = still; sel = 0; draw(query); }
+      }
+      ask(text);
+    }
     function choose(it) {
       if (!it) return;
       var aim = it.go || {};
@@ -5704,6 +5744,7 @@
           res = String(res || "").trim();
           out.classList.toggle("ok", !res);
           out.textContent = res || t("done", { ms: Date.now() - start });
+          answers = {};
           search();
         }, function (e) { out.classList.remove("fhth-keep-hidden", "ok"); out.textContent = whyText(e); });
       }

@@ -42,7 +42,7 @@
     fan: "🌀", smoke: "🔥", water: "💧", presence: "👤", vacuum: "🧹", button: "🔘", sensor: "📟" };
   var ICONS = { action: "⚡", device: "▣", room: "⌂", page: "☰", reading: "≈", command: "›_", complete: "↳", help: "?" };
 
-  var state = { open: false, items: [], sel: 0, seq: 0, timer: null, lastQuery: null };
+  var state = { open: false, items: [], sel: 0, seq: 0, timer: null, lastQuery: null, answers: {}, asking: false, again: false, fresh: false };
 
   function tr() { return T[lang] || T.EN; }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
@@ -176,6 +176,7 @@
   function hide() {
     state.open = false;
     state.lastQuery = null;
+    state.answers = {};
     $(".fsq-bg").remove();
   }
 
@@ -197,9 +198,13 @@
     mark();
   }
 
+  /* no waiting for the next key: the question goes out at once, one at a
+     time (the newest text when the answer is there), and answers for the
+     same text are kept while the box is open */
   function schedule() {
     clearTimeout(state.timer);
-    state.timer = setTimeout(query, 90);
+    if (state.asking) { state.again = true; return; }
+    query();
   }
 
   function query() {
@@ -208,12 +213,22 @@
     if (text === state.lastQuery) return;
     state.lastQuery = text;
     var seq = ++state.seq;
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + device + " query " + b64({ q: text })) + "&XHR=1", function (answer) {
-      if (seq !== state.seq || !state.open) return;
+    if (state.answers[text]) { render(state.answers[text]); return; }
+    var ask = { q: text };
+    if (state.fresh) { ask.fresh = 1; state.fresh = false; }
+    state.asking = true;
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + device + " query " + b64(ask)) + "&XHR=1", function (answer) {
+      state.asking = false;
       var data;
       try { data = JSON.parse(answer); } catch (e) { data = { results: [], error: answer }; }
       if (data.lang && T[data.lang]) lang = data.lang;
-      if (data.pending) { $(".fsq-list").html('<div class="fsq-e">' + esc(tr().busy) + "</div>"); state.lastQuery = null; schedule(); return; }
+      if (!data.pending && !data.error) state.answers[text] = data.results || [];
+      if (state.again) {
+        state.again = false;
+        if (($(".fsq-in input").val() || "") !== text) { query(); return; }
+      }
+      if (seq !== state.seq || !state.open) return;
+      if (data.pending) { $(".fsq-list").html('<div class="fsq-e">' + esc(tr().busy) + "</div>"); state.lastQuery = null; state.timer = setTimeout(query, 300); return; }
       render(data.results || []);
     });
   }
@@ -280,8 +295,8 @@
       if (text !== state.lastQuery && text.trim()) {
         // Enter right after typing: take the results of the current text
         state.lastQuery = null;
-        query();
         state.enterPending = true;
+        query();
         return;
       }
       if (n) choose(state.items[state.sel]);
@@ -312,7 +327,10 @@
       FW_cmd(FW_root + "?cmd=" + encodeURIComponent(item.go.cmd) + "&XHR=1", function (answer) {
         answer = (answer || "").replace(/\s+$/, "");
         output(answer ? answer : "✓ " + tr().done, !answer);
+        // the command changed states (or devices): ask FHEM again
         state.lastQuery = null;
+        state.answers = {};
+        state.fresh = true;
         schedule();
       });
     }

@@ -33,6 +33,11 @@ LOOKUP_WAIT = 2
 LOOKUP_AGAIN = 30
 # current state is shown for this many results
 STATE_RESULTS = 12
+# states of results are asked again after this many seconds (typing a word
+# asks for the same devices with every key)
+STATE_MAX_AGE = 2
+# attr global language is asked again after this many seconds
+LANGUAGE_MAX_AGE = 60
 GLOBAL_CHANGES = ("DEFINED", "DELETED", "RENAMED", "MODIFIED", "ATTR", "DELETEATTR")
 # FHEMWEB rooms which aren't rooms of the home
 HIDDEN_ROOMS = {"hidden", "unsorted", "everything", ""}
@@ -180,6 +185,45 @@ def search_fields(info):
     }
 
 
+class StateCache:
+    """current state of devices for the results, one question to FHEM for
+    those not asked within STATE_MAX_AGE"""
+
+    def __init__(self):
+        self._known = {}
+
+    def clear(self):
+        self._known.clear()
+
+    async def get(self, hash, names, fresh=False):
+        if not names:
+            return {}
+        now = time.time()
+        missing = [
+            n
+            for n in names
+            if fresh or now - self._known.get(n, (0, ""))[0] >= STATE_MAX_AGE
+        ]
+        if missing:
+            items = ",".join(fhem.perlString(n) for n in missing)
+            cmd = (
+                "my %r; foreach my $d (" + items + ") { next if (!$defs{$d});"
+                " $r{$d} = substr(ReadingsVal($d, 'state', $defs{$d}{STATE} // ''),"
+                " 0, 60) } to_json(\\%r)"
+            )
+            try:
+                answer = json.loads(await fhem.sendCommandHash(hash, cmd))
+            except (TypeError, ValueError):
+                answer = None
+            if isinstance(answer, dict):
+                if len(self._known) > 2000:
+                    self._known.clear()
+                for n in missing:
+                    # not defined (any more): like a device which never reported
+                    self._known[n] = (now, str(answer.get(n, "???")))
+        return {n: self._known[n][1] for n in names if n in self._known}
+
+
 class search(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
@@ -191,6 +235,7 @@ class search(generic.FhemModule):
         self._rebuild_task = None
         self._stopping = False
         self._lookups = {}
+        self._states = StateCache()
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -278,8 +323,14 @@ class search(generic.FhemModule):
     async def language(self):
         lang = str(getattr(self, "_attr_language", "") or "")
         if not lang:
-            cmd = "AttrVal('global', 'language', 'EN')"
-            lang = str(await fhem.sendCommandHash(self.hash, cmd))
+            # asked once a minute, not with every key of the search
+            known, when = getattr(self, "_global_language", ("", 0))
+            if known and time.time() - when < LANGUAGE_MAX_AGE:
+                lang = known
+            else:
+                cmd = "AttrVal('global', 'language', 'EN')"
+                lang = str(await fhem.sendCommandHash(self.hash, cmd))
+                self._global_language = (lang, time.time())
         return "DE" if lang.upper() == "DE" else "EN"
 
     # --- list of all devices ----------------------------------------------
@@ -293,6 +344,7 @@ class search(generic.FhemModule):
             ["ATTR", "global", "language"],
             ["DELETEATTR", "global", "language"],
         ):
+            self._global_language = ("", 0)
             await self.setup_hotkey(str(self._attr_hotkey) == "1")
 
     def schedule_rebuild(self):
@@ -419,21 +471,7 @@ class search(generic.FhemModule):
 
     # --- queries ----------------------------------------------------------
 
-    async def current_states(self, names):
-        if not names:
-            return {}
-        items = ",".join(fhem.perlString(n) for n in names)
-        cmd = (
-            "my %r; foreach my $d (" + items + ") { next if (!$defs{$d});"
-            " $r{$d} = substr(ReadingsVal($d, 'state', $defs{$d}{STATE} // ''),"
-            " 0, 60) } to_json(\\%r)"
-        )
-        try:
-            return json.loads(await fhem.sendCommandHash(self.hash, cmd))
-        except (TypeError, ValueError):
-            return {}
-
-    async def answer(self, text):
+    async def answer(self, text, fresh=False):
         lang = await self.language()
         catalog = await self.catalog()
         if catalog is None:
@@ -444,7 +482,7 @@ class search(generic.FhemModule):
         for result in results:
             if result.get("device") and result["device"] not in names:
                 names.append(result["device"])
-        states = await self.current_states(names[:STATE_RESULTS])
+        states = await self._states.get(self.hash, names[:STATE_RESULTS], fresh)
         for result in results:
             # ??? is FHEM's state of a device which never reported
             if states.get(result.get("device"), "???") != "???" and result["kind"] in (
@@ -465,7 +503,8 @@ class search(generic.FhemModule):
             return dumps(
                 {"lang": lang, "results": engine.long_command(str(text), lang)}
             )
-        return await self.answer(str(text))
+        fresh = bool(data.get("fresh")) if isinstance(data, dict) else False
+        return await self.answer(str(text), fresh)
 
     async def get_find(self, hash, params):
         return await self.answer(str(params.get("text", "")))

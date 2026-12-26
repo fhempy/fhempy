@@ -189,18 +189,48 @@ READING_WORDS = {
 _UMLAUTS = (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"))
 
 
+_NOT_LETTERS = re.compile(r"[^a-z0-9]+")
+_CAMEL = re.compile(r"([a-zäöü])([A-ZÄÖÜ])")
+_SPLIT = re.compile(r"[\s_.\-:,/]+")
+# the same names, rooms and readings come again with every key press: their
+# plain forms are made once (a Pi needs ~0.3 s per query without)
+_CACHE_MAX = 100000
+_plain_cache = {}
+_words_cache = {}
+
+
 def plain(text):
     """lower case, umlauts written out, only letters and digits"""
+    if text.__class__ is str:
+        found = _plain_cache.get(text)
+        if found is not None:
+            return found
+    key = text
     text = str(text or "").lower()
     for a, b in _UMLAUTS:
         text = text.replace(a, b)
-    return re.sub(r"[^a-z0-9]+", "", text)
+    text = _NOT_LETTERS.sub("", text)
+    if key.__class__ is str:
+        if len(_plain_cache) >= _CACHE_MAX:
+            _plain_cache.clear()
+        _plain_cache[key] = text
+    return text
 
 
 def words(text):
     """words of a name: wz_LampeDecke -> [wz, lampe, decke]"""
-    text = re.sub(r"([a-zäöü])([A-ZÄÖÜ])", r"\1 \2", str(text or ""))
-    return [plain(w) for w in re.split(r"[\s_.\-:,/]+", text) if plain(w)]
+    if text.__class__ is str:
+        found = _words_cache.get(text)
+        if found is not None:
+            return found
+    key = text
+    text = _CAMEL.sub(r"\1 \2", str(text or ""))
+    result = tuple(w for w in (plain(w) for w in _SPLIT.split(text)) if w)
+    if key.__class__ is str:
+        if len(_words_cache) >= _CACHE_MAX:
+            _words_cache.clear()
+        _words_cache[key] = result
+    return result
 
 
 def match(query, text):
@@ -209,17 +239,16 @@ def match(query, text):
     t = plain(text)
     if not q or not t:
         return 0
+    if q not in t:
+        # the words of a text are parts of its plain form: none starts with q
+        return 25 if len(q) >= 3 and len(t) <= 3 * len(q) and _subsequence(q, t) else 0
     if q == t:
         return 100
     if t.startswith(q):
         return 85
     if any(w.startswith(q) for w in words(text)):
         return 75
-    if q in t:
-        return 60
-    if len(q) >= 3 and len(t) <= 3 * len(q) and _subsequence(q, t):
-        return 25
-    return 0
+    return 60
 
 
 def _subsequence(q, t):
@@ -256,22 +285,75 @@ def _sub(device, lang, hidden):
     return " · ".join(p for p in parts if p)
 
 
+_fields_cache = {}
+
+
+def _fields(device):
+    """plain forms of the fields device_score looks at, made once per device
+    of a catalog: (name/alias/type/group, rooms)"""
+    hit = _fields_cache.get(id(device))
+    if hit is not None and hit[0] is device:
+        return hit[1]
+    base = tuple(
+        (plain(text), words(text), weight)
+        for text, weight in (
+            (device["name"], 1.0),
+            (device.get("alias", ""), 1.0),
+            (device.get("type", ""), 0.6),
+            (device.get("group", ""), 0.5),
+        )
+        if plain(text)
+    )
+    rooms = tuple(
+        (room.lower(), plain(room), words(room))
+        for room in str(device.get("room") or "").split(",")
+        if room and plain(room)
+    )
+    if len(_fields_cache) >= _CACHE_MAX // 4:
+        _fields_cache.clear()
+    _fields_cache[id(device)] = (device, (base, rooms))
+    return base, rooms
+
+
+def _match_plain(q, t, ws):
+    """match() with the plain forms of query (not empty) and text"""
+    if q not in t:
+        return 25 if len(q) >= 3 and len(t) <= 3 * len(q) and _subsequence(q, t) else 0
+    if q == t:
+        return 100
+    if t.startswith(q):
+        return 85
+    for w in ws:
+        if w.startswith(q):
+            return 75
+    return 60
+
+
 def device_score(device, query, hidden=()):
     """match of a query with several words against a device: every word must
     match the name, alias, room, type or group"""
-    fields = [
-        (device["name"], 1.0),
-        (device.get("alias", ""), 1.0),
-        (device.get("type", ""), 0.6),
-        (device.get("group", ""), 0.5),
-    ] + [(room, 0.7) for room in real_rooms(device, hidden)]
+    base, rooms = _fields(device)
+    query_words = query.split()
     total = 0
-    for word in query.split():
-        best = max((match(word, text) * weight for text, weight in fields), default=0)
+    for word in query_words:
+        q = plain(word)
+        if not q:
+            return 0
+        best = 0
+        for t, ws, weight in base:
+            score = _match_plain(q, t, ws) * weight
+            if score > best:
+                best = score
+        for low, t, ws in rooms:
+            if low in hidden:
+                continue
+            score = _match_plain(q, t, ws) * 0.7
+            if score > best:
+                best = score
         if best <= 0:
             return 0
         total += best
-    return total / max(1, len(query.split()))
+    return total / max(1, len(query_words))
 
 
 def _url(path):
@@ -299,10 +381,15 @@ def search(catalog, query, lang="EN", hidden=(), limit=MAX_RESULTS):
     results += room_results(catalog, query, de)
     results += page_results(query, de)
     results += module_page_results(catalog, query, de)
-    for device in devices:
+    # only the best devices get a result (the others cannot be in the list)
+    scored = []
+    for pos, device in enumerate(devices):
         score = device_score(device, query, hidden)
-        if score <= 0:
-            continue
+        if score > 0:
+            scored.append((-score, pos, device))
+    scored.sort(key=lambda item: (item[0], item[1]))
+    for minus, _, device in scored[:limit]:
+        score = -minus
         results.append(
             {
                 "kind": "device",
@@ -409,8 +496,19 @@ def _count(n, de):
     return f"{n} " + ("Geräte" if de else "devices")
 
 
+_sets_cache = {}
+
+
 def _sets_of(device):
-    return {s["cmd"]: s.get("options", "") for s in device.get("sets", [])}
+    """set command -> options (made once per device, do not change it)"""
+    hit = _sets_cache.get(id(device))
+    if hit is not None and hit[0] is device:
+        return hit[1]
+    sets = {s["cmd"]: s.get("options", "") for s in device.get("sets", [])}
+    if len(_sets_cache) >= _CACHE_MAX // 4:
+        _sets_cache.clear()
+    _sets_cache[id(device)] = (device, sets)
+    return sets
 
 
 def parse_sentence(query):
@@ -558,28 +656,47 @@ def reading_results(catalog, query, de):
     return results
 
 
+_readings_index = [None, {}]
+
+
+def _readings_by_name(devices):
+    """plain reading name -> [(device position, reading position, device,
+    reading)], made once per catalog"""
+    if _readings_index[0] is devices:
+        return _readings_index[1]
+    index = {}
+    for pos, device in enumerate(devices):
+        for rpos, rd in enumerate(device.get("readings", [])):
+            index.setdefault(plain(rd), []).append((pos, rpos, device, rd))
+    _readings_index[0] = devices
+    _readings_index[1] = index
+    return index
+
+
 def reading_name_results(catalog, query, de):
     """devices which have a reading of this name (only exact matches, there
     are many readings)"""
     q = plain(query)
     q = READING_WORDS.get(q, q)
-    results = []
-    for device in catalog.get("devices", []):
-        for rd in device.get("readings", []):
-            name = plain(rd)
-            if name == q or (len(q) >= 5 and name.startswith(q)):
-                results.append(
-                    {
-                        "kind": "reading",
-                        "title": f"{label(device)}: {rd}",
-                        "sub": f"{device['name']}:{rd}",
-                        "device": device["name"],
-                        "reading": rd,
-                        "go": _url("?detail=" + quote(device["name"])),
-                        "score": 40,
-                    }
-                )
-    return results[:8]
+    index = _readings_by_name(catalog.get("devices", []))
+    hits = list(index.get(q, ()))
+    if len(q) >= 5:
+        for name, found in index.items():
+            if name != q and name.startswith(q):
+                hits.extend(found)
+    hits.sort(key=lambda hit: (hit[0], hit[1]))
+    return [
+        {
+            "kind": "reading",
+            "title": f"{label(device)}: {rd}",
+            "sub": f"{device['name']}:{rd}",
+            "device": device["name"],
+            "reading": rd,
+            "go": _url("?detail=" + quote(device["name"])),
+            "score": 40,
+        }
+        for _, _, device, rd in hits[:8]
+    ]
 
 
 def help_results(catalog, query, de):
