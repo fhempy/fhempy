@@ -18,9 +18,10 @@ from .. import fhem, utils
 from ..core import child_process, notify, pending_restore
 from ..core.shell_env import interactive_shell_env
 
+# homeassistant: Zigbee2MQTT announces its devices, autodiscovery offers them
 DEFAULT_CONFIG = (
-    "homeassistant: false\n"
-    "permit_join: false\n"
+    "homeassistant:\n"
+    "  enabled: true\n"
     "mqtt:\n"
     "  base_topic: zigbee2mqtt\n"
     "  server: 'mqtt://localhost'\n"
@@ -28,8 +29,19 @@ DEFAULT_CONFIG = (
     "serial:\n"
     "  port: /dev/ttyUSB0\n"
     "frontend:\n"
+    "  enabled: true\n"
     "  port: 8080\n"
 )
+# without these Zigbee2MQTT uses its default network key, which is public. It
+# replaces GENERATE by random values at the first start.
+NEW_NETWORK_CONFIG = (
+    "advanced:\n"
+    "  network_key: GENERATE\n"
+    "  pan_id: GENERATE\n"
+    "  ext_pan_id: GENERATE\n"
+)
+# files of a network with paired devices, a new key would lock them out
+NETWORK_FILES = ("database.db", "coordinator_backup.json")
 
 
 # pnpm asks before it removes node_modules (e.g. after a pnpm major update),
@@ -113,9 +125,13 @@ def write_default_config(conf_file):
     """Write the default configuration, return False if one exists already."""
     if os.path.exists(conf_file):
         return False
-    os.makedirs(os.path.dirname(conf_file), exist_ok=True)
+    data_dir = os.path.dirname(conf_file)
+    os.makedirs(data_dir, exist_ok=True)
+    config = DEFAULT_CONFIG
+    if not any(os.path.exists(os.path.join(data_dir, f)) for f in NETWORK_FILES):
+        config += NEW_NETWORK_CONFIG
     with open(conf_file, "w") as file:
-        file.write(DEFAULT_CONFIG)
+        file.write(config)
     return True
 
 

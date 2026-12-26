@@ -29,6 +29,7 @@ define doctor fhempy doctor
 | ⚡ **Presence checks which load the CPU** | PRESENCE devices in mode `local-bluetooth` or `lan-ping`: for every check FHEM forks its whole Perl process. *Switch all and save CPU* moves them to fhempy's [bt_presence](../bt_presence/README.md) and [arp_presence](../arp_presence/README.md), see below |
 | 🖥️ **SYSMON which loads the CPU** | SYSMON in mode `local` forks the whole FHEM process for every query. *Switch and save CPU* moves it to fhempy's [system_monitor](../system_monitor/README.md), see below |
 | 🐢 **Slow JSON in FHEM** | BindingsIo uses the pure Perl JSON::PP, which reads fhempy's messages about 50 times slower than Cpanel::JSON::XS. *Install and speed up* installs `libcpanel-json-xs-perl` and reloads BindingsIo, see below |
+| 🐝 **Zigbee2MQTT settings** | settings of a running Zigbee2MQTT which cost load or hide problems, with *Change all* and *Undo*, see below |
 | 💾 **Unsaved changes** | with *Save now* |
 | 🔒 **Security notice** | the SecurityCheck notice of FHEM (attr global motd) |
 
@@ -83,6 +84,22 @@ FHEM reads every message of fhempy with JSON. Without Cpanel::JSON::XS (or JSON:
 
 *Install and speed up* is offered when fhempy runs on the FHEM computer. It runs `apt-get install libcpanel-json-xs-perl` in the background (as root, or with `sudo -n` if sudo needs no password), then reloads 10_BindingsIo, which uses it right away without a restart. If that isn't possible the finding shows the error and the command to run by hand (`sudo apt install libcpanel-json-xs-perl`, then restart FHEM). For a fhempy on another computer only the command is shown.
 
+## Zigbee2MQTT settings
+
+Needs an [autodiscovery](../autodiscovery/README.md) device: it reads the settings of every running Zigbee2MQTT (version 2 or newer) on its MQTT brokers and changes them, also on another computer.
+
+| Setting | Suggested | Why |
+|---|---|---|
+| `availability` | on | Zigbee2MQTT tells when a device can't be reached any more, the doctor lists it under *Unreachable devices*. MQTT devices which are in FHEM already need `set <autodiscovery> recreateAll` once for the reading `availability` |
+| `homeassistant` | on | without it autodiscovery finds no Zigbee devices |
+| `log_level` | info | only if it is `debug` |
+| `mqtt_log` (`log_namespaced_levels`, `z2m:mqtt`) | warning | otherwise every published message is written to the log and sent once more via MQTT |
+| `last_seen`, `elapsed` | off | they change with every message and create an event in FHEM each time. Not suggested if the definition or an attribute of any FHEM device names the reading |
+
+*Change* sets one setting, *Change all* all of them which aren't hidden, with one restart of Zigbee2MQTT at most (`availability` and `homeassistant` need it). The old values are kept: *Undo* restores them, *Keep* forgets them.
+
+Only as a hint, because devices may have to be paired again: Zigbee channel 11 (the default, in the range of Wi-Fi channel 1) and the public default network key (only for a Zigbee2MQTT installed by the [zigbee2mqtt](../zigbee2mqtt/README.md) module on this computer).
+
 ## How it works
 
 Nothing is polled. FHEM hands every log line to the device (`%logInform`, like the event monitor of FHEMWEB), lines of level 0–2 are collected and fhempy is told with one event at most every 2 seconds (reading `log_new`). At start the end of the current log file is read once. Devices are checked again after changes in FHEM (define, delete, attr, save) and once an hour, because whether a device went quiet is a question of time.
@@ -109,6 +126,8 @@ With a [notifications](../notifications/README.md) device, open errors also show
 | `set doctor fix presence:<name>` / `fix presence:all` | switches PRESENCE (local-bluetooth, lan-ping) to bt_presence/arp_presence under the same name |
 | `set doctor fix presence_undo:<name>` / `fix presence_undo:all` / `fix presence_keep` | brings the PRESENCE devices back / forgets the old definitions |
 | `set doctor fix sysmon:<name>` / `fix sysmon_undo:all` / `fix sysmon_keep` | switches SYSMON (local) to system_monitor under the same name / brings it back / forgets the old definition |
+| `set doctor fix zigbee:<bridge>/<setting>` / `fix zigbee:<bridge>/all` | changes suggested settings of Zigbee2MQTT |
+| `set doctor fix zigbee_undo:<bridge>` / `fix zigbee_keep:<bridge>` | restores the old settings / forgets them |
 | `set doctor fix json_xs` | installs Cpanel::JSON::XS (`libcpanel-json-xs-perl`) and reloads BindingsIo |
 | `get doctor findings` | all findings as JSON |
 | `get doctor events` | top list of the events of the last 24 hours as JSON |

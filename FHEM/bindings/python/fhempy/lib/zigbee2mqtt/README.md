@@ -24,6 +24,17 @@ Wait a few minutes for the installation to finish. There are some readings which
 
 The reading "installation" is going to be set to "successful" when finished.
 
+### Configuration
+
+A new installation gets a `FHEM-ROOT-DIRECTORY/.fhempy/zigbee2mqtt/data/configuration.yaml`
+with the adapter on `/dev/ttyUSB0` and the MQTT broker on `localhost`. Zigbee2MQTT
+creates its own random network key at the first start, and it announces its devices
+(`homeassistant`), so [autodiscovery](../autodiscovery/README.md) offers them in FHEM.
+
+An existing configuration is never changed. If the adapter already has paired devices
+from another installation, copy the `data` directory of that installation before the
+first start, otherwise the devices have to be paired again.
+
 ### Start
 ```
 set z2m start

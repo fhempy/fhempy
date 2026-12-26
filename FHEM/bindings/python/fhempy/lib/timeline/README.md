@@ -5,6 +5,7 @@ on the device page as a story per day, newest first:
 
 - doors and windows, locks, motion, lights, thermostats and who came home or left
 - *on* and *off* become one entry with a duration ("Light sofa on, 3 h 12 min")
+- something which goes on after midnight has its duration on both days ("Light sofa off, after 1 h 30 min")
 - repeats are bundled ("Hallway motion, 14× until 09:15")
 - devices switched together, e.g. by a scene, become one entry ("3 lights on")
 - days without anything to tell are merged into one line
@@ -46,6 +47,8 @@ Every reading lands in one of three layers, nothing has to be configured:
 fhempy decides by the name of the reading, its value (few fixed values or numbers), how often it changes and the
 device: notify, at, DOIF, FileLog, gateways and dummies without room are never part of the story. A reading which
 changes more than 60 times per hour is hidden automatically (not for doors, motion and presence, these are bundled).
+It is marked *too frequent* in the list of hidden events and shown again when it changes less often for 3 days, or right away
+with *Always show*.
 The most frequent technical events (RSSI, linkquality, last seen...) are only counted by FHEM and never sent to
 fhempy.
 
