@@ -1308,3 +1308,37 @@ async def test_history_for_curves(mocker, tmp_path, monkeypatch):
     assert data["values"] == []
     assert len(data["hours"]) >= 720
     await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_complete_waits_for_prepared_answers():
+    """other modules (dashboard) never get {"loading": ...}, which looked like
+    a day without entries"""
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    calls = []
+
+    async def build():
+        await asyncio.sleep(0.5)
+        calls.append(1)
+        return json.dumps({"days": [{"entries": ["door"]}]})
+
+    async def get(hash, params):
+        return await module.answer("entries x", time.time() - 10, build)
+
+    async def announce(*args):
+        pass
+
+    module._announce = set()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fhem, "readingsSingleUpdate", announce)
+        assert json.loads(await get(None, {})) == {"loading": "entries x"}
+        assert await module.complete(get, {}) == {"days": [{"entries": ["door"]}]}
+        assert calls == [1]
+
+        async def never(hash, params):
+            module._preparing["x"] = asyncio.get_running_loop().create_future()
+            return '{"loading": "x"}'
+
+        with pytest.raises(TimeoutError):
+            await module.complete(never, {}, timeout=0.05)

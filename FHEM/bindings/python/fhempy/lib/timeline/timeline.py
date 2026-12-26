@@ -47,6 +47,8 @@ CARRY_SECONDS = CARRY_DAYS * 86400
 # FHEM is frozen while it waits for the answer of a get: an answer not ready
 # after this long is prepared in the background (s), see answer
 ANSWER_WAIT = 0.3
+# longest wait of other modules for a prepared answer (s)
+COMPLETE_TIMEOUT = 60
 # prepared answers of ranges up to now are this old at most (s), older ranges
 # only change with the rules or the cleanup
 ANSWER_MAX_AGE = 60
@@ -878,6 +880,19 @@ class timeline(generic.FhemModule):
         except asyncio.TimeoutError:
             self._announce.add(key)
             return json.dumps({"loading": key})
+
+    async def complete(self, get, params, timeout=COMPLETE_TIMEOUT):
+        """the whole answer of a get as dict for other modules, e.g. the
+        dashboard: waits until it is prepared, FHEM isn't waiting for it.
+        get: get_entries, get_trends or get_device"""
+        async with asyncio.timeout(timeout):
+            while True:
+                data = json.loads(await get(self.hash, params))
+                if not isinstance(data, dict) or "loading" not in data:
+                    return data
+                done = self._preparing.get(data["loading"])
+                if done is not None:
+                    await asyncio.shield(done)
 
     @staticmethod
     def answer_valid(cached):
