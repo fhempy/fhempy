@@ -737,6 +737,8 @@ class Store:
             )
 
     def absence_changed(self, ts, absent):
+        """-> start of the absence which ended now, else None"""
+        ended = None
         with self._lock:
             open_absence = self._db.execute(
                 "SELECT start FROM absences WHERE end IS NULL"
@@ -748,7 +750,9 @@ class Store:
                     "UPDATE absences SET end = ? WHERE start = ?",
                     (ts, open_absence[0]),
                 )
+                ended = open_absence[0]
             self._db.commit()
+        return ended
 
     def absences(self, start, end):
         with self._lock:

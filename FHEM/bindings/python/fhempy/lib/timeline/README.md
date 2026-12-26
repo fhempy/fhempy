@@ -99,6 +99,13 @@ change of the device a few seconds later.
 
 `get timeline why <device> json` returns the same as JSON.
 
+## Coming home
+
+When somebody is at home again after 20 hours or more (RESIDENTS), a summary tells what was unusual meanwhile, e.g.
+*14 days away: Terrace door open 1×* or *3 days away: everything quiet*. It is a notification of the module
+[notifications](../notifications/README.md), which can also send it to your phone, and the reading `away_summary`, e.g. for
+your own notify. The text is German or English (attribute `language` of `global`).
+
 ## Storage
 
 Everything is stored in `.fhempy/timeline/<device name>.db` (SQLite) in the FHEM directory, no database server or
@@ -114,6 +121,7 @@ a device history or stopping fhempy writes them right away.
 | always_show | | readings which are always shown, e.g. `Washer:program` |
 | skip_events | | regexp of events (`device:reading: value`) FHEM doesn't send at all |
 | keep_days | 730 | days the story and curves are kept |
+| away_summary | 20 | summary after an absence of at least this many hours, 0: never |
 | keep_details_days | 14 | days hidden events are kept |
 
 ## Readings
@@ -121,6 +129,7 @@ a device history or stopping fhempy writes them right away.
 - `state`: recording, starting or what is wrong
 - `story_events_today`, `hidden_events_today`
 - `last_story`: text of the last story event, e.g. for a notify. Updated 2 seconds after the event
+- `away_summary`: what was unusual during the last absence
 - `database_size`
 - `prepared`: the last answer of a get which was prepared in the background (see below)
 

@@ -10,7 +10,7 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.timeline import classify, search, story, why
+from fhempy.lib.timeline import away, classify, search, story, why
 from fhempy.lib.timeline.store import Store, day_of, day_start, events_source
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
@@ -1550,3 +1550,93 @@ async def test_complete_waits_for_prepared_answers(monkeypatch):
         monkeypatch.setattr("fhempy.lib.timeline.timeline.COMPLETE_TIMEOUT", 0.05)
         with pytest.raises(TimeoutError):
             await module.complete(never, {})
+
+
+@pytest.mark.asyncio
+async def test_summary_after_absence(mocker, tmp_path):
+    published = mocker.patch(
+        "fhempy.lib.timeline.timeline.notify.publish", mocker.AsyncMock()
+    )
+    told = mocker.patch.object(fhem, "readingsSingleUpdate", mocker.AsyncMock())
+    mocker.patch.object(fhem, "AttrVal", mocker.AsyncMock(return_value="DE"))
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module._attr_away_summary = 20
+    module.store = store = Store(str(tmp_path / "t.db"))
+    store.open()
+    end = day_start("2026-08-20") + 43200
+    start = end - 14 * 86400
+
+    await module.update_absence(start, "absent")
+    await module.update_absence(start + 3600, "home")
+    # a short absence
+    published.assert_not_awaited()
+
+    await module.update_absence(start + 7200, "gone")
+    await module.update_absence(end, "home")
+    title = published.await_args.args[2]
+    assert title == {
+        "DE": "14 Tage weg: alles ruhig",
+        "EN": "14 days away: everything quiet",
+    }
+    assert published.await_args.kwargs["level"] == "info"
+
+    motions = [
+        (start + 90000 + i * 3600, "hall", "motion", v, "story", "presence")
+        for i, v in enumerate(["motion", "nomotion"] * 3)
+    ]
+    store.add(
+        [
+            (start + 86400, "door", "state", "open", "story", "security"),
+            (start + 86700, "door", "state", "closed", "story", "security"),
+            (start + 90000, "light1", "state", "on", "story", "light"),
+            # coming home: no alert
+            (end - 60, "door", "state", "open", "story", "security"),
+            *motions,
+        ],
+        {},
+        {},
+    )
+    await module.update_absence(start + 7201, "gone")
+    await module.update_absence(end, "home")
+    title, text = published.await_args.args[2:4]
+    assert title["DE"] == "14 Tage weg: Terrace door offen 1× und mehr"
+    assert text["DE"] == (
+        "Terrace door offen, 07.08. 12:00 · Hallway Bewegung, 3×. Sonst ruhig."
+    )
+    assert text["EN"] == (
+        "Terrace door open, Aug 07, 12:00 · Hallway motion, 3×. Otherwise quiet."
+    )
+    assert published.await_args.kwargs["level"] == "warning"
+    assert told.await_args.args[1:3] == ("away_summary", f"{title['DE']}. {text['DE']}")
+
+    published.reset_mock()
+    module._attr_away_summary = 0
+    await module.update_absence(start + 7202, "gone")
+    await module.update_absence(end, "home")
+    published.assert_not_awaited()
+    store.close()
+
+
+def test_summary_alarm_first_and_short():
+    def entry(i, reading, value, category):
+        name = f"Sensor {i}"
+        return {
+            "device": f"d{i}",
+            "label": name,
+            "reading": reading,
+            "value": value,
+            "category": category,
+            "text": f"{name}: {reading} {value}",
+            "alert": True,
+            "count": 1,
+            "ts": i,
+        }
+
+    entries = [entry(i, "motion", "motion", "presence") for i in range(7)]
+    entries.append(entry(9, "smoke", "smoke", "security"))
+    title, text = away.summary(entries, 0, 30 * 3600, "DE")
+    assert title == "30 Stunden weg: Sensor 9 Rauch 1× und mehr"
+    assert text.startswith("Sensor 9 Rauch, ")
+    assert text.endswith(" · 3 weitere. Sonst ruhig.")
