@@ -363,3 +363,100 @@ async def test_no_averages_over_a_short_time(setup, mocker):
     system.process(200, "python3", 880, "python3\0-m\0fhempy")
     assert await device.measure() == 60
     assert readings()["fhempy_cpu"] == "3"
+
+
+PI4_CORE = "processor\t: {n}\nCPU implementer\t: 0x41\nCPU part\t: {part}\n\n"
+
+
+def raspberry(system):
+    system.write("proc/device-tree/model", "Raspberry Pi 4 Model B Rev 1.4\0")
+    system.write(
+        "proc/cpuinfo",
+        "".join(PI4_CORE.format(n=n, part="0xd08") for n in range(4))
+        + "Revision\t: c03114\nSerial\t\t: 10000000abcdef01\n"
+        "Model\t\t: Raspberry Pi 4 Model B Rev 1.4\n",
+    )
+    system.write("sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq", "1800000\n")
+    system.write("etc/os-release", 'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\n')
+    system.write("proc/sys/kernel/osrelease", "6.12.47+rpt-rpi-v8\n")
+
+
+def machine(info, name, bits):
+    return dict(info, machine=name, bits=bits)
+
+
+def test_hardware_of_a_raspberry(system):
+    raspberry(system)
+    info = machine(sysinfo.hardware(str(system.root)), "aarch64", 64)
+    # 4 GB from the revision code, the kernel only sees 4000 MB
+    assert mod.hardware_readings(info) == {
+        "hardware": "Raspberry Pi 4 Model B Rev 1.4",
+        "hardware_cpu": "4 x Cortex-A72, max. 1800 MHz, 64 bit (aarch64)",
+        "hardware_ram": "4 GB",
+        "os": "Debian GNU/Linux 13 (trixie)",
+        "kernel": "6.12.47+rpt-rpi-v8",
+    }
+    text = mod.cpu_text(machine(info, "aarch64", 32))
+    assert text.endswith("32 bit system, 64 bit kernel (aarch64)")
+    assert mod.cpu_text(machine(info, "armv7l", 32)).endswith("32 bit (armv7l)")
+
+
+def test_hardware_of_a_pc(system):
+    system.write("sys/class/dmi/id/sys_vendor", "Intel(R) Client Systems\n")
+    system.write("sys/class/dmi/id/product_name", "NUC8i3BEH\n")
+    system.write(
+        "proc/cpuinfo",
+        "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i3-8109U CPU @ 3.00GHz\n\n"
+        "processor\t: 1\nmodel name\t: Intel(R) Core(TM) i3-8109U CPU @ 3.00GHz\n",
+    )
+    info = machine(sysinfo.hardware(str(system.root)), "x86_64", 64)
+    readings = mod.hardware_readings(info)
+    assert readings == {
+        "hardware": "Intel(R) Client Systems NUC8i3BEH",
+        "hardware_cpu": "2 x Intel Core i3-8109U, 64 bit (x86_64)",
+        "hardware_ram": "3.9 GB",
+    }
+    # names nobody filled in: the mainboard instead
+    system.write("sys/class/dmi/id/sys_vendor", "To Be Filled By O.E.M.\n")
+    system.write("sys/class/dmi/id/product_name", "To Be Filled By O.E.M.\n")
+    root = str(system.root)
+    assert sysinfo.model(root, {}) is None
+    system.write("sys/class/dmi/id/board_vendor", "ASRock\n")
+    system.write("sys/class/dmi/id/board_name", "J5040-ITX\n")
+    assert sysinfo.model(root, {}) == "ASRock J5040-ITX"
+    system.write("sys/class/dmi/id/sys_vendor", "LENOVO\n")
+    system.write("sys/class/dmi/id/product_name", "10MQS02A00\n")
+    system.write("sys/class/dmi/id/product_version", "ThinkCentre M710q\n")
+    assert sysinfo.model(root, {}) == "LENOVO ThinkCentre M710q"
+
+
+def test_big_and_small_cores(system):
+    parts = ["0xd05"] * 4 + ["0xd0b"] * 4
+    system.write(
+        "proc/cpuinfo",
+        "".join(PI4_CORE.format(n=n, part=p) for n, p in enumerate(parts)),
+    )
+    for policy, khz in (("policy0", 1800000), ("policy4", 2400000)):
+        system.write(
+            f"sys/devices/system/cpu/cpufreq/{policy}/cpuinfo_max_freq", str(khz)
+        )
+    info = machine(sysinfo.hardware(str(system.root)), "aarch64", 64)
+    assert mod.cpu_text(info) == (
+        "4 x Cortex-A55 + 4 x Cortex-A76, max. 2400 MHz, 64 bit (aarch64)"
+    )
+
+
+@pytest.mark.asyncio
+async def test_hardware_is_read_and_written_once(setup, mocker):
+    system = setup
+    raspberry(system)
+    device = await define(system)
+    readings = await step(device)
+    assert readings["hardware"] == "Raspberry Pi 4 Model B Rev 1.4"
+    assert readings["hardware_ram"] == "4 GB"
+    answer = device.get_hardware(device.hash, {})
+    assert answer.splitlines()[0] == "Model:   Raspberry Pi 4 Model B Rev 1.4"
+    assert "abcdef01" not in answer + str(readings)
+    again = mocker.patch.object(sysinfo, "hardware")
+    assert "hardware" not in advance(device)
+    again.assert_not_called()

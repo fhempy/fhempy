@@ -51,7 +51,13 @@ How it was measured: a real FHEM with a 340 MB process and a real fhempy 2.38.0 
 | `undervoltage`, `throttled` | Raspberry Pi: under-voltage now, clock capped or throttled now (yes/no) |
 | `undervoltage_since_boot`, `throttled_since_boot` | the same since the start |
 | `starttime`, `starttime_text` | when the system started |
+| `hardware` | what the computer is, e.g. `Raspberry Pi 4 Model B Rev 1.4`, for a PC manufacturer and type |
+| `hardware_cpu` | e.g. `4 x Cortex-A72, max. 1800 MHz, 64 bit (aarch64)` |
+| `hardware_ram` | memory, e.g. `4 GB`: the installed size on a Raspberry Pi, elsewhere what the system can use (a bit less) |
+| `os`, `kernel` | operating system, e.g. `Debian GNU/Linux 13 (trixie)`, and kernel version |
 | `warnings` | the current warnings or `none` |
+
+The hardware is read once when fhempy starts, so it costs nothing afterwards and causes no events. Values the system doesn't tell are left out. Serial number and MAC address are not shown on purpose. In a Docker container `os` is the system of the container.
 
 Not taken over from SYSMON: `uptime`, `uptime_text`, `fhemuptime`, `idletime` (they changed every interval; `get sysmon uptime` shows the running time), user-defined commands (`user-defined`, `user-fn`), FRITZ!Box values and telnet/ssh mode.
 
@@ -62,6 +68,7 @@ Not taken over from SYSMON: `uptime`, `uptime_text`, `fhemuptime`, `idletime` (t
 | `get sysmon processes` | the 15 processes with the most CPU in the last interval and their memory |
 | `get sysmon clock` | percent of time at each clock, last interval and since the start |
 | `get sysmon uptime` | running time |
+| `get sysmon hardware` | model, CPU, memory and operating system below each other, ready to copy into a forum post |
 
 ## Attributes
 

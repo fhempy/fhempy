@@ -76,8 +76,7 @@ TEXTS = {
         "disk_msg": "{p}: {f} left. Clean up old logs, backups or the "
         "timeline database.",
         "ram": "Memory {v} % used",
-        "ram_msg": "Biggest user: {t}. When memory is full the system gets "
-        "very slow.",
+        "ram_msg": "Biggest user: {t}. When memory is full the system gets very slow.",
     },
 }
 
@@ -128,6 +127,37 @@ def size_text(value):
     if value >= 1024**3:
         return f"{value / 1024**3:.1f} GB"
     return f"{value / sysinfo.MB:.0f} MB"
+
+
+def cpu_text(info):
+    """like 4 x Cortex-A72, max. 1800 MHz, 64 bit (aarch64)"""
+    parts = [" + ".join(f"{n} x {name or 'CPU'}" for name, n in info["cpus"])]
+    if info["max_mhz"]:
+        parts.append(f"max. {info['max_mhz']} MHz")
+    bits = f"{info['bits']} bit"
+    if info["bits"] == 32 and "64" in info["machine"]:
+        bits = "32 bit system, 64 bit kernel"
+    parts.append(f"{bits} ({info['machine']})")
+    return ", ".join(p for p in parts if p)
+
+
+def installed_text(size):
+    """4 GB, 7.6 GB, 512 MB"""
+    return size_text(size).replace(".0 GB", " GB")
+
+
+def hardware_readings(info):
+    """{reading: value} of sysinfo.hardware(), without unknown values"""
+    if not info:
+        return {}
+    result = {
+        "hardware": info["model"],
+        "hardware_cpu": cpu_text(info),
+        "hardware_ram": installed_text(info["memory"]) if info["memory"] else None,
+        "os": info["os"],
+        "kernel": info["kernel"],
+    }
+    return {name: value for name, value in result.items() if value}
 
 
 def duration_text(seconds):
@@ -205,6 +235,8 @@ class system_monitor(generic.FhemModule):
         self._warnings_checked = False
         self.temp_avg = None
         self.values = {}
+        # sysinfo.hardware(), read once
+        self.hardware = None
         self._wake = asyncio.Event()
 
     # FHEM FUNCTION
@@ -277,6 +309,10 @@ class system_monitor(generic.FhemModule):
                     "in the last interval and since the start."
                 },
                 "uptime": {"help": "Running since."},
+                "hardware": {
+                    "help": "Model, CPU, memory and operating system, e.g. for "
+                    "a question in the forum."
+                },
             }
         )
         await self.set_icon("it_server")
@@ -316,6 +352,8 @@ class system_monitor(generic.FhemModule):
         return self.interval() if complete else max(1, needed - window)
 
     def collect(self):
+        if self.hardware is None:
+            self.hardware = sysinfo.hardware(self.root)
         return sysinfo.collect(
             self.root,
             parse_filesystems(self._attr_filesystems),
@@ -343,6 +381,9 @@ class system_monitor(generic.FhemModule):
         cores = len([k for k in now.get("cpu", {}) if k != "cpu"])
         if cores:
             out["cpu_core_count"] = str(cores)
+        for name, value in hardware_readings(self.hardware or {}).items():
+            if self.changes.differs(name, value):
+                out[name] = value
         return out
 
     def cpu_readings(self, before, now, out):
@@ -425,8 +466,7 @@ class system_monitor(generic.FhemModule):
                 continue
             rx, tx, speed = values
             out[name] = (
-                f"RX: {mb(rx):.2f} MB, TX: {mb(tx):.2f} MB, "
-                f"Total: {mb(rx + tx):.2f} MB"
+                f"RX: {mb(rx):.2f} MB, TX: {mb(tx):.2f} MB, Total: {mb(rx + tx):.2f} MB"
             )
             if old.get(name):
                 d_rx, d_tx = max(0, rx - old[name][0]), max(0, tx - old[name][1])
@@ -614,3 +654,20 @@ class system_monitor(generic.FhemModule):
         if seconds is None:
             return "unknown"
         return duration_text(seconds)
+
+    def get_hardware(self, hash, params):
+        values = hardware_readings(self.hardware or {})
+        if not values:
+            return "No measurement yet, try again in a minute."
+        labels = {
+            "hardware": "Model",
+            "hardware_cpu": "CPU",
+            "hardware_ram": "Memory",
+            "os": "System",
+            "kernel": "Kernel",
+        }
+        return "\n".join(
+            f"{label + ':':<8} {values[name]}"
+            for name, label in labels.items()
+            if name in values
+        )
