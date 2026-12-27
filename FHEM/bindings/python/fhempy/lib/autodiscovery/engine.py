@@ -761,7 +761,11 @@ class Engine:
             for c in self.candidates.values()
             if c["status"] in (STATUS_NEW, STATUS_IGNORED) and c.get("replaces")
         ]
-        return any([await self._switched_elsewhere(c) for c in offered])
+        changed = False
+        for candidate in offered:
+            if await self._switched_elsewhere(candidate):
+                changed = True
+        return changed
 
     async def _switched_elsewhere(self, candidate):
         """True if the device of the new module exists, the candidate has its
