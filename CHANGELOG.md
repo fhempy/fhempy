@@ -2,6 +2,37 @@
 
 <!-- version list -->
 
+## v2.39.2 (2026-12-27)
+
+### Bug Fixes
+
+- **doctor**: Measuring load spikes can't crash FHEM any more, faster check
+  ([#1534](https://github.com/fhempy/fhempy/pull/1534),
+  [`628ad8c`](https://github.com/fhempy/fhempy/commit/628ad8c5de7f42a8b7ea4a49e2eeba5dc8014d29))
+
+- **fresh_ui**: The star of a favourite turns yellow
+  ([#1538](https://github.com/fhempy/fhempy/pull/1538),
+  [`3c322ef`](https://github.com/fhempy/fhempy/commit/3c322effb1c5a6c2250d4d3c71167f6074832bde))
+
+### Features
+
+- **core**: Choose the peer in "Install modules"
+  ([#1536](https://github.com/fhempy/fhempy/pull/1536),
+  [`703402a`](https://github.com/fhempy/fhempy/commit/703402a9202455555f580e03f5010aa18c20e0e2))
+
+- **doctor**: Switch over BOSEST speakers right in the doctor
+  ([#1537](https://github.com/fhempy/fhempy/pull/1537),
+  [`9bd1fcc`](https://github.com/fhempy/fhempy/commit/9bd1fcc57a869a0ac45c2f174931b7d0977a165b))
+
+- **fresh_ui**: Sort the favourites in your own order
+  ([#1539](https://github.com/fhempy/fhempy/pull/1539),
+  [`5c3bec6`](https://github.com/fhempy/fhempy/commit/5c3bec625befca2f51f0727eb8eec588ac5b0e86))
+
+- **system_monitor**: Show model, CPU, memory and operating system
+  ([#1535](https://github.com/fhempy/fhempy/pull/1535),
+  [`5a06f95`](https://github.com/fhempy/fhempy/commit/5a06f9520ea156c11bcdb24103fa452a3d7b4e02))
+
+
 ## v2.39.1 (2026-12-26)
 
 ### Bug Fixes

@@ -1,5 +1,46 @@
 [
  {
+  "id": "doctor",
+  "version": "2.39.2",
+  "date": "2026-12-27",
+  "changes": [
+   "Switch over BOSEST speakers right in the doctor",
+   "Measuring load spikes can't crash FHEM any more, faster check"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "fresh_ui",
+  "version": "2.39.2",
+  "date": "2026-12-27",
+  "changes": [
+   "Sort the favourites in your own order",
+   "The star of a favourite turns yellow"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
+  "id": "system_monitor",
+  "version": "2.39.2",
+  "date": "2026-12-27",
+  "changes": [
+   "Show model, CPU, memory and operating system"
+  ],
+  "added": {
+   "version": "2.38.0",
+   "date": "2026-12-24"
+  },
+  "new": false
+ },
+ {
   "id": "alphaesscloud",
   "version": "2.39.1",
   "date": "2026-12-26",
@@ -129,35 +170,6 @@
   "new": false
  },
  {
-  "id": "doctor",
-  "version": "2.39.1",
-  "date": "2026-12-26",
-  "changes": [
-   "Measure and suggest what causes load spikes",
-   "Offer fast JSON (Cpanel::JSON::XS) for FHEM with one click",
-   "Suggest and change Zigbee2MQTT settings with one click"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "fresh_ui",
-  "version": "2.39.1",
-  "date": "2026-12-26",
-  "changes": [
-   "Answers of the command line stand out and can be copied",
-   "Change the live devices without a new connection"
-  ],
-  "added": {
-   "version": "2.34.0",
-   "date": "2026-12-19"
-  },
-  "new": false
- },
- {
   "id": "tibber",
   "version": "2.39.1",
   "date": "2026-12-26",
@@ -265,19 +277,6 @@
   "changes": [
    "Retry loading a device and report refused commands"
   ],
-  "new": false
- },
- {
-  "id": "system_monitor",
-  "version": "2.38.1",
-  "date": "2026-12-24",
-  "changes": [
-   "No averages over a few seconds, boot partition and missing mounts"
-  ],
-  "added": {
-   "version": "2.38.0",
-   "date": "2026-12-24"
-  },
   "new": false
  },
  {
