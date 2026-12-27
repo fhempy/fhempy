@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "9b28faa4d5";
+  var CSS_HASH = "ddaddf799e";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -361,6 +361,7 @@
       aliasLbl: "Anzeigename (alias)", fhemName: "FHEM-Name", confirmDelete: "{d} wirklich löschen?",
       deleted: "{d} wurde gelöscht.", favHint: "Mit dem Stern auf einer Geräteseite kommen Geräte hierher.",
       favSort: "Sortieren", favSortHint: "Am Griff an die gewünschte Stelle ziehen.", favMove: "{d} verschieben",
+      groupDrag: "Zum Verschieben ziehen", moveLeft: "Nach links", moveRight: "Nach rechts", groupsReset: "Ursprüngliche Anordnung",
       allRoomsHint: "Kein Raum ist als echter Raum erkannt, darum stehen hier alle Räume. Das Modul home_organizer trennt echte Räume von technischen.",
       organizerHint: "Der home_organizer führt noch keinen echten Raum, darum stehen hier alle Räume. Dort kannst du Räume als echte Räume markieren.",
       installOrganizer: "home_organizer installieren", openOrganizer: "home_organizer öffnen", hideHint: "Hinweis ausblenden",
@@ -467,6 +468,7 @@
       aliasLbl: "Display name (alias)", fhemName: "FHEM name", confirmDelete: "Really delete {d}?",
       deleted: "{d} was deleted.", favHint: "The star on a device page brings devices here.",
       favSort: "Sort", favSortHint: "Drag the handle to the place you want.", favMove: "Move {d}",
+      groupDrag: "Drag to move", moveLeft: "Move left", moveRight: "Move right", groupsReset: "Original arrangement",
       allRoomsHint: "No room is recognised as a real room, so all rooms are listed here. The home_organizer module separates real rooms from technical ones.",
       organizerHint: "The home_organizer lists no real room yet, so all rooms are listed here. Mark your real rooms there.",
       installOrganizer: "Install home_organizer", openOrganizer: "Open home_organizer", hideHint: "Hide hint",
@@ -687,7 +689,7 @@
   /* ---------- FHEMWEB access ---------- */
   var S = {
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
-    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), quiet: {},
+    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), groups: Object.assign({}, CFG.groups), quiet: {},
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
     byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], watch: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
   };
@@ -2424,8 +2426,8 @@
     return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + (icon === iconOf(dev) ? devIcon(dev) : ic(icon)) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
       '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + "</div>";
   }
-  function groupHtml(icon, title, sum, rows, extra, cls) {
-    return '<section class="fhth-g' + (cls ? " " + cls : "") + '"><header>' + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
+  function groupHtml(icon, title, sum, rows, extra, cls, id) {
+    return '<section class="fhth-g' + (cls ? " " + cls : "") + '"' + (id ? ' data-key="g:' + id + '" data-group="' + id + '"' : "") + "><header" + (id && mouse() ? ' title="' + esc(t("groupDrag")) + '"' : "") + ">" + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
   }
 
   /* bring a drawn part to its new state and touch only what differs: running
@@ -6404,6 +6406,211 @@
       }
     };
   }
+  /* the groups of the start page. Wide screens have two columns, phones one with
+     its own order; until it is changed there it follows the columns. */
+  var Groups = (function () {
+    var FIRST = [["often", "needs", "rooms"], ["favorites", "recent"]], saving = Promise.resolve();
+    var narrow = window.matchMedia ? window.matchMedia("(max-width:1100px)") : { matches: false }; // as in fresh_ui.css
+    var kind = function () { return narrow.matches ? "narrow" : "wide"; };
+    var flat = function (cols) { return [].concat.apply([], cols); };
+    var text = function (cols) { return cols.map(function (c) { return c.join(); }).join("/"); };
+    var wide = function () { return S.groups.wide || FIRST; };
+    /* list of columns with the ids of their groups */
+    var columns = function () { return narrow.matches ? [S.groups.narrow || flat(wide())] : wide(); };
+    var original = function () { return narrow.matches ? [flat(wide())] : FIRST; };
+    var store = function (cols, redraw) {
+      var key = kind(), old = S.groups[key], value = key === "wide" ? cols : cols[0], wanted = text(cols);
+      if (wanted === text(columns())) return;
+      S.groups[key] = wanted === text(original()) ? undefined : value;
+      var mine = S.groups[key];
+      var undo = function (why) {
+        // not if something newer is on its way
+        if (S.groups[key] === mine) { S.groups[key] = old; redraw(); }
+        toast(why, true);
+      };
+      saving = saving.then(function () { return setModule("groups", wanted); }).then(function (out) {
+        out = String(out || "").trim();
+        if (out) undo(out);
+      }, function (e) { undo(whyText(e)); });
+    };
+    /* puts a group into a column in front of another one, without one to the end */
+    var place = function (id, col, next, redraw) {
+      var cols = columns().map(function (c) { return c.filter(function (g) { return g !== id; }); });
+      cols[col].splice(next ? cols[col].indexOf(next) : cols[col].length, 0, id);
+      store(cols, redraw);
+    };
+    return {
+      query: narrow, columns: columns, place: place,
+      changed: function () { return text(columns()) !== text(original()); },
+      reset: function (redraw) { store(original(), redraw); }
+    };
+  })();
+  /* move the groups: pull the head of one with the mouse, or hold a finger on it
+     and pull. All groups fold to their heads meanwhile, so that the way is short.
+     Right click, or a finger that holds and goes up again, offers a menu. */
+  function groupSorter(box, redraw) {
+    var HOLD = 380, press = null, lift = null, held = false, timer = 0;
+    var headAt = function (e) { var h = e.target.closest && e.target.closest("[data-group] > header"); return h && !e.target.closest("button, a") ? h : null; };
+    var idOf = function (g) { return g.getAttribute("data-group"); };
+    var shown = function () { return qa(".fhth-startgrid > div", box).map(function (col) { return qa(":scope > [data-group]", col); }); };
+    var find = function (id) { return q('[data-group="' + id + '"]', box); };
+    var letGo = function () { clearTimeout(timer); press = null; };
+    var menu = function (id, x, y) {
+      var cols = shown().map(function (c) { return c.map(idOf); }), items = [], at = { top: y, bottom: y, right: x + 160 };
+      var col = cols.findIndex(function (c) { return c.indexOf(id) >= 0; });
+      if (col < 0) return;
+      var list = cols[col], i = list.indexOf(id), other = 1 - col;
+      var add = function (icon, label, to, next) { items.push({ icon: icon, label: t(label), fn: function () { Groups.place(id, to, next, redraw); redraw(); find(id).scrollIntoView({ block: "nearest" }); } }); };
+      if (i > 0) add("arrow-up", "moveUp", col, list[i - 1]);
+      if (i < list.length - 1) add("arrow-down", "moveDown", col, list[i + 2]);
+      if (cols.length > 1) add(col ? "arrow-left" : "arrow-right", col ? "moveLeft" : "moveRight", other, cols[other][i]);
+      if (Groups.changed()) items.push({ icon: "rotate-ccw", label: t("groupsReset"), fn: function () { Groups.reset(redraw); redraw(); } });
+      if (items.length) popMenu({ getBoundingClientRect: function () { return at; } }, items);
+    };
+    var shift = function (o, x, y) { o.node.style.transform = x || y ? "translate(" + x + "px," + y + "px)" : ""; };
+    /* the lifted group follows the finger, the others make room */
+    var follow = function () {
+      var me = lift.me, cols = lift.cols, last = cols[cols.length - 1];
+      var dx = Math.max(cols[0].left - me.left, Math.min(last.left - me.left, lift.x - lift.x0));
+      var dy = Math.max(lift.top - me.top, Math.min(lift.bottom - me.top, lift.y - lift.y0 + pageY() - lift.page));
+      lift.col = cols.length > 1 && lift.x > (cols[0].left + cols[0].width + last.left) / 2 ? 1 : 0;
+      cols.forEach(function (col, c) {
+        var y = lift.top, others = col.list.filter(function (o) { return o !== me; }), to = others.length;
+        if (c === lift.col) {
+          var free = y;
+          to = others.filter(function (o) { var before = me.top + dy > free + o.space / 2; free += o.space; return before; }).length;
+          lift.to = to;
+        }
+        others.forEach(function (o, i) {
+          if (c === lift.col && i === to) y += me.space;
+          shift(o, 0, y - o.top);
+          y += o.space;
+        });
+      });
+      me.node.style.transform = "translate(" + dx + "px," + dy + "px) scale(1.02)";
+    };
+    var start = function () {
+      var node = press.head.parentNode, grid = q(".fhth-startgrid", box), page = pageY();
+      clearTimeout(timer);
+      if (!node.isConnected || !grid || qa("[data-group]", grid).length < 2) { letGo(); return; }
+      held = true;
+      var before = node.getBoundingClientRect().top, height = grid.offsetHeight;
+      grid.classList.add("grouping");
+      // the page keeps its height and the head its place under the finger
+      grid.style.minHeight = height + "px";
+      grid.style.paddingTop = Math.max(0, before - node.getBoundingClientRect().top) + "px";
+      pageTo(page);
+      lift = { x0: press.x0, y0: press.y0, x: press.x, y: press.y, page: page, touch: press.touch, grid: grid };
+      lift.cols = shown().map(function (nodes, c) {
+        var r = grid.children[c].getBoundingClientRect();
+        lift.top = r.top + page;
+        return { left: r.left, width: r.width, list: nodes.map(function (n) {
+          var b = n.getBoundingClientRect(), o = { node: n, left: b.left, top: b.top + page, space: b.height + (parseFloat(getComputedStyle(n).marginBottom) || 0) };
+          if (n === node) lift.me = o;
+          return o;
+        }) };
+      });
+      lift.bottom = lift.top + lift.me.space * qa("[data-group]", grid).length;
+      node.classList.add("lifted");
+      if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
+      follow();
+      // the page moves along at its edges, also while the finger rests
+      lift.scroll = setInterval(function () {
+        if (!lift || lift.done) return;
+        var step = !lift.moved ? 0 : lift.y < 90 ? -8 : lift.y > window.innerHeight - 110 ? 8 : 0, was = pageY();
+        if (step) pageTo(was + step);
+        if (pageY() !== was) follow();
+      }, 16);
+      S.timers.push(lift.scroll);
+    };
+    var drop = function (cancelled) {
+      var l = lift, me = l.me, id = idOf(me.node), still = l.touch && !l.moved, x = l.x, y = l.y;
+      if (l.done) return;
+      l.done = true;
+      clearInterval(l.scroll);
+      var others = l.cols[l.col].list.filter(function (o) { return o !== me; }), next = others[l.to];
+      me.node.classList.add("landing");
+      if (cancelled) l.cols.forEach(function (c) { c.list.forEach(function (o) { shift(o, 0, 0); }); });
+      else {
+        shift(me, l.cols[l.col].left - me.left, l.top + others.slice(0, l.to).reduce(function (sum, o) { return sum + o.space; }, 0) - me.top);
+        if (l.moved && (l.cols[l.col].list.indexOf(me) !== l.to)) Groups.place(id, l.col, next && idOf(next.node), redraw);
+      }
+      setTimeout(function () {
+        var top = me.node.getBoundingClientRect().top;
+        lift = null;
+        l.grid.classList.remove("grouping");
+        l.grid.style.minHeight = l.grid.style.paddingTop = "";
+        me.node.classList.remove("lifted", "landing");
+        l.cols.forEach(function (c) { c.list.forEach(function (o) { o.node.style.transform = ""; }); });
+        if (!box.isConnected) return;
+        redraw();
+        // unfolded again: its head stays where it was dropped
+        var now = find(id);
+        if (now) pageTo(pageY() + now.getBoundingClientRect().top - top);
+        // scrolling would close it
+        if (still && !cancelled) setTimeout(function () { if (box.isConnected) menu(id, x, y); }, 60);
+      }, 160);
+    };
+    box.addEventListener("click", function (e) {
+      // the end of a drag is no click
+      if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+    box.addEventListener("pointerdown", function (e) {
+      if (lift || press && e.pointerId !== press.id) { if (!lift) letGo(); return; } // a second finger
+      held = false;
+      var head = !e.button && headAt(e), touch = e.pointerType !== "mouse";
+      letGo();
+      if (!head) return;
+      press = { head: head, id: e.pointerId, x: e.clientX, x0: e.clientX, y: e.clientY, y0: e.clientY, touch: touch };
+      if (touch) timer = setTimeout(start, HOLD);
+    });
+    box.addEventListener("pointermove", function (e) {
+      if (!press || e.pointerId !== press.id) return;
+      press.x = e.clientX;
+      press.y = e.clientY;
+      var far = Math.abs(e.clientX - press.x0) + Math.abs(e.clientY - press.y0);
+      if (!lift) {
+        if (press.touch) { if (far > 10) letGo(); return; } // scrolls the page
+        if (far > 5) start();
+      }
+      if (!lift || lift.done) return;
+      lift.x = e.clientX;
+      lift.y = e.clientY;
+      if (far > 8) lift.moved = true;
+      follow();
+    });
+    var end = function (cancelled) {
+      return function (e) {
+        if (!press || e.pointerId !== press.id) return;
+        if (lift) drop(cancelled);
+        letGo();
+      };
+    };
+    box.addEventListener("pointerup", end(false));
+    box.addEventListener("pointercancel", end(true));
+    // a lifted group moves, not the page; and no click follows
+    box.addEventListener("touchmove", function (e) { if (lift && e.cancelable) e.preventDefault(); }, { passive: false });
+    box.addEventListener("touchend", function (e) { if (held && e.cancelable) { e.preventDefault(); held = false; } }, { passive: false });
+    box.addEventListener("contextmenu", function (e) {
+      var head = headAt(e);
+      if (!head) return;
+      e.preventDefault();
+      if (press && press.touch || lift) return; // the finger is still down
+      menu(idOf(head.parentNode), e.clientX, e.clientY);
+    });
+    // Escape puts the group back
+    var escape = function (e) {
+      if (!box.isConnected) { document.removeEventListener("keydown", escape); return; }
+      if (e.key === "Escape" && lift) { drop(true); letGo(); }
+    };
+    document.addEventListener("keydown", escape);
+    // the other order when a tablet is turned
+    var turned = function () {
+      if (box.isConnected) redraw(); else Groups.query.removeEventListener("change", turned);
+    };
+    if (Groups.query.addEventListener) Groups.query.addEventListener("change", turned);
+    return { busy: function () { return !!lift; } };
+  }
   function renderStart() {
     S.view = "start";
     var box = mount({ crumbs: crumbs({ icon: "house", items: [esc(t("overview"))] }), phoneTitle: t("home"), phoneExtra: Net.html() + '<span class="sp"></span>', tab: "start" });
@@ -6433,15 +6640,18 @@
         : '<div class="fhth-allok">' + ic(Net.ok() ? "check" : "clock") + "<span>" + esc(!Net.ok() ? t("allUnknown") : known.length ? t("fineElse") : t("allFine")) + "</span></div>";
       if (known.length) needHtml += '<button class="fhth-rest" data-key="ignored" data-st="ignored" aria-expanded="' + showIgnored + '"><span>' + esc(t("nIgnored", { n: known.length })) + "</span>" + ic(showIgnored ? "chevron-up" : "chevron-down", "sm") + "</button>" +
         (showIgnored ? known.map(function (x) { return needRow(x, true); }).join("") : "");
-      return '<div class="fhth-pagehead room"><h1>' + esc(t("home")) + "</h1>" + Net.html() + '</div><div class="fhth-chips house">' + chips + '</div><div class="fhth-startgrid"><div>' +
-        (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>") : "") +
-        groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "") +
-        groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home)) + "</div><div>" +
-        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows" data-favs>' + sorter.html(favs) + "</div>" : sorter.html(favs), sorter.button()) +
-        groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>") + "</div></div>";
+      var groups = {
+        often: most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>", "", "", "often") : "",
+        needs: groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "", "needs"),
+        rooms: groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home), "", "", "rooms"),
+        favorites: groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows" data-favs>' + sorter.html(favs) + "</div>" : sorter.html(favs), sorter.button(), "", "favorites"),
+        recent: groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>", "", "", "recent")
+      };
+      return '<div class="fhth-pagehead room"><h1>' + esc(t("home")) + "</h1>" + Net.html() + '</div><div class="fhth-chips house">' + chips + '</div><div class="fhth-startgrid">' +
+        Groups.columns().map(function (col) { return "<div>" + col.map(function (g) { return groups[g] || ""; }).join("") + "</div>"; }).join("") + "</div>";
     };
-    var redraw = function () { if (!sorter.busy()) redrawInto(box, draw()); };
-    var sorter = favSorter(box, redraw);
+    var redraw = function () { if (!sorter.busy() && !mover.busy()) redrawInto(box, draw()); };
+    var sorter = favSorter(box, redraw), mover = groupSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
