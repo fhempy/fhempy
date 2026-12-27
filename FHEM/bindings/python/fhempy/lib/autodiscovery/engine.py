@@ -708,18 +708,23 @@ class Engine:
                 self.logger.exception("Failed to check the existing devices")
 
     async def recheck(self):
+        """Devices which were deleted or switched over in FHEM meanwhile"""
+        switched = await self._recheck_switch_overs()
+        deleted = await self._recheck_existing()
+        if switched or deleted:
+            await self._notify_frontends()
+
+    async def _recheck_existing(self):
         """Devices which exist(ed) in FHEM: deleted ones are offered again.
-        Devices of a pairing (action set) stay as they are."""
+        Devices of a pairing (action set) stay as they are. Returns True if
+        there are deleted ones."""
         known = [
             c
             for c in self.candidates.values()
             if c["status"] in (STATUS_EXISTS, STATUS_CREATED) and c["action"] != "set"
         ]
-        changed = await self._recheck_switch_overs()
         if not known:
-            if changed:
-                await self._notify_frontends()
-            return
+            return False
         names = sorted({c["device"] for c in known if c.get("device")})
         missing = set()
         if names:
@@ -729,6 +734,7 @@ class Engine:
                 + "))"
             )
             missing = set(str(await fhem.sendCommandHash(self.hash, cmd) or "").split())
+        changed = False
         for candidate in known:
             if candidate.get("device") and candidate["device"] not in missing:
                 continue
@@ -745,25 +751,29 @@ class Engine:
             self.shown.add(candidate["id"])
             self._set_open(candidate)
             changed = True
-        if changed:
-            await self._notify_frontends()
+        return changed
 
     async def _recheck_switch_overs(self):
         """Offered switch overs which were done somewhere else, e.g. by the
         doctor. Returns True if there are any."""
         changed = False
         for candidate in list(self.candidates.values()):
-            if candidate["status"] not in (STATUS_NEW, STATUS_IGNORED) or not (
+            if candidate["status"] in (STATUS_NEW, STATUS_IGNORED) and (
                 candidate.get("replaces")
             ):
-                continue
-            name = await self.exists(candidate, candidate.get("rule", {}))
-            if name:
-                candidate["device"] = name
-                candidate["status"] = STATUS_EXISTS
-                candidate.pop("replaces")
-                changed = True
+                changed = await self._switched_elsewhere(candidate) or changed
         return changed
+
+    async def _switched_elsewhere(self, candidate):
+        """True if the device of the new module exists, the candidate has its
+        name then"""
+        name = await self.exists(candidate, candidate.get("rule", {}))
+        if not name:
+            return False
+        candidate["device"] = name
+        candidate["status"] = STATUS_EXISTS
+        candidate.pop("replaces", None)
+        return True
 
     def open_candidates(self):
         return [c for c in self.candidates.values() if c["status"] == STATUS_NEW]
@@ -865,13 +875,20 @@ class Engine:
         offered = candidate.get("replaces")
         await self.find_legacy(candidate)
         if offered and not candidate.get("replaces"):
-            # switched over somewhere else, e.g. by the doctor
-            name = await self.exists(candidate, candidate.get("rule", {}))
-            if name:
-                candidate["device"] = name
-                candidate["status"] = STATUS_EXISTS
+            # switched over somewhere else, e.g. by the doctor?
+            if await self._switched_elsewhere(candidate):
                 await self._notify_frontends()
                 return ""
+        ret = await self._create_device(hash, candidate, name, args)
+        if ret:
+            return str(ret)
+        candidate.pop("deleted", None)
+        candidate["status"] = STATUS_CREATED
+        await self._notify_frontends()
+        return ""
+
+    async def _create_device(self, hash, candidate, name, args):
+        """Returns an error or something empty"""
         if candidate["action"] == "callback":
             ret = await candidate["create"]()
         elif candidate["action"] == "set":
@@ -885,12 +902,7 @@ class Engine:
                 definition += " " + " ".join(define_arg(arg) for arg in args)
             ret = await fhem.CommandDefine(hash, definition)
             candidate["device"] = name
-        if ret:
-            return str(ret)
-        candidate.pop("deleted", None)
-        candidate["status"] = STATUS_CREATED
-        await self._notify_frontends()
-        return ""
+        return ret
 
     async def _replace(self, hash, candidate, args):
         """Switch over from the old FHEM module: the device is defined again
