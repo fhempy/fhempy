@@ -1297,3 +1297,14 @@ html.fhth .fhn-pop :is(a,a:visited) { color:var(--accent-text) !important; } htm
 .lifting > .fhth-row.lifted.landing { transition:transform .15s ease; }
 .lifting > .fhth-row.lifted .n { color:inherit; }
 .fhth-pagehead:has([data-favsort]) { max-width:640px; }
+/* ---------- move the groups of the start page ---------- */
+[data-group] > header { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; }
+.fhth-startgrid { box-sizing:border-box; overflow-anchor:none; }
+/* all are folded to their heads, the lifted one follows the finger */
+.grouping > div { min-height:60px; }
+.grouping [data-group] { transition:transform .18s ease; }
+.grouping [data-group] > :not(header) { display:none !important; }
+.grouping [data-group] > header { cursor:grabbing; border-radius:var(--r) !important; }
+.grouping [data-group].lifted { position:relative; transition:none; z-index:3; }
+.grouping [data-group].lifted > header { box-shadow:0 6px 18px rgba(0,0,0,.35); }
+.grouping [data-group].lifted.landing { transition:transform .15s ease; }
