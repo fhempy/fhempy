@@ -756,13 +756,12 @@ class Engine:
     async def _recheck_switch_overs(self):
         """Offered switch overs which were done somewhere else, e.g. by the
         doctor. Returns True if there are any."""
-        changed = False
-        for candidate in list(self.candidates.values()):
-            if candidate["status"] in (STATUS_NEW, STATUS_IGNORED) and (
-                candidate.get("replaces")
-            ):
-                changed = await self._switched_elsewhere(candidate) or changed
-        return changed
+        offered = [
+            c
+            for c in self.candidates.values()
+            if c["status"] in (STATUS_NEW, STATUS_IGNORED) and c.get("replaces")
+        ]
+        return any([await self._switched_elsewhere(c) for c in offered])
 
     async def _switched_elsewhere(self, candidate):
         """True if the device of the new module exists, the candidate has its
@@ -874,11 +873,11 @@ class Engine:
         # check, a second device with another name would be created then
         offered = candidate.get("replaces")
         await self.find_legacy(candidate)
-        if offered and not candidate.get("replaces"):
-            # switched over somewhere else, e.g. by the doctor?
-            if await self._switched_elsewhere(candidate):
-                await self._notify_frontends()
-                return ""
+        gone = offered and not candidate.get("replaces")
+        if gone and await self._switched_elsewhere(candidate):
+            # e.g. by the doctor
+            await self._notify_frontends()
+            return ""
         ret = await self._create_device(hash, candidate, name, args)
         if ret:
             return str(ret)
