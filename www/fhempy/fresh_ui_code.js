@@ -16,7 +16,7 @@ window.freshUiCode = (function () {
 
   /* white space with a line break becomes one space */
   function joinLines(text) {
-    return text.replace(/\s+/g, function (ws) { return ws.indexOf("\n") >= 0 ? " " : ws; });
+    return text.replace(/\s+/g, function (ws) { return ws.includes("\n") ? " " : ws; });
   }
   /* without spaces at the end of the lines */
   function trimLines(text) {

@@ -26,7 +26,7 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CODE_HASH = "3d8aaf72f2"; // the same for fresh_ui_code.js
+  var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
   var CSS_HASH = "ddaddf799e";
   var CFG = { instances: {}, favorites: [] };
