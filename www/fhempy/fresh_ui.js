@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "ac21b5e4b6";
+  var CSS_HASH = "9b28faa4d5";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -204,6 +204,7 @@
     "checklist": "m222-299 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-235q-9 9-21 9t-21-9L101-335q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm0-320 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-555q-9 9-21 9t-21-9L101-655q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm328 329q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Zm0-320q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Z",
     "house": "M220-180h150v-220q0-12.75 8.63-21.38Q387.25-430 400-430h160q12.75 0 21.38 8.62Q590-412.75 590-400v220h150v-390L480-765 220-570v390Zm-60 0v-390q0-14.25 6.38-27 6.37-12.75 17.62-21l260-195q15.68-12 35.84-12Q500-825 516-813l260 195q11.25 8.25 17.63 21 6.37 12.75 6.37 27v390q0 24.75-17.62 42.37Q764.75-120 740-120H560q-12.75 0-21.37-8.63Q530-137.25 530-150v-220H430v220q0 12.75-8.62 21.37Q412.75-120 400-120H220q-24.75 0-42.37-17.63Q160-155.25 160-180Zm320-293Z",
     "star": "m323-245 157-94 157 95-42-178 138-120-182-16-71-168-71 167-182 16 138 120-42 178Zm157-24L294-157q-8 5-17 4.5t-16-5.5q-7-5-10.5-13t-1.5-18l49-212-164-143q-8-7-9.5-15.5t.5-16.5q2-8 9-13.5t17-6.5l217-19 84-200q4-9 12-13.5t16-4.5q8 0 16 4.5t12 13.5l84 200 217 19q10 1 17 6.5t9 13.5q2 8 .5 16.5T826-544L662-401l49 212q2 10-1.5 18T699-158q-7 5-16 5.5t-17-4.5L480-269Zm0-206Z",
+    "star-fill": "M480-269L294-157q-8 5-17 4.5t-16-5.5q-7-5-10.5-13t-1.5-18l49-212-164-143q-8-7-9.5-15.5t.5-16.5q2-8 9-13.5t17-6.5l217-19 84-200q4-9 12-13.5t16-4.5q8 0 16 4.5t12 13.5l84 200 217 19q10 1 17 6.5t9 13.5q2 8 .5 16.5T826-544L662-401l49 212q2 10-1.5 18T699-158q-7 5-16 5.5t-17-4.5L480-269Z",
     "search": "M378-329q-108.16 0-183.08-75Q120-479 120-585t75-181q75-75 181.5-75t181 75Q632-691 632-584.85 632-542 618-502q-14 40-42 75l242 240q9 8.56 9 21.78T818-143q-9 9-22.22 9-13.22 0-21.78-9L533-384q-30 26-69.96 40.5Q423.08-329 378-329Zm-1-60q81.25 0 138.13-57.5Q572-504 572-585t-56.87-138.5Q458.25-781 377-781q-82.08 0-139.54 57.5Q180-666 180-585t57.46 138.5Q294.92-389 377-389Z",
     "layout-grid": "M180-510q-24.75 0-42.37-17.63Q120-545.25 120-570v-210q0-24.75 17.63-42.38Q155.25-840 180-840h210q24.75 0 42.38 17.62Q450-804.75 450-780v210q0 24.75-17.62 42.37Q414.75-510 390-510H180Zm0 390q-24.75 0-42.37-17.63Q120-155.25 120-180v-210q0-24.75 17.63-42.38Q155.25-450 180-450h210q24.75 0 42.38 17.62Q450-414.75 450-390v210q0 24.75-17.62 42.37Q414.75-120 390-120H180Zm390-390q-24.75 0-42.37-17.63Q510-545.25 510-570v-210q0-24.75 17.63-42.38Q545.25-840 570-840h210q24.75 0 42.38 17.62Q840-804.75 840-780v210q0 24.75-17.62 42.37Q804.75-510 780-510H570Zm0 390q-24.75 0-42.37-17.63Q510-155.25 510-180v-210q0-24.75 17.63-42.38Q545.25-450 570-450h210q24.75 0 42.38 17.62Q840-414.75 840-390v210q0 24.75-17.62 42.37Q804.75-120 780-120H570ZM180-570h210v-210H180v210Zm390 0h210v-210H570v210Zm0 390h210v-210H570v210Zm-390 0h210v-210H180v210Zm390-390Zm0 180Zm-180 0Zm0-180Z",
     "workflow": "M604-180v-65h-94q-24.75 0-42.37-17.63Q450-280.25 450-305v-350h-93v70q0 24.75-17.62 42.37Q321.75-525 297-525H140q-24.75 0-42.37-17.63Q80-560.25 80-585v-195q0-24.75 17.63-42.38Q115.25-840 140-840h157q24.75 0 42.38 17.62Q357-804.75 357-780v65h247v-65q0-24.75 17.63-42.38Q639.25-840 664-840h156q24.75 0 42.38 17.62Q880-804.75 880-780v195q0 24.75-17.62 42.37Q844.75-525 820-525H664q-24.75 0-42.37-17.63Q604-560.25 604-585v-70h-94v350h94v-70q0-24.75 17.63-42.38Q639.25-435 664-435h156q24.75 0 42.38 17.62Q880-399.75 880-375v195q0 24.75-17.62 42.37Q844.75-120 820-120H664q-24.75 0-42.37-17.63Q604-155.25 604-180ZM140-780v195-195Zm524 405v195-195Zm0-405v195-195Zm0 195h156v-195H664v195Zm0 405h156v-195H664v195ZM140-585h157v-195H140v195Z",
@@ -4577,9 +4578,14 @@
       var mainRoom = rooms.filter(function (r) { return !isTechnical(r); })[0] || rooms[0];
       if (S.home && rooms.map(function (r) { return r.trim(); }).indexOf(S.home) >= 0) mainRoom = S.home;
       S.home = mainRoom || "";
-      var box = mount({ title: dev.alias, crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
-        phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-dact="fav">' + ic("star") + '</button><button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
       var fav = function () { return S.favorites.indexOf(name) >= 0; };
+      // in the head of the page and in the top bar of the phone
+      var favBtn = function () {
+        var on = fav();
+        return '<button class="fhth-iconbtn fhth-star' + (on ? " on" : "") + '" data-dact="fav" aria-pressed="' + on + '" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic(on ? "star-fill" : "star") + "</button>";
+      };
+      var box = mount({ title: dev.alias, crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
+        phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span>' + favBtn() + '<button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
       var open = { values: true }, docs = null, docsWhy = "", devEvents = [];
       try { open = JSON.parse(localStorage.getItem("fhthDevOpen") || "null") || open; } catch (e) { /* defaults */ }
       function headHtml() {
@@ -4593,7 +4599,7 @@
         return '<div class="fhth-bigic' + cls + '">' + devIcon(dev, "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
           '</div><div class="facts">' + [dev.alias !== dev.name ? "<span>" + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + dev.fhempy : dev.type) + "</span>"].concat(rooms.map(function (r) {
             return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
-          '<div class="actions"><span class="desk">' + Net.html() + '</span><button class="fhth-iconbtn' + (fav() ? " on" : "") + '" data-dact="fav" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic("star", "sm") + '</button><button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
+          '<div class="actions"><span class="desk">' + Net.html() + '</span>' + favBtn() + '<button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
       var cmdOpen = false, cmdSel = "", cmdInfo = "", cmdLast = "";
       var often = Used.commands(name); // read once: nothing moves under the finger
@@ -5032,8 +5038,8 @@
           setModule("favorite", name).then(function () {
             var i = S.favorites.indexOf(name);
             if (i >= 0) S.favorites.splice(i, 1); else S.favorites.push(name);
-            drawHead(); drawLeft();
-            qa("[data-dact=fav]", app).forEach(function (b) { b.classList.toggle("on", fav()); });
+            drawHead(); drawLeft(); drawSide();
+            qa(".fhth-phx .fhth-star", app).forEach(function (b) { b.outerHTML = favBtn(); });
           });
         }
         else if (act === "copydef") { copyText(rawDef); }
@@ -6228,27 +6234,14 @@
     }).join("");
   }
   function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(Boolean); }
-  /* sort the favourites: drag the handle with finger or mouse, or the arrow
-     keys on it. Every place is stored at once, "Done" only ends the mode. */
+  /* sort the favourites: hold a finger on one and pull it to its place, with
+     the mouse just pull. Right click, or a finger that holds and goes up again,
+     offers "Sort": a list with handles, also for the arrow keys. */
   function favSorter(box, redraw) {
-    var on = false, dragged = "", before = "", y = 0, timer = 0, saving = Promise.resolve();
-    var rows = function () { return qa(".fhth-sortrow", box); };
-    var nameOf = function (row) { return row.getAttribute("data-fav"); };
-    /* puts a device in front of another one, without one to the end */
-    var place = function (name, next) {
-      var list = S.favorites.filter(function (n) { return n !== name; }), at = next ? list.indexOf(next) : list.length;
-      list.splice(at, 0, name);
-      if (list.join() === S.favorites.join()) return;
-      S.favorites = list;
-      redraw();
-    };
-    var follow = function () {
-      var next = rows().filter(function (row) {
-        var r = row.getBoundingClientRect();
-        return nameOf(row) !== dragged && r.top + r.height / 2 > y;
-      })[0];
-      place(dragged, next && nameOf(next));
-    };
+    var HOLD = 380, on = false, press = null, lift = null, held = false, timer = 0, saving = Promise.resolve();
+    var rows = function () { return qa("[data-favs] > .fhth-row:not(.fhth-sorthint)", box); };
+    var nameOf = function (row) { return row.getAttribute("data-fav") || row.getAttribute("data-dev"); };
+    var rowAt = function (e) { return e.target.closest && e.target.closest("[data-favs] > .fhth-row:not(.fhth-sorthint)"); };
     var save = function (old) {
       var wanted = S.favorites.join();
       if (wanted === old) return;
@@ -6262,60 +6255,150 @@
         if (out) undo(out);
       }, function (e) { undo(whyText(e)); });
     };
-    var end = function () {
-      if (!dragged) return;
-      clearInterval(timer);
-      dragged = "";
-      redraw();
-      save(before);
+    /* puts a device in front of another one, without one to the end */
+    var place = function (name, next) {
+      var list = S.favorites.filter(function (n) { return n !== name; }), old = S.favorites.join();
+      list.splice(next ? list.indexOf(next) : list.length, 0, name);
+      S.favorites = list;
+      save(old);
     };
-    box.addEventListener("click", function (e) {
-      if (!e.target.closest("[data-favsort]")) return;
-      on = !on;
-      redraw();
-    });
-    box.addEventListener("pointerdown", function (e) {
-      // a finger beside the handle scrolls the page
-      var row = !dragged && !e.button && e.target.closest(e.pointerType === "mouse" ? ".fhth-sortrow" : ".fhth-sortrow .fhth-sortgrip");
-      if (!row) return;
-      dragged = nameOf(row.closest(".fhth-sortrow"));
-      before = S.favorites.join();
-      y = e.clientY;
-      try { box.setPointerCapture(e.pointerId); } catch (x) { /* old browsers */ }
+    var letGo = function () { clearTimeout(timer); press = null; };
+    var menu = function (row, x, y) {
+      if (on || rows().length < 2) return;
+      var at = { top: y, bottom: y, right: x + 160 };
+      popMenu({ getBoundingClientRect: function () { return at; } }, [{ icon: "grip-vertical", label: t("favSort"), fn: function () { on = true; redraw(); var grip = q(".fhth-sortgrip", box); if (grip) grip.focus({ preventScroll: true }); } }]);
+    };
+    /* the lifted row follows the finger, the others make room */
+    var follow = function () {
+      var me = lift.all[lift.from], first = lift.all[0], last = lift.all[lift.all.length - 1];
+      var dy = Math.max(first.top - me.top, Math.min(last.top + last.height - me.top - me.height, lift.y - lift.y0 + pageY() - lift.page));
+      var top = me.top + dy, bottom = top + me.height;
+      lift.to = lift.from;
+      me.row.style.transform = "translateY(" + dy + "px) scale(1.02)";
+      lift.all.forEach(function (o, i) {
+        var mid = o.top + o.height / 2, move = 0;
+        if (i < lift.from && top < mid) { move = me.space; lift.to--; }
+        if (i > lift.from && bottom > mid) { move = -me.space; lift.to++; }
+        if (o !== me) o.row.style.transform = move ? "translateY(" + move + "px)" : "";
+      });
+    };
+    var start = function () {
+      var row = press.row, all = rows(), page = pageY();
+      clearTimeout(timer);
+      if (all.length < 2 || all.indexOf(row) < 0) { letGo(); return; }
+      held = true;
+      lift = { y0: press.y0, y: press.y, id: press.id, page: page, touch: press.touch, from: all.indexOf(row), all: all.map(function (n) {
+        var r = n.getBoundingClientRect();
+        return { row: n, top: r.top + page, height: r.height, space: r.height + (parseFloat(getComputedStyle(n).marginBottom) || 0) };
+      }) };
+      row.parentNode.classList.add("lifting");
+      row.classList.add("lifted");
+      if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
+      follow();
       // the page moves along at its edges, also while the finger rests
-      timer = setInterval(function () {
-        if (!box.isConnected) { end(); return; }
-        var step = y < 110 ? -8 : y > window.innerHeight - 110 ? 8 : 0, was = pageY();
+      lift.scroll = setInterval(function () {
+        if (!lift || lift.done) return;
+        var step = !lift.moved ? 0 : lift.y < 90 ? -8 : lift.y > window.innerHeight - 110 ? 8 : 0, was = pageY();
         if (step) pageTo(was + step);
         if (pageY() !== was) follow();
       }, 16);
-      S.timers.push(timer);
-      redraw();
+      S.timers.push(lift.scroll);
+    };
+    var drop = function (cancelled) {
+      var l = lift, me = l.all[l.from], still = l.touch && !l.moved;
+      if (l.done) return;
+      l.done = true;
+      clearInterval(l.scroll);
+      if (cancelled) { l.to = l.from; }
+      var others = l.all.filter(function (o) { return o !== me; }), next = others[l.to], name = nameOf(me.row), way = 0;
+      l.all.forEach(function (o, i) {
+        if (i > l.from && i <= l.to) way += o.space;
+        if (i < l.from && i >= l.to) way -= o.space;
+        if (cancelled) o.row.style.transform = "";
+      });
+      me.row.classList.add("landing");
+      me.row.style.transform = "translateY(" + way + "px)";
+      if (l.to !== l.from) place(name, next && nameOf(next.row));
+      setTimeout(function () {
+        lift = null;
+        me.row.parentNode.classList.remove("lifting");
+        me.row.classList.remove("lifted", "landing");
+        l.all.forEach(function (o) { o.row.style.transform = ""; });
+        if (box.isConnected) redraw(); // now in the new order, at the place where it looks to be
+      }, 150);
+      if (still && !cancelled) menu(me.row, press ? press.x : 0, l.y);
+    };
+    box.addEventListener("click", function (e) {
+      // the end of a drag is no tap on the device
+      if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (e.target.closest("[data-favsort]")) { on = false; redraw(); }
+      else if (on && rowAt(e)) e.preventDefault();
+    }, true);
+    box.addEventListener("pointerdown", function (e) {
+      if (lift || press && e.pointerId !== press.id) { if (!lift) letGo(); return; } // a second finger
+      held = false;
+      var row = !e.button && rowAt(e), grip = e.target.closest(".fhth-sortgrip"), mouse = e.pointerType === "mouse";
+      letGo();
+      if (!row || !grip && e.target.closest("input, button, select, .c, .w, .fhth-dsi")) return;
+      press = { row: row, id: e.pointerId, x: e.clientX, y: e.clientY, y0: e.clientY, touch: !mouse };
+      if (grip) { start(); return; }
+      if (!mouse) timer = setTimeout(start, HOLD);
     });
-    box.addEventListener("pointermove", function (e) { if (dragged) { y = e.clientY; follow(); } });
-    box.addEventListener("pointerup", end);
-    box.addEventListener("pointercancel", end);
+    box.addEventListener("pointermove", function (e) {
+      if (!press || e.pointerId !== press.id) return;
+      press.y = e.clientY;
+      var far = Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y0);
+      if (!lift) {
+        if (press.touch) { if (far > 10) letGo(); return; } // scrolls the page
+        if (far > 5) start();
+      }
+      if (!lift || lift.done) return;
+      lift.y = e.clientY;
+      if (far > 8) lift.moved = true;
+      follow();
+    });
+    var end = function (cancelled) {
+      return function (e) {
+        if (!press || e.pointerId !== press.id) return;
+        if (lift) drop(cancelled);
+        letGo();
+      };
+    };
+    box.addEventListener("pointerup", end(false));
+    box.addEventListener("pointercancel", end(true));
+    // a lifted row moves, not the page; and no click follows
+    box.addEventListener("touchmove", function (e) { if (lift && e.cancelable) e.preventDefault(); }, { passive: false });
+    box.addEventListener("touchend", function (e) { if (held && e.cancelable) { e.preventDefault(); held = false; } }, { passive: false });
+    box.addEventListener("dragstart", function (e) { if (rowAt(e)) e.preventDefault(); });
+    box.addEventListener("contextmenu", function (e) {
+      var row = rowAt(e);
+      if (!row) return;
+      e.preventDefault();
+      if (press && press.touch || lift) return; // the finger is still down
+      var r = row.getBoundingClientRect();
+      menu(row, e.clientX || r.left + 40, e.clientY || r.bottom);
+    });
     box.addEventListener("keydown", function (e) {
+      if (on && e.key === "Escape" && !lift) { on = false; redraw(); return; }
       var grip = e.target.closest(".fhth-sortgrip"), step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
-      if (!grip || !step || dragged) return;
+      if (!grip || !step || lift) return;
       e.preventDefault();
       // only devices that are shown count, others stay where they are
-      var names = rows().map(nameOf), name = nameOf(grip.closest(".fhth-sortrow")), i = names.indexOf(name), old = S.favorites.join();
+      var names = rows().map(nameOf), name = nameOf(grip.closest(".fhth-sortrow")), i = names.indexOf(name);
       if (!names[i + step]) return;
       place(name, step < 0 ? names[i - 1] : names[i + 2]);
+      redraw();
       rows().forEach(function (row) { if (nameOf(row) === name) q(".fhth-sortgrip", row).focus(); });
-      save(old);
     });
     return {
-      button: function (favs) {
-        if (favs.length < 2) { on = false; return ""; }
-        return '<button class="fhth-btn sm" data-favsort>' + ic(on ? "check" : "grip-vertical", "sm") + " " + esc(t(on ? "arrangeDone" : "favSort")) + "</button>";
-      },
+      // live values wait until the row has landed
+      busy: function () { return !!lift; },
+      button: function () { return on ? '<button class="fhth-btn sm" data-favsort>' + ic("check", "sm") + " " + esc(t("arrangeDone")) + "</button>" : ""; },
       html: function (favs) {
         if (!favs.length) return '<div class="fhth-empty">' + esc(t("favHint")) + "</div>";
         if (!on) return favs.map(function (d) { return rowHtml(d); }).join("");
         return '<div class="fhth-row fhth-sorthint" data-key="sorthint">' + esc(t("favSortHint")) + "</div>" + favs.map(function (d) {
-          return '<div class="fhth-row fhth-sortrow' + (d.name === dragged ? " moving" : "") + '" data-key="sort:' + esc(d.name) + '" data-fav="' + esc(d.name) + '">' + ic(iconOf(d)) + '<span class="n">' + esc(d.alias) +
+          return '<div class="fhth-row fhth-sortrow" data-key="sort:' + esc(d.name) + '" data-fav="' + esc(d.name) + '">' + ic(iconOf(d)) + '<span class="n">' + esc(d.alias) +
             '</span><button class="fhth-sortgrip" aria-label="' + esc(t("favMove", { d: d.alias })) + '">' + ic("grip-vertical") + "</button></div>";
         }).join("");
       }
@@ -6354,10 +6437,10 @@
         (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>") : "") +
         groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "") +
         groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home)) + "</div><div>" +
-        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + sorter.html(favs) + "</div>" : sorter.html(favs), sorter.button(favs)) +
+        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows" data-favs>' + sorter.html(favs) + "</div>" : sorter.html(favs), sorter.button()) +
         groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>") + "</div></div>";
     };
-    var redraw = function () { redrawInto(box, draw()); };
+    var redraw = function () { if (!sorter.busy()) redrawInto(box, draw()); };
     var sorter = favSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
@@ -6381,8 +6464,8 @@
   function renderFavorites() {
     S.view = "favorites";
     var box = mount({ crumbs: crumbs({ icon: "star", items: [esc(t("favorites"))] }), phoneTitle: t("favorites"), title: t("favorites"), tab: "start" });
-    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "", sorter.button(favs)) + '<div class="fhth-g fhth-rows single">' + sorter.html(favs) + "</div>"; };
-    var redraw = function () { redrawInto(box, draw()); };
+    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "", sorter.button()) + '<div class="fhth-g fhth-rows single" data-favs>' + sorter.html(favs) + "</div>"; };
+    var redraw = function () { if (!sorter.busy()) redrawInto(box, draw()); };
     var sorter = favSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
