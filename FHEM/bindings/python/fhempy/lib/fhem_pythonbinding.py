@@ -53,6 +53,8 @@ zc_info = None
 pip_lock = asyncio.Lock()
 
 connection_start = 0
+# set by the first connection of FHEM
+fhem_connected = asyncio.Event()
 fct_timeout = 100
 
 stop_event = asyncio.Event()
@@ -156,6 +158,7 @@ async def pybinding(websocket):
 
     global connection_start
     connection_start = time.time()
+    fhem_connected.set()
     logger.info("Incoming FHEM connection: " + websocket.remote_address[0])
     pb = fhempy(websocket)
     # handle SIGTERM to shutdown gracefuly
@@ -1418,10 +1421,15 @@ async def advertise_fhempy(ip, port):
 
 
 async def _advertise_when_online(port):
-    while connection_start == 0:
-        await asyncio.sleep(ADVERTISE_RETRY_DELAY)
+    while not fhem_connected.is_set():
+        try:
+            await asyncio.wait_for(fhem_connected.wait(), ADVERTISE_RETRY_DELAY)
+            return
+        except TimeoutError:
+            pass
         local_ip = await utils.run_blocking(functools.partial(utils.get_local_ip))
-        if connection_start == 0 and not ipaddress.ip_address(local_ip).is_loopback:
+        connected = fhem_connected.is_set()
+        if not connected and not ipaddress.ip_address(local_ip).is_loopback:
             await _register_advertisement(local_ip, port)
             return
 

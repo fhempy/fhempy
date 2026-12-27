@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:    
   call_tests:
@@ -16,6 +16,9 @@ jobs:
 
   update_manifest:
     runs-on: ubuntu-24.04
+    permissions:
+      # commits the updated manifest.json files
+      contents: write
 
     steps: 
     - name: Checkout Repostory
@@ -41,7 +44,7 @@ jobs:
     - name: Commit changes
       # GITHUB_TOKEN is read-only for fork and dependabot PRs, pushing would fail
       if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
-      uses: EndBug/add-and-commit@v11
+      uses: EndBug/add-and-commit@cc9c08ba6c8df3b93a8f2db63e89b98368ae2ae8 # v11.1.1
       with:
         default_author: github_actions
         commit: --signoff

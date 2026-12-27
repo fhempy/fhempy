@@ -3,7 +3,6 @@ import asyncio
 import functools
 import html
 import json
-import re
 import time
 
 import tinytuya as tt
@@ -231,7 +230,7 @@ class tuya(generic.FhemModule):
         dp_conf = {}
         for attr_name in self.__dict__:
             if attr_name.find("_attr_dp_") != -1:
-                dp_id = re.search(r"\d+$", attr_name)[0]
+                dp_id = attr_name.rpartition("_")[2]
                 dp_conf[dp_id] = self.__dict__[attr_name]
                 for fct in self.tuya_spec_functions:
                     if fct["code"] == dp_conf[dp_id]:

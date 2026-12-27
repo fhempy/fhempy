@@ -1765,8 +1765,18 @@ def test_routine_left():
     tiles = {
         "lamp": {"id": "lamp", "name": "Lamp", "kind": "light", "state": {"on": True}},
         "plug": {"id": "plug", "name": "Plug", "kind": "outlet", "state": {}},
-        "door": {"id": "door", "name": "Door", "kind": "lock", "state": {"locked": False}},
-        "blind": {"id": "blind", "name": "Blind", "kind": "blind", "state": {"position": 80}},
+        "door": {
+            "id": "door",
+            "name": "Door",
+            "kind": "lock",
+            "state": {"locked": False},
+        },
+        "blind": {
+            "id": "blind",
+            "name": "Blind",
+            "kind": "blind",
+            "state": {"position": 80},
+        },
         "tv": {"id": "tv", "name": "TV", "kind": "outlet", "state": {"on": False}},
     }
     steps = [
@@ -1824,7 +1834,11 @@ async def test_failed_scene_can_be_tried_again(module):
         ws, _ = await connect(session, module, answer["token"])
         await ws.send_json({"type": "action", "action": "scene", "id": scene["id"]})
         failed = await next_of(ws, "failed")
-        assert failed["retry"] == {"type": "action", "action": "scene", "id": scene["id"]}
+        assert failed["retry"] == {
+            "type": "action",
+            "action": "scene",
+            "id": scene["id"],
+        }
         await ws.close()
 
 
@@ -3250,9 +3264,9 @@ def test_fhem_state_parts():
 
 @pytest.mark.asyncio
 async def test_fhem_state_shown_on_tile(module):
-    module.fake.devices["wz_Stehlampe"]["STATE"] = (
-        'An <a href="https://example.org/lamp">Info</a>'
-    )
+    module.fake.devices["wz_Stehlampe"][
+        "STATE"
+    ] = 'An <a href="https://example.org/lamp">Info</a>'
     module._attr_fhem_state = "wz_Stehlampe"
     await module.reload()
     lamp = module.data["tiles"]["wz_Stehlampe"]
@@ -3416,3 +3430,14 @@ def test_tablet_view_needs():
     # wrong ids: everything
     view.update({"ids": "plug"})
     assert view.ids is None
+
+
+def test_fhem_state_link_after_anchor_without_href():
+    assert model.fhem_state(
+        '<a name="x">top</a> <a title=t href=http://a.b>go</a>'
+    ) == [
+        {"text": "top "},
+        {"text": "go", "href": "http://a.b"},
+    ]
+    # never closed, shown as text
+    assert model.fhem_state('<a href="http://a.b">open') == [{"text": "open"}]

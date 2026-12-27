@@ -14,6 +14,18 @@ window.freshUiCode = (function () {
   var NUMBERS = set("time wantarray __PACKAGE__ __LINE__ __FILE__");
   var OPS = ["<=>", "**=", "||=", "&&=", "//=", "...", "<<=", ">>=", "->", "++", "--", "**", "=~", "!~", "==", "!=", "<=", ">=", "&&", "||", "//", "..", "+=", "-=", "*=", "/=", ".=", "%=", "&=", "|=", "^=", "=>", "<<", ">>"];
 
+  /* white space with a line break becomes one space */
+  function joinLines(text) {
+    return text.replace(/\s+/g, function (ws) { return ws.indexOf("\n") >= 0 ? " " : ws; });
+  }
+  /* without spaces at the end of the lines */
+  function trimLines(text) {
+    return text.replace(/[ \t\n]+/g, function (ws) {
+      var last = ws.lastIndexOf("\n");
+      return last < 0 ? ws : ws.slice(0, last).replace(/[ \t]/g, "") + ws.slice(last);
+    });
+  }
+
   /* ---------- Perl ----------
      Tokens: ws, c(omment), s(tring), r(egex), v(ariable), cast (${ @{ %{),
      n(umber), w(ord), o(perator), b(racket). `unsafe`: something this reader
@@ -100,7 +112,7 @@ window.freshUiCode = (function () {
       if ((m = /^[A-Za-z_]\w*(?:::\w+)*/.exec(rest))) {
         var w = m[0];
         if (/^(q|qq|qw|qr|qx|m|s|tr|y)$/.test(w) && quoted(w)) continue;
-        if (/^__(END|DATA)__$/.test(w) || (w === "format" && /^format\s*\w*\s*=\s*\n/.test(rest))) res.unsafe = true;
+        if (/^__(END|DATA)__$/.test(w) || (w === "format" && /^format(?:\s+\w+)?\s*=[^\S\n]*\n/.test(rest))) res.unsafe = true;
         var named = prev && prev.s === "sub", key = prev && prev.s === "->";
         push("w", w.length).named = named;
         term = !NUMBERS[w] && !key;
@@ -159,9 +171,9 @@ window.freshUiCode = (function () {
     for (var i = 0; i < g.items.length; i++) {
       var it = g.items[i], s = it.open ? flat(it) : it.tok.t === "c" || it.tok.s.indexOf("\n") >= 0 ? null : it.tok.s;
       if (s === null) return null;
-      out += it.gap.replace(/\s*\n\s*/g, " ") + s;
+      out += joinLines(it.gap) + s;
     }
-    return out + g.end.replace(/\s*\n\s*/g, " ") + OPEN[g.open.s];
+    return out + joinLines(g.end) + OPEN[g.open.s];
   }
   function isWord(item, words) { return !!item && !!item.tok && item.tok.t === "w" && words.test(item.tok.s); }
   /* marks the operators a long expression is broken at, false if there are none */
@@ -247,7 +259,7 @@ window.freshUiCode = (function () {
   function oneLine(text) {
     var read = perl(text);
     if (read.unsafe || read.list.some(function (x) { return x.t !== "ws" && (x.t === "c" || x.s.indexOf("\n") >= 0); })) return text;
-    var out = read.list.map(function (x) { return x.t === "ws" ? x.s.replace(/\s*\n\s*/g, " ") : x.s; }).join("");
+    var out = read.list.map(function (x) { return x.t === "ws" ? joinLines(x.s) : x.s; }).join("");
     return same(read, perl(out)) ? out : text;
   }
 
@@ -298,13 +310,13 @@ window.freshUiCode = (function () {
     var depth = 0, out = "", fresh = true, open = 0;
     (text.match(CSS_TOKEN) || []).forEach(function (s) {
       if (/^\s+$/.test(s)) { if (!fresh) out += /\n/.test(s) ? indent(depth) : " "; fresh = fresh || /\n/.test(s); return; }
-      if (s === "}") { open--; depth = Math.max(0, depth - 1); out = out.replace(/\s+$/, "") + indent(depth) + s + indent(depth); fresh = true; return; }
+      if (s === "}") { open--; depth = Math.max(0, depth - 1); out = out.trimEnd() + indent(depth) + s + indent(depth); fresh = true; return; }
       out += s;
       fresh = s === "{" || s === ";";
       if (s === "{") { depth++; open++; }
       if (fresh) out += indent(depth);
     });
-    return open ? text : out.replace(/[ \t]+\n/g, "\n").trim();
+    return open ? text : trimLines(out).trim();
   }
 
   /* ---------- which language is it? ---------- */
@@ -321,7 +333,8 @@ window.freshUiCode = (function () {
     if (attr === "devStateIcon") return "icons";
     if (/^<[\w!/]/.test(v) || attr === "devStateStyle") return "html";
     if (COMMAND.test(v)) return "fhem";
-    return /\{[\s\S]*\}/.test(v) ? "mixed" : "text";
+    var open = v.indexOf("{");
+    return open >= 0 && v.indexOf("}", open) > open ? "mixed" : "text";
   }
   function format(text, type, attr) {
     var v = String(text).trim();
@@ -338,7 +351,7 @@ window.freshUiCode = (function () {
     var v = String(text).trim();
     if (type === "icons") return v.split(/\s+/).join(" ");
     if (type === "perl") return oneLine(v);
-    return type === "json" && isJson(v) ? v.replace(/\s*\n\s*/g, " ") : v;
+    return type === "json" && isJson(v) ? joinLines(v) : v;
   }
 
   /* ---------- colours ---------- */
@@ -378,8 +391,10 @@ window.freshUiCode = (function () {
     if (type === "css") return scan(text, CSS);
     if (type === "icons") {
       return (text.match(/\s+|\S+/g) || []).reduce(function (out, w) {
-        var m = /^([^:]*)(:)([^:]*)(:?)([\s\S]*)$/.exec(w);
-        return out.concat(m && /\S/.test(w) ? [["r", m[1]], ["", m[2]], ["f", m[3]], ["", m[4]], ["k", m[5]]] : [["", w]]);
+        var a = w.indexOf(":"), b = w.indexOf(":", a + 1);
+        if (a < 0) return out.concat([["", w]]);
+        if (b < 0) b = w.length;
+        return out.concat([["r", w.slice(0, a)], ["", ":"], ["f", w.slice(a + 1, b)], ["", w.slice(b, b + 1)], ["k", w.slice(b + 1)]]);
       }, []);
     }
     if (type === "text") return [["", text]];
@@ -428,9 +443,9 @@ window.freshUiCode = (function () {
     return -1;
   }
   function commands(text) {
-    var lines = String(text).split("\n"), out = [];
-    for (var i = 0; i < lines.length; i++) {
-      if (/^\s*(#|$)/.test(lines[i])) continue;
+    var lines = String(text).split("\n"), out = [], i = 0;
+    while (i < lines.length) {
+      if (/^\s*(#|$)/.test(lines[i])) { i++; continue; }
       var end = i, all = lines[i];
       for (;;) {
         while (end < lines.length - 1 && /\\\s*$/.test(lines[end])) all += "\n" + lines[++end];
@@ -443,7 +458,7 @@ window.freshUiCode = (function () {
         all = lines.slice(i, end + 1).join("\n");
       }
       out.push({ line: i + 1, last: end + 1, text: all, send: all.replace(/\\[ \t]*\n/g, "\n").trim() });
-      i = end;
+      i = end + 1;
     }
     return out;
   }

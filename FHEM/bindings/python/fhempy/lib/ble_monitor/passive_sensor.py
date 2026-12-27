@@ -28,8 +28,9 @@ OFFLINE_MIN = 900
 
 def hci_number(value):
     """0 for "hci0", "0", "" or anything unknown, 1 for "hci1"..."""
-    match = re.search(r"(\d+)$", str(value or ""))
-    return int(match.group(1)) if match else 0
+    text = str(value or "")
+    digits = text[len(text.rstrip("0123456789")) :]
+    return int(digits) if digits else 0
 
 
 class PassiveSensor(generic.FhemModule):
