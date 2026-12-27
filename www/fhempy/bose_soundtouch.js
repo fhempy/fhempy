@@ -1,10 +1,11 @@
 /*
  * Steps of the switch over of a Bose SoundTouch speaker for FHEMWEB, live on
- * the device page and in the tile of autodiscovery.
+ * the device page and in the tiles of autodiscovery and doctor.
  * fhempyBoseSetup.page(selector): box on the device page, data-setup has the
  *   name and the status, hidden without a switch over
  * fhempyBoseSetup.watch(device): a switch over was started on the page
- * fhempySetupPages.bose_soundtouch(element, device): tile of autodiscovery
+ * fhempySetupPages.bose_soundtouch(element, device, language): tile of
+ *   autodiscovery and doctor, language "DE" or "EN" (default: browser)
  * The status is read with get <device> setup_status while something happens.
  */
 /* global FW_cmd, FW_root, $ */
@@ -252,8 +253,9 @@
     read(name);
   }
 
-  function tile(element, name) {
+  function tile(element, name, language) {
     var e = entry(name);
+    if (language) german = language === "DE" ? 0 : 1;
     css();
     e.views.push({ element: element, device: name, tile: true });
     if (e.status) { update(name, e.status); plan(name); }

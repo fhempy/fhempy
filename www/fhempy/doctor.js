@@ -10,7 +10,7 @@ function fhempyDoctor(device) {
       open: "Gerät öffnen", editor: "Im Editor öffnen", log: "Log öffnen", save: "Jetzt speichern", motd: "Ausblenden", removeEnv: "Entfernen",
       forget: "Gelesen", ignore: "Nicht mehr zeigen", ignored: "{n} ausgeblendet", unignore: "wieder zeigen", more: "Details",
       allRead: "Alle als gelesen markieren", read: "{n} als gelesen markiert", unread: "wieder zeigen",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝", load: "⏱️" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝", load: "⏱️", bose: "🔊" },
       loading: "Prüfe …", noAnswer: "FHEM oder fhempy ist gerade beschäftigt und hat nicht geantwortet. Bitte die Seite in einer Minute neu laden."
     },
     EN: {
@@ -19,7 +19,7 @@ function fhempyDoctor(device) {
       open: "Open device", editor: "Open in editor", log: "Open log", save: "Save now", motd: "Hide", removeEnv: "Remove",
       forget: "Read", ignore: "Don't show again", ignored: "{n} hidden", unignore: "show again", more: "Details",
       allRead: "Mark all as read", read: "{n} marked as read", unread: "show again",
-      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝", load: "⏱️" },
+      kinds: { battery: "🔋", dead: "💤", offline: "📡", login: "🔑", rule: "🧩", missing: "🧩", missing_ref: "🔗", stale: "⏳", module: "📦", state: "⚠️", log: "📜", unsaved: "💾", motd: "🔒", unused: "🕸️", no_data: "📈", disk: "💽", events: "🔁", presence: "⚡", sysmon: "🖥️", json: "🐢", zigbee: "🐝", load: "⏱️", bose: "🔊" },
       loading: "Checking …", noAnswer: "FHEM or fhempy is busy and didn't answer. Please reload the page in a minute."
     }
   };
@@ -67,12 +67,14 @@ function fhempyDoctor(device) {
     ["spikesHelp", "Eine Spitze heißt: FHEM braucht in 0,1 s mehr als 45 % eines Kerns. Beim Raspberry Pi steigt dann oft der Takt. fhempy selbst ist nicht dabei.", "A spike means: FHEM needs more than 45 % of a core within 0.1 s. On a Raspberry Pi the clock often goes up then. fhempy itself isn't included."],
     ["colSpikes", "pro Stunde", "per hour"], ["colMs", "Dauer", "Time"], ["colWork", "Rechenzeit", "CPU time"], ["spikeHint", "Hinweis unten", "see note below"],
     ["messages", "Umstellen", "Change"], ["messagesAll", "Alle umstellen", "Change all"],
+    ["bosest", "Umstellen", "Switch over"], ["bosestOne", "{d} umstellen", "Switch over {d}"], ["bosestKeep", "Ausblenden", "Hide"],
     ["shelly", "Alle 5 Minuten senden", "Send every 5 minutes"], ["shellyAll", "Alle auf 5 Minuten stellen", "Set all to 5 minutes"], ["shellyUndo", "Rückgängig", "Undo"], ["shellyKeep", "Passt so", "Keep"],
     ["twin", "Cloud-Gerät abschalten", "Turn off the cloud device"], ["twinUndo", "Rückgängig", "Undo"], ["twinKeep", "Passt so", "Keep"]
   ].forEach(function (t) { T.DE[t[0]] = t[1]; T.EN[t[0]] = t[2]; });
   var RULES = { DOIF: 1, notify: 1, at: 1, watchdog: 1 };
   var root = $("#fhempyDoctor"), lang = /^de/i.test(navigator.language || "") ? "DE" : "EN", data = null, open = {}, ask = {}, focus = null;
   var hist = null, unit = "hour", sel = null, det = null, top = null, topAll = false;
+  var setupScripts = {};
   var spikes = null, spikeAll = false, spikeTimer = null;
 
   function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
@@ -304,6 +306,7 @@ function fhempyDoctor(device) {
       ".dc-chip{display:inline-block;padding:2px 10px;border-radius:12px;background:#EEF3FA;color:#2F659E;font-weight:600;text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dc-chip:hover{background:#DCE8F6}" +
       ".dc-b button.d{color:#C62828;border-color:#F0C9C9}.dc-b button.x{background:#C62828;border-color:#C62828;color:#fff}" +
       ".dc-ask{margin-top:8px;background:#FDF3F3;border:1px solid #F0C9C9;border-radius:10px;padding:10px 12px}.dc-ask p{margin:6px 0 0;color:#4A525E;font-size:var(--fs-m,13px)}" +
+      ".dc-setup{margin-top:10px;border:1px solid #E3E6EB;border-radius:10px;padding:10px 12px}.dc-setup>b{margin-bottom:6px}" +
       ".dc-e{background:#FDECEC;color:#8A1F1F;border-radius:10px;padding:8px 10px}.dc-x{color:#69717D;font-size:var(--fs-s,12.5px);margin-top:10px}.dc-x a{cursor:pointer;text-decoration:underline}" +
       ".dc-hist{background:#fff;border:1px solid #E3E6EB;border-radius:14px;padding:12px 14px;margin:0 0 14px}.dc-hh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dc-hh .sp{flex:1}" +
       ".dc-seg{display:inline-flex;border:1px solid #E3E6EB;border-radius:14px;overflow:hidden}.dc-seg button{height:26px;padding:0 12px;border:0;background:#fff;font-weight:600;font-size:var(--fs-s,12.5px);cursor:pointer;color:#69717D}.dc-seg button.on{background:#3D7FC4;color:#fff}" +
@@ -337,7 +340,7 @@ function fhempyDoctor(device) {
     (f.links || []).forEach(function (l, i) {
       var t = esc(l.label || l.name), p = i === 0 && f.kind !== "log" ? h.indexOf(t) : -1;
       if (p >= 0) h = h.substr(0, p) + a(l, "dc-a") + h.substr(p + t.length);
-      else rest.push(l);
+      else if (!f.setup) rest.push(l);
     });
     return "<b>" + h + "</b>" + (rest.length ? '<div class="dc-l"><span>' + esc(tr("about")) + "</span>" + rest.map(function (l) { return a(l, "dc-chip"); }).join("") + "</div>" : "");
   }
@@ -376,7 +379,7 @@ function fhempyDoctor(device) {
     if (x.delete) return { primary: false, html: '<button type="button" class="d" data-del="' + esc(f.id) + '">' + esc(tr("del")) + "</button>" };
     if (x.log) return data.logfile ? btn(false, "data-go", FW_root + "/FileLog_logWrapper?dev=Logfile&type=text&file=" + encodeURIComponent(data.logfile), tr("log")) : null;
     if (x.fix === "forget_log") return btn(true, "data-fix", f.id, tr("forget"));
-    if (x.fix) return btn(!/^(events|spikes)_measure$/.test(x.fix) && !/^(presence|sysmon|zigbee|shelly|twin)_undo/.test(x.fix), "data-fix", x.fix, tr(x.label || x.fix));
+    if (x.fix) return btn(!/^((events|spikes)_measure|bosest_keep)$/.test(x.fix) && !/^(presence|sysmon|zigbee|shelly|twin)_undo/.test(x.fix), "data-fix", x.fix, tr(x.label || x.fix, { d: x.name }));
     return null;
   }
   function buttons(f) {
@@ -389,8 +392,29 @@ function fhempyDoctor(device) {
     // the blue button always comes first
     var h = main.concat(rest).join("");
     if (f.detail && f.kind !== "battery") h += '<button type="button" class="q" data-more="' + esc(f.id) + '">' + esc(tr("more")) + "</button>";
-    h += '<button type="button" class="q" data-ignore="' + esc(f.id) + '">' + esc(tr("ignore")) + "</button>";
+    if (!f.setup) h += '<button type="button" class="q" data-ignore="' + esc(f.id) + '">' + esc(tr("ignore")) + "</button>";
     return '<div class="dc-b">' + h + "</div>";
+  }
+  // devices which are being switched over: the module draws its steps, the
+  // same as in autodiscovery (fhempySetupPages)
+  function setupBoxes(f) {
+    return f.links.map(function (l) {
+      return '<div class="dc-setup"><b>' + a(l, "dc-a") + '</b><div data-setup="' + esc(l.name) + '"></div></div>';
+    }).join("");
+  }
+  function drawSetups(items) {
+    items.filter(function (f) { return f.setup; }).forEach(function (f) {
+      function drawAll() {
+        root.find(".dc-f").filter(function () { return $(this).attr("data-id") === f.id; }).find("[data-setup]").each(function () {
+          if (!this.childNodes.length) window.fhempySetupPages[f.setup.module](this, $(this).attr("data-setup"), lang);
+        });
+      }
+      if (window.fhempySetupPages?.[f.setup.module]) drawAll();
+      else if (!setupScripts[f.setup.page]) {
+        setupScripts[f.setup.page] = true;
+        $.getScript(FW_root + "/fhempy/" + f.setup.page, function () { drawSetups(data.findings || []); });
+      }
+    });
   }
   function show() { keep(draw); }
   function draw() {
@@ -415,6 +439,7 @@ function fhempyDoctor(device) {
         list.forEach(function (f) {
           h += '<div class="dc-f ' + l + '" data-id="' + esc(f.id) + '"><div class="dc-r"><span class="dc-i">' + (T[lang].kinds[f.kind] || "•") + '</span><div class="dc-t">' + title(f) +
             (f.help ? "<p>" + esc(f.help) + "</p>" : "") +
+            (f.setup ? setupBoxes(f) : "") +
             (open[f.id] && f.detail ? details(f) : "") + buttons(f) + "</div></div></div>";
         });
       });
@@ -422,6 +447,7 @@ function fhempyDoctor(device) {
     if (data.read) h += '<div class="dc-x">' + esc(tr("read", { n: data.read })) + ' · <a data-act="unread">' + esc(tr("unread")) + "</a></div>";
     if (data.ignored) h += '<div class="dc-x">' + esc(tr("ignored", { n: data.ignored })) + ' · <a data-act="unignore">' + esc(tr("unignore")) + "</a></div>";
     root.html(h);
+    drawSetups(items);
     drawHistory();
     drawSpikes();
     drawTop();

@@ -32,6 +32,10 @@ MAX_BURSTS = 10
 TUYA = ("tuya", "tuya_smartlife", "tuya_cloud")
 OFFLINE = ("", "0", "false", "no", "off", "offline")
 TWIN = "twin:"
+# fixes "bosest:<device>", the finding with the steps of the switch over
+BOSEST = "bosest:"
+BOSEST_DONE = "bosest_done"
+BOSE = "bose_soundtouch"
 
 # --- ondemand governor
 ONDEMAND = "sys/devices/system/cpu/cpufreq/ondemand"
@@ -72,12 +76,11 @@ TEXTS = {
         "bosest_help": "BOSEST sieht bei jedem Lautsprecher alle 0,7 Sekunden "
         "nach, ob etwas gekommen ist. bose_soundtouch bekommt Änderungen vom "
         "Lautsprecher gemeldet und ersetzt auch die Bose-Cloud. Name, Raum und "
-        "Attribute bleiben. Der Lautsprecher wird dabei auf fhempy umgestellt "
-        "und startet einmal neu, ein Klick macht das nicht rückgängig.",
-        "bosest_auto": "Öffne {a} und drück beim Lautsprecher auf „Umstellen“.",
-        "bosest_no_auto": "Leg dafür die Geräteerkennung an (define "
-        "autodiscovery fhempy autodiscovery) und drück dort beim Lautsprecher "
-        "auf „Umstellen“.",
+        "Attribute bleiben, der Lautsprecher startet einmal neu (etwa eine "
+        "Minute). Stell alle um, gemischte Gruppen spielen nicht zusammen. "
+        "Zurück geht es mit „set <Gerät> back_to_bosest“.",
+        "bosest_done": "{n} Bose-Lautsprecher: Umstellung auf bose_soundtouch",
+        "bosest_failed": "{d} wurde nicht umgestellt: {e}.",
         "ondemand": "Der Takt bleibt nach jeder Lastspitze {h} s ganz oben",
         "ondemand_help": "Der Computer, auf dem fhempy läuft, war seit dem Start "
         "{p} % der Zeit auf dem höchsten Takt. Eine kurze Lastspitze reicht, "
@@ -113,13 +116,12 @@ TEXTS = {
         "bosest": "{n} Bose speakers: replace BOSEST with bose_soundtouch",
         "bosest_help": "BOSEST looks every 0.7 seconds for each speaker whether "
         "something came. bose_soundtouch is told about changes by the speaker "
-        "and also replaces the Bose cloud. Name, room and attributes stay. The "
-        "speaker is switched over to fhempy and restarts once, there is no "
-        "one-click undo.",
-        "bosest_auto": "Open {a} and press “Switch over” at the speaker.",
-        "bosest_no_auto": "Create the autodiscovery for it (define "
-        "autodiscovery fhempy autodiscovery) and press “Switch over” at the "
-        "speaker there.",
+        "and also replaces the Bose cloud. Name, room and attributes stay, the "
+        "speaker restarts once (about a minute). Switch over all of them, "
+        "mixed groups can't play together. “set <device> back_to_bosest” is the "
+        "way back.",
+        "bosest_done": "{n} Bose speakers: switch over to bose_soundtouch",
+        "bosest_failed": "{d} wasn't switched over: {e}.",
         "ondemand": "The clock stays at its maximum for {h} s after each spike",
         "ondemand_help": "The computer fhempy runs on was at its highest clock "
         "{p} % of the time since its start. A short load spike is enough, then "
@@ -365,10 +367,10 @@ def twin_findings(found, usage, applied, lang, infos, errors):
 # --- BOSEST ---------------------------------------------------------------------
 
 
-def bosest_findings(infos, lang):
+def bosest_speakers(infos):
     # the main device (DEVICEID 0) only looks for speakers. disable doesn't
     # stop the timer
-    speakers = sorted(
+    return sorted(
         (
             name
             for name, info in infos.items()
@@ -376,26 +378,49 @@ def bosest_findings(infos, lang):
         ),
         key=str.lower,
     )
-    if not speakers:
-        return []
-    finder = next(
-        (n for n in sorted(infos) if infos[n].get("FHEMPYTYPE") == "autodiscovery"),
-        None,
-    )
-    if finder:
-        how = text(lang, "bosest_auto", a=label(finder, infos))
-    else:
-        how = text(lang, "bosest_no_auto")
-    return [
-        finding(
-            "bosest",
-            text(lang, "bosest", n=len(speakers)),
-            f"{text(lang, 'bosest_help')} {how}",
-            [{"open": finder}] if finder else [],
-            speakers,
+
+
+def bosest_findings(infos, lang, switched=(), errors=None):
+    """switched: speakers switched over by the doctor, the page shows their
+    steps (www/fhempy/bose_soundtouch.js). errors: {name: text}"""
+    speakers = bosest_speakers(infos)
+    result = []
+    if switched:
+        done = finding(
+            BOSEST_DONE,
+            text(lang, "bosest_done", n=len(switched)),
+            "",
+            [{"fix": "bosest_keep", "label": "bosestKeep"}],
+            switched,
             infos,
         )
-    ]
+        done["kind"] = "bose"
+        done["setup"] = {"module": BOSE, "page": f"{BOSE}.js"}
+        result.append(done)
+    if speakers:
+        failed = [
+            text(lang, "bosest_failed", d=label(n, infos), e=errors[n])
+            for n in speakers
+            if n in (errors or {})
+        ]
+        result.append(
+            finding(
+                "bosest",
+                text(lang, "bosest", n=len(speakers)),
+                " ".join([*failed, text(lang, "bosest_help")]),
+                [
+                    {
+                        "fix": BOSEST + n,
+                        "label": "bosest" if len(speakers) == 1 else "bosestOne",
+                        "name": label(n, infos),
+                    }
+                    for n in speakers
+                ],
+                speakers,
+                infos,
+            )
+        )
+    return result
 
 
 # --- ondemand governor ----------------------------------------------------------
