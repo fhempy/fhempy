@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "2fc1197e14";
+  var CSS_HASH = "9b28faa4d5";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -360,6 +360,7 @@
       def: "Parameter (DEF)", create: "Anlegen", cancel: "Abbrechen", ok: "OK", newName: "Neuer Name",
       aliasLbl: "Anzeigename (alias)", fhemName: "FHEM-Name", confirmDelete: "{d} wirklich löschen?",
       deleted: "{d} wurde gelöscht.", favHint: "Mit dem Stern auf einer Geräteseite kommen Geräte hierher.",
+      favSort: "Sortieren", favSortHint: "Am Griff an die gewünschte Stelle ziehen.", favMove: "{d} verschieben",
       allRoomsHint: "Kein Raum ist als echter Raum erkannt, darum stehen hier alle Räume. Das Modul home_organizer trennt echte Räume von technischen.",
       organizerHint: "Der home_organizer führt noch keinen echten Raum, darum stehen hier alle Räume. Dort kannst du Räume als echte Räume markieren.",
       installOrganizer: "home_organizer installieren", openOrganizer: "home_organizer öffnen", hideHint: "Hinweis ausblenden",
@@ -465,6 +466,7 @@
       def: "Parameters (DEF)", create: "Create", cancel: "Cancel", ok: "OK", newName: "New name",
       aliasLbl: "Display name (alias)", fhemName: "FHEM name", confirmDelete: "Really delete {d}?",
       deleted: "{d} was deleted.", favHint: "The star on a device page brings devices here.",
+      favSort: "Sort", favSortHint: "Drag the handle to the place you want.", favMove: "Move {d}",
       allRoomsHint: "No room is recognised as a real room, so all rooms are listed here. The home_organizer module separates real rooms from technical ones.",
       organizerHint: "The home_organizer lists no real room yet, so all rooms are listed here. Mark your real rooms there.",
       installOrganizer: "Install home_organizer", openOrganizer: "Open home_organizer", hideHint: "Hide hint",
@@ -6232,6 +6234,176 @@
     }).join("");
   }
   function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(Boolean); }
+  /* sort the favourites: hold a finger on one and pull it to its place, with
+     the mouse just pull. Right click, or a finger that holds and goes up again,
+     offers "Sort": a list with handles, also for the arrow keys. */
+  function favSorter(box, redraw) {
+    var HOLD = 380, on = false, press = null, lift = null, held = false, timer = 0, saving = Promise.resolve();
+    var rows = function () { return qa("[data-favs] > .fhth-row:not(.fhth-sorthint)", box); };
+    var nameOf = function (row) { return row.getAttribute("data-fav") || row.getAttribute("data-dev"); };
+    var rowAt = function (e) { return e.target.closest && e.target.closest("[data-favs] > .fhth-row:not(.fhth-sorthint)"); };
+    var save = function (old) {
+      var wanted = S.favorites.join();
+      if (wanted === old) return;
+      var undo = function (why) {
+        // not if something newer is on its way
+        if (S.favorites.join() === wanted) { S.favorites = old.split(","); redraw(); }
+        toast(why, true);
+      };
+      saving = saving.then(function () { return setModule("favorites", wanted); }).then(function (out) {
+        out = String(out || "").trim();
+        if (out) undo(out);
+      }, function (e) { undo(whyText(e)); });
+    };
+    /* puts a device in front of another one, without one to the end */
+    var place = function (name, next) {
+      var list = S.favorites.filter(function (n) { return n !== name; }), old = S.favorites.join();
+      list.splice(next ? list.indexOf(next) : list.length, 0, name);
+      S.favorites = list;
+      save(old);
+    };
+    var letGo = function () { clearTimeout(timer); press = null; };
+    var menu = function (row, x, y) {
+      if (on || rows().length < 2) return;
+      var at = { top: y, bottom: y, right: x + 160 };
+      popMenu({ getBoundingClientRect: function () { return at; } }, [{ icon: "grip-vertical", label: t("favSort"), fn: function () { on = true; redraw(); var grip = q(".fhth-sortgrip", box); if (grip) grip.focus({ preventScroll: true }); } }]);
+    };
+    /* the lifted row follows the finger, the others make room */
+    var follow = function () {
+      var me = lift.all[lift.from], first = lift.all[0], last = lift.all[lift.all.length - 1];
+      var dy = Math.max(first.top - me.top, Math.min(last.top + last.height - me.top - me.height, lift.y - lift.y0 + pageY() - lift.page));
+      var top = me.top + dy, bottom = top + me.height;
+      lift.to = lift.from;
+      me.row.style.transform = "translateY(" + dy + "px) scale(1.02)";
+      lift.all.forEach(function (o, i) {
+        var mid = o.top + o.height / 2, move = 0;
+        if (i < lift.from && top < mid) { move = me.space; lift.to--; }
+        if (i > lift.from && bottom > mid) { move = -me.space; lift.to++; }
+        if (o !== me) o.row.style.transform = move ? "translateY(" + move + "px)" : "";
+      });
+    };
+    var start = function () {
+      var row = press.row, all = rows(), page = pageY();
+      clearTimeout(timer);
+      if (all.length < 2 || all.indexOf(row) < 0) { letGo(); return; }
+      held = true;
+      lift = { y0: press.y0, y: press.y, id: press.id, page: page, touch: press.touch, from: all.indexOf(row), all: all.map(function (n) {
+        var r = n.getBoundingClientRect();
+        return { row: n, top: r.top + page, height: r.height, space: r.height + (parseFloat(getComputedStyle(n).marginBottom) || 0) };
+      }) };
+      row.parentNode.classList.add("lifting");
+      row.classList.add("lifted");
+      if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
+      follow();
+      // the page moves along at its edges, also while the finger rests
+      lift.scroll = setInterval(function () {
+        if (!lift || lift.done) return;
+        var step = !lift.moved ? 0 : lift.y < 90 ? -8 : lift.y > window.innerHeight - 110 ? 8 : 0, was = pageY();
+        if (step) pageTo(was + step);
+        if (pageY() !== was) follow();
+      }, 16);
+      S.timers.push(lift.scroll);
+    };
+    var drop = function (cancelled) {
+      var l = lift, me = l.all[l.from], still = l.touch && !l.moved;
+      if (l.done) return;
+      l.done = true;
+      clearInterval(l.scroll);
+      if (cancelled) { l.to = l.from; }
+      var others = l.all.filter(function (o) { return o !== me; }), next = others[l.to], name = nameOf(me.row), way = 0;
+      l.all.forEach(function (o, i) {
+        if (i > l.from && i <= l.to) way += o.space;
+        if (i < l.from && i >= l.to) way -= o.space;
+        if (cancelled) o.row.style.transform = "";
+      });
+      me.row.classList.add("landing");
+      me.row.style.transform = "translateY(" + way + "px)";
+      if (l.to !== l.from) place(name, next && nameOf(next.row));
+      setTimeout(function () {
+        lift = null;
+        me.row.parentNode.classList.remove("lifting");
+        me.row.classList.remove("lifted", "landing");
+        l.all.forEach(function (o) { o.row.style.transform = ""; });
+        if (box.isConnected) redraw(); // now in the new order, at the place where it looks to be
+      }, 150);
+      if (still && !cancelled) menu(me.row, press ? press.x : 0, l.y);
+    };
+    box.addEventListener("click", function (e) {
+      // the end of a drag is no tap on the device
+      if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (e.target.closest("[data-favsort]")) { on = false; redraw(); }
+      else if (on && rowAt(e)) e.preventDefault();
+    }, true);
+    box.addEventListener("pointerdown", function (e) {
+      if (lift || press && e.pointerId !== press.id) { if (!lift) letGo(); return; } // a second finger
+      held = false;
+      var row = !e.button && rowAt(e), grip = e.target.closest(".fhth-sortgrip"), mouse = e.pointerType === "mouse";
+      letGo();
+      if (!row || !grip && e.target.closest("input, button, select, .c, .w, .fhth-dsi")) return;
+      press = { row: row, id: e.pointerId, x: e.clientX, y: e.clientY, y0: e.clientY, touch: !mouse };
+      if (grip) { start(); return; }
+      if (!mouse) timer = setTimeout(start, HOLD);
+    });
+    box.addEventListener("pointermove", function (e) {
+      if (!press || e.pointerId !== press.id) return;
+      press.y = e.clientY;
+      var far = Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y0);
+      if (!lift) {
+        if (press.touch) { if (far > 10) letGo(); return; } // scrolls the page
+        if (far > 5) start();
+      }
+      if (!lift || lift.done) return;
+      lift.y = e.clientY;
+      if (far > 8) lift.moved = true;
+      follow();
+    });
+    var end = function (cancelled) {
+      return function (e) {
+        if (!press || e.pointerId !== press.id) return;
+        if (lift) drop(cancelled);
+        letGo();
+      };
+    };
+    box.addEventListener("pointerup", end(false));
+    box.addEventListener("pointercancel", end(true));
+    // a lifted row moves, not the page; and no click follows
+    box.addEventListener("touchmove", function (e) { if (lift && e.cancelable) e.preventDefault(); }, { passive: false });
+    box.addEventListener("touchend", function (e) { if (held && e.cancelable) { e.preventDefault(); held = false; } }, { passive: false });
+    box.addEventListener("dragstart", function (e) { if (rowAt(e)) e.preventDefault(); });
+    box.addEventListener("contextmenu", function (e) {
+      var row = rowAt(e);
+      if (!row) return;
+      e.preventDefault();
+      if (press && press.touch || lift) return; // the finger is still down
+      var r = row.getBoundingClientRect();
+      menu(row, e.clientX || r.left + 40, e.clientY || r.bottom);
+    });
+    box.addEventListener("keydown", function (e) {
+      if (on && e.key === "Escape" && !lift) { on = false; redraw(); return; }
+      var grip = e.target.closest(".fhth-sortgrip"), step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+      if (!grip || !step || lift) return;
+      e.preventDefault();
+      // only devices that are shown count, others stay where they are
+      var names = rows().map(nameOf), name = nameOf(grip.closest(".fhth-sortrow")), i = names.indexOf(name);
+      if (!names[i + step]) return;
+      place(name, step < 0 ? names[i - 1] : names[i + 2]);
+      redraw();
+      rows().forEach(function (row) { if (nameOf(row) === name) q(".fhth-sortgrip", row).focus(); });
+    });
+    return {
+      // live values wait until the row has landed
+      busy: function () { return !!lift; },
+      button: function () { return on ? '<button class="fhth-btn sm" data-favsort>' + ic("check", "sm") + " " + esc(t("arrangeDone")) + "</button>" : ""; },
+      html: function (favs) {
+        if (!favs.length) return '<div class="fhth-empty">' + esc(t("favHint")) + "</div>";
+        if (!on) return favs.map(function (d) { return rowHtml(d); }).join("");
+        return '<div class="fhth-row fhth-sorthint" data-key="sorthint">' + esc(t("favSortHint")) + "</div>" + favs.map(function (d) {
+          return '<div class="fhth-row fhth-sortrow" data-key="sort:' + esc(d.name) + '" data-fav="' + esc(d.name) + '">' + ic(iconOf(d)) + '<span class="n">' + esc(d.alias) +
+            '</span><button class="fhth-sortgrip" aria-label="' + esc(t("favMove", { d: d.alias })) + '">' + ic("grip-vertical") + "</button></div>";
+        }).join("");
+      }
+    };
+  }
   function renderStart() {
     S.view = "start";
     var box = mount({ crumbs: crumbs({ icon: "house", items: [esc(t("overview"))] }), phoneTitle: t("home"), phoneExtra: Net.html() + '<span class="sp"></span>', tab: "start" });
@@ -6265,10 +6437,11 @@
         (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>") : "") +
         groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "") +
         groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home)) + "</div><div>" +
-        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + favs.map(function (d) { return rowHtml(d); }).join("") + "</div>" : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") +
+        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows" data-favs>' + sorter.html(favs) + "</div>" : sorter.html(favs), sorter.button()) +
         groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>") + "</div></div>";
     };
-    var redraw = function () { redrawInto(box, draw()); };
+    var redraw = function () { if (!sorter.busy()) redrawInto(box, draw()); };
+    var sorter = favSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
@@ -6291,12 +6464,14 @@
   function renderFavorites() {
     S.view = "favorites";
     var box = mount({ crumbs: crumbs({ icon: "star", items: [esc(t("favorites"))] }), phoneTitle: t("favorites"), title: t("favorites"), tab: "start" });
-    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "") + '<div class="fhth-g fhth-rows single">' + (favs.length ? favs.map(function (d) { return rowHtml(d); }).join("") : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") + "</div>"; };
+    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "", sorter.button()) + '<div class="fhth-g fhth-rows single" data-favs>' + sorter.html(favs) + "</div>"; };
+    var redraw = function () { if (!sorter.busy()) redrawInto(box, draw()); };
+    var sorter = favSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
-    S.redraw = function () { redrawInto(box, draw()); };
-    S.listeners.push(S.redraw);
+    S.redraw = redraw;
+    S.listeners.push(redraw);
   }
   function pagesHtml() {
     var links = pageLinks(pageList(true), function (href, icon, label, on, extra) { return '<a class="fhth-row" data-key="' + esc(href) + '" href="' + esc(href) + '"' + extra + ">" + ic(icon) + '<span class="n">' + esc(label) + "</span>" + ic("chevron-right", "sm go") + "</a>"; });

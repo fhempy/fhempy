@@ -415,6 +415,24 @@ async def test_settings_and_favorites(mocker):
 
 
 @pytest.mark.asyncio
+async def test_sort_favorites(mocker):
+    module, hash, fake = await define(mocker)
+    for name in ("a", "b", "c", "d"):
+        await module.set_favorite(hash, {"device": name})
+    assert await module.set_favorites(hash, {"devices": "d,b,a,c"}) == ""
+    assert published(fake)["favorites"] == ["d", "b", "a", "c"]
+    stored = json.loads(mock_fhem.readings["ui"][".settings"])
+    assert stored["favorites"] == ["d", "b", "a", "c"]
+    # a page that doesn't know the latest changes loses and brings back nothing
+    assert await module.set_favorites(hash, {"devices": "c,gone,b,c"}) == ""
+    assert published(fake)["favorites"] == ["c", "b", "d", "a"]
+    assert await module.set_favorites(hash, {"devices": "gone,x;y"}) != ""
+    assert await module.set_favorites(hash, {"devices": ""}) != ""
+    assert published(fake)["favorites"] == ["c", "b", "d", "a"]
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
 async def test_pages_at_the_top(mocker):
     module, hash, fake = await define(mocker)
     assert await module.set_page(hash, {"device": "x;y"}) != ""

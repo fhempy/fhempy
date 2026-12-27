@@ -356,6 +356,11 @@ class fresh_ui(generic.FhemModule):
                     "args": ["device"],
                     "help": "Adds the device to the favourites or removes it.",
                 },
+                "favorites": {
+                    "args": ["devices"],
+                    "help": "Order of the favourites: their devices, separated by "
+                    "commas. Favourites that are not named come after them.",
+                },
                 "page": {
                     "args": ["device"],
                     "help": "Moves the page of a module (timeline, automations, "
@@ -524,6 +529,18 @@ class fresh_ui(generic.FhemModule):
 
     async def set_favorite(self, hash, params):
         return await self.toggle("favorites", params)
+
+    async def set_favorites(self, hash, params):
+        """sorts the favourites, it neither adds nor removes one: the page of
+        another browser may not know the latest"""
+        names = self._settings["favorites"]
+        wanted = clean_names(str(params.get("devices", "")).split(","))
+        first = [name for name in wanted if name in names]
+        if not first:
+            return "Please give favourites, separated by commas"
+        self._settings["favorites"] = first + [n for n in names if n not in first]
+        await self.save_settings()
+        return ""
 
     async def set_page(self, hash, params):
         return await self.toggle("pages", params)
