@@ -15,7 +15,7 @@ function fhempyPageApi(device) {
   var api = { call: call, apply: apply, lang: /^de/i.test(navigator.language || "") ? "DE" : "EN" };
 
   function b64(obj) {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replaceAll("=", "");
   }
   function send(cmd, cb) {
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", cb);

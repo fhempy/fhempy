@@ -248,7 +248,7 @@ class ddnssde(generic.FhemModule):
     async def set_ddnss_ip(self):
         async with aiohttp.ClientSession(cookie_jar=self.cookie_jar) as session:
             async with session.get(
-                f"http://ddnss.de/upd.php?key={self.update_key}"
+                f"https://ddnss.de/upd.php?key={self.update_key}"
                 + f"&host={self._attr_hostname.replace('_','.')}",
                 headers=ddnssde.headers,
             ) as resp:

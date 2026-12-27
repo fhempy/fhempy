@@ -224,7 +224,7 @@ function fhempyDoctor(device) {
   }
   function bucketLabel(key) {
     if (unit === "day") return dayLabel(key);
-    var h = parseInt(key.substr(11, 2), 10);
+    var h = Number.parseInt(key.substr(11, 2), 10);
     return tr("hourOf", { d: dayLabel(key), h: h, e: h + 1 });
   }
   function showHistory() { keep(drawHistory); }
@@ -261,7 +261,7 @@ function fhempyDoctor(device) {
       h += "</div><div class=\"dc-ax\">";
       b.forEach(function (x, i) {
         var show = unit === "hour" ? x.key.substr(11, 2) % 6 === 0 : (b.length - 1 - i) % 5 === 0;
-        h += "<span>" + (show ? esc(unit === "hour" ? parseInt(x.key.substr(11, 2), 10) + ":00" : x.key.substr(8, 2) + "." + x.key.substr(5, 2) + ".") : "") + "</span>";
+        h += "<span>" + (show ? esc(unit === "hour" ? Number.parseInt(x.key.substr(11, 2), 10) + ":00" : x.key.substr(8, 2) + "." + x.key.substr(5, 2) + ".") : "") + "</span>";
       });
       h += '</div><div class="dc-lg"><span><i class="e"></i>' + esc(tr("error")) + " " + esc(tr("inLog")) + '</span><span><i class="w"></i>' +
         esc(tr("warning")) + " " + esc(tr("inLog")) + '</span><span><b class="dc-o"></b>' + esc(tr("error")) + " + " + esc(tr("warning")) + " " + esc(tr("openNow")) + "</span>" +

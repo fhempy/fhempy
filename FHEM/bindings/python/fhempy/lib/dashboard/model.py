@@ -805,10 +805,11 @@ def tile(info, room=None, view=None):
 
 FHEM_STATE_MAX = 200
 FHEM_STATE_INPUT = 4000
-_LINK = re.compile(
-    r"<a\b[^>]*?\bhref\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))[^>]*>(.*?)</a\s*>",
-    re.IGNORECASE | re.DOTALL,
+_LINK_OPEN = re.compile(r"<a\b", re.IGNORECASE)
+_LINK_HREF = re.compile(
+    r"\bhref\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.IGNORECASE
 )
+_LINK_CLOSE = re.compile(r"</a\s*>", re.IGNORECASE)
 _BREAK = re.compile(r"<br\s*/?>|</(?:div|p|li|tr)\s*>", re.IGNORECASE)
 _TAG = re.compile(r"<[^>]*>")
 _URL = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
@@ -836,6 +837,24 @@ def _plain_parts(text):
     return parts
 
 
+def _find_link(text, pos):
+    """(start, end, href, label) of the next <a href=...>label</a> or None"""
+    for tag in _LINK_OPEN.finditer(text, pos):
+        href = _LINK_HREF.search(text, tag.end())
+        if href is None:
+            return None
+        if ">" in text[tag.end() : href.start()]:
+            # an <a> without href, the one found belongs to a later tag
+            continue
+        tag_end = text.find(">", href.end())
+        close = _LINK_CLOSE.search(text, tag_end + 1) if tag_end >= 0 else None
+        if close is None:
+            return None
+        target = next((g for g in href.groups() if g is not None), "")
+        return tag.start(), close.end(), target, text[tag_end + 1 : close.start()]
+    return None
+
+
 def fhem_state(value):
     """STATE of a device as parts [{text, href?}] for a tile: HTML of
     stateFormat is left out, links (<a href> and web addresses) stay
@@ -844,15 +863,16 @@ def fhem_state(value):
     text = str(value or "")[:FHEM_STATE_INPUT]
     parts = []
     pos = 0
-    for match in _LINK.finditer(text):
-        parts += _plain_parts(text[pos : match.start()])
-        href = _web_link(next((g for g in match.groups()[:3] if g is not None), ""))
-        label = " ".join(html.unescape(_TAG.sub("", match.group(4))).split())
+    while (link := _find_link(text, pos)) is not None:
+        start, end, target, label = link
+        parts += _plain_parts(text[pos:start])
+        href = _web_link(target)
+        label = " ".join(html.unescape(_TAG.sub("", label)).split())
         if href:
             parts.append({"text": label or href, "href": href})
         elif label:
             parts.append({"text": label})
-        pos = match.end()
+        pos = end
     parts += _plain_parts(text[pos:])
     return _join_parts(parts)
 
@@ -2557,7 +2577,8 @@ ACTIVE_VALUES = (
     "offen",
     "ja",
 )
-_NOTICE_RE = re.compile(r"^([^\s:=;]+)(?::([^\s=;]+))?(?:=(\S+))?(?:\s+(.*))?$")
+# device[:reading][=value], the part of a notice in front of its text
+_NOTICE_RE = re.compile(r"([^:=]+)(?::([^=]+))?(?:=(.+))?")
 
 
 def parse_notices(value):
@@ -2567,10 +2588,11 @@ def parse_notices(value):
     result = []
     seen = set()
     for entry in re.split(r"[;\n]", str(value or "")):
-        match = _NOTICE_RE.match(entry.strip())
+        words = entry.split(None, 1)
+        match = _NOTICE_RE.fullmatch(words[0]) if words else None
         if not match:
             continue
-        device, reading, wanted, text = match.groups()
+        device, reading, wanted = match.groups()
         if device in seen:
             continue
         seen.add(device)
@@ -2579,7 +2601,7 @@ def parse_notices(value):
                 "device": device,
                 "reading": reading or "state",
                 "value": wanted,
-                "text": (text or "").strip()[:80],
+                "text": words[1].strip()[:80] if len(words) > 1 else "",
             }
         )
     return result

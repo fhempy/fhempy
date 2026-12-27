@@ -77,7 +77,7 @@ class volvo_software_update(generic.FhemModule):
         if found is None:
             return
         notes, release_text = found
-        release_numbers = re.findall("\\d+\\.\\d+", release_text)
+        release_numbers = re.findall(r"\d{1,9}\.\d{1,9}", release_text)
         if len(release_numbers) > 0:
             release_number = release_numbers[0]
             state_text = "Version "

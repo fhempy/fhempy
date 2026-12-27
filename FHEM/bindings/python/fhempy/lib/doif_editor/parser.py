@@ -106,8 +106,7 @@ def split_values(text, separator):
 def norm(text):
     """whitespace normalized text to compare generated with original code"""
     text = re.sub(r"\s+", " ", text or "").strip()
-    text = re.sub(r"\(\s+", "(", text)
-    return re.sub(r"\s+\)", ")", text)
+    return text.replace("( ", "(").replace(" )", ")")
 
 
 def skip_space(masked, pos):
@@ -741,21 +740,21 @@ def _parse_command(raw):
     match = re.fullmatch(r"\{(.*)\}", raw, re.S)
     if match:
         return {"t": "perl", "text": match.group(1)}
-    match = re.fullmatch(r"set\s+(\S+)\s+(\S+)(?:\s+(.+))?", raw, re.S)
-    if match:
+    # command, device, set command or reading, all the rest
+    words = raw.split(None, 3)
+    if len(words) >= 3 and words[0] == "set":
         return {
             "t": "set",
-            "dev": match.group(1),
-            "cmd": match.group(2),
-            "args": (match.group(3) or "").strip(),
+            "dev": words[1],
+            "cmd": words[2],
+            "args": words[3].strip() if len(words) > 3 else "",
         }
-    match = re.fullmatch(r"setreading\s+(\S+)\s+(\S+)\s+(.+)", raw, re.S)
-    if match:
+    if len(words) == 4 and words[0] == "setreading":
         return {
             "t": "setreading",
-            "dev": match.group(1),
-            "reading": match.group(2),
-            "value": match.group(3).strip(),
+            "dev": words[1],
+            "reading": words[2],
+            "value": words[3].strip(),
         }
     return {"t": "fhem", "text": raw}
 

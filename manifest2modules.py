@@ -175,9 +175,9 @@ def build_discovery(lib_dir=LIB_DIR):
 
 
 VERSION_RE = re.compile(r"^## v(\d+\.\d+\.\d+) \((\d{4}-\d{2}-\d{2})\)")
-SECTION_RE = re.compile(r"^### (.+?)\s*$")
+SECTION_RE = re.compile(r"^### (.+)$")
 ENTRY_RE = re.compile(r"^- (?:\*\*([\w.-]+)\*\*: )?(.*)$")
-LINK_RE = re.compile(r"\s*\(\[#\d+\].*$|\s*\(\[`[0-9a-f]+`\].*$")
+LINK_RE = re.compile(r"\(\[(?:#\d+|`[0-9a-f]+`)\]")
 
 
 def changelog_entries(text):
@@ -191,7 +191,10 @@ def changelog_entries(text):
     def finish():
         if current is not None:
             entry = " ".join(current[4])
-            entry = LINK_RE.sub("", entry).strip()
+            links = LINK_RE.search(entry)
+            if links:
+                entry = entry[: links.start()]
+            entry = entry.strip()
             entries.append((*current[:4], entry))
 
     for line in text.splitlines():
@@ -204,7 +207,7 @@ def changelog_entries(text):
                 section = None
             else:
                 match = SECTION_RE.match(line)
-                section = match.group(1) if match else None
+                section = match.group(1).strip() if match else None
             continue
         if version is None or section is None:
             continue

@@ -12,7 +12,7 @@ import logging
 from abc import ABC, abstractmethod
 from binascii import hexlify
 from dataclasses import dataclass
-from secrets import SystemRandom
+from secrets import randbelow
 from typing import Any, Self
 
 from .const import (
@@ -28,7 +28,6 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-randint = SystemRandom().randint
 
 def as_hex(buffer: bytes | bytearray) -> str:
     """Represent hex buffer as 00.01.02 format."""
@@ -603,7 +602,7 @@ class BleAdvCodec(ABC):
         if conf.tx_count == 0:
             conf.app_restart_count = (conf.app_restart_count + 1) % 255
         if conf.seed == 0 and self._seed_max > 0:
-            conf.seed = randint(1, self._seed_max)
+            conf.seed = randbelow(self._seed_max) + 1
         advs: list[BleAdvAdvertisement] = []
         for read_buffer in self.convert_multi_from_enc(enc_cmd, conf):
             self.log_buffer(read_buffer, "Encode/Decrypted")
