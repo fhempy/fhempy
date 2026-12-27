@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "770c1f6617";
+  var CSS_HASH = "ac21b5e4b6";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -359,6 +359,7 @@
       def: "Parameter (DEF)", create: "Anlegen", cancel: "Abbrechen", ok: "OK", newName: "Neuer Name",
       aliasLbl: "Anzeigename (alias)", fhemName: "FHEM-Name", confirmDelete: "{d} wirklich löschen?",
       deleted: "{d} wurde gelöscht.", favHint: "Mit dem Stern auf einer Geräteseite kommen Geräte hierher.",
+      favSort: "Sortieren", favSortHint: "Am Griff an die gewünschte Stelle ziehen.", favMove: "{d} verschieben",
       allRoomsHint: "Kein Raum ist als echter Raum erkannt, darum stehen hier alle Räume. Das Modul home_organizer trennt echte Räume von technischen.",
       organizerHint: "Der home_organizer führt noch keinen echten Raum, darum stehen hier alle Räume. Dort kannst du Räume als echte Räume markieren.",
       installOrganizer: "home_organizer installieren", openOrganizer: "home_organizer öffnen", hideHint: "Hinweis ausblenden",
@@ -464,6 +465,7 @@
       def: "Parameters (DEF)", create: "Create", cancel: "Cancel", ok: "OK", newName: "New name",
       aliasLbl: "Display name (alias)", fhemName: "FHEM name", confirmDelete: "Really delete {d}?",
       deleted: "{d} was deleted.", favHint: "The star on a device page brings devices here.",
+      favSort: "Sort", favSortHint: "Drag the handle to the place you want.", favMove: "Move {d}",
       allRoomsHint: "No room is recognised as a real room, so all rooms are listed here. The home_organizer module separates real rooms from technical ones.",
       organizerHint: "The home_organizer lists no real room yet, so all rooms are listed here. Mark your real rooms there.",
       installOrganizer: "Install home_organizer", openOrganizer: "Open home_organizer", hideHint: "Hide hint",
@@ -6226,6 +6228,99 @@
     }).join("");
   }
   function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(Boolean); }
+  /* sort the favourites: drag the handle with finger or mouse, or the arrow
+     keys on it. Every place is stored at once, "Done" only ends the mode. */
+  function favSorter(box, redraw) {
+    var on = false, dragged = "", before = "", y = 0, timer = 0, saving = Promise.resolve();
+    var rows = function () { return qa(".fhth-sortrow", box); };
+    var nameOf = function (row) { return row.getAttribute("data-fav"); };
+    /* puts a device in front of another one, without one to the end */
+    var place = function (name, next) {
+      var list = S.favorites.filter(function (n) { return n !== name; }), at = next ? list.indexOf(next) : list.length;
+      list.splice(at, 0, name);
+      if (list.join() === S.favorites.join()) return;
+      S.favorites = list;
+      redraw();
+    };
+    var follow = function () {
+      var next = rows().filter(function (row) {
+        var r = row.getBoundingClientRect();
+        return nameOf(row) !== dragged && r.top + r.height / 2 > y;
+      })[0];
+      place(dragged, next && nameOf(next));
+    };
+    var save = function (old) {
+      var wanted = S.favorites.join();
+      if (wanted === old) return;
+      var undo = function (why) {
+        // not if something newer is on its way
+        if (S.favorites.join() === wanted) { S.favorites = old.split(","); redraw(); }
+        toast(why, true);
+      };
+      saving = saving.then(function () { return setModule("favorites", wanted); }).then(function (out) {
+        out = String(out || "").trim();
+        if (out) undo(out);
+      }, function (e) { undo(whyText(e)); });
+    };
+    var end = function () {
+      if (!dragged) return;
+      clearInterval(timer);
+      dragged = "";
+      redraw();
+      save(before);
+    };
+    box.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-favsort]")) return;
+      on = !on;
+      redraw();
+    });
+    box.addEventListener("pointerdown", function (e) {
+      // a finger beside the handle scrolls the page
+      var row = !dragged && !e.button && e.target.closest(e.pointerType === "mouse" ? ".fhth-sortrow" : ".fhth-sortrow .fhth-sortgrip");
+      if (!row) return;
+      dragged = nameOf(row.closest(".fhth-sortrow"));
+      before = S.favorites.join();
+      y = e.clientY;
+      try { box.setPointerCapture(e.pointerId); } catch (x) { /* old browsers */ }
+      // the page moves along at its edges, also while the finger rests
+      timer = setInterval(function () {
+        if (!box.isConnected) { end(); return; }
+        var step = y < 110 ? -8 : y > window.innerHeight - 110 ? 8 : 0, was = pageY();
+        if (step) pageTo(was + step);
+        if (pageY() !== was) follow();
+      }, 16);
+      S.timers.push(timer);
+      redraw();
+    });
+    box.addEventListener("pointermove", function (e) { if (dragged) { y = e.clientY; follow(); } });
+    box.addEventListener("pointerup", end);
+    box.addEventListener("pointercancel", end);
+    box.addEventListener("keydown", function (e) {
+      var grip = e.target.closest(".fhth-sortgrip"), step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+      if (!grip || !step || dragged) return;
+      e.preventDefault();
+      // only devices that are shown count, others stay where they are
+      var names = rows().map(nameOf), name = nameOf(grip.closest(".fhth-sortrow")), i = names.indexOf(name), old = S.favorites.join();
+      if (!names[i + step]) return;
+      place(name, step < 0 ? names[i - 1] : names[i + 2]);
+      rows().forEach(function (row) { if (nameOf(row) === name) q(".fhth-sortgrip", row).focus(); });
+      save(old);
+    });
+    return {
+      button: function (favs) {
+        if (favs.length < 2) { on = false; return ""; }
+        return '<button class="fhth-btn sm" data-favsort>' + ic(on ? "check" : "grip-vertical", "sm") + " " + esc(t(on ? "arrangeDone" : "favSort")) + "</button>";
+      },
+      html: function (favs) {
+        if (!favs.length) return '<div class="fhth-empty">' + esc(t("favHint")) + "</div>";
+        if (!on) return favs.map(function (d) { return rowHtml(d); }).join("");
+        return '<div class="fhth-row fhth-sorthint" data-key="sorthint">' + esc(t("favSortHint")) + "</div>" + favs.map(function (d) {
+          return '<div class="fhth-row fhth-sortrow' + (d.name === dragged ? " moving" : "") + '" data-key="sort:' + esc(d.name) + '" data-fav="' + esc(d.name) + '">' + ic(iconOf(d)) + '<span class="n">' + esc(d.alias) +
+            '</span><button class="fhth-sortgrip" aria-label="' + esc(t("favMove", { d: d.alias })) + '">' + ic("grip-vertical") + "</button></div>";
+        }).join("");
+      }
+    };
+  }
   function renderStart() {
     S.view = "start";
     var box = mount({ crumbs: crumbs({ icon: "house", items: [esc(t("overview"))] }), phoneTitle: t("home"), phoneExtra: Net.html() + '<span class="sp"></span>', tab: "start" });
@@ -6259,10 +6354,11 @@
         (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>") : "") +
         groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "") +
         groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home)) + "</div><div>" +
-        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + favs.map(function (d) { return rowHtml(d); }).join("") + "</div>" : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") +
+        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + sorter.html(favs) + "</div>" : sorter.html(favs), sorter.button(favs)) +
         groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>") + "</div></div>";
     };
     var redraw = function () { redrawInto(box, draw()); };
+    var sorter = favSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
@@ -6285,12 +6381,14 @@
   function renderFavorites() {
     S.view = "favorites";
     var box = mount({ crumbs: crumbs({ icon: "star", items: [esc(t("favorites"))] }), phoneTitle: t("favorites"), title: t("favorites"), tab: "start" });
-    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "") + '<div class="fhth-g fhth-rows single">' + (favs.length ? favs.map(function (d) { return rowHtml(d); }).join("") : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") + "</div>"; };
+    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "", sorter.button(favs)) + '<div class="fhth-g fhth-rows single">' + sorter.html(favs) + "</div>"; };
+    var redraw = function () { redrawInto(box, draw()); };
+    var sorter = favSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
-    S.redraw = function () { redrawInto(box, draw()); };
-    S.listeners.push(S.redraw);
+    S.redraw = redraw;
+    S.listeners.push(redraw);
   }
   function pagesHtml() {
     var links = pageLinks(pageList(true), function (href, icon, label, on, extra) { return '<a class="fhth-row" data-key="' + esc(href) + '" href="' + esc(href) + '"' + extra + ">" + ic(icon) + '<span class="n">' + esc(label) + "</span>" + ic("chevron-right", "sm go") + "</a>"; });
