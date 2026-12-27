@@ -10,7 +10,7 @@ No USB stick, no app and no technical knowledge needed:
 1. Open **+ Install modules** or the autodiscovery in FHEMWEB: every SoundTouch speaker in
    your network shows up. Click *Set up*.
 2. fhempy saves the presets of the speaker and switches it over to fhempy. The speaker
-   restarts once (about one minute). The tile in autodiscovery and the device page show the
+   restarts once (about one minute). Autodiscovery, the doctor and the device page show the
    steps live, the reading `cloud_setup` ends with `done`.
 3. That's it. The preset buttons on the speaker and on the remote, the radio stations and
    multiroom work again.
@@ -20,8 +20,8 @@ Like the community projects [AfterTouch](https://github.com/gesellix/Bose-SoundT
 
 ## Switching over from BOSEST
 
-If speakers are defined with the FHEM module BOSEST, autodiscovery offers to switch them
-over (button *Switch over*). The device is defined again with the same name for this module,
+If speakers are defined with the FHEM module BOSEST, autodiscovery and the
+[doctor](../doctor/README.md) offer to switch them over (button *Switch over*). The device is defined again with the same name for this module,
 its attributes (room, alias, userReadings, channel_07..20, tts...) and readings are kept. It
 stays in its structure, readingsGroup and LightScene, and notifies, DOIFs, FileLogs and
 dashboards keep working. The BOSEST main device gets the speaker in its attribute

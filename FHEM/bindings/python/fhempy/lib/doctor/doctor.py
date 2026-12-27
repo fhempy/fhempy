@@ -25,6 +25,7 @@ import aiohttp
 
 from .. import fhem, generic, utils
 from ..core import notify
+from ..core.replace_device import switch_over
 from . import (
     checks,
     envs,
@@ -167,6 +168,11 @@ class doctor(generic.FhemModule):
         self.twin_applied = {}
         self.twin_errors = {}
         self.twin_users = {}
+        # BOSEST speakers switched over to bose_soundtouch since fhempy runs,
+        # the page shows their steps, and why one failed {name: text}
+        self.bosest_switched = []
+        self.bosest_errors = {}
+        self._bosest_lock = asyncio.Lock()
         # the governor holds the highest clock long (load.ondemand)
         self.ondemand = None
         # load spikes per device: the last measurement, end of the running one
@@ -1109,6 +1115,38 @@ class doctor(generic.FhemModule):
         await self.check(names)
         return ""
 
+    # --- BOSEST -> bose_soundtouch --------------------------------------------
+
+    async def switch_bosest(self, name):
+        """the same switch over as in autodiscovery. bose_soundtouch does the
+        rest and the page shows its steps"""
+        async with self._bosest_lock:
+            await self.check()
+            infos = self._devices or {}
+            if name not in load.bosest_speakers(infos):
+                return NOTHING_TO_CHANGE
+            device_id = str(infos[name]["DEVICEID"])
+            error = await switch_over(
+                self.hash,
+                name,
+                "BOSEST",
+                device_id,
+                f"fhempy {load.BOSE} {device_id}",
+                self.logger,
+            )
+            if error:
+                self.bosest_errors[name] = error
+            else:
+                self.bosest_errors.pop(name, None)
+                self.bosest_switched.append(name)
+                # the steps are shown although an earlier result was hidden
+                self.ignored.discard(load.BOSEST_DONE)
+                self.read.discard(load.BOSEST_DONE)
+                await self.save()
+            # the last switch over deletes the main device as well
+            await self.check()
+        return ""
+
     # --- PRESENCE -> bt_presence / arp_presence -------------------------------
 
     async def read_presence(self, name):
@@ -1782,6 +1820,12 @@ class doctor(generic.FhemModule):
                 if not any(n in infos for n in names):
                     del found[mac]
         own = {n for s in self.shellies.values() for n in s["devices"]}
+        # deleted or a BOSEST device again
+        self.bosest_switched = [
+            n
+            for n in self.bosest_switched
+            if (infos.get(n) or {}).get("FHEMPYTYPE") == load.BOSE
+        ]
         return [
             *shelly.findings(
                 self.shellies, self.shelly_applied, lang, infos, self.shelly_errors
@@ -1790,7 +1834,9 @@ class doctor(generic.FhemModule):
                 (self.event_report or {}).get("bursts"), own, lang, infos
             ),
             *await self.twin_findings(infos, lang, full),
-            *load.bosest_findings(infos, lang),
+            *load.bosest_findings(
+                infos, lang, self.bosest_switched, self.bosest_errors
+            ),
             *load.ondemand_findings(self.ondemand, lang),
         ]
 
@@ -2185,6 +2231,12 @@ class doctor(generic.FhemModule):
             return await self.apply_twin(fix[len(load.TWIN) :])
         if fix == "twin_undo":
             return await self.undo_twins()
+        if fix.startswith(load.BOSEST):
+            return await self.switch_bosest(fix[len(load.BOSEST) :])
+        if fix == "bosest_keep":
+            self.bosest_switched = []
+            await self.check([])
+            return ""
         if fix in ("shelly_keep", "twin_keep"):
             if fix == "shelly_keep":
                 self.shelly_applied = {}

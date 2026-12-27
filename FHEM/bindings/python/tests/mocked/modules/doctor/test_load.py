@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -201,12 +202,72 @@ def test_bosest():
         "kitchen": dev("kitchen", "BOSEST", DEVICEID="AA11"),
     }
     (item,) = load.bosest_findings(infos, "DE")
-    assert item["title"].startswith("1 Bose") and item["fixes"] == []
-    infos["ad"] = dev("ad", "fhempy", FHEMPYTYPE="autodiscovery")
-    (item,) = load.bosest_findings(infos, "DE")
-    assert item["fixes"] == [{"open": "ad"}]
-    assert [l["name"] for l in item["links"]] == ["kitchen"]
+    assert item["title"].startswith("1 Bose")
+    assert item["fixes"] == [
+        {"fix": "bosest:kitchen", "label": "bosest", "name": "kitchen"}
+    ]
+    infos["bath"] = dev("bath", "BOSEST", DEVICEID="BB22", alias="Bath radio")
+    (item,) = load.bosest_findings(infos, "EN", [], {"bath": "no such module"})
+    assert [(f["label"], f["name"]) for f in item["fixes"]] == [
+        ("bosestOne", "Bath radio"),
+        ("bosestOne", "kitchen"),
+    ]
+    assert "Bath radio wasn't switched over: no such module." in item["help"]
+    assert [l["name"] for l in item["links"]] == ["bath", "kitchen"]
     assert load.bosest_findings({"main": infos["main"]}, "DE") == []
+
+
+@pytest.mark.asyncio
+async def test_switch_bosest(module, mocker):
+    devices = module.fake.devices
+    devices["main"] = dev("main", "BOSEST", DEVICEID="0")
+    devices["kitchen"] = dev("kitchen", "BOSEST", DEVICEID="AA11")
+    devices["bath"] = dev("bath", "BOSEST", DEVICEID="BB22")
+    switched = []
+    answers = {"bath": "no such module"}
+
+    async def switch_over(hash, name, legacy_type, value, definition, logger):
+        switched.append((name, legacy_type, value, definition))
+        if answers.get(name):
+            return answers[name]
+        devices[name] = dev(name, "fhempy", FHEMPYTYPE="bose_soundtouch")
+        return ""
+
+    mocker.patch("fhempy.lib.doctor.doctor.switch_over", switch_over)
+
+    async def findings():
+        found = json.loads(await module.get_findings(module.hash, {}))["findings"]
+        return by_id(found)
+
+    # an earlier result was hidden, the steps of this one are shown
+    module.ignored.add("bosest_done")
+    # clicked twice: only one switch over
+    clicks = [fix(module, "bosest:kitchen") for _ in range(2)]
+    assert await asyncio.gather(*clicks) == ["", "nothing to change"]
+    assert switched == [("kitchen", "BOSEST", "AA11", "fhempy bose_soundtouch AA11")]
+    found = await findings()
+    done = found["bosest_done"]
+    assert [l["name"] for l in done["links"]] == ["kitchen"]
+    assert done["setup"] == {"module": "bose_soundtouch", "page": "bose_soundtouch.js"}
+    assert [l["name"] for l in found["bosest"]["links"]] == ["bath"]
+
+    assert await fix(module, "bosest:bath") == ""
+    found = await findings()
+    assert "no such module" in found["bosest"]["help"]
+    answers.clear()
+    assert await fix(module, "bosest:bath") == ""
+    found = await findings()
+    assert "bosest" not in found and len(found["bosest_done"]["links"]) == 2
+
+    # back to BOSEST: offered again
+    devices["kitchen"] = dev("kitchen", "BOSEST", DEVICEID="AA11")
+    await module.check(["kitchen"])
+    found = await findings()
+    assert [l["name"] for l in found["bosest_done"]["links"]] == ["bath"]
+    assert "bosest" in found
+    assert await fix(module, "bosest:main") == "nothing to change"
+    assert await fix(module, "bosest_keep") == ""
+    assert "bosest_done" not in await findings()
 
 
 def test_ondemand(tmp_path):

@@ -1,7 +1,10 @@
-"""Perl code which defines a FHEM device again for another module, used by
-autodiscovery (old FHEM module -> fhempy) and by modules for the way back."""
+"""Defines a FHEM device again for another module, used by autodiscovery and
+doctor (old FHEM module -> fhempy) and by modules for the way back."""
 
-from .. import fhem
+import functools
+import importlib
+
+from .. import fhem, utils
 
 
 def replace_cmd(old, legacy_type, definition, release=""):
@@ -48,3 +51,41 @@ def replace_cmd(old, legacy_type, definition, release=""):
         "my $e = $set->(join(' ', $t, grep { defined } $h->{DEF}), 1);; "
         'return $e ? "$r, $o could not be restored: $e" : $r;;'
     )
+
+
+async def _module_discovery(module):
+    """discovery.py of the module, None if it has none"""
+    try:
+        return await utils.run_blocking(
+            functools.partial(importlib.import_module, f"fhempy.lib.{module}.discovery")
+        )
+    except ImportError:
+        return None
+
+
+async def switch_over(hash, old, legacy_type, value, definition, logger):
+    """Switches the device old from the old FHEM module to the fhempy module
+    in definition ("fhempy <module> ..."), it keeps its name, attributes and
+    readings. value: what identifies the device in the old module. Returns an
+    error or ''."""
+    module = definition.split()[1]
+    # imported before: nothing of the old module may run between the switch
+    # over and its cleanup
+    discovery = await _module_discovery(module)
+    release = getattr(discovery, "release_cmd", None)
+    ret = await fhem.sendCommandHash(
+        hash,
+        replace_cmd(
+            old, legacy_type, definition, release() if release is not None else ""
+        ),
+    )
+    if ret:
+        return str(ret)
+    logger.info(f"{old}: switched over from {legacy_type} to {module}")
+    # the module cleans up what is left of the old module
+    cleanup = getattr(discovery, "replaced_cmd", None)
+    if cleanup is not None:
+        ret = await fhem.sendCommandHash(hash, cleanup(old, value))
+        if ret:
+            logger.warning(f"Cleanup after switching over {old}: {ret}")
+    return ""
