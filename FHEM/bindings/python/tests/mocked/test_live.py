@@ -63,7 +63,8 @@ async def test_go2rtc_runs_while_somebody_watches(server):
     first = FakeGo2rtc.instances[0]
     name, sources = first.added[0]
     assert sources[0] == SOURCE
-    assert sources[1].startswith(f"ffmpeg:{name}#audio=opus")
+    # with more parameters go2rtc 1.11 refuses it, there is no sound then
+    assert sources[1] == f"ffmpeg:{name}#audio=opus"
     assert len(first.added) == 1
     # some cameras get a new address each time
     await server.answer(logger, "gate", SOURCE + "2", "offer")

@@ -40,7 +40,7 @@ class _Live:
         if ffmpeg:
             # browsers don't play the sound of most cameras (AAC). ffmpeg only
             # runs if it is needed and converts nothing but the sound
-            sources.append(f"ffmpeg:{name}#audio=opus#query=log_level=debug")
+            sources.append(f"ffmpeg:{name}#audio=opus")
         async with self._lock:
             await self._start(logger, ffmpeg)
             if self._sources.get(name) != sources:
