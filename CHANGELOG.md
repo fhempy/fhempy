@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v2.39.3 (2026-12-28)
+
+### Bug Fixes
+
+- **bindingsio**: Fhempy gets FHEM's replies again with JSON::XS
+  ([#1543](https://github.com/fhempy/fhempy/pull/1543),
+  [`9b36bf7`](https://github.com/fhempy/fhempy/commit/9b36bf74d80538a327b162bf7b998d76beddf5aa))
+
+- **core**: Fix SonarCloud security and reliability findings
+  ([#1541](https://github.com/fhempy/fhempy/pull/1541),
+  [`1174af4`](https://github.com/fhempy/fhempy/commit/1174af46cba60573b78a4a496a243b841727af98))
+
+### Features
+
+- **fresh_ui**: Move the groups of the start page by dragging
+  ([#1540](https://github.com/fhempy/fhempy/pull/1540),
+  [`17f20fa`](https://github.com/fhempy/fhempy/commit/17f20fad6a10d2ab5b87fd59de12e9ff8181a0ed))
+
+
 ## v2.39.2 (2026-12-27)
 
 ### Bug Fixes
