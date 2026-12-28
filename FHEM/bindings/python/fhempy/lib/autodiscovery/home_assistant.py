@@ -17,7 +17,7 @@ import json
 import logging
 import os
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from async_upnp_client.description_cache import DescriptionCache
 
@@ -56,7 +56,7 @@ FUNCTIONS = {
 GENERAL = ("dlna_dmr", "ipp", "upnp")
 # modules without a search of their own -> what fills their installer
 OWN_MODULES = {
-    "prusalink": lambda ip: {0: f"http://{ip}"},
+    "prusalink": lambda ip: {0: urlunsplit(("http", ip, "", "", ""))},
     "ring": lambda ip: {},
 }
 # devices in FHEM which only have the address of another one
@@ -376,6 +376,11 @@ class HomeAssistant:
         candidate["create"] = functools.partial(self._create, candidate)
         await self._find_users([candidate])
         await self._offer_own_module(domain, ip)
+        await self._offer(candidate, args)
+
+    async def _offer(self, candidate, args):
+        """args: of _found(), to try again later"""
+        domain = candidate["ha"]
         try:
             await self.engine.found(candidate, {})
         except NotSuitable as reason:
@@ -383,7 +388,7 @@ class HomeAssistant:
             if "connect" in str(reason):
                 self._unreachable.append(args)
             else:
-                self._refused[number] = ip or address
+                self._refused[candidate["id"]] = args["ip"] or args["address"]
         except Exception as err:
             logger.debug("%s didn't answer: %s", domain, err)
             self._unreachable.append(args)
@@ -397,8 +402,13 @@ class HomeAssistant:
             return
         candidate["ip"] = ip
         hub = self._hub(candidate)
-        if hub is not None:
+        if hub is None:
+            return
+        try:
             await self._ask(hub, candidate)
+        except Exception as err:
+            # e.g. the device still starts, recheck() asks again
+            logger.debug("%s didn't take the new address: %s", hub.name, err)
 
     async def _offer_own_module(self, domain, ip):
         """e.g. the module of fhempy for Ring, it doesn't search itself"""
@@ -430,29 +440,15 @@ class HomeAssistant:
 
     async def _find_users(self, candidates):
         """Devices in FHEM with the same address, of whatever module"""
-        addresses = {
-            value: candidate
-            for candidate in candidates
-            for value in (candidate["ip"], candidate["address"], candidate["mac"])
-            if value
-        }
+        addresses = {a: c for c in candidates for a in _addresses(c)}
         if not addresses:
             return
         answer = await fhem.sendCommandHash(self.engine.hash, users_cmd(addresses))
-        users = dict(
-            line.split(" ", 1) for line in str(answer or "").splitlines() if " " in line
-        )
+        lines = (line.partition(" ") for line in str(answer or "").splitlines())
+        users = {value: name for value, _, name in lines if name}
         for candidate in candidates:
             candidate["used_by"] = next(
-                (
-                    users[value.lower()]
-                    for value in (
-                        candidate["ip"],
-                        candidate["address"],
-                        candidate["mac"],
-                    )
-                    if value.lower() in users
-                ),
+                (users[a.lower()] for a in _addresses(candidate) if a.lower() in users),
                 "",
             )
 
@@ -467,11 +463,7 @@ class HomeAssistant:
         for other in self.engine.candidates.values():
             if other is candidate or not _is_same(candidate, other):
                 continue
-            if other.get("ha"):
-                better = domain in GENERAL and other["ha"] not in GENERAL
-            else:
-                better = domain in FUNCTIONS.get(other["module"], (domain,))
-            if better:
+            if _is_better(other, domain):
                 name = other["model"] if other.get("ha") else other["kind"]
                 return other.get("device") or name
         return ""
@@ -538,12 +530,14 @@ class HomeAssistant:
     async def _create(self, candidate):
         """The device of the integration, its page goes on with the setup dialog.
         Returns an error or ''"""
-        domain, hash = candidate["ha"], self.engine.hash
+        domain, fhem_hash = candidate["ha"], self.engine.hash
         found.choose(domain, candidate["id"], candidate["title"], *candidate["found"])
         name = await self._in_fhem(domain)
         if not name:
-            name = await self.engine.free_name(hash, candidate["name"])
-            error = await fhem.CommandDefine(hash, f"{name} fhempy {MODULE} {domain}")
+            name = await self.engine.free_name(fhem_hash, candidate["name"])
+            error = await fhem.CommandDefine(
+                fhem_hash, f"{name} fhempy {MODULE} {domain}"
+            )
             if error:
                 found.done(domain, candidate["id"])
                 return error
@@ -558,6 +552,18 @@ def _installer_tile(module):
     path = os.path.join(utils.get_fhempy_root(), module, "manifest.json")
     with open(path, encoding="utf-8") as f:
         return json.load(f)["installer"]
+
+
+def _is_better(other, domain):
+    """than the integration, for the same device"""
+    if other.get("ha"):
+        return domain in GENERAL and other["ha"] not in GENERAL
+    return domain in FUNCTIONS.get(other["module"], (domain,))
+
+
+def _addresses(candidate):
+    values = (candidate["ip"], candidate["address"], candidate["mac"])
+    return [value for value in values if value]
 
 
 def _is_same(candidate, other):
