@@ -1,0 +1,8 @@
+{
+  "domain": "media_source",
+  "name": "media_source",
+  "codeowners": [],
+  "documentation": "",
+  "integration_type": "system",
+  "iot_class": "calculated"
+}
