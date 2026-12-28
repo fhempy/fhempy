@@ -1323,7 +1323,7 @@ sub BindingsIo_processCommand($$) {
     # readings updates of protocol 3 come without awaitId, fhempy doesn't
     # wait for their reply
     my $noreply = $json->{noreply};
-    my $awaitId = int($json->{awaitId} // 0);
+    my $awaitId = $json->{awaitId} // 0;
     Log3 $hash, 4, "BindingsIo($hash->{NAME}): processCommand ($awaitId): ".$command;
     # set commands of fhempy devices are attributed to them (habits)
     local $main::BindingsIo_commandFrom = $json->{NAME};
@@ -1337,17 +1337,19 @@ sub BindingsIo_processCommand($$) {
       # Perl code: only modules which have no operation for it
       $ret = eval $json->{command};
     }
+    # a new number for the reply: JSON::XS encodes a number which was part of a
+    # string before (log line above) as string, fhempy then misses the reply
     if ($@) {
       Log3 $hash, 1, "BindingsIo ($hash->{NAME}): ERROR failed (".$command."): ".$@;
       %res = (
-        awaitId => $awaitId,
+        awaitId => int($awaitId),
         error => 1,
         errorText => $@,
         result => $ret
       );
     } else {
       %res = (
-        awaitId => $awaitId,
+        awaitId => int($awaitId),
         error => 0,
         result => $ret
       );
