@@ -1853,10 +1853,10 @@
     S.room = p.get("room") || ""; S.detail = p.get("detail") || ""; S.cmd = "";
   }
   function roomFlag(room) { return S.flags["r:" + room] || {}; }
-  // Module of a device as the user knows it: ha_integration runs many integrations, their name is in the DEF
+  // Module of a device: ha_integration runs many integrations, their name follows in the DEF
   function typeName(dev) {
     if (dev.fhempy !== "ha_integration") return dev.fhempy || dev.type;
-    return (dev.I.DEF || "").split(" ")[1] || "";
+    return (dev.I.DEF || dev.fhempy).split(" ").slice(0, 2).join(" ");
   }
   function typeKey(dev) { return "t:" + dev.type + (dev.fhempy ? ":" + dev.fhempy : ""); }
   function roomSign(room) { return (S.byRoom[room] || []).slice().sort().join(","); }
