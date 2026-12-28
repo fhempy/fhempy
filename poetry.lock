@@ -5405,14 +5405,14 @@ files = [
 
 [[package]]
 name = "spotipy"
-version = "2.26.0"
+version = "2.26.1"
 description = "A light weight Python library for the Spotify Web API"
 optional = false
-python-versions = ">3.8"
+python-versions = ">=3.8"
 groups = ["all"]
 files = [
-    {file = "spotipy-2.26.0-py3-none-any.whl", hash = "sha256:2726854ddfa0e5624aada592e737832ec75bdc00ae12c102779f8bd995329d49"},
-    {file = "spotipy-2.26.0.tar.gz", hash = "sha256:df6a25d8209072efa8cea165608ee644884e3804f8762b6d8e06ca1a5c7f8a63"},
+    {file = "spotipy-2.26.1-py3-none-any.whl", hash = "sha256:cf10f2dac85868a400d3da0b60d7ca53dcb65ff42b2eef67a8a9342bf7dff648"},
+    {file = "spotipy-2.26.1.tar.gz", hash = "sha256:e35b423ac1b60d0e47a5ed83d89d8f6f76c48dbc8c3b8ca7781dbc1624434c94"},
 ]
 
 [package.dependencies]
@@ -6652,4 +6652,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "7d8fe8f9cbd92dd1fc189cd01dd39f52615be011fe7dd87c4ae3280ade1fb509"
+content-hash = "8e566e1c3e8b5c8b8ec54da82afb5e5a5d9b1232d4aa1332434549cbf76e682e"
