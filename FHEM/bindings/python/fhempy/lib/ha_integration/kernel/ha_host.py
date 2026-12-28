@@ -133,7 +133,11 @@ class Host:
             Texts, str(integration.file_path), self.language
         )
         for domain in LABELED:
-            component = await loader.async_get_integration(hass, domain)
+            try:
+                component = await loader.async_get_integration(hass, domain)
+            except loader.IntegrationNotFound:
+                # cameras are only installed with an integration which has some
+                continue
             self._class_texts[domain] = await hass.async_add_executor_job(
                 Texts, str(component.file_path), self.language
             )
