@@ -34,7 +34,7 @@
       haWhy: {
         login: "The login needs a service only Home Assistant has.",
         web: "The manufacturer sends the data to a public address of Home Assistant.",
-        bluetooth: "Needs the Bluetooth of Home Assistant.",
+        bluetooth: "Needs a Bluetooth connection to the device, which is not possible yet.",
         part: "Needs a part of Home Assistant fhempy doesn't have.",
         nothing: "Offers nothing FHEM can show or switch.",
         helper: "Only calculates with values in Home Assistant."
@@ -75,7 +75,7 @@
       haWhy: {
         login: "Die Anmeldung läuft über einen Dienst, den nur Home Assistant hat.",
         web: "Der Hersteller schickt die Daten an eine öffentliche Adresse von Home Assistant.",
-        bluetooth: "Braucht das Bluetooth von Home Assistant.",
+        bluetooth: "Braucht eine Bluetooth-Verbindung zum Gerät, das geht noch nicht.",
         part: "Braucht einen Teil von Home Assistant, den fhempy nicht hat.",
         nothing: "Liefert nichts, was FHEM anzeigen oder schalten kann.",
         helper: "Rechnet nur mit Werten in Home Assistant."

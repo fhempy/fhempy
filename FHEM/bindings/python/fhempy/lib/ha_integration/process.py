@@ -15,7 +15,7 @@ import subprocess
 
 from .. import utils
 from ..core import child_process
-from . import installer
+from . import bluetooth, installer
 
 # setups and calls of clouds take their time
 REQUEST_TIMEOUT = 120
@@ -45,6 +45,7 @@ class HostProcess:
         self._pending = {}
         self._last_id = 0
         self._backoff = child_process.RestartBackoff()
+        self.bluetooth = bluetooth.Feed(self._send_bluetooth)
 
     def command(self):
         kernel = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kernel")
@@ -75,6 +76,8 @@ class HostProcess:
             self._wake.set()
 
     async def _start(self, integration):
+        if installer.uses_bluetooth(integration.domain):
+            self.bluetooth.start()
         try:
             await self.request(
                 integration.domain,
@@ -91,6 +94,8 @@ class HostProcess:
         if self.integrations.get(integration.domain) is not integration:
             return
         del self.integrations[integration.domain]
+        if not any(map(installer.uses_bluetooth, self.integrations)):
+            await self.bluetooth.stop()
         async with self._lock:
             if not self.integrations:
                 await self._stop()
@@ -168,6 +173,7 @@ class HostProcess:
             await self._read(self._proc)
         finally:
             self._ready = False
+            await self.bluetooth.stop()
             proc, self._proc = self._proc, None
             for future in self._pending.values():
                 if not future.done():
@@ -244,6 +250,11 @@ class HostProcess:
             raise RequestError(f"{integration} is not running") from None
         finally:
             self._pending.pop(number, None)
+
+    async def _send_bluetooth(self, advertisements):
+        # not if the process just stopped
+        with contextlib.suppress(RequestError):
+            await self.request(None, "bluetooth", advertisements=advertisements)
 
     @staticmethod
     def _write(proc, line):

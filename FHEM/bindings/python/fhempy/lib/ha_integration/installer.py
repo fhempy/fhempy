@@ -61,10 +61,13 @@ BASE_PACKAGES = (
     "python-slugify",
     "pyyaml",
     "requests",
+    "standard-telnetlib",
     "typing-extensions",
     "ulid-transform",
     "yarl",
 )
+# Home Assistant installs them always, here only with the part which uses them
+PART_PACKAGES = {"bluetooth": ("home-assistant-bluetooth", "lru-dict")}
 ENTITY_PLATFORMS = (
     "alarm_control_panel",
     "binary_sensor",
@@ -122,6 +125,10 @@ def catalog():
 
 def is_offered(domain):
     return domain in catalog() and "blocked" not in catalog()[domain]
+
+
+def uses_bluetooth(domain):
+    return "bluetooth" in catalog()[domain].get("needs", ())
 
 
 def _with_needs(domain):
@@ -234,7 +241,8 @@ async def _download(url, path):
 async def _install_src(domain, progress):
     """Files of Home Assistant, returns its requirements for the kernel"""
     installed = await utils.run_blocking(functools.partial(_installed_reqs))
-    domains = set(ENTITY_PLATFORMS)
+    # device_tracker works with zones
+    domains = {*ENTITY_PLATFORMS, "zone"}
     for name in {domain, *filter(is_offered, installed)}:
         domains |= _with_needs(name)
     info = await utils.run_blocking(functools.partial(_installed_info, src_dir()))
@@ -346,6 +354,7 @@ def _requirements(domain, pins):
         path = os.path.join(folder, name, "manifest.json")
         with open(path, encoding="utf-8") as f:
             reqs += json.load(f).get("requirements", [])
+        reqs += PART_PACKAGES.get(name, ())
     return reqs
 
 

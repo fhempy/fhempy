@@ -11,6 +11,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 import pytest_asyncio
@@ -21,6 +22,7 @@ from fhempy.lib.ha_integration import (
     ha_integration as module,
 )
 from fhempy.lib.ha_integration import (
+    bluetooth,
     installer,
     process,
     translation,
@@ -335,7 +337,9 @@ def test_catalog():
     assert all(installer.is_offered(domain) for domain in tested)
     for info in catalog.values():
         assert info["title"]
-        assert set(info.get("needs", ())) <= set(catalog)
+        assert set(info.get("needs", ())) <= {*catalog, "bluetooth", "zone"}
+    assert installer.uses_bluetooth("bthome")
+    assert not installer.uses_bluetooth("wled")
 
 
 @pytest.mark.skipif(shutil.which("perl") is None, reason="needs Perl")
@@ -577,3 +581,93 @@ async def test_devices_find_the_integration_which_was_added_again(rig, hub, mock
     assert readings["connection"] == "online"
     await until(lambda: new.part._data["created"] == ["abc"])
     assert len(mock_fhem.command_define) == count
+
+
+# --- Bluetooth --------------------------------------------------------------------------
+
+
+class FakeScanner:
+    scanning = "passive"
+
+    def __init__(self):
+        self.callbacks = []
+        self.refreshed = 0
+
+    def add_callback(self, callback):
+        self.callbacks.append(callback)
+
+    def remove_callback(self, callback):
+        self.callbacks.remove(callback)
+
+    def refresh_names(self):
+        self.refreshed += 1
+
+    def receive(self, data, address="aa:bb:cc:dd:ee:ff"):
+        advertisement = SimpleNamespace(
+            local_name="Sensor",
+            rssi=-60,
+            service_uuids=[],
+            service_data={"fcd2": data},
+            manufacturer_data={76: b"\x02\x15"},
+            tx_power=None,
+        )
+        for callback in list(self.callbacks):
+            callback(SimpleNamespace(address=address), advertisement)
+
+
+@pytest.fixture
+def scanner(monkeypatch):
+    """the shared scan, bleak isn't installed here"""
+    fake = FakeScanner()
+    core = ModuleType("ble_scanner")
+    core.BleScanner = SimpleNamespace(get_instance=lambda logger: fake)
+    monkeypatch.setitem(sys.modules, "fhempy.lib.core.ble_scanner", core)
+    monkeypatch.setattr("fhempy.lib.core.ble_scanner", core, raising=False)
+    return fake
+
+
+@pytest.mark.asyncio
+async def test_repeated_advertisements_are_not_sent_again(scanner, monkeypatch):
+    sent = []
+
+    async def send(advertisements):
+        sent.append(advertisements)
+
+    feed = bluetooth.Feed(send)
+    feed.refresh_names()
+    assert feed.problem is None
+    feed.start()
+    feed.start()
+    assert len(scanner.callbacks) == 1
+    for data in (b"\x40\x01", b"\x40\x01", b"\x40\x02"):
+        scanner.receive(data)
+    await until(lambda: sent)
+    assert [a["services"]["fcd2"] for a in sent[0]] == ["4001", "4002"]
+    assert sent[0][0]["address"] == "AA:BB:CC:DD:EE:FF"
+    assert sent[0][0]["manufacturer"] == {"76": "0215"}
+    assert sent[0][0]["rssi"] == -60
+    # after a while the integrations need to know that it is still there
+    monkeypatch.setattr(bluetooth, "REPEAT_TIME", 0)
+    scanner.receive(b"\x40\x02")
+    await until(lambda: len(sent) == 2)
+    feed.refresh_names()
+    assert scanner.refreshed == 1
+    scanner.scanning = "no adapter"
+    assert feed.problem == "no adapter"
+    await feed.stop()
+    await feed.stop()
+    assert scanner.callbacks == []
+
+
+@pytest.mark.asyncio
+async def test_only_bluetooth_integrations_use_the_scan(scanner, shared):
+    await shared.add_part("wled")
+    assert scanner.callbacks == []
+    sensor = await shared.add_part("bthome")
+    beacon = await shared.add_part("ibeacon")
+    assert len(scanner.callbacks) == 1
+    scanner.receive(b"\x40\x01")
+    await sensor.stop()
+    assert len(scanner.callbacks) == 1
+    await beacon.stop()
+    assert scanner.callbacks == []

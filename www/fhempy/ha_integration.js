@@ -77,6 +77,13 @@ function fhempyHa(device) {
       reauth_successful: ["Die Anmeldung war erfolgreich.", "The login was successful."],
       reconfigure_successful: ["Die Einstellungen sind gespeichert.", "The settings are saved."]
     },
+    searching: ["Suche nach Bluetooth-Geräten, das dauert bis zu 30 Sekunden …", "Looking for Bluetooth devices, this takes up to 30 seconds …"],
+    // why fhempy receives nothing via Bluetooth
+    bluetooth: {
+      "no adapter": ["Kein Bluetooth-Adapter gefunden. Stecke einen an oder nutze einen ESPHome Bluetooth Proxy (Modul esphome_ble_proxy).", "No Bluetooth adapter found. Plug one in or use an ESPHome Bluetooth proxy (module esphome_ble_proxy)."],
+      busy: ["Ein anderes Programm verwendet den Bluetooth-Adapter.", "Another program uses the Bluetooth adapter."],
+      failed: ["Der Bluetooth-Empfang funktioniert gerade nicht, siehe Logdatei von fhempy.", "Receiving via Bluetooth doesn't work at the moment, see the log file of fhempy."]
+    },
     wait: ["Bitte warten …", "Please wait …"],
     external: ["Diese Anmeldung läuft über Home Assistant und wird von fhempy noch nicht unterstützt.", "This login runs via Home Assistant, fhempy doesn't support it yet."],
     unsupported: ["Dieses Feld wird noch nicht unterstützt", "This field is not supported yet"],
@@ -88,7 +95,7 @@ function fhempyHa(device) {
   var api = fhempyPageApi(device);
   var root = $("#fhempyHa"), lang = api.lang, data = null, dialog = null, error = "", busy = false, timer = null, typed = null;
   // the user just chose this integration: the dialog opens by itself
-  var autoStart = fhempyHaParam("ha_add") !== null;
+  var autoStart = fhempyHaParam("ha_add") !== null, searching = false;
 
   function pick(entry) { return entry ? entry[lang === "DE" ? 0 : 1] : ""; }
   function t(key) { return pick(TEXTS[key]); }
@@ -116,6 +123,8 @@ function fhempyHa(device) {
   }
   function input(f, path) {
     if (f.countries) countries(f);
+    // nothing to choose
+    if (f.type === "select" && f.required && !f.multiple && f.options.length === 1) f["default"] = f.options[0][0];
     var id = "hi-" + path, d = f["default"], value = d === undefined ? "" : d;
     var attrs = ' id="' + esc(id) + '" data-name="' + esc(path) + '"';
     if (f.type === "select") {
@@ -212,8 +221,11 @@ function fhempyHa(device) {
     var state = data.state, cls = state === "connected" ? " ok" : /failed|disconnected|stopped|login/.test(state) ? " bad" : "";
     var html = '<div class="hi-head"><h2>' + esc(data.title) + '</h2><span class="hi-state' + cls + '">' + esc(pick(TEXTS.states[state]) || state) + "</span></div>";
     if (error || data.problem) html += '<div class="hi-msg">' + esc(error || data.problem) + "</div>";
+    if (data.bluetooth_problem) html += '<div class="hi-msg">' + esc(pick(TEXTS.bluetooth[data.bluetooth_problem])) + "</div>";
     var running = !/^(starting|downloading|installing|installation failed|stopped)$/.test(state);
-    if (dialog) {
+    if (searching) {
+      html += '<div class="hi-card">' + t("searching") + "</div>";
+    } else if (dialog) {
       html += dialogHtml();
     } else if (running) {
       if (data.reauth.length) html += '<div class="hi-card"><button type="button" class="hi-b p" data-do="login">' + t("login") + "</button></div>";
@@ -226,9 +238,11 @@ function fhempyHa(device) {
   function send(request) {
     busy = true;
     error = "";
+    searching = data.bluetooth && request.action === "start" && !request.entry;
+    if (searching) render();
     root.addClass("busy");
     api.apply(request, function (answer) {
-      busy = false;
+      busy = searching = false;
       if (answer.error) error = answer.error;
       else if (request.action !== "remove" && request.action !== "reload") {
         var step = dialog && dialog.step;

@@ -2,6 +2,8 @@
 
 from homeassistant.core import callback
 
+EventLabsUpdatedData = dict
+
 
 @callback
 def async_is_preview_feature_enabled(hass, domain, preview_feature):

@@ -1,5 +1,7 @@
 """Commands of Home Assistant's frontend, there is none."""
 
+import probatio
+
 from homeassistant.core import callback
 
 from . import connection
@@ -12,6 +14,8 @@ ERR_NOT_FOUND = "not_found"
 ERR_NOT_SUPPORTED = "not_supported"
 ERR_UNKNOWN_COMMAND = "unknown_command"
 ERR_UNKNOWN_ERROR = "unknown_error"
+
+BASE_COMMAND_MESSAGE_SCHEMA = probatio.Schema({}, extra=probatio.ALLOW_EXTRA)
 
 __all__ = ["ActiveConnection", "connection"]
 

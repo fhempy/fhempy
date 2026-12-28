@@ -499,6 +499,8 @@ class Hub:
                 "entries": self.entries,
                 "reauth": self.reauth,
                 "dialog": self._dialog,
+                "bluetooth": installer.uses_bluetooth(self.domain),
+                "bluetooth_problem": self._bluetooth_problem(),
                 "devices": [
                     {
                         "name": entry["info"]["name"],
@@ -510,6 +512,11 @@ class Hub:
                 ],
             }
         )
+
+    def _bluetooth_problem(self):
+        if self.process is None or not installer.uses_bluetooth(self.domain):
+            return None
+        return process.host.bluetooth.problem
 
     def reply(self, rid):
         return self._replies.pop(rid, page_answers.PENDING)
@@ -538,6 +545,8 @@ class Hub:
     async def _do(self, data):
         action = data.get("action")
         if action == "start":
+            if installer.uses_bluetooth(self.domain):
+                process.host.bluetooth.refresh_names()
             self._dialog = await self.request("flow_init", entry_id=data.get("entry"))
         elif action == "step":
             self._dialog = await self.request(

@@ -43,6 +43,39 @@ BLOCKED = {
     "bluetooth": "bluetooth",
     "bluetooth_adapters": "bluetooth",
 }
+# These integrations only receive Bluetooth advertisements, the kernel can't
+# connect to devices. A few connect in addition, e.g. for the battery of some
+# sensors, and work without it. A new version of Home Assistant may have more of
+# them: look for "connectable": false in the manifest.
+BLUETOOTH_RECEIVERS = {
+    "aranet",
+    "bluemaestro",
+    "bthome",
+    "chef_iq",
+    "govee_ble",
+    "ibeacon",
+    "inkbird",
+    "kegtron",
+    "leaone",
+    "moat",
+    "mopeka",
+    "private_ble_device",
+    "qingping",
+    "rapt_ble",
+    "ruuvitag_ble",
+    "sensirion_ble",
+    "sensorpro",
+    "sensorpush",
+    "thermobeacon",
+    "thermopro",
+    "tilt_ble",
+    "victron_ble",
+    "xiaomi_ble",
+}
+# parts of the kernel which use the original files and libraries
+EXTENDED = {"bluetooth"}
+# can't be added by the user, but others use the original files
+USED = {"zone"}
 # helpers which combine entities of Home Assistant
 OTHER_TYPES = {"entity", "hardware", "helper", "system"}
 
@@ -149,7 +182,11 @@ class Components:
         """Other integrations whose files it uses, and what doesn't exist"""
         found, missing, todo = set(), set(), [domain]
         while todo:
-            for used in self._uses(todo.pop()) - self.available - found - {domain}:
+            uses = self._uses(todo.pop())
+            found |= uses & EXTENDED
+            if "bluetooth_adapters" in uses:
+                found.add("bluetooth")
+            for used in uses - self.available - found - {domain}:
                 if (self.root / used / "manifest.json").is_file():
                     found.add(used)
                     todo.append(used)
@@ -212,7 +249,8 @@ class Components:
             d for n in (domain, *needs) for d in self.manifest(n)["dependencies"]
         }
         for part in sorted({*needs, *dependencies} & set(BLOCKED)):
-            return BLOCKED[part]
+            if BLOCKED[part] != "bluetooth" or domain not in BLUETOOTH_RECEIVERS:
+                return BLOCKED[part]
         if missing:
             return "part"
         for name in ("", ".config_flow", *(f".{platform}" for platform in platforms)):
@@ -253,7 +291,7 @@ def main(wheel):
         # the kernel decides which parts exist, not the wheel
         for domain in domains:
             if not components.manifest(domain).get("config_flow"):
-                if domain not in components.available:
+                if domain not in components.available | USED:
                     (root / domain).rename(root / f"_{domain}")
         sys.path[:0] = [str(KERNEL)]
         sys.path.append(folder)

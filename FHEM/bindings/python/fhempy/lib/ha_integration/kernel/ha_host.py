@@ -17,9 +17,14 @@ import logging
 import os
 import signal
 import sys
+import time
 
 LOG = logging.getLogger("ha_host")
 FLOW_CHECK_INTERVAL = 10
+# How long (s) the setup dialog looks for Bluetooth devices. Some only send
+# every few seconds, therefore it doesn't stop with the first one.
+BLUETOOTH_MIN_SEARCH = 10
+BLUETOOTH_MAX_SEARCH = 30
 MAX_LINE = 16 * 1024 * 1024
 
 
@@ -293,10 +298,28 @@ class Host:
         if entry_id:
             result = await self.hass.config_entries.options.async_init(entry_id)
         else:
-            result = await self.hass.config_entries.flow.async_init(
+            result = await self._start_flow()
+        return self._dialog(result, bool(entry_id))
+
+    async def _start_flow(self):
+        async def start():
+            return await self.hass.config_entries.flow.async_init(
                 self.domain, context={"source": "user"}
             )
-        return self._dialog(result, bool(entry_id))
+
+        from homeassistant.loader import async_get_integration
+
+        scanner = bluetooth_scanner(self.hass)
+        integration = await async_get_integration(self.hass, self.domain)
+        if scanner is None or "bluetooth_adapters" not in integration.dependencies:
+            return await start()
+        await asyncio.sleep(scanner.started + BLUETOOTH_MIN_SEARCH - time.monotonic())
+        end = time.monotonic() + BLUETOOTH_MAX_SEARCH - BLUETOOTH_MIN_SEARCH
+        while True:
+            result = await start()
+            if result.get("reason") != "no_devices_found" or time.monotonic() > end:
+                return result
+            await asyncio.sleep(2)
 
     async def do_flow_step(self, flow_id, data=None, options=None):
         from homeassistant.data_entry_flow import InvalidData, UnknownFlow
@@ -448,12 +471,18 @@ class Kernel:
         for entry in self.hass.config_entries.async_entries(domain):
             await self.hass.config_entries.async_remove(entry.entry_id)
 
+    async def do_bluetooth(self, domain, advertisements):
+        """What fhempy received"""
+        scanner = bluetooth_scanner(self.hass)
+        if scanner is not None:
+            scanner.receive(advertisements)
+
     async def handle(self, request):
         domain = request.pop("integration")
         cmd = request.pop("cmd")
         answer = {"id": request.pop("id")}
         try:
-            if cmd in ("start", "stop", "forget"):
+            if cmd in ("start", "stop", "forget", "bluetooth"):
                 result = await getattr(self, "do_" + cmd)(domain, **request)
             elif domain in self.hosts:
                 result = await getattr(self.hosts[domain], "do_" + cmd)(**request)
@@ -464,6 +493,15 @@ class Kernel:
             LOG.debug("request failed", exc_info=True)
             answer["error"] = str(err) or type(err).__name__
         self.channel.send(answer)
+
+
+def bluetooth_scanner(hass):
+    """None if no integration uses Bluetooth, its libraries are not loaded then"""
+    if "bluetooth" not in hass.config.components:
+        return None
+    from homeassistant.components import bluetooth
+
+    return bluetooth.scanner(hass)
 
 
 @functools.cache

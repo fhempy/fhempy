@@ -12,11 +12,12 @@ define WLED fhempy ha_integration wled
 
 Its setup dialog opens on the page of the device. The devices of the integration appear in FHEM by themselves.
 
-More than 600 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
+About 660 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
 
 * The login needs a service only Home Assistant has (OAuth with an application of Home Assistant), e.g. Netatmo.
 * The manufacturer sends the data to a public address of Home Assistant (webhook).
-* They need the Bluetooth, MQTT, Modbus or cameras of Home Assistant.
+* They have to connect to the device via Bluetooth.
+* They need the MQTT, Modbus or cameras of Home Assistant.
 * They only have calendars, notifications, voice assistants or calculate with other values.
 
 These were tested with fhempy and simulated devices, all others are marked as not tested:
@@ -24,13 +25,23 @@ These were tested with fhempy and simulated devices, all others are marked as no
 | Integration | Devices |
 |---|---|
 | `androidtv_remote` | Android TV, Google TV |
+| `bthome` | Bluetooth sensors with BTHome, e.g. Shelly BLU, thermometers with ATC/pvvx firmware |
 | `daikin` | Daikin air conditioners |
 | `ecovacs` | Ecovacs Deebot vacuums |
+| `govee_ble` | Govee Bluetooth thermometers |
 | `homematicip_cloud` | Homematic IP with an Access Point |
+| `ibeacon` | iBeacons: at home or away, distance |
 | `lg_thinq` | LG ThinQ appliances |
 | `roborock` | Roborock vacuums |
+| `ruuvitag_ble` | RuuviTag sensors |
 | `tado` | Tado thermostats |
 | `wled` | WLED lights |
+
+## Bluetooth
+
+23 integrations for sensors which send their values by themselves can run: `aranet`, `bluemaestro`, `bthome`, `chef_iq`, `govee_ble`, `ibeacon`, `inkbird`, `kegtron`, `leaone`, `moat`, `mopeka`, `private_ble_device`, `qingping`, `rapt_ble`, `ruuvitag_ble`, `sensirion_ble`, `sensorpro`, `sensorpush`, `thermobeacon`, `thermopro`, `tilt_ble`, `victron_ble` and `xiaomi_ble`.
+
+They use the Bluetooth scan all modules of fhempy share, also the receivers of `esphome_ble_proxy` and `smlight_ble_proxy`. The setup dialog looks for devices for up to 30 seconds. Integrations which connect to a device, e.g. to switch it, can't run yet. A few of the above read some values with a connection, e.g. the battery of older Xiaomi sensors: these values are missing.
 
 ## "Add integration to my Home Assistant" buttons
 
