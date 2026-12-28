@@ -5,16 +5,29 @@ import re
 
 from tibber import Tibber
 from tibber.exceptions import InvalidLoginError
+from tibber.live_events import graphql_live_measurement
 
 from .. import fhem, generic, utils
 
 
-def price_slots(price_total):
+def price_total(home):
+    """{ISO start in local time: consumption price} of all known prices"""
+    time_zone = datetime.datetime.now().astimezone().tzinfo
+    return {
+        interval.start.astimezone(time_zone).isoformat(): (
+            interval.consumption_price
+        )
+        for interval in home.prices
+        if interval.consumption_price is not None
+    }
+
+
+def price_slots(prices):
     """[(start, end, price)] sorted by time, Tibber sends a price per quarter
     of an hour (or per hour)"""
     prices = sorted(
         (datetime.datetime.fromisoformat(start), price)
-        for start, price in price_total.items()
+        for start, price in prices.items()
     )
     lengths = [b[0] - a[0] for a, b in zip(prices, prices[1:])]
     length = min(lengths, default=datetime.timedelta(hours=1))
@@ -70,6 +83,7 @@ class tibber(generic.FhemModule):
         self._errors = utils.ErrorLogger(logger)
         self.tibber_connection = None
         self._home = None
+        self._has_live_data = None
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -172,11 +186,23 @@ class tibber(generic.FhemModule):
         await home.update_info()
         return home
 
-    def _rt_callback(self, pkg):
-        data = pkg.get("data")
-        if data is None:
-            return
-        self.create_async_task(self.update_rt_data(data.get("liveMeasurement")))
+    def _live_callback(self, measurement):
+        # readings keep the names of the former GraphQL live stream
+        # (rt_power, rt_currentL3, ...)
+        data = graphql_live_measurement(
+            measurement, datetime.datetime.now().astimezone().tzinfo
+        )
+        if data is not None:
+            self.create_async_task(self.update_rt_data(data))
+
+    def _live_error(self, exc):
+        # pyTibber reconnects the live stream by itself
+        self._errors.failed(
+            "Tibber live data stream failed, reconnecting",
+            key="realtime",
+            exc=exc,
+            expected=True,
+        )
 
     @staticmethod
     def _hourly_prices(home):
@@ -187,7 +213,7 @@ class tibber(generic.FhemModule):
         The returned dict maps the ISO timestamp of each hour to its average price.
         """
         hourly = {}
-        for starts_at, price in home.price_total.items():
+        for starts_at, price in price_total(home).items():
             hour = datetime.datetime.fromisoformat(starts_at).replace(
                 minute=0, second=0, microsecond=0
             )
@@ -220,8 +246,20 @@ class tibber(generic.FhemModule):
             await fhem.readingsEndUpdate(self.hash, 1)
 
     async def update_home_data(self, home):
-        if home.has_real_time_consumption:
-            await home.rt_subscribe(self._rt_callback)
+        try:
+            # empty without a Pulse/Watty or without the token scope
+            # data-api-meters-read
+            live_devices = await home.update_live_event_devices()
+        except Exception:
+            self._errors.failed(
+                "Failed to query Tibber live devices", key="realtime"
+            )
+            live_devices = []
+        self._has_live_data = bool(live_devices)
+        if live_devices:
+            await home.subscribe_live_measurements(
+                self._live_callback, on_error=self._live_error, max_devices=1
+            )
 
         self.create_async_task(self.update_current_price_data())
 
@@ -267,7 +305,7 @@ class tibber(generic.FhemModule):
                 await fhem.readingsBulkUpdateIfChanged(
                     self.hash,
                     "has_real_time_consumption",
-                    home.has_real_time_consumption,
+                    self._has_live_data,
                 )
                 await fhem.readingsBulkUpdateIfChanged(self.hash, "home_id", home.home_id)
                 await fhem.readingsBulkUpdateIfChanged(self.hash, "month_cons", home.month_cons)
@@ -372,7 +410,7 @@ class tibber(generic.FhemModule):
         until = str(params["until"] or "")
         if not 0 < hours <= 24:
             return "hours has to be more than 0 and not more than 24"
-        slots = price_slots(self._home.price_total) if self._home else []
+        slots = price_slots(price_total(self._home)) if self._home else []
         now = datetime.datetime.now().astimezone()
         # an "at" can't start in the past
         slots = [s for s in slots if s[0] >= now]
@@ -403,7 +441,7 @@ class tibber(generic.FhemModule):
     async def update_best_times(self, home):
         """the cheapest and most expensive hours from now on"""
         now = datetime.datetime.now().astimezone()
-        hours = hourly_slots(price_slots(home.price_total))
+        hours = hourly_slots(price_slots(price_total(home)))
         today = [s for s in hours if s[0].astimezone().date() == now.date()]
         await fhem.readingsBeginUpdate(self.hash)
         try:

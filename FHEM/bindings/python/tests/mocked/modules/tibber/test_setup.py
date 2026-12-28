@@ -10,17 +10,22 @@ from fhempy.lib.pkg_installer import check_and_install_dependencies
 
 def _demo_home():
     """a home like the one of the Tibber demo account, without network"""
+    from types import SimpleNamespace
     from unittest.mock import AsyncMock, MagicMock
+
+    from tibber.live_events import LiveMeasurement
 
     home = MagicMock()
     today = datetime.datetime.now().astimezone().replace(
         hour=0, minute=0, second=0, microsecond=0
     )
-    home.price_total = {
-        (today + datetime.timedelta(minutes=15 * i)).isoformat(): 0.2
-        + (i % 96) / 1000
+    home.prices = [
+        SimpleNamespace(
+            start=today + datetime.timedelta(minutes=15 * i),
+            consumption_price=0.2 + (i % 96) / 1000,
+        )
         for i in range(2 * 96)
-    }
+    ]
     home.current_price_data.return_value = (0.25, today, 3)
     home.info = {
         "viewer": {
@@ -42,7 +47,6 @@ def _demo_home():
     home.address1 = "Winterfell Castle 1"
     home.has_active_subscription = True
     home.has_production = False
-    home.has_real_time_consumption = True
     home.home_id = "68e6938b-91a6-4199-a0d4-f24c22be87bb"
     home.month_cons = 100.0
     home.month_cost = 25.0
@@ -51,20 +55,20 @@ def _demo_home():
     home.update_info = AsyncMock()
     home.fetch_consumption_data = AsyncMock()
 
-    async def rt_subscribe(callback):
+    home.update_live_event_devices = AsyncMock(return_value=[MagicMock()])
+
+    async def subscribe_live_measurements(callback, on_error=None, max_devices=5):
         callback(
-            {
-                "data": {
-                    "liveMeasurement": {
-                        "power": 1200,
-                        "powerProduction": 0,
-                        "currentL3": 2.5,
-                    }
-                }
-            }
+            LiveMeasurement(
+                device_id="pulse",
+                timestamp=datetime.datetime.now(datetime.timezone.utc),
+                power=1200,
+                power_production=0,
+                current_l3=2.5,
+            )
         )
 
-    home.rt_subscribe = rt_subscribe
+    home.subscribe_live_measurements = subscribe_live_measurements
     return home
 
 
@@ -236,6 +240,7 @@ async def test_window_needs_prices_without_gap():
 
 @pytest.mark.asyncio
 async def test_set_cheapest_window(mocker):
+    from types import SimpleNamespace
     from unittest.mock import MagicMock
 
     device = await _define_with_mocked_tibber(mocker, "tibberwindow", MagicMock())
@@ -251,7 +256,12 @@ async def test_set_cheapest_window(mocker):
     start = now.replace(minute=0, second=0, microsecond=0)
     values = [0.3] * 40
     values[5] = values[6] = 0.1
-    device._home = MagicMock(price_total=_prices(start, values))
+    device._home = MagicMock(
+        prices=[
+            SimpleNamespace(start=start + i * HOUR, consumption_price=v)
+            for i, v in enumerate(values)
+        ]
+    )
     assert not await window("2")
     readings = mock_fhem.readings["tibberwindow"]
     best = (start + 5 * HOUR).astimezone().replace(tzinfo=None)
@@ -279,3 +289,33 @@ async def test_live_values_only_when_they_change(mocker):
     readings = mock_fhem.readings["tibberlive"]
     assert readings["rt_power"] == 510
     assert readings["rt_currentL1"] == 2.5
+
+
+@pytest.mark.asyncio
+async def test_live_measurement_keeps_reading_names(mocker):
+    """pyTibber 0.41 streams LiveMeasurement objects, the readings keep the
+    names of the former GraphQL stream"""
+    from unittest.mock import MagicMock
+
+    from tibber.live_events import LiveMeasurement
+
+    device = await _define_with_mocked_tibber(mocker, "tibberstream", MagicMock())
+    updates = []
+    mocker.patch.object(device, "create_async_task", side_effect=updates.append)
+    device._live_callback(
+        LiveMeasurement(
+            device_id="pulse",
+            timestamp=datetime.datetime.now(datetime.timezone.utc),
+            power=800,
+            power_production=100,
+            voltage_l1=231.0,
+        )
+    )
+    # without a timestamp the measurement is dropped
+    device._live_callback(LiveMeasurement(device_id="pulse", power=1))
+    assert len(updates) == 1
+    await updates[0]
+    readings = mock_fhem.readings["tibberstream"]
+    assert readings["rt_power"] == 800
+    assert readings["rt_voltagePhase1"] == 231.0
+    assert readings["rt_powerNet"] == 700
