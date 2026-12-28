@@ -106,7 +106,7 @@ class Host:
 
     async def stop(self):
         """The other integrations go on"""
-        for task in list(self._tasks):
+        for task in self._tasks:
             task.cancel()
         for flow_id in list(self._flows):
             await self.do_flow_abort(flow_id)

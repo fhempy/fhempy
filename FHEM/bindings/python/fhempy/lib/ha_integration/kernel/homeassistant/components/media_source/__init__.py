@@ -6,6 +6,7 @@ from homeassistant.components.media_player import BrowseMedia
 from homeassistant.exceptions import HomeAssistantError
 
 URI_SCHEME = "media-source://"
+NO_LIBRARY = "fhempy has no media library"
 
 
 class MediaSourceError(HomeAssistantError):
@@ -52,15 +53,15 @@ def is_media_source_id(media_content_id):
 
 
 async def async_browse_media(hass, media_content_id, **kwargs):
-    raise MediaSourceError("fhempy has no media library")
+    raise MediaSourceError(NO_LIBRARY)
 
 
 async def async_resolve_media(hass, media_content_id, target_media_player=None):
-    raise Unresolvable("fhempy has no media library")
+    raise Unresolvable(NO_LIBRARY)
 
 
 async def async_get_media_image(hass, media_content_id):
-    raise Unresolvable("fhempy has no media library")
+    raise Unresolvable(NO_LIBRARY)
 
 
 async def async_setup(hass, config):

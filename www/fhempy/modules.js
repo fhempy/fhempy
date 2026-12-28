@@ -340,7 +340,7 @@
     if (!i || i[3]) return null;
     return {
       id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), ha: domain, peer: false, once: true,
-      name: i[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || domain,
+      name: i[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_/, "").replace(/_$/, "") || domain,
       docs: "https://www.home-assistant.io/integrations/" + domain + "/"
     };
   }

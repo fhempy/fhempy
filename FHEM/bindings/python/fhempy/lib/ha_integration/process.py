@@ -82,7 +82,7 @@ class HostProcess:
             await self.request(
                 integration.domain,
                 "start",
-                timeout=START_TIMEOUT,
+                wait=START_TIMEOUT,
                 language=integration.language,
             )
         except RequestError as err:
@@ -102,7 +102,7 @@ class HostProcess:
                 return
         if self._ready:
             try:
-                await self.request(integration.domain, "stop", timeout=STOP_TIMEOUT)
+                await self.request(integration.domain, "stop", wait=STOP_TIMEOUT)
             except RequestError as err:
                 self.logger.error(f"{integration.domain} did not stop: {err}")
                 await self.renew()
@@ -231,7 +231,7 @@ class HostProcess:
         else:
             future.set_result(message.get("result"))
 
-    async def request(self, integration, cmd, timeout=REQUEST_TIMEOUT, **params):
+    async def request(self, integration, cmd, wait=REQUEST_TIMEOUT, **params):
         proc = self._proc
         if proc is None or not self._ready:
             raise RequestError(f"{integration} is not running")
@@ -243,7 +243,7 @@ class HostProcess:
         line = (json.dumps(request) + "\n").encode()
         try:
             await utils.run_blocking(functools.partial(self._write, proc, line))
-            return await asyncio.wait_for(future, timeout)
+            return await asyncio.wait_for(future, wait)
         except asyncio.TimeoutError:
             raise RequestError(f"{integration} didn't answer") from None
         except OSError:

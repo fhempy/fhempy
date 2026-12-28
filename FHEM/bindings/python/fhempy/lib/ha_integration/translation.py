@@ -89,7 +89,7 @@ HIDDEN = {
     "unit_of_measurement",
     "xy_color",
 }
-HIDDEN_PARTS = re.compile(r"^(min|max)_|_(step|modes|list|unit)$")
+HIDDEN_PARTS = re.compile(r"(?:^(?:min|max)_)|(?:_(?:step|modes|list|unit)$)")
 # lights: the names FHEM users know instead of these
 LIGHT_HIDDEN = {
     "brightness",
@@ -273,6 +273,20 @@ def _light(attrs, features):
     return commands
 
 
+def _climate_limits(attrs, low, high, step):
+    commands = {}
+    # Home Assistant needs both limits in one call
+    for name, other in (
+        ("target_temp_low", "target_temp_high"),
+        ("target_temp_high", "target_temp_low"),
+    ):
+        if attrs.get(other) is not None:
+            command = _number("set_temperature", name, low, high, step)
+            command.data = {other: attrs[other]}
+            commands[name] = command
+    return commands
+
+
 def _climate(attrs, features):
     commands = _switchable(features, 256, 128)
     commands.pop("toggle", None)
@@ -283,15 +297,7 @@ def _climate(attrs, features):
             "set_temperature", "temperature", low, high, step
         )
     if features & 2:
-        # Home Assistant needs both limits in one call
-        for name, other in (
-            ("target_temp_low", "target_temp_high"),
-            ("target_temp_high", "target_temp_low"),
-        ):
-            command = _number("set_temperature", name, low, high, step)
-            command.data = {other: attrs.get(other)}
-            if attrs.get(other) is not None:
-                commands[name] = command
+        commands.update(_climate_limits(attrs, low, high, step))
     if features & 4:
         commands["desired-humidity"] = _number(
             "set_humidity",

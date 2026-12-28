@@ -425,4 +425,4 @@ async def _install_libraries(domain, pins, progress):
     )
     await utils.run_blocking(functools.partial(_write_marker, wanted))
     after = await utils.run_blocking(functools.partial(_packages))
-    return not before <= after
+    return bool(before - after)

@@ -453,7 +453,7 @@ class Hub:
 
     async def _create_all(self):
         async with self._create_lock:
-            for key in list(self.devices):
+            for key in tuple(self.devices):
                 await self._create(key)
 
     def attach(self, key, device):

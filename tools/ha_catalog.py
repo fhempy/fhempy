@@ -265,6 +265,28 @@ class Components:
                 logging.debug("%s%s", domain, name, exc_info=True)
         return None
 
+    def entry(self, domain, tested):
+        """for catalog.json"""
+        info = {"title": self.manifest(domain)["name"]}
+        if reason := self.reason(domain):
+            return {**info, "blocked": reason}
+        if needs := self.needs(domain)[0]:
+            info["needs"] = needs
+        if domain in tested:
+            info["tested"] = True
+        return info
+
+
+def hide_yaml_integrations(components):
+    """The kernel decides which parts exist, not the wheel"""
+    for path in list(components.root.glob("*/manifest.json")):
+        domain = path.parent.name
+        if (
+            not components.manifest(domain).get("config_flow")
+            and domain not in components.available | USED
+        ):
+            path.parent.rename(components.root / f"_{domain}")
+
 
 def main(wheel):
     old = json.loads(CATALOG.read_text("utf-8"))
@@ -287,12 +309,7 @@ def main(wheel):
             )
         root = pathlib.Path(folder) / "homeassistant/components"
         components = Components(root, platforms)
-        domains = sorted(path.parent.name for path in root.glob("*/manifest.json"))
-        # the kernel decides which parts exist, not the wheel
-        for domain in domains:
-            if not components.manifest(domain).get("config_flow"):
-                if domain not in components.available | USED:
-                    (root / domain).rename(root / f"_{domain}")
+        hide_yaml_integrations(components)
         sys.path[:0] = [str(KERNEL)]
         sys.path.append(folder)
         importlib.import_module("homeassistant.config_entries")
@@ -300,18 +317,11 @@ def main(wheel):
         catalog = {}
         for path in sorted(root.glob("[a-z]*/manifest.json")):
             domain = path.parent.name
-            manifest = components.manifest(domain)
-            if not manifest.get("config_flow") or domain in components.available:
-                continue
-            info = {"title": manifest["name"]}
-            if reason := components.reason(domain):
-                info["blocked"] = reason
-            else:
-                if needs := components.needs(domain)[0]:
-                    info["needs"] = needs
-                if domain in tested:
-                    info["tested"] = True
-            catalog[domain] = info
+            if (
+                components.manifest(domain).get("config_flow")
+                and domain not in components.available
+            ):
+                catalog[domain] = components.entry(domain, tested)
     lines = (
         f"  {json.dumps(d)}: {json.dumps(i, ensure_ascii=False)}"
         for d, i in catalog.items()

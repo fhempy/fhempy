@@ -8,7 +8,7 @@ import probatio
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import config_validation as cv
 
-SECRET_NAMES = re.compile(r"password|passwd|token|secret|api_key|^pin$")
+SECRET_NAMES = re.compile(r"password|passwd|token|secret|api_key|(?:^pin$)")
 # selectors a browser input can stand in for
 TEXT_SELECTORS = ("text", "template", "date", "time", "datetime", "icon", "object")
 

@@ -106,8 +106,8 @@ function fhempyHa(device) {
       // pictures are files of Home Assistant
       .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
       .replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(`+)([^`]+)\1/g, "<code>$2</code>").trim().replace(/\n/g, "<br>");
+      .replace(/\[([^[\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`+([^`]+)`+/g, "<code>$1</code>").trim().replaceAll("\n", "<br>");
   }
   // --- setup dialog -----------------------------------------------------------
   // the integration only knows the codes of the countries, e.g. AT
@@ -218,7 +218,9 @@ function fhempyHa(device) {
     return '<div class="hi-row"><div class="g"><b>' + name + "</b><small>" + esc(d.model || "") + "</small></div>" + (d.device ? "" : "<small>" + t("notInFhem") + "</small>") + "</div>";
   }
   function render() {
-    var state = data.state, cls = state === "connected" ? " ok" : /failed|disconnected|stopped|login/.test(state) ? " bad" : "";
+    var state = data.state, cls = "";
+    if (state === "connected") cls = " ok";
+    else if (/failed|disconnected|stopped|login/.test(state)) cls = " bad";
     var html = '<div class="hi-head"><h2>' + esc(data.title) + '</h2><span class="hi-state' + cls + '">' + esc(pick(TEXTS.states[state]) || state) + "</span></div>";
     if (error || data.problem) html += '<div class="hi-msg">' + esc(error || data.problem) + "</div>";
     if (data.bluetooth_problem) html += '<div class="hi-msg">' + esc(pick(TEXTS.bluetooth[data.bluetooth_problem])) + "</div>";
