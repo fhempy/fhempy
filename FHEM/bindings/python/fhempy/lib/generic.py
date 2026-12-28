@@ -24,6 +24,8 @@ class FhemModule:
         self._conf_set = {}
         self._conf_get = {}
         self._conf_attr = {}
+        # value of the attribute group for new devices, default: the module
+        self.default_group = None
         self._errors_default = None
         self._poll_errors = []
         self._wake_watches = []
@@ -280,7 +282,8 @@ class FhemModule:
             if info["attr"]["group"] == "":
                 await fhem.CommandAttr(
                     self.hash,
-                    (f"{self.hash['NAME']} group {self.hash['FHEMPYTYPE']}"),
+                    f"{self.hash['NAME']} group"
+                    f" {self.default_group or self.hash['FHEMPYTYPE']}",
                 )
 
     # FHEM FUNCTION

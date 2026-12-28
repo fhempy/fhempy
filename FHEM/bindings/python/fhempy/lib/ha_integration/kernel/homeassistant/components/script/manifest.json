@@ -1,0 +1,8 @@
+{
+  "domain": "script",
+  "name": "script",
+  "codeowners": [],
+  "documentation": "",
+  "integration_type": "system",
+  "iot_class": "calculated"
+}
