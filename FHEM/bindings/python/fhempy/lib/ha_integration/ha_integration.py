@@ -1,10 +1,9 @@
 """Integrations of Home Assistant in FHEM, without Home Assistant.
 
 The unchanged code of an integration runs on a small kernel (kernel/) which
-offers what it expects from Home Assistant. Three kinds of FHEM devices:
+offers what it expects from Home Assistant. The module installer lists the
+integrations (www/fhempy/modules.js). Two kinds of FHEM devices:
 
-- define <name> fhempy ha_integration: the integrations to choose from
-  (overview.py)
 - define <name> fhempy ha_integration <integration>: installs and runs it, the
   page shows its setup dialog
 - define <name> fhempy ha_integration <integration> <key>: one device of it,
@@ -30,9 +29,9 @@ from ..home_organizer.home_organizer import (
     read_file,
     write_file,
 )
-from . import installer, overview, process, translation
+from . import installer, process, translation
 
-USAGE = "Usage: define <name> fhempy ha_integration [<integration>]"
+USAGE = "Usage: define <name> fhempy ha_integration <integration>"
 # states arrive one by one, collect them for one update
 COLLECT_TIME = 0.05
 # FHEM waits this long for the result of a set command (s)
@@ -43,8 +42,7 @@ RETRY_INSTALL = 900
 _hubs = {}
 # (integration, key) -> its FHEM device (Device)
 _devices = {}
-# FHEM device -> integration (None: Overview), for Delete which comes after
-# Undefine
+# FHEM device -> integration, for Delete which comes after Undefine
 _undefined = {}
 _cleanup_tasks = set()
 _uninstall_lock = asyncio.Lock()
@@ -57,14 +55,12 @@ async def _uninstall(domain):
 
 
 def create_part(module, args):
-    """Overview, Hub or Device for the define arguments"""
-    if len(args) == 3:
-        return overview.Overview(module, _hubs)
+    """Hub or Device for the define arguments"""
     return Device(module, args) if len(args) > 4 else Hub(module, args)
 
 
 class ha_integration(generic.FhemModule):
-    """Passes everything to an Overview, Hub or Device"""
+    """Passes everything to a Hub or Device"""
 
     def __init__(self, logger):
         super().__init__(logger)
@@ -72,15 +68,10 @@ class ha_integration(generic.FhemModule):
 
     @staticmethod
     def validate_define(args, argsh):
-        if len(args) not in (3, 4, 5):
+        if len(args) not in (4, 5):
             return USAGE
-        if len(args) == 3:
-            return None
         if not installer.is_offered(args[3]):
-            return (
-                f"{args[3]} can't run in fhempy, define a device without an"
-                " integration to see all of them"
-            )
+            return f"{args[3]} can't run in fhempy, the module installer lists all"
         return None
 
     # FHEM FUNCTION
@@ -88,6 +79,7 @@ class ha_integration(generic.FhemModule):
         error = self.validate_define(args, argsh)
         if error:
             return error
+        self.default_group = installer.catalog()[args[3]]["title"]
         await super().Define(hash, args, argsh)
         self.part = create_part(self, args)
         return await self.part.define()
@@ -100,25 +92,16 @@ class ha_integration(generic.FhemModule):
         await super().Undefine(hash)
         if isinstance(part, Hub):
             _undefined[hash["NAME"]] = part.domain
-        elif isinstance(part, overview.Overview):
-            _undefined[hash["NAME"]] = None
 
     # FHEM FUNCTION
     @classmethod
     async def Delete(cls, hash):
         """The user deleted the integration: its logins and libraries go too"""
-        name = hash["NAME"]
-        if name not in _undefined:
-            return
-        domain = _undefined.pop(name)
-        if domain is None:
-            cleanup = overview.remove(hash)
-        elif domain not in _hubs:
-            cleanup = _uninstall(domain)
-        else:
+        domain = _undefined.pop(hash["NAME"], None)
+        if domain is None or domain in _hubs:
             return
         # not awaited: FHEM waits for the answer of Delete
-        task = asyncio.create_task(cleanup)
+        task = asyncio.create_task(_uninstall(domain))
         _cleanup_tasks.add(task)
         task.add_done_callback(_cleanup_tasks.discard)
 
@@ -140,17 +123,8 @@ class ha_integration(generic.FhemModule):
     async def set_create_devices(self, hash, params):
         return await self.part.create_all()
 
-    async def set_add(self, hash, params):
-        return await self.part.add(params["integration"])
-
-    async def set_my_button(self, hash, params):
-        return await self.part.my_button(params["state"])
-
     async def get_page(self, hash, params):
         return self.part.page()
-
-    async def get_catalog(self, hash, params):
-        return self.part.catalog()
 
     async def get_status(self, hash, params):
         return await self.part.status()

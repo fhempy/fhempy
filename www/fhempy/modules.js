@@ -11,7 +11,9 @@
  * "New & updated" lists the modules added or changed most recently with their
  * release notes (modules_news.json, built from CHANGELOG.md by manifest2modules.py).
  * "Home Assistant" lists the integrations module ha_integration can run
- * (ha_catalog.json, also from manifest2modules.py), its page does the rest.
+ * (ha_catalog.json, also from manifest2modules.py).
+ * fhempyModules("", {ha: "wled"}) opens one of them, "" their list (used by
+ * the "Add integration to my Home Assistant" buttons, 10_BindingsIo.pm).
  * German or English like attr global language.
  */
 (function () {
@@ -26,6 +28,22 @@
       loadError: "The module list could not be loaded: ", all: "All", news: "New & updated", ha: "Home Assistant",
       haHint: "{n} integrations of Home Assistant which can run directly in FHEM, without Home Assistant.",
       haTested: "Tested with fhempy", haUntested: "Not tested with fhempy yet",
+      haDesc: "Runs the integration of Home Assistant directly in FHEM, its setup opens afterwards. Not an official product of Home Assistant.",
+      haUntestedDesc: "Nobody has tested this integration with fhempy yet. You can delete the device at any time.",
+      haBlocked: "Only possible in Home Assistant", haOther: "This button belongs to a function only Home Assistant has.",
+      haWhy: {
+        login: "The login needs a service only Home Assistant has.",
+        web: "The manufacturer sends the data to a public address of Home Assistant.",
+        bluetooth: "Needs the Bluetooth of Home Assistant.",
+        part: "Needs a part of Home Assistant fhempy doesn't have.",
+        nothing: "Offers nothing FHEM can show or switch.",
+        helper: "Only calculates with values in Home Assistant."
+      },
+      my: "Use “Add integration to my Home Assistant” buttons of web pages",
+      myText: "Many web pages have this button. It can open this installer.",
+      myOn: "Switch on", myOff: "Switch off", myCopy: "Copy", myCopied: "Copied",
+      myStep: "Once per browser: enter this address on {l} as “Home Assistant URL”.",
+      myUsed: "The attribute redirectTo of FHEMWEB is already in use, so this is not possible here.",
       popular: "Popular", home: "Smart home", energy: "Energy & solar", cars: "Cars", bt: "Bluetooth",
       media: "Media", presence: "Presence & discovery", tools: "Information & tools",
       search: "Search {n} modules, e.g. tuya, weather, car...", devices: "{n} devices",
@@ -51,6 +69,22 @@
       loadError: "Die Modulliste konnte nicht geladen werden: ", all: "Alle", news: "Neu & aktualisiert", ha: "Home Assistant",
       haHint: "{n} Integrationen von Home Assistant, die direkt in FHEM laufen können, ohne Home Assistant.",
       haTested: "Mit fhempy getestet", haUntested: "Noch nicht mit fhempy getestet",
+      haDesc: "Die Integration von Home Assistant läuft direkt in FHEM, danach öffnet sich ihre Einrichtung. Kein offizielles Angebot von Home Assistant.",
+      haUntestedDesc: "Diese Integration hat noch niemand mit fhempy getestet. Du kannst das Gerät jederzeit wieder löschen.",
+      haBlocked: "Nur in Home Assistant möglich", haOther: "Dieser Button gehört zu einer Funktion, die es nur in Home Assistant gibt.",
+      haWhy: {
+        login: "Die Anmeldung läuft über einen Dienst, den nur Home Assistant hat.",
+        web: "Der Hersteller schickt die Daten an eine öffentliche Adresse von Home Assistant.",
+        bluetooth: "Braucht das Bluetooth von Home Assistant.",
+        part: "Braucht einen Teil von Home Assistant, den fhempy nicht hat.",
+        nothing: "Liefert nichts, was FHEM anzeigen oder schalten kann.",
+        helper: "Rechnet nur mit Werten in Home Assistant."
+      },
+      my: "Buttons „Add integration to my Home Assistant“ von Webseiten nutzen",
+      myText: "Viele Webseiten haben diesen Button. Er kann diesen Installer öffnen.",
+      myOn: "Einschalten", myOff: "Ausschalten", myCopy: "Kopieren", myCopied: "Kopiert",
+      myStep: "Einmal je Browser: Trage auf {l} diese Adresse als „Home Assistant URL“ ein.",
+      myUsed: "Das Attribut redirectTo von FHEMWEB ist schon anders belegt, deshalb geht das hier nicht.",
       popular: "Beliebt", home: "Smart Home", energy: "Energie & Solar", cars: "Autos", bt: "Bluetooth",
       media: "Medien", presence: "Anwesenheit & Suche", tools: "Informationen & Werkzeuge",
       search: "{n} Module durchsuchen, z.B. tuya, Wetter, Auto...", devices: "{n} Geräte",
@@ -107,7 +141,7 @@
   /* modules_news.json: [{id, version, date, new, added: {version, date}, changes: [...]}] */
   var news = [];
   var newsById = {};
-  /* ha_catalog.json: [[integration, title, 1 if tested]] */
+  /* ha_catalog.json: [[integration, title, 1 if tested, reason if it can't run]] */
   var haList = [];
   /* modules new within this many days get a "New" label on their tile */
   var NEW_DAYS = 60;
@@ -169,6 +203,8 @@
       "#fhempyModules .fmChanges{margin:4px 0 0;padding-left:17px;font-size:var(--fs-s,12px);opacity:0.85}" +
       "#fhempyModules .fmChanges li{margin:1px 0}" +
       "@media (max-width:600px){#fhempyModules .fmChips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}#fhempyModules .fmHint{display:none}}" +
+      "#fhempyModules .fmTile.fmOff{cursor:default;opacity:0.7;transform:none;box-shadow:none}#fhempyModules .fmOff .fmDesc{-webkit-line-clamp:4}" +
+      "#fhempyModules .fmMy{font-size:var(--fs-m,13px);margin:0 0 10px}#fhempyModules .fmMy summary{cursor:pointer;opacity:0.8}#fhempyModules .fmMy>div{margin:8px 0 0 14px}#fhempyModules .fmMy p{margin:0 0 8px}#fhempyModules .fmMy .fmBtn{margin-left:8px}" +
       "#fhempyModules .fmMeta{font-size:var(--fs-s,12px);opacity:0.65;margin-top:2px}" +
       "@keyframes fmSpin{to{transform:rotate(360deg)}}" +
       "#fhempyModules .fmSpin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #fff;border-top-color:transparent;animation:fmSpin 1s linear infinite;vertical-align:-2px;margin-right:6px}" +
@@ -269,40 +305,71 @@
     return view.search.toLowerCase().split(/\s+/).every(function (word) { return text.indexOf(word) >= 0; });
   }
 
-  function haSection() {
-    /* tested ones first, the list is sorted by title */
-    var list = haList.filter(haMatches).sort(function (a, b) { return b[2] - a[2]; });
-    if (!list.length) return "";
-    return '<div class="fmCat">🧩 ' + esc(t("ha")) + '</div><div class="fmGrid">' + list.map(function (i) {
-      return '<div class="fmTile" data-ha="' + i[0] + '"><span class="fmLogo">🧩</span><div style="min-width:0"><div class="fmTitle">' +
-        esc(i[1]) + '</div><div class="fmDesc">' + esc(t(i[2] ? "haTested" : "haUntested")) + "</div></div></div>";
+  function haTiles(list) {
+    return '<div class="fmGrid">' + list.map(function (i) {
+      var text = i[3] ? T[lang].haWhy[i[3]] : t(i[2] ? "haTested" : "haUntested");
+      return '<div class="fmTile' + (i[3] ? " fmOff" : "") + '" data-ha="' + i[0] + '"><span class="fmLogo">🧩</span><div style="min-width:0"><div class="fmTitle">' +
+        esc(i[1]) + '</div><div class="fmDesc">' + esc(text) + "</div>" + doneLine(devicesOf(haId(i[0]))) + "</div></div>";
     }).join("") + "</div>";
   }
 
-  /* a new device has its page when fhempy answers */
-  function waitForHa(name, done, tries) {
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + name + " status") + "&XHR=1", function (r) {
-      if (tries && !/^\s*\{/.test(r || "")) setTimeout(function () { waitForHa(name, done, tries - 1); }, 500);
-      else done();
-    });
+  function haSection() {
+    /* tested ones first, the list is sorted by title */
+    var list = haList.filter(function (i) { return !i[3] && haMatches(i); }).sort(function (a, b) { return b[2] - a[2]; });
+    return list.length ? '<div class="fmCat">🧩 ' + esc(t("ha")) + "</div>" + haTiles(list) : "";
   }
 
-  /* the page of ha_integration asks before it installs anything */
-  function openHa(domain) {
-    $("#fhempyModules").html('<div class="fmEmpty">' + esc(t("settingUp")) + "</div>");
-    buttons([{ text: t("close"), click: close }]);
-    var find = '{join(",", grep { $defs{$_} } devspec2array("TYPE=fhempy:FILTER=DEF=ha_integration"))}';
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(find) + "&XHR=1", function (r) {
-      var name = (r || "").trim().split(",")[0];
-      var show = function () {
-        location.href = FW_root + "?detail=" + encodeURIComponent(name) + "&ha_my=config_flow_start&domain=" + encodeURIComponent(domain);
-      };
-      if (name) { show(); return; }
-      name = freeName(byId.ha_integration.name);
-      FW_cmd(FW_root + "?cmd=" + encodeURIComponent("define " + name + " fhempy ha_integration") + "&XHR=1", function (error) {
-        error = (error || "").trim();
-        if (error) $("#fhempyModules").html('<div class="fmError">' + esc(error) + "</div>");
-        else waitForHa(name, show, 20);
+  /* why an integration is missing only helps who looks for it */
+  function haBlocked() {
+    var list = view.search ? haList.filter(function (i) { return i[3] && haMatches(i); }) : [];
+    return list.length ? '<div class="fmCat">' + esc(t("haBlocked")) + "</div>" + haTiles(list) : "";
+  }
+
+  /* integrations are modules with a name after a slash, see loadDefined */
+  function haId(domain) { return "ha_integration/" + domain; }
+
+  /* integration like an entry of modules.json. It runs only once, its page has the setup dialog */
+  function haModule(domain) {
+    var i = haList.filter(function (x) { return x[0] == domain; })[0];
+    if (!i || i[3]) return null;
+    return {
+      id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), icon: "🧩", peer: false, once: true,
+      name: i[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || domain,
+      docs: "https://www.home-assistant.io/integrations/" + domain + "/"
+    };
+  }
+
+  /* "Add integration to my Home Assistant" buttons: my.home-assistant.io
+     forwards to FHEMWEB, whose attribute redirectTo leads to BindingsIo_haButton */
+  var MY_URL = "https://my.home-assistant.io/redirect/_change/?redirect=config_flow_start%2F%3Fdomain%3Dwled";
+
+  function loadMy() {
+    var cmd = '{join(",", map { $_.":".AttrVal($_,"redirectTo","") } devspec2array("TYPE=FHEMWEB:FILTER=TEMPORARY!=1"))}';
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
+      var names = { "": [], fhempy_ha: [] };
+      (r || "").trim().split(",").forEach(function (x) {
+        var i = x.indexOf(":");
+        (names[x.slice(i + 1)] || []).push(x.slice(0, i));
+      });
+      var on = names.fhempy_ha.length;
+      var btn = function (key) { return '<button type="button" class="fmBtn" data-my="' + key + '">' + esc(t(key)) + "</button>"; };
+      var html = on ? "<p>" + esc(t("myStep")).replace("{l}", '<a href="' + MY_URL + '" target="_blank" rel="noopener">my.home-assistant.io</a>') +
+        "</p><p><code>" + esc(location.origin) + "</code>" + btn("myCopy") + btn("myOff") + "</p>"
+        : names[""].length ? "<p>" + esc(t("myText")) + btn("myOn") + "</p>" : "<p>" + esc(t("myUsed")) + "</p>";
+      $("#fhempyModules .fmMy>div").html(html).find("[data-my]").click(function () {
+        var what = $(this).data("my");
+        if (what == "myCopy") {
+          /* the clipboard API only exists with https */
+          var field = $("<textarea>").val(location.origin).insertAfter(this).trigger("select");
+          document.execCommand("copy");
+          field.remove();
+          $(this).text(t("myCopied"));
+          return;
+        }
+        var change = (on ? names.fhempy_ha : names[""]).map(function (n) {
+          return on ? "deleteattr " + n + " redirectTo" : "attr " + n + " redirectTo fhempy_ha";
+        }).join(";");
+        FW_cmd(FW_root + "?cmd=" + encodeURIComponent(change) + "&XHR=1", loadMy);
       });
     });
   }
@@ -313,8 +380,12 @@
       return;
     }
     if (view.cat == "ha") {
-      $("#fhempyModules .fmList").html('<div class="fmHint">' + esc(t("haHint", { n: haList.length })) + "</div>" +
-        (haSection() || '<div class="fmEmpty">' + esc(t("notFound", { s: view.search })) + "</div>")).scrollTop(0);
+      var count = haList.filter(function (i) { return !i[3]; }).length;
+      $("#fhempyModules .fmList").html((view.note ? '<div class="fmError">' + esc(view.note) + "</div>" : "") +
+        '<div class="fmHint">' + esc(t("haHint", { n: count })) + "</div>" +
+        (view.search ? "" : '<details class="fmMy"><summary>' + esc(t("my")) + "</summary><div></div></details>") +
+        (haSection() + haBlocked() || '<div class="fmEmpty">' + esc(t("notFound", { s: view.search })) + "</div>")).scrollTop(0);
+      $("#fhempyModules .fmMy").on("toggle", function () { if (this.open) loadMy(); });
       return;
     }
     var html = "";
@@ -358,6 +429,7 @@
     renderList();
     $("#fhempyModules .fmSearch").on("input", function () {
       view.search = $(this).val().trim();
+      view.note = "";
       renderList();
     }).focus();
     $("#fhempyModules .fmChip").click(function () {
@@ -367,8 +439,8 @@
       renderList();
     });
     $("#fhempyModules .fmList").on("click", ".fmTile", function () {
-      if ($(this).is("[data-ha]")) openHa($(this).attr("data-ha"));
-      else renderDetail(byId[$(this).data("id")]);
+      var m = $(this).is("[data-ha]") ? haModule($(this).attr("data-ha")) : byId[$(this).data("id")];
+      if (m) renderDetail(m);
     });
     buttons([{ text: t("close"), click: close }]);
   }
@@ -451,9 +523,9 @@
       '<div style="display:flex;gap:14px;align-items:center;margin:12px 0">' + logo(m, true) +
       '<div><div class="fmTitle" style="font-size:var(--fs-l,18px)">' + esc(m.title) + "</div>" +
       '<div style="font-size:var(--fs-m,13px);opacity:0.8">' + esc(m.description) + "</div>" +
-      '<div style="font-size:var(--fs-s,12px);margin-top:3px"><a href="' + docs + m.id + '" target="_blank">' + esc(t("docs")) + "</a> · " +
-      esc(t("module")) + " " + esc(m.id) + "</div>" + last + existing + "</div></div>" +
-      '<div class="fmForm">' + modes +
+      '<div style="font-size:var(--fs-s,12px);margin-top:3px"><a href="' + (m.docs || docs + m.id) + '" target="_blank">' + esc(t("docs")) + "</a>" +
+      (m.docs ? "" : " · " + esc(t("module")) + " " + esc(m.id)) + "</div>" + last + existing + "</div></div>" +
+      '<div class="fmForm"' + (m.once && devs.length ? ' style="display:none"' : "") + ">" + modes +
       '<div class="fmField"><label for="fmName">' + esc(t("devName")) + '</label><input id="fmName" type="text" value="' +
       esc(freeName(m.name)) + '"></div>' + runsOn(m) + '<div class="fmParams"></div><div class="fmError"></div></div>');
     renderParams(m);
@@ -461,7 +533,8 @@
     $("#fhempyModules .fmBack").click(function (e) { e.preventDefault(); renderMain(); });
     $("#fhempyModules input").keydown(function (e) { if (e.which == 13) setup(m); });
     buttons([
-      { text: t("setup"), "class": "fmSetupBtn", click: function () { setup(m); } },
+      m.once && devs.length ? { text: t("open", { n: devs[0] }), click: function () { openDevice(devs[0]); } }
+        : { text: t("setup"), "class": "fmSetupBtn", click: function () { setup(m); } },
       { text: t("backBtn"), click: renderMain }
     ]);
     var first = $("#fhempyModules .fmParams input, #fhempyModules .fmParams select").first();
@@ -506,7 +579,7 @@
     }
     err.text("");
     btn.prop("disabled", true).html('<span class="fmSpin"></span>' + esc(t("settingUp")));
-    var def = name + " fhempy " + m.id + (args.length ? " " + args.join(" ") : "");
+    var def = name + " fhempy " + m.id.replace("/", " ") + (args.length ? " " + args.join(" ") : "");
     var peer = $("#fmServer").val() || "";
     /* new fhempy devices use the local fhempy on their own. FHEM loads
        10_fhempy.pm with the first fhempy device, it might be this one */
@@ -520,8 +593,24 @@
       }
       defined[name] = m.id;
       allNames[name] = 1;
+      if (m.once) {
+        waitForPage(name, function () { openDevice(name, "&ha_add=1"); }, 40);
+        return;
+      }
       done(m, name, peer);
     });
+  }
+
+  /* the first device of a module has its page as soon as fhempy loaded the module */
+  function waitForPage(name, done, tries) {
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + name + " status") + "&XHR=1", function (r) {
+      if (tries && !/^\s*\{/.test(r || "")) setTimeout(function () { waitForPage(name, done, tries - 1); }, 500);
+      else done();
+    });
+  }
+
+  function openDevice(name, params) {
+    location.href = FW_root + "?detail=" + encodeURIComponent(name) + (params || "");
   }
 
   function done(m, name, peer) {
@@ -532,7 +621,7 @@
         esc(t("firstStart")) : ".") + "</div>" +
       '<div style="margin-top:6px;font-size:var(--fs-m,13px)"><a href="' + docs + m.id + '" target="_blank">' + esc(t("whatCan", { t: m.title })) + "</a></div></div>");
     buttons([
-      { text: t("open", { n: name }), click: function () { location.href = FW_root + "?detail=" + encodeURIComponent(name); } },
+      { text: t("open", { n: name }), click: function () { openDevice(name); } },
       { text: t("another"), click: renderMain },
       { text: t("close"), click: close }
     ]);
@@ -583,12 +672,13 @@
 
   function loadHa(cb) {
     $.ajax({ url: base + "ha_catalog.json", dataType: "json", cache: false })
-      .done(function (list) { haList = byId.ha_integration && $.isArray(list) ? list : []; })
+      .done(function (list) { haList = $.isArray(list) ? list : []; })
       .always(function () { cb(); });
   }
 
   function loadDefined(cb) {
-    var cmd = '{join(",", map {$_.":".InternalVal($_,"FHEMPYTYPE","")} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")."|".' +
+    /* "ha_integration wled" becomes ha_integration/wled, without the devices of it ("ha_integration wled <key>") */
+    var cmd = '{join(",", map {$_.":".(InternalVal($_,"DEF","") =~ m/^(ha_integration) (\\w+)$/ ? "$1/$2" : InternalVal($_,"FHEMPYTYPE",""))} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")."|".' +
       'join(",", map {join(":", $_, InternalVal($_,"localBinding",0) ? 1 : 0, DevIo_IsOpen($defs{$_}) ? 1 : 0, AttrVal($_,"alias","") =~ tr/,:|/ /r)} devspec2array("TYPE=BindingsIo:FILTER=BindingType=fhempy"))}';
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
       var parts = (r || "").replace(/[\r\n]+$/, "").split("|");
@@ -629,6 +719,14 @@
           div.html('<div class="fmError">' + esc(t("loadError") + err) + "</div>");
           buttons([{ text: t("close"), click: close }]);
           return;
+        }
+        if (open && open.ha !== undefined) {
+          var ha = haModule(open.ha);
+          if (ha) {
+            renderDetail(ha);
+            return;
+          }
+          view = { cat: "ha", search: open.ha, note: open.ha ? "" : t("haOther") };
         }
         if (!open || !byId[open.id]) {
           renderMain();

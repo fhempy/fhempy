@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -21,12 +22,12 @@ from fhempy.lib.ha_integration import (
 )
 from fhempy.lib.ha_integration import (
     installer,
-    overview,
     process,
     translation,
 )
 
 logger = logging.getLogger(__name__)
+REPO = Path(__file__).resolve().parents[7]
 
 LIGHT = {
     "entity_id": "light.shelf",
@@ -129,17 +130,13 @@ def rig(mocker, tmp_path, monkeypatch):
 
     mocker.patch.object(installer, "install", install)
     mocker.patch.object(process, "Integration", FakeProcess)
-    rig = type("Rig", (), {"commands": [], "instances": "WEB off", "parts": []})()
+    rig = type("Rig", (), {"commands": [], "parts": []})()
 
     async def send(hash, cmd, fields=None):
         rig.commands.append(cmd)
-        return rig.instances if cmd == overview.INSTANCES else "ok"
-
-    async def delete_attr(hash, definition):
-        rig.commands.append(f"deleteattr {definition}")
+        return "ok"
 
     mocker.patch.object(fhem, "sendCommandHash", send)
-    mocker.patch.object(fhem, "CommandDeleteAttr", delete_attr)
 
     async def define(name, *args):
         device = module.ha_integration(logger)
@@ -222,7 +219,14 @@ def test_times_and_long_numbers():
 
 @pytest.mark.parametrize(
     "args, ok",
-    [([], True), (["wled"], True), (["wled", "abc"], True), (["quatsch"], False)],
+    [
+        ([], False),
+        (["wled"], True),
+        (["wled", "abc"], True),
+        (["quatsch"], False),
+        # its login only works in Home Assistant
+        (["netatmo"], False),
+    ],
 )
 def test_define_arguments(args, ok):
     args = ["ha", "fhempy", "ha_integration", *args]
@@ -320,25 +324,7 @@ async def test_delete_removes_login_and_libraries(hub, tmp_path):
     await until(lambda: not folder.parent.exists())
 
 
-# --- overview and buttons of web pages ------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_overview_adds_an_integration(rig):
-    device, hash = await rig.define("home")
-    status = json.loads(await device.get_status(hash, {}))
-    if status.get("pending"):
-        await asyncio.sleep(0.2)
-        status = json.loads(await device.get_status(hash, {}))
-    assert status["devices"] == {}
-    assert status["web"] == {"WEB": "off"}
-    assert await device.set_add(hash, {"integration": "wled"}) is None
-    assert mock_fhem.command_define == ["ha_wled fhempy ha_integration wled"]
-    assert await device.set_add(hash, {"integration": "quatsch"})
-    # its login only works in Home Assistant
-    assert "netatmo" in json.loads(await device.get_catalog(hash, {}))
-    assert await device.set_add(hash, {"integration": "netatmo"})
-    assert len(mock_fhem.command_define) == 1
+# --- catalog and buttons of web pages ---------------------------------------------------
 
 
 def test_catalog():
@@ -352,53 +338,37 @@ def test_catalog():
         assert set(info.get("needs", ())) <= set(catalog)
 
 
-@pytest.mark.asyncio
-async def test_buttons_only_use_a_free_attribute(rig):
-    device, hash = await rig.define("home")
-    rig.instances = "WEB off WEBphone other"
-    assert await device.set_my_button(hash, {"state": "on"}) is None
-    assert mock_fhem.command_attr[-1] == "WEB redirectTo fhempy_ha"
-    count = len(mock_fhem.command_attr)
-    rig.instances = "WEB other"
-    assert await device.set_my_button(hash, {"state": "on"})
-    assert len(mock_fhem.command_attr) == count
-    # deleted: FHEMWEB is as before
-    rig.instances = "WEB on WEBphone other"
-    await device.Undefine(hash)
-    await module.ha_integration.Delete(hash)
-    await until(lambda: any(c.startswith("delete $data") for c in rig.commands))
-    deleted = [c for c in rig.commands if c.startswith("deleteattr")]
-    assert deleted == ["deleteattr WEB redirectTo"]
-
-
 @pytest.mark.skipif(shutil.which("perl") is None, reason="needs Perl")
 @pytest.mark.parametrize(
     "path, target",
     [
         (
             "/_my_redirect/config_flow_start?domain=wled",
-            "/fhem?detail=home&ha_my=config_flow_start&domain=wled",
+            "/fhem?detail=io&fhempy_ha=wled",
         ),
         (
-            "/_my_redirect/config_flow_start/?domain=wled",
-            "/fhem?detail=home&ha_my=config_flow_start&domain=wled",
+            "/_my_redirect/config_flow_start/?a=b&domain=wled",
+            "/fhem?detail=io&fhempy_ha=wled",
         ),
-        ("/_my_redirect/blueprint_import?u=<b>", "/fhem"),
+        ("/_my_redirect/config_flow_start?domain=<b>", "/fhem?detail=io&fhempy_ha="),
+        ("/_my_redirect/blueprint_import?domain=wled", "/fhem?detail=io&fhempy_ha="),
         ("/", "/fhem"),
         ("/other", "/fhem"),
     ],
 )
 def test_redirect_in_fhemweb(path, target):
-    code = overview.FWEXT_CODE % {"key": fhem.perlString(overview.FWEXT_KEY)}
+    source = (REPO / "FHEM" / "10_BindingsIo.pm").read_text(encoding="utf-8")
+    code = re.search(r"^sub\nBindingsIo_haButton.*?^}$", source, re.M | re.S)[0]
     script = (
-        "our (%data, %defs, $FW_ME, $to); $FW_ME = '/fhem'; %defs = (home => 1);"
-        "sub devspec2array { 'home' } sub FW_redirect { print $_[0] }"
-        f"{code}; $data{{FWEXT}}{{'/fhempy_ha'}}{{FUNC}}->('/fhempy_ha' . $ARGV[0]);"
+        "use strict; use warnings; our $FW_ME = '/fhem';"
+        "sub InternalVal { 1 } sub devspec2array { 'io' } sub FW_redirect { print $_[0] }"
+        f"{code}\nBindingsIo_haButton('/fhempy_ha' . $ARGV[0]);"
     )
     result = subprocess.run(
         ["perl", "-e", script, path], capture_output=True, text=True, check=True
     )
     assert result.stdout == target
+    assert not result.stderr
 
 
 # --- installer ----------------------------------------------------------------------

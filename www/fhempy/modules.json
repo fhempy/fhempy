@@ -828,14 +828,6 @@
   ]
  },
  {
-  "id": "ha_integration",
-  "title": "Home Assistant integrations",
-  "description": "Devices FHEM has no module for: runs integrations of Home Assistant directly in FHEM, without Home Assistant",
-  "category": "home",
-  "name": "home_assistant",
-  "icon": "🧩"
- },
- {
   "id": "house_ghost",
   "title": "House Ghost",
   "description": "Smart home game: a ghost hides in one of your rooms, lights flicker and the speaker gives hints, find it and catch it with a small light task",

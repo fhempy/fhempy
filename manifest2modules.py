@@ -17,7 +17,8 @@ release. It is read from CHANGELOG.md (entries "- **<module>**: ..."), the
 release workflow runs this script after writing the new CHANGELOG section, so
 the file of every release tag contains the release itself.
 
-www/fhempy/ha_catalog.json lists the integrations module ha_integration can run.
+www/fhempy/ha_catalog.json lists the integrations of Home Assistant, the module
+installer offers the ones which can run (module ha_integration).
 
 Run it after changing an installer or discovery section:
 python3 manifest2modules.py
@@ -118,14 +119,14 @@ def build(lib_dir=LIB_DIR, www_dir=WWW_DIR):
 
 
 def build_ha(path=HA_CATALOG):
-    """Integrations of Home Assistant which can run, by title:
-    [[integration, title, 1 if tested with fhempy]]"""
+    """Integrations of Home Assistant by title:
+    [[integration, title, 1 if tested with fhempy, reason if it can't run]]"""
     with open(path, encoding="utf-8") as catalog_file:
         catalog = json.load(catalog_file)
     entries = [
         [domain, info["title"], int(info.get("tested", False))]
+        + ([info["blocked"]] if "blocked" in info else [])
         for domain, info in catalog.items()
-        if "blocked" not in info
     ]
     entries.sort(key=lambda entry: entry[1].lower())
     lines = ",\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries)

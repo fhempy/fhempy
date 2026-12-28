@@ -1853,6 +1853,11 @@
     S.room = p.get("room") || ""; S.detail = p.get("detail") || ""; S.cmd = "";
   }
   function roomFlag(room) { return S.flags["r:" + room] || {}; }
+  // Module of a device as the user knows it: ha_integration runs many integrations, their name is in the DEF
+  function typeName(dev) {
+    if (dev.fhempy !== "ha_integration") return dev.fhempy || dev.type;
+    return (dev.I.DEF || "").split(" ")[1] || "";
+  }
   function typeKey(dev) { return "t:" + dev.type + (dev.fhempy ? ":" + dev.fhempy : ""); }
   function roomSign(room) { return (S.byRoom[room] || []).slice().sort().join(","); }
   function isEmbedDev(d) { return d.kind === "embed" && d.type !== "SVG" || d.kind === "generic" && /<(table|embed|iframe|canvas|select|object)\b/i.test(String(d.I.STATE || "")); }
@@ -4599,7 +4604,7 @@
         var phase = phaseOf(dev), bad = trouble(dev);
         if (phase === "late" || phase === "err") st = dev.P.text;
         return '<div class="fhth-bigic' + cls + '">' + devIcon(dev, "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
-          '</div><div class="facts">' + [dev.alias !== dev.name ? "<span>" + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + dev.fhempy : dev.type) + "</span>"].concat(rooms.map(function (r) {
+          '</div><div class="facts">' + [dev.alias !== dev.name ? "<span>" + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + typeName(dev) : dev.type) + "</span>"].concat(rooms.map(function (r) {
             return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
           '<div class="actions"><span class="desk">' + Net.html() + '</span>' + favBtn() + '<button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
@@ -4775,7 +4780,7 @@
         if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
           Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + (isHtml(dev.I[k]) ? valueHtml(dev.I[k]) : esc(dev.I[k])) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-defbox"><div class="fhth-deftools"><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre></div>";
-        if (tab === "help") return '<div class="fhth-doc">' + (docs ? docs.html || "<p>" + esc(t("helpNone", { t: dev.fhempy || dev.type })) + "</p>" : "<p>" + esc(docsWhy || t("helpLoading")) + "</p>") + "</div>";
+        if (tab === "help") return '<div class="fhth-doc">' + (docs ? docs.html || "<p>" + esc(t("helpNone", { t: typeName(dev) })) + "</p>" : "<p>" + esc(docsWhy || t("helpLoading")) + "</p>") + "</div>";
         if (tab === "changes") return '<div class="fhth-chgs"></div>';
         if (tab === "events") return devEvents.length ? devEvents.map(function (ev) { return '<div class="fhth-evt"><div class="tm">' + esc(ev.time) + '</div><div class="ev" style="grid-column:2 / -1"><b>' + esc(ev.reading) + ":</b> " + esc(plainValue(ev.value)) + "</div></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noEvents")) + "</div>";
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
@@ -4784,7 +4789,7 @@
       // like the groups of a room: a bar with a name, below it one line per value
       var SECS = [["values", "activity", "values"], ["attrs", "tag", "attributes"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["internals", "info", "internals"], ["def", "code", "definition"], ["changes", "history", "chg"], ["help", "circle-help", "helpTitle"]];
       function secHtml(x) {
-        var n = x[0] === "values" ? Object.keys(dev.R).length : x[0] === "attrs" ? Object.keys(dev.A).length : x[0] === "internals" ? Object.keys(dev.I).length : x[0] === "help" ? esc(dev.fhempy || dev.type) : "";
+        var n = x[0] === "values" ? Object.keys(dev.R).length : x[0] === "attrs" ? Object.keys(dev.A).length : x[0] === "internals" ? Object.keys(dev.I).length : x[0] === "help" ? esc(typeName(dev)) : "";
         if (x[0] === "values" && !n) return "";
         if (x[0] === "history" && !(historyLines && historyLines.length)) return "";
         return '<button class="fhth-sech" data-dact="sec" data-sec="' + x[0] + '" aria-expanded="' + !!open[x[0]] + '">' + ic(x[1]) + "<h2>" + esc(t(x[2])) + '</h2><span class="sum">' + n + "</span>" + ic(open[x[0]] ? "chevron-up" : "chevron-down", "sm") + "</button>" +
@@ -5418,7 +5423,7 @@
       } else {
         var often = ATTR_OFTEN.filter(function (a) { return names.indexOf(a) >= 0; }), rest = names.filter(function (a) { return often.indexOf(a) < 0; }).sort(byName);
         var own = rest.filter(function (a) { return docs && docs.own(a); });
-        groups = [[t("attrOften"), often], [t("attrOwn", { t: dev.fhempy || dev.type }), own], [t("attrOther"), rest.filter(function (a) { return own.indexOf(a) < 0; })]];
+        groups = [[t("attrOften"), often], [t("attrOwn", { t: typeName(dev) }), own], [t("attrOther"), rest.filter(function (a) { return own.indexOf(a) < 0; })]];
       }
       found = [];
       var html = groups.filter(function (g) { return g[1].length; }).map(function (g) {
@@ -5604,7 +5609,7 @@
       { icon: "refresh-cw", label: t("refresh"), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "refresh" }), own: true }); } },
       { icon: "activity", label: t("eventMonitor"), href: fhemUrl("#fresh-log/" + encodeURIComponent(dev.name)) },
       { icon: "palette", label: t("selectIcon"), href: fhemUrl("?cmd=" + encodeURIComponent("style iconFor " + dev.name) + "&fresh_ui=off") },
-      { icon: "circle-help", label: t("helpFor", { t: dev.fhempy || dev.type }), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "help" }), own: true }); } },
+      { icon: "circle-help", label: t("helpFor", { t: typeName(dev) }), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "help" }), own: true }); } },
       { icon: "monitor", label: t("classic"), href: fhemUrl("?detail=" + encodeURIComponent(dev.name) + "&fresh_ui=off") },
       { icon: "trash-2", label: t("delete"), danger: true, fn: function () {
         Removal.ask([dev.name], function (list) {
