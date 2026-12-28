@@ -135,7 +135,7 @@ async def test_peer_without_network_is_advertised_once_online(monkeypatch):
     addresses = ["127.0.1.1", "127.0.1.1", "192.0.2.7"]
     monkeypatch.setattr(fpb.utils, "get_local_ip", lambda: addresses.pop(0))
     monkeypatch.setattr(fpb, "_register_advertisement", register)
-    monkeypatch.setattr(fpb, "connection_start", 0)
+    monkeypatch.setattr(fpb, "fhem_connected", asyncio.Event())
     monkeypatch.setattr(fpb, "ADVERTISE_RETRY_DELAY", 0)
 
     await fpb.advertise_fhempy(None, 15733)
@@ -151,11 +151,11 @@ async def test_no_advertisement_after_fhem_connected(monkeypatch):
     register = AsyncMock()
     monkeypatch.setattr(fpb.utils, "get_local_ip", lambda: "127.0.1.1")
     monkeypatch.setattr(fpb, "_register_advertisement", register)
-    monkeypatch.setattr(fpb, "connection_start", 0)
+    monkeypatch.setattr(fpb, "fhem_connected", asyncio.Event())
     monkeypatch.setattr(fpb, "ADVERTISE_RETRY_DELAY", 0)
 
     await fpb.advertise_fhempy(None, 15733)
-    fpb.connection_start = 1
+    fpb.fhem_connected.set()
     await asyncio.wait_for(fpb._advertise_task, 1)
 
     register.assert_not_awaited()

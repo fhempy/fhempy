@@ -242,6 +242,11 @@ class FakeFhem:
         return "ok"
 
 
+def token_of(text, **extra):
+    data = json.dumps(dict(q=text, **extra)).encode()
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
 @pytest.mark.asyncio
 async def test_module(mocker):
     mock_fhem.mock_module(mocker)
@@ -281,6 +286,23 @@ async def test_module(mocker):
         await module.get_query(hash, {"data": token.decode().rstrip("=")})
     )
     assert [r["go"] for r in answer["results"]] == [{"cmd": line}]
+
+    # typing a word: language and states are not asked with every key
+    def asked(what):
+        return sum(what in c for c in fake.commands)
+
+    states, langs = asked("ReadingsVal($d, 'state'"), asked("'language'")
+    for text in ("k", "kü", "küc", "küche"):
+        await module.get_query(hash, {"data": token_of(text)})
+    assert asked("'language'") == langs
+    assert asked("ReadingsVal($d, 'state'") <= states + 1
+    # after a command the box asks for fresh states
+    before = asked("ReadingsVal($d, 'state'")
+    answer = json.loads(
+        await module.get_query(hash, {"data": token_of("küche", fresh=1)})
+    )
+    assert asked("ReadingsVal($d, 'state'") == before + 1
+    assert any(r.get("state") == "on" for r in answer["results"])
 
     # a change in FHEM builds the list again
     count = sum("getAllSets" in c for c in fake.commands)
@@ -430,3 +452,79 @@ async def test_devices_reading_only_sent_when_count_changes(mocker):
     await module.build()
     assert [c.args[1:3] for c in update.call_args_list] == [("devices", 4)]
     await module.Undefine(hash)
+
+
+def big_catalog(count=600):
+    rooms = ["Küche", "Wohnzimmer", "Bad", "Büro", "Technik", "MQTT2"]
+    devices = {}
+    for i in range(count):
+        name = f"{['wz', 'ku', 'bad'][i % 3]}_{['Lampe', 'Rollo', 'Sensor'][i % 3]}{i}"
+        devices[name] = {
+            "TYPE": ["MQTT2_DEVICE", "dummy", "HUEDevice"][i % 3],
+            "alias": f"Gerät {i}" if i % 2 else "",
+            "room": ",".join(rooms[i % 6 : i % 6 + 2]),
+            "readings": ["state", "temperature", "battery", f"r{i % 7}"],
+            "sets": "on:noArg off:noArg pct:slider,0,1,100 desired-temp:4,21",
+            "gets": "",
+            "attrs": "room alias",
+        }
+    return build_catalog(devices)
+
+
+def test_same_results_with_kept_plain_forms():
+    """plain forms, set lists and reading names are kept between queries:
+    the second search of a text gives the same as the first"""
+    cat = big_catalog()
+    for text in (
+        "ku",
+        "küche",
+        "lampe bad",
+        "temperature",
+        "batt",
+        "bad 21",
+        "alle lichter aus",
+        "Gerät 1",
+        "wz_Lampe0:",
+        "technik",
+    ):
+        first = engine.search(cat, text, "DE", HIDDEN_ROOMS)
+        assert engine.search(cat, text, "DE", HIDDEN_ROOMS) == first
+    # a new catalog is not answered from the old one
+    renamed = big_catalog(3)
+    assert {r.get("device") for r in engine.search(renamed, "lampe", "DE")} <= {
+        d["name"] for d in renamed["devices"]
+    } | {None}
+
+
+def test_reading_names_in_catalog_order():
+    cat = big_catalog(30)
+    found = engine.reading_name_results(cat, "battery", True)
+    assert len(found) == 8
+    names = [d["name"] for d in cat["devices"]]
+    assert [names.index(r["device"]) for r in found] == sorted(
+        names.index(r["device"]) for r in found
+    )
+
+
+def test_hidden_rooms_do_not_match():
+    cat = big_catalog(12)
+
+    def devices(hidden):
+        found = engine.search(cat, "technik", "DE", hidden)
+        return [r for r in found if r["kind"] == "device"]
+
+    assert devices(HIDDEN_ROOMS)
+    assert not devices(HIDDEN_ROOMS | {"technik"})
+
+
+def test_search_is_fast():
+    """every key of the search box asks: a big installation must not wait"""
+    import time
+
+    cat = big_catalog(900)
+    engine.search(cat, "warm up", "DE", HIDDEN_ROOMS)
+    start = time.perf_counter()
+    for text in ("k", "kü", "küc", "küch", "küche", "küche l", "küche licht an"):
+        engine.search(cat, text, "DE", HIDDEN_ROOMS)
+    # was ~40 ms per key on a fast PC (0.3 s on a Pi), now ~2 ms
+    assert (time.perf_counter() - start) / 7 < 0.02

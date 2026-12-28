@@ -12,7 +12,7 @@ define habits fhempy habits
 ```
 
 Or use the *Habits* tile in *Install modules* of the fhempy device. Nothing else has to be configured, habits learns
-from all devices. The FHEM modules of fhempy have to be up to date (`update all`, restart FHEM), otherwise the state
+from all devices. The FHEM modules of fhempy have to be up to date (`update all https://raw.githubusercontent.com/fhempy/fhempy/master/controls_pythonbinding.txt`, restart FHEM), otherwise the state
 says *FHEM update needed*.
 
 New suggestions appear on the device page with *Accept* and *Reject* buttons, as readings `suggestion_<n>` and, if
@@ -174,5 +174,6 @@ rate, lowest p-value, shortest delay.
 | `automation_room` | Habits | room of the created automations |
 | `push` | 1 | send new suggestions to the phones of the push module |
 
-What habits learned is stored in the SQLite database `.fhempy/habits/<name>.db`: new values every 10 seconds, the
-rules every hour and after each accept or reject.
+What habits learned is stored in the SQLite database `.fhempy/habits/<name>.db`: new values once a minute, the
+rules every 6 hours, when fhempy stops and after each accept or reject. Once a day the values are sorted and the ones
+which aren't needed any more are removed, this keeps the writes on SD cards and USB sticks low.

@@ -571,12 +571,11 @@ class ventilation(generic.FhemModule):
                     revision=str(int(room.since)),
                 )
                 room.notified = True
-            elif (
-                room.notified
-                and not wanted
-                and (room.advice != advice.VENTILATE or not self.notify_rooms())
+            elif not self.notify_rooms() or (
+                room.advice != advice.VENTILATE
+                and (room.notified or room.advice != advice.UNKNOWN)
             ):
-                await notify.withdraw(self.hash, key)
+                await notify.resolved(self.hash, key)
                 room.notified = False
         await self.update_window_notifications(now)
 
@@ -619,8 +618,8 @@ class ventilation(generic.FhemModule):
                     revision=str(int(window["since"])),
                 )
                 window["notified"] = True
-            elif window["notified"] and not too_long:
-                await notify.withdraw(self.hash, key)
+            elif not too_long:
+                await notify.resolved(self.hash, key)
                 window["notified"] = False
 
     def _text_in(self, lang, key, **values):

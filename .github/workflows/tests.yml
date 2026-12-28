@@ -28,7 +28,7 @@ jobs:
         sudo apt update
         sudo apt install libffi-dev libssl-dev libjpeg-dev zlib1g-dev autoconf build-essential libglib2.0-dev libdbus-1-dev bluez libbluetooth-dev libcairo2-dev libgirepository1.0-dev libgirepository-2.0-dev pkg-config
     - name: Install Poetry
-      uses: snok/install-poetry@v1
+      uses: snok/install-poetry@a783c322200f0519c7926aa6faa857c4e23e9263 # v1.4.2
       with:
         version: 2.5.1
     - name: Install dependencies

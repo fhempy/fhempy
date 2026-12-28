@@ -342,8 +342,8 @@ def _blind_state(info):
 def _fan_percent_readings(info):
     # pct of a fan which is also a light is the brightness
     if detect_type(info) == "fan":
-        return ("fan_pct", "pct")
-    return ("fan_pct",)
+        return ["fan_pct", "pct"]
+    return ["fan_pct"]
 
 
 def _fan_mode_of(percent):

@@ -26,9 +26,9 @@
   // first 10 hex digits of the sha256 of fresh_ui.css (checked by a test): a
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
-  var CODE_HASH = "0574fdf5bf"; // the same for fresh_ui_code.js
+  var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "4591182815";
+  var CSS_HASH = "ddaddf799e";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -204,6 +204,7 @@
     "checklist": "m222-299 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-235q-9 9-21 9t-21-9L101-335q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm0-320 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-555q-9 9-21 9t-21-9L101-655q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm328 329q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Zm0-320q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Z",
     "house": "M220-180h150v-220q0-12.75 8.63-21.38Q387.25-430 400-430h160q12.75 0 21.38 8.62Q590-412.75 590-400v220h150v-390L480-765 220-570v390Zm-60 0v-390q0-14.25 6.38-27 6.37-12.75 17.62-21l260-195q15.68-12 35.84-12Q500-825 516-813l260 195q11.25 8.25 17.63 21 6.37 12.75 6.37 27v390q0 24.75-17.62 42.37Q764.75-120 740-120H560q-12.75 0-21.37-8.63Q530-137.25 530-150v-220H430v220q0 12.75-8.62 21.37Q412.75-120 400-120H220q-24.75 0-42.37-17.63Q160-155.25 160-180Zm320-293Z",
     "star": "m323-245 157-94 157 95-42-178 138-120-182-16-71-168-71 167-182 16 138 120-42 178Zm157-24L294-157q-8 5-17 4.5t-16-5.5q-7-5-10.5-13t-1.5-18l49-212-164-143q-8-7-9.5-15.5t.5-16.5q2-8 9-13.5t17-6.5l217-19 84-200q4-9 12-13.5t16-4.5q8 0 16 4.5t12 13.5l84 200 217 19q10 1 17 6.5t9 13.5q2 8 .5 16.5T826-544L662-401l49 212q2 10-1.5 18T699-158q-7 5-16 5.5t-17-4.5L480-269Zm0-206Z",
+    "star-fill": "M480-269L294-157q-8 5-17 4.5t-16-5.5q-7-5-10.5-13t-1.5-18l49-212-164-143q-8-7-9.5-15.5t.5-16.5q2-8 9-13.5t17-6.5l217-19 84-200q4-9 12-13.5t16-4.5q8 0 16 4.5t12 13.5l84 200 217 19q10 1 17 6.5t9 13.5q2 8 .5 16.5T826-544L662-401l49 212q2 10-1.5 18T699-158q-7 5-16 5.5t-17-4.5L480-269Z",
     "search": "M378-329q-108.16 0-183.08-75Q120-479 120-585t75-181q75-75 181.5-75t181 75Q632-691 632-584.85 632-542 618-502q-14 40-42 75l242 240q9 8.56 9 21.78T818-143q-9 9-22.22 9-13.22 0-21.78-9L533-384q-30 26-69.96 40.5Q423.08-329 378-329Zm-1-60q81.25 0 138.13-57.5Q572-504 572-585t-56.87-138.5Q458.25-781 377-781q-82.08 0-139.54 57.5Q180-666 180-585t57.46 138.5Q294.92-389 377-389Z",
     "layout-grid": "M180-510q-24.75 0-42.37-17.63Q120-545.25 120-570v-210q0-24.75 17.63-42.38Q155.25-840 180-840h210q24.75 0 42.38 17.62Q450-804.75 450-780v210q0 24.75-17.62 42.37Q414.75-510 390-510H180Zm0 390q-24.75 0-42.37-17.63Q120-155.25 120-180v-210q0-24.75 17.63-42.38Q155.25-450 180-450h210q24.75 0 42.38 17.62Q450-414.75 450-390v210q0 24.75-17.62 42.37Q414.75-120 390-120H180Zm390-390q-24.75 0-42.37-17.63Q510-545.25 510-570v-210q0-24.75 17.63-42.38Q545.25-840 570-840h210q24.75 0 42.38 17.62Q840-804.75 840-780v210q0 24.75-17.62 42.37Q804.75-510 780-510H570Zm0 390q-24.75 0-42.37-17.63Q510-155.25 510-180v-210q0-24.75 17.63-42.38Q545.25-450 570-450h210q24.75 0 42.38 17.62Q840-414.75 840-390v210q0 24.75-17.62 42.37Q804.75-120 780-120H570ZM180-570h210v-210H180v210Zm390 0h210v-210H570v210Zm0 390h210v-210H570v210Zm-390 0h210v-210H180v210Zm390-390Zm0 180Zm-180 0Zm0-180Z",
     "workflow": "M604-180v-65h-94q-24.75 0-42.37-17.63Q450-280.25 450-305v-350h-93v70q0 24.75-17.62 42.37Q321.75-525 297-525H140q-24.75 0-42.37-17.63Q80-560.25 80-585v-195q0-24.75 17.63-42.38Q115.25-840 140-840h157q24.75 0 42.38 17.62Q357-804.75 357-780v65h247v-65q0-24.75 17.63-42.38Q639.25-840 664-840h156q24.75 0 42.38 17.62Q880-804.75 880-780v195q0 24.75-17.62 42.37Q844.75-525 820-525H664q-24.75 0-42.37-17.63Q604-560.25 604-585v-70h-94v350h94v-70q0-24.75 17.63-42.38Q639.25-435 664-435h156q24.75 0 42.38 17.62Q880-399.75 880-375v195q0 24.75-17.62 42.37Q844.75-120 820-120H664q-24.75 0-42.37-17.63Q604-155.25 604-180ZM140-780v195-195Zm524 405v195-195Zm0-405v195-195Zm0 195h156v-195H664v195Zm0 405h156v-195H664v195ZM140-585h157v-195H140v195Z",
@@ -330,7 +331,7 @@
       attrOften: "Oft gebraucht", attrOther: "Weitere Attribute", attrOwn: "Speziell für {t}", attrNone: "Kein passendes Attribut gefunden", attrUse: "Attribut „{a}“ verwenden",
       attrOtherValue: "Anderer Wert …", attrSuggest: "Vorschläge", attrEmpty: "Bitte einen Wert angeben", attrSaved: "{a} gespeichert", attrSaveBtn: "Speichern", attrDeleted: "{a} gelöscht", attrRefused: "FHEM hat den Wert nicht übernommen",
       pvTitle: "Vorschau", pvState: "Zustand {s}", pvRun: "Vorschau ausführen", pvAsk: "Der Code führt Befehle aus, darum erst auf Knopfdruck.", pvLine: "Zeile {n}: {e}", pvSlow: "Der Code braucht zu lange.", pvNone: "Kein Symbol, FHEM zeigt den Zustand als Text.", pvOff: "FHEM kann hier keine Vorschau zeichnen.",
-      edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", cmdsTitle: "FHEM-Befehle", cmdsRun: "{n} Befehle ausführen", cmdsAnyway: "Trotzdem ausführen", cmdsOk: "Syntax in Ordnung", cmdsMore: "+{n} weitere", cmdsHint: "Ein Befehl pro Zeile", cmdsAt: "Befehl {i} von {n} …", cmdsDone: "✓ {n} Befehle ausgeführt", cmdsStop: "Angehalten: {i} ausgeführt, {n} noch offen. Zeile 1 korrigieren oder überspringen.", cmdsSkip: "Überspringen", cmdsStopIt: "Anhalten", cmdsDouble: "; verdoppeln", cmdsKeys: "Strg+Enter führt aus",
+      edFormat: "Formatieren", edLine: "1 Zeile", edLines: "{n} Zeilen", cmdsTitle: "FHEM-Befehle", ansTitle: "Antwort", ansCopy: "Antwort kopieren", cmdsRun: "{n} Befehle ausführen", cmdsAnyway: "Trotzdem ausführen", cmdsOk: "Syntax in Ordnung", cmdsMore: "+{n} weitere", cmdsHint: "Ein Befehl pro Zeile", cmdsAt: "Befehl {i} von {n} …", cmdsDone: "✓ {n} Befehle ausgeführt", cmdsStop: "Angehalten: {i} ausgeführt, {n} noch offen. Zeile 1 korrigieren oder überspringen.", cmdsSkip: "Überspringen", cmdsStopIt: "Anhalten", cmdsDouble: "; verdoppeln", cmdsKeys: "Strg+Enter führt aus",
       edErr_semi: "Zeile {n}: Im Perl-Code muss ; doppelt stehen (;;), sonst trennt FHEM dort den Befehl", edErr_cmd: "Zeile {n}: Den Befehl {c} kennt FHEM nicht", edErr_dev: "Zeile {n}: Das Gerät {c} gibt es nicht", edErr_type: "Zeile {n}: Den Gerätetyp {c} gibt es nicht", edErr_args: "Zeile {n}: Bei {c} fehlt noch etwas", edErr_tail: "Zeile {n}: Nach dem Perl-Code steht noch Text",
       edErr_open: "Zeile {n}: {c} wird nicht geschlossen", edErr_wrong: "Zeile {n}: {c} passt nicht zur Klammer davor", edErr_extra: "Zeile {n}: {c} ist zu viel", edErr_text: "Zeile {n}: Text wird nicht beendet",
       yes: "Ja", no: "Nein", back: "Zurück",
@@ -359,6 +360,8 @@
       def: "Parameter (DEF)", create: "Anlegen", cancel: "Abbrechen", ok: "OK", newName: "Neuer Name",
       aliasLbl: "Anzeigename (alias)", fhemName: "FHEM-Name", confirmDelete: "{d} wirklich löschen?",
       deleted: "{d} wurde gelöscht.", favHint: "Mit dem Stern auf einer Geräteseite kommen Geräte hierher.",
+      favSort: "Sortieren", favSortHint: "Am Griff an die gewünschte Stelle ziehen.", favMove: "{d} verschieben",
+      groupDrag: "Zum Verschieben ziehen", moveLeft: "Nach links", moveRight: "Nach rechts", groupsReset: "Ursprüngliche Anordnung",
       allRoomsHint: "Kein Raum ist als echter Raum erkannt, darum stehen hier alle Räume. Das Modul home_organizer trennt echte Räume von technischen.",
       organizerHint: "Der home_organizer führt noch keinen echten Raum, darum stehen hier alle Räume. Dort kannst du Räume als echte Räume markieren.",
       installOrganizer: "home_organizer installieren", openOrganizer: "home_organizer öffnen", hideHint: "Hinweis ausblenden",
@@ -435,7 +438,7 @@
       attrOften: "Often used", attrOther: "More attributes", attrOwn: "Only for {t}", attrNone: "No matching attribute found", attrUse: "Use attribute \"{a}\"",
       attrOtherValue: "Other value …", attrSuggest: "Suggestions", attrEmpty: "Please enter a value", attrSaved: "{a} saved", attrSaveBtn: "Save", attrDeleted: "{a} deleted", attrRefused: "FHEM did not take the value",
       pvTitle: "Preview", pvState: "State {s}", pvRun: "Run preview", pvAsk: "The code runs commands, so it waits for your tap.", pvLine: "Line {n}: {e}", pvSlow: "The code takes too long.", pvNone: "No icon, FHEM shows the state as text.", pvOff: "FHEM can't draw a preview here.",
-      edFormat: "Format", edLine: "1 line", edLines: "{n} lines", cmdsTitle: "FHEM commands", cmdsRun: "Run {n} commands", cmdsAnyway: "Run anyway", cmdsOk: "Syntax is fine", cmdsMore: "+{n} more", cmdsHint: "One command per line", cmdsAt: "Command {i} of {n} …", cmdsDone: "✓ {n} commands done", cmdsStop: "Stopped: {i} done, {n} left. Correct line 1 or skip it.", cmdsSkip: "Skip", cmdsStopIt: "Stop", cmdsDouble: "Double the ;", cmdsKeys: "Ctrl+Enter runs",
+      edFormat: "Format", edLine: "1 line", edLines: "{n} lines", cmdsTitle: "FHEM commands", ansTitle: "Answer", ansCopy: "Copy the answer", cmdsRun: "Run {n} commands", cmdsAnyway: "Run anyway", cmdsOk: "Syntax is fine", cmdsMore: "+{n} more", cmdsHint: "One command per line", cmdsAt: "Command {i} of {n} …", cmdsDone: "✓ {n} commands done", cmdsStop: "Stopped: {i} done, {n} left. Correct line 1 or skip it.", cmdsSkip: "Skip", cmdsStopIt: "Stop", cmdsDouble: "Double the ;", cmdsKeys: "Ctrl+Enter runs",
       edErr_semi: "Line {n}: write ; twice (;;) in Perl code, else FHEM cuts the command there", edErr_cmd: "Line {n}: FHEM does not know the command {c}", edErr_dev: "Line {n}: there is no device {c}", edErr_type: "Line {n}: there is no device type {c}", edErr_args: "Line {n}: something is missing after {c}", edErr_tail: "Line {n}: there is text after the Perl code",
       edErr_open: "Line {n}: {c} is never closed", edErr_wrong: "Line {n}: {c} does not fit the bracket before", edErr_extra: "Line {n}: one {c} too many", edErr_text: "Line {n}: the text has no end",
       yes: "Yes", no: "No", back: "Back",
@@ -464,6 +467,8 @@
       def: "Parameters (DEF)", create: "Create", cancel: "Cancel", ok: "OK", newName: "New name",
       aliasLbl: "Display name (alias)", fhemName: "FHEM name", confirmDelete: "Really delete {d}?",
       deleted: "{d} was deleted.", favHint: "The star on a device page brings devices here.",
+      favSort: "Sort", favSortHint: "Drag the handle to the place you want.", favMove: "Move {d}",
+      groupDrag: "Drag to move", moveLeft: "Move left", moveRight: "Move right", groupsReset: "Original arrangement",
       allRoomsHint: "No room is recognised as a real room, so all rooms are listed here. The home_organizer module separates real rooms from technical ones.",
       organizerHint: "The home_organizer lists no real room yet, so all rooms are listed here. Mark your real rooms there.",
       installOrganizer: "Install home_organizer", openOrganizer: "Open home_organizer", hideHint: "Hide hint",
@@ -684,7 +689,7 @@
   /* ---------- FHEMWEB access ---------- */
   var S = {
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
-    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), quiet: {},
+    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), groups: Object.assign({}, CFG.groups), quiet: {},
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
     byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], watch: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
   };
@@ -918,11 +923,16 @@
       d.alias = d.A.alias || d.name;
       d.kind = kindOf(d);
     }
+    /* The set commands of a device. FileLog looks through all devices for the
+       choices of "absorb" each time it is asked: with many FileLogs this took
+       longer than all other devices together. Its commands are always the same
+       (as in core/catalog.py), the page of a FileLog still asks for them. */
+    var SETS_PERL = 'sub { my $h = $defs{$_[0]};; $h->{TYPE} ne "FileLog" ? getAllSets($_[0]) : ($h->{REGEXP} // "") =~ m/^(?:fakelog|\\Q$_[0]\\E)$/ ? "clear:noArg" : "absorb addRegexpPart clear:noArg removeRegexpPart reopen:noArg" }';
     /* set commands decide what a device is; they hardly ever change */
     function loadSets(names, ready) {
       if (!names.length) return Promise.resolve();
       var part = names.slice(0, 60), rest = names.slice(60);
-      return cmd('{ join("\\n", map { $defs{$_} ? "$_\\t".getAllSets($_) : () } split(",", "' + part.join(",") + '")) }').then(function (text) {
+      return cmd('{ join("\\n", map { $defs{$_} ? "$_\\t".' + SETS_PERL + '->($_) : () } split(",", "' + part.join(",") + '")) }').then(function (text) {
         var got = 0;
         String(text || "").split("\n").forEach(function (l) {
           var i = l.indexOf("\t"), d = i > 0 && S.devices[l.slice(0, i)];
@@ -958,7 +968,7 @@
         "foreach my $k (keys %$r) { $r{$k} = [$s->($r->{$k}{VAL}), $s->($r->{$k}{TIME} // '')] if($R{$k} && ref($r->{$k}) eq 'HASH' && defined($r->{$k}{VAL})) }",
         "$at{$d} = push(@out, [$d, \\%i, \\%a, \\%r]) - 1 }",
         withSets ? 'foreach my $d (sort { $b->[1] <=> $a->[1] } map { [$_, (grep { $_ eq $room } split(",", $attr{$_}{room} // "")) ? 1 : 0] } sort keys %at) { last if(gettimeofday() - $t0 > 0.25)' +
-          ";; push(@{$out[$at{$d->[0]}]}, $s->(getAllSets($d->[0]))) }" : "",
+          ";; push(@{$out[$at{$d->[0]}]}, $s->(" + SETS_PERL + "->($d->[0]))) }" : "",
         "toJSON(\\@out) }"].filter(Boolean).join(";; ")).then(function (text) {
         var res = null;
         try { res = JSON.parse(text); } catch (e) { /* Perl is forbidden here, or an old FHEM */ }
@@ -1427,12 +1437,36 @@
         if (old && window.WebSocket && old instanceof WebSocket && old.readyState === 0) {
           // still connecting: change the filter when it is through
           old.addEventListener("open", function () { if (window.FW_pollConn === old) setLongpollFilter(S.filter || filter); });
-        } else if (old) {
-          if ("onclose" in old) { old.onclose = null; old.onerror = null; old.onmessage = null; }
-          FW_longpoll();
-        }
+        } else if (old && window.WebSocket && old instanceof WebSocket && old.readyState === 1) {
+          switchFilter(filter).catch(function () { return false; }).then(function (done) {
+            // a newer channel has read the attribute when it opened
+            if (!done && window.FW_pollConn === old && S.filter === filter) reopen(old);
+          });
+        } else if (old) reopen(old);
       } catch (e) { /* none */ }
     }
+  }
+  function reopen(old) {
+    if ("onclose" in old) { old.onclose = null; old.onerror = null; old.onmessage = null; }
+    FW_longpoll();
+  }
+  /* Gives the open channel other devices. A new channel is expensive: FHEM
+     forgets who listens to which device whenever one opens and works it out
+     again with the next event, for all devices at once, and nothing else runs
+     in FHEM meanwhile. As FW_initInform does, the devices which are new in the
+     channel send what changed since the page was made; the log only wants what
+     happens from now on. */
+  function switchFilter(filter) {
+    var perl = function (v) { return "'" + String(v).replace(/[\\']/g, "\\$&") + "'"; };
+    var id = document.body.getAttribute("fw_id");
+    if (!id) return Promise.resolve(false);
+    return cmd("{ " + fhemArg("my $c = $FW_id2inform{" + perl(id) + "}; my $i = $c ? $c->{inform} : undef; " +
+      "if (!$i || !$i->{devices} || !$c->{websocket}) { 'no channel' } else { " +
+      "my $f = " + perl(filter) + "; my %d = map { $_ => 1 } devspec2array($f); $d{global} = 1 if ($i->{addglobal}); $d{'#FHEMWEB:' . $c->{SNAME}} = 1; " +
+      "my %new = map { $_ => 1 } grep { !$i->{devices}{$_} } keys %d; " +
+      "$i->{devices} = \\%d; $i->{filter} = $f; %FW_visibleDeviceHash = FW_visibleDevices(); " +
+      "my $late = $f eq '.*' ? '' : FW_roomStatesForInform({ inform => { %$i, devices => \\%new } }, FmtDateTime($i->{since})); " +
+      "FW_addToWritebuffer($c, $late) if ($late =~ m/\\S/); 'switched' }") + " }").then(function (text) { return text.trim() === "switched"; });
   }
   /* everything about some devices; the objects stay the same for all pages */
   /* A finger or the mouse is on the way to a device: its values are asked for
@@ -2392,8 +2426,8 @@
     return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + (icon === iconOf(dev) ? devIcon(dev) : ic(icon)) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
       '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + "</div>";
   }
-  function groupHtml(icon, title, sum, rows, extra, cls) {
-    return '<section class="fhth-g' + (cls ? " " + cls : "") + '"><header>' + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
+  function groupHtml(icon, title, sum, rows, extra, cls, id) {
+    return '<section class="fhth-g' + (cls ? " " + cls : "") + '"' + (id ? ' data-key="g:' + id + '" data-group="' + id + '"' : "") + "><header" + (id && mouse() ? ' title="' + esc(t("groupDrag")) + '"' : "") + ">" + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
   }
 
   /* bring a drawn part to its new state and touch only what differs: running
@@ -4546,9 +4580,14 @@
       var mainRoom = rooms.filter(function (r) { return !isTechnical(r); })[0] || rooms[0];
       if (S.home && rooms.map(function (r) { return r.trim(); }).indexOf(S.home) >= 0) mainRoom = S.home;
       S.home = mainRoom || "";
-      var box = mount({ title: dev.alias, crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
-        phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-dact="fav">' + ic("star") + '</button><button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
       var fav = function () { return S.favorites.indexOf(name) >= 0; };
+      // in the head of the page and in the top bar of the phone
+      var favBtn = function () {
+        var on = fav();
+        return '<button class="fhth-iconbtn fhth-star' + (on ? " on" : "") + '" data-dact="fav" aria-pressed="' + on + '" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic(on ? "star-fill" : "star") + "</button>";
+      };
+      var box = mount({ title: dev.alias, crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
+        phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span>' + favBtn() + '<button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
       var open = { values: true }, docs = null, docsWhy = "", devEvents = [];
       try { open = JSON.parse(localStorage.getItem("fhthDevOpen") || "null") || open; } catch (e) { /* defaults */ }
       function headHtml() {
@@ -4562,7 +4601,7 @@
         return '<div class="fhth-bigic' + cls + '">' + devIcon(dev, "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
           '</div><div class="facts">' + [dev.alias !== dev.name ? "<span>" + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + dev.fhempy : dev.type) + "</span>"].concat(rooms.map(function (r) {
             return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
-          '<div class="actions"><span class="desk">' + Net.html() + '</span><button class="fhth-iconbtn' + (fav() ? " on" : "") + '" data-dact="fav" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic("star", "sm") + '</button><button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
+          '<div class="actions"><span class="desk">' + Net.html() + '</span>' + favBtn() + '<button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
       var cmdOpen = false, cmdSel = "", cmdInfo = "", cmdLast = "";
       var often = Used.commands(name); // read once: nothing moves under the finger
@@ -4577,7 +4616,7 @@
       }
       // names without a widget: FHEM does not say if they need a value
       var PLAIN = /^(on|off|toggle|up|down|stop|open|close|start|play|pause|next|previous|mute|unmute|lock|unlock)$/, TIMER = /^((on|off)-(for-timer|till|till-overnight)|intervals|blink|attrTemplate)$/;
-      var RISKY = /^(reboot|restart|shutdown|factory|reset|delete|remove|clear|erase|unpair|unregister|format)/i;
+      var RISKY = /^(reboot|restart|shutdown|factory|reset|delete|remove|clear|erase|unpair|unregister|format|rollback)/i;
       function direct(c) { return dev.sets[c] === "noArg" || (!dev.sets[c] && PLAIN.test(c)); }
       function commandsHtml(names, alone) {
         if (!names.length) return "";
@@ -5001,8 +5040,8 @@
           setModule("favorite", name).then(function () {
             var i = S.favorites.indexOf(name);
             if (i >= 0) S.favorites.splice(i, 1); else S.favorites.push(name);
-            drawHead(); drawLeft();
-            qa("[data-dact=fav]", app).forEach(function (b) { b.classList.toggle("on", fav()); });
+            drawHead(); drawLeft(); drawSide();
+            qa(".fhth-phx .fhth-star", app).forEach(function (b) { b.outerHTML = favBtn(); });
           });
         }
         else if (act === "copydef") { copyText(rawDef); }
@@ -5028,12 +5067,15 @@
     ta.value = text;
     ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
+    ta.style.top = "0";
     ta.style.opacity = "0";
+    var before = document.activeElement;
     document.body.appendChild(ta);
     ta.select();
     var ok = false;
     try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
     ta.remove();
+    if (before && before.focus) before.focus({ preventScroll: true });
     return ok;
   }
   // FHEMWEB mostly runs on plain http, where the clipboard API is missing or refused
@@ -5635,7 +5677,7 @@
   function openPalette(prefill) {
     if (q(".fhth-palette")) return;
     var o = overlay('<div class="fhth-palette"><div class="fhth-palin">' + ic("search", "lg") + '<input type="text" autocomplete="off" spellcheck="false" placeholder="' + esc(t("search")) + '"><span class="hint">' + esc(t("tipCmd")) + "</span></div>" +
-      '<div class="fhth-pallist"></div><pre class="fhth-palout fhth-keep-hidden"></pre>' +
+      '<div class="fhth-pallist"></div><div class="fhth-palout fhth-keep-hidden"></div>' +
       '<div class="fhth-palfoot"><span><span class="fhth-kbd">↑</span><span class="fhth-kbd">↓</span>' + esc(t("keySelect")) + '</span><span><span class="fhth-kbd">↵</span>' + esc(t("keyOpen")) +
       '</span><span><span class="fhth-kbd">Tab</span>' + esc(t("keyTab")) + '</span><span><span class="fhth-kbd">&gt;</span>' + esc(t("keyCmd")) + '</span><span style="margin-left:auto"><span class="fhth-kbd">Esc</span>' + esc(t("keyClose")) + "</span></div></div>");
     var input = q("input", o.el), list = q(".fhth-pallist", o.el), out = q(".fhth-palout", o.el);
@@ -5670,22 +5712,64 @@
       var s = q(".fhth-palitem.sel", list);
       if (s && s.scrollIntoView) s.scrollIntoView({ block: "nearest" });
     }
-    var search = debounce(function () {
+    /* every key gets an answer at once: what is still shown is narrowed to
+       the new text right away, the question goes out without waiting (one at
+       a time, the newest text next, after a second also without an answer) and
+       answers are kept for the same text */
+    var answers = {}, asking = 0, wanted = null;
+    function fits(it, query) {
+      var hay = (it.title + " " + (it.sub || "") + " " + (it.device || "")).toLowerCase();
+      return query.toLowerCase().split(/\s+/).every(function (w) { return !w || hay.indexOf(w) >= 0; });
+    }
+    function withStates(list) {
+      return list.map(function (it) {
+        var d = it.device && (it.kind === "device" || it.kind === "action") && S.devices[it.device];
+        if (!d) return it;
+        var st = stateOf(d).slice(0, 60);
+        return st && st !== "???" ? Object.assign({}, it, { state: st }) : it;
+      });
+    }
+    function show(text, query, res) {
+      items = S.list ? withStates(res) : res.slice();
+      if (text.charAt(0) === ">" && !items.some(function (x) { return x.kind === "command"; })) items.unshift({ kind: "command", title: query, sub: t("run"), go: { cmd: query } });
+      sel = 0; draw(query);
+    }
+    function ask(text) {
+      var query = text.charAt(0) === ">" ? text.slice(1).replace(/^\s+/, "") : text;
+      if (asking) { wanted = text; return; }
+      var mine = asking = ++seq, late = setTimeout(next, 1000);
+      // the page knows every state: FHEM need not be asked for them again
+      module("query", S.list ? { q: query, st: 0 } : { q: query }).then(function (res) {
+        if (res && res.results && !res.pending) answers[text] = res.results;
+        if (mine === seq && text === input.value) show(text, query, (res && res.results) || []);
+      }, function () { /* the header tells that FHEM is not there */ }).then(next, next);
+      function next() {
+        clearTimeout(late);
+        if (asking !== mine) return;
+        asking = 0;
+        var after = wanted;
+        wanted = null;
+        if (after !== null && after === input.value && !answers[after]) ask(after);
+      }
+    }
+    function search() {
       var text = input.value;
       var query = text.charAt(0) === ">" ? text.slice(1).replace(/^\s+/, "") : text;
       many = text.charAt(0) === ">" ? [] : Bulk.find(query);
       if (!query.trim()) {
+        ++seq;
+        wanted = null;
         items = recent().map(function (r) { r.recent = true; return r; });
         sel = 0; draw(""); return;
       }
-      var mine = ++seq;
-      module("query", { q: query }).then(function (res) {
-        if (mine !== seq) return;
-        items = (res && res.results) || [];
-        if (text.charAt(0) === ">" && !items.some(function (x) { return x.kind === "command"; })) items.unshift({ kind: "command", title: query, sub: t("run"), go: { cmd: query } });
-        sel = 0; draw(query);
-      });
-    }, 120);
+      if (answers[text]) { ++seq; wanted = null; show(text, query, answers[text]); return; }
+      // until FHEM answers: what is shown and still fits
+      if (items.length && !items[0].recent) {
+        var still = items.filter(function (it) { return it.kind !== "command" && fits(it, query); });
+        if (still.length) { items = still; sel = 0; draw(query); }
+      }
+      ask(text);
+    }
     function choose(it) {
       if (!it) return;
       var aim = it.go || {};
@@ -5703,9 +5787,11 @@
           out.classList.remove("fhth-keep-hidden");
           res = String(res || "").trim();
           out.classList.toggle("ok", !res);
-          out.textContent = res || t("done", { ms: Date.now() - start });
+          out.innerHTML = res ? answerHtml(res, { err: isError(res) }) : esc(t("done", { ms: Date.now() - start }));
+          out.scrollTop = 0;
+          answers = {};
           search();
-        }, function (e) { out.classList.remove("fhth-keep-hidden", "ok"); out.textContent = whyText(e); });
+        }, function (e) { out.classList.remove("fhth-keep-hidden", "ok"); out.innerHTML = answerHtml(whyText(e), { err: true }); });
       }
     }
     // several commands or one that does not fit: the window becomes their editor
@@ -5757,6 +5843,19 @@
     input.value = prefill || "";
     input.focus();
     search();
+  }
+
+  /* What FHEM answered to a command: a box of its own with a button that copies
+     all of it, also what is cut off here. opt: { err, time, hint, max } */
+  function answerHtml(text, opt) {
+    var n = text.split("\n").length, cut = opt.max && text.length > opt.max;
+    return '<div class="fhth-ans' + (opt.err ? " err" : "") + '"' + (cut ? ' data-full="' + esc(text) + '"' : "") + "><header>" + ic(opt.err ? "triangle-alert" : "corner-down-right", "sm") + "<b>" + esc(t(opt.err ? "error" : "ansTitle")) + "</b>" +
+      (n > 1 ? "<small>" + esc(t("edLines", { n: n })) + "</small>" : "") + (opt.time || "") + '<button type="button" class="fhth-iconbtn" data-copyans title="' + esc(t("ansCopy")) + '" aria-label="' + esc(t("ansCopy")) + '">' + ic("copy", "sm") + '</button></header><div class="tx">' +
+      esc(cut ? text.slice(0, opt.max) + " …" : text) + "</div>" + (opt.hint ? '<div class="hint">' + opt.hint + "</div>" : "") + "</div>";
+  }
+  function copyAnswer(button) {
+    var box = button.closest(".fhth-ans");
+    copyText(box.getAttribute("data-full") || q(".tx", box).textContent);
   }
 
   /* ---------- editor for commands ----------
@@ -5837,10 +5936,10 @@
       return cmd(c).then(function (res) {
         res = String(res || "").replace(/\s+$/, "");
         if (!res) { opt.out('<div class="ok">' + late() + esc(t("done", { ms: Date.now() - start })) + "</div>"); return true; }
-        if (!isError(res) && !DEFINING.test(c)) { opt.out('<div class="o">' + late() + esc(res) + "</div>"); return true; }
-        opt.out('<div class="er">' + late() + "✗ " + esc(res.length > 600 ? res.slice(0, 600) + " …" : res) + hintFor(c, res) + "</div>");
+        if (!isError(res) && !DEFINING.test(c)) { opt.out(answerHtml(res, { time: late() })); return true; }
+        opt.out(answerHtml(res, { err: true, time: late(), max: 600, hint: hintFor(c, res).trim() }));
         return false;
-      }, function (e) { opt.out('<div class="er">' + late() + "✗ " + esc(whyText(e)) + "</div>"); return false; });
+      }, function (e) { opt.out(answerHtml(whyText(e), { err: true, time: late() })); return false; });
     }
     function run() {
       var all = text(), list = code.commands(all), lines = all.split("\n"), i = 0;
@@ -6137,6 +6236,381 @@
     }).join("");
   }
   function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(Boolean); }
+  /* sort the favourites: hold a finger on one and pull it to its place, with
+     the mouse just pull. Right click, or a finger that holds and goes up again,
+     offers "Sort": a list with handles, also for the arrow keys. */
+  function favSorter(box, redraw) {
+    var HOLD = 380, on = false, press = null, lift = null, held = false, timer = 0, saving = Promise.resolve();
+    var rows = function () { return qa("[data-favs] > .fhth-row:not(.fhth-sorthint)", box); };
+    var nameOf = function (row) { return row.getAttribute("data-fav") || row.getAttribute("data-dev"); };
+    var rowAt = function (e) { return e.target.closest && e.target.closest("[data-favs] > .fhth-row:not(.fhth-sorthint)"); };
+    var save = function (old) {
+      var wanted = S.favorites.join();
+      if (wanted === old) return;
+      var undo = function (why) {
+        // not if something newer is on its way
+        if (S.favorites.join() === wanted) { S.favorites = old.split(","); redraw(); }
+        toast(why, true);
+      };
+      saving = saving.then(function () { return setModule("favorites", wanted); }).then(function (out) {
+        out = String(out || "").trim();
+        if (out) undo(out);
+      }, function (e) { undo(whyText(e)); });
+    };
+    /* puts a device in front of another one, without one to the end */
+    var place = function (name, next) {
+      var list = S.favorites.filter(function (n) { return n !== name; }), old = S.favorites.join();
+      list.splice(next ? list.indexOf(next) : list.length, 0, name);
+      S.favorites = list;
+      save(old);
+    };
+    var letGo = function () { clearTimeout(timer); press = null; };
+    var menu = function (row, x, y) {
+      if (on || rows().length < 2) return;
+      var at = { top: y, bottom: y, right: x + 160 };
+      popMenu({ getBoundingClientRect: function () { return at; } }, [{ icon: "grip-vertical", label: t("favSort"), fn: function () { on = true; redraw(); var grip = q(".fhth-sortgrip", box); if (grip) grip.focus({ preventScroll: true }); } }]);
+    };
+    /* the lifted row follows the finger, the others make room */
+    var follow = function () {
+      var me = lift.all[lift.from], first = lift.all[0], last = lift.all[lift.all.length - 1];
+      var dy = Math.max(first.top - me.top, Math.min(last.top + last.height - me.top - me.height, lift.y - lift.y0 + pageY() - lift.page));
+      var top = me.top + dy, bottom = top + me.height;
+      lift.to = lift.from;
+      me.row.style.transform = "translateY(" + dy + "px) scale(1.02)";
+      lift.all.forEach(function (o, i) {
+        var mid = o.top + o.height / 2, move = 0;
+        if (i < lift.from && top < mid) { move = me.space; lift.to--; }
+        if (i > lift.from && bottom > mid) { move = -me.space; lift.to++; }
+        if (o !== me) o.row.style.transform = move ? "translateY(" + move + "px)" : "";
+      });
+    };
+    var start = function () {
+      var row = press.row, all = rows(), page = pageY();
+      clearTimeout(timer);
+      if (all.length < 2 || all.indexOf(row) < 0) { letGo(); return; }
+      held = true;
+      lift = { y0: press.y0, y: press.y, id: press.id, page: page, touch: press.touch, from: all.indexOf(row), all: all.map(function (n) {
+        var r = n.getBoundingClientRect();
+        return { row: n, top: r.top + page, height: r.height, space: r.height + (parseFloat(getComputedStyle(n).marginBottom) || 0) };
+      }) };
+      row.parentNode.classList.add("lifting");
+      row.classList.add("lifted");
+      if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
+      follow();
+      // the page moves along at its edges, also while the finger rests
+      lift.scroll = setInterval(function () {
+        if (!lift || lift.done) return;
+        var step = !lift.moved ? 0 : lift.y < 90 ? -8 : lift.y > window.innerHeight - 110 ? 8 : 0, was = pageY();
+        if (step) pageTo(was + step);
+        if (pageY() !== was) follow();
+      }, 16);
+      S.timers.push(lift.scroll);
+    };
+    var drop = function (cancelled) {
+      var l = lift, me = l.all[l.from], still = l.touch && !l.moved;
+      if (l.done) return;
+      l.done = true;
+      clearInterval(l.scroll);
+      if (cancelled) { l.to = l.from; }
+      var others = l.all.filter(function (o) { return o !== me; }), next = others[l.to], name = nameOf(me.row), way = 0;
+      l.all.forEach(function (o, i) {
+        if (i > l.from && i <= l.to) way += o.space;
+        if (i < l.from && i >= l.to) way -= o.space;
+        if (cancelled) o.row.style.transform = "";
+      });
+      me.row.classList.add("landing");
+      me.row.style.transform = "translateY(" + way + "px)";
+      if (l.to !== l.from) place(name, next && nameOf(next.row));
+      setTimeout(function () {
+        lift = null;
+        me.row.parentNode.classList.remove("lifting");
+        me.row.classList.remove("lifted", "landing");
+        l.all.forEach(function (o) { o.row.style.transform = ""; });
+        if (box.isConnected) redraw(); // now in the new order, at the place where it looks to be
+      }, 150);
+      if (still && !cancelled) menu(me.row, press ? press.x : 0, l.y);
+    };
+    box.addEventListener("click", function (e) {
+      // the end of a drag is no tap on the device
+      if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (e.target.closest("[data-favsort]")) { on = false; redraw(); }
+      else if (on && rowAt(e)) e.preventDefault();
+    }, true);
+    box.addEventListener("pointerdown", function (e) {
+      if (lift || press && e.pointerId !== press.id) { if (!lift) letGo(); return; } // a second finger
+      held = false;
+      var row = !e.button && rowAt(e), grip = e.target.closest(".fhth-sortgrip"), mouse = e.pointerType === "mouse";
+      letGo();
+      if (!row || !grip && e.target.closest("input, button, select, .c, .w, .fhth-dsi")) return;
+      press = { row: row, id: e.pointerId, x: e.clientX, y: e.clientY, y0: e.clientY, touch: !mouse };
+      if (grip) { start(); return; }
+      if (!mouse) timer = setTimeout(start, HOLD);
+    });
+    box.addEventListener("pointermove", function (e) {
+      if (!press || e.pointerId !== press.id) return;
+      press.y = e.clientY;
+      var far = Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y0);
+      if (!lift) {
+        if (press.touch) { if (far > 10) letGo(); return; } // scrolls the page
+        if (far > 5) start();
+      }
+      if (!lift || lift.done) return;
+      lift.y = e.clientY;
+      if (far > 8) lift.moved = true;
+      follow();
+    });
+    var end = function (cancelled) {
+      return function (e) {
+        if (!press || e.pointerId !== press.id) return;
+        if (lift) drop(cancelled);
+        letGo();
+      };
+    };
+    box.addEventListener("pointerup", end(false));
+    box.addEventListener("pointercancel", end(true));
+    // a lifted row moves, not the page; and no click follows
+    box.addEventListener("touchmove", function (e) { if (lift && e.cancelable) e.preventDefault(); }, { passive: false });
+    box.addEventListener("touchend", function (e) { if (held && e.cancelable) { e.preventDefault(); held = false; } }, { passive: false });
+    box.addEventListener("dragstart", function (e) { if (rowAt(e)) e.preventDefault(); });
+    box.addEventListener("contextmenu", function (e) {
+      var row = rowAt(e);
+      if (!row) return;
+      e.preventDefault();
+      if (press && press.touch || lift) return; // the finger is still down
+      var r = row.getBoundingClientRect();
+      menu(row, e.clientX || r.left + 40, e.clientY || r.bottom);
+    });
+    box.addEventListener("keydown", function (e) {
+      if (on && e.key === "Escape" && !lift) { on = false; redraw(); return; }
+      var grip = e.target.closest(".fhth-sortgrip"), step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+      if (!grip || !step || lift) return;
+      e.preventDefault();
+      // only devices that are shown count, others stay where they are
+      var names = rows().map(nameOf), name = nameOf(grip.closest(".fhth-sortrow")), i = names.indexOf(name);
+      if (!names[i + step]) return;
+      place(name, step < 0 ? names[i - 1] : names[i + 2]);
+      redraw();
+      rows().forEach(function (row) { if (nameOf(row) === name) q(".fhth-sortgrip", row).focus(); });
+    });
+    return {
+      // live values wait until the row has landed
+      busy: function () { return !!lift; },
+      button: function () { return on ? '<button class="fhth-btn sm" data-favsort>' + ic("check", "sm") + " " + esc(t("arrangeDone")) + "</button>" : ""; },
+      html: function (favs) {
+        if (!favs.length) return '<div class="fhth-empty">' + esc(t("favHint")) + "</div>";
+        if (!on) return favs.map(function (d) { return rowHtml(d); }).join("");
+        return '<div class="fhth-row fhth-sorthint" data-key="sorthint">' + esc(t("favSortHint")) + "</div>" + favs.map(function (d) {
+          return '<div class="fhth-row fhth-sortrow" data-key="sort:' + esc(d.name) + '" data-fav="' + esc(d.name) + '">' + ic(iconOf(d)) + '<span class="n">' + esc(d.alias) +
+            '</span><button class="fhth-sortgrip" aria-label="' + esc(t("favMove", { d: d.alias })) + '">' + ic("grip-vertical") + "</button></div>";
+        }).join("");
+      }
+    };
+  }
+  /* the groups of the start page. Wide screens have two columns, phones one with
+     its own order; until it is changed there it follows the columns. */
+  var Groups = (function () {
+    var FIRST = [["often", "needs", "rooms"], ["favorites", "recent"]], saving = Promise.resolve();
+    var narrow = window.matchMedia ? window.matchMedia("(max-width:1100px)") : { matches: false }; // as in fresh_ui.css
+    var kind = function () { return narrow.matches ? "narrow" : "wide"; };
+    var flat = function (cols) { return [].concat.apply([], cols); };
+    var text = function (cols) { return cols.map(function (c) { return c.join(); }).join("/"); };
+    var wide = function () { return S.groups.wide || FIRST; };
+    /* list of columns with the ids of their groups */
+    var columns = function () { return narrow.matches ? [S.groups.narrow || flat(wide())] : wide(); };
+    var original = function () { return narrow.matches ? [flat(wide())] : FIRST; };
+    var store = function (cols, redraw) {
+      var key = kind(), old = S.groups[key], value = key === "wide" ? cols : cols[0], wanted = text(cols);
+      if (wanted === text(columns())) return;
+      S.groups[key] = wanted === text(original()) ? undefined : value;
+      var mine = S.groups[key];
+      var undo = function (why) {
+        // not if something newer is on its way
+        if (S.groups[key] === mine) { S.groups[key] = old; redraw(); }
+        toast(why, true);
+      };
+      saving = saving.then(function () { return setModule("groups", wanted); }).then(function (out) {
+        out = String(out || "").trim();
+        if (out) undo(out);
+      }, function (e) { undo(whyText(e)); });
+    };
+    /* puts a group into a column in front of another one, without one to the end */
+    var place = function (id, col, next, redraw) {
+      var cols = columns().map(function (c) { return c.filter(function (g) { return g !== id; }); });
+      cols[col].splice(next ? cols[col].indexOf(next) : cols[col].length, 0, id);
+      store(cols, redraw);
+    };
+    return {
+      query: narrow, columns: columns, place: place,
+      changed: function () { return text(columns()) !== text(original()); },
+      reset: function (redraw) { store(original(), redraw); }
+    };
+  })();
+  /* move the groups: pull the head of one with the mouse, or hold a finger on it
+     and pull. All groups fold to their heads meanwhile, so that the way is short.
+     Right click, or a finger that holds and goes up again, offers a menu. */
+  function groupSorter(box, redraw) {
+    var HOLD = 380, press = null, lift = null, held = false, timer = 0;
+    var headAt = function (e) { var h = e.target.closest && e.target.closest("[data-group] > header"); return h && !e.target.closest("button, a") ? h : null; };
+    var idOf = function (g) { return g.getAttribute("data-group"); };
+    var shown = function () { return qa(".fhth-startgrid > div", box).map(function (col) { return qa(":scope > [data-group]", col); }); };
+    var find = function (id) { return q('[data-group="' + id + '"]', box); };
+    var letGo = function () { clearTimeout(timer); press = null; };
+    var menu = function (id, x, y) {
+      var cols = shown().map(function (c) { return c.map(idOf); }), items = [], at = { top: y, bottom: y, right: x + 160 };
+      var col = cols.findIndex(function (c) { return c.indexOf(id) >= 0; });
+      if (col < 0) return;
+      var list = cols[col], i = list.indexOf(id), other = 1 - col;
+      var add = function (icon, label, to, next) { items.push({ icon: icon, label: t(label), fn: function () { Groups.place(id, to, next, redraw); redraw(); find(id).scrollIntoView({ block: "nearest" }); } }); };
+      if (i > 0) add("arrow-up", "moveUp", col, list[i - 1]);
+      if (i < list.length - 1) add("arrow-down", "moveDown", col, list[i + 2]);
+      if (cols.length > 1) add(col ? "arrow-left" : "arrow-right", col ? "moveLeft" : "moveRight", other, cols[other][i]);
+      if (Groups.changed()) items.push({ icon: "rotate-ccw", label: t("groupsReset"), fn: function () { Groups.reset(redraw); redraw(); } });
+      if (items.length) popMenu({ getBoundingClientRect: function () { return at; } }, items);
+    };
+    var shift = function (o, x, y) { o.node.style.transform = x || y ? "translate(" + x + "px," + y + "px)" : ""; };
+    /* the lifted group follows the finger, the others make room */
+    var follow = function () {
+      var me = lift.me, cols = lift.cols, last = cols[cols.length - 1];
+      var dx = Math.max(cols[0].left - me.left, Math.min(last.left - me.left, lift.x - lift.x0));
+      var dy = Math.max(lift.top - me.top, Math.min(lift.bottom - me.top, lift.y - lift.y0 + pageY() - lift.page));
+      lift.col = cols.length > 1 && lift.x > (cols[0].left + cols[0].width + last.left) / 2 ? 1 : 0;
+      cols.forEach(function (col, c) {
+        var y = lift.top, others = col.list.filter(function (o) { return o !== me; }), to = others.length;
+        if (c === lift.col) {
+          var free = y;
+          to = others.filter(function (o) { var before = me.top + dy > free + o.space / 2; free += o.space; return before; }).length;
+          lift.to = to;
+        }
+        others.forEach(function (o, i) {
+          if (c === lift.col && i === to) y += me.space;
+          shift(o, 0, y - o.top);
+          y += o.space;
+        });
+      });
+      me.node.style.transform = "translate(" + dx + "px," + dy + "px) scale(1.02)";
+    };
+    var start = function () {
+      var node = press.head.parentNode, grid = q(".fhth-startgrid", box), page = pageY();
+      clearTimeout(timer);
+      if (!node.isConnected || !grid || qa("[data-group]", grid).length < 2) { letGo(); return; }
+      held = true;
+      var before = node.getBoundingClientRect().top, height = grid.offsetHeight;
+      grid.classList.add("grouping");
+      // the page keeps its height and the head its place under the finger
+      grid.style.minHeight = height + "px";
+      grid.style.paddingTop = Math.max(0, before - node.getBoundingClientRect().top) + "px";
+      pageTo(page);
+      lift = { x0: press.x0, y0: press.y0, x: press.x, y: press.y, page: page, touch: press.touch, grid: grid };
+      lift.cols = shown().map(function (nodes, c) {
+        var r = grid.children[c].getBoundingClientRect();
+        lift.top = r.top + page;
+        return { left: r.left, width: r.width, list: nodes.map(function (n) {
+          var b = n.getBoundingClientRect(), o = { node: n, left: b.left, top: b.top + page, space: b.height + (parseFloat(getComputedStyle(n).marginBottom) || 0) };
+          if (n === node) lift.me = o;
+          return o;
+        }) };
+      });
+      lift.bottom = lift.top + lift.me.space * qa("[data-group]", grid).length;
+      node.classList.add("lifted");
+      if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
+      follow();
+      // the page moves along at its edges, also while the finger rests
+      lift.scroll = setInterval(function () {
+        if (!lift || lift.done) return;
+        var step = !lift.moved ? 0 : lift.y < 90 ? -8 : lift.y > window.innerHeight - 110 ? 8 : 0, was = pageY();
+        if (step) pageTo(was + step);
+        if (pageY() !== was) follow();
+      }, 16);
+      S.timers.push(lift.scroll);
+    };
+    var drop = function (cancelled) {
+      var l = lift, me = l.me, id = idOf(me.node), still = l.touch && !l.moved, x = l.x, y = l.y;
+      if (l.done) return;
+      l.done = true;
+      clearInterval(l.scroll);
+      var others = l.cols[l.col].list.filter(function (o) { return o !== me; }), next = others[l.to];
+      me.node.classList.add("landing");
+      if (cancelled) l.cols.forEach(function (c) { c.list.forEach(function (o) { shift(o, 0, 0); }); });
+      else {
+        shift(me, l.cols[l.col].left - me.left, l.top + others.slice(0, l.to).reduce(function (sum, o) { return sum + o.space; }, 0) - me.top);
+        if (l.moved && (l.cols[l.col].list.indexOf(me) !== l.to)) Groups.place(id, l.col, next && idOf(next.node), redraw);
+      }
+      setTimeout(function () {
+        var top = me.node.getBoundingClientRect().top;
+        lift = null;
+        l.grid.classList.remove("grouping");
+        l.grid.style.minHeight = l.grid.style.paddingTop = "";
+        me.node.classList.remove("lifted", "landing");
+        l.cols.forEach(function (c) { c.list.forEach(function (o) { o.node.style.transform = ""; }); });
+        if (!box.isConnected) return;
+        redraw();
+        // unfolded again: its head stays where it was dropped
+        var now = find(id);
+        if (now) pageTo(pageY() + now.getBoundingClientRect().top - top);
+        // scrolling would close it
+        if (still && !cancelled) setTimeout(function () { if (box.isConnected) menu(id, x, y); }, 60);
+      }, 160);
+    };
+    box.addEventListener("click", function (e) {
+      // the end of a drag is no click
+      if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+    box.addEventListener("pointerdown", function (e) {
+      if (lift || press && e.pointerId !== press.id) { if (!lift) letGo(); return; } // a second finger
+      held = false;
+      var head = !e.button && headAt(e), touch = e.pointerType !== "mouse";
+      letGo();
+      if (!head) return;
+      press = { head: head, id: e.pointerId, x: e.clientX, x0: e.clientX, y: e.clientY, y0: e.clientY, touch: touch };
+      if (touch) timer = setTimeout(start, HOLD);
+    });
+    box.addEventListener("pointermove", function (e) {
+      if (!press || e.pointerId !== press.id) return;
+      press.x = e.clientX;
+      press.y = e.clientY;
+      var far = Math.abs(e.clientX - press.x0) + Math.abs(e.clientY - press.y0);
+      if (!lift) {
+        if (press.touch) { if (far > 10) letGo(); return; } // scrolls the page
+        if (far > 5) start();
+      }
+      if (!lift || lift.done) return;
+      lift.x = e.clientX;
+      lift.y = e.clientY;
+      if (far > 8) lift.moved = true;
+      follow();
+    });
+    var end = function (cancelled) {
+      return function (e) {
+        if (!press || e.pointerId !== press.id) return;
+        if (lift) drop(cancelled);
+        letGo();
+      };
+    };
+    box.addEventListener("pointerup", end(false));
+    box.addEventListener("pointercancel", end(true));
+    // a lifted group moves, not the page; and no click follows
+    box.addEventListener("touchmove", function (e) { if (lift && e.cancelable) e.preventDefault(); }, { passive: false });
+    box.addEventListener("touchend", function (e) { if (held && e.cancelable) { e.preventDefault(); held = false; } }, { passive: false });
+    box.addEventListener("contextmenu", function (e) {
+      var head = headAt(e);
+      if (!head) return;
+      e.preventDefault();
+      if (press && press.touch || lift) return; // the finger is still down
+      menu(idOf(head.parentNode), e.clientX, e.clientY);
+    });
+    // Escape puts the group back
+    var escape = function (e) {
+      if (!box.isConnected) { document.removeEventListener("keydown", escape); return; }
+      if (e.key === "Escape" && lift) { drop(true); letGo(); }
+    };
+    document.addEventListener("keydown", escape);
+    // the other order when a tablet is turned
+    var turned = function () {
+      if (box.isConnected) redraw(); else Groups.query.removeEventListener("change", turned);
+    };
+    if (Groups.query.addEventListener) Groups.query.addEventListener("change", turned);
+    return { busy: function () { return !!lift; } };
+  }
   function renderStart() {
     S.view = "start";
     var box = mount({ crumbs: crumbs({ icon: "house", items: [esc(t("overview"))] }), phoneTitle: t("home"), phoneExtra: Net.html() + '<span class="sp"></span>', tab: "start" });
@@ -6166,14 +6640,18 @@
         : '<div class="fhth-allok">' + ic(Net.ok() ? "check" : "clock") + "<span>" + esc(!Net.ok() ? t("allUnknown") : known.length ? t("fineElse") : t("allFine")) + "</span></div>";
       if (known.length) needHtml += '<button class="fhth-rest" data-key="ignored" data-st="ignored" aria-expanded="' + showIgnored + '"><span>' + esc(t("nIgnored", { n: known.length })) + "</span>" + ic(showIgnored ? "chevron-up" : "chevron-down", "sm") + "</button>" +
         (showIgnored ? known.map(function (x) { return needRow(x, true); }).join("") : "");
-      return '<div class="fhth-pagehead room"><h1>' + esc(t("home")) + "</h1>" + Net.html() + '</div><div class="fhth-chips house">' + chips + '</div><div class="fhth-startgrid"><div>' +
-        (most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>") : "") +
-        groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "") +
-        groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home)) + "</div><div>" +
-        groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows">' + favs.map(function (d) { return rowHtml(d); }).join("") + "</div>" : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") +
-        groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>") + "</div></div>";
+      var groups = {
+        often: most.length ? groupHtml("zap", t("oftenUsed"), "", '<div class="fhth-favs fhth-rows">' + most.map(function (d) { return rowHtml(d); }).join("") + "</div>", "", "", "often") : "",
+        needs: groupHtml(need.length ? "triangle-alert" : "check", t("needsYou"), need.length || "", needHtml, "", need.length ? "att" : "", "needs"),
+        rooms: groupHtml("layout-grid", t("rooms"), home.length, hint + matrixHtml(home), "", "", "rooms"),
+        favorites: groupHtml("star", t("favorites"), favs.length || "", favs.length ? '<div class="fhth-favs fhth-rows" data-favs>' + sorter.html(favs) + "</div>" : sorter.html(favs), sorter.button(), "", "favorites"),
+        recent: groupHtml("activity", t("recentTitle"), "", last || '<div class="fhth-empty">' + esc(t("recentNone")) + "</div>", "", "", "recent")
+      };
+      return '<div class="fhth-pagehead room"><h1>' + esc(t("home")) + "</h1>" + Net.html() + '</div><div class="fhth-chips house">' + chips + '</div><div class="fhth-startgrid">' +
+        Groups.columns().map(function (col) { return "<div>" + col.map(function (g) { return groups[g] || ""; }).join("") + "</div>"; }).join("") + "</div>";
     };
-    var redraw = function () { redrawInto(box, draw()); };
+    var redraw = function () { if (!sorter.busy() && !mover.busy()) redrawInto(box, draw()); };
+    var sorter = favSorter(box, redraw), mover = groupSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
@@ -6196,12 +6674,14 @@
   function renderFavorites() {
     S.view = "favorites";
     var box = mount({ crumbs: crumbs({ icon: "star", items: [esc(t("favorites"))] }), phoneTitle: t("favorites"), title: t("favorites"), tab: "start" });
-    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "") + '<div class="fhth-g fhth-rows single">' + (favs.length ? favs.map(function (d) { return rowHtml(d); }).join("") : '<div class="fhth-empty">' + esc(t("favHint")) + "</div>") + "</div>"; };
+    var draw = function () { var favs = favDevs(); return pageHead(t("favorites"), "", sorter.button()) + '<div class="fhth-g fhth-rows single" data-favs>' + sorter.html(favs) + "</div>"; };
+    var redraw = function () { if (!sorter.busy()) redrawInto(box, draw()); };
+    var sorter = favSorter(box, redraw);
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
-    S.redraw = function () { redrawInto(box, draw()); };
-    S.listeners.push(S.redraw);
+    S.redraw = redraw;
+    S.listeners.push(redraw);
   }
   function pagesHtml() {
     var links = pageLinks(pageList(true), function (href, icon, label, on, extra) { return '<a class="fhth-row" data-key="' + esc(href) + '" href="' + esc(href) + '"' + extra + ">" + ic(icon) + '<span class="n">' + esc(label) + "</span>" + ic("chevron-right", "sm go") + "</a>"; });
@@ -7087,6 +7567,8 @@
     }
   }
   function onClick(e) {
+    var ans = e.target.closest("[data-copyans]");
+    if (ans) { copyAnswer(ans); return; }
     var a = e.target.closest("[data-act]");
     if (!a || !app || !app.contains(a) || a.closest("[data-dev]")) return;
     var act = a.getAttribute("data-act");

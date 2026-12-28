@@ -872,6 +872,16 @@ def test_reply_is_handled_without_task():
     assert pb.dispatch_without_task({"awaitId": 4712, "result": ""})
 
 
+def test_reply_with_await_id_as_string():
+    # BindingsIo of 2.39.1 and 2.39.2 with JSON::XS
+    pb = fhempy_instance()
+    received = []
+    pb.register_msg_listener(received.append, 78)
+    reply = pb.parse_message('{"awaitId":"78","result":"ok","error":0}')
+    assert pb.dispatch_without_task(reply)
+    assert received == [{"awaitId": 78, "result": "ok", "error": 0}]
+
+
 def test_event_without_listener_is_dropped(monkeypatch):
     pb = fhempy_instance()
     monkeypatch.setattr(fhem, "event_listeners", {"lamp": [print]})

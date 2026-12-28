@@ -7,6 +7,7 @@ import pytest
 
 from fhempy.lib.autodiscovery import catalog, engine as engine_module
 from fhempy.lib.autodiscovery.engine import Engine, define_arg
+from fhempy.lib.core.replace_device import replace_cmd
 
 
 class FakeFrontend:
@@ -691,10 +692,12 @@ async def test_ble_monitor_steps_back_for_modules_with_own_rule(engine, fhem_moc
 # FHEM with an old BOSEST main device and two BOSEST speakers
 _PERL_REPLACE_HARNESS = r"""
 use strict; use warnings; use JSON;
-our (%defs, %attr, @log);
+our (%defs, %attr, %modules, @log);
+%main::modules = (fhempy => { AttrFn => 'fhempy_Attr' });
 %main::defs = (
   bosest => { TYPE => 'BOSEST', DEVICEID => '0' },
-  kitchen => { TYPE => 'BOSEST', DEVICEID => 'A0B1C2D3E4F5' },
+  kitchen => { TYPE => 'BOSEST', DEVICEID => 'A0B1C2D3E4F5', DEF => 'A0B1C2D3E4F5',
+               READINGS => { mute => { VAL => 'on' } } },
   bath => { TYPE => 'BOSEST', DEVICEID => '112233445566' },
 );
 %main::attr = (
@@ -704,10 +707,29 @@ our (%defs, %attr, @log);
 sub main::AttrVal { my ($d, $a, $def) = @_; return $main::attr{$d}{$a} // $def }
 sub main::CommandDelete { my (undef, $d) = @_; push @log, "delete $d";
   delete $main::defs{$d}; delete $main::attr{$d}; return undef }
-sub main::CommandDefine { my (undef, $d) = @_; push @log, "define $d";
-  my ($n, $t) = split / /, $d; $main::defs{$n} = { TYPE => $t }; return undef }
-sub main::CommandAttr { my (undef, $a) = @_; push @log, "attr $a";
-  my ($d, $k, $v) = split / /, $a, 3; $main::attr{$d}{$k} = $v; return undef }
+sub main::CommandDefine { my (undef, $d) = @_;
+  my ($n, $t) = split / /, $d;
+  # the attributes are there already when the module starts
+  push @log, "define $d (" . join(',', sort keys %{$main::attr{$n}}) . ")";
+  if ($t eq 'broken') { delete $main::attr{$n}; return 'no such module' }
+  $main::defs{$n} = { TYPE => $t }; return undef }
+sub main::CommandAttr { my (undef, $a) = @_;
+  $a =~ s/^-silent //;
+  my ($d, $k, $v) = split / /, $a, 3;
+  my $asked = $main::modules{$main::defs{$d}{TYPE}}{AttrFn} ? ' asks module' : '';
+  # like FHEM: only known attributes of the BOSEST main device
+  return "unknown attribute $k" if ($d eq 'bosest' && !$main::known{$k});
+  push @log, "attr $a$asked";
+  $main::attr{$d}{$k} = $v; return undef }
+sub main::addToDevAttrList { $main::known{$_[1]} = 1 }
+sub main::CallFn { push @log, "$_[1] $_[0]"; return undef }
+sub main::RemoveInternalTimer { push @log, "timers $_[0]{DEVICEID}" }
+sub main::removeFromNtfyHash { }
+sub main::setKeyValue { $main::kv{$_[0]} = $_[1]; return undef }
+sub main::getKeyValue { return (undef, $main::kv{$_[0]}) }
+sub main::toJSON { return JSON->new->canonical->allow_nonref->encode($_[0]) }
+sub main::CommandDeleteAttr { my ($d, $k) = split / /, $_[1];
+  push @log, "deleteattr $_[1]"; delete $main::attr{$d}{$k}; return undef }
 local $/; my $msg = JSON->new->allow_nonref->decode(<STDIN>);
 for my $cmd (@{$msg->{commands}}) {
   my $ret = eval $cmd; die $@ if $@; push @log, "ret $ret";
@@ -742,27 +764,36 @@ def test_switch_over_keeps_name_and_attributes():
     log = _perl_run(
         [
             engine_module.legacy_cmd(legacy),
-            engine_module.replace_cmd(
-                "kitchen", "BOSEST", "fhempy bose_soundtouch A0B1C2D3E4F5"
+            replace_cmd(
+                "kitchen",
+                "BOSEST",
+                "fhempy bose_soundtouch A0B1C2D3E4F5",
+                discovery.release_cmd(),
             ),
             discovery.replaced_cmd("kitchen", "A0B1C2D3E4F5"),
             "join(',', map { \"$_=$main::attr{kitchen}{$_}\" } "
             "sort keys %{$main::attr{kitchen}})",
             # the second speaker: afterwards the BOSEST main device is gone
-            engine_module.replace_cmd(
-                "bath", "BOSEST", "fhempy bose_soundtouch 112233445566"
-            ),
+            replace_cmd("bath", "BOSEST", "fhempy bose_soundtouch 112233445566"),
             discovery.replaced_cmd("bath", "112233445566"),
         ]
     )
     assert log[0] == "ret kitchen"
     assert log[1:4] == [
-        "delete kitchen",
-        "define kitchen fhempy bose_soundtouch A0B1C2D3E4F5",
-        "ret ",
+        "UndefFn kitchen",
+        "timers A0B1C2D3E4F5",
+        "define kitchen fhempy bose_soundtouch A0B1C2D3E4F5 "
+        "(channel_07,myattr,room,userattr)",
     ]
-    # attributes are taken over without asking fhempy (no attr command)
-    assert not any(line.startswith("attr kitchen") for line in log)
+    # no delete command: structure, readingsGroup and LightScene would drop it
+    assert "delete kitchen" not in log
+    # FHEM prepares e.g. userReadings in the attr command, fhempy isn't asked
+    assert [line for line in log if line.startswith("attr kitchen")] == [
+        "attr kitchen userattr myattr",
+        "attr kitchen channel_07 Radio|stationurl|/v1/x|TUNEIN|",
+        "attr kitchen myattr x",
+        "attr kitchen room Kitchen",
+    ]
     assert (
         "ret channel_07=Radio|stationurl|/v1/x|TUNEIN|,myattr=x,room=Kitchen,"
         "userattr=myattr"
@@ -770,8 +801,72 @@ def test_switch_over_keeps_name_and_attributes():
     assert "attr bosest ignoreDeviceIDs A0B1C2D3E4F5" in log
     assert log[-2:] == ["delete bosest", "ret "]
     assert _perl_run(
-        [engine_module.replace_cmd("nothing", "BOSEST", "fhempy bose_soundtouch X")]
+        [replace_cmd("nothing", "BOSEST", "fhempy bose_soundtouch X")]
     ) == ["ret nothing is no BOSEST device (anymore)"]
+
+
+def test_way_back_to_bosest():
+    from fhempy.lib.bose_soundtouch import discovery, progress
+
+    device_id, other = "A0B1C2D3E4F5", "112233445566"
+
+    def switch(name, value):
+        definition = f"fhempy bose_soundtouch {value}"
+        return [
+            replace_cmd(name, "BOSEST", definition),
+            discovery.replaced_cmd(name, value),
+        ]
+
+    log = _perl_run(
+        [
+            *switch("kitchen", device_id),
+            progress.origin_cmd(device_id),
+            "$main::attr{kitchen}{local_cloud} = 'on'",
+            progress.main_missing_cmd(),
+            progress.back_cmd("kitchen", device_id),
+            progress.origin_cmd(device_id),
+            "join(',', sort keys %{$main::attr{kitchen}})",
+            # the main device is gone after the last speaker, but remembered
+            "$main::attr{bosest}{staticIPs} = '192.0.2.1'",
+            "$main::defs{kitchen}{DEVICEID} = 0; delete $main::defs{kitchen}",
+            *switch("bath", other),
+            progress.main_missing_cmd(),
+        ]
+    )
+    assert 'ret {"bosest":"yes","left":["bath"]}' in log
+    assert "ret exists" in log
+    # BOSEST doesn't take a speaker its main device ignores
+    back = log.index("deleteattr bosest ignoreDeviceIDs")
+    assert any(
+        line.startswith(f"define kitchen BOSEST {device_id}") for line in log[back:]
+    )
+    assert 'ret {"bosest":"no","left":["bath"]}' in log
+    assert "ret channel_07,myattr,room,userattr" in log
+    assert log[-1] == 'ret {"attr":{"staticIPs":"192.0.2.1"},"name":"bosest"}'
+
+
+def test_switch_over_keeps_readings_and_module_functions():
+    log = _perl_run(
+        [
+            replace_cmd("kitchen", "BOSEST", "fhempy bose_soundtouch X"),
+            "$main::defs{kitchen}{READINGS}{mute}{VAL}",
+            "$main::modules{fhempy}{AttrFn}",
+        ]
+    )
+    assert log[-2:] == ["ret on", "ret fhempy_Attr"]
+
+
+def test_failed_switch_over_restores_the_old_device():
+    log = _perl_run(
+        [
+            replace_cmd("kitchen", "BOSEST", "broken X"),
+            "$main::defs{kitchen}{TYPE} . $main::defs{kitchen}{READINGS}{mute}{VAL}",
+            "$main::attr{kitchen}{room} . $main::attr{kitchen}{IODev}",
+        ]
+    )
+    assert "ret no such module" in log
+    assert any(line.startswith("define kitchen BOSEST A0B1C2D3E4F5") for line in log)
+    assert log[-2:] == ["ret BOSESTon", "ret Kitchenold"]
 
 
 @pytest.mark.asyncio
@@ -780,7 +875,7 @@ async def test_old_module_device_is_offered_as_switch_over(engine, mocker):
 
     async def send(hash, cmd):
         commands.append(cmd)
-        if "{TYPE} // '') ne $t" in cmd and "CommandDelete" not in cmd:
+        if "{TYPE} // '') ne $t" in cmd and "CommandDefine" not in cmd:
             return "kitchen"
         return ""
 
@@ -797,13 +892,52 @@ async def test_old_module_device_is_offered_as_switch_over(engine, mocker):
     await engine.found(candidate, rule)
     found = engine.candidates["bose_soundtouch:A0B1C2D3E4F5"]
     assert found["replaces"] == "kitchen" and found["name"] == "kitchen"
-    assert await engine.create({"NAME": "ad"}, found["id"], "", {}) == ""
+    # clicked in two browsers at the same time: only one device
+    clicks = [engine.create({"NAME": "ad"}, found["id"], "", {}) for _ in range(2)]
+    assert await asyncio.gather(*clicks) == ["", ""]
+    assert len([c for c in commands if "kitchen_2" in c or "$def" in c]) == 1
     assert any(
-        "CommandDelete(undef, $o)" in c and "fhempy bose_soundtouch A0B1C2D3E4F5" in c
+        "CommandDefine(undef" in c and "fhempy bose_soundtouch A0B1C2D3E4F5" in c
         for c in commands
     )
     assert any("ignoreDeviceIDs" in c for c in commands)
     assert found["device"] == "kitchen" and found["status"] == "created"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("by_click", [True, False])
+async def test_switched_over_by_the_doctor(engine, mocker, by_click):
+    """The offered switch over was done somewhere else: no second device."""
+    commands = []
+    in_fhem = {"legacy": "kitchen", "new": ""}
+
+    async def send(hash, cmd):
+        commands.append(cmd)
+        if "{TYPE} // '') ne $t" in cmd and "CommandDefine" not in cmd:
+            return in_fhem["legacy"]
+        if "{FHEMPYTYPE} // '') ne $m" in cmd:
+            return in_fhem["new"]
+        return ""
+
+    mocker.patch.object(engine_module.fhem, "sendCommandHash", side_effect=send)
+    define = mocker.patch.object(engine_module.fhem, "CommandDefine")
+    entry = next(e for e in engine.catalog if e["module"] == "bose_soundtouch")
+    rule = entry["rules"][0]
+    values = {"ip": "1.2.3.4", "device_id": "A0B1C2D3E4F5", "title": "Kitchen"}
+    candidate = catalog.candidate(entry, rule, dict(values, model="ST"), "search")
+    await engine.found(candidate, rule)
+    found = engine.candidates["bose_soundtouch:A0B1C2D3E4F5"]
+    await engine.recheck()
+    assert found["status"] == "new" and found["replaces"] == "kitchen"
+    in_fhem.update(legacy="", new="kitchen")
+    if by_click:
+        assert await engine.create({"NAME": "ad"}, found["id"], "", {}) == ""
+    else:
+        await engine.recheck()
+    assert found["status"] == "exists" and found["device"] == "kitchen"
+    assert "replaces" not in found
+    define.assert_not_called()
+    assert not any("CommandDefine" in c for c in commands)
 
 
 @pytest.mark.asyncio

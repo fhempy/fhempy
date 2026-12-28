@@ -26,7 +26,17 @@ On a new installation fhempy also creates `fhempy_start`, the [getting started](
 >
 > On Python 3.15 the `object_detection` module doesn't work yet, because there's no LiteRT (`ai-edge-litert`) for Python 3.15 so far.
 
-The line runs [install_fhempy.pl](../install_fhempy.pl): it adds the fhempy update source, downloads the fhempy FHEM modules (`update all pythonbinding`), loads them and defines `fhempy_local`. Running it again is harmless, e.g. after a failed try. If nothing happens at all, FHEM couldn't download the script from GitHub.
+The line runs [install_fhempy.pl](../install_fhempy.pl): it downloads the fhempy FHEM modules once, loads them and defines `fhempy_local`. Running it again is harmless, e.g. after a failed try. If nothing happens at all, FHEM couldn't download the script from GitHub.
+
+## FHEM update and fhempy update
+The two are independent. FHEM `update` updates FHEM, `set fhempy_local update` updates fhempy together with its FHEM modules.
+
+Older installations added fhempy as an update source of FHEM, there FHEM `update` also downloads the newest FHEM modules of fhempy (never fhempy itself). `update list` shows whether you have it, remove it with:
+```
+update delete https://raw.githubusercontent.com/fhempy/fhempy/master/controls_pythonbinding.txt
+```
+
+If fhempy doesn't start anymore and can't update itself, run the install line again. It downloads the FHEM modules and start scripts again and keeps your devices.
 
 Optional: `sudo apt install libcpanel-json-xs-perl` makes FHEM decode fhempy messages much faster. Check it with `{InternalVal("fhempy_local", "JSON_BACKEND", "")}` in FHEM.
 

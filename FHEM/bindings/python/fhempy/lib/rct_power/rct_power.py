@@ -1,16 +1,22 @@
-
 from fhempy.lib.rct_power.api import RctPowerApiClient, ValidApiResponse
 from rctclient.registry import REGISTRY
 
 from .. import fhem, generic, utils
 
 
-class rct_power(generic.FhemModule):
+# names of the objects of the inverter
+GRID_POWER = "g_sync.p_ac_grid_sum_lp"
+LOAD_POWER = "g_sync.p_ac_load_sum_lp"
+BATTERY_SOC = "battery.soc"
+STRING_A_POWER = "dc_conv.dc_conv_struct[0].p_dc_lp"
+STRING_B_POWER = "dc_conv.dc_conv_struct[1].p_dc_lp"
 
+
+class rct_power(generic.FhemModule):
     DEFAULT_OBJECTS = [
         "inverter_sn",
         "db.temp1",
-        "battery.soc",
+        BATTERY_SOC,
         "battery.soc_target",
         "battery.cycles",
         "battery.soh",
@@ -21,12 +27,19 @@ class rct_power(generic.FhemModule):
         "battery.temperature",
         "battery.efficiency",
         "g_sync.p_acc_lp",
-        "g_sync.p_ac_grid_sum_lp",
+        GRID_POWER,
         "g_sync.p_ac_sum_lp",
         "energy.e_ac_day",
         "energy.e_grid_feed_day",
         "energy.e_load_day",
         "energy.e_grid_load_day",
+    ]
+
+    # read for pv_power and load_power, they get no readings of their own
+    ENERGY_OBJECTS = [
+        LOAD_POWER,
+        STRING_A_POWER,
+        STRING_B_POWER,
     ]
 
     def __init__(self, logger):
@@ -276,6 +289,31 @@ class rct_power(generic.FhemModule):
                 self._errors.failed("Failed to update readings")
             await self._errors.wait(self._attr_interval)
 
+    @staticmethod
+    def energy_readings(values):
+        """readings with the same names and signs for all inverters, the
+        dashboard shows them: W, grid_power is positive while power is bought.
+        values: object name -> value"""
+        result = {}
+        strings = [
+            values[name]
+            for name in (
+                STRING_A_POWER,
+                STRING_B_POWER,
+            )
+            if name in values
+        ]
+        if strings:
+            result["pv_power"] = round(sum(strings))
+        if GRID_POWER in values:
+            result["grid_power"] = round(values[GRID_POWER])
+        if LOAD_POWER in values:
+            result["load_power"] = round(values[LOAD_POWER])
+        if BATTERY_SOC in values:
+            # the inverter reports 0 to 1
+            result["battery_soc"] = round(values[BATTERY_SOC] * 100)
+        return result
+
     async def update_readings(self):
         await fhem.readingsBeginUpdate(self.hash)
         try:
@@ -297,8 +335,19 @@ class rct_power(generic.FhemModule):
                         self._unknown_objects.add(val)
                         self.logger.warning(f"Unknown RCT object {val}, skipping it")
 
+            energy_ids = set()
+            if self._attr_default_device_readings == "on":
+                energy_ids = {
+                    REGISTRY.get_by_name(name).object_id
+                    for name in rct_power.ENERGY_OBJECTS
+                    if name not in retrieve_objects
+                }
+                object_ids.extend(energy_ids)
+
             response = await self.rctclient.async_get_data(object_ids)
             for object_id in response:
+                if object_id in energy_ids:
+                    continue
                 if self._attr_error_reading == "on":
                     await fhem.readingsBulkUpdateIfChanged(
                         self.hash,
@@ -343,6 +392,15 @@ class rct_power(generic.FhemModule):
                             reading,
                             response[object_id].cause,
                         )
+
+            values = {
+                answer.object_name: answer.value
+                for answer in response.values()
+                if isinstance(answer, ValidApiResponse)
+                and isinstance(answer.value, (int, float))
+            }
+            for reading, value in self.energy_readings(values).items():
+                await self.readingsBulkUpdate(self.hash, reading, value)
 
             await fhem.readingsBulkUpdateIfChanged(self.hash, "state", "connected")
             self._errors.success()

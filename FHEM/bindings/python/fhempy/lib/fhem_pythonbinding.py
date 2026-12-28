@@ -28,7 +28,14 @@ from . import (
 )
 from .autodiscovery import first_start
 from .getting_started import first_start as start_checklist
-from .core import loop_watchdog, memory, startup_gate, worker_groups, workers
+from .core import (
+    loop_watchdog,
+    memory,
+    startup_gate,
+    update_hooks,
+    worker_groups,
+    workers,
+)
 from .core.loop_watchdog import LoopWatchdog
 from .core.peer_installer import peer_installer
 from .core.zeroconf import zeroconf
@@ -46,6 +53,8 @@ zc_info = None
 pip_lock = asyncio.Lock()
 
 connection_start = 0
+# set by the first connection of FHEM
+fhem_connected = asyncio.Event()
 fct_timeout = 100
 
 stop_event = asyncio.Event()
@@ -149,6 +158,7 @@ async def pybinding(websocket):
 
     global connection_start
     connection_start = time.time()
+    fhem_connected.set()
     logger.info("Incoming FHEM connection: " + websocket.remote_address[0])
     pb = fhempy(websocket)
     # handle SIGTERM to shutdown gracefuly
@@ -463,6 +473,11 @@ class fhempy:
         if not isinstance(hash, dict):
             logger.error("Websocket JSON couldn't be decoded")
             return None
+        await_id = hash.get("awaitId")
+        if isinstance(await_id, str) and await_id.isdecimal():
+            # BindingsIo of fhempy 2.39.1 and 2.39.2 sends it as string if FHEM
+            # uses JSON::XS, no command would ever get its reply
+            hash["awaitId"] = int(await_id)
         return hash
 
     def dispatch_without_task(self, hash):
@@ -1032,6 +1047,8 @@ class fhempy:
             return
         self._updating = True
         try:
+            # e.g. update_guard remembers which devices report values
+            await update_hooks.before_update(package)
             await fhem.readingsSingleUpdate(
                 hash, "update_status", f"installing {package}", 1
             )
@@ -1052,6 +1069,7 @@ class fhempy:
             await fhem.readingsSingleUpdate(
                 hash, "update_status", f"installed {package}", 1
             )
+            await fhem.update_installed()
             await self.restart(hash)
         finally:
             self._updating = False
@@ -1408,10 +1426,15 @@ async def advertise_fhempy(ip, port):
 
 
 async def _advertise_when_online(port):
-    while connection_start == 0:
-        await asyncio.sleep(ADVERTISE_RETRY_DELAY)
+    while not fhem_connected.is_set():
+        try:
+            await asyncio.wait_for(fhem_connected.wait(), ADVERTISE_RETRY_DELAY)
+            return
+        except TimeoutError:
+            pass
         local_ip = await utils.run_blocking(functools.partial(utils.get_local_ip))
-        if connection_start == 0 and not ipaddress.ip_address(local_ip).is_loopback:
+        connected = fhem_connected.is_set()
+        if not connected and not ipaddress.ip_address(local_ip).is_loopback:
             await _register_advertisement(local_ip, port)
             return
 

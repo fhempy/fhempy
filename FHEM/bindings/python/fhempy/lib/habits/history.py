@@ -48,15 +48,21 @@ class History:
         # changes not yet written to the database
         self.cleared = True
         self.inserted = []  # (name, time, value)
-        self.deleted = []  # (name, time)
 
     def take_changes(self):
-        """(cleared, inserted, deleted) since the last call, for the store"""
-        changes = (self.cleared, self.inserted, self.deleted)
+        """(cleared, inserted) since the last call, for the store. Dropped
+        values aren't reported: the store gets a snapshot once a day."""
+        changes = (self.cleared, self.inserted)
         self.cleared = False
         self.inserted = []
-        self.deleted = []
         return changes
+
+    def snapshot(self):
+        """copy of all series, sorted by name: [(name, times, values)]"""
+        return [
+            (name, list(times), list(values))
+            for name, (times, values) in sorted(self.series.items())
+        ]
 
     def names(self):
         return list(self.series)
@@ -65,7 +71,7 @@ class History:
         times, values = self.series.setdefault(name, ([], []))
         if values and _same(values[-1], value):
             return
-        # unique times per reading, the store deletes by time
+        # unique times per reading, they are the key in the store
         if times and timestamp <= times[-1]:
             timestamp = round(times[-1] + 0.001, 3)
         times.append(timestamp)
@@ -94,7 +100,6 @@ class History:
         if not drop:
             return 0
         dropped = set(drop)
-        self.deleted.extend((name, times[i]) for i in drop)
         times[:] = [t for i, t in enumerate(times) if i not in dropped]
         values[:] = [v for i, v in enumerate(values) if i not in dropped]
         self.total -= len(drop)
@@ -138,6 +143,14 @@ class History:
             times.append(timestamp)
             values.append(value)
             self.total += 1
+        # values dropped since the last snapshot are still in the store
+        pins = self.pinned()
+        for name, (times, _) in self.series.items():
+            surplus = len(times) - MAX_PER_SERIES
+            if surplus > 0:
+                self._drop(name, surplus, pins)
+                self._limits[name] = max(
+                    MAX_PER_SERIES, len(times) + MAX_PER_SERIES // 10
+                )
         self.cleared = False
         self.inserted = []
-        self.deleted = []

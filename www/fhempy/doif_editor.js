@@ -78,7 +78,7 @@
       q_initialize: "Status beim Start", q_repeatsame: "Höchstens so oft hintereinander", q_cmdpause: "Danach Pause (Sekunden)",
       q_waitsame: "Nur wenn innerhalb von Sekunden zweimal ausgelöst", q_waitdel: "Wartezeit abbrechen, wenn neu ausgelöst (Sekunden)",
       q_cmdState: "Status-Text dieses Falls", q_state: "Status der Regel (Ausdruck)", q_startup: "Beim Start ausführen",
-      perCase: "Für diesen Fall", forRule: "Für die ganze Regel", nothingYet: "Noch keine Regeln. Lege die erste an!", loadFailed: "Die Automations konnten nicht geladen werden. Bitte die Seite neu laden.",
+      perCase: "Für diesen Fall", forRule: "Für die ganze Regel", nothingYet: "Noch keine Regeln. Lege die erste an!", loadFailed: "Die Automations konnten nicht geladen werden. Bitte die Seite neu laden.", noAnswer: "FHEM oder fhempy ist gerade beschäftigt und hat nicht geantwortet. Bitte gleich noch einmal versuchen.",
       p_no_trigger: "Fall {c} hat keinen Auslöser (nur Prüfungen) und wird nie ausgeführt.",
       p_single_case: "Nur ein Fall: DOIF führt ihn erst wieder aus, wenn die Bedingung dazwischen falsch war.",
       p_wait_always: "Mit „bei jedem Auslöser ausführen“ startet die Wartezeit bei jedem Ereignis neu.",
@@ -162,7 +162,7 @@
       q_initialize: "State at start", q_repeatsame: "At most this many times in a row", q_cmdpause: "Pause afterwards (seconds)",
       q_waitsame: "Only if triggered twice within seconds", q_waitdel: "Cancel the waiting time when triggered again (seconds)",
       q_cmdState: "State text of this case", q_state: "State of the rule (expression)", q_startup: "Execute at start",
-      perCase: "For this case", forRule: "For the whole rule", nothingYet: "No rules yet. Create the first one!", loadFailed: "The automations could not be loaded. Please reload the page.",
+      perCase: "For this case", forRule: "For the whole rule", nothingYet: "No rules yet. Create the first one!", loadFailed: "The automations could not be loaded. Please reload the page.", noAnswer: "FHEM or fhempy is busy and didn't answer. Please try again in a moment.",
       p_no_trigger: "Case {c} has no trigger (only checks) and is never executed.",
       p_single_case: "Only one case: DOIF executes it again only after the condition was false in between.",
       p_wait_always: "With “execute on every trigger” the waiting time restarts on every event.",
@@ -206,10 +206,14 @@
   function cmd(command, cb) {
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(command) + "&XHR=1", function (r) { if (cb) cb(r); });
   }
-  function getJSON(sub, cb) {
+  // empty: FHEM stopped waiting for fhempy, ask again (only twice, FHEM is
+  // frozen up to 3 s each time)
+  function getJSON(sub, cb, tries) {
+    tries = tries || 0;
     cmd("get " + S.device + " " + sub, function (r) {
-      var data;
-      try { data = JSON.parse(r); } catch (e) { data = { error: String(r || "") }; }
+      var data, text = String(r || "").trim();
+      if (!text && tries < 2) { setTimeout(function () { getJSON(sub, cb, tries + 1); }, 1000 * (tries + 1)); return; }
+      try { data = JSON.parse(text); } catch (e) { data = { error: text || t("noAnswer") }; }
       cb(data);
     });
   }

@@ -37,7 +37,10 @@
       exists: "A device named {n} exists already, please choose another name.",
       fillIn: "Please fill in: ", settingUp: "Setting up...", isSetUp: "{t} is set up",
       created: "The device <b>{n}</b> was created", firstStart: ". The first start installs everything it needs, this can take a few minutes.",
-      whatCan: "What can {t} do?", open: "Open {n}", another: "Set up another module"
+      whatCan: "What can {t} do?", open: "Open {n}", another: "Set up another module",
+      runsOn: "Runs on", thisFhem: "this FHEM server", offline: "not connected",
+      runsOnHelp: "The module is installed and runs on the selected computer, e.g. a peer close to your Bluetooth devices.",
+      createdOn: "The device <b>{n}</b> was created and runs on <b>{p}</b>"
     },
     DE: {
       title: "fhempy-Module installieren", loading: "Module werden geladen...",
@@ -57,7 +60,10 @@
       exists: "Ein Gerät namens {n} gibt es schon, bitte einen anderen Namen wählen.",
       fillIn: "Bitte ausfüllen: ", settingUp: "Wird eingerichtet...", isSetUp: "{t} ist eingerichtet",
       created: "Das Gerät <b>{n}</b> wurde angelegt", firstStart: ". Der erste Start installiert alles Nötige, das kann ein paar Minuten dauern.",
-      whatCan: "Was kann {t}?", open: "{n} öffnen", another: "Weiteres Modul einrichten"
+      whatCan: "Was kann {t}?", open: "{n} öffnen", another: "Weiteres Modul einrichten",
+      runsOn: "Läuft auf", thisFhem: "dieser FHEM-Server", offline: "nicht verbunden",
+      runsOnHelp: "Das Modul wird auf dem gewählten Rechner installiert und läuft dort, z.B. auf einem Peer in der Nähe deiner Bluetooth-Geräte.",
+      createdOn: "Das Gerät <b>{n}</b> wurde angelegt und läuft auf <b>{p}</b>"
     }
   };
   var lang = /^de/i.test(navigator.language || "") ? "DE" : "EN";
@@ -88,6 +94,7 @@
    * every module by manifest2modules.py.
    * id: fhempy module, name: suggested device name, single: only one device needed,
    * params: define arguments, modes: alternative argument sets (args are fixed values)
+   * peer: false if the module only makes sense on the fhempy of the FHEM server
    */
   var modules = [];
   var byId = {};
@@ -100,6 +107,8 @@
   /* device name -> fhempy module of the defined fhempy devices */
   var defined = {};
   var allNames = {};
+  /* fhempy servers (BindingsIo devices): [{name, local, open, alias}] */
+  var servers = [];
   var view = { cat: "all", search: "" };
 
   function esc(t) { return $("<div>").text(t === undefined ? "" : String(t)).html(); }
@@ -335,6 +344,27 @@
     center();
   }
 
+  /* "Runs on": only with peers, the fhempy of this FHEM server is preselected */
+  function runsOn(m) {
+    var local = servers.filter(function (s) { return s.local; })[0];
+    var peers = servers.filter(function (s) { return !s.local; });
+    if (m.peer === false || !local || !peers.length) return "";
+    var option = function (s) {
+      var label = s.alias && s.alias != s.name ? s.alias + " (" + s.name + ")" : s.name;
+      if (s.local) label += " – " + t("thisFhem");
+      else if (!s.open) label += " – " + t("offline");
+      return '<option value="' + (s.local ? "" : esc(s.name)) + '"' + (s.local ? " selected" : "") +
+        (s.local || s.open ? "" : " disabled") + ">" + esc(label) + "</option>";
+    };
+    return '<div class="fmField"><label for="fmServer">' + esc(t("runsOn")) + '</label><select id="fmServer">' +
+      [local].concat(peers).map(option).join("") + '</select><div class="fmHelp">' + esc(t("runsOnHelp")) + "</div></div>";
+  }
+
+  /* text as Perl string */
+  function perlString(v) {
+    return "'" + v.replace(/[\\']/g, "\\$&") + "'";
+  }
+
   /* FHEM define argument: quoted if needed, ; doubled for the command line */
   function arg(v) {
     v = v.replace(/;/g, ";;");
@@ -364,7 +394,7 @@
       esc(t("module")) + " " + esc(m.id) + "</div>" + last + existing + "</div></div>" +
       '<div class="fmForm">' + modes +
       '<div class="fmField"><label for="fmName">' + esc(t("devName")) + '</label><input id="fmName" type="text" value="' +
-      esc(freeName(m.name)) + '"></div><div class="fmParams"></div><div class="fmError"></div></div>');
+      esc(freeName(m.name)) + '"></div>' + runsOn(m) + '<div class="fmParams"></div><div class="fmError"></div></div>');
     renderParams(m);
     $("#fhempyModules input[name=fmMode]").change(function () { renderParams(m); });
     $("#fhempyModules .fmBack").click(function (e) { e.preventDefault(); renderMain(); });
@@ -415,8 +445,11 @@
     }
     err.text("");
     btn.prop("disabled", true).html('<span class="fmSpin"></span>' + esc(t("settingUp")));
-    /* new fhempy devices use the local fhempy on their own */
-    var cmd = "define " + name + " fhempy " + m.id + (args.length ? " " + args.join(" ") : "");
+    var def = name + " fhempy " + m.id + (args.length ? " " + args.join(" ") : "");
+    var peer = $("#fmServer").val() || "";
+    /* new fhempy devices use the local fhempy on their own. FHEM loads
+       10_fhempy.pm with the first fhempy device, it might be this one */
+    var cmd = peer ? '{LoadModule("fhempy");;fhempy_defineOn(' + perlString(peer) + "," + perlString(def) + ")}" : "define " + def;
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
       r = (r || "").replace(/[\r\n]+$/, "");
       if (r !== "") {
@@ -426,15 +459,15 @@
       }
       defined[name] = m.id;
       allNames[name] = 1;
-      done(m, name);
+      done(m, name, peer);
     });
   }
 
-  function done(m, name) {
+  function done(m, name, peer) {
     $("#fhempyModules").html(
       '<div style="text-align:center;padding:10px 0">' + logo(m, true) +
       '<div class="fmOk">✓ ' + esc(t("isSetUp", { t: m.title })) + "</div>" +
-      "<div>" + t("created", { n: esc(name) }) + (m.category == "bt" || m.id == "matter" || m.id == "zigbee2mqtt" ?
+      "<div>" + t(peer ? "createdOn" : "created", { n: esc(name), p: esc(peer) }) + (m.category == "bt" || m.id == "matter" || m.id == "zigbee2mqtt" ?
         esc(t("firstStart")) : ".") + "</div>" +
       '<div style="margin-top:6px;font-size:var(--fs-m,13px)"><a href="' + docs + m.id + '" target="_blank">' + esc(t("whatCan", { t: m.title })) + "</a></div></div>");
     buttons([
@@ -488,7 +521,8 @@
   }
 
   function loadDefined(cb) {
-    var cmd = '{join(",", map {$_.":".InternalVal($_,"FHEMPYTYPE","")} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")}';
+    var cmd = '{join(",", map {$_.":".InternalVal($_,"FHEMPYTYPE","")} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")."|".' +
+      'join(",", map {join(":", $_, InternalVal($_,"localBinding",0) ? 1 : 0, DevIo_IsOpen($defs{$_}) ? 1 : 0, AttrVal($_,"alias","") =~ tr/,:|/ /r)} devspec2array("TYPE=BindingsIo:FILTER=BindingType=fhempy"))}';
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
       var parts = (r || "").replace(/[\r\n]+$/, "").split("|");
       defined = {};
@@ -499,6 +533,10 @@
       });
       (parts[1] || "").split(",").forEach(function (n) { if (n) allNames[n] = 1; });
       if (parts.length > 2) lang = parts[2].toUpperCase() == "DE" ? "DE" : "EN";
+      servers = (parts[3] || "").split(",").map(function (s) {
+        var x = s.split(":");
+        return { name: x[0], local: x[1] == "1", open: x[2] == "1", alias: x[3] || "" };
+      }).filter(function (s) { return s.name && allNames[s.name]; });
       cb();
     });
   }

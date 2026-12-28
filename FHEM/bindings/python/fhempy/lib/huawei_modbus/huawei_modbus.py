@@ -197,6 +197,25 @@ class huawei_modbus(generic.FhemModule):
             rn.ACTIVE_GRID_C_POWER,
         ]
 
+    @staticmethod
+    def energy_readings(values):
+        """readings with the same names and signs for all inverters, the
+        dashboard shows them: W, grid_power is positive while power is bought
+        (the meter of Huawei counts sold power positive)"""
+        result = {}
+        solar = values.get("input_power")
+        meter = values.get("power_meter_active_power")
+        if solar is not None:
+            result["pv_power"] = round(solar)
+        if meter is not None:
+            result["grid_power"] = round(-meter)
+            if values.get("active_power") is not None:
+                # the inverter gives power to the house and the grid
+                result["load_power"] = max(round(values["active_power"] - meter), 0)
+        if values.get("storage_state_of_capacity") is not None:
+            result["battery_soc"] = values["storage_state_of_capacity"]
+        return result
+
     async def update(self):
         data = await self.bridge.batch_update(self._registers())
         if self.bridge.power_meter_type is not None:
@@ -209,6 +228,9 @@ class huawei_modbus(generic.FhemModule):
         try:
             for key in data:
                 await fhem.readingsBulkUpdateIfChanged(self.hash, key, data[key].value)
+            values = {str(key): data[key].value for key in data}
+            for reading, value in self.energy_readings(values).items():
+                await fhem.readingsBulkUpdateIfChanged(self.hash, reading, value)
             state = "online"
             if "active_power" in data:
                 state = f"{data['active_power'].value} W"

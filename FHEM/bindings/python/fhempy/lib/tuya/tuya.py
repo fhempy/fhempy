@@ -3,13 +3,12 @@ import asyncio
 import functools
 import html
 import json
-import re
 import time
 
 import tinytuya as tt
 
 from .. import fhem, generic, utils
-from . import broadcast, mappings
+from . import broadcast, mappings, poll_schedule
 
 
 class TuyaCloudError(Exception):
@@ -231,7 +230,7 @@ class tuya(generic.FhemModule):
         dp_conf = {}
         for attr_name in self.__dict__:
             if attr_name.find("_attr_dp_") != -1:
-                dp_id = re.search(r"\d+$", attr_name)[0]
+                dp_id = attr_name.rpartition("_")[2]
                 dp_conf[dp_id] = self.__dict__[attr_name]
                 for fct in self.tuya_spec_functions:
                     if fct["code"] == dp_conf[dp_id]:
@@ -728,17 +727,30 @@ class tuya(generic.FhemModule):
             self._update_dps_task = self.create_async_task(self._update_dps_loop())
 
     async def _update_dps_loop(self):
-        while True:
-            await asyncio.sleep(self._attr_update_interval)
-            monitor = self._monitor
-            device = self._tt_device
-            if monitor is None or device is None:
-                return
-            if not self._connected:
-                # the monitor would drop the command and log a warning
-                continue
-            # changed values are pushed by the device and handled by the monitor
-            monitor.command(device, "updatedps", self._update_dps)
+        loop = asyncio.get_running_loop()
+        interval = self._attr_update_interval
+        # not all devices at the same time
+        slot = poll_schedule.acquire()
+        try:
+            due = poll_schedule.next_time(slot, interval, loop.time())
+            while True:
+                await asyncio.sleep(due - loop.time())
+                due += interval
+                if due <= loop.time():
+                    # fhempy was busy or the system asleep
+                    due = poll_schedule.next_time(slot, interval, loop.time())
+                monitor = self._monitor
+                device = self._tt_device
+                if monitor is None or device is None:
+                    return
+                if not self._connected:
+                    # the monitor would drop the command and log a warning
+                    continue
+                # changed values are pushed by the device and handled by the
+                # monitor
+                monitor.command(device, "updatedps", self._update_dps)
+        finally:
+            poll_schedule.release(slot)
 
     async def set_attr_update_interval(self, hash):
         self._start_update_dps_loop()

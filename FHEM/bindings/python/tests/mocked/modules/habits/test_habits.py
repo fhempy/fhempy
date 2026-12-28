@@ -10,6 +10,7 @@ from fhempy.lib import fhem
 from fhempy.lib.habits import conditions, importer, model, stats
 from fhempy.lib.habits import habits as habits_module
 from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
+from fhempy.lib.habits.history import History
 from fhempy.lib.habits.miner import (
     Miner,
     Rule,
@@ -429,6 +430,16 @@ def test_busy_reading_is_kept_for_old_observations():
     assert 5 <= condition["v"] < 900
 
 
+def test_times_of_observations_are_kept_up_to_date():
+    m = make_miner()
+    assert m._pinned_times() == []
+    for day in range(4):
+        noon(m, day)
+        evening(m, day)
+    expected = {o[2] for r in m.rules.values() for o in r.observations}
+    assert m._pinned_times() == sorted(expected)
+
+
 def test_store_keeps_series_and_rules(tmp_path):
     m = make_miner()
     for day in range(5):
@@ -436,11 +447,16 @@ def test_store_keeps_series_and_rules(tmp_path):
         evening(m, day)
     store = Store(str(tmp_path / "habits" / "habits.db"))
     store.open()
-    store.write(m.history.take_changes(), m.to_json())
-    # thinned out values are deleted in the database too
+    assert not store.merge_due()
+    cleared, inserted = m.history.take_changes()
+    assert cleared
+    store.write(inserted, m.to_json(), m.history.snapshot())
+    # thinned out values are left out when they are loaded
     for i in range(500):
         m.handle_event(START + 6 * 86400 + i * 60, "power", "power", str(i * 10))
-    store.write(m.history.take_changes())
+    cleared, inserted = m.history.take_changes()
+    assert not cleared and inserted
+    store.write(inserted)
     store.close()
 
     store = Store(str(tmp_path / "habits" / "habits.db"))
@@ -757,6 +773,8 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
                 [[f"{t + 3599:.3f}", "light", "off", "user", "FHEMWEB"]],
             ],
         )
+    # the analysis runs in the background
+    await module._evaluation
     assert mock_fhem.readings["hb"]["suggestions"] >= 1
     text = await module.Get(hash, ["hb", "suggestions"], {})
     assert "When Hallway motion: motion on" in text
@@ -816,6 +834,52 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
     store.close()
     assert rows
     assert any(r["status"] == "accepted" for r in saved["rules"])
+
+
+def test_store_sorts_the_new_values_once_a_day(tmp_path, monkeypatch):
+    """Sorting every value into the table of the series right away wrote more
+    than a gigabyte a day"""
+    history = History()
+    store = Store(str(tmp_path / "habits.db"))
+    store.open()
+
+    def count(table):
+        return store._db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+
+    history.take_changes()
+    for i in range(500):
+        history.record("power:power", START + i, float(1000 * (i % 7)))
+        history.record("lamp:state", START + i, "on" if i % 2 else "off")
+    store.write(history.take_changes()[1])
+    assert (count("series"), count("pending")) == (0, 1000)
+    now = time.time()
+    monkeypatch.setattr("time.time", lambda: now + 86401)
+    assert store.merge_due()
+    history.record("power:power", START + 500, 12345.0)
+    inserted = history.take_changes()[1]
+    store.write(inserted, None, history.snapshot())
+    assert not store.merge_due()
+    assert (count("series"), count("pending")) == (history.total, 0)
+    store.close()
+
+    store.open()
+    assert not store.merge_due()
+    _, rows = store.load()
+    store.close()
+    loaded = History()
+    loaded.load_rows(rows)
+    assert loaded.series == history.series
+
+
+def test_series_stored_too_long_are_thinned_out_when_loaded():
+    pins = [START + 3]
+    history = History(lambda: pins)
+    history.load_rows([("power:power", START + i, float(i * 10)) for i in range(5000)])
+    times, values = history.series["power:power"]
+    assert len(times) == 400 == history.total
+    # still known: the value of the observation
+    assert history.at(START + 3)["power:power"] == 30.0
+    assert values[-1] == 49990.0
 
 
 def test_parse_logged_events():
@@ -1527,6 +1591,38 @@ def test_evaluation_continues_in_the_next_rounds(monkeypatch):
     assert not m._eval_queue
     rules = event_suggestions(m)
     assert [r.key for r in rules] == ["event|motion|motion|on|>|light|on"]
+
+
+def test_evaluation_in_the_background_suggests_the_same():
+    m = make_miner()
+    m.background = True
+    for day in range(5):
+        noon(m, day)
+        evening(m, day)
+        # nothing is analysed by advance() and no timer is needed for it
+        assert m.has_evaluations() and not event_suggestions(m)
+        while (job := m.next_evaluation()) is not None:
+            group, rule = job
+            m.finish_evaluation(group, rule, m.analyse(rule, START + day * 86400))
+        if event_suggestions(m):
+            break
+    assert [r.key for r in event_suggestions(m)] == [
+        "event|motion|motion|on|>|light|on"
+    ]
+
+
+def test_background_result_of_a_changed_rule_is_dropped():
+    """a new observation while the rule is analysed: analysed again"""
+    m = make_miner()
+    m.background = True
+    for day in range(4):
+        noon(m, day)
+        evening(m, day)
+    group, rule = m.next_evaluation()
+    m._evaluate_soon([rule], START + 5 * 86400)
+    m.finish_evaluation(group, rule, m.analyse(rule, START + 5 * 86400))
+    assert all(item[0] is not rule for item in group["items"])
+    assert rule.key in group["rules"]
 
 
 def test_history_drop_keeps_pinned_values_fast():

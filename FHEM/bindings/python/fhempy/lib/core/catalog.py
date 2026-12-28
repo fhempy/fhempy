@@ -45,6 +45,15 @@ DEFAULT_MAX_AGE = 300
 # answered no other command of fhempy, and the big answer could fill the
 # socket buffer. Between the parts FHEM serves the other commands.
 CHUNK_SIZE = 30
+# Perl code for the set commands of the device $d with the hash $h. FileLog looks
+# through all devices for the choices of "absorb", each time it is asked: with
+# many FileLogs this took longer than all other devices together. The commands
+# are always the same, so it isn't asked (same code in www/fhempy/fresh_ui.js).
+SETS = (
+    "($h->{TYPE} ne 'FileLog' ? (getAllSets($d) // '')"
+    " : ($h->{REGEXP} // '') =~ /^(?:fakelog|\\Q$d\\E)$/ ? 'clear:noArg'"
+    " : 'absorb addRegexpPart clear:noArg removeRegexpPart reopen:noArg')"
+)
 # Perl code which returns the names of all devices for the catalog
 NAMES_CMD = (
     "my $catalog_names = 1;; to_json([grep { my $h = $defs{$_};; "
@@ -70,7 +79,7 @@ def perl(names=None):
         " FHEMPYTYPE => ($h->{FHEMPYTYPE} // ''), STATE => ($h->{STATE} // ''),"
         " IODev => (ref($h->{IODev}) eq 'HASH' ? ($h->{IODev}{NAME} // '') : ''),"
         " readings => \\%rd,"
-        " sets => (getAllSets($d) // ''), gets => (getAllGets($d) // ''),"
+        " sets => " + SETS + ", gets => (getAllGets($d) // ''),"
         " attrlist => (getAllAttr($d) // ''),"
         " attrs => { map { $_ => AttrVal($d, $_, '') } @a } } }"
         " to_json(\\%r)"

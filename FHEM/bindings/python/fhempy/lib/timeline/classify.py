@@ -194,7 +194,7 @@ _WINDOW_RE = re.compile(r"^(window|window_?open|window_?detection)$", re.IGNOREC
 # value of a reading which only repeats a set command ("set desired-temp 20")
 _COMMAND_ECHO_RE = re.compile(r"^set[ _]", re.IGNORECASE)
 
-_NUMBER_RE = re.compile(r"^\s*(-?\d+(?:[.,]\d+)?)\s*(\S{0,6})\s*$")
+_NUMBER_RE = re.compile(r"(-?\d+(?:[.,]\d+)?)\s*(\S{0,6})")
 _SECURITY_WORDS = (
     "tür",
     "door",
@@ -212,7 +212,7 @@ _ENERGY_WORDS = ("plug", "steckdose", "outlet", "socket", "zappi", "wallbox")
 
 def number(value):
     """value as float, also with unit ("21.5 °C"), None if not numeric"""
-    match = _NUMBER_RE.match(str(value))
+    match = _NUMBER_RE.fullmatch(str(value).strip())
     if not match:
         return None
     try:

@@ -1,5 +1,7 @@
 import asyncio
 import datetime
+import math
+import re
 
 from tibber import Tibber
 from tibber.exceptions import InvalidLoginError
@@ -7,11 +9,67 @@ from tibber.exceptions import InvalidLoginError
 from .. import fhem, generic, utils
 
 
+def price_slots(price_total):
+    """[(start, end, price)] sorted by time, Tibber sends a price per quarter
+    of an hour (or per hour)"""
+    prices = sorted(
+        (datetime.datetime.fromisoformat(start), price)
+        for start, price in price_total.items()
+    )
+    lengths = [b[0] - a[0] for a, b in zip(prices, prices[1:])]
+    length = min(lengths, default=datetime.timedelta(hours=1))
+    return [(start, start + length, price) for start, price in prices]
+
+
+def hourly_slots(slots):
+    """the same with the average price of each hour"""
+    hours = {}
+    for start, _, price in slots:
+        hour = start.replace(minute=0, second=0, microsecond=0)
+        hours.setdefault(hour, []).append(price)
+    return [
+        (hour, hour + datetime.timedelta(hours=1), round(sum(p) / len(p), 4))
+        for hour, p in sorted(hours.items())
+    ]
+
+
+def best_window(slots, duration, now, until=None, highest=False):
+    """(start, end, average price) of the cheapest (highest: most expensive)
+    time of this duration which isn't over and has no gap, None if there is
+    none. The current slot counts, like "start right now"."""
+    slots = [
+        s for s in slots if s[1] > now and (until is None or s[1] <= until)
+    ]
+    if not slots:
+        return None
+    count = max(1, math.ceil(duration / (slots[0][1] - slots[0][0])))
+    windows = []
+    for index in range(len(slots) - count + 1):
+        window = slots[index : index + count]
+        if window[-1][1] - window[0][0] != (window[0][1] - window[0][0]) * count:
+            # prices are missing in between
+            continue
+        price = sum(s[2] for s in window) / count
+        windows.append((window[0][0], window[-1][1], round(price, 4)))
+    if not windows:
+        return None
+    # the first one if several have the same price
+    return (max if highest else min)(windows, key=lambda w: w[2])
+
+
+def _local(value):
+    """a time as FHEM shows it, in the time zone of the system"""
+    if isinstance(value, datetime.datetime):
+        return value.astimezone().replace(tzinfo=None)
+    return value
+
+
 class tibber(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self._errors = utils.ErrorLogger(logger)
         self.tibber_connection = None
+        self._home = None
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -26,6 +84,21 @@ class tibber(generic.FhemModule):
             }
         }
         await self.set_attr_config(attr_config)
+
+        set_config = {
+            "cheapest_window": {
+                "args": ["hours", "until"],
+                "argsh": ["hours", "until"],
+                "params": {
+                    "hours": {"format": "float", "optional": False},
+                    "until": {"optional": True, "default": ""},
+                },
+                "help": "Look for the cheapest time for a duration in hours, "
+                "optional until HH:MM, e.g. 3 07:00. The result is in the "
+                "readings cheapest_window_start, _end and _price.",
+            }
+        }
+        await self.set_set_config(set_config)
 
         if len(args) != 4:
             return "Usage: define mytibber fhempy tibber TOKEN"
@@ -68,6 +141,7 @@ class tibber(generic.FhemModule):
             await asyncio.sleep(self._attr_interval)
 
         await fhem.readingsSingleUpdate(self.hash, "state", "connected", 1)
+        self._home = home
         await self.update_home_data(home)
 
     async def _connect(self):
@@ -126,11 +200,17 @@ class tibber(generic.FhemModule):
     async def update_rt_data(self, data):
         await fhem.readingsBeginUpdate(self.hash)
         try:
-            for name in data:
-                await fhem.readingsBulkUpdate(self.hash, "rt_" + name, data[name])
+            # a message every few seconds with 24 values, most of them didn't
+            # change: no event for them. The meter sends some values only in
+            # some messages, they are None in the others.
+            for name, value in data.items():
+                if value is not None:
+                    await fhem.readingsBulkUpdateIfChanged(
+                        self.hash, "rt_" + name, value
+                    )
             # additional total consumption / production reading
             if data.get("power") is not None and data.get("powerProduction") is not None:
-                await fhem.readingsBulkUpdate(
+                await fhem.readingsBulkUpdateIfChanged(
                     self.hash, "rt_powerNet", data["power"] - data["powerProduction"]
                 )
             self._errors.success(key="realtime")
@@ -144,7 +224,6 @@ class tibber(generic.FhemModule):
             await home.rt_subscribe(self._rt_callback)
 
         self.create_async_task(self.update_current_price_data())
-        self.create_async_task(self.update_prices_forPeriods())
 
         while True:
             try:
@@ -176,25 +255,25 @@ class tibber(generic.FhemModule):
                     new_key = f'{day_key}_{hour.zfill(2)}00'
 
                     # Assigning the value to the new key in the new dictionary
-                    await fhem.readingsBulkUpdate(self.hash, new_key, value)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, new_key, value)
 
-                await fhem.readingsBulkUpdate(self.hash, "address", home.address1)
-                await fhem.readingsBulkUpdate(
+                await fhem.readingsBulkUpdateIfChanged(self.hash, "address", home.address1)
+                await fhem.readingsBulkUpdateIfChanged(
                     self.hash, "has_active_subscription", home.has_active_subscription
                 )
-                await fhem.readingsBulkUpdate(
+                await fhem.readingsBulkUpdateIfChanged(
                     self.hash, "has_production", home.has_production
                 )
-                await fhem.readingsBulkUpdate(
+                await fhem.readingsBulkUpdateIfChanged(
                     self.hash,
                     "has_real_time_consumption",
                     home.has_real_time_consumption,
                 )
-                await fhem.readingsBulkUpdate(self.hash, "home_id", home.home_id)
-                await fhem.readingsBulkUpdate(self.hash, "month_cons", home.month_cons)
-                await fhem.readingsBulkUpdate(self.hash, "month_cost", home.month_cost)
-                await fhem.readingsBulkUpdate(self.hash, "home_name", home.name)
-                await fhem.readingsBulkUpdate(self.hash, "peak_hour", home.peak_hour)
+                await fhem.readingsBulkUpdateIfChanged(self.hash, "home_id", home.home_id)
+                await fhem.readingsBulkUpdateIfChanged(self.hash, "month_cons", home.month_cons)
+                await fhem.readingsBulkUpdateIfChanged(self.hash, "month_cost", home.month_cost)
+                await fhem.readingsBulkUpdateIfChanged(self.hash, "home_name", home.name)
+                await fhem.readingsBulkUpdateIfChanged(self.hash, "peak_hour", home.peak_hour)
 
                 
             except Exception:
@@ -216,7 +295,7 @@ class tibber(generic.FhemModule):
                 Exception: If there is an error updating the data from Tibber API or updating the readings in FHEM.
 
             """
-            home = self.tibber_connection.get_homes()[0]
+            home = self._home
             
             while True:
                 try:
@@ -239,24 +318,24 @@ class tibber(generic.FhemModule):
                     ]["priceInfo"]["current"]
 
                     # price info
-                    await fhem.readingsBulkUpdate(
+                    await fhem.readingsBulkUpdateIfChanged(
                         self.hash, "current_price_energy", current_price_info["energy"]
                     )
-                    await fhem.readingsBulkUpdate(
+                    await fhem.readingsBulkUpdateIfChanged(
                         self.hash, "current_price_tax", current_price_info["tax"]
                     )
-                    await fhem.readingsBulkUpdate(
+                    await fhem.readingsBulkUpdateIfChanged(
                         self.hash, "current_price_total", current_price_info["total"]
                     )
-                    await fhem.readingsBulkUpdate(
+                    await fhem.readingsBulkUpdateIfChanged(
                         self.hash,
                         "current_price_startsat",
                         current_price_info["startsAt"],
                     )
-                    await fhem.readingsBulkUpdate(
+                    await fhem.readingsBulkUpdateIfChanged(
                         self.hash, "current_price_level", current_price_info["level"]
                     )
-                    await fhem.readingsBulkUpdate(
+                    await fhem.readingsBulkUpdateIfChanged(
                         self.hash, "current_price_rank", rank
                     )
 
@@ -266,6 +345,14 @@ class tibber(generic.FhemModule):
                 else:
                     self._errors.success(key="price_readings")
                 await fhem.readingsEndUpdate(self.hash, 1)
+
+                try:
+                    await self.update_best_times(home)
+                    self._errors.success(key="periods_readings")
+                except Exception:
+                    self._errors.failed(
+                        "Failed to update the cheapest times", key="periods_readings"
+                    )
                 
                 #  update readings every quarter hour to fetch new current_* data
                 now = datetime.datetime.now()
@@ -279,90 +366,70 @@ class tibber(generic.FhemModule):
                 await self.tibber_connection.close_connection()
             except Exception:
                 self.logger.exception("Failed to close Tibber connection")
-    
-    async def update_prices_forPeriods(self):
-            """
-            Updates the price information for different periods and stores the results in FHEM readings.
 
-            This method retrieves the price information for different periods from the Tibber API and calculates
-            the periods with the lowest and highest prices. It then updates the corresponding readings in FHEM.
+    async def set_cheapest_window(self, hash, params):
+        hours = params["hours"]
+        until = str(params["until"] or "")
+        if not 0 < hours <= 24:
+            return "hours has to be more than 0 and not more than 24"
+        slots = price_slots(self._home.price_total) if self._home else []
+        now = datetime.datetime.now().astimezone()
+        # an "at" can't start in the past
+        slots = [s for s in slots if s[0] >= now]
+        limit = None
+        if until:
+            match = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", until)
+            if match is None:
+                return "until has to be a time like 07:00"
+            limit = now.replace(
+                hour=int(match[1]), minute=int(match[2]), second=0, microsecond=0
+            )
+            if limit <= now:
+                limit += datetime.timedelta(days=1)
+        window = best_window(slots, datetime.timedelta(hours=hours), now, limit)
+        if window is None:
+            return f"No prices known for {hours:g} hours" + (
+                f" until {until}" if until else ""
+            )
+        await fhem.readingsBeginUpdate(self.hash)
+        try:
+            for name, value in zip(("start", "end", "price"), window):
+                await fhem.readingsBulkUpdate(
+                    self.hash, f"cheapest_window_{name}", _local(value)
+                )
+        finally:
+            await fhem.readingsEndUpdate(self.hash, 1)
 
-            Raises:
-                Exception: If there is an error updating the data from Tibber or updating the readings in FHEM.
-
-            """
-            home = self.tibber_connection.get_homes()[0]
-            
-            while True:
-                try:
-                    await home.update_info()
-                except Exception:
-                    self._errors.failed(
-                        "Failed to update data from tibber, retrying in the background",
-                        key="periods",
+    async def update_best_times(self, home):
+        """the cheapest and most expensive hours from now on"""
+        now = datetime.datetime.now().astimezone()
+        hours = hourly_slots(price_slots(home.price_total))
+        today = [s for s in hours if s[0].astimezone().date() == now.date()]
+        await fhem.readingsBeginUpdate(self.hash)
+        try:
+            for word, highest in (("cheapest", False), ("highest", True)):
+                for name, slots, length, with_price in (
+                    ("today", today, 1, True),
+                    ("total", hours, 1, True),
+                    ("3h_window", hours, 3, False),
+                    ("2h_window", hours, 2, False),
+                ):
+                    window = best_window(
+                        slots,
+                        datetime.timedelta(hours=length),
+                        now,
+                        highest=highest,
                     )
-                    await self._errors.wait(60, key="periods")
-                    continue
-                self._errors.success(key="periods")
-
-                await fhem.readingsBeginUpdate(self.hash)
-                try:
-
-                    hourly_prices = self._hourly_prices(home)
-                    time_list = list(hourly_prices.keys())
-                    price_list = list(hourly_prices.values())
-                    now = datetime.datetime.now()
-
-                    # find the index of the element with lowest price today
-                    cheapest_price_idx_today = price_list.index(min(price_list[now.hour:24]))    
-
-                    # find the index of the element with lowest price 
-                    cheapest_price_idx_total = price_list.index(min(price_list[now.hour:]))
-
-                    # find 3h window with lowest price
-                    cheapest_price_3h_idx = min(range(now.hour, len(price_list) - 3), key=lambda i: sum(price_list[i:i+3]))
-                    
-
-                    #find 2h window with lowest price
-                    cheapest_price_2h_idx = min(range(now.hour, len(price_list) - 2), key=lambda i: sum(price_list[i:i+2]))
-                
-                    # find the index of the element with highest price today
-                    highest_price_idx_today = price_list.index(max(price_list[now.hour:24])) 
-
-                    # find the index of the element with highest price 
-                    highest_price_idx_total = price_list.index(max(price_list[now.hour:]))    
-
-                    # find 3h window with highest price
-                    highest_price_3h_idx = max(range(now.hour, len(price_list) - 3), key=lambda i: sum(price_list[i:i+3]))
-
-                    #find 2h window with highest price
-                    highest_price_2h = max(range(now.hour, len(price_list) - 2), key=lambda i: sum(price_list[i:i+2]))
-
-                    # update readings
-
-                    await fhem.readingsBulkUpdate(self.hash, "cheapest_price_today", price_list[cheapest_price_idx_today])
-                    await fhem.readingsBulkUpdate(self.hash, "cheapest_price_total", price_list[cheapest_price_idx_total])
-                    await fhem.readingsBulkUpdate(self.hash, "cheapest_price_today_startsAt", datetime.datetime.fromisoformat(time_list[cheapest_price_idx_today]))  
-                    await fhem.readingsBulkUpdate(self.hash, "cheapest_price_total_startsAt", datetime.datetime.fromisoformat(time_list[cheapest_price_idx_total]))
-                    await fhem.readingsBulkUpdate(self.hash, "cheapest_price_3h_window_startsAt", datetime.datetime.fromisoformat(time_list[cheapest_price_3h_idx]))
-                    await fhem.readingsBulkUpdate(self.hash, "cheapest_price_2h_window_startsAt", datetime.datetime.fromisoformat(time_list[cheapest_price_2h_idx]))
-                    await fhem.readingsBulkUpdate(self.hash, "highest_price_today", price_list[highest_price_idx_today])
-                    await fhem.readingsBulkUpdate(self.hash, "highest_price_total", price_list[highest_price_idx_total])    
-                    await fhem.readingsBulkUpdate(self.hash, "highest_price_today_startsAt", datetime.datetime.fromisoformat(time_list[highest_price_idx_today]))
-                    await fhem.readingsBulkUpdate(self.hash, "highest_price_total_startsAt", datetime.datetime.fromisoformat(time_list[highest_price_idx_total]))
-                    await fhem.readingsBulkUpdate(self.hash, "highest_price_3h_window_startsAt", datetime.datetime.fromisoformat(time_list[highest_price_3h_idx]))
-                    await fhem.readingsBulkUpdate(self.hash, "highest_price_2h_window_startsAt", datetime.datetime.fromisoformat(time_list[highest_price_2h]))
-
-
-                
-                except Exception:
-                    self._errors.failed("Failed to update readings", key="periods_readings")
-                else:
-                    self._errors.success(key="periods_readings")
-                
-                await fhem.readingsEndUpdate(self.hash, 1)
-                # get remaining seconds until next full hour
-                now = datetime.datetime.now()
-                remaining_seconds = 3600 - (now.minute * 60 + now.second)
-                await asyncio.sleep(remaining_seconds+5)
-
+                    if window is None:
+                        # e.g. late in the evening, tomorrow isn't known yet
+                        continue
+                    reading = f"{word}_price_{name}"
+                    if with_price:
+                        await fhem.readingsBulkUpdateIfChanged(
+                            self.hash, reading, window[2]
+                        )
+                    await fhem.readingsBulkUpdateIfChanged(
+                        self.hash, f"{reading}_startsAt", _local(window[0])
+                    )
+        finally:
+            await fhem.readingsEndUpdate(self.hash, 1)

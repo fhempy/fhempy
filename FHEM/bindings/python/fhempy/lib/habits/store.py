@@ -1,17 +1,28 @@
-"""SQLite database of habits: the time series of all readings (each change
-is written once, no rewrite of everything) and the learned rules."""
+"""SQLite database of habits: the time series of all readings and the
+learned rules.
+
+New values are only appended to the table pending. Sorting each of them into
+the table series right away rewrote a page of the database per reading, more
+than a gigabyte a day on a busy FHEM. So series is written once a day, from
+the snapshot of the history, which also leaves out the values dropped since."""
 
 import json
 import os
 import sqlite3
 import threading
+import time
 
 SCHEMA = (
     # value has no type: numbers stay numbers, texts stay texts
     "CREATE TABLE IF NOT EXISTS series (name TEXT NOT NULL, t REAL NOT NULL,"
     " value, PRIMARY KEY (name, t)) WITHOUT ROWID",
+    "CREATE TABLE IF NOT EXISTS pending (name TEXT NOT NULL, t REAL NOT NULL, value)",
     "CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)",
 )
+
+
+# the series are sorted into their table this often
+MERGE_SECONDS = 86400
 
 
 class Store:
@@ -19,6 +30,8 @@ class Store:
         self.path = path
         self._db = None
         self._lock = threading.Lock()
+        # time of the last snapshot
+        self._merged = 0.0
 
     def open(self):
         if self.path != ":memory:":
@@ -30,7 +43,25 @@ class Store:
             self._db.execute("PRAGMA synchronous=NORMAL")
             for statement in SCHEMA:
                 self._db.execute(statement)
+            row = self._db.execute(
+                "SELECT value FROM state WHERE key = 'merged'"
+            ).fetchone()
+            if row is None:
+                self._set_merged(time.time())
+            else:
+                self._merged = float(row[0])
             self._db.commit()
+
+    def _set_merged(self, now):
+        self._merged = now
+        self._db.execute(
+            "INSERT OR REPLACE INTO state (key, value) VALUES ('merged', ?)",
+            (str(now),),
+        )
+
+    def merge_due(self):
+        # abs: the clock may have been wrong
+        return abs(time.time() - self._merged) >= MERGE_SECONDS
 
     def close(self):
         with self._lock:
@@ -45,32 +76,42 @@ class Store:
                 "SELECT value FROM state WHERE key = 'miner'"
             ).fetchone()
             rows = self._db.execute(
-                "SELECT name, t, value FROM series ORDER BY name, t"
+                "SELECT name, t, value FROM series UNION ALL"
+                " SELECT name, t, value FROM pending ORDER BY name, t"
             ).fetchall()
         state = json.loads(row[0]) if row else None
         return state, rows
 
-    def write(self, changes, state=None):
-        """changes of the history (cleared, inserted, deleted), state: the
-        learned rules (json) or None if unchanged"""
-        cleared, inserted, deleted = changes
+    def write(self, inserted, state=None, series=None):
+        """inserted: new values (name, time, value), state: the learned rules
+        (json) or None if unchanged, series: History.snapshot(), replaces
+        everything stored and includes the new values"""
         with self._lock:
             db = self._db
             if db is None:
                 return
-            if cleared:
-                db.execute("DELETE FROM series")
-            db.executemany("DELETE FROM series WHERE name = ? AND t = ?", deleted)
-            # times only grow: a value deleted in the same batch was never
-            # written
-            gone = set(deleted)
-            db.executemany(
-                "INSERT OR REPLACE INTO series (name, t, value) VALUES (?, ?, ?)",
-                [row for row in inserted if (row[0], row[1]) not in gone],
-            )
-            if state is not None:
-                db.execute(
-                    "INSERT OR REPLACE INTO state (key, value) VALUES ('miner', ?)",
-                    (json.dumps(state, separators=(",", ":")),),
-                )
-            db.commit()
+            # all or nothing, also when the disk is full
+            with db:
+                if series is None:
+                    db.executemany(
+                        "INSERT INTO pending (name, t, value) VALUES (?, ?, ?)",
+                        inserted,
+                    )
+                else:
+                    db.execute("DELETE FROM series")
+                    db.execute("DELETE FROM pending")
+                    db.executemany(
+                        "INSERT INTO series (name, t, value) VALUES (?, ?, ?)",
+                        (
+                            (name, t, value)
+                            for name, times, values in series
+                            for t, value in zip(times, values)
+                        ),
+                    )
+                    self._set_merged(time.time())
+                if state is not None:
+                    db.execute(
+                        "INSERT OR REPLACE INTO state (key, value)"
+                        " VALUES ('miner', ?)",
+                        (json.dumps(state, separators=(",", ":")),),
+                    )

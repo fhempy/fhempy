@@ -6,7 +6,7 @@ use Test2::V0;
 our %defs;
 
 InternalTimer(time()+0.5, sub {
-	plan(4);
+	plan(5);
 
 	my $deviceName = q[fhempy_readings];
 	CommandDefine(undef, qq[$deviceName BindingsIo 10.33.11.29:15733 fhempy]);
@@ -54,6 +54,16 @@ InternalTimer(time()+0.5, sub {
 		my $raw = q[{"msgtype":"command","awaitId":9,"NAME":"no_such_dev","trigger":1,"readings":[["a","1",null,0]]}];
 		BindingsIo_processCommand($hash, BindingsIo_decodeJson($raw));
 		is (BindingsIo_decodeJson($replies[-1])->{error}, 0, q[no error]);
+	};
+
+	subtest 'readings without reply' => sub {
+		plan(3);
+		my $count = @replies;
+		my $raw = q[{"msgtype":"command","noreply":1,"NAME":"readings_dev","trigger":1,"readings":[["humidity","40",null,0],["temperature","22",null,1]]}];
+		BindingsIo_processCommand($hash, BindingsIo_decodeJson($raw));
+		is (ReadingsVal("readings_dev", "humidity", ""), q[40], q[reading set]);
+		is (ReadingsVal("readings_dev", "temperature", ""), q[22], q[ifchanged reading set]);
+		is (scalar(@replies), $count, q[no reply sent]);
 	};
 
 	RemoveInternalTimer($hash);

@@ -8,16 +8,18 @@ function fhempyStart(device) {
       title: "Erste Schritte", sub: "{h} von {n} erledigt", allDone: "Alles eingerichtet",
       allDoneSub: "Du kannst diese Checkliste jetzt löschen oder als Übersicht behalten.",
       setup: "Einrichten", open: "Öffnen", skip: "Überspringen", unskip: "Doch einrichten",
-      done: "Erledigt", skipped: "Übersprungen", de: "Deutsch", en: "English", loading: "Lade …"
+      done: "Erledigt", skipped: "Übersprungen", de: "Deutsch", en: "English", loading: "Lade …",
+      noAnswer: "FHEM oder fhempy ist gerade beschäftigt und hat nicht geantwortet. Bitte die Seite in einer Minute neu laden."
     },
     EN: {
       title: "Getting started", sub: "{h} of {n} done", allDone: "All set up",
       allDoneSub: "You can delete this checklist now or keep it as an overview.",
       setup: "Set up", open: "Open", skip: "Skip", unskip: "Set up after all",
-      done: "Done", skipped: "Skipped", de: "Deutsch", en: "English", loading: "Loading …"
+      done: "Done", skipped: "Skipped", de: "Deutsch", en: "English", loading: "Loading …",
+      noAnswer: "FHEM or fhempy is busy and didn't answer. Please reload the page in a minute."
     }
   };
-  var root = $("#fhempyStart"), lang = "EN", data = null, timer = null;
+  var root = $("#fhempyStart"), lang = /^de/i.test(navigator.language || "") ? "DE" : "EN", data = null, timer = null;
 
   function tr(k, v) { return (T[lang][k] || k).replace(/\{(\w)\}/g, function (m, x) { return v && v[x] !== undefined ? v[x] : m; }); }
   function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html(); }
@@ -44,9 +46,21 @@ function fhempyStart(device) {
       "</style>");
   }
 
-  function load() {
+  // FHEM answers empty when fhempy didn't answer in time (e.g. right after a
+  // start): ask again, then say so instead of showing an empty page
+  function load(tries) {
+    tries = tries || 0;
     cmd("get " + device + " status", function (r) {
-      try { data = JSON.parse(r); } catch (e) { root.html("<div>" + esc(r) + "</div>"); return; }
+      try { data = JSON.parse(r); } catch (e) {
+        var text = String(r || "").trim();
+        if (!text && tries < 5) {
+          clearTimeout(timer);
+          timer = setTimeout(function () { load(tries + 1); }, 1000 * (tries + 1));
+          return;
+        }
+        root.html("<div>" + esc(text || tr("noAnswer")) + "</div>");
+        return;
+      }
       lang = data.lang === "DE" ? "DE" : "EN";
       show();
     });
@@ -54,7 +68,7 @@ function fhempyStart(device) {
   /* set answers which take a while come back empty: ask again shortly */
   function reloadSoon(ms) {
     clearTimeout(timer);
-    timer = setTimeout(load, ms || 600);
+    timer = setTimeout(function () { load(); }, ms || 600);
   }
 
   function actions(s) {
@@ -124,6 +138,6 @@ function fhempyStart(device) {
     });
   }
 
-  root.html("<div>" + esc(T.EN.loading) + "</div>");
+  root.html("<div>" + esc(tr("loading")) + "</div>");
   load();
 }

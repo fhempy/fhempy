@@ -159,7 +159,7 @@ function esc(s) {
   });
 }
 function num(v, d, unit) {
-  if (v === null || v === undefined || isNaN(v)) return "–";
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return "–";
   return Number(v).toFixed(d === undefined ? 1 : d) + (unit || "");
 }
 function width() {
@@ -751,8 +751,11 @@ function wizStart(step) {
 function roomKey(name) {
   var map = {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue"};
   var key = String(name).replace(/[äöüßÄÖÜ]/g, function(c) { return map[c]; })
-    .replace(/[^A-Za-z0-9_]/g, "_").replace(/^_+|_+$/g, "");
-  return key || "room";
+    .replace(/[^A-Za-z0-9_]/g, "_");
+  var from = 0, to = key.length;
+  while (key.charAt(from) === "_") from++;
+  while (to > from && key.charAt(to - 1) === "_") to--;
+  return key.slice(from, to) || "room";
 }
 function excludedText(rooms) {
   return (D.setup.thermostats || []).filter(function(t) { return !rooms[t.name]; })

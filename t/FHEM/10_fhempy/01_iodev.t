@@ -8,7 +8,7 @@ our %modules;
 our %attr;
 
 InternalTimer(time()+0.5, sub {
-	plan(9);
+	plan(17);
 
 	# remote peers are defined before and after the local fhempy server
 	CommandDefine(undef, q[peer_a BindingsIo 10.33.11.27:15733 fhempy]);
@@ -47,6 +47,20 @@ InternalTimer(time()+0.5, sub {
 	CommandDeleteAttr(undef, q[dev IODev]);
 	fhempy_changedIODev($defs{dev});
 	is($defs{dev}{IODev}{NAME}, q[master], q[deleting IODev returns to the local fhempy server]);
+
+	# module installer: define on a peer without starting on the local fhempy
+	@written = ();
+	is(fhempy_defineOn(q[peer_a], q[onpeer fhempy helloworld "a b"]), q[], q[device defined on the peer]);
+	is($defs{onpeer}{IODev}{NAME}, q[peer_a], q[device uses the peer]);
+	is(AttrVal(q[onpeer], q[IODev], q[]), q[peer_a], q[the peer is kept for the next start]);
+	is(\@written, [[q[peer_a], q[onpeer], q[Define]]], q[the device is only sent to the peer, once]);
+	is($defs{onpeer}{DEF}, q[helloworld "a b"], q[arguments are kept]);
+
+	like(fhempy_defineOn(q[nothere], q[other fhempy helloworld]), qr/not a BindingsIo device/, q[unknown peer is rejected]);
+	ok(!defined($defs{other}), q[nothing is defined on an unknown peer]);
+
+	CommandDefine(undef, q[dev2 fhempy helloworld]);
+	is($defs{dev2}{IODev}{NAME}, q[master], q[the next device uses the local fhempy server again]);
 
 	exit(0);
 }, 0);

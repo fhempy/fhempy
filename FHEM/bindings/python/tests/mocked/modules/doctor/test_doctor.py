@@ -284,7 +284,8 @@ async def test_module(mocker, tmp_path, monkeypatch):
         if mock_fhem.readings["doc"].get("state") not in (None, "starting"):
             break
         await asyncio.sleep(0.05)
-    assert events.call_args[0][1] == ["global", "doc"]
+    # the rule with an error too: solved right away
+    assert events.call_args[0][1] == ["di_test", "doc", "global"]
     assert any("$logInform{'doc'}" in c for c in fake.commands)
     data = json.loads(await module.get_findings(hash, {}))
     ids = [f["id"] for f in data["findings"]]
@@ -579,6 +580,7 @@ async def test_errors_in_notification_center(mocker):
     mock_fhem.mock_module(mocker)
     module = doctor(logger)
     module.hash = {"NAME": "doc", "FHEMPYTYPE": "doctor"}
+    mocker.patch.object(module, "save", mocker.AsyncMock())
     sent = []
 
     async def listener(command):
@@ -605,8 +607,16 @@ async def test_errors_in_notification_center(mocker):
         await module.notify_errors([*errors, err(9)], "EN")
         item = notify.pending()["doc:errors"]
         assert item["title"] == "8 errors in FHEM" and item["revision"] != revision
+        # a solved error doesn't bring a dismissed notification back, also
+        # after a restart
+        revision = item["revision"]
+        module._notified = None
+        await module.notify_errors(errors, "EN")
+        item = notify.pending()["doc:errors"]
+        assert item["title"] == "7 errors in FHEM" and item["revision"] == revision
         await module.notify_errors([], "EN")
-        assert sent == ["publish", "publish", "withdraw"]
+        assert sent == ["publish", "publish", "publish", "withdraw"]
+        assert module.notified is None
         assert notify.pending()["doc:errors"] is None
     finally:
         notify.unregister(listener)
@@ -982,3 +992,48 @@ async def test_remove_env_fix(mocker, tmp_path, monkeypatch):
     assert "refs => {map" in last and "names => [grep" in last
     assert_valid_perl(last)
     await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_old_log_errors_leave_the_notification(mocker):
+    mock_fhem.mock_module(mocker)
+    module = doctor(logger)
+    module.hash = {"NAME": "doc", "FHEMPYTYPE": "doctor"}
+    mocker.patch.object(module, "language", mocker.AsyncMock(return_value="EN"))
+    notified = mocker.patch.object(module, "notify_errors", mocker.AsyncMock())
+    now = datetime.datetime.now()
+    old = (now - datetime.timedelta(hours=25)).strftime("%Y-%m-%d %H:%M:%S")
+    new = (now - datetime.timedelta(hours=1)).strftime("%Y.%m.%d %H:%M:%S")
+    await module.add_log([f"{old} 1: Old error\n", f"{new} 1: New error\n"])
+    items = await module.publish()
+    # the page still lists both
+    assert len(items) == 2
+    (errors, _), _ = notified.call_args
+    assert ["New error" in f["title"] for f in errors] == [True]
+
+
+@pytest.mark.asyncio
+async def test_events_of_devices_with_errors(mocker):
+    mock_fhem.mock_module(mocker)
+    set_devices = mocker.patch.object(
+        fhem, "setEventDevices", mocker.AsyncMock(return_value=True)
+    )
+    module = doctor(logger)
+    module.hash = {"NAME": "doc", "FHEMPYTYPE": "doctor"}
+    checked = mocker.patch.object(module, "schedule_check")
+    module.findings = [
+        {"level": "error", "device": "Cloud"},
+        {"level": "warning", "device": "Sensor"},
+        {"level": "error"},
+    ]
+    await module.watch_errors()
+    assert set_devices.call_args.args[1] == ["Cloud", "doc", "global"]
+    await module.handle_event("Cloud", "power", "5")
+    checked.assert_not_called()
+    await module.handle_event("Cloud", "connection", "online")
+    checked.assert_called_once_with(["Cloud"])
+    # solved: not needed any more
+    module.findings = []
+    await module.watch_errors()
+    assert set_devices.call_args.args[1] == ["doc", "global"]
+    assert "Cloud" not in fhem.event_listeners

@@ -14,10 +14,11 @@ def process_exists(pid):
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    # zombies of already stopped processes don't count
+    # already stopped processes don't count: zombies (Z) and those which are
+    # being reaped right now (X)
     try:
         with open(f"/proc/{pid}/stat") as f:
-            return f.read().split()[2] != "Z"
+            return f.read().split()[2] not in ("Z", "X")
     except (FileNotFoundError, ProcessLookupError):
         # process was reaped between kill and open/read
         return False

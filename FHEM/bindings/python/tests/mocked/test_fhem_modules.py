@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -446,3 +447,15 @@ def test_perl_hashes_without_paths(tmp_path):
         check=True,
     )
     assert result.stdout == ""
+
+
+def test_install_script_adds_no_update_source():
+    # FHEM update would install the files of master, not of the running version
+    script = (Path(__file__).parents[5] / "install_fhempy.pl").read_text("utf-8")
+    assert f'"{fhem_modules.CONTROLS_URL}"' in script
+    assert 'fhem("update all $controls", 1)' in script
+    assert "update add" not in script
+
+
+def test_update_hint_works_without_update_source():
+    assert f"update all {fhem_modules.CONTROLS_URL}" in fhem_modules.UPDATE_HINT

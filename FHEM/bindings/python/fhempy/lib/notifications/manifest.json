@@ -7,6 +7,7 @@
     "order": 13,
     "name": "notifications",
     "single": true,
+    "peer": false,
     "icon": "🔔"
   }
 }

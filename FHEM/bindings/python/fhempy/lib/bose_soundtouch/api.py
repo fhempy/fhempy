@@ -55,6 +55,8 @@ BOSE_URLS = {
 # app key of the SoundTouch notification API, the same as FHEM's BOSEST uses
 APP_KEY = "Ml7YGAI9JWjFhU7D348e86JPXtisddBa"
 
+DIALOG_MODE = "AUDIO_MODE_DIALOG"
+
 DEVICE_ID = re.compile(r"^[0-9A-Fa-f]{12}$")
 ACCOUNT_ID = re.compile(r"^\d{1,20}$")
 
@@ -341,6 +343,57 @@ class SoundTouchClient:
 
     async def set_bass(self, value):
         await self.post("/bass", f"<bass>{int(value)}</bass>")
+
+    async def _optional(self, path):
+        """answer of path, None if the speaker doesn't have it"""
+        try:
+            return await self.get(path)
+        except SoundTouchError:
+            return None
+
+    async def tone_controls(self):
+        """(bass, treble) -100 to 100 of soundbars, None on other speakers"""
+        root = await self._optional("/audioproducttonecontrols")
+        if root is None or root.find("bass") is None or root.find("treble") is None:
+            return None
+        return tuple(
+            int(root.find(name).attrib.get("value") or 0) for name in ("bass", "treble")
+        )
+
+    async def set_tone_controls(self, bass, treble):
+        await self.post(
+            "/audioproducttonecontrols",
+            f'<audioproducttonecontrols><bass value="{int(bass)}"/>'
+            f'<treble value="{int(treble)}"/></audioproducttonecontrols>',
+        )
+
+    async def dialog(self):
+        """dialog mode (clearer speech) of soundbars, None on other speakers"""
+        root = await self._optional("/audiodspcontrols")
+        if root is None:
+            return None
+        return root.attrib.get("audiomode") == DIALOG_MODE
+
+    async def set_dialog(self, on):
+        mode = DIALOG_MODE if on else "AUDIO_MODE_NORMAL"
+        await self.post("/audiodspcontrols", f'<audiodspcontrols audiomode="{mode}"/>')
+
+    async def balance(self):
+        """left/right balance of stereo pairs, None on other speakers"""
+        root = await self._optional("/balance")
+        if text(root, "balanceAvailable") != "true":
+            return None
+        return int(text(root, "actualBalance", "0") or 0)
+
+    async def set_balance(self, value):
+        await self.post(
+            "/balance",
+            f"<balance><targetBalance>{int(value)}</targetBalance></balance>",
+        )
+
+    async def play_notification(self):
+        """short tone"""
+        await self.get("/playNotification")
 
     async def capabilities(self):
         """features of the speaker, e.g. {"clockDisplay": True}"""
