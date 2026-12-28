@@ -69,9 +69,7 @@ class Template:
     def render(self, variables=None, parse_result=True, limited=False, **kwargs):
         return self.async_render(variables)
 
-    def async_render(
-        self, variables=None, parse_result=True, limited=False, **kwargs
-    ):
+    def async_render(self, variables=None, parse_result=True, limited=False, **kwargs):
         self.ensure_valid()
         return self.template
 

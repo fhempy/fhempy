@@ -1,27 +1,11 @@
 {
   "requirements": [],
   "installer": {
-    "title": "Home Assistant integration",
+    "title": "Home Assistant integrations",
     "description": "Devices FHEM has no module for: runs integrations of Home Assistant directly in FHEM, without Home Assistant",
     "category": "home",
     "order": 60,
     "name": "ha",
-    "icon": "🧩",
-    "params": [
-      {
-        "label": "Integration",
-        "help": "The page of the new device then asks for the login or address",
-        "options": [
-          "androidtv_remote",
-          "daikin",
-          "ecovacs",
-          "homematicip_cloud",
-          "lg_thinq",
-          "roborock",
-          "tado",
-          "wled"
-        ]
-      }
-    ]
+    "icon": "🧩"
   }
 }

@@ -403,7 +403,9 @@ def _cover(attrs, features):
     if features & 4:
         commands["position"] = _number("set_cover_position", "position", 0, 100, 1)
     if features & 128:
-        commands["tilt"] = _number("set_cover_tilt_position", "tilt_position", 0, 100, 1)
+        commands["tilt"] = _number(
+            "set_cover_tilt_position", "tilt_position", 0, 100, 1
+        )
     return commands
 
 
@@ -517,9 +519,7 @@ def _siren(attrs, features):
             tones = list(tones.values())
         commands["tone"] = _choice("turn_on", "tone", tones)
     if features & 8:
-        commands["volume"] = _number(
-            "turn_on", "volume_level", 0, 100, 1, factor=0.01
-        )
+        commands["volume"] = _number("turn_on", "volume_level", 0, 100, 1, factor=0.01)
     return commands
 
 

@@ -1,8 +1,10 @@
 """Integrations of Home Assistant in FHEM, without Home Assistant.
 
 The unchanged code of an integration runs on a small kernel (kernel/) which
-offers what it expects from Home Assistant. Two kinds of FHEM devices:
+offers what it expects from Home Assistant. Three kinds of FHEM devices:
 
+- define <name> fhempy ha_integration: the integrations to choose from
+  (overview.py)
 - define <name> fhempy ha_integration <integration>: installs and runs it, the
   page shows its setup dialog
 - define <name> fhempy ha_integration <integration> <key>: one device of it,
@@ -11,9 +13,11 @@ offers what it expects from Home Assistant. Two kinds of FHEM devices:
 
 import asyncio
 import functools
+import html
 import json
 import os
 import re
+from urllib.parse import quote
 
 from .. import fhem, generic, utils
 from ..core import notify, page_answers
@@ -26,9 +30,9 @@ from ..home_organizer.home_organizer import (
     read_file,
     write_file,
 )
-from . import installer, process, translation
+from . import installer, overview, process, translation
 
-USAGE = "Usage: define <name> fhempy ha_integration <integration>"
+USAGE = "Usage: define <name> fhempy ha_integration [<integration>]"
 # states arrive one by one, collect them for one update
 COLLECT_TIME = 0.05
 # FHEM waits this long for the result of a set command (s)
@@ -37,17 +41,21 @@ RETRY_INSTALL = 900
 
 # integration -> its FHEM device (Hub)
 _hubs = {}
-# FHEM device -> integration, for Delete which comes after Undefine
+# FHEM device -> integration (None: Overview), for Delete which comes after
+# Undefine
 _undefined = {}
+_cleanup_tasks = set()
 
 
-def kind(args):
-    """Hub or Device for the define arguments"""
-    return Device if len(args) > 4 else Hub
+def create_part(module, args):
+    """Overview, Hub or Device for the define arguments"""
+    if len(args) == 3:
+        return overview.Overview(module, _hubs)
+    return Device(module, args) if len(args) > 4 else Hub(module, args)
 
 
 class ha_integration(generic.FhemModule):
-    """Passes everything to a Hub or Device"""
+    """Passes everything to an Overview, Hub or Device"""
 
     def __init__(self, logger):
         super().__init__(logger)
@@ -55,8 +63,10 @@ class ha_integration(generic.FhemModule):
 
     @staticmethod
     def validate_define(args, argsh):
-        if len(args) not in (4, 5):
+        if len(args) not in (3, 4, 5):
             return USAGE
+        if len(args) == 3:
+            return None
         if args[3] not in installer.catalog():
             known = ", ".join(sorted(installer.catalog()))
             return f"{args[3]} is not supported, use one of: {known}"
@@ -68,7 +78,7 @@ class ha_integration(generic.FhemModule):
         if error:
             return error
         await super().Define(hash, args, argsh)
-        self.part = kind(args)(self, args)
+        self.part = create_part(self, args)
         return await self.part.define()
 
     # FHEM FUNCTION
@@ -79,13 +89,23 @@ class ha_integration(generic.FhemModule):
         await super().Undefine(hash)
         if isinstance(part, Hub):
             _undefined[hash["NAME"]] = part.domain
+        elif isinstance(part, overview.Overview):
+            _undefined[hash["NAME"]] = None
 
     # FHEM FUNCTION
     @classmethod
     async def Delete(cls, hash):
         """The user deleted the integration: its logins and libraries go too"""
-        domain = _undefined.pop(hash["NAME"], None)
-        if domain is not None and domain not in _hubs:
+        name = hash["NAME"]
+        if name not in _undefined:
+            return
+        domain = _undefined.pop(name)
+        if domain is None:
+            # not awaited: FHEM waits for the answer of Delete
+            task = asyncio.create_task(overview.remove(hash))
+            _cleanup_tasks.add(task)
+            task.add_done_callback(_cleanup_tasks.discard)
+        elif domain not in _hubs:
             await utils.run_blocking(functools.partial(installer.uninstall, domain))
 
     # FHEM FUNCTION
@@ -105,6 +125,12 @@ class ha_integration(generic.FhemModule):
 
     async def set_create_devices(self, hash, params):
         return await self.part.create_all()
+
+    async def set_add(self, hash, params):
+        return await self.part.add(params["integration"])
+
+    async def set_my_button(self, hash, params):
+        return await self.part.my_button(params["state"])
 
     async def get_page(self, hash, params):
         return self.part.page()
@@ -129,6 +155,8 @@ class Hub:
         self.reauth = []
         self.phase = "starting"
         self.problem = ""
+        # FHEM can show the page of the device
+        self.defined = False
         # key -> {"info": ..., "device": translation.Device, "fhem": Device}
         self.devices = {}
         self._by_entity = {}
@@ -188,6 +216,7 @@ class Hub:
         if module.undefined:
             return None
         module.create_async_task(self._run, restart=True)
+        self.defined = True
         return None
 
     async def undefine(self):
@@ -202,9 +231,7 @@ class Hub:
 
     async def _save(self):
         text = json.dumps(self._data, ensure_ascii=False, indent=1)
-        await utils.run_blocking(
-            functools.partial(write_file, self._data_path(), text)
-        )
+        await utils.run_blocking(functools.partial(write_file, self._data_path(), text))
 
     # --- process ------------------------------------------------------------------
 
@@ -544,7 +571,13 @@ class Device:
             self._entry["fhem"] = None
 
     def page(self):
-        return ""
+        """a link to the integration. Fresh UI remembers per module if there
+        is a page, so the devices need one like the integration."""
+        title = html.escape(installer.catalog()[self.domain]["title"])
+        hub = _hubs.get(self.domain)
+        if hub is not None:
+            title = f'<a href="?detail={quote(hub.name)}">{title}</a>'
+        return f"<div>Integration: {title}</div>"
 
     async def status(self):
         return dumps({})

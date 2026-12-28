@@ -1,6 +1,40 @@
-/* Page of ha_integration: state, setup dialog and devices of an integration
+/* Pages of ha_integration: state, setup dialog and devices of an integration
    of Home Assistant. The dialog comes from the integration (ha_forms.py). */
-/* global $, fhempyPageApi, FW_root */
+/* global $, fhempyPageApi, FW_root, FW_cmd */
+function fhempyHaEsc(v) {
+  "use strict";
+  return $("<div>").text(v === undefined || v === null ? "" : String(v)).html().replace(/"/g, "&quot;");
+}
+function fhempyHaCss(id) {
+  "use strict";
+  if ($("#" + id + "Css").length) return;
+  $("head").append(('<style id="fhempyHaCss">' +
+    "#fhempyHa{font-family:var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);color:var(--md-on-surface,#1C2128);background:var(--md-low,#F4F5F7);border-radius:16px;padding:18px;margin:0 0 16px;max-width:720px;text-align:left;font-size:15px;line-height:1.45}" +
+    "#fhempyHa *{box-sizing:border-box}#fhempyHa.busy{opacity:.6;pointer-events:none}" +
+    ".hi-head{display:flex;align-items:center;gap:10px;margin:0 0 14px}.hi-head h2{color:inherit;margin:0;font-size:22px;flex:1}" +
+    ".hi-state{font-size:13px;border-radius:12px;padding:3px 10px;background:var(--md-high,#E8EBEF);color:var(--md-on-surface-variant,#3A424D)}.hi-state.ok{background:#E3F3E8;color:#1E6B36}.hi-state.bad{background:#FDE8E6;color:#8C1D13}" +
+    ".hi-card{background:var(--md-surface,#fff);border:1px solid var(--md-outline-variant,#E3E6EB);border-radius:14px;padding:16px;margin:0 0 12px}.hi-card h3{color:inherit;margin:0 0 6px;font-size:17px}.hi-card p{margin:0 0 14px;color:var(--md-on-surface-variant,#4A525E)}" +
+    ".hi-f{margin:0 0 14px}.hi-f label{display:block;font-weight:600;margin:0 0 4px}.hi-f small{display:block;color:var(--md-on-surface-variant,#69717D);margin:4px 0 0}.hi-f .hi-err{color:var(--md-error,#B3261E)}" +
+    "#fhempyHa .hi-f input:not([type=checkbox]),#fhempyHa .hi-f select,#fhempyHa .hi-f textarea{width:100%;min-height:42px;border-radius:10px;border:1px solid var(--md-outline,#C9CED6);padding:8px 12px;font:inherit;background:var(--md-surface,#fff);color:var(--md-on-surface,#1C2128)}" +
+    ".hi-f input[type=checkbox]{width:20px;height:20px;margin:0 8px 0 0;vertical-align:middle}" +
+    "#fhempyHa .hi-b{border:1px solid var(--md-outline,#C9CED6);background:var(--md-surface,#fff);color:var(--md-on-surface,#1C2128);border-radius:10px;min-height:42px;padding:8px 16px;font:inherit;font-weight:600;cursor:pointer;margin:0 8px 0 0}" +
+    "#fhempyHa .hi-b.p{background:var(--md-primary,#2F6DB0);border-color:var(--md-primary,#2F6DB0);color:var(--md-on-primary,#fff)}" +
+    ".hi-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--md-outline-variant,#EEF0F3);flex-wrap:wrap}.hi-row:first-of-type{border-top:0}.hi-row .g{flex:1;min-width:150px}.hi-row small{display:block;color:var(--md-on-surface-variant,#69717D)}" +
+    ".hi-msg{background:#FDE8E6;color:#8C1D13;border-radius:10px;padding:10px 12px;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}.hi-row:last-child{padding-bottom:0}.hi-note{color:var(--md-on-surface-variant,#69717D);font-size:13px;margin:4px 0 0}" +
+    // in the Fresh UI the page already stands in a card
+    "html.fhth #fhempyHa{background:none;padding:0;margin:0;max-width:none}html.fhth .hi-card{background:var(--md-low)}html.fhth-dark .hi-state.ok{background:#1E3B28;color:#9BD8AE}" +
+    "html.fhth-dark .hi-msg,html.fhth-dark .hi-state.bad{background:#5C1D18;color:#F9DEDC}" +
+    "</style>").replace(/#?fhempyHa(?=[ .{C*])/g, function (m) { return m.replace("fhempyHa", id); }));
+}
+// value of a parameter in the address, it is only used once
+function fhempyHaParam(name) {
+  "use strict";
+  var url = new URL(location.href), value = url.searchParams.get(name);
+  if (value === null) return null;
+  url.searchParams.delete(name);
+  history.replaceState(history.state, "", url.href);
+  return value;
+}
 function fhempyHa(device) {
   "use strict";
   // key: [German, English]
@@ -40,39 +74,38 @@ function fhempyHa(device) {
   };
   var api = fhempyPageApi(device);
   var root = $("#fhempyHa"), lang = api.lang, data = null, dialog = null, error = "", busy = false, timer = null, typed = null;
+  // the user just chose this integration: the dialog opens by itself
+  var autoStart = fhempyHaParam("ha_add") !== null;
 
   function pick(entry) { return entry ? entry[lang === "DE" ? 0 : 1] : ""; }
   function t(key) { return pick(TEXTS[key]); }
-  function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html().replace(/"/g, "&quot;"); }
+  var esc = fhempyHaEsc;
   // the texts of the integrations use a little Markdown
   function md(text) {
     return esc(text)
+      // pictures are files of Home Assistant
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\n/g, "<br>");
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").trim().replace(/\n/g, "<br>");
   }
-  function css() {
-    if ($("#fhempyHaCss").length) return;
-    $("head").append('<style id="fhempyHaCss">' +
-      "#fhempyHa{font-family:var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);color:#1C2128;background:#F4F5F7;border-radius:16px;padding:18px;margin:0 0 16px;max-width:720px;text-align:left;font-size:15px;line-height:1.45}" +
-      "#fhempyHa *{box-sizing:border-box}#fhempyHa.busy{opacity:.6;pointer-events:none}" +
-      ".hi-head{display:flex;align-items:center;gap:10px;margin:0 0 14px}.hi-head h2{margin:0;font-size:22px;flex:1}" +
-      ".hi-state{font-size:13px;border-radius:12px;padding:3px 10px;background:#E8EBEF;color:#3A424D}.hi-state.ok{background:#E3F3E8;color:#1E6B36}.hi-state.bad{background:#FDE8E6;color:#8C1D13}" +
-      ".hi-card{background:#fff;border:1px solid #E3E6EB;border-radius:14px;padding:16px;margin:0 0 12px}.hi-card h3{margin:0 0 6px;font-size:17px}.hi-card p{margin:0 0 14px;color:#4A525E}" +
-      ".hi-f{margin:0 0 14px}.hi-f label{display:block;font-weight:600;margin:0 0 4px}.hi-f small{display:block;color:#69717D;margin:4px 0 0}.hi-f .hi-err{color:#B3261E}" +
-      "#fhempyHa .hi-f input:not([type=checkbox]),#fhempyHa .hi-f select,#fhempyHa .hi-f textarea{width:100%;min-height:42px;border-radius:10px;border:1px solid #C9CED6;padding:8px 12px;font:inherit;background:#fff;color:#1C2128}" +
-      ".hi-f input[type=checkbox]{width:20px;height:20px;margin:0 8px 0 0;vertical-align:middle}" +
-      "#fhempyHa .hi-b{border:1px solid #C9CED6;background:#fff;color:#1C2128;border-radius:10px;min-height:42px;padding:8px 16px;font:inherit;font-weight:600;cursor:pointer;margin:0 8px 0 0}" +
-      "#fhempyHa .hi-b.p{background:#2F6DB0;border-color:#2F6DB0;color:#fff}" +
-      ".hi-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #EEF0F3;flex-wrap:wrap}.hi-row:first-of-type{border-top:0}.hi-row .g{flex:1;min-width:150px}.hi-row small{display:block;color:#69717D}" +
-      ".hi-msg{background:#FDE8E6;color:#8C1D13;border-radius:10px;padding:10px 12px;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}.hi-note{color:#69717D;font-size:13px;margin:4px 0 0}" +
-      "</style>");
-  }
-
   // --- setup dialog -----------------------------------------------------------
+  // the integration only knows the codes of the countries, e.g. AT
+  function countries(f) {
+    f.countries = false;
+    var names;
+    try { names = new Intl.DisplayNames([lang.toLowerCase()], { type: "region" }); } catch (e) { return; }
+    f.options.forEach(function (o) { if (/^[A-Z]{2}$/.test(o[1])) o[1] = names.of(o[1]); });
+    f.options.sort(function (a, b) { return a[1].localeCompare(b[1], lang); });
+    // most likely the country the browser is set to
+    var here = /-([A-Z]{2})\b/.exec(navigator.language || "");
+    if (f["default"] === undefined && here && f.options.some(function (o) { return o[0] === here[1]; })) f["default"] = here[1];
+  }
   function input(f, path) {
     var id = "hi-" + path, d = f["default"], value = d === undefined ? "" : d;
     var attrs = ' id="' + esc(id) + '" data-name="' + esc(path) + '"';
     if (f.type === "select") {
+      if (f.countries) countries(f);
       var chosen = [].concat(d === undefined ? [] : d).map(String);
       var opts = (f.required && !f.multiple && d === undefined || !f.required && !f.multiple) ? '<option value=""></option>' : "";
       return "<select" + attrs + (f.multiple ? " multiple" : "") + ">" + opts + f.options.map(function (o, i) {
@@ -206,6 +239,11 @@ function fhempyHa(device) {
         lang = api.lang = data.lang;
         // the integration goes on by itself, e.g. after a login elsewhere
         if (dialog && dialog.type === "progress" && data.dialog && data.dialog.flow_id === dialog.flow_id) dialog = data.dialog;
+        if (autoStart && data.state === "setup required") {
+          autoStart = false;
+          send({ action: "start" });
+          return;
+        }
         // what the user types stays: the form is only painted for a new step
         var shown = root.find("form").attr("data-flow");
         if (!busy && !(dialog && dialog.type === "form" && shown === flowKey())) paint();
@@ -241,6 +279,122 @@ function fhempyHa(device) {
       else el.data("sure", true).text(t("removeAsk"));
     }
   });
-  css();
+  fhempyHaCss("fhempyHa");
   load();
+}
+
+/* Page of the device without an integration: all integrations and the "Add
+   integration to my Home Assistant" buttons (overview.py). */
+function fhempyHaOverview(device) {
+  "use strict";
+  var TEXTS = {
+    title: ["Home-Assistant-Integrationen", "Home Assistant integrations"],
+    intro: ["Geräte dieser Hersteller laufen direkt in FHEM, ohne Home Assistant.", "Devices of these brands run directly in FHEM, without Home Assistant."],
+    add: ["Hinzufügen", "Add"],
+    open: ["Öffnen", "Open"],
+    cancel: ["Abbrechen", "Cancel"],
+    ask: ["{0} zu FHEM hinzufügen?", "Add {0} to FHEM?"],
+    askText: ["fhempy lädt die Integration herunter, danach beginnt die Einrichtung.", "fhempy downloads the integration, then the setup starts."],
+    have: ["{0} ist schon in FHEM.", "{0} is already in FHEM."],
+    unknown: ["{0} gibt es hier noch nicht. Angeboten wird nur, was mit fhempy getestet ist.", "{0} is not available here yet. Only what was tested with fhempy is offered."],
+    other: ["Dieser Button gehört zu einer Funktion, die es nur in Home Assistant gibt.", "This button belongs to a function only Home Assistant has."],
+    my: ["Buttons „Add integration to my Home Assistant“", "“Add integration to my Home Assistant” buttons"],
+    myText: ["Viele Webseiten haben diesen Button. Er kann direkt hierher führen.", "Many web pages have this button. It can lead right here."],
+    enable: ["Einschalten", "Switch on"],
+    disable: ["Ausschalten", "Switch off"],
+    step: ["Einmal je Browser: Trage auf {0} diese Adresse als „Home Assistant URL“ ein.", "Once per browser: enter this address on {0} as “Home Assistant URL”."],
+    copy: ["Kopieren", "Copy"],
+    copied: ["Kopiert", "Copied"],
+    used: ["Das Attribut redirectTo von FHEMWEB ist schon anders belegt, deshalb geht das hier nicht.", "The attribute redirectTo of FHEMWEB is already in use, so this is not possible here."],
+    note: ["Kein offizielles Angebot von Home Assistant.", "Not an official product of Home Assistant."]
+  };
+  var CHANGE_URL = "https://my.home-assistant.io/redirect/_change/?redirect=config_flow_start%2F%3Fdomain%3Dwled";
+  var api = fhempyPageApi(device), esc = fhempyHaEsc;
+  var root = $("#fhempyHaOverview"), lang = api.lang, data = null, error = "";
+  var link = fhempyHaParam("ha_my"), wanted = fhempyHaParam("domain") || fhempyHaParam("brand") || "";
+  if (link && !/^(config_flow_start|integration|brand)$/.test(link)) wanted = "";
+
+  function t(key, value) { return TEXTS[key][lang === "DE" ? 0 : 1].replace("{0}", function () { return value; }); }
+  function button(what, text, primary, domain) {
+    return '<button type="button" class="hi-b' + (primary ? " p" : "") + '" data-do="' + what + '" data-domain="' + esc(domain) + '">' + esc(text) + "</button>";
+  }
+  function find(domain) { return data.integrations.filter(function (i) { return i.domain === domain; })[0]; }
+  function linkHtml() {
+    if (!link) return "";
+    var known = wanted && find(wanted), body;
+    if (!wanted) body = "<p>" + t("other") + "</p>" + button("cancel", "OK");
+    else if (!known) body = "<p>" + t("unknown", "<b>" + esc(wanted) + "</b>") + "</p>" + button("cancel", "OK");
+    else if (known.device) body = "<h3>" + t("have", esc(known.title)) + "</h3>" + button("open", t("open"), true, wanted) + button("cancel", t("cancel"));
+    else body = "<h3>" + t("ask", esc(known.title)) + "</h3><p>" + t("askText") + "</p>" + button("add", t("add"), true, wanted) + button("cancel", t("cancel"));
+    return '<div class="hi-card hi-ask">' + body + "</div>";
+  }
+  function has(state) { return Object.keys(data.web).some(function (n) { return data.web[n] === state; }); }
+  function myHtml() {
+    var body = "<h3>" + t("my") + "</h3>";
+    if (has("on")) {
+      body += "<p>" + t("step", '<a href="' + CHANGE_URL + '" target="_blank" rel="noopener">my.home-assistant.io</a>') + "</p>" +
+        '<div class="hi-row"><div class="g"><code class="hi-url">' + esc(location.origin) + "</code></div>" + button("copy", t("copy")) + button("off", t("disable")) + "</div>";
+    } else if (has("off")) {
+      body += "<p>" + t("myText") + "</p>" + button("on", t("enable"));
+    } else {
+      body += "<p>" + t("used") + "</p>";
+    }
+    return '<div class="hi-card">' + body + "</div>";
+  }
+  function render() {
+    root.html('<div class="hi-head"><h2>' + t("title") + "</h2></div>" +
+      (error ? '<div class="hi-msg">' + esc(error) + "</div>" : "") + linkHtml() +
+      '<div class="hi-card"><p>' + t("intro") + "</p>" + data.integrations.map(function (i) {
+        return '<div class="hi-row"><div class="g"><b>' + esc(i.title) + "</b></div>" +
+          (i.device ? button("open", t("open"), false, i.domain) : button("add", t("add"), true, i.domain)) + "</div>";
+      }).join("") + "</div>" + myHtml() + '<p class="hi-note">' + t("note") + "</p>").removeClass("busy");
+  }
+  function load(then) {
+    api.call("get " + device + " status", function (answer) {
+      if (answer.error) { root.removeClass("busy").html('<div class="hi-msg">' + esc(answer.error) + "</div>"); return; }
+      data = answer;
+      lang = api.lang = data.lang;
+      then();
+    });
+  }
+  function show(domain, added) {
+    location.href = FW_root + "?detail=" + encodeURIComponent(find(domain).device) + (added ? "&ha_add=1" : "");
+  }
+  // the answer of set is empty while fhempy still works on it
+  function set(command, done) {
+    error = "";
+    root.addClass("busy");
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("set " + device + " " + command) + "&XHR=1", function (answer) {
+      error = String(answer || "").trim();
+      var tries = 0;
+      (function wait() {
+        load(function () {
+          if (error || done() || ++tries > 20) render();
+          else setTimeout(wait, 500);
+        });
+      })();
+    });
+  }
+  function copy() {
+    // the clipboard API only exists with https
+    var field = $("<textarea>").val(location.origin).appendTo(root).trigger("select");
+    document.execCommand("copy");
+    field.remove();
+    root.find("[data-do=copy]").text(t("copied"));
+  }
+  root.on("click", "[data-do]", function () {
+    var what = $(this).attr("data-do"), domain = $(this).attr("data-domain");
+    if (what === "add") {
+      set("add " + domain, function () {
+        if (!find(domain).device) return false;
+        show(domain, true);
+        return true;
+      });
+    } else if (what === "open") show(domain, false);
+    else if (what === "cancel") { link = null; render(); }
+    else if (what === "copy") copy();
+    else set("my_button " + what, function () { return has(what); });
+  });
+  fhempyHaCss("fhempyHaOverview");
+  load(render);
 }

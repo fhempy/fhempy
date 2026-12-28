@@ -80,7 +80,12 @@ def _from_selector(texts, kind, config):
         from homeassistant.generated.countries import COUNTRIES
 
         countries = config.get("countries") or sorted(COUNTRIES)
-        return {"type": "select", "options": _options(texts, countries)}
+        # the page shows the names of the codes
+        return {
+            "type": "select",
+            "options": _options(texts, countries),
+            "countries": True,
+        }
     if kind == "number":
         return {
             "type": "number",
