@@ -27,7 +27,7 @@ class PageAnswers:
         self._tasks = {}
         self._finished = {}
 
-    async def get(self, key, build):
+    async def get(self, key, build, wait=None):
         """answer (str) of the async function build, or PENDING. key: the get
         and its parameters, the same question shares one build"""
         self._drop_old()
@@ -38,7 +38,7 @@ class PageAnswers:
             self._module.track_async_task(task)
             task.add_done_callback(lambda done: self._done(key))
         # neither cancels the build on timeout nor raises its error
-        await asyncio.wait({task}, timeout=WAIT)
+        await asyncio.wait({task}, timeout=WAIT if wait is None else wait)
         if not task.done():
             return PENDING
         if self._tasks.get(key) is task:

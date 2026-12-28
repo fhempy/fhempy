@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "ddaddf799e";
+  var CSS_HASH = "62939cf9b9";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -218,6 +218,7 @@
     "expand": "M150-120q-12.75 0-21.37-8.63Q120-137.25 120-150v-240q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v168l558-558H570q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h240q12.75 0 21.38 8.62Q840-822.75 840-810v240q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-168L222-180h168q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H150Z",
     "plus": "M450-450H230q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h220v-220q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v220h220q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H510v220q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-220Z",
     "chevron-right": "M530-481 353-658q-9-9-8.5-21t9.5-21q9-9 21.5-9t21.5 9l198 198q5 5 7 10t2 11q0 6-2 11t-7 10L396-261q-9 9-21 8.5t-21-9.5q-9-9-9-21.5t9-21.5l176-176Z",
+    "camera": "M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h480q33 0 56.5 23.5T720-720v180l160-160v440L720-420v180q0 33-23.5 56.5T640-160H160Zm0-80h480v-480H160v480Zm0 0v-480 480Z",
     "chevron-down": "M469-358q-5-2-10-7L261-563q-9-9-8.5-21.5T262-606q9-9 21.5-9t21.5 9l175 176 176-176q9-9 21-8.5t21 9.5q9 9 9 21.5t-9 21.5L501-365q-5 5-10 7t-11 2q-6 0-11-2Z",
     "chevron-left": "m406-481 177 177q9 9 8.5 21t-9.5 21q-9 9-21.5 9t-21.5-9L341-460q-5-5-7-10t-2-11q0-6 2-11t7-10l199-199q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L406-481Z",
     "chevron-up": "M480-554 304-378q-9 9-21 8.5t-21-9.5q-9-9-9-21.5t9-21.5l197-197q9-9 21-9t21 9l198 198q9 9 9 21t-9 21q-9 9-21.5 9t-21.5-9L480-554Z",
@@ -882,7 +883,7 @@
   var POWER_R = ["power", "cur_power", "current_power", "currentPower", "actPower", "ENERGY_Power"];
   var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 luminance illuminance energy pressure " +
     "battery batteryState batteryPercent battery_level Activity availability reachable position pct level brightness dim bri desired-temp desiredTemperature desired " +
-    "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion").split(" ").concat(POWER_R);
+    "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion pictures last_picture").split(" ").concat(POWER_R);
   // the readings chosen for the start page can have any name
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
   keepReading(S.tiles.inside);
@@ -2356,6 +2357,61 @@
       }
       return webHtml(dev, w, 'data-act="cmd" data-cmd'); }).join("") + "</span>" : "";
   }
+  /* ---------- cameras ----------
+     Devices of fhempy tell the names of their pictures in the reading
+     "pictures", get <device> picture <name> <width> returns one. Visible ones
+     are renewed, one after the other: FHEM has other things to do. */
+  var Pics = (function () {
+    var known = {}, timer = 0, RENEW = 10000, WIDTH = 480;
+    function nameOf(dev) { return dev.type === "fhempy" && dev.R.pictures ? String(dev.R.pictures.v).split(",")[0] : ""; }
+    function html(dev) {
+      if (!nameOf(dev)) return "";
+      var pic = known[dev.name];
+      if (!timer) timer = setTimeout(next, 50);
+      return '<span class="fhth-pic" data-keep data-key="pic:' + esc(dev.name) + '" data-pic="' + esc(dev.name) + '">' + (pic && pic.url ? '<img alt="" src="' + pic.url + '">' : ic("camera")) + "</span>";
+    }
+    function seen(node) {
+      var box = node.getBoundingClientRect();
+      return node.offsetParent !== null && box.bottom > 0 && box.top < window.innerHeight;
+    }
+    // stored at an event: this moment is what everybody wants to see
+    function due(dev) {
+      var pic = known[dev.name], event = dev.R.last_picture ? dev.R.last_picture.v : "";
+      return !pic || pic.event !== event || Date.now() - pic.at > RENEW;
+    }
+    function next() {
+      var nodes = app ? qa("[data-pic]", app) : [];
+      timer = nodes.length ? setTimeout(next, 1000) : 0;
+      if (document.hidden) return;
+      var dev = nodes.filter(seen).map(function (n) { return S.devices[n.getAttribute("data-pic")]; }).filter(function (d) { return d && nameOf(d) && due(d); })[0];
+      if (!dev) return;
+      clearTimeout(timer);
+      timer = -1;
+      load(dev).then(function () { timer = setTimeout(next, 100); });
+    }
+    function load(dev) {
+      var pic = known[dev.name] = known[dev.name] || {}, tries = 0;
+      pic.event = dev.R.last_picture ? dev.R.last_picture.v : "";
+      return (function ask() {
+        return cmd("get " + dev.name + " picture " + nameOf(dev) + " " + WIDTH, 5000).then(function (text) {
+          var data = JSON.parse(text);
+          if (data.pending && ++tries < 60) return new Promise(function (done) { setTimeout(done, 400); }).then(ask);
+          return data.image ? draw(dev, pic, data.image) : null;
+        });
+      })().catch(function () { /* the last one stays */ }).then(function () { pic.at = Date.now(); });
+    }
+    function draw(dev, pic, image) {
+      return fetch(image).then(function (r) { return r.blob(); }).then(function (blob) {
+        var old = pic.url;
+        pic.url = URL.createObjectURL(blob);
+        qa("[data-pic]", app).forEach(function (n) {
+          if (n.getAttribute("data-pic") === dev.name) n.innerHTML = '<img alt="" src="' + pic.url + '">';
+        });
+        if (old) setTimeout(function () { URL.revokeObjectURL(old); }, 1000);
+      });
+    }
+    return { html: html };
+  })();
   /* one device, one line: what it is, how it is, what can be done */
   /* does the icon of the user (devStateIcon) tell the state? Not if it is the
      same for every state or FHEMWEB has only text for this one */
@@ -2428,8 +2484,9 @@
     if (phase === "late" || phase === "err") s = dev.P.text;
     s = String(s).replace(/\s+/g, " ").slice(0, 80);
     var icons = dsiHtml(dev), bc = k === "blind" ? blindCmds(dev) : {}, web = webRow(dev, (canSwitch ? ["on", "off", "toggle"] : []).concat([bc.up, bc.down, bc.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
-    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + (icon === iconOf(dev) ? devIcon(dev) : ic(icon)) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
-      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + "</div>";
+    var pic = note ? "" : Pics.html(dev);
+    return '<div class="fhth-row' + cls + (ctl || icons ? "" : " t") + (web || pic ? " x" : "") + (phase ? " p-" + phase : "") + '" data-dev="' + esc(dev.name) + '">' + (icon === iconOf(dev) ? devIcon(dev) : ic(icon)) + '<a class="n" href="' + esc(detailUrl(dev.name)) + '" title="' + esc(dev.name) + '">' + esc(dev.alias) + (note && note.room ? "<small>" + esc(note.room) + "</small>" : "") + '</a><span class="s' + (s.length < 11 ? " k" : "") + '"' + (s.length > 20 ? ' title="' + esc(s) + '"' : "") + ">" + esc(s) + "</span>" +
+      '<span class="fhth-mark" aria-live="polite">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : phase === "err" ? ic("x", "sm") : "") + "</span>" + icons + (ctl ? '<span class="c">' + ctl + "</span>" : "") + web + pic + "</div>";
   }
   function groupHtml(icon, title, sum, rows, extra, cls, id) {
     return '<section class="fhth-g' + (cls ? " " + cls : "") + '"' + (id ? ' data-key="g:' + id + '" data-group="' + id + '"' : "") + "><header" + (id && mouse() ? ' title="' + esc(t("groupDrag")) + '"' : "") + ">" + ic(icon) + "<h2>" + esc(title) + '</h2><span class="sum">' + sum + "</span>" + (extra || "") + "</header>" + rows + "</section>";
@@ -2537,7 +2594,7 @@
     }
     var cb = k === "blind" ? blindCmds(dev) : {};
     body += webRow(dev, (dev.sets.on !== undefined && dev.sets.off !== undefined && (k === "light" || k === "switch" || k === "fan") ? ["on", "off", "toggle"] : []).concat([cb.up, cb.down, cb.stop, dimSet(dev), k === "thermostat" ? firstSet(dev, ["desired-temp", "desiredTemperature", "desired"]) : ""]));
-    body += dsiHtml(dev);
+    body += dsiHtml(dev) + Pics.html(dev);
     if (!body) cls += " flat";
     if (bad) { if (alarm(dev) && !/ warn/.test(cls)) cls += " warn"; state = bad + (state ? " · " + state : ""); }
     if (isDisabled(dev)) { state = t("autoOff"); cls = cls.replace(/ (on|warn|heat)\b/g, ""); }

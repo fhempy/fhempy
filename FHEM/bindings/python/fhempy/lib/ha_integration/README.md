@@ -12,12 +12,12 @@ define WLED fhempy ha_integration wled
 
 Its setup dialog opens on the page of the device. The devices of the integration appear in FHEM by themselves.
 
-About 660 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
+About 680 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
 
 * The login needs a service only Home Assistant has (OAuth with an application of Home Assistant), e.g. Netatmo.
 * The manufacturer sends the data to a public address of Home Assistant (webhook).
 * They have to connect to the device via Bluetooth.
-* They need the MQTT, Modbus or cameras of Home Assistant.
+* They need the MQTT or Modbus of Home Assistant.
 * They only have calendars, notifications, voice assistants or calculate with other values.
 
 These were tested with fhempy and simulated devices, all others are marked as not tested:
@@ -28,14 +28,32 @@ These were tested with fhempy and simulated devices, all others are marked as no
 | `bthome` | Bluetooth sensors with BTHome, e.g. Shelly BLU, thermometers with ATC/pvvx firmware |
 | `daikin` | Daikin air conditioners |
 | `ecovacs` | Ecovacs Deebot vacuums |
+| `generic` | Cameras with the address of a picture or stream |
 | `govee_ble` | Govee Bluetooth thermometers |
 | `homematicip_cloud` | Homematic IP with an Access Point |
 | `ibeacon` | iBeacons: at home or away, distance |
 | `lg_thinq` | LG ThinQ appliances |
+| `mjpeg` | Cameras with an MJPEG stream |
+| `reolink` | Reolink cameras, doorbells and recorders |
 | `roborock` | Roborock vacuums |
 | `ruuvitag_ble` | RuuviTag sensors |
 | `tado` | Tado thermostats |
 | `wled` | WLED lights |
+
+## Cameras
+
+37 integrations with cameras can run, e.g. `reolink`, `onvif`, `generic`, `mjpeg`, `ring`, `tplink` (Tapo), `ezviz`, `imou`, `foscam`, `axis`, `hikvision`, `doorbird`, `unifiprotect`, `blink`, `synology_dsm`, `motioneye` and `octoprint`. What the camera detects becomes readings (e.g. `motion`, `person`), what it can do set commands (e.g. the floodlight or the siren).
+
+```
+define Reolink fhempy ha_integration reolink
+```
+
+* The page of the device shows the current picture while it is open, Fresh UI also shows it in the room. The [dashboard](../dashboard/README.md) adds the cameras to its camera page by itself.
+* `attr <camera> save_pictures_on motion,person` stores a picture when one of these readings changes to `on`, the buttons below the picture do the same. `set <camera> save_picture` stores one right away. The last 20 pictures are kept in `.fhempy/ha/pictures`, reading `last_picture` is the name of the newest one, e.g. for a `notify`.
+* The images of other devices, e.g. the map of a robot, are shown on their page too.
+* These are still pictures, there is no live video yet.
+* Some cameras only have a stream. Their pictures are made with ffmpeg, fhempy installs it if the system has none. 32-bit systems need `sudo apt install ffmpeg`.
+* Home Assistant can receive events at a web address (webhook), fhempy has none. Reolink cameras send their events over a connection of their own, older ones are asked every 5 seconds. ONVIF cameras are asked with long polling.
 
 ## Bluetooth
 
@@ -69,16 +87,18 @@ The installer shows the logos of [Home Assistant's collection](https://github.co
 |---|---|---|
 | integration | `restart` | Connects the integration again |
 | integration | `create_devices` | Creates devices again that were deleted in FHEM |
+| device | `save_picture` | Only cameras and images: stores the current picture |
 | device | | Depends on what the device can do at the moment, e.g. `on`, `off`, `pct`, `rgb`, `desired-temp`, `start`, `return_to_base` |
 
 A deleted device doesn't come back by itself. Deleting the device of the integration removes its login, the last one also the libraries.
 
 ## Readings of the devices
 
-The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `last_error` the error of the last command.
+The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `last_error` the error of the last command. Devices with pictures have their names in `pictures` and the newest stored one in `last_picture`.
 
 ## Attributes
 
 | Attribute | Description |
 |---|---|
 | `language` | `DE` or `EN`, default from `attr global language` |
+| `save_pictures_on` | Only cameras: readings, comma separated, which store a picture when they change to `on` |

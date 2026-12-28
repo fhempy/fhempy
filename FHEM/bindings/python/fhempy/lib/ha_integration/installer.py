@@ -67,11 +67,19 @@ BASE_PACKAGES = (
     "yarl",
 )
 # Home Assistant installs them always, here only with the part which uses them
-PART_PACKAGES = {"bluetooth": ("home-assistant-bluetooth", "lru-dict")}
+PART_PACKAGES = {
+    "bluetooth": ("home-assistant-bluetooth", "lru-dict"),
+    "camera": ("pillow", "webrtc-models"),
+}
+# the kernel has its own small versions, they need numpy and system libraries
+REPLACED_PACKAGES = {"av", "pyturbojpeg"}
+# contains ffmpeg, for systems without it
+FFMPEG_PACKAGE = "imageio-ffmpeg==0.8.2"
 ENTITY_PLATFORMS = (
     "alarm_control_panel",
     "binary_sensor",
     "button",
+    "camera",
     "climate",
     "cover",
     "device_tracker",
@@ -117,7 +125,7 @@ class InstallError(Exception):
 def catalog():
     """All integrations of Home Assistant with a setup dialog:
     {domain: {"title": ..., "tested": True, "needs": other integrations it uses,
-    "blocked": why it can't run here}}"""
+    "ffmpeg": True, "blocked": why it can't run here}}"""
     path = os.path.join(os.path.dirname(__file__), "catalog.json")
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -197,8 +205,7 @@ def _pins(metadata):
     """Requirements of Home Assistant for the libraries of the kernel"""
     pins = []
     for req in re.findall(r"^Requires-Dist: (.+)$", metadata, re.MULTILINE):
-        name = re.match(r"[A-Za-z0-9._-]+", req).group().lower().replace("_", "-")
-        if name in BASE_PACKAGES:
+        if _package_name(req) in BASE_PACKAGES:
             pins.append(req)
     return pins
 
@@ -241,8 +248,8 @@ async def _download(url, path):
 async def _install_src(domain, progress):
     """Files of Home Assistant, returns its requirements for the kernel"""
     installed = await utils.run_blocking(functools.partial(_installed_reqs))
-    # device_tracker works with zones
-    domains = {*ENTITY_PLATFORMS, "zone"}
+    # device_tracker works with zones, cameras come with their integrations
+    domains = {*ENTITY_PLATFORMS, "zone"} - {"camera"}
     for name in {domain, *filter(is_offered, installed)}:
         domains |= _with_needs(name)
     info = await utils.run_blocking(functools.partial(_installed_info, src_dir()))
@@ -355,7 +362,13 @@ def _requirements(domain, pins):
         with open(path, encoding="utf-8") as f:
             reqs += json.load(f).get("requirements", [])
         reqs += PART_PACKAGES.get(name, ())
-    return reqs
+    if catalog()[domain].get("ffmpeg") and shutil.which("ffmpeg") is None:
+        reqs.append(FFMPEG_PACKAGE)
+    return [req for req in reqs if _package_name(req) not in REPLACED_PACKAGES]
+
+
+def _package_name(req):
+    return re.match(r"[A-Za-z0-9._-]+", req).group().lower().replace("_", "-")
 
 
 def _marker():
