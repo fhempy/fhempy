@@ -2297,49 +2297,6 @@ files = [
 ]
 
 [[package]]
-name = "gql"
-version = "4.4.0"
-description = "GraphQL client for Python"
-optional = false
-python-versions = ">=3.10"
-groups = ["all"]
-files = [
-    {file = "gql-4.4.0-py3-none-any.whl", hash = "sha256:150ffd909a8814f14c9ca19ec9410afd572443253789d57e7efd6b92cc24d8f7"},
-    {file = "gql-4.4.0.tar.gz", hash = "sha256:e54fe470d51347ceb46a04fc88c5553695d2d8c86b05bef13aeee8b8f2d5f61a"},
-]
-
-[package.dependencies]
-anyio = ">=3.0,<5"
-graphql-core = ">=3.3.0a3,<3.4"
-tenacity = ">=9.1.2,<10.0"
-yarl = ">=1.6,<2.0"
-
-[package.extras]
-aiofiles = ["aiofiles"]
-aiohttp = ["aiohttp (>=3.11.2,<4)"]
-all = ["aiofiles", "aiohttp (>=3.11.2,<4)", "botocore (>=1.21,<2)", "httpx2 (>=2.0.0,<3)", "requests (>=2.26,<3)", "requests_toolbelt (>=1.0.0,<2)", "websockets (>=14.2,<17) ; python_version < \"3.11\"", "websockets (>=14.2,<18) ; python_version >= \"3.11\""]
-botocore = ["botocore (>=1.21,<2)"]
-dev = ["aiofiles", "aiofiles", "aiohttp (>=3.11.2,<4)", "black (==26.5.1)", "botocore (>=1.21,<2)", "check-manifest (>=0.42,<1)", "flake8 (==7.3.0)", "httpx2 (>=2.0.0,<3)", "isort (==8.0.1)", "mypy (==2.1.0)", "packaging (>=21.0)", "parse (==1.20.2)", "pytest (==9.1.1)", "pytest-asyncio (==1.4.0)", "pytest-console-scripts (==1.4.1)", "pytest-cov (==7.1.0)", "requests (>=2.26,<3)", "requests_toolbelt (>=1.0.0,<2)", "sphinx (>=8.1.0,<9)", "sphinx-argparse (==0.5.2)", "sphinx_rtd_theme (>=3.0.2,<4)", "types-aiofiles", "types-requests", "vcrpy (==8.2.1)", "websockets (>=14.2,<17) ; python_version < \"3.11\"", "websockets (>=14.2,<18) ; python_version >= \"3.11\""]
-httpx = ["httpx (>=0.27.0,<1)"]
-httpx2 = ["httpx2 (>=2.0.0,<3)"]
-requests = ["requests (>=2.26,<3)", "requests_toolbelt (>=1.0.0,<2)"]
-test = ["aiofiles", "aiofiles", "aiohttp (>=3.11.2,<4)", "botocore (>=1.21,<2)", "httpx2 (>=2.0.0,<3)", "packaging (>=21.0)", "parse (==1.20.2)", "pytest (==9.1.1)", "pytest-asyncio (==1.4.0)", "pytest-console-scripts (==1.4.1)", "pytest-cov (==7.1.0)", "requests (>=2.26,<3)", "requests_toolbelt (>=1.0.0,<2)", "vcrpy (==8.2.1)", "websockets (>=14.2,<17) ; python_version < \"3.11\"", "websockets (>=14.2,<18) ; python_version >= \"3.11\""]
-test-no-transport = ["aiofiles", "packaging (>=21.0)", "parse (==1.20.2)", "pytest (==9.1.1)", "pytest-asyncio (==1.4.0)", "pytest-console-scripts (==1.4.1)", "pytest-cov (==7.1.0)", "vcrpy (==8.2.1)"]
-websockets = ["websockets (>=14.2,<17) ; python_version < \"3.11\"", "websockets (>=14.2,<18) ; python_version >= \"3.11\""]
-
-[[package]]
-name = "graphql-core"
-version = "3.3.1"
-description = "GraphQL-core is a Python port of GraphQL.js, the JavaScript reference implementation for GraphQL."
-optional = false
-python-versions = ">=3.10"
-groups = ["all"]
-files = [
-    {file = "graphql_core-3.3.1-py3-none-any.whl", hash = "sha256:43ebcd0d9a0662a71b1a2f6562ba863d253057ec11cbc45835b2e2683a0a3770"},
-    {file = "graphql_core-3.3.1.tar.gz", hash = "sha256:8d9b6f95fb66b58b260904cf9e191f422782620533ec8fa0c96ab941b6659a2a"},
-]
-
-[[package]]
 name = "greeclimate"
 version = "4.3.7"
 description = "Discover, connect and control Gree based minisplit systems"
@@ -4938,21 +4895,18 @@ docs = ["sphinx (>=4.2)", "sphinx_click", "sphinx_rtd_theme (>=0,<1)", "sphinxco
 
 [[package]]
 name = "pytibber"
-version = "0.39.1"
+version = "0.41.0"
 description = "A python3 library to communicate with Tibber"
 optional = false
 python-versions = ">=3.11"
 groups = ["all"]
 files = [
-    {file = "pytibber-0.39.1-py3-none-any.whl", hash = "sha256:b7e7978ba2cdfdec96a3f0ca60cbd5698eae1bb28687c65f5a446f1234d2b7c5"},
-    {file = "pytibber-0.39.1.tar.gz", hash = "sha256:9ea218d658dede9313993aecc7a6bb84901fd547235abac91443fefc1a2bcd1e"},
+    {file = "pytibber-0.41.0-py3-none-any.whl", hash = "sha256:5e3cb773ab26e50983e886527c70d82db353be60aa9d993e9e4e213ac9009632"},
+    {file = "pytibber-0.41.0.tar.gz", hash = "sha256:dc02f652ab00b809280234a9a9e59214b55f537ccd80e09832b6c08892dfcf43"},
 ]
 
 [package.dependencies]
 aiohttp = ">=3.0.6"
-gql = ">=4.0.0"
-tenacity = ">=9.0.0"
-websockets = ">=14.0.0"
 
 [[package]]
 name = "pytz"
@@ -5833,7 +5787,7 @@ version = "17.4"
 description = "An implementation of the WebSocket Protocol (RFC 6455 & 7692)"
 optional = false
 python-versions = ">=3.11"
-groups = ["main", "all"]
+groups = ["main"]
 files = [
     {file = "websockets-17.4-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:06ea46717553cdd10f2682126cf7a66e91c8ed17b6969f4a95e94b4e01d06188"},
     {file = "websockets-17.4-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:75b32cf33ea40f945f226f97bc1d43151e1a5adff21f420b5e63c468b1a28114"},
@@ -6652,4 +6606,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "7d8fe8f9cbd92dd1fc189cd01dd39f52615be011fe7dd87c4ae3280ade1fb509"
+content-hash = "c284329d61a7b20c18bcdbc0be8ffceb258f74b171568aeb9ea5b99dda31f006"
