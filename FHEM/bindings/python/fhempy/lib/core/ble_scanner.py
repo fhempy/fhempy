@@ -142,6 +142,7 @@ class BleScanner:
         self._passive_supported = True
         self._passive_failed = 0
         self._last_active = 0
+        self._refresh = False
         # why the passive scan doesn't work, see passive_problem()
         self.passive_problem = ""
         self._passive_logged = False
@@ -204,6 +205,12 @@ class BleScanner:
     def set_mode(self, mode, interval=DEFAULT_INTERVAL):
         self._mode = mode
         self._interval = max(INTERVAL_SCAN_TIME, interval)
+        self._changed.set()
+
+    def refresh_names(self):
+        """A short active scan now, e.g. because the user looks for a new
+        device: some only tell their name when they are asked."""
+        self._refresh = True
         self._changed.set()
 
     def recent_device(self, address, max_age=RECENT_MAX_AGE, adapter=None):
@@ -370,7 +377,10 @@ class BleScanner:
                     self._passive_supported = True
                 if not self._passive_supported:
                     await self._scan(active=True, duration=ACTIVE_REFRESH)
-                elif time.monotonic() - self._last_active > ACTIVE_REFRESH:
+                elif (
+                    self._refresh
+                    or time.monotonic() - self._last_active > ACTIVE_REFRESH
+                ):
                     # names of some devices only come with an active scan
                     await self._scan(active=True, duration=INTERVAL_SCAN_TIME)
                 else:
@@ -484,6 +494,7 @@ class BleScanner:
         self.scanning = "active" if active else "passive"
         self._errors.success()
         if active:
+            self._refresh = False
             self._last_active = time.monotonic()
         try:
             end = time.monotonic() + duration
@@ -492,6 +503,7 @@ class BleScanner:
                 and not self._pause_count
                 and self.effective_mode == mode
                 and self.adapters == adapters
+                and (active or not self._refresh)
             ):
                 await self._wait_changed(end - time.monotonic())
         finally:
