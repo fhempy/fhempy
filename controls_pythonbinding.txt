@@ -35,7 +35,7 @@ UPD 2026-10-22_23:42:33 3813 www/fhempy/googlecast.png
 UPD 2026-10-22_23:42:33 3888 www/fhempy/gree_climate.png
 UPD 2026-12-28_21:15:37 36843 www/fhempy/ha_catalog.json
 UPD 2026-12-28_19:40:04 19788 www/fhempy/ha_integration.js
-UPD 2026-12-28_22:01:33 16203 www/fhempy/ha_pictures.js
+UPD 2026-12-28_22:11:24 25479 www/fhempy/ha_pictures.js
 UPD 2026-12-26_21:27:12 15357 www/fhempy/home_organizer.js
 UPD 2026-12-08_18:55:36 3269 www/fhempy/home_organizer_menu.js
 UPD 2026-10-22_23:42:33 5017 www/fhempy/homekit.png
