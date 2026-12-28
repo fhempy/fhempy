@@ -21,8 +21,8 @@ UPD 2026-12-27_20:14:33 20138 www/fhempy/doif_editor_pro.js
 UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png
 UPD 2026-10-22_23:42:33 2360 www/fhempy/esphome.png
-UPD 2026-12-27_16:49:40 134093 www/fhempy/fresh_ui.css
-UPD 2026-12-28_19:40:04 600892 www/fhempy/fresh_ui.js
+UPD 2026-12-28_21:15:37 134391 www/fhempy/fresh_ui.css
+UPD 2026-12-28_21:15:37 604049 www/fhempy/fresh_ui.js
 UPD 2026-12-22_06:58:06 34672 www/fhempy/fresh_ui.woff2
 UPD 2026-12-27_20:14:33 31904 www/fhempy/fresh_ui_code.js
 UPD 2026-12-23_09:07:32 158203 www/fhempy/fresh_ui_icons.js
@@ -33,8 +33,9 @@ UPD 2026-10-22_23:42:33 4514 www/fhempy/github.png
 UPD 2026-10-22_23:42:33 2831 www/fhempy/goodwe.png
 UPD 2026-10-22_23:42:33 3813 www/fhempy/googlecast.png
 UPD 2026-10-22_23:42:33 3888 www/fhempy/gree_climate.png
-UPD 2026-12-28_19:40:04 37029 www/fhempy/ha_catalog.json
+UPD 2026-12-28_21:15:37 36843 www/fhempy/ha_catalog.json
 UPD 2026-12-28_19:40:04 19788 www/fhempy/ha_integration.js
+UPD 2026-12-28_21:15:37 9940 www/fhempy/ha_pictures.js
 UPD 2026-12-26_21:27:12 15357 www/fhempy/home_organizer.js
 UPD 2026-12-08_18:55:36 3269 www/fhempy/home_organizer_menu.js
 UPD 2026-10-22_23:42:33 5017 www/fhempy/homekit.png
