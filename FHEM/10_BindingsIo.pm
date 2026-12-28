@@ -173,6 +173,9 @@ sub BindingsIo_Initialize {
 
   $hash->{Clients} = "PythonModule:fhempy"; # NodeModule
 
+  # attr <FHEMWEB> redirectTo fhempy_ha, see BindingsIo_haButton
+  $main::data{FWEXT}{"/fhempy_ha"}{FUNC} = "BindingsIo_haButton";
+
   return ;
 }
 
@@ -321,6 +324,27 @@ BindingsIo_defaultDevStateIcon() {
   return $devstate_cmd;
 }
 
+# "Add integration to my Home Assistant" buttons of web pages lead to
+# my.home-assistant.io, which opens
+# http://fhem:8083/_my_redirect/config_flow_start?domain=wled
+# FHEMWEB doesn't know this path, with redirectTo it comes here. It opens the
+# module installer, which only installs something if the user wants it.
+# All other addresses go to the start page as without redirectTo.
+sub
+BindingsIo_haButton($) {
+  my ($arg) = @_;
+  my $to = $main::FW_ME;
+  my ($io) = grep { InternalVal($_, "localBinding", 0) } devspec2array("TYPE=BindingsIo");
+  if ($io && $arg =~ m{^/fhempy_ha/_my_redirect/([a-z_]+)/?(?:\?(.*))?$}) {
+    my ($link, $query) = ($1, $2 // "");
+    my $domain = $link =~ m/^(config_flow_start|integration|brand)$/
+      && $query =~ m/(?:^|&)(?:domain|brand)=(\w+)/ ? $1 : "";
+    $to .= "?detail=$io&fhempy_ha=$domain";
+  }
+  FW_redirect($to);
+  return (undef, undef);
+}
+
 # "Install modules" button on the detail page of the local fhempy, the
 # devStateIcon might be changed or deleted by the user
 sub
@@ -331,7 +355,11 @@ BindingsIo_detailFn($$$$) {
     ."<a href=\"#\" onclick=\"jQuery.getScript(FW_root+'/fhempy/modules.js',function(){fhempyModules()});return false;\""
     ." title=\"Install fhempy modules: Matter, Zigbee2MQTT, Tuya, weather, cars...\""
     ." style=\"display:inline-block;padding:4px 14px;border-radius:14px;background:#4B8BBE;text-decoration:none;white-space:nowrap\">"
-    ."<span style=\"color:#fff;font-weight:600\">&#43; Install modules</span></a></div>";
+    ."<span style=\"color:#fff;font-weight:600\">&#43; Install modules</span></a></div>"
+    # from BindingsIo_haButton, only once: not again after a reload
+    ."<script type=\"text/javascript\">(function(){var u=new URL(location.href),d=u.searchParams.get('fhempy_ha');"
+    ."if(d===null)return;u.searchParams.delete('fhempy_ha');history.replaceState(history.state,'',u.href);"
+    ."jQuery.getScript(FW_root+'/fhempy/modules.js',function(){fhempyModules('',{ha:d})});})();</script>";
 }
 
 # checksum of a devStateIcon, ignores whitespace and ;; from fhem.cfg
