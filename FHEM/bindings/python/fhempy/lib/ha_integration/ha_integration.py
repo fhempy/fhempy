@@ -1,0 +1,686 @@
+"""Integrations of Home Assistant in FHEM, without Home Assistant.
+
+The unchanged code of an integration runs on a small kernel (kernel/) which
+offers what it expects from Home Assistant. Two kinds of FHEM devices:
+
+- define <name> fhempy ha_integration <integration>: installs and runs it, the
+  page shows its setup dialog
+- define <name> fhempy ha_integration <integration> <key>: one device of it,
+  created by the first one
+"""
+
+import asyncio
+import functools
+import json
+import os
+import re
+
+from .. import fhem, generic, utils
+from ..core import notify, page_answers
+from ..home_organizer.home_organizer import (
+    decode,
+    dumps,
+    keep_reply,
+    page_html,
+    page_language,
+    read_file,
+    write_file,
+)
+from . import installer, process, translation
+
+USAGE = "Usage: define <name> fhempy ha_integration <integration>"
+# states arrive one by one, collect them for one update
+COLLECT_TIME = 0.05
+# FHEM waits this long for the result of a set command (s)
+SET_WAIT = 0.3
+RETRY_INSTALL = 900
+
+# integration -> its FHEM device (Hub)
+_hubs = {}
+# FHEM device -> integration, for Delete which comes after Undefine
+_undefined = {}
+
+
+def kind(args):
+    """Hub or Device for the define arguments"""
+    return Device if len(args) > 4 else Hub
+
+
+class ha_integration(generic.FhemModule):
+    """Passes everything to a Hub or Device"""
+
+    def __init__(self, logger):
+        super().__init__(logger)
+        self.part = None
+
+    @staticmethod
+    def validate_define(args, argsh):
+        if len(args) not in (4, 5):
+            return USAGE
+        if args[3] not in installer.catalog():
+            known = ", ".join(sorted(installer.catalog()))
+            return f"{args[3]} is not supported, use one of: {known}"
+        return None
+
+    # FHEM FUNCTION
+    async def Define(self, hash, args, argsh):
+        error = self.validate_define(args, argsh)
+        if error:
+            return error
+        await super().Define(hash, args, argsh)
+        self.part = kind(args)(self, args)
+        return await self.part.define()
+
+    # FHEM FUNCTION
+    async def Undefine(self, hash):
+        part, self.part = self.part, None
+        if part is not None:
+            await part.undefine()
+        await super().Undefine(hash)
+        if isinstance(part, Hub):
+            _undefined[hash["NAME"]] = part.domain
+
+    # FHEM FUNCTION
+    @classmethod
+    async def Delete(cls, hash):
+        """The user deleted the integration: its logins and libraries go too"""
+        domain = _undefined.pop(hash["NAME"], None)
+        if domain is not None and domain not in _hubs:
+            await utils.run_blocking(functools.partial(installer.uninstall, domain))
+
+    # FHEM FUNCTION
+    async def FW_detailFn(self, hash, args, argsh):
+        detail = str(await super().FW_detailFn(hash, args, argsh))
+        return (self.part.page() if self.part else "") + detail
+
+    # the commands of the Hub and the Device
+    async def set_command(self, hash, params):
+        return await self.part.set_command(params)
+
+    async def set_apply(self, hash, params):
+        return await self.part.apply(params)
+
+    async def set_restart(self, hash, params):
+        return await self.part.restart()
+
+    async def set_create_devices(self, hash, params):
+        return await self.part.create_all()
+
+    async def get_page(self, hash, params):
+        return self.part.page()
+
+    async def get_status(self, hash, params):
+        return await self.part.status()
+
+    async def get_reply(self, hash, params):
+        return self.part.reply(params.get("rid", ""))
+
+
+class Hub:
+    """The integration itself"""
+
+    def __init__(self, module, args):
+        self.module = module
+        self.logger = module.logger
+        self.domain = args[3]
+        self.title = installer.catalog()[self.domain]["title"]
+        self.process = None
+        self.entries = []
+        self.reauth = []
+        self.phase = "starting"
+        self.problem = ""
+        # key -> {"info": ..., "device": translation.Device, "fhem": Device}
+        self.devices = {}
+        self._by_entity = {}
+        self._data = {"names": {}, "created": []}
+        self._replies = {}
+        self._dialog = None
+        self._create_lock = asyncio.Lock()
+        self._answers = page_answers.PageAnswers(module)
+
+    @property
+    def name(self):
+        return self.module.hash["NAME"]
+
+    async def define(self):
+        other = _hubs.get(self.domain)
+        if other is not None and other is not self and not other.module.undefined:
+            return f"{self.title} already runs in the device {other.name}"
+        _hubs[self.domain] = self
+        module = self.module
+        await module.set_attr_config(
+            {
+                "language": {
+                    "default": "",
+                    "options": ",DE,EN",
+                    "help": "Language of the page, default from attr global language.",
+                }
+            }
+        )
+        await module.set_set_config(
+            {
+                "create_devices": {
+                    "help": "Creates the devices in FHEM again which were deleted.",
+                },
+                "restart": {"help": "Starts the integration again."},
+                "apply": {
+                    "args": ["data"],
+                    "help": "Answer of the setup dialog (used by the page).",
+                },
+            }
+        )
+        await module.set_get_config(
+            {
+                "status": {"help": "State of the integration as JSON."},
+                "page": {"help": "The page (used by FHEMWEB)."},
+                "reply": {
+                    "args": ["rid"],
+                    "help": "Result of a step of the setup dialog (used by the page).",
+                },
+            }
+        )
+        await module.set_icon("it_server")
+        self._data.update(
+            await utils.run_blocking(
+                functools.partial(read_file, self._data_path(), self.logger)
+            )
+        )
+        if module.undefined:
+            return None
+        module.create_async_task(self._run, restart=True)
+        return None
+
+    async def undefine(self):
+        if _hubs.get(self.domain) is self:
+            del _hubs[self.domain]
+        proc, self.process = self.process, None
+        if proc is not None:
+            await proc.stop()
+
+    def _data_path(self):
+        return os.path.join(installer.domain_dir(self.domain), "devices.json")
+
+    async def _save(self):
+        text = json.dumps(self._data, ensure_ascii=False, indent=1)
+        await utils.run_blocking(
+            functools.partial(write_file, self._data_path(), text)
+        )
+
+    # --- process ------------------------------------------------------------------
+
+    async def _run(self):
+        while True:
+            try:
+                await installer.install(self.domain, self._show)
+                break
+            except installer.InstallError as err:
+                self.problem = str(err)
+                self.logger.error(f"Installation of {self.title} failed: {err}")
+                await self._show("installation failed")
+                await asyncio.sleep(RETRY_INSTALL)
+        self.problem = ""
+        await self._show("starting")
+        settings = await self._settings()
+        language = await page_language(
+            self.module.hash, getattr(self.module, "_attr_language", "")
+        )
+        self.process = process.HostProcess(
+            self.logger,
+            self.domain,
+            settings,
+            language.lower(),
+            self._on_event,
+            self._on_down,
+        )
+        await self.process.run()
+
+    async def _settings(self):
+        """location of the house, some clouds and calculations need it"""
+        settings = {}
+        for name in ("latitude", "longitude", "altitude"):
+            value = str(await fhem.AttrVal("global", name, "") or "")
+            if re.fullmatch(r"-?\d+(\.\d+)?", value):
+                settings[name] = value
+        settings["time_zone"] = await utils.run_blocking(
+            functools.partial(local_time_zone)
+        )
+        return settings
+
+    async def _show(self, phase):
+        self.phase = phase
+        await fhem.readingsSingleUpdateIfChanged(self.module.hash, "state", phase, 1)
+
+    async def _show_entries(self):
+        states = [entry["state"] for entry in self.entries]
+        if self.reauth:
+            state = "login required"
+        elif not states:
+            state = "setup required"
+        elif all(s == "loaded" for s in states):
+            state = "connected"
+        elif any(s == "loaded" for s in states):
+            state = "partly connected"
+        elif "setup_in_progress" in states or "not_loaded" in states:
+            state = "connecting"
+        else:
+            state = "disconnected"
+        await self._show(state)
+
+    async def _on_down(self):
+        self.entries = []
+        await self._show("stopped")
+        for entry in self.devices.values():
+            for entity in entry["device"].entities.values():
+                entity.update(translation.UNAVAILABLE, entity.attributes)
+            if entry["fhem"]:
+                entry["fhem"].changed()
+
+    async def restart(self):
+        if self.process is None:
+            return f"{self.title} is not installed yet"
+        self.module.create_async_task(self._restart())
+        return ""
+
+    async def _restart(self):
+        proc, self.process = self.process, None
+        await proc.stop()
+        await self._run()
+
+    # --- events of the integration ----------------------------------------------------
+
+    async def _on_event(self, event):
+        await getattr(self, "_on_" + event["event"])(event)
+
+    async def _on_ready(self, event):
+        if not event["ok"]:
+            self.problem = f"{self.title} did not start, see the log file"
+            self.logger.error(self.problem)
+        await self._show_entries()
+
+    async def _on_entries(self, event):
+        for entry in event["entries"]:
+            old = next((e for e in self.entries if e["id"] == entry["id"]), {})
+            failed = entry["state"] in ("setup_error", "setup_retry")
+            if failed and entry["state"] != old.get("state"):
+                self.logger.warning(
+                    f"{entry['title']}: {entry['reason'] or entry['state']}"
+                )
+        self.entries = event["entries"]
+        await self._show_entries()
+
+    async def _on_reauth(self, event):
+        self.reauth = event["flows"]
+        if self.reauth:
+            await notify.publish(
+                self.module.hash,
+                "login",
+                {
+                    "DE": f"{self.title}: bitte neu anmelden",
+                    "EN": f"{self.title}: please log in again",
+                },
+                message={
+                    "DE": f"Öffne das Gerät {self.name} und melde dich dort an.",
+                    "EN": f"Open the device {self.name} and log in there.",
+                },
+            )
+        else:
+            await notify.withdraw(self.module.hash, "login")
+        if self.phase != "starting":
+            await self._show_entries()
+
+    async def _on_flow(self, event):
+        """a step which waited for something is done"""
+        self._dialog = event["dialog"]
+
+    async def _on_device(self, event):
+        key = event["key"]
+        entry = self.devices.get(key)
+        if entry is None:
+            names = self._data["names"].setdefault(key, {})
+            entry = {"device": translation.Device(names), "fhem": None}
+            self.devices[key] = entry
+            self.module.create_async_task(self._create_soon(key))
+        entry["info"] = event
+        if entry["fhem"]:
+            entry["fhem"].changed()
+
+    async def _on_entity(self, event):
+        entity_id = event["entity_id"]
+        old = self._by_entity.get(entity_id)
+        if old is not None and old != event["device"]:
+            self.devices[old]["device"].remove(entity_id)
+        self._by_entity[entity_id] = event["device"]
+        self.devices[event["device"]]["device"].add(event)
+
+    async def _on_state(self, event):
+        key = self._by_entity.get(event["entity_id"])
+        if key is None:
+            return
+        entry = self.devices[key]
+        entity = entry["device"].entities[event["entity_id"]]
+        entity.update(event["state"], event["attributes"])
+        if entry["fhem"]:
+            entry["fhem"].changed(entity)
+
+    async def _on_removed(self, event):
+        key = self._by_entity.pop(event["entity_id"], None)
+        if key is None:
+            return
+        entry = self.devices[key]
+        entry["device"].remove(event["entity_id"])
+        if entry["fhem"]:
+            entry["fhem"].changed()
+
+    # --- FHEM devices -------------------------------------------------------------------
+
+    async def _create_soon(self, key):
+        """A new device of the integration: FHEM gets it when its entities are
+        known, and never again after the user deleted it"""
+        await asyncio.sleep(2)
+        async with self._create_lock:
+            while await fhem.init_done(self.module.hash) == 0:
+                await asyncio.sleep(3)
+            if key in self._data["created"]:
+                await self._save()
+                return
+            await self._create(key)
+
+    async def _create(self, key):
+        entry = self.devices[key]
+        if not entry["device"].entities or entry["fhem"]:
+            return
+        title = entry["info"]["name"]
+        name = utils.gen_fhemdev_name(title)
+        name = re.sub(r"[^A-Za-z0-9_.]", "_", name).strip("_") or self.domain
+        if not re.match(r"[A-Za-z]", name):
+            name = f"{self.domain}_{name}"
+        base, number = name, 2
+        while await fhem.InternalVal(name, "NAME", "") not in ("", None):
+            name = f"{base}_{number}"
+            number += 1
+        error = await fhem.CommandDefine(
+            self.module.hash, f"{name} fhempy ha_integration {self.domain} {key}"
+        )
+        if error:
+            self.logger.error(f"Failed to create {name}: {error}")
+            return
+        if name != title:
+            await fhem.CommandAttr(self.module.hash, f"{name} alias {title}")
+        if key not in self._data["created"]:
+            self._data["created"].append(key)
+        await self._save()
+
+    async def create_all(self):
+        self.module.create_async_task(self._create_all())
+        return ""
+
+    async def _create_all(self):
+        async with self._create_lock:
+            for key in list(self.devices):
+                await self._create(key)
+
+    def attach(self, key, device):
+        """device: Device of FHEM. Returns translation.Device or None"""
+        entry = self.devices.get(key)
+        if entry is None:
+            return None
+        entry["fhem"] = device
+        return entry
+
+    async def call(self, entity, name, text):
+        domain, service, data = entity.call(name, text)
+        await self.request(
+            "call",
+            domain=domain,
+            service=service,
+            data=data,
+            entity_id=entity.entity_id,
+        )
+
+    async def request(self, cmd, **params):
+        if self.process is None:
+            raise process.RequestError(f"{self.title} is not running")
+        return await self.process.request(cmd, **params)
+
+    # --- page ---------------------------------------------------------------------------
+
+    def page(self):
+        return page_html(self.name, "fhempyHa", "ha_integration.js")
+
+    async def status(self):
+        return await self._answers.get("status", self._status)
+
+    async def _status(self):
+        return dumps(
+            {
+                "lang": await page_language(
+                    self.module.hash, getattr(self.module, "_attr_language", "")
+                ),
+                "title": self.title,
+                "state": self.phase,
+                "problem": self.problem,
+                "entries": self.entries,
+                "reauth": self.reauth,
+                "dialog": self._dialog,
+                "devices": [
+                    {
+                        "name": entry["info"]["name"],
+                        "model": entry["info"].get("model"),
+                        "device": entry["fhem"].name if entry["fhem"] else None,
+                    }
+                    for entry in self.devices.values()
+                    if entry["device"].entities
+                ],
+            }
+        )
+
+    def reply(self, rid):
+        return self._replies.pop(rid, page_answers.PENDING)
+
+    async def apply(self, params):
+        """A step of the setup dialog. Clouds are slow: the page fetches the
+        answer with get reply <rid>"""
+        try:
+            data = decode(params.get("data"))
+        except ValueError as exc:
+            return dumps({"error": str(exc)})
+        rid = str(data.get("rid", ""))
+        self.module.create_async_task(self._apply(rid, data))
+        return ""
+
+    async def _apply(self, rid, data):
+        try:
+            result = await self._do(data) or {}
+        except process.RequestError as err:
+            result = {"error": str(err)}
+        except Exception as err:
+            self.logger.exception("Setup dialog failed")
+            result = {"error": utils.describe_exception(err)}
+        keep_reply(self._replies, rid, dumps(result))
+
+    async def _do(self, data):
+        action = data.get("action")
+        if action == "start":
+            self._dialog = await self.request("flow_init", entry_id=data.get("entry"))
+        elif action == "step":
+            self._dialog = await self.request(
+                "flow_step", flow_id=data["flow"], data=data.get("data")
+            )
+        elif action == "cancel":
+            self._dialog = None
+            await self.request("flow_abort", flow_id=data["flow"])
+        elif action in ("remove", "reload"):
+            await self.request(action, entry_id=data["entry"])
+            return {}
+        else:
+            raise process.RequestError(f"unknown action {action}")
+        return {"dialog": self._dialog}
+
+
+class Device:
+    """One device of an integration"""
+
+    def __init__(self, module, args):
+        self.module = module
+        self.logger = module.logger
+        self.domain = args[3]
+        self.key = args[4]
+        self._entry = None
+        self._written = {}
+        self._sets = None
+        self._events = []
+        self._task = None
+
+    @property
+    def name(self):
+        return self.module.hash["NAME"]
+
+    async def define(self):
+        self._task = self.module.create_async_task(self._attach())
+        return None
+
+    async def undefine(self):
+        if self._entry is not None and self._entry["fhem"] is self:
+            self._entry["fhem"] = None
+
+    def page(self):
+        return ""
+
+    async def status(self):
+        return dumps({})
+
+    async def _attach(self):
+        """The hub or the device in its cloud may appear later"""
+        while True:
+            hub = _hubs.get(self.domain)
+            entry = hub.attach(self.key, self) if hub else None
+            if entry is not None:
+                break
+            await asyncio.sleep(1)
+        self._entry = entry
+        await self._write(list(entry["device"].entities.values()))
+
+    def changed(self, entity=None):
+        """The state of entity changed, None: something about the device"""
+        if entity is not None and entity.domain == "event":
+            # the same button pressed twice are two events
+            self._events.append(entity.readings())
+        if self._entry is not None and (self._task is None or self._task.done()):
+            self._task = self.module.create_async_task(self._write_soon())
+
+    async def _write_soon(self):
+        while True:
+            await asyncio.sleep(COLLECT_TIME)
+            before = self._snapshot()
+            await self._write(list(self._entry["device"].entities.values()))
+            if self._snapshot() == before and not self._events:
+                return
+
+    def _snapshot(self):
+        return [
+            (e.entity_id, e.state, id(e.attributes))
+            for e in self._entry["device"].entities.values()
+        ]
+
+    def _readings(self, entities):
+        device, info = self._entry["device"], self._entry["info"]
+        readings = {}
+        for entity in entities:
+            if entity.state is not None:
+                readings.update(entity.readings())
+        for name in ("model", "manufacturer", "firmware"):
+            if info.get(name):
+                readings[name] = str(info[name])
+        available = device.available
+        if available is not None:
+            readings["connection"] = "online" if available else "offline"
+            if device.main is None:
+                readings["state"] = readings["connection"]
+        return readings
+
+    async def _write(self, entities):
+        hash = self.module.hash
+        events, self._events = self._events, []
+        readings = self._readings(entities)
+        changed = {k: v for k, v in readings.items() if self._written.get(k) != v}
+        await self._update_sets()
+        if changed or events:
+            await fhem.readingsBeginUpdate(hash)
+            try:
+                for name, value in changed.items():
+                    await fhem.readingsBulkUpdateIfChanged(hash, name, value)
+                for event in events:
+                    for name, value in event.items():
+                        await fhem.readingsBulkUpdate(hash, name, value)
+            finally:
+                await fhem.readingsEndUpdate(hash, 1)
+        self._written.update(changed)
+
+    # --- set commands ---------------------------------------------------------------
+
+    async def _update_sets(self):
+        """The commands depend on what the device can do right now"""
+        device = self._entry["device"]
+        conf = {}
+        for name, (entity, command) in device.commands().items():
+            conf[name] = {
+                "function": "set_command",
+                "help": entity.info.get("name") or entity.domain.replace("_", " "),
+            }
+            if command.value is not None:
+                conf[name]["args"] = ["value"]
+                conf[name]["options"] = command.options
+                conf[name]["text"] = True
+                conf[name]["params"] = {"value": {"optional": True}}
+        if conf == self._sets or not conf:
+            return
+        self._sets = conf
+        await self.module.set_set_config(conf)
+        await fhem.setDefaultAttrs(self.module.hash, device.attributes())
+
+    async def set_command(self, params):
+        hub = _hubs.get(self.domain)
+        if hub is None or self._entry is None:
+            return f"{self.name} is not connected"
+        name = params["cmd"]
+        entity, _ = self._entry["device"].commands().get(name, (None, None))
+        if entity is None:
+            return f"{name} is not possible at the moment"
+        try:
+            # checks the value before anything is sent
+            entity.call(name, params.get("value"))
+        except translation.CommandError as err:
+            return str(err)
+        task = asyncio.create_task(self._call(hub, entity, name, params.get("value")))
+        self.module.track_async_task(task)
+        # quick errors are shown right away, FHEM doesn't wait for slow clouds
+        await asyncio.wait({task}, timeout=SET_WAIT)
+        return task.result() if task.done() and not task.cancelled() else ""
+
+    async def _call(self, hub, entity, name, value):
+        """Returns an error text or ''"""
+        error = ""
+        try:
+            await hub.call(entity, name, value)
+        except (process.RequestError, translation.CommandError) as err:
+            error = f"{name} failed: {err}"
+            self.logger.warning(error)
+        await fhem.readingsSingleUpdateIfChanged(
+            self.module.hash, "last_error", error or "none", 1
+        )
+        return error
+
+
+def local_time_zone():
+    """e.g. Europe/Vienna"""
+    zone = os.environ.get("TZ", "").lstrip(":")
+    if re.fullmatch(r"[A-Za-z_]+/[A-Za-z_/+-]+", zone):
+        return zone
+    path = os.path.realpath("/etc/localtime")
+    if "/zoneinfo/" in path:
+        return path.split("/zoneinfo/", 1)[1]
+    try:
+        with open("/etc/timezone", encoding="utf-8") as f:
+            return f.read().strip() or "UTC"
+    except OSError:
+        return "UTC"

@@ -1,0 +1,10 @@
+{
+  "androidtv_remote": {"title": "Android TV / Google TV"},
+  "daikin": {"title": "Daikin"},
+  "ecovacs": {"title": "Ecovacs Deebot"},
+  "homematicip_cloud": {"title": "Homematic IP Cloud"},
+  "lg_thinq": {"title": "LG ThinQ"},
+  "roborock": {"title": "Roborock"},
+  "tado": {"title": "Tado"},
+  "wled": {"title": "WLED"}
+}
