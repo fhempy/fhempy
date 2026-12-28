@@ -30,6 +30,10 @@ class XiaomiCloudError(Exception):
     pass
 
 
+class LoginExpired(XiaomiCloudError):
+    """Xiaomi no longer accepts the pass token."""
+
+
 class CaptchaRequired(Exception):
     """The login needs the text of the captcha image."""
 
@@ -55,6 +59,7 @@ class XiaomiCloud:
         self._ssecurity = None
         self.user_id = None
         self._service_token = None
+        self._pass_token = None
         self._username = None
         self._password = None
         self._sign = None
@@ -66,6 +71,14 @@ class XiaomiCloud:
     @property
     def logged_in(self):
         return self._ssecurity is not None and self._service_token is not None
+
+    @property
+    def pass_token(self):
+        """Logs in again without the password, see login_with_token"""
+        if self._pass_token:
+            return self._pass_token
+        cookies = [c.value for c in self._session.cookies if c.name == "passToken"]
+        return cookies[-1] if cookies else None
 
     @staticmethod
     def _generate_agent():
@@ -144,6 +157,21 @@ class XiaomiCloud:
         self._ssecurity = data["ssecurity"]
         self.user_id = data.get("userId")
         self._location = data.get("location")
+        self._pass_token = data.get("passToken") or self._pass_token
+
+    def login_with_token(self, user_id, pass_token):
+        """Raises LoginExpired if the user has to log in again"""
+        self._pass_token = pass_token
+        resp = self._get(
+            f"{ACCOUNT_URL}/pass/serviceLogin?sid=xiaomiio&_json=true",
+            cookies={"userId": str(user_id), "passToken": pass_token},
+        )
+        resp.raise_for_status()
+        data = self._to_json(resp.text)
+        if not data.get("ssecurity") or not data.get("location"):
+            raise LoginExpired(data.get("desc") or "The login has expired")
+        self._set_login_data({"userId": user_id, **data})
+        self._login_step3()
 
     def _login_step2(self, fields):
         resp = self._post(
@@ -394,6 +422,13 @@ class XiaomiCloud:
             if resp and resp.get("result"):
                 devices.extend(resp["result"].get("device_info") or [])
         return devices
+
+    def get_device_page(self, server):
+        """The devices of the account and those shared with it, one request"""
+        resp = self._api_call(server, "/v2/home/device_list_page", "{}")
+        if not resp or not isinstance(resp.get("result"), dict):
+            return None
+        return resp["result"].get("list") or []
 
     def _get_homes(self, server):
         """Returns (home id, owner) of own and shared homes."""

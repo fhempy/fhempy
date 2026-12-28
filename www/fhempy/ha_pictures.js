@@ -1,4 +1,4 @@
-/* Pictures of a device of ha_integration (cameras, maps): the current one,
+/* Pictures of a device (ha_integration: cameras, maps; xiaomi_camera): the current one,
    renewed while it is visible, the live picture (WebRTC, straight from fhempy
    to the browser) and the ones stored at an event. */
 /* global $, fhempyPageApi, FW_root, FW_cmd, RTCPeerConnection, MediaStream */
@@ -26,9 +26,9 @@ function fhempyHaPictures(device) {
     needsHttps: ["Der Browser erlaubt das Mikrofon nur auf https-Seiten.", "The browser only allows the microphone on https pages."],
     noMic: ["Kein Zugriff auf das Mikrofon.", "No access to the microphone."],
     noLive: ["Kein Live-Bild", "No live picture"],
-    noPath: ["Der Browser kann fhempy nicht erreichen (Port 18556).", "The browser can't reach fhempy (port 18556)."]
+    noPath: ["Der Browser kann fhempy nicht erreichen (Port {port}).", "The browser can't reach fhempy (port {port})."]
   };
-  var RENEW = 3000, RETRY = 10000, WIDTH = 1280, CONNECT_TIME = 20000;
+  var RETRY = 10000, WIDTH = 1280, CONNECT_TIME = 20000;
   // the running live picture: { conn, video, mic, talk, timer }
   var live = null;
   var root = $("#fhempyHaPictures"), api = fhempyPageApi(device), state = null, shown = null, stored = null, timer = 0;
@@ -38,7 +38,7 @@ function fhempyHaPictures(device) {
   css();
   load();
 
-  function t(key) { return TEXTS[key][api.lang === "DE" ? 0 : 1]; }
+  function t(key) { return TEXTS[key][api.lang === "DE" ? 0 : 1].replace("{port}", state && state.port); }
   function esc(v) { return $("<div>").text(String(v)).html().replace(/"/g, "&quot;"); }
   function alive() { return root[0].isConnected; }
   function visible() { return !document.hidden && root[0].offsetParent !== null; }
@@ -136,7 +136,7 @@ function fhempyHaPictures(device) {
       if (live && live.video.className) return;
       if (data.image) show(data.image, new Date().toLocaleTimeString(api.lang === "DE" ? "de" : "en"));
       else problem(data.error || "");
-      timer = setTimeout(renew, data.image ? RENEW : RETRY);
+      timer = setTimeout(renew, data.image ? state.renew : RETRY);
     });
   }
   function command(cmd, done) {

@@ -214,3 +214,31 @@ async def test_module_qr_login(mocker):
     assert readings["state"] == "0 devices found"
     XiaomiCloud.qr_login_start.assert_called_once()
     XiaomiCloud.qr_login_wait.assert_called_once()
+
+
+def test_login_again_with_the_pass_token():
+    cloud = XiaomiCloud()
+    with requests_mock.Mocker() as mock:
+        mock_login(mock)
+        answer = json.loads(LOGIN_OK.replace("&&&START&&&", ""))
+        url = f"{ACCOUNT}/pass/serviceLogin?sid=xiaomiio&_json=true"
+        mock.get(url, text=json.dumps({**answer, "passToken": "V1:new"}))
+        cloud.login_with_token("1234", "V1:old")
+        assert "passToken=V1:old" in mock.request_history[0].headers["Cookie"]
+        assert cloud.logged_in
+        assert cloud.pass_token == "V1:new"
+
+        mock.post(
+            "https://de.api.io.mi.com/app/v2/home/device_list_page",
+            text=lambda req, ctx: encrypted(cloud, {"result": {"list": [DEVICE]}}),
+        )
+        mocked = xiaomi_cloud.XiaomiCloud._generate_nonce
+        xiaomi_cloud.XiaomiCloud._generate_nonce = staticmethod(lambda millis: NONCE)
+        try:
+            assert cloud.get_device_page("de") == [DEVICE]
+        finally:
+            xiaomi_cloud.XiaomiCloud._generate_nonce = staticmethod(mocked)
+
+        mock.get(url, text=json.dumps({"code": 70016, "desc": "expired"}))
+        with pytest.raises(xiaomi_cloud.LoginExpired, match="expired"):
+            XiaomiCloud().login_with_token("1234", "V1:old")
