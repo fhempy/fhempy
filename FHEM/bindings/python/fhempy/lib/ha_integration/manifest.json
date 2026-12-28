@@ -5,7 +5,7 @@
     "description": "Devices FHEM has no module for: runs integrations of Home Assistant directly in FHEM, without Home Assistant",
     "category": "home",
     "order": 60,
-    "name": "ha",
+    "name": "home_assistant",
     "icon": "🧩"
   }
 }

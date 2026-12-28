@@ -15,7 +15,7 @@ function fhempyHaCss(id) {
     ".hi-state{font-size:13px;border-radius:12px;padding:3px 10px;background:var(--md-high,#E8EBEF);color:var(--md-on-surface-variant,#3A424D)}.hi-state.ok{background:#E3F3E8;color:#1E6B36}.hi-state.bad{background:#FDE8E6;color:#8C1D13}" +
     ".hi-card{background:var(--md-surface,#fff);border:1px solid var(--md-outline-variant,#E3E6EB);border-radius:14px;padding:16px;margin:0 0 12px}.hi-card h3{color:inherit;margin:0 0 6px;font-size:17px}.hi-card p{margin:0 0 14px;color:var(--md-on-surface-variant,#4A525E)}" +
     ".hi-f{margin:0 0 14px}.hi-f label{display:block;font-weight:600;margin:0 0 4px}.hi-f small{display:block;color:var(--md-on-surface-variant,#69717D);margin:4px 0 0}.hi-f .hi-err{color:var(--md-error,#B3261E)}" +
-    "#fhempyHa .hi-f input:not([type=checkbox]),#fhempyHa .hi-f select,#fhempyHa .hi-f textarea{width:100%;min-height:42px;border-radius:10px;border:1px solid var(--md-outline,#C9CED6);padding:8px 12px;font:inherit;background:var(--md-surface,#fff);color:var(--md-on-surface,#1C2128)}" +
+    "#fhempyHa .hi-f input:not([type=checkbox]),#fhempyHa .hi-f select,#fhempyHa .hi-f textarea{width:100%;max-width:none;margin:0;min-height:42px;border-radius:10px;border:1px solid var(--md-outline,#C9CED6);padding:8px 12px;font:inherit;background:var(--md-surface,#fff);color:var(--md-on-surface,#1C2128)}" +
     ".hi-f input[type=checkbox]{width:20px;height:20px;margin:0 8px 0 0;vertical-align:middle}" +
     "#fhempyHa .hi-b{border:1px solid var(--md-outline,#C9CED6);background:var(--md-surface,#fff);color:var(--md-on-surface,#1C2128);border-radius:10px;min-height:42px;padding:8px 16px;font:inherit;font-weight:600;cursor:pointer;margin:0 8px 0 0}" +
     "#fhempyHa .hi-b.p{background:var(--md-primary,#2F6DB0);border-color:var(--md-primary,#2F6DB0);color:var(--md-on-primary,#fff)}" +
@@ -63,6 +63,11 @@ function fhempyHa(device) {
     cancel: ["Abbrechen", "Cancel"],
     close: ["Schließen", "Close"],
     done: ["Fertig eingerichtet. Die Geräte erscheinen gleich hier und in FHEM.", "All set. The devices appear here and in FHEM in a moment."],
+    // Home Assistant has no text of the integration for these
+    reasons: {
+      reauth_successful: ["Die Anmeldung war erfolgreich.", "The login was successful."],
+      reconfigure_successful: ["Die Einstellungen sind gespeichert.", "The settings are saved."]
+    },
     wait: ["Bitte warten …", "Please wait …"],
     external: ["Diese Anmeldung läuft über Home Assistant und wird von fhempy noch nicht unterstützt.", "This login runs via Home Assistant, fhempy doesn't support it yet."],
     unsupported: ["Dieses Feld wird noch nicht unterstützt", "This field is not supported yet"],
@@ -87,7 +92,7 @@ function fhempyHa(device) {
       .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
       .replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").trim().replace(/\n/g, "<br>");
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(`+)([^`]+)\1/g, "<code>$2</code>").trim().replace(/\n/g, "<br>");
   }
   // --- setup dialog -----------------------------------------------------------
   // the integration only knows the codes of the countries, e.g. AT
@@ -102,10 +107,10 @@ function fhempyHa(device) {
     if (f["default"] === undefined && here && f.options.some(function (o) { return o[0] === here[1]; })) f["default"] = here[1];
   }
   function input(f, path) {
+    if (f.countries) countries(f);
     var id = "hi-" + path, d = f["default"], value = d === undefined ? "" : d;
     var attrs = ' id="' + esc(id) + '" data-name="' + esc(path) + '"';
     if (f.type === "select") {
-      if (f.countries) countries(f);
       var chosen = [].concat(d === undefined ? [] : d).map(String);
       var opts = (f.required && !f.multiple && d === undefined || !f.required && !f.multiple) ? '<option value=""></option>' : "";
       return "<select" + attrs + (f.multiple ? " multiple" : "") + ">" + opts + f.options.map(function (o, i) {
@@ -150,7 +155,7 @@ function fhempyHa(device) {
       } else if (f.type === "select" && f.multiple) {
         res[f.name] = (v || []).map(function (i) { return f.options[i][0]; });
       } else if (v === "" || v === null || v === undefined) {
-        if (f.required) { missing = true; el.css("border-color", "#B3261E"); }
+        if (f.required) { missing = true; el.css("border-color", "#B3261E").siblings(".hi-miss").remove().end().after('<small class="hi-err hi-miss">' + t("required") + "</small>"); }
       } else if (f.type === "select") {
         res[f.name] = f.options[v][0];
       } else {
@@ -166,7 +171,7 @@ function fhempyHa(device) {
     if (dialog.type === "form") {
       if ((dialog.errors || {}).base) body += '<div class="hi-msg">' + md(dialog.errors.base) + "</div>";
       body += dialog.fields.map(function (f) { return fieldHtml(f, ""); }).join("");
-      body += '<button type="submit" class="hi-b p">' + t("next") + "</button>" + buttons;
+      body += '<button type="submit" class="hi-b p">' + (dialog.fields.length ? t("next") : "OK") + "</button>" + buttons;
     } else if (dialog.type === "menu") {
       body += dialog.menu.map(function (m, i) { return '<p><button type="button" class="hi-b" data-do="menu" data-i="' + i + '">' + esc(m[1]) + "</button></p>"; }).join("") + buttons;
     } else if (dialog.type === "progress") {
@@ -176,6 +181,7 @@ function fhempyHa(device) {
     } else if (dialog.type === "create_entry") {
       body = "<h3>" + esc(dialog.title) + "</h3><p>" + t("done") + "</p>" + close;
     } else {
+      if (TEXTS.reasons[dialog.reason]) body = "<p>" + pick(TEXTS.reasons[dialog.reason]) + "</p>";
       body += close;
     }
     return '<form class="hi-card">' + body + "</form>";
@@ -272,7 +278,7 @@ function fhempyHa(device) {
     else if (what === "login") send({ action: "step", flow: data.reauth[0], data: null });
     else if (what === "menu") send({ action: "step", flow: dialog.flow_id, data: { next_step_id: dialog.menu[el.attr("data-i")][0] } });
     else if (what === "cancel") { send({ action: "cancel", flow: dialog.flow_id }); dialog = null; }
-    else if (what === "close") { dialog = null; load(); paint(); }
+    else if (what === "close") location.reload(); // the head of a new device still shows its first state
     else if (what === "reload") send({ action: "reload", entry: id });
     else if (what === "remove") {
       if (el.data("sure")) send({ action: "remove", entry: id });

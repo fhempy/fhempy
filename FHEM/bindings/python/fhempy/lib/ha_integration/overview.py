@@ -23,8 +23,10 @@ FWEXT_KEY = "/" + REDIRECT
 # FHEMWEB does it without the attribute
 FWEXT_CODE = (
     "$data{FWEXT}{%(key)s}{FUNC} = sub { my ($arg) = @_; my $to = $FW_ME; "
-    "if ($arg =~ m{^/fhempy_ha/_my_redirect/([a-z_]+)/?(?:\\?([\\w.%%&=+-]*))?$}) { "
-    "$to .= '?detail=' . %(name)s . '&ha_my=' . $1 . ($2 ? '&' . $2 : ''); } "
+    # found by its definition, the user may rename it
+    "my ($d) = devspec2array('TYPE=fhempy:FILTER=DEF=ha_integration'); "
+    "if ($d && $defs{$d} && $arg =~ m{^/fhempy_ha/_my_redirect/([a-z_]+)/?(?:\\?([\\w.%%&=+-]*))?$}) { "
+    "$to .= '?detail=' . $d . '&ha_my=' . $1 . ($2 ? '&' . $2 : ''); } "
     "FW_redirect($to); return (undef, undef); }; 'ok'"
 )
 FWEXT_REMOVE = "delete $data{FWEXT}{%(key)s}; 'ok'"
@@ -112,11 +114,8 @@ class Overview:
             }
         )
         await module.set_icon("it_server")
-        values = {
-            "key": fhem.perlString(FWEXT_KEY),
-            "name": fhem.perlString(module.hash["NAME"]),
-        }
-        await fhem.sendCommandHash(module.hash, FWEXT_CODE % values)
+        key = fhem.perlString(FWEXT_KEY)
+        await fhem.sendCommandHash(module.hash, FWEXT_CODE % {"key": key})
         await fhem.readingsSingleUpdateIfChanged(module.hash, "state", "ready", 1)
         return None
 
