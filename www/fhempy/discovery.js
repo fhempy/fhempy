@@ -16,6 +16,9 @@
  * MQTT devices show what they can do and their current values (details of
  * the candidate): up to 4 chips on the tile, all values below "Details",
  * refreshed every 10 seconds while the dialog is open.
+ * Devices of an integration of Home Assistant (ha: its name) go on with the
+ * setup dialog on the page of the integration. If there is something better for
+ * the same device (alternative_to) they are collapsed below.
  * The list has a search, devices in FHEM and ignored devices are collapsed
  * below the new ones. Devices deleted in FHEM are new again.
  */
@@ -46,6 +49,14 @@
   function openButton(name) {
     return '<div class="fdBtns"><a class="fdBtn fdOpen" href="' + FW_root + "?detail=" + encodeURIComponent(name) + '">' +
       esc(tr("Open " + name, name + " öffnen")) + " ›</a></div>";
+  }
+  /* the integration goes on with its setup dialog, its page exists as soon as
+     fhempy loaded the module */
+  function openIntegration(name, id, tries) {
+    cmd("get " + name + " status", function (r) {
+      if (tries && !/^\s*\{/.test(r)) setTimeout(function () { openIntegration(name, id, tries - 1); }, 500);
+      else location.href = FW_root + "?detail=" + encodeURIComponent(name) + "&ha_add=" + encodeURIComponent(id);
+    });
   }
   /* shows the button to the created resident or tag below the done message */
   function showCreated(d, name) {
@@ -236,7 +247,9 @@
   }
 
   function logo(d) {
-    var inner = d.logo ? '<img src="' + base + d.logo + '" alt="">' : (d.icon || "🧩");
+    /* Home Assistant's own collection, the symbol stays without internet */
+    var inner = d.ha ? '<img src="https://brands.home-assistant.io/' + encodeURIComponent(d.ha) +
+      '/icon.png" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(\'🧩\')">' : d.logo ? '<img src="' + base + d.logo + '" alt="">' : (d.icon || "🧩");
     return '<span class="fdLogo">' + inner + "</span>";
   }
 
@@ -344,6 +357,12 @@
       /* the module shows its own progress, see setupPages() */
       return html + '<div class="fdSetup" data-i="' + i + '"></div>' + openButton(st.device) + "</div></div>";
     }
+    if (d.ha) {
+      if (d.alternative_to) {
+        html += '<div class="fdHint">' + tr("Already covered by: ", "Dafür gibt es schon: ") + "<b>" + esc(d.alternative_to) + "</b></div>";
+      }
+      if (!d.tested) html += '<div class="fdHint">' + tr("Not tested with fhempy yet.", "Noch nicht mit fhempy getestet.") + "</div>";
+    }
     if (st.created) {
       /* a click on the link opens the new device */
       var done = d.action == "set" ? tr("pairing started, see the " + d.kind + " device", "Anlernen gestartet, siehe " + d.kind + "-Gerät") :
@@ -354,18 +373,19 @@
       return html + '<div class="fdDone">✓ ' + esc(done) + "</div>" + (st.device ? openButton(st.device) : "") + "</div></div>";
     }
     if (d.status == "ignored") {
-      return html + '<div class="fdBtns"><span class="fdBtn fdGrey fdUnignore">Offer again</span></div></div></div>';
+      return html + '<div class="fdBtns"><span class="fdBtn fdGrey fdUnignore">' + tr("Offer again", "Wieder anbieten") + "</span></div></div></div>";
     }
     (d.params || []).forEach(function (p, j) {
       html += "<label>" + esc(p.label) + (p.optional ? ' <span style="font-weight:normal;opacity:0.6">(optional)</span>' : "") +
         '<input type="' + (p.secret ? "password" : "text") + '" class="fdParam" data-j="' + j + '" placeholder="' + esc(p.placeholder) + '"' +
         (p.help ? ' title="' + esc(p.help) + '"' : "") + "></label>";
     });
-    var label = d.action == "installer" ? "Set up..." : d.replaces ? tr("Switch over", "Umsteigen") : "Create";
+    var label = d.action == "installer" ? tr("Set up...", "Einrichten...") : d.replaces ? tr("Switch over", "Umsteigen") :
+      d.ha ? tr("Add", "Hinzufügen") : tr("Create", "Anlegen");
     html += '<div class="fdBtns"><span class="fdBtn fdCreate">' +
       (st.busy ? '<span class="fdSpin" style="border-color:#fff;border-top-color:transparent"></span>' : "") + label +
-      '</span><span class="fdBtn fdGrey fdIgnore">Ignore</span>' +
-      (x ? '<span class="fdToggle">' + (st.open ? "Less ▴" : "Details ▾") + "</span>" : "") + "</div>" +
+      '</span><span class="fdBtn fdGrey fdIgnore">' + tr("Ignore", "Ignorieren") + "</span>" +
+      (x ? '<span class="fdToggle">' + (st.open ? tr("Less", "Weniger") + " ▴" : "Details ▾") + "</span>" : "") + "</div>" +
       (st.error ? '<div class="fdErr">' + esc(st.error) + "</div>" : "");
     return html + "</div></div>";
   }
@@ -384,12 +404,15 @@
     if ((state[d.id] && !state[d.id].recreate) || d.status == "new") return "new";
     return d.status == "ignored" ? "ignored" : "fhem";
   }
+  function isAlternative(d) {
+    return d.alternative_to && !state[d.id] && d.status == "new";
+  }
 
   function render(container, empty) {
     var search = container.children(".fdSearch");
     var results = container.children(".fdResults");
     if (!results.length) {
-      search = $('<input type="text" class="fdSearch" placeholder="Search (name, type, IP...)">').val(filter);
+      search = $('<input type="text" class="fdSearch" placeholder="' + tr("Search (name, type, IP...)", "Suchen (Name, Art, IP...)") + '">').val(filter);
       results = $('<div class="fdResults"></div>');
       container.empty().append(search, results);
       search.on("input", function () {
@@ -401,13 +424,13 @@
     results.find("details.fdMore").each(function () { open[$(this).data("s")] = this.open; });
     search.toggle(devices.length > 1);
     if (!devices.length) {
-      results.html('<div class="fdEmpty">' + (empty || "No new devices found yet.") + "</div>");
+      results.html('<div class="fdEmpty">' + (empty || tr("No new devices found yet.", "Noch keine neuen Geräte gefunden.")) + "</div>");
       return;
     }
-    var groups = { "new": "", fhem: "", ignored: "" }, count = { "new": 0, fhem: 0, ignored: 0 };
+    var groups = { "new": "", ha: "", fhem: "", ignored: "" }, count = { "new": 0, ha: 0, fhem: 0, ignored: 0 };
     devices.forEach(function (d, i) {
       if (!matches(d)) return;
-      var s = section(d);
+      var s = isAlternative(d) ? "ha" : section(d);
       groups[s] += tile(d, i);
       count[s]++;
     });
@@ -425,8 +448,13 @@
         'title="Sets up these MQTT devices again like new ones, the names stay.">Set up all ' + list.length + " again</span></div>";
     }
     var html = count["new"] ? '<div class="fdList">' + groups["new"] + "</div>" :
-      '<div class="fdEmpty">' + (filter ? "No device matches the search." : (empty || "No new devices found yet.")) + "</div>";
-    results.html(html + more("fhem", "Already in FHEM") + more("ignored", "Ignored"));
+      '<div class="fdEmpty">' + (filter ? tr("No device matches the search.", "Kein Gerät passt zur Suche.") : (empty || tr("No new devices found yet.", "Noch keine neuen Geräte gefunden."))) + "</div>";
+    if (devices.some(function (d) { return d.ha && section(d) == "new" && !isAlternative(d); })) {
+      html += '<div class="fdHint" style="margin-top:8px">' +
+        tr("Home Assistant: fhempy runs the original integration. The first one takes some minutes to install.",
+          "Home Assistant: fhempy verwendet die Original-Integration. Die erste braucht einige Minuten zum Installieren.") + "</div>";
+    }
+    results.html(html + more("ha", tr("Also possible with Home Assistant", "Auch mit Home Assistant möglich")) + more("fhem", tr("Already in FHEM", "Schon in FHEM")) + more("ignored", tr("Ignored", "Ignoriert")));
     setupPages(results);
     results.find(".fdToggle").click(function () {
       var d = devices[$(this).closest(".fdTile").data("i")];
@@ -519,8 +547,13 @@
         render(container);
         return;
       }
-      st.created = true;
       st.device = res.device || d.device || "";
+      if (d.ha && st.device) {
+        st.busy = true;
+        openIntegration(st.device, d.id, 40);
+        return;
+      }
+      st.created = true;
       render(container);
     });
   }
@@ -569,16 +602,16 @@
     filter = "";
     var d = dialog("fhempyDiscoveryList", title);
     var container = $('<div class="fdIntro"></div>');
-    d.html('<div class="fdIntro">These devices were found in your network and via Bluetooth. ' +
-      'A click on Create sets them up in FHEM.</div>');
+    d.html('<div class="fdIntro">' + tr("These devices were found in your network and via Bluetooth. One click sets them up in FHEM.",
+      "Diese Geräte wurden im Netzwerk und über Bluetooth gefunden. Ein Klick richtet sie in FHEM ein.") + "</div>");
     var zb = $('<div class="fdZigbee" style="display:none"></div>');
     d.append(zb).append(container);
     zigbee(zb);
     render(container, empty);
     refreshDetails(d, container, empty);
-    var list = [{ text: "Later", click: function () { $(this).dialog("close"); } }];
+    var list = [{ text: tr("Later", "Später"), click: function () { $(this).dialog("close"); } }];
     var simple = devices.filter(function (x) { return x.status == "new" && !(x.params || []).length && x.action == "define" && !x.replaces; });
-    if (simple.length > 1) list.unshift({ text: "Create all", click: function () { createAll(container); } });
+    if (simple.length > 1) list.unshift({ text: tr("Create all", "Alle anlegen"), click: function () { createAll(container); } });
     buttons(d, list);
   }
 
@@ -603,12 +636,14 @@
     } else {
       devices = found;
     }
-    showDevices(found.length == 1 ? "New device found" : "New devices found");
+    showDevices(found.length == 1 ? tr("New device found", "Neues Gerät gefunden") : tr("New devices found", "Neue Geräte gefunden"));
   };
 
   api.list = function (name) {
     dev = name;
-    load(function () { showDevices("Found devices", "No new devices found. New devices show up here and as popup as soon as they are switched on."); });
+    load(function () { showDevices(tr("Found devices", "Gefundene Geräte"),
+      tr("No new devices found. New devices show up here and as popup as soon as they are switched on.",
+        "Keine neuen Geräte gefunden. Neue Geräte erscheinen hier und als Popup, sobald sie eingeschaltet sind.")); });
   };
 
   /* found devices inside another dialog, refreshed while it is open */

@@ -366,13 +366,46 @@ class Host:
         result = await self.do_flow_step(flow_id, None, options)
         self.send({"event": "flow", "dialog": result})
 
-    async def do_flow_init(self, entry_id=None):
-        """New account/device or, with entry_id, the options of an existing one"""
+    async def do_flow_init(self, entry_id=None, source=None, data=None):
+        """New account/device or, with entry_id, the options of an existing one.
+        source, data: a device autodiscovery found"""
         if entry_id:
             result = await self.hass.config_entries.options.async_init(entry_id)
+        elif source:
+            await self._forget_dialogs()
+            result = await self._found_flow(source, data)
         else:
             result = await self._start_flow()
         return self._dialog(result, bool(entry_id))
+
+    async def do_discovered(self, source, data):
+        """Why a found device can't be set up, usually because the integration has it.
+        None: it can. Home Assistant does the same with everything it finds."""
+        result = await self._found_flow(source, data)
+        if result["type"] == "abort":
+            return result["reason"]
+        if result["type"] == "create_entry":
+            return "already_configured"
+        self.hass.config_entries.flow.async_abort(result["flow_id"])
+        return None
+
+    async def _found_flow(self, source, data):
+        """The integration reads the address etc. from what was found"""
+        import discovered
+
+        info = await discovered.service_info(self.hass, source, data)
+        return await self.hass.config_entries.flow.async_init(
+            self.domain, context={"source": source}, data=info
+        )
+
+    async def _forget_dialogs(self):
+        """Earlier ones, e.g. of a closed page. The integration refuses a second one
+        for the same device."""
+        for flow in self.hass.config_entries.flow.async_progress_by_handler(
+            self.domain
+        ):
+            if flow["context"].get("source") != "reauth":
+                await self.do_flow_abort(flow["flow_id"])
 
     async def _start_flow(self):
         async def start():

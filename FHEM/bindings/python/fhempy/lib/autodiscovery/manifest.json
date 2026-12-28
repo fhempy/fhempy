@@ -3,6 +3,9 @@
     "aiomqtt==2.5.1",
     "bleak==3.1.0"
   ],
+  "worker": {
+    "core": true
+  },
   "installer": {
     "title": "Autodiscovery",
     "description": "Finds devices in your network and via Bluetooth and offers to set them up, also residents and their phones",

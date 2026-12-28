@@ -17,25 +17,18 @@ the Raspberry Pi.
 
 import asyncio
 import functools
-import ipaddress
 import re
-import socket
 import time
-
-import ifaddr
 
 from .. import fhem, utils
 from ..arp_presence.arp_presence import Host
 from ..core.zeroconf import zeroconf
 from .catalog import device_name
 from .engine import define_arg
+from .network import hostname_of, known_neighbours, local_networks, probe
 
-PROBE_PORT = 5353
 PROBE_WAIT = 3
 PROBE_ROUNDS = 5
-# Linux NUD states with a known MAC: REACHABLE, STALE, DELAY, PROBE
-KNOWN_MAC_STATES = 0x02 | 0x04 | 0x08 | 0x10
-MAX_HOSTS = 1024
 COMPANION_TYPE = "_companion-link._tcp.local."
 PHONE_NAMES = re.compile(
     r"iphone|ipad|android|galaxy|pixel|xiaomi|redmi|huawei|oneplus|nokia|"
@@ -53,44 +46,6 @@ def is_private_mac(mac):
         return bool(int(mac.split(":")[0], 16) & 0x02)
     except (ValueError, IndexError, AttributeError):
         return False
-
-
-def local_networks():
-    """IPv4 networks of this host, at most MAX_HOSTS addresses each."""
-    networks = []
-    for adapter in ifaddr.get_adapters():
-        for address in adapter.ips:
-            if not isinstance(address.ip, str):
-                continue
-            ip = ipaddress.ip_address(address.ip)
-            if ip.is_loopback or ip.is_link_local:
-                continue
-            prefix = max(address.network_prefix, 22)
-            network = ipaddress.ip_network(f"{ip}/{prefix}", strict=False)
-            if network.num_addresses <= MAX_HOSTS:
-                networks.append((network, str(ip)))
-    return networks
-
-
-def _probe(networks):
-    """One UDP packet to every address, the kernel resolves their MACs."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.setblocking(False)
-        for network, own_ip in networks:
-            for host in network.hosts():
-                if str(host) == own_ip:
-                    continue
-                try:
-                    sock.sendto(b"fhempy", (str(host), PROBE_PORT))
-                except OSError:
-                    pass
-
-
-def _hostname(ip):
-    try:
-        return socket.gethostbyaddr(ip)[0].split(".")[0]
-    except OSError:
-        return ""
 
 
 class _CompanionListener:
@@ -130,18 +85,6 @@ async def companion_names(logger, wait=3):
     return names
 
 
-def known_neighbours(neighbours):
-    """mac -> {mac, ip} of all neighbours with a known MAC"""
-    phones = {}
-    for (ip, _), (mac, state) in neighbours.items():
-        if not mac or mac == "00:00:00:00:00:00":
-            continue
-        if not state & KNOWN_MAC_STATES:
-            continue
-        phones[mac] = {"mac": mac, "ip": ip}
-    return phones
-
-
 async def used_addresses(hash):
     """MACs, IPs and Bluetooth addresses of the existing presence devices"""
     cmd = (
@@ -160,7 +103,7 @@ async def find_phones(hash, logger):
     )
     phones = {}
     for _ in range(PROBE_ROUNDS):
-        await utils.run_blocking(functools.partial(_probe, networks))
+        await utils.run_blocking(functools.partial(probe, networks))
         await asyncio.sleep(PROBE_WAIT)
         neighbours = await utils.run_blocking(functools.partial(Host.find_with_netlink))
         phones.update(known_neighbours(neighbours))
@@ -169,7 +112,7 @@ async def find_phones(hash, logger):
     hostnames = await asyncio.gather(
         *(
             asyncio.wait_for(
-                utils.run_blocking(functools.partial(_hostname, p["ip"])), 3
+                utils.run_blocking(functools.partial(hostname_of, p["ip"])), 3
             )
             for p in phones.values()
         ),

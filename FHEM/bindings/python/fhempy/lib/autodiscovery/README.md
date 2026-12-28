@@ -80,6 +80,25 @@ button. By hand (Zigbee2MQTT 2 or newer, `<bridge>` from `get fhempy_discovery z
 Zigbee2MQTT writes them to its configuration.yaml and is restarted if needed. If it refuses
 a change or doesn't answer, `zigbee_settings_error` shows why.
 
+## Integrations of Home Assistant
+
+About 230 integrations of Home Assistant which [ha_integration](../ha_integration/README.md) can run
+describe how their devices are recognized, e.g. Sonos, Synology, WLED, Android TV or Reolink. fhempy
+suggests the integration for a found device. *Add* opens its setup dialog, the integration
+already knows the address of the device.
+
+- Modules of fhempy go first. If one of them found the same device, or a device in FHEM has its
+  address in the definition, the integration is only listed in *Also possible with Home Assistant*,
+  without a popup.
+- An integration which is set up already decides itself if a found device is new. It also learns the new
+  address if the router gave one to its device.
+- Bluetooth sensors are listed without a popup.
+- Some devices announce nothing and are recognized by their MAC address and the name the router
+  knows. For this fhempy sends a small packet to every address of the network once an hour.
+- Cloud services can't be found in the network, choose them in *Install modules*.
+
+`attr fhempy_discovery home_assistant 0` switches these suggestions off.
+
 ## Residents
 
 *Add resident* searches the phones in your network and via Bluetooth. Pick the phone
@@ -116,6 +135,7 @@ Pi, it starts BlueZ with `--experimental`, also after a reboot.
 | `ble` | continuous | `interval`: scan every `ble_interval` seconds, `off`: no Bluetooth |
 | `ble_interval` | 300 | Seconds between two scans with `ble interval` |
 | `notify` | | Name of a push device, found devices are also sent to your phone |
+| `home_assistant` | 1 | 0: don't suggest integrations of Home Assistant |
 | `mqtt` | auto | MQTT broker for MQTT devices: `auto`, `off` or `host[:port]` |
 | `mqtt_username`, `mqtt_password` | | Login of the MQTT broker, if needed |
 | `disable` | 0 | 1: stops all searches |

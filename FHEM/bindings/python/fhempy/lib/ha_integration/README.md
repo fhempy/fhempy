@@ -10,7 +10,7 @@ This is not an official product of Home Assistant. HACS and custom integrations 
 define WLED fhempy ha_integration wled
 ```
 
-Its setup dialog opens on the page of the device. The devices of the integration appear in FHEM by themselves.
+[Autodiscovery](../autodiscovery/README.md) suggests the integration for many devices it finds in the network. Its setup dialog opens on the page of the device. The devices of the integration appear in FHEM by themselves.
 
 About 680 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
 

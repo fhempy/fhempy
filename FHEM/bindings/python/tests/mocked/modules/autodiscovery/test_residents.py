@@ -37,13 +37,13 @@ async def test_phone_answering_in_a_later_round_is_found(mocker):
 
     mocker.patch.object(residents.utils, "run_blocking", run_blocking)
     mocker.patch.object(residents, "local_networks", return_value=[])
-    mocker.patch.object(residents, "_probe", lambda networks: probes.append(1))
+    mocker.patch.object(residents, "probe", lambda networks: probes.append(1))
     mocker.patch.object(residents.Host, "find_with_netlink", lambda: tables.pop(0))
-    mocker.patch.object(residents, "_hostname", return_value="")
+    mocker.patch.object(residents, "hostname_of", return_value="")
+    mocker.patch.object(residents, "companion_names", mocker.AsyncMock(return_value={}))
     mocker.patch.object(
-        residents, "companion_names", mocker.AsyncMock(return_value={})
+        residents, "used_addresses", mocker.AsyncMock(return_value=set())
     )
-    mocker.patch.object(residents, "used_addresses", mocker.AsyncMock(return_value=set()))
     mocker.patch.object(residents.asyncio, "sleep", mocker.AsyncMock())
 
     phones = await residents.find_phones({"NAME": "x"}, logging.getLogger("t"))
