@@ -77,6 +77,17 @@ class Live:
             answer = await server.webrtc(name, offer)
         return answer, await server.can_talk(name)
 
+    async def play(self, logger, key, url, start, offer, ffmpeg):
+        """SDP answer, plays a recording from start (s). It ends with a new
+        call for the key, or when the browser closes the connection."""
+        sources = go2rtc.recording_sources(url, start)
+        name = _stream(key)
+        # always a new stream: the old one may still run, somewhere else
+        self._sources.pop(name, None)
+        server = await self._server(logger, name, sources, ffmpeg)
+        with _errors(url):
+            return await server.webrtc(name, offer)
+
     async def picture(self, logger, key, source, ffmpeg):
         """The current picture, JPEG"""
         name = _stream(key)
@@ -129,3 +140,4 @@ class Live:
 
 _live = Live()
 answer = _live.answer
+play = _live.play

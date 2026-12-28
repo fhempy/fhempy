@@ -91,6 +91,10 @@ class DevicePictures:
         """SDP answer and if the camera has a speaker"""
         raise NotImplementedError
 
+    # the camera stores videos: folder_of(), recording(),
+    # play() and recording_picture() exist
+    recordings = False
+
     # --- offered pictures -------------------------------------------------------------
 
     async def update(self):
@@ -111,9 +115,8 @@ class DevicePictures:
         await pictures.withdraw(self)
         self._offered = None
 
-    @staticmethod
-    def get_config():
-        return {
+    def get_config(self):
+        config = {
             "picture": {
                 "args": ["name", "width"],
                 "params": {
@@ -135,6 +138,25 @@ class DevicePictures:
             "status": {"help": "Pictures and stored pictures as JSON."},
             "page": {"help": "The page (used by FHEMWEB)."},
         }
+        if self.recordings:
+            config["recordings"] = {
+                "args": ["folder"],
+                "params": {"folder": {"default": "", "optional": True}},
+                "help": "Recordings of the camera as JSON (used by FHEMWEB).",
+            }
+            config["recording_picture"] = {
+                "args": ["id"],
+                "help": "Small picture of a recording (used by FHEMWEB).",
+            }
+            config["play"] = {
+                "args": ["id", "start", "offer"],
+                "params": {
+                    "start": {"default": 0, "optional": True, "format": "float"},
+                    "offer": {"default": "", "optional": True},
+                },
+                "help": "Plays a recording (used by FHEMWEB).",
+            }
+        return config
 
     # --- current picture --------------------------------------------------------------
 
@@ -144,27 +166,57 @@ class DevicePictures:
         return answer["type"], base64.b64decode(answer["data"])
 
     async def get_live(self, name, offer):
+        async def call():
+            answer, talk = await self.live(name, _text(offer))
+            return {"answer": answer, "talk": talk}
+
+        return await self._reply(("live", name, hash(offer)), call)
+
+    async def _reply(self, key, call):
+        """The result of call as JSON as soon as it is known"""
+
         async def build():
             try:
-                sdp = base64.urlsafe_b64decode(offer + "=" * (-len(offer) % 4))
-                answer, talk = await self.live(name, sdp.decode())
+                return dumps(await call())
             except (pictures.PictureError, ValueError) as err:
                 return dumps({"error": str(err)})
-            return dumps({"answer": answer, "talk": talk})
 
-        return await self._answers.get(("live", name, hash(offer)), build, GET_WAIT)
+        return await self._answers.get(key, build, GET_WAIT)
 
     async def get_picture(self, name, width):
         width = min(int(width), MAX_WIDTH) if width else None
 
-        async def build():
-            try:
-                image = await pictures.get(self.name, name, width)
-            except pictures.PictureError as err:
-                return dumps({"error": str(err)})
-            return dumps({"image": data_uri(*image)})
+        async def call():
+            return {"image": data_uri(*await pictures.get(self.name, name, width))}
 
-        return await self._answers.get(("picture", name, width), build, GET_WAIT)
+        return await self._reply(("picture", name, width), call)
+
+    # --- recordings of the camera -------------------------------------------------------
+
+    async def get_recordings(self, folder):
+        """folder: base64url, empty: the first one"""
+
+        async def call():
+            return await self.folder_of(_text(folder))
+
+        return await self._reply(("recordings", folder), call)
+
+    async def get_recording_picture(self, url):
+        async def call():
+            answer = await self.recording_picture(_text(url))
+            return {"image": f"data:{answer['type']};base64,{answer['data']}"}
+
+        return await self._reply(("recording_picture", url), call)
+
+    async def get_play(self, id, start, offer):
+        """offer empty: only the length, or the picture"""
+
+        async def call():
+            if not offer:
+                return await self.recording(_text(id))
+            return {"answer": await self.play(_text(id), start, _text(offer))}
+
+        return await self._reply(("play", id, start, hash(offer)), call)
 
     # --- stored pictures ---------------------------------------------------------------
 
@@ -227,11 +279,17 @@ class DevicePictures:
                 "keep": KEEP,
                 "renew": self.renew,
                 "port": self.port,
+                "recordings": self.recordings,
                 "saved": await utils.run_blocking(
                     functools.partial(_saved, self.folder)
                 ),
             }
         )
+
+
+def _text(data):
+    """base64url without = at the end"""
+    return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode()
 
 
 def picture_folder(module, name):

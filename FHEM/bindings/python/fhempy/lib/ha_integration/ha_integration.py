@@ -142,6 +142,17 @@ class ha_integration(generic.FhemModule):
     async def get_live(self, hash, params):
         return await self.part.pictures.get_live(params["name"], params["offer"])
 
+    async def get_recordings(self, hash, params):
+        return await self.part.pictures.get_recordings(params["folder"])
+
+    async def get_recording_picture(self, hash, params):
+        return await self.part.pictures.get_recording_picture(params["id"])
+
+    async def get_play(self, hash, params):
+        return await self.part.pictures.get_play(
+            params["id"], params["start"], params["offer"]
+        )
+
     async def get_saved(self, hash, params):
         return await self.part.pictures.get_saved(params["id"], params["small"])
 

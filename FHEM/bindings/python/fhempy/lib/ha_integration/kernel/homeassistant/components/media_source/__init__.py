@@ -1,4 +1,5 @@
-"""Media library of Home Assistant, there is none."""
+"""Media library of Home Assistant: there is none of its own, media.py of fhempy
+opens the ones of the integrations."""
 
 from dataclasses import dataclass
 
@@ -18,7 +19,15 @@ class Unresolvable(MediaSourceError):
 
 
 class BrowseMediaSource(BrowseMedia):
-    """Folder of the library."""
+    """Folder or file of the library."""
+
+    def __init__(self, *, domain, identifier, **kwargs):
+        content_id = f"{URI_SCHEME}{domain}"
+        if identifier:
+            content_id += f"/{identifier}"
+        super().__init__(media_content_id=content_id, **kwargs)
+        self.domain = domain
+        self.identifier = identifier
 
 
 @dataclass(slots=True)
@@ -27,6 +36,7 @@ class PlayMedia:
 
     url: str
     mime_type: str
+    path: object = None
 
 
 @dataclass(slots=True)

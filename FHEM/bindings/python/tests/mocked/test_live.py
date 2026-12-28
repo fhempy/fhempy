@@ -140,4 +140,23 @@ def test_config_without_passwords_on_the_disk():
     # go2rtc takes it as text instead of a path
     assert text.startswith("{")
     assert config["rtsp"]["listen"] == "127.0.0.1:3"
-    assert config["ffmpeg"] == {"bin": "/bin/ffmpeg"}
+    assert config["ffmpeg"]["bin"] == "/bin/ffmpeg"
+
+
+@pytest.mark.asyncio
+async def test_recording_from_a_position(server):
+    url = "http://127.0.0.1:1/secret/video.mp4"
+    for _ in range(2):
+        answer = await server.play(logger, "play", url, 14.6, "offer", "/bin/ffmpeg")
+        assert answer == "answer to offer"
+    added = FakeGo2rtc.instances[0].added
+    # always a new one, the old one may still play something else
+    assert len(added) == 2
+    video, audio = added[0][1]
+    assert video == f"ffmpeg:{url}#input=recording#timeout=14#video=copy"
+    assert audio == f"ffmpeg:{url}#input=recording#timeout=14#audio=opus"
+    # go2rtc refuses spaces
+    assert " " not in video + audio
+    config = json.loads(go2rtc.config_text({}, (1, 2, 3), "/bin/ffmpeg"))
+    assert "-ss {timeout}us" in config["ffmpeg"]["recording"]
+    server._watching.cancel()
