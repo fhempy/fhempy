@@ -1,0 +1,8 @@
+{
+  "domain": "analytics",
+  "name": "analytics",
+  "codeowners": [],
+  "documentation": "",
+  "integration_type": "system",
+  "iot_class": "calculated"
+}

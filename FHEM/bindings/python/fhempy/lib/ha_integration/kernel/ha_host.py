@@ -1,0 +1,628 @@
+"""Runs integrations of Home Assistant on the kernel in this directory.
+
+Started by process.py with the Python of the integrations' environment. Talks
+JSON lines: requests on stdin ({"id": 1, "integration": "wled", "cmd": "call", ...}),
+answers and events on stdout. Everything the libraries print goes to stderr, the
+log file.
+"""
+
+import argparse
+import asyncio
+import functools
+import hashlib
+import importlib
+import importlib.util
+import json
+import logging
+import os
+import signal
+import sys
+import time
+
+LOG = logging.getLogger("ha_host")
+FLOW_CHECK_INTERVAL = 10
+# How long (s) the setup dialog looks for Bluetooth devices. Some only send
+# every few seconds, therefore it doesn't stop with the first one.
+BLUETOOTH_MIN_SEARCH = 10
+BLUETOOTH_MAX_SEARCH = 30
+MAX_LINE = 16 * 1024 * 1024
+
+
+def _json_default(value):
+    if isinstance(value, (set, frozenset, tuple)):
+        return sorted(value, key=str)
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if hasattr(value, "as_dict"):
+        return value.as_dict()
+    return str(value)
+
+
+class Channel:
+    """JSON lines on the original stdin and stdout"""
+
+    def __init__(self):
+        # print() of a library must not end up between the JSON lines
+        self._out = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+        os.dup2(2, 1)
+        self.closed = asyncio.Event()
+
+    def send(self, message):
+        try:
+            self._out.write(json.dumps(message, default=_json_default) + "\n")
+        except (BrokenPipeError, ValueError):
+            self.closed.set()
+
+    async def lines(self):
+        reader = asyncio.StreamReader(limit=MAX_LINE)
+        await asyncio.get_running_loop().connect_read_pipe(
+            lambda: asyncio.StreamReaderProtocol(reader), sys.stdin
+        )
+        while line := await reader.readline():
+            yield json.loads(line)
+
+
+def stable_key(*parts):
+    """Short key which survives a new device registry"""
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:10]
+
+
+class Host:
+    """One integration"""
+
+    def __init__(self, hass, domain, channel, language):
+        self.hass = hass
+        self.domain = domain
+        self.channel = channel
+        self.language = language
+        self.texts = None
+        self._entities = {}
+        self._devices = {}
+        self._flows = {}
+        self._tasks = set()
+        self._reauth = None
+
+    # --- start and stop -----------------------------------------------------
+
+    async def start(self):
+        from ha_forms import Texts
+        from homeassistant import loader
+        from homeassistant.config_entries import ConfigEntryState
+        from homeassistant.setup import async_setup_component
+
+        hass = self.hass
+        integration = await loader.async_get_integration(hass, self.domain)
+        self.texts = await hass.async_add_executor_job(
+            Texts, str(integration.file_path), self.language
+        )
+        ok = await async_setup_component(hass, self.domain, {})
+        # started again: Home Assistant sets up its entries only the first time
+        for entry in self.entries():
+            if entry.state is ConfigEntryState.NOT_LOADED and not entry.disabled_by:
+                await hass.config_entries.async_setup(entry.entry_id)
+        self.send_entries()
+        self.send({"event": "ready", "ok": ok})
+        self.create_task(self._watch_reauth())
+
+    async def stop(self):
+        """The other integrations go on"""
+        for task in self._tasks:
+            task.cancel()
+        for flow_id in list(self._flows):
+            await self.do_flow_abort(flow_id)
+        for entry in self.entries():
+            await self.hass.config_entries.async_unload(entry.entry_id)
+
+    def send(self, message):
+        self.channel.send({"integration": self.domain, **message})
+
+    def create_task(self, coro):
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def has_entity(self, entity_id):
+        return entity_id in self._entities
+
+    def has_flow(self, flow_id):
+        """A dialog may go on before its first step was sent"""
+        if flow_id in self._flows:
+            return True
+        flows = self.hass.config_entries.flow.async_progress_by_handler(self.domain)
+        return any(flow["flow_id"] == flow_id for flow in flows)
+
+    # --- entries --------------------------------------------------------------
+
+    def entries(self):
+        return self.hass.config_entries.async_entries(self.domain)
+
+    def send_entries(self):
+        self.send(
+            {
+                "event": "entries",
+                "entries": [
+                    {
+                        "id": entry.entry_id,
+                        "title": entry.title,
+                        "state": entry.state.value,
+                        "reason": entry.reason,
+                        "options": entry.supports_options,
+                    }
+                    for entry in self.entries()
+                ],
+            }
+        )
+
+    async def _watch_reauth(self):
+        """The integration asks for a new login with a flow of its own"""
+        while True:
+            flows = [
+                flow["flow_id"]
+                for flow in self.hass.config_entries.flow.async_progress_by_handler(
+                    self.domain
+                )
+                if flow["context"].get("source") == "reauth"
+            ]
+            if flows != self._reauth:
+                self._reauth = flows
+                self.send({"event": "reauth", "flows": flows})
+            await asyncio.sleep(FLOW_CHECK_INTERVAL)
+
+    # --- devices and entities ---------------------------------------------------
+
+    def _device_info(self, device_id, entry_id):
+        """Key of the FHEM device and its description"""
+        from homeassistant.helpers import device_registry as dr
+
+        device = dr.async_get(self.hass).async_get(device_id) if device_id else None
+        if device is None:
+            # entities without a device belong to the account/hub itself
+            entry = self.hass.config_entries.async_get_entry(entry_id or "")
+            title = entry.title if entry else self.domain
+            unique = (entry.unique_id if entry else None) or entry_id or self.domain
+            return {"key": stable_key("entry", str(unique)), "name": title}
+        # Home Assistant joins the same device of several integrations
+        ids = sorted(
+            ":".join(map(str, i)) for i in device.identifiers if i[0] == self.domain
+        )
+        ids = ids or sorted(":".join(c) for c in getattr(device, "connections", ()))
+        return {
+            "key": stable_key("device", *ids),
+            "name": device.name_by_user or device.name or self.domain,
+            "manufacturer": getattr(device, "manufacturer", None),
+            "model": getattr(device, "model", None),
+            "firmware": getattr(device, "sw_version", None),
+            "url": getattr(device, "configuration_url", None),
+        }
+
+    def _entity_info(self, entity_id, state):
+        from homeassistant.helpers import entity_registry as er
+
+        entry = er.async_get(self.hass).async_get(entity_id)
+        domain, object_id = entity_id.split(".", 1)
+        device = self._device_info(
+            entry.device_id if entry else None, entry.config_entry_id if entry else None
+        )
+        self._announce(device)
+        info = {
+            "entity_id": entity_id,
+            "domain": domain,
+            "device": device["key"],
+            "name": object_id,
+            "main": False,
+            "category": None,
+            "unique": entity_id,
+        }
+        if entry is not None:
+            name = entry.original_name
+            info.update(
+                name=name or "",
+                main=not name,
+                category=entry.entity_category and entry.entity_category.value,
+                unique=f"{domain}:{entry.unique_id}",
+            )
+        return info
+
+    def _announce(self, device):
+        if self._devices.get(device["key"]) != device:
+            self._devices[device["key"]] = device
+            self.send({"event": "device", **device})
+
+    def on_state(self, event):
+        entity_id = event.data["entity_id"]
+        state = event.data["new_state"]
+        if state is None:
+            if self._entities.pop(entity_id, None) is not None:
+                self.send({"event": "removed", "entity_id": entity_id})
+            return
+        if entity_id not in self._entities:
+            info = self._entity_info(entity_id, state)
+            self._entities[entity_id] = info
+            self.send({"event": "entity", **info})
+        self._send_state(state)
+
+    def _send_state(self, state):
+        self.send(
+            {
+                "event": "state",
+                "entity_id": state.entity_id,
+                "state": state.state,
+                "attributes": dict(state.attributes),
+            }
+        )
+
+    def on_device(self, event):
+        """e.g. a new name or firmware"""
+        if event.data["action"] != "update":
+            return
+        info = self._device_info(event.data["device_id"], None)
+        if info["key"] in self._devices:
+            self._announce(info)
+
+    def on_registry(self, event):
+        """The integration renamed an entity or moved it to another device"""
+        if event.data["action"] != "update":
+            return
+        entity_id = event.data["entity_id"]
+        state = self.hass.states.get(entity_id)
+        if entity_id in self._entities and state is not None:
+            info = self._entity_info(entity_id, state)
+            if info != self._entities[entity_id]:
+                self._entities[entity_id] = info
+                self.send({"event": "entity", **info})
+                self._send_state(state)
+
+    # --- setup dialogs ------------------------------------------------------------
+
+    def _manager(self, options):
+        entries = self.hass.config_entries
+        return entries.options if options else entries.flow
+
+    def _dialog(self, result, options, schema_errors=None):
+        from ha_forms import dialog
+
+        self._flows[result["flow_id"]] = (result, options)
+        return dialog(result, self.texts, options, schema_errors)
+
+    def on_flow_progress(self, flow_id):
+        """A dialog which waits for something (e.g. a login) goes on"""
+        _, options = self._flows.get(flow_id, (None, False))
+        self.create_task(self._continue_flow(flow_id, options))
+
+    async def _continue_flow(self, flow_id, options):
+        result = await self.do_flow_step(flow_id, None, options)
+        self.send({"event": "flow", "dialog": result})
+
+    async def do_flow_init(self, entry_id=None):
+        """New account/device or, with entry_id, the options of an existing one"""
+        if entry_id:
+            result = await self.hass.config_entries.options.async_init(entry_id)
+        else:
+            result = await self._start_flow()
+        return self._dialog(result, bool(entry_id))
+
+    async def _start_flow(self):
+        async def start():
+            return await self.hass.config_entries.flow.async_init(
+                self.domain, context={"source": "user"}
+            )
+
+        from homeassistant.loader import async_get_integration
+
+        scanner = bluetooth_scanner(self.hass)
+        integration = await async_get_integration(self.hass, self.domain)
+        if scanner is None or "bluetooth_adapters" not in integration.dependencies:
+            return await start()
+        await asyncio.sleep(scanner.started + BLUETOOTH_MIN_SEARCH - time.monotonic())
+        end = time.monotonic() + BLUETOOTH_MAX_SEARCH - BLUETOOTH_MIN_SEARCH
+        while True:
+            result = await start()
+            if result.get("reason") != "no_devices_found" or time.monotonic() > end:
+                return result
+            await asyncio.sleep(2)
+
+    async def do_flow_step(self, flow_id, data=None, options=None):
+        from homeassistant.data_entry_flow import InvalidData, UnknownFlow
+
+        last, known_options = self._flows.get(flow_id, (None, False))
+        options = known_options if options is None else options
+        try:
+            result = await self._manager(options).async_configure(flow_id, data)
+        except InvalidData as err:
+            errors = {str(k): str(v) for k, v in err.schema_errors.items()}
+            return self._dialog(last, options, errors)
+        except UnknownFlow:
+            self._flows.pop(flow_id, None)
+            return {"type": "abort", "reason": "expired", "description": ""}
+        return self._dialog(result, options)
+
+    async def do_flow_abort(self, flow_id):
+        from homeassistant.data_entry_flow import UnknownFlow
+
+        _, options = self._flows.pop(flow_id, (None, False))
+        try:
+            self._manager(options).async_abort(flow_id)
+        except UnknownFlow:
+            pass
+
+    # --- commands -------------------------------------------------------------------
+
+    async def do_call(self, domain, service, data=None, entity_id=None):
+        """Calls a service (action) of Home Assistant"""
+        if entity_id:
+            # Home Assistant only writes a line into its log
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state == "unavailable":
+                raise RuntimeError("the device is not reachable")
+        target = {"entity_id": entity_id} if entity_id else None
+        await self.hass.services.async_call(
+            domain, service, data or {}, blocking=True, target=target
+        )
+
+    async def do_services(self):
+        """The services of the integration itself, e.g. roborock.get_maps"""
+        services = self.hass.services.async_services_for_domain(self.domain)
+        return sorted(services)
+
+    async def do_remove(self, entry_id):
+        await self.hass.config_entries.async_remove(entry_id)
+        self.send_entries()
+
+    async def do_reload(self, entry_id):
+        await self.hass.config_entries.async_reload(entry_id)
+
+
+class Kernel:
+    """All integrations on one Home Assistant core"""
+
+    def __init__(self, hass, channel):
+        self.hass = hass
+        self.channel = channel
+        self.hosts = {}
+        self._tasks = set()
+
+    async def start(self):
+        from homeassistant import config_entries
+        from homeassistant.const import EVENT_STATE_CHANGED
+        from homeassistant.core import callback
+        from homeassistant.data_entry_flow import EVENT_DATA_ENTRY_FLOW_PROGRESSED
+        from homeassistant.helpers import device_registry as dr, entity_registry as er
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+        def listener(func):
+            # without a marked function the bus calls it in a thread
+            @callback
+            def call(*args):
+                func(*args)
+
+            return call
+
+        for event_type, func in (
+            (EVENT_STATE_CHANGED, self._on_state),
+            (dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_device),
+            (er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
+            (EVENT_DATA_ENTRY_FLOW_PROGRESSED, self._on_flow_progress),
+        ):
+            self.hass.bus.async_listen(event_type, listener(func))
+        async_dispatcher_connect(
+            self.hass,
+            config_entries.SIGNAL_CONFIG_ENTRY_CHANGED,
+            listener(self._on_entry),
+        )
+        await self.hass.async_start()
+        self.channel.send({"event": "started"})
+
+    def create_task(self, coro):
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    # --- events: to the integration they belong to ----------------------------------
+
+    def _on_state(self, event):
+        from homeassistant.helpers.entity import entity_sources
+
+        entity_id = event.data["entity_id"]
+        source = entity_sources(self.hass).get(entity_id)
+        if source is not None:
+            host = self.hosts.get(source["domain"])
+            if host is not None:
+                host.on_state(event)
+            return
+        # already removed
+        for host in self.hosts.values():
+            if host.has_entity(entity_id):
+                host.on_state(event)
+
+    def _on_device(self, event):
+        for host in self.hosts.values():
+            host.on_device(event)
+
+    def _on_registry(self, event):
+        for host in self.hosts.values():
+            host.on_registry(event)
+
+    def _on_flow_progress(self, event):
+        for host in self.hosts.values():
+            if host.has_flow(event.data["flow_id"]):
+                host.on_flow_progress(event.data["flow_id"])
+
+    def _on_entry(self, change, entry):
+        host = self.hosts.get(entry.domain)
+        if host is not None:
+            host.send_entries()
+
+    # --- requests -------------------------------------------------------------------
+
+    async def do_start(self, domain, language):
+        # the libraries may be new since the start of the process
+        importlib.invalidate_caches()
+        host = self.hosts[domain] = Host(self.hass, domain, self.channel, language)
+        await host.start()
+
+    async def do_stop(self, domain):
+        host = self.hosts.pop(domain, None)
+        if host is not None:
+            await host.stop()
+
+    async def do_forget(self, domain):
+        """The integration was deleted, with its accounts"""
+        await self.do_stop(domain)
+        for entry in self.hass.config_entries.async_entries(domain):
+            await self.hass.config_entries.async_remove(entry.entry_id)
+
+    async def do_bluetooth(self, domain, advertisements):
+        """What fhempy received"""
+        scanner = bluetooth_scanner(self.hass)
+        if scanner is not None:
+            scanner.receive(advertisements)
+
+    async def handle(self, request):
+        domain = request.pop("integration")
+        cmd = request.pop("cmd")
+        answer = {"id": request.pop("id")}
+        try:
+            if cmd in ("start", "stop", "forget", "bluetooth"):
+                result = await getattr(self, "do_" + cmd)(domain, **request)
+            elif domain in self.hosts:
+                result = await getattr(self.hosts[domain], "do_" + cmd)(**request)
+            else:
+                raise RuntimeError(f"{domain} is not running")
+            answer["result"] = result
+        except Exception as err:
+            LOG.debug("request failed", exc_info=True)
+            answer["error"] = str(err) or type(err).__name__
+        self.channel.send(answer)
+
+
+def bluetooth_scanner(hass):
+    """None if no integration uses Bluetooth, its libraries are not loaded then"""
+    if "bluetooth" not in hass.config.components:
+        return None
+    from homeassistant.components import bluetooth
+
+    return bluetooth.scanner(hass)
+
+
+@functools.cache
+def has_platform(name):
+    return importlib.util.find_spec(f"homeassistant.components.{name}") is not None
+
+
+def config_entries_of(hass):
+    from homeassistant.config_entries import ConfigEntries
+
+    class Entries(ConfigEntries):
+        """Leaves out what FHEM can't show, e.g. calendars and cameras"""
+
+        async def async_forward_entry_setups(self, entry, platforms):
+            platforms = [p for p in platforms if has_platform(str(p))]
+            await super().async_forward_entry_setups(entry, platforms)
+
+        async def async_unload_platforms(self, entry, platforms):
+            platforms = [p for p in platforms if has_platform(str(p))]
+            return await super().async_unload_platforms(entry, platforms)
+
+    return Entries(hass, {})
+
+
+async def create_hass(config_dir, settings):
+    from homeassistant import loader
+    from homeassistant.components.http import HomeAssistantHTTP
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers import (
+        area_registry,
+        category_registry,
+        device_registry,
+        entity,
+        entity_registry,
+        floor_registry,
+        frame,
+        issue_registry,
+        label_registry,
+        restore_state,
+        translation,
+    )
+    from homeassistant.helpers.storage import get_internal_store_manager
+
+    hass = HomeAssistant(config_dir)
+    hass.http = HomeAssistantHTTP()
+    config = hass.config
+    # names of entities stay English, the readings are made of them
+    config.language = "en"
+    config.latitude = float(settings.get("latitude") or 0)
+    config.longitude = float(settings.get("longitude") or 0)
+    config.elevation = int(float(settings.get("altitude") or 0))
+    config.country = settings.get("country") or None
+    await config.async_set_time_zone(settings.get("time_zone") or "UTC")
+    # everybody else gets the real one from Home Assistant's bootstrap
+    config.components.add("homeassistant")
+    loader.async_setup(hass)
+    entity.async_setup(hass)
+    frame.async_setup(hass)
+    translation.async_setup(hass)
+    device_registry.async_setup(hass)
+    hass.config_entries = config_entries_of(hass)
+    await get_internal_store_manager(hass).async_initialize()
+    # they wait for each other
+    registries = (
+        area_registry,
+        category_registry,
+        floor_registry,
+        label_registry,
+        device_registry,
+        entity_registry,
+        issue_registry,
+        restore_state,
+    )
+    await asyncio.gather(
+        hass.config_entries.async_initialize(),
+        *(registry.async_load(hass) for registry in registries),
+    )
+    return hass
+
+
+async def main(args):
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=args.loglevel.upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    channel = Channel()
+    hass = await create_hass(args.config, json.loads(args.settings))
+    kernel = Kernel(hass, channel)
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, channel.closed.set)
+    try:
+        await kernel.start()
+
+        async def read():
+            async for request in channel.lines():
+                kernel.create_task(kernel.handle(request))
+            channel.closed.set()
+
+        kernel.create_task(read())
+        await channel.closed.wait()
+    finally:
+        await hass.async_stop(force=True)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--src", required=True, help="files of Home Assistant")
+    parser.add_argument("--config", required=True, help="data of the integrations")
+    parser.add_argument("--settings", default="{}", help="location, JSON")
+    parser.add_argument("--loglevel", default="warning")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    ARGS = parse_args()
+    # the kernel wins over the files of Home Assistant, see homeassistant/__init__
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path[:0] = [ARGS.src]
+    if here in sys.path:
+        sys.path.remove(here)
+    sys.path.insert(0, here)
+    asyncio.run(main(ARGS))
