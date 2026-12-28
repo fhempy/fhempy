@@ -13,7 +13,8 @@ from tests.utils import mock_fhem
 
 from fhempy.lib.appliance_monitor import learn
 from fhempy.lib.dashboard import dashboard as dash_module
-from fhempy.lib.dashboard import go2rtc, model
+from fhempy.lib.core import go2rtc
+from fhempy.lib.dashboard import model
 from fhempy.lib.dashboard.dashboard import clean_layout, dashboard, parse_opener
 from fhempy.lib.dashboard.tablet_view import TabletView
 from fhempy.lib.pkg_installer import check_and_install_dependencies
@@ -328,6 +329,15 @@ async def test_cameras_of_other_modules(module, mocker):
         url = base(module) + "api/snapshot?stream="
         async with session.get(url + "Gate Wide", headers=auth) as resp:
             assert await resp.read() == b"picture"
+
+        async def live(device, picture, offer):
+            assert (device, picture, offer) == ("Gate", "wide", "offer")
+            return "answer", False
+
+        mocker.patch.object(dash_module.pictures, "live", live)
+        rtc = base(module) + "api/webrtc?stream=Gate Wide"
+        async with session.post(rtc, headers=auth, data="offer") as resp:
+            assert await resp.text() == "answer"
         async with session.get(url + "Other", headers=auth) as resp:
             assert resp.status == 404
         async with session.get(url + "Gate Wide") as resp:

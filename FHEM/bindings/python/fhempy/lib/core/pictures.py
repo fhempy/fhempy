@@ -7,6 +7,9 @@ fhempy: every module can offer them, the dashboard shows them.
     # {"Garden": {"main": {"label": "Lawn", "camera": True}}}, camera: no map or so
     async for devices in pictures.watch(): ...
     content_type, data = await pictures.fetch("Garden", "main", width=640)
+    # WebRTC: the browser and the camera agree on a connection. Devices with
+    # live pictures have live(), it returns the same
+    answer, talk = await pictures.live("Garden", "main", offer)
 
 Modules may run in different worker processes. They talk over a Unix socket in
 .fhempy, so the pictures don't have to go through FHEM, which would wait for
@@ -27,7 +30,8 @@ from .. import utils
 SOCKET = os.path.join(".fhempy", "pictures.sock")
 FETCH_TIMEOUT = 30
 RETRY_TIME = 10
-MAX_REQUEST = 10000
+# with the WebRTC offer of a browser
+MAX_REQUEST = 200000
 # several tablets and browsers show the same camera (s)
 MAX_AGE = 1
 
@@ -65,6 +69,12 @@ class _Server:
         changed, self._changed = self._changed, asyncio.Event()
         changed.set()
 
+    def _device(self, name):
+        for device in self._devices:
+            if device.name == name:
+                return device
+        raise PictureError(f"{name} has no pictures")
+
     async def get(self, name, picture, width):
         """Everybody who asks at the same time gets the same picture"""
         now = time.monotonic()
@@ -73,9 +83,7 @@ class _Server:
                 del self._running[key]
         key = name, picture, width
         if key not in self._running:
-            device = next((d for d in self._devices if d.name == name), None)
-            if device is None:
-                raise PictureError(f"{name} has no pictures")
+            device = self._device(name)
             task = asyncio.create_task(device.picture(picture, width))
             done = [now]
 
@@ -94,6 +102,8 @@ class _Server:
             request = json.loads(await reader.readline())
             if request.get("watch"):
                 await self._send_names(writer)
+            elif "offer" in request:
+                await self._send_live(writer, request)
             else:
                 await self._send_picture(writer, request)
         writer.close()
@@ -104,6 +114,16 @@ class _Server:
             writer.write(json.dumps(self.names()).encode() + b"\n")
             await writer.drain()
             await changed.wait()
+
+    async def _send_live(self, writer, request):
+        try:
+            device = self._device(request["device"])
+            answer, talk = await device.live(request["picture"], request["offer"])
+            head = {"answer": answer, "talk": talk}
+        except Exception as err:
+            head = {"error": str(err) or type(err).__name__}
+        writer.write(json.dumps(head).encode() + b"\n")
+        await writer.drain()
 
     async def _send_picture(self, writer, request):
         data = b""
@@ -168,23 +188,35 @@ async def watch():
 
 async def fetch(device, picture, width=None):
     """content type and data"""
+    request = {"device": device, "picture": picture, "width": width}
+    head, data = await _ask(device, request)
+    return head["type"], data
+
+
+async def live(device, picture, offer):
+    """SDP answer, and if the camera has a speaker"""
+    request = {"device": device, "picture": picture, "offer": offer}
+    head, _ = await _ask(device, request)
+    return head["answer"], head["talk"]
+
+
+async def _ask(device, request):
     try:
         async with asyncio.timeout(FETCH_TIMEOUT):
-            return await _fetch(device, picture, width)
+            return await _request(request)
     except TimeoutError:
         raise PictureError(f"{device} didn't answer") from None
     except (OSError, ValueError, asyncio.IncompleteReadError):
         raise PictureError(f"{device} has no pictures") from None
 
 
-async def _fetch(device, picture, width):
-    reader, writer = await asyncio.open_unix_connection(SOCKET)
+async def _request(request):
+    reader, writer = await asyncio.open_unix_connection(SOCKET, limit=MAX_REQUEST)
     try:
-        request = {"device": device, "picture": picture, "width": width}
         writer.write(json.dumps(request).encode() + b"\n")
         head = json.loads(await reader.readline())
         if "error" in head:
             raise PictureError(head["error"])
-        return head["type"], await reader.readexactly(head["size"])
+        return head, await reader.readexactly(head.get("size", 0))
     finally:
         writer.close()

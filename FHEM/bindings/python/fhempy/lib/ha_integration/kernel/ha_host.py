@@ -70,6 +70,33 @@ class Channel:
 LABELED = ("binary_sensor", "camera", "event")
 
 
+LIVE_TIMEOUT = 20
+# cameras with WebRTC send the addresses for the connection after the answer (s)
+CANDIDATE_TIME = 1
+NATIVE_LIVE_TIME = 600
+
+
+def is_native(camera):
+    """Its integration answers offers itself"""
+    from homeassistant.components.camera import Camera
+
+    return (
+        type(camera).async_handle_async_webrtc_offer
+        is not Camera.async_handle_async_webrtc_offer
+    )
+
+
+def with_candidates(sdp, candidates):
+    """Adds each candidate to its part (m= line) of the SDP"""
+    head, *parts = sdp.replace("\r\n", "\n").rstrip("\n").split("\nm=")
+    for candidate in candidates:
+        index = getattr(candidate, "sdp_m_line_index", None) or 0
+        text = candidate.candidate.removeprefix("a=").strip()
+        if text and index < len(parts):
+            parts[index] += f"\na={text}"
+    return "\nm=".join([head, *parts]).replace("\n", "\r\n") + "\r\n"
+
+
 def stable_key(*parts):
     """Short key which survives a new device registry"""
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:10]
@@ -421,6 +448,63 @@ class Host:
                 )
             result[key] = base64.b64encode(content).decode()
         return result
+
+    async def do_live(self, entity_id, offer):
+        """Address of the stream, or the answer to the WebRTC offer if the
+        camera (e.g. of Ring) connects to the browser itself"""
+        from homeassistant.components.camera.const import DATA_COMPONENT
+
+        camera = self.hass.data[DATA_COMPONENT].get_entity(entity_id)
+        if camera is None:
+            raise RuntimeError("the camera is not reachable")
+        if is_native(camera):
+            return {"answer": await self._native_live(camera, offer), "talk": True}
+        async with asyncio.timeout(LIVE_TIMEOUT):
+            source = await camera.stream_source()
+        if not source:
+            raise RuntimeError("the camera has no live picture")
+        if self.domain == "generic" and not source.startswith("ffmpeg:"):
+            # like Home Assistant: any address ffmpeg understands
+            source = f"ffmpeg:{source}"
+        return {"source": source, "ffmpeg": shutil.which("ffmpeg")}
+
+    async def _native_live(self, camera, offer):
+        """The candidates are added to the answer: there is no connection to
+        the browser which could send them later"""
+        from homeassistant.components.camera import (
+            WebRTCAnswer,
+            WebRTCCandidate,
+            WebRTCError,
+        )
+
+        session = os.urandom(8).hex()
+        messages = asyncio.Queue()
+        self.create_task(self._close_live(camera, session))
+        await camera.async_handle_async_webrtc_offer(
+            offer, session, messages.put_nowait
+        )
+        answer, candidates, wait = None, [], LIVE_TIMEOUT
+        while True:
+            try:
+                async with asyncio.timeout(wait):
+                    message = await messages.get()
+            except TimeoutError:
+                break
+            if isinstance(message, WebRTCError):
+                raise RuntimeError(message.message or message.code)
+            if isinstance(message, WebRTCAnswer):
+                answer, wait = message.answer, CANDIDATE_TIME
+            elif isinstance(message, WebRTCCandidate):
+                candidates.append(message.candidate)
+        if answer is None:
+            raise RuntimeError("the camera didn't answer")
+        return with_candidates(answer, candidates)
+
+    @staticmethod
+    async def _close_live(camera, session):
+        """The browser can't tell that it was closed"""
+        await asyncio.sleep(NATIVE_LIVE_TIME)
+        camera.close_webrtc_session(session)
 
     async def do_services(self):
         """The services of the integration itself, e.g. roborock.get_maps"""

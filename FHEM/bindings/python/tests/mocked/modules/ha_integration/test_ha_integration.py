@@ -18,6 +18,7 @@ import pytest_asyncio
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
+from fhempy.lib.core import live
 from fhempy.lib.core import pictures as core_pictures
 from fhempy.lib.ha_integration import (
     ha_integration as module,
@@ -358,7 +359,8 @@ async def camera(proc):
         entity("light", "floodlight"),
     ):
         await proc.on_event({"event": "entity", **info})
-    await proc.state("camera.gate_fluent", "idle", {"motion_detection": True})
+    attributes = {"motion_detection": True, "supported_features": 2}
+    await proc.state("camera.gate_fluent", "idle", attributes)
     await proc.state("binary_sensor.gate_motion", "off", {"device_class": "motion"})
     await proc.state("binary_sensor.gate_sd_card", "on", {})
     await proc.state("light.gate_floodlight", "off", {})
@@ -397,7 +399,9 @@ async def test_pictures_of_a_camera(rig, hub):
         {"entity_id": "camera.gate_fluent", "width": 480},
     )
     status = json.loads(await device.get_status(hash, {}))
-    assert status["pictures"] == {"fluent": {"label": "Flüssig", "camera": True}}
+    assert status["pictures"] == {
+        "fluent": {"label": "Flüssig", "camera": True, "live": True}
+    }
     assert status["triggers"] == {"motion": "Bewegung"}
     assert status["saved"] == []
 
@@ -409,6 +413,39 @@ async def test_pictures_of_a_camera(rig, hub):
     params = {"name": "fluent", "width": 0}
     data = await answer(lambda: device.get_picture(hash, params))
     assert data == {"error": "camera is asleep"}
+
+
+@pytest.mark.asyncio
+async def test_live_picture(rig, hub, mocker):
+    _, _, proc = hub
+    await camera(proc)
+    device, hash = await rig.define("gate", "wled", "cam")
+    await until(lambda: "pictures" in mock_fhem.readings["gate"])
+    source = "rtsp://admin:secret@192.168.1.9/stream"
+    asked = []
+
+    async def answer_offer(logger, key, *args):
+        asked.append(args)
+        if len(asked) == 1:
+            raise live.LiveError(f"dial {source}: refused")
+        return "sdp answer", False
+
+    mocker.patch.object(live, "answer", answer_offer)
+    offer = base64.urlsafe_b64encode(b"sdp offer").decode().rstrip("=")
+    params = {"name": "fluent", "offer": offer}
+    proc.answers["live"] = {"source": source, "ffmpeg": "/bin/ffmpeg"}
+    data = await answer(lambda: device.get_live(hash, params))
+    # the address contains the password
+    assert data == {"error": "dial the stream: refused"}
+    data = await answer(lambda: device.get_live(hash, params))
+    assert data == {"answer": "sdp answer", "talk": False}
+    assert asked[-1] == (source, "sdp offer", "/bin/ffmpeg")
+
+    # e.g. Ring connects to the browser itself
+    proc.answers["live"] = {"answer": "sdp of ring", "talk": True}
+    data = await answer(lambda: device.get_live(hash, params))
+    assert data == {"answer": "sdp of ring", "talk": True}
+    assert len(asked) == 2
 
 
 @pytest.mark.asyncio

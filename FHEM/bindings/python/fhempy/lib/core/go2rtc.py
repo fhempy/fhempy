@@ -1,10 +1,9 @@
-"""Camera streams for the tablets with go2rtc (https://github.com/AlexxIT/go2rtc).
+"""Camera streams for browsers with go2rtc (https://github.com/AlexxIT/go2rtc).
 
 go2rtc turns almost every camera (RTSP, ONVIF, Doorbird, Reolink, ESPHome...)
-into WebRTC, the tablets show the picture without delay and can talk back to
+into WebRTC, browsers show the picture without delay and can talk back to
 cameras with a speaker. An existing go2rtc (e.g. of Frigate or Home Assistant)
-is used if one is configured, otherwise fhempy downloads go2rtc and runs it
-with the cameras of attribute cameras."""
+is used if one is configured, otherwise fhempy downloads go2rtc and runs it."""
 
 import asyncio
 import functools
@@ -16,9 +15,9 @@ import stat
 import subprocess
 
 from .. import utils
-from ..core import child_process
+from . import child_process
 
-VERSION = "1.9.9"
+VERSION = "1.11.0"
 DOWNLOAD_URL = "https://github.com/AlexxIT/go2rtc/releases/download/v{}/go2rtc_linux_{}"
 ARCHITECTURES = {
     "aarch64": "arm64",
@@ -34,7 +33,14 @@ ARCHITECTURES = {
 # own ports, a go2rtc of Frigate or Home Assistant uses 1984/8555
 API_PORT = 11984
 WEBRTC_PORT = 18555
+# a camera which sleeps needs some seconds
+WEBRTC_TIMEOUT = 25
+MAX_ERROR = 200
 STREAM_NAME = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+
+
+class Go2rtcError(RuntimeError):
+    """go2rtc refused a request"""
 
 
 def base_directory():
@@ -59,17 +65,18 @@ def parse_cameras(text):
     return cameras
 
 
-def config_text(cameras):
+def config_text(cameras, ports=(API_PORT, WEBRTC_PORT, None), ffmpeg=None):
     """go2rtc.yaml, YAML is a superset of JSON"""
-    return json.dumps(
-        {
-            "api": {"listen": f"127.0.0.1:{API_PORT}", "origin": "*"},
-            "rtsp": {"listen": ""},
-            "webrtc": {"listen": f":{WEBRTC_PORT}"},
-            "streams": cameras,
-        },
-        indent=2,
-    )
+    api_port, webrtc_port, rtsp_port = ports
+    config = {
+        "api": {"listen": f"127.0.0.1:{api_port}", "origin": "*"},
+        "rtsp": {"listen": f"127.0.0.1:{rtsp_port}" if rtsp_port else ""},
+        "webrtc": {"listen": f":{webrtc_port}"},
+        "streams": cameras,
+    }
+    if ffmpeg:
+        config["ffmpeg"] = {"bin": ffmpeg}
+    return json.dumps(config, indent=2)
 
 
 def architecture():
@@ -93,10 +100,12 @@ def _write_binary(data):
             os.remove(os.path.join(base_directory(), name))
 
 
-def _write_config(cameras):
+def _write_config(text):
     os.makedirs(base_directory(), exist_ok=True)
     with open(config_path(), "w", encoding="utf-8") as file:
-        file.write(config_text(cameras))
+        # it contains the passwords of cameras
+        os.chmod(config_path(), stat.S_IRUSR | stat.S_IWUSR)
+        file.write(text)
 
 
 async def install(logger):
@@ -116,11 +125,21 @@ async def install(logger):
     await utils.run_blocking(functools.partial(_write_binary, data))
 
 
+def _error(status, body):
+    text = body.decode(errors="replace").strip()[:MAX_ERROR]
+    return text or f"go2rtc answered {status}"
+
+
 class Go2rtc:
     """the go2rtc of fhempy or an existing one (url)"""
 
-    def __init__(self, logger):
+    def __init__(
+        self, logger, name="go2rtc", api_port=API_PORT, webrtc_port=WEBRTC_PORT
+    ):
         self.logger = logger
+        self.name = name
+        self.api_port = api_port
+        self.webrtc_port = webrtc_port
         self.proc = None
         self.url = ""
 
@@ -133,28 +152,43 @@ class Go2rtc:
             self.url = ""
             return
         await install(self.logger)
-        await utils.run_blocking(functools.partial(_write_config, cameras))
-        path = child_process.log_path("go2rtc")
+        text = config_text(cameras, (self.api_port, self.webrtc_port, None))
+        await utils.run_blocking(functools.partial(_write_config, text))
+        await self._run(config_path())
+
+    async def start_empty(self, ffmpeg=None):
+        """The cameras are added later, their passwords aren't written into a
+        file. ffmpeg: path, it converts sound and gets it with RTSP"""
+        await install(self.logger)
+        ports = self.api_port, self.webrtc_port, ffmpeg and self.api_port + 1000
+        await self._run(config_text({}, ports, ffmpeg))
+
+    async def _run(self, config):
+        """config: path or the text itself"""
+        path = child_process.log_path(self.name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self.proc = await child_process.start_async(
-            [binary(), "-config", config_path()],
+            [binary(), "-config", config],
             cwd=base_directory(),
             stdin=subprocess.DEVNULL,
             output_log=child_process.OutputLog(path, self.logger),
         )
-        self.url = f"http://127.0.0.1:{API_PORT}"  # NOSONAR local only
+        self.url = f"http://127.0.0.1:{self.api_port}"  # NOSONAR local only
+
+    def is_running(self):
+        return self.proc is not None and self.proc.poll() is None
 
     async def stop(self):
         proc, self.proc = self.proc, None
         if proc is not None:
             await child_process.stop(proc)
 
-    async def request(self, method, path, **kwargs):
+    async def request(self, method, path, seconds=15, **kwargs):
         aiohttp = await utils.import_module("aiohttp")
 
         if not self.url:
             raise RuntimeError("no camera configured")
-        timeout = aiohttp.ClientTimeout(total=15)
+        timeout = aiohttp.ClientTimeout(total=seconds)
         async with (
             aiohttp.ClientSession(timeout=timeout) as session,
             session.request(method, self.url + path, **kwargs) as resp,
@@ -174,16 +208,58 @@ class Go2rtc:
         except (ValueError, TypeError):
             return []
 
+    async def is_ready(self):
+        try:
+            status, _, _ = await self.request("GET", "/api/streams")
+        except (OSError, asyncio.TimeoutError):
+            if not self.is_running():
+                raise Go2rtcError("go2rtc doesn't start, see its log") from None
+            return False
+        return status == 200
+
+    async def _stream_infos(self):
+        status, _, body = await self.request("GET", "/api/streams")
+        return json.loads(body) if status == 200 else {}
+
+    async def is_used(self):
+        """Does somebody watch a camera?"""
+        try:
+            infos = await self._stream_infos()
+        except (RuntimeError, OSError, ValueError, asyncio.TimeoutError):
+            return False
+        return any(info.get("consumers") for info in infos.values())
+
+    async def can_talk(self, stream):
+        """Has the camera a speaker? Known when it is connected"""
+        try:
+            infos = await self._stream_infos()
+        except (RuntimeError, OSError, ValueError, asyncio.TimeoutError):
+            return False
+        return any(
+            media.startswith("audio, sendonly")
+            for producer in infos.get(stream, {}).get("producers") or ()
+            for media in producer.get("medias") or ()
+        )
+
+    async def add(self, stream, sources):
+        """A new camera or a new address of a known one"""
+        params = [("name", stream), *(("src", source) for source in sources)]
+        status, _, body = await self.request("PUT", "/api/streams", params=params)
+        # it was added, but there is no file it could be written to
+        if status != 200 and b"config file disabled" not in body:
+            raise Go2rtcError(_error(status, body))
+
     async def webrtc(self, stream, offer):
-        """SDP offer of the tablet -> SDP answer of go2rtc"""
+        """SDP offer of the browser -> SDP answer of go2rtc"""
         status, _, body = await self.request(
             "POST",
             f"/api/webrtc?src={stream}",
+            seconds=WEBRTC_TIMEOUT,
             data=offer.encode(),
             headers={"Content-Type": "application/sdp"},
         )
         if status not in (200, 201):
-            raise RuntimeError(f"go2rtc answered {status}")
+            raise Go2rtcError(_error(status, body))
         return body.decode()
 
     async def snapshot(self, stream):

@@ -77,8 +77,6 @@ BLUETOOTH_RECEIVERS = {
 # These get their events in another way, too. The web address of Home Assistant
 # they prefer doesn't exist here, they notice it and go on.
 WEB_OPTIONAL = {"motioneye", "onvif", "reolink"}
-# makes no pictures with ffmpeg, only thumbnails of recordings
-WITHOUT_FFMPEG = {"reolink"}
 ALLOWED = {"bluetooth": BLUETOOTH_RECEIVERS, "web": WEB_OPTIONAL}
 # parts of the kernel which use the original files and libraries
 EXTENDED = {"bluetooth"}
@@ -277,14 +275,11 @@ class Components:
         return None
 
     def uses_ffmpeg(self, domain):
-        """If its cameras make still pictures out of a video"""
+        """If its cameras make still pictures out of a video, or the sound of
+        their live pictures may have to be converted for browsers"""
         used = self._uses(domain)
         camera = self.root / domain / "camera.py"
-        return (
-            domain not in WITHOUT_FFMPEG
-            and camera.is_file()
-            and bool({"ffmpeg", "stream"} & used)
-        )
+        return camera.is_file() and bool({"ffmpeg", "stream"} & used)
 
     def entry(self, domain, tested):
         """for catalog.json"""

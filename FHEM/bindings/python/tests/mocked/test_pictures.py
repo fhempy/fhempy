@@ -23,6 +23,11 @@ class Camera:
         # more than one read of the socket
         return "image/jpeg", bytes(range(256)) * 2000
 
+    async def live(self, name, offer):
+        if offer != "offer":
+            raise pictures.PictureError("camera is asleep")
+        return "answer\r\n" * 2000, True
+
 
 @pytest.fixture
 def server(tmp_path, monkeypatch):
@@ -42,6 +47,16 @@ async def test_pictures_of_another_process(server):
         await pictures.fetch("Garden", "other")
     with pytest.raises(pictures.PictureError, match="has no pictures"):
         await pictures.fetch("Unknown", "main")
+    server._server.close()
+
+
+@pytest.mark.asyncio
+async def test_live_picture_of_another_process(server):
+    await server.offer(Camera())
+    answer, talk = await pictures.live("Garden", "main", "offer")
+    assert (len(answer), talk) == (16000, True)
+    with pytest.raises(pictures.PictureError, match="asleep"):
+        await pictures.live("Garden", "main", "other" * 5000)
     server._server.close()
 
 
