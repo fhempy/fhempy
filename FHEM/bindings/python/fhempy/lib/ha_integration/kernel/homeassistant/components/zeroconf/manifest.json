@@ -1,0 +1,8 @@
+{
+  "domain": "zeroconf",
+  "name": "zeroconf",
+  "codeowners": [],
+  "documentation": "",
+  "integration_type": "system",
+  "iot_class": "calculated"
+}

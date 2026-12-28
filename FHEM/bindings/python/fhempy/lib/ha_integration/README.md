@@ -1,0 +1,84 @@
+# Home Assistant integrations
+
+Runs integrations of Home Assistant directly in FHEM, without a Home Assistant installation: their devices become FHEM devices, their values readings and their functions set commands.
+
+This is not an official product of Home Assistant. HACS and custom integrations are not supported.
+
+*Install modules* of fhempy lists them in the category *Home Assistant*, the search finds them there as well. *Set up* creates one device for the integration, e.g.
+
+```
+define WLED fhempy ha_integration wled
+```
+
+Its setup dialog opens on the page of the device. The devices of the integration appear in FHEM by themselves.
+
+About 660 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
+
+* The login needs a service only Home Assistant has (OAuth with an application of Home Assistant), e.g. Netatmo.
+* The manufacturer sends the data to a public address of Home Assistant (webhook).
+* They have to connect to the device via Bluetooth.
+* They need the MQTT, Modbus or cameras of Home Assistant.
+* They only have calendars, notifications, voice assistants or calculate with other values.
+
+These were tested with fhempy and simulated devices, all others are marked as not tested:
+
+| Integration | Devices |
+|---|---|
+| `androidtv_remote` | Android TV, Google TV |
+| `bthome` | Bluetooth sensors with BTHome, e.g. Shelly BLU, thermometers with ATC/pvvx firmware |
+| `daikin` | Daikin air conditioners |
+| `ecovacs` | Ecovacs Deebot vacuums |
+| `govee_ble` | Govee Bluetooth thermometers |
+| `homematicip_cloud` | Homematic IP with an Access Point |
+| `ibeacon` | iBeacons: at home or away, distance |
+| `lg_thinq` | LG ThinQ appliances |
+| `roborock` | Roborock vacuums |
+| `ruuvitag_ble` | RuuviTag sensors |
+| `tado` | Tado thermostats |
+| `wled` | WLED lights |
+
+## Bluetooth
+
+23 integrations for sensors which send their values by themselves can run: `aranet`, `bluemaestro`, `bthome`, `chef_iq`, `govee_ble`, `ibeacon`, `inkbird`, `kegtron`, `leaone`, `moat`, `mopeka`, `private_ble_device`, `qingping`, `rapt_ble`, `ruuvitag_ble`, `sensirion_ble`, `sensorpro`, `sensorpush`, `thermobeacon`, `thermopro`, `tilt_ble`, `victron_ble` and `xiaomi_ble`.
+
+They use the Bluetooth scan all modules of fhempy share, also the receivers of `esphome_ble_proxy` and `smlight_ble_proxy`. The setup dialog looks for devices for up to 30 seconds. Integrations which connect to a device, e.g. to switch it, can't run yet. A few of the above read some values with a connection, e.g. the battery of older Xiaomi sensors: these values are missing.
+
+## "Add integration to my Home Assistant" buttons
+
+Many web pages have such a button. It can open the module installer with the integration:
+
+1. *Switch on* at the top of the category *Home Assistant* sets the attribute `redirectTo fhempy_ha` for all FHEMWEB devices that don't use `redirectTo` yet. FHEMWEB then forwards the address of the button to the installer, all other unknown addresses still open the start page.
+2. Enter the address shown there as "Home Assistant URL" on [my.home-assistant.io](https://my.home-assistant.io). This is needed once per browser, it is only stored in the browser. A Home Assistant address can stay there as well.
+
+Nothing is installed before you press *Set up*.
+
+## Logos
+
+The installer shows the logos of [Home Assistant's collection](https://github.com/home-assistant/brands). The browser loads them from `brands.home-assistant.io` while the list is open, they are not part of fhempy. Without internet access it shows a symbol. All logos and names are trademarks of their owners and only identify the integration.
+
+## Requirements
+
+* About 100 MB of memory for the first integration, all of them share one process. Each further one needs about 3 to 20 MB.
+* About 350 MB of disk space.
+* Home Assistant needs Python 3.14, it is downloaded by itself if the system doesn't have it.
+* The original files of a fixed Home Assistant version and the libraries come from PyPI and are stored in `.fhempy/ha`. Logins are stored there too (`.fhempy/ha/config`).
+
+## Set
+
+| Device | Command | Description |
+|---|---|---|
+| integration | `restart` | Connects the integration again |
+| integration | `create_devices` | Creates devices again that were deleted in FHEM |
+| device | | Depends on what the device can do at the moment, e.g. `on`, `off`, `pct`, `rgb`, `desired-temp`, `start`, `return_to_base` |
+
+A deleted device doesn't come back by itself. Deleting the device of the integration removes its login, the last one also the libraries.
+
+## Readings of the devices
+
+The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `last_error` the error of the last command.
+
+## Attributes
+
+| Attribute | Description |
+|---|---|
+| `language` | `DE` or `EN`, default from `attr global language` |
