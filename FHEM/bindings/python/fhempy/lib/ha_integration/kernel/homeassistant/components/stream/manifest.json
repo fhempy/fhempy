@@ -1,1 +1,7 @@
-{"domain": "stream", "name": "Stream", "dependencies": [], "integration_type": "system", "requirements": []}
+{
+  "domain": "stream",
+  "name": "Stream",
+  "dependencies": [],
+  "integration_type": "system",
+  "requirements": []
+}
