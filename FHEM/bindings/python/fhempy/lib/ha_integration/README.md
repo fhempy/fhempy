@@ -51,8 +51,10 @@ define Reolink fhempy ha_integration reolink
 * The page of the device shows the current picture while it is open, Fresh UI also shows it in the room. The [dashboard](../dashboard/README.md) adds the cameras to its camera page by itself.
 * `attr <camera> save_pictures_on motion,person` stores a picture when one of these readings changes to `on`, the buttons below the picture do the same. `set <camera> save_picture` stores one right away. The last 20 pictures are kept in `.fhempy/ha/pictures`, reading `last_picture` is the name of the newest one, e.g. for a `notify`.
 * The images of other devices, e.g. the map of a robot, are shown on their page too.
-* These are still pictures, there is no live video yet.
-* Some cameras only have a stream. Their pictures are made with ffmpeg, fhempy installs it if the system has none. 32-bit systems need `sudo apt install ffmpeg`.
+* *Live* on the page of the device shows the video with sound, if the integration delivers a stream. *Talk* appears if the camera has a speaker and offers it in its stream (or with WebRTC, e.g. Ring). Browsers only allow the microphone on https pages. The dashboard shows the live picture too, also when somebody rings.
+* The video is not converted, so a Raspberry Pi can do it. A browser which doesn't know the format of the camera (often H.265) shows no video: choose the smaller stream of the camera (mostly H.264) then. `mjpeg` and some others only have still pictures.
+* The live picture comes from [go2rtc](https://github.com/AlexxIT/go2rtc), which fhempy downloads at the first use. It only runs while somebody watches. The browser connects to port 18556 (TCP and UDP) of the computer with fhempy.
+* ffmpeg makes the still pictures of cameras which only have a stream and converts the sound for browsers, fhempy installs it if the system has none. 32-bit systems need `sudo apt install ffmpeg`.
 * Home Assistant can receive events at a web address (webhook), fhempy has none. Reolink cameras send their events over a connection of their own, older ones are asked every 5 seconds. ONVIF cameras are asked with long polling.
 
 ## Bluetooth

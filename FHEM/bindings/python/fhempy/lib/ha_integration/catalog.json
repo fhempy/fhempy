@@ -698,7 +698,7 @@
   "remote_calendar": {"title": "Remote Calendar", "blocked": "nothing"},
   "renault": {"title": "Renault"},
   "renson": {"title": "Renson"},
-  "reolink": {"title": "Reolink", "needs": ["camera", "ffmpeg", "web_rtc"], "tested": true},
+  "reolink": {"title": "Reolink", "needs": ["camera", "ffmpeg", "web_rtc"], "ffmpeg": true, "tested": true},
   "rfxtrx": {"title": "RFXCOM RFXtrx", "blocked": "part"},
   "rhasspy": {"title": "Rhasspy", "blocked": "nothing"},
   "ridwell": {"title": "Ridwell"},

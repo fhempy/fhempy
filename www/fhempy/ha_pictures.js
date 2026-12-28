@@ -1,6 +1,7 @@
 /* Pictures of a device of ha_integration (cameras, maps): the current one,
-   renewed while it is visible, and the ones stored at an event. */
-/* global $, fhempyPageApi, FW_root, FW_cmd */
+   renewed while it is visible, the live picture (WebRTC, straight from fhempy
+   to the browser) and the ones stored at an event. */
+/* global $, fhempyPageApi, FW_root, FW_cmd, RTCPeerConnection, MediaStream */
 function fhempyHaPictures(device) {
   "use strict";
   // key: [German, English]
@@ -13,9 +14,23 @@ function fhempyHaPictures(device) {
     back: ["Zurück zum aktuellen Bild", "Back to the current picture"],
     saveOn: ["Automatisch speichern bei", "Store automatically at"],
     keep: ["Die letzten {n} Bilder bleiben gespeichert.", "The last {n} pictures are kept."],
-    manual: ["Von Hand", "By hand"]
+    manual: ["Von Hand", "By hand"],
+    live: ["Live", "Live"],
+    connecting: ["Live-Bild wird verbunden …", "Connecting the live picture …"],
+    stop: ["Live beenden", "Stop live"],
+    soundOn: ["Ton an", "Sound on"],
+    soundOff: ["Ton aus", "Sound off"],
+    talk: ["Sprechen", "Talk"],
+    talkEnd: ["Sprechen beenden", "Stop talking"],
+    full: ["Vollbild", "Full screen"],
+    needsHttps: ["Der Browser erlaubt das Mikrofon nur auf https-Seiten.", "The browser only allows the microphone on https pages."],
+    noMic: ["Kein Zugriff auf das Mikrofon.", "No access to the microphone."],
+    noLive: ["Kein Live-Bild", "No live picture"],
+    noPath: ["Der Browser kann fhempy nicht erreichen (Port 18556).", "The browser can't reach fhempy (port 18556)."]
   };
-  var RENEW = 3000, RETRY = 10000, WIDTH = 1280;
+  var RENEW = 3000, RETRY = 10000, WIDTH = 1280, CONNECT_TIME = 20000;
+  // the running live picture: { conn, video, mic, talk, timer }
+  var live = null;
   var root = $("#fhempyHaPictures"), api = fhempyPageApi(device), state = null, shown = null, stored = null, timer = 0;
   // the Fresh UI may build the page twice
   if (!root.length || root.data("started")) return;
@@ -34,7 +49,7 @@ function fhempyHaPictures(device) {
       "#fhempyHaPictures{font-family:var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);color:var(--md-on-surface,#1C2128);max-width:960px;text-align:left;margin:10px 0 16px;font-size:15px}" +
       "#fhempyHaPictures *{box-sizing:border-box}" +
       ".hp-view{position:relative;background:#10151C;border-radius:16px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;color:#C9CED6}" +
-      ".hp-view img{width:100%;height:100%;object-fit:contain;display:block}.hp-view p{margin:0;padding:20px;text-align:center;overflow-wrap:anywhere}" +
+      ".hp-view img{width:100%;height:100%;object-fit:contain;display:block}.hp-view video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#10151C;visibility:hidden}.hp-view video.on{visibility:visible}.hp-view p{margin:0;padding:20px;text-align:center;overflow-wrap:anywhere}" +
       ".hp-tag{position:absolute;left:12px;bottom:12px;background:rgba(0,0,0,.72);color:#fff;border-radius:10px;padding:4px 10px;font-size:13px}" +
       ".hp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.hp-bar h3{color:inherit;font-size:16px;margin:0;flex:1;min-width:160px}" +
       "#fhempyHaPictures .hp-b{border:1px solid var(--md-outline,#C9CED6);background:var(--md-surface,#fff);color:var(--md-on-surface,#1C2128);border-radius:10px;min-height:38px;padding:6px 14px;margin:0;font:inherit;font-weight:600;cursor:pointer}" +
@@ -61,13 +76,14 @@ function fhempyHaPictures(device) {
     root.html('<div class="hp-view"><p>' + esc(t("loading")) + "</p></div>" +
       '<div class="hp-bar">' + (names.length > 1 ? names.map(function (name) {
         return '<button type="button" class="hp-b' + (name === shown ? " on" : "") + '" data-name="' + esc(name) + '">' + esc(state.pictures[name].label || name) + "</button>";
-      }).join("") : "") + '<button type="button" class="hp-b" data-save="1">' + esc(t("save")) + "</button></div>" +
+      }).join("") : "") + '<span class="hp-live"></span><button type="button" class="hp-b" data-save="1">' + esc(t("save")) + '</button></div><p class="hp-note hp-error" role="status" hidden></p>' +
       (triggers.length ? '<div class="hp-bar"><h3>' + esc(t("saveOn")) + "</h3>" + triggers.map(function (name) {
         var on = state.save_on.indexOf(name) >= 0;
         return '<button type="button" class="hp-b' + (on ? " on" : "") + '" aria-pressed="' + on + '" data-trigger="' + esc(name) + '">' + esc(state.triggers[name]) + "</button>";
       }).join("") + "</div>" : "") +
       '<div class="hp-bar"><h3>' + esc(t("saved")) + '</h3></div><p class="hp-note">' + esc(state.saved.length ? t("keep").replace("{n}", state.keep) : t("none")) + '</p><div class="hp-list"></div>');
     drawSaved();
+    drawLive();
     root.off("click").on("click", "button", click);
   }
   // 20261228-193000_motion.jpg
@@ -98,7 +114,11 @@ function fhempyHaPictures(device) {
   }
   function show(image, tag) {
     var view = root.find(".hp-view"), img = view.find("img");
-    if (!img.length) img = view.html('<img alt=""><div class="hp-tag"></div>').find("img");
+    if (!img.length) {
+      view.find("p").remove();
+      img = $('<img alt="">').prependTo(view);
+      view.append('<div class="hp-tag"></div>');
+    }
     img.attr("src", image);
     view.find(".hp-tag").text(tag);
   }
@@ -108,11 +128,12 @@ function fhempyHaPictures(device) {
   }
   function renew() {
     clearTimeout(timer);
-    if (!alive() || stored) return;
+    if (!alive() || stored || live && live.video.className) return;
     if (!visible()) { timer = setTimeout(renew, 1000); return; }
     var name = shown;
     api.call("get " + device + " picture " + name + " " + WIDTH, function (data) {
       if (!alive() || stored || name !== shown) return;
+      if (live && live.video.className) return;
       if (data.image) show(data.image, new Date().toLocaleTimeString(api.lang === "DE" ? "de" : "en"));
       else problem(data.error || "");
       timer = setTimeout(renew, data.image ? RENEW : RETRY);
@@ -128,8 +149,106 @@ function fhempyHaPictures(device) {
     else if (name || button.attr("data-back")) showCurrent(name || shown);
     else if (trigger) toggle(trigger);
     else if (button.attr("data-save")) save(button);
+    else if (button.attr("data-live")) liveClick(button.attr("data-live"));
   }
+
+  /* ---------- live picture ---------- */
+  function liveButton(action, on) {
+    return '<button type="button" class="hp-b' + (on ? " on" : "") + '" data-live="' + action + '">' + esc(t(action)) + "</button> ";
+  }
+  function drawLive() {
+    var html = "";
+    if (live) {
+      html = liveButton("stop", true);
+      if (live.video.className) html += liveButton(live.video.muted ? "soundOn" : "soundOff") + (live.talk ? liveButton(live.mic ? "talkEnd" : "talk", !!live.mic) : "") + liveButton("full");
+    } else if (window.RTCPeerConnection && state.pictures[shown] && state.pictures[shown].live) html = liveButton("live");
+    root.find(".hp-live").html(html);
+  }
+  function liveError(text) { root.find(".hp-error").text(text || "").prop("hidden", !text); }
+  function liveClick(action) {
+    liveError("");
+    if (action === "live") {
+      if (stored) showCurrent(shown);
+      liveStart(null);
+    } else if (action === "stop") liveStop();
+    else if (action === "full") (live.video.requestFullscreen || live.video.webkitEnterFullscreen || $.noop).call(live.video);
+    else if (action === "talk") talk();
+    else if (action === "talkEnd") liveStart(null, false);
+    else { live.video.muted = action === "soundOff"; drawLive(); }
+  }
+  // the browser asks for the microphone, then a new connection with it
+  function talk() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { liveError(t("needsHttps")); return; }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (mic) {
+      if (live) liveStart(mic, false); else stopTracks(mic);
+    }, function () { liveError(t("noMic")); });
+  }
+  function stopTracks(stream) { if (stream) stream.getTracks().forEach(function (track) { track.stop(); }); }
+  function liveClose() {
+    if (!live) return;
+    clearTimeout(live.timer);
+    live.conn.close();
+    stopTracks(live.mic);
+    live.video.remove();
+    live = null;
+  }
+  function liveStop(error) {
+    liveClose();
+    root.find(".hp-tag").show();
+    drawLive();
+    liveError(error);
+    renew();
+  }
+  function liveStart(mic, muted) {
+    liveClose();
+    var conn = new RTCPeerConnection({ iceServers: [] }), video = document.createElement("video"), mine;
+    video.autoplay = video.playsInline = true;
+    video.muted = muted !== false;
+    mine = live = { conn: conn, video: video, mic: mic, talk: false };
+    root.find(".hp-view").append(video);
+    root.find(".hp-tag").show().text(t("connecting"));
+    conn.addTransceiver("video", { direction: "recvonly" });
+    conn.addTransceiver(mic ? mic.getAudioTracks()[0] : "audio", { direction: mic ? "sendrecv" : "recvonly" });
+    conn.ontrack = function (event) {
+      if (!video.srcObject) video.srcObject = new MediaStream();
+      video.srcObject.addTrack(event.track);
+    };
+    function failed(error) { if (live === mine) liveStop(t("noLive") + ": " + error); }
+    conn.onconnectionstatechange = function () { if (conn.connectionState === "failed") failed(t("noPath")); };
+    video.addEventListener("playing", function () {
+      if (live !== mine) return;
+      clearTimeout(mine.timer);
+      video.className = "on";
+      root.find(".hp-tag").hide();
+      drawLive();
+    });
+    mine.timer = setTimeout(function () { failed(t("noPath")); }, CONNECT_TIME * 2);
+    drawLive();
+    conn.createOffer().then(function (offer) { return conn.setLocalDescription(offer); }).then(function () { return gathered(conn); }).then(function () {
+      var offer = btoa(conn.localDescription.sdp).replace(/\+/g, "-").replace(/\//g, "_").replaceAll("=", "");
+      api.call("get " + device + " live " + shown + " " + offer, function (data) {
+        if (live !== mine) return;
+        if (!data.answer) { failed(data.error || ""); return; }
+        mine.talk = data.talk;
+        clearTimeout(mine.timer);
+        mine.timer = setTimeout(function () { failed(t("noPath")); }, CONNECT_TIME);
+        conn.setRemoteDescription({ type: "answer", sdp: data.answer }).catch(function (error) { failed(error.message); });
+      });
+    }).catch(function (error) { failed(error.message); });
+  }
+  // all addresses of this browser are sent at once
+  function gathered(conn) {
+    return new Promise(function (done) {
+      if (conn.iceGatheringState === "complete") { done(); return; }
+      conn.addEventListener("icegatheringstatechange", function () { if (conn.iceGatheringState === "complete") done(); });
+      setTimeout(done, 1500);
+    });
+  }
+  // nobody looks at it: the camera may sleep again
+  document.addEventListener("visibilitychange", function () { if (document.hidden && live) liveStop(); });
+  setInterval(function () { if (live && !alive()) liveClose(); }, 2000);
   function showStored(button, id) {
+    if (live) liveStop();
     stored = id;
     root.find(".hp-list .on").removeClass("on");
     button.addClass("on");
@@ -142,8 +261,10 @@ function fhempyHaPictures(device) {
     });
   }
   function showCurrent(name) {
+    if (live) liveStop();
     stored = null;
     shown = name;
+    drawLive();
     root.find("[data-back]").remove();
     root.find(".hp-list .on").removeClass("on");
     root.find("[data-name]").each(function () { $(this).toggleClass("on", $(this).attr("data-name") === name); });

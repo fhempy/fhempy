@@ -85,6 +85,7 @@ out.
 
 For the live picture the tablets need a camera stream:
 
+- **Cameras of [ha_integration](../ha_integration/README.md)** (Reolink, ONVIF, Ring, Tapo...) need nothing else.
 - **You already use go2rtc** (e.g. of Frigate or Home Assistant): `attr tablets go2rtc http://192.168.1.5:1984`
 - **Otherwise** give the RTSP address of the camera: `attr tablets cameras Door=rtsp://user:password@192.168.1.20/stream1`.
   fhempy downloads [go2rtc](https://github.com/AlexxIT/go2rtc) and starts it with this camera.
@@ -102,7 +103,8 @@ tablet, then tap *Switch to https* in the settings of the dashboard (port 8096).
 ## Camera page
 
 Cameras of [ha_integration](../ha_integration/README.md) (Reolink, ONVIF, Ring, Tapo and many more) appear here by
-themselves, with a new still picture every second instead of the live picture.
+themselves, with live picture and sound if the integration delivers a stream, otherwise with a new still picture every
+second.
 
 With cameras the tablets get a tab *Cameras*: all cameras as still pictures, refreshed every two seconds while the page
 is shown. A tap opens the live picture full screen, swipe or the arrows go to the next camera. A tablet only for

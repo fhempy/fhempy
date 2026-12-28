@@ -15,7 +15,7 @@ import shutil
 import time
 
 from .. import fhem, utils
-from ..core import page_answers, pictures
+from ..core import live, page_answers, pictures
 from ..home_organizer.home_organizer import dumps, page_language
 from . import process
 
@@ -40,6 +40,15 @@ SUFFIXES = {
     "image/svg+xml": "svg",
 }
 TYPES = {suffix: name for name, suffix in reversed(SUFFIXES.items())}
+
+
+# supported_features of a camera
+STREAM = 2
+
+
+def has_stream(entity):
+    features = int(entity.attributes.get("supported_features") or 0)
+    return entity.domain == "camera" and bool(features & STREAM)
 
 
 def data_uri(content_type, data):
@@ -80,6 +89,7 @@ class Pictures:
             name: {
                 "label": entity.info.get("label") or "",
                 "camera": entity.domain == "camera",
+                "live": has_stream(entity),
             }
             for name, entity in self._by_name().items()
         }
@@ -146,6 +156,10 @@ class Pictures:
                 "help": "Current picture as JSON (used by FHEMWEB). The names "
                 f"are in the reading {READING}.",
             },
+            "live": {
+                "args": ["name", "offer"],
+                "help": "Starts the live picture, WebRTC (used by FHEMWEB).",
+            },
             "saved": {
                 "args": ["id", "small"],
                 "params": {"small": {"default": "", "optional": True}},
@@ -157,20 +171,49 @@ class Pictures:
 
     # --- current picture --------------------------------------------------------------
 
-    async def picture(self, name, width=None):
-        """content type and data for core.pictures"""
+    def _entity(self, name):
         entities = self._by_name()
         entity = entities.get(name) if name else next(iter(entities.values()), None)
         if entity is None:
             raise pictures.PictureError(f"{self.name} has no picture {name}")
-        answer = await self._request(entity, width=width)
+        return entity
+
+    async def picture(self, name, width=None):
+        """content type and data for core.pictures"""
+        answer = await self._request(self._entity(name), width=width)
         return answer["type"], base64.b64decode(answer["data"])
 
-    async def _request(self, entity, **sizes):
+    async def live(self, name, offer):
+        """SDP answer and if the camera has a speaker, for core.pictures"""
+        entity = self._entity(name)
+        if not has_stream(entity):
+            raise pictures.PictureError(f"{self.name} has no live picture")
+        found = await self._request(entity, "live", offer=offer)
+        if "answer" in found:
+            return found["answer"], found["talk"]
+        key = f"{self.device.domain} {self.device.key} {entity.name}"
         try:
-            return await self.device.request(
-                "picture", entity_id=entity.entity_id, **sizes
+            return await live.answer(
+                self.device.logger, key, found["source"], offer, found["ffmpeg"]
             )
+        except (live.LiveError, OSError, RuntimeError, TimeoutError) as err:
+            text = str(err).replace(found["source"], "the stream")
+            raise pictures.PictureError(text or "The camera didn't answer") from None
+
+    async def get_live(self, name, offer):
+        async def build():
+            try:
+                sdp = base64.urlsafe_b64decode(offer + "=" * (-len(offer) % 4))
+                answer, talk = await self.live(name, sdp.decode())
+            except (pictures.PictureError, ValueError) as err:
+                return dumps({"error": str(err)})
+            return dumps({"answer": answer, "talk": talk})
+
+        return await self._answers.get(("live", name, offer), build, GET_WAIT)
+
+    async def _request(self, entity, cmd="picture", **params):
+        try:
+            return await self.device.request(cmd, entity_id=entity.entity_id, **params)
         except process.RequestError as err:
             raise pictures.PictureError(str(err)) from None
 

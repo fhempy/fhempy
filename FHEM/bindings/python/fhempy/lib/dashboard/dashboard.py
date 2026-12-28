@@ -23,10 +23,10 @@ import tempfile
 import time
 
 from .. import fhem, generic, utils
-from ..core import pictures
+from ..core import go2rtc, pictures
 from ..fhem_modules import UPDATE_HINT
 from ..version import __version__
-from . import go2rtc, media, model, tablet_view, views
+from . import media, model, tablet_view, views
 
 DEFAULT_PORT = 8095
 DEFAULT_HTTPS_PORT = 8096
@@ -3083,11 +3083,11 @@ class dashboard(generic.FhemModule):
                 found[text] = device, name
         return found
 
-    def _stream(self, request, still=False):
+    def _stream(self, request):
         from aiohttp import web
 
         stream = request.query.get("stream", "")
-        if stream not in self.streams and not (still and stream in self.camera_devices):
+        if stream not in self.streams and stream not in self.camera_devices:
             raise web.HTTPNotFound()
         return stream
 
@@ -3100,7 +3100,10 @@ class dashboard(generic.FhemModule):
         if not offer or len(offer) > MAX_SDP_SIZE:
             raise web.HTTPBadRequest()
         try:
-            answer = await self.cameras.webrtc(stream, offer)
+            if stream in self.streams:
+                answer = await self.cameras.webrtc(stream, offer)
+            else:
+                answer, _ = await pictures.live(*self.camera_devices[stream], offer)
         except Exception as err:
             self.logger.error(f"Live picture of {stream} failed: {err}")
             raise web.HTTPBadGateway()
@@ -3110,7 +3113,7 @@ class dashboard(generic.FhemModule):
         from aiohttp import web
 
         self._checked(request)
-        stream = self._stream(request, still=True)
+        stream = self._stream(request)
         try:
             if stream in self.streams:
                 content_type, body = await self.cameras.snapshot(stream)

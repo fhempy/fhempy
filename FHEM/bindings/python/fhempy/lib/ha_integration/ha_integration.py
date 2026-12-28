@@ -139,6 +139,9 @@ class ha_integration(generic.FhemModule):
     async def get_picture(self, hash, params):
         return await self.part.pictures.get_picture(params["name"], params["width"])
 
+    async def get_live(self, hash, params):
+        return await self.part.pictures.get_live(params["name"], params["offer"])
+
     async def get_saved(self, hash, params):
         return await self.part.pictures.get_saved(params["id"], params["small"])
 
