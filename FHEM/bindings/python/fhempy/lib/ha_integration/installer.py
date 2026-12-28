@@ -125,7 +125,7 @@ class InstallError(Exception):
 def catalog():
     """All integrations of Home Assistant with a setup dialog:
     {domain: {"title": ..., "tested": True, "needs": other integrations it uses,
-    "ffmpeg": True, "blocked": why it can't run here}}"""
+    "ffmpeg": True, "recordings": True, "blocked": why it can't run here}}"""
     path = os.path.join(os.path.dirname(__file__), "catalog.json")
     with open(path, encoding="utf-8") as f:
         return json.load(f)

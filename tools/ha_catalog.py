@@ -81,6 +81,8 @@ ALLOWED = {"bluetooth": BLUETOOTH_RECEIVERS, "web": WEB_OPTIONAL}
 # parts of the kernel which use the original files and libraries
 EXTENDED = {"bluetooth"}
 # can't be added by the user, but others use the original files
+# their library is a photo album, not the recordings of the cameras
+PHOTOS = {"synology_dsm"}
 USED = {"camera", "ffmpeg", "web_rtc", "zone"}
 # helpers which combine entities of Home Assistant
 OTHER_TYPES = {"entity", "hardware", "helper", "system"}
@@ -281,6 +283,13 @@ class Components:
         camera = self.root / domain / "camera.py"
         return camera.is_file() and bool({"ffmpeg", "stream"} & used)
 
+    def has_recordings(self, domain):
+        """media.py lists and plays the recordings of its cameras"""
+        folder = self.root / domain
+        return domain not in PHOTOS and all(
+            (folder / f"{n}.py").is_file() for n in ("camera", "media_source")
+        )
+
     def entry(self, domain, tested):
         """for catalog.json"""
         info = {"title": self.manifest(domain)["name"]}
@@ -288,8 +297,11 @@ class Components:
             return {**info, "blocked": reason}
         if needs := self.needs(domain)[0]:
             info["needs"] = needs
-        if self.uses_ffmpeg(domain):
+        recordings = self.has_recordings(domain)
+        if recordings or self.uses_ffmpeg(domain):
             info["ffmpeg"] = True
+        if recordings:
+            info["recordings"] = True
         if domain in tested:
             info["tested"] = True
         return info

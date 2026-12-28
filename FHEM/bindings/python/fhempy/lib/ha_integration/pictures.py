@@ -1,14 +1,18 @@
 """Pictures of a device: its cameras and images (e.g. the map of a robot)."""
 
-from ..core import live, pictures
+import time
+
+from ..core import ffmpeg, live, pictures
 from ..core.device_pictures import KEEP, READING, DevicePictures, forget, picture_folder
-from . import process
+from . import installer, process
 
 __all__ = ["KEEP", "READING", "Pictures", "folder", "forget"]
 
 TRIGGER_CLASSES = {"motion", "occupancy", "sound", "presence", "tamper"}
 # supported_features of a camera
 STREAM = 2
+# the address of a recording works so long at least (s)
+KEEP_TIME = 300
 
 
 def has_stream(entity):
@@ -26,6 +30,16 @@ class Pictures(DevicePictures):
     def __init__(self, device):
         super().__init__(device.module, folder(device.domain, device.key))
         self.device = device
+        # the recording which is played: {"id", "url", "type", "ffmpeg", "time"}
+        self._playing = {}
+
+    @property
+    def recordings(self):
+        info = installer.catalog().get(self.device.domain, {})
+        return bool(info.get("recordings")) and self._camera() is not None
+
+    def _camera(self):
+        return next((e for e in self._entities() if e.domain == "camera"), None)
 
     # --- which pictures there are ---------------------------------------------------
 
@@ -121,8 +135,52 @@ class Pictures(DevicePictures):
             text = str(err).replace(found["source"], "the stream")
             raise pictures.PictureError(text or "The camera didn't answer") from None
 
-    async def _request(self, entity, cmd="picture", **params):
+    # --- recordings -------------------------------------------------------------------
+
+    async def folder_of(self, folder):
+        return await self._request(self._camera(), "recordings", folder=folder)
+
+    async def recording_picture(self, url):
+        return await self._send("recording_picture", url=url)
+
+    async def recording(self, id):
+        found = await self._send("recording", item=id)
+        if "data" in found:
+            return {"image": f"data:{found['type']};base64,{found['data']}"}
+        length = await ffmpeg.duration(found["ffmpeg"], found["url"])
+        self._playing = {**found, "id": id, "time": time.monotonic()}
+        return {"duration": length}
+
+    async def play(self, id, start, offer):
+        found = self._playing
+        # the integration only prepares it once, not for every new position.
+        # After a break it may have deleted it.
+        if found.get("id") != id or time.monotonic() - found["time"] > KEEP_TIME:
+            await self.recording(id)
+        found = self._playing
+        found["time"] = time.monotonic()
+        part = {"url": found["url"], "start": start}
+        if start and "mpegurl" in found["type"].lower():
+            part = await self._send("recording_part", **part)
         try:
-            return await self.device.request(cmd, entity_id=entity.entity_id, **params)
+            return await live.play(
+                self.logger,
+                f"play {self.device.domain} {self.device.key}",
+                part["url"],
+                part["start"],
+                offer,
+                found["ffmpeg"],
+            )
+        except (live.LiveError, OSError, RuntimeError, TimeoutError) as err:
+            self._playing = {}
+            text = str(err).replace(part["url"], "the recording")
+            raise pictures.PictureError(text or "The camera didn't answer") from None
+
+    async def _request(self, entity, cmd="picture", **params):
+        return await self._send(cmd, entity_id=entity.entity_id, **params)
+
+    async def _send(self, cmd, **params):
+        try:
+            return await self.device.request(cmd, **params)
         except process.RequestError as err:
             raise pictures.PictureError(str(err)) from None

@@ -1,6 +1,7 @@
 /* Pictures of a device (ha_integration: cameras, maps; xiaomi_camera): the current one,
    renewed while it is visible, the live picture (WebRTC, straight from fhempy
-   to the browser) and the ones stored at an event. */
+   to the browser) the ones stored at an event and
+   the recordings the camera stored itself. */
 /* global $, fhempyPageApi, FW_root, FW_cmd, RTCPeerConnection, MediaStream */
 function fhempyHaPictures(device) {
   "use strict";
@@ -26,11 +27,31 @@ function fhempyHaPictures(device) {
     needsHttps: ["Der Browser erlaubt das Mikrofon nur auf https-Seiten.", "The browser only allows the microphone on https pages."],
     noMic: ["Kein Zugriff auf das Mikrofon.", "No access to the microphone."],
     noLive: ["Kein Live-Bild", "No live picture"],
-    noPath: ["Der Browser kann fhempy nicht erreichen (Port {port}).", "The browser can't reach fhempy (port {port})."]
+    noPath: ["Der Browser kann fhempy nicht erreichen (Port {port}).", "The browser can't reach fhempy (port {port})."],
+    recordings: ["Aufnahmen der Kamera", "Recordings of the camera"],
+    showRecordings: ["Aufnahmen anzeigen", "Show recordings"],
+    up: ["Zurück", "Back"],
+    reading: ["Aufnahmen werden gelesen …", "Reading the recordings …"],
+    noRecordings: ["Hier gibt es keine Aufnahmen.", "There are no recordings here."],
+    opening: ["Aufnahme wird geladen …", "Loading the recording …"],
+    noPlay: ["Die Aufnahme kann nicht abgespielt werden", "The recording can't be played"],
+    play: ["Abspielen", "Play"],
+    pause: ["Pause", "Pause"],
+    position: ["Position", "Position"]
   };
-  var RETRY = 10000, WIDTH = 1280, CONNECT_TIME = 20000;
+  // words in the names Home Assistant gives to folders and recordings
+  var WORDS = {
+    "Low resolution": "Niedrige Auflösung", "High resolution": "Hohe Auflösung", Timer: "Zeitplan", Motion: "Bewegung", Vehicle: "Fahrzeug",
+    Animal: "Tier", Person: "Person", Doorbell: "Klingel", Package: "Paket", Face: "Gesicht", Crying: "Weinen", Manual: "Von Hand",
+    Movies: "Videos", Images: "Bilder", "All Events": "Alle Ereignisse"
+  };
+  var RETRY = 10000, WIDTH = 1280, CONNECT_TIME = 20000, EMPTY = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
   // the running live picture: { conn, video, mic, talk, timer }
   var live = null;
+  // the open recording: { id, title, length, at (s), muted, moving }
+  var record = null;
+  // the open folders of the recordings: [{ id, title }]
+  var trail = [];
   var root = $("#fhempyHaPictures"), api = fhempyPageApi(device), state = null, shown = null, stored = null, timer = 0;
   // the Fresh UI may build the page twice
   if (!root.length || root.data("started")) return;
@@ -54,9 +75,11 @@ function fhempyHaPictures(device) {
       ".hp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.hp-bar h3{color:inherit;font-size:16px;margin:0;flex:1;min-width:160px}" +
       "#fhempyHaPictures .hp-b{border:1px solid var(--md-outline,#C9CED6);background:var(--md-surface,#fff);color:var(--md-on-surface,#1C2128);border-radius:10px;min-height:38px;padding:6px 14px;margin:0;font:inherit;font-weight:600;cursor:pointer}" +
       "#fhempyHaPictures .hp-b.on{background:var(--md-primary,#2F6DB0);border-color:var(--md-primary,#2F6DB0);color:var(--md-on-primary,#fff)}" +
-      ".hp-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}" +
+      ".hp-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;align-items:start}" +
       "#fhempyHaPictures .hp-list button{border:0;padding:0;margin:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}" +
       ".hp-list span{display:block;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:var(--md-high,#E8EBEF)}.hp-list button.on span{outline:3px solid var(--md-primary,#2F6DB0)}.hp-list img{width:100%;height:100%;object-fit:cover;display:block}" +
+      ".hp-seek{display:flex;gap:12px;align-items:center;margin:12px 0 0;font-size:14px;font-variant-numeric:tabular-nums}.hp-seek[hidden]{display:none}#fhempyHaPictures .hp-seek input{flex:1;min-width:0;width:auto;height:28px;margin:0;accent-color:var(--md-primary,#2F6DB0)}" +
+      ".hp-folders{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.hp-folders:empty{display:none}.hp-files span{display:flex;align-items:center;justify-content:center;font-size:26px}" +
       ".hp-list small{display:block;margin:4px 2px 0;line-height:1.35}.hp-note{color:var(--md-on-surface-variant,#4A525E);margin:0 0 12px;font-size:14px}" +
       "</style>");
   }
@@ -74,6 +97,7 @@ function fhempyHaPictures(device) {
   function draw() {
     var names = Object.keys(state.pictures), triggers = Object.keys(state.triggers);
     root.html('<div class="hp-view"><p>' + esc(t("loading")) + "</p></div>" +
+      '<div class="hp-seek" hidden><span></span><input type="range" min="0" step="1" aria-label="' + esc(t("position")) + '"><span></span></div>' +
       '<div class="hp-bar">' + (names.length > 1 ? names.map(function (name) {
         return '<button type="button" class="hp-b' + (name === shown ? " on" : "") + '" data-name="' + esc(name) + '">' + esc(state.pictures[name].label || name) + "</button>";
       }).join("") : "") + '<span class="hp-live"></span><button type="button" class="hp-b" data-save="1">' + esc(t("save")) + '</button></div><p class="hp-note hp-error" role="status" hidden></p>' +
@@ -81,10 +105,19 @@ function fhempyHaPictures(device) {
         var on = state.save_on.indexOf(name) >= 0;
         return '<button type="button" class="hp-b' + (on ? " on" : "") + '" aria-pressed="' + on + '" data-trigger="' + esc(name) + '">' + esc(state.triggers[name]) + "</button>";
       }).join("") + "</div>" : "") +
-      '<div class="hp-bar"><h3>' + esc(t("saved")) + '</h3></div><p class="hp-note">' + esc(state.saved.length ? t("keep").replace("{n}", state.keep) : t("none")) + '</p><div class="hp-list"></div>');
+      '<div class="hp-bar"><h3>' + esc(t("saved")) + '</h3></div><p class="hp-note">' + esc(state.saved.length ? t("keep").replace("{n}", state.keep) : t("none")) + '</p><div class="hp-list hp-saved"></div>' +
+      (state.recordings ? '<div class="hp-bar"><h3>' + esc(t("recordings")) + '</h3><span class="hp-up"></span></div><p class="hp-note hp-where" role="status"></p><div class="hp-folders"></div><div class="hp-list hp-files"></div>' : ""));
+    if (state.recordings) root.find(".hp-up").html(button("showRecordings", 'data-folder=""'));
     drawSaved();
     drawLive();
     root.off("click").on("click", "button", click);
+    root.find(".hp-seek input").on("input", function () { record.moving = true; drawPosition(+this.value); }).on("change", function () {
+      record.moving = false;
+      play(+this.value);
+    });
+  }
+  function button(key, attributes) {
+    return '<button type="button" class="hp-b" ' + attributes + ">" + esc(t(key)) + "</button>";
   }
   // 20261228-193000_motion.jpg
   function when(id) {
@@ -97,20 +130,23 @@ function fhempyHaPictures(device) {
     };
   }
   function drawSaved() {
-    var list = root.find(".hp-list").empty(), ids = state.saved.slice();
+    var list = root.find(".hp-saved").empty(), ids = state.saved.slice();
     ids.forEach(function (id) {
       var info = when(id);
       list.append('<button type="button" data-id="' + esc(id) + '"><span></span><small>' + esc(info.time) + "<br>" + esc(info.cause) + "</small></button>");
     });
-    // one after the other, FHEM has other things to do
-    (function next() {
-      var id = ids.shift();
-      if (!id || !alive()) return;
-      api.call("get " + device + " saved " + id + " small", function (data) {
-        if (data.image) list.find("button").filter(function () { return this.getAttribute("data-id") === id; }).find("span").html('<img alt="" src="' + data.image + '">');
-        next();
-      });
-    })();
+    var spans = list.find("span").toArray();
+    small(spans.map(function (span, i) { return [span, "saved " + ids[i] + " small"]; }));
+  }
+  // small pictures [[element, command]], one after the other, FHEM has other things to do
+  function small(pictures) {
+    var next = pictures.shift();
+    if (!next || !next[0].isConnected) return;
+    if (!visible()) { setTimeout(function () { pictures.unshift(next); small(pictures); }, 1000); return; }
+    api.call("get " + device + " " + next[1], function (data) {
+      if (data.image) $(next[0]).html($('<img alt="">').attr("src", data.image));
+      small(pictures);
+    });
   }
   function show(image, tag) {
     var view = root.find(".hp-view"), img = view.find("img");
@@ -145,7 +181,10 @@ function fhempyHaPictures(device) {
   function click(event) {
     var button = $(this), id = button.attr("data-id"), name = button.attr("data-name"), trigger = button.attr("data-trigger");
     event.preventDefault();
-    if (id) showStored(button, id);
+    if (this.hasAttribute("data-folder")) openFolder(button.attr("data-folder"), button.text());
+    else if (button.attr("data-up")) { trail.pop(); readFolder(); }
+    else if (button.attr("data-file")) openRecording(button);
+    else if (id) showStored(button, id);
     else if (name || button.attr("data-back")) showCurrent(name || shown);
     else if (trigger) toggle(trigger);
     else if (button.attr("data-save")) save(button);
@@ -158,10 +197,13 @@ function fhempyHaPictures(device) {
   }
   function drawLive() {
     var html = "";
+    root.find(".hp-seek").prop("hidden", !record || !record.length);
+    root.find("[data-save]").prop("hidden", !!record);
+    if (record) html = liveButton(live ? "pause" : "play", !!live);
+    else if (live) html = liveButton("stop", true);
     if (live) {
-      html = liveButton("stop", true);
       if (live.video.className) html += liveButton(live.video.muted ? "soundOn" : "soundOff") + (live.talk ? liveButton(live.mic ? "talkEnd" : "talk", !!live.mic) : "") + liveButton("full");
-    } else if (window.RTCPeerConnection && state.pictures[shown] && state.pictures[shown].live) html = liveButton("live");
+    } else if (!record && window.RTCPeerConnection && state.pictures[shown] && state.pictures[shown].live) html = liveButton("live");
     root.find(".hp-live").html(html);
   }
   function liveError(text) { root.find(".hp-error").text(text || "").prop("hidden", !text); }
@@ -174,7 +216,13 @@ function fhempyHaPictures(device) {
     else if (action === "full") (live.video.requestFullscreen || live.video.webkitEnterFullscreen || $.noop).call(live.video);
     else if (action === "talk") talk();
     else if (action === "talkEnd") liveStart(null, false);
-    else { live.video.muted = action === "soundOff"; drawLive(); }
+    else if (action === "play") play(record.length && record.at >= record.length - 1 ? 0 : record.at);
+    else if (action === "pause") pause();
+    else {
+      live.video.muted = action === "soundOff";
+      if (record) record.muted = live.video.muted;
+      drawLive();
+    }
   }
   // the browser asks for the microphone, then a new connection with it
   function talk() {
@@ -206,14 +254,14 @@ function fhempyHaPictures(device) {
     video.muted = muted !== false;
     mine = live = { conn: conn, video: video, mic: mic, talk: false };
     root.find(".hp-view").append(video);
-    root.find(".hp-tag").show().text(t("connecting"));
+    root.find(".hp-tag").show().text(t(record ? "opening" : "connecting"));
     conn.addTransceiver("video", { direction: "recvonly" });
     conn.addTransceiver(mic ? mic.getAudioTracks()[0] : "audio", { direction: mic ? "sendrecv" : "recvonly" });
     conn.ontrack = function (event) {
       if (!video.srcObject) video.srcObject = new MediaStream();
       video.srcObject.addTrack(event.track);
     };
-    function failed(error) { if (live === mine) liveStop(t("noLive") + ": " + error); }
+    function failed(error) { if (live === mine) liveStop(t(record ? "noPlay" : "noLive") + ": " + error); }
     conn.onconnectionstatechange = function () { if (conn.connectionState === "failed") failed(t("noPath")); };
     video.addEventListener("playing", function () {
       if (live !== mine) return;
@@ -225,8 +273,8 @@ function fhempyHaPictures(device) {
     mine.timer = setTimeout(function () { failed(t("noPath")); }, CONNECT_TIME * 2);
     drawLive();
     conn.createOffer().then(function (offer) { return conn.setLocalDescription(offer); }).then(function () { return gathered(conn); }).then(function () {
-      var offer = btoa(conn.localDescription.sdp).replace(/\+/g, "-").replace(/\//g, "_").replaceAll("=", "");
-      api.call("get " + device + " live " + shown + " " + offer, function (data) {
+      var what = record ? "play " + record.id + " " + record.at : "live " + shown;
+      api.call("get " + device + " " + what + " " + encode(conn.localDescription.sdp), function (data) {
         if (live !== mine) return;
         if (!data.answer) { failed(data.error || ""); return; }
         mine.talk = data.talk;
@@ -235,6 +283,11 @@ function fhempyHaPictures(device) {
         conn.setRemoteDescription({ type: "answer", sdp: data.answer }).catch(function (error) { failed(error.message); });
       });
     }).catch(function (error) { failed(error.message); });
+  }
+  function encode(text) {
+    var bytes = "";
+    new TextEncoder().encode(text).forEach(function (byte) { bytes += String.fromCharCode(byte); });
+    return btoa(bytes).replace(/\+/g, "-").replace(/\//g, "_").replaceAll("=", "");
   }
   // all addresses of this browser are sent at once
   function gathered(conn) {
@@ -245,24 +298,146 @@ function fhempyHaPictures(device) {
     });
   }
   // nobody looks at it: the camera may sleep again
-  document.addEventListener("visibilitychange", function () { if (document.hidden && live) liveStop(); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden && live) { if (record) pause(); else liveStop(); } });
   setInterval(function () { if (live && !alive()) liveClose(); }, 2000);
-  function showStored(button, id) {
-    if (live) liveStop();
+  // nothing is renewed until "back"
+  function choose(button, id) {
     stored = id;
+    record = null;
+    if (live) liveStop(); else drawLive();
+    liveError("");
     root.find(".hp-list .on").removeClass("on");
     button.addClass("on");
     if (!root.find("[data-back]").length) root.find("[data-save]").after('<button type="button" class="hp-b on" data-back="1">' + esc(t("back")) + "</button>");
+  }
+  function showStored(button, id) {
+    choose(button, id);
     api.call("get " + device + " saved " + id, function (data) {
       if (stored !== id || !data.image) return;
       var info = when(id);
       show(data.image, info.time + " · " + info.cause);
-      root.find(".hp-view")[0].scrollIntoView({ block: "nearest", behavior: "smooth" });
+      showView();
     });
   }
+  function showView() { root.find(".hp-view")[0].scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+
+  /* ---------- recordings of the camera ---------- */
+  // "2026/12/28" and "08:15:30 0:00:24 Person" are the names of the cameras
+  function words(title) {
+    if (api.lang !== "DE") return title;
+    return WORDS[title] || title.split(" ").map(function (word) { return WORDS[word] || word; }).join(" ");
+  }
+  function fileName(title) {
+    var m = /^(\d\d:\d\d:\d\d) (\d+):(\d\d):(\d\d)(?: (.+))?$/.exec(title);
+    if (!m) return title;
+    return m[1] + " (" + clock(m[2] * 3600 + m[3] * 60 + +m[4]) + ")" + (m[5] ? " " + words(m[5]) : "");
+  }
+  function dayName(title) {
+    var m = /^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/.exec(title);
+    return m ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString(api.lang === "DE" ? "de" : "en", { weekday: "short", day: "numeric", month: "long" }) : words(title);
+  }
+  function newestFirst(items) {
+    var sorted = items.length > 1 && items.every(function (item) { return /^(\d{4}[\/-]\d|\d{1,2}:\d\d)/.test(item.title); });
+    return sorted ? items.sort(function (a, b) { return b.title.localeCompare(a.title, undefined, { numeric: true }); }) : items;
+  }
+  function openFolder(id, title) {
+    trail.push({ id: id, title: id ? title : "" });
+    readFolder();
+  }
+  function readFolder() {
+    var folder = trail[trail.length - 1], up = root.find(".hp-up"), where = root.find(".hp-where").text(t("reading"));
+    up.html(trail.length > 1 ? button("up", 'data-up="1"') : "");
+    root.find(".hp-folders, .hp-files").empty();
+    api.call("get " + device + " recordings" + (folder.id ? " " + encode(folder.id) : ""), function (data) {
+      if (!alive() || folder !== trail[trail.length - 1]) return;
+      if (data.error) {
+        where.text(data.error);
+        if (trail.length === 1) { trail = []; up.html(button("showRecordings", 'data-folder=""')); }
+        return;
+      }
+      var titles = trail.map(function (entry) { return entry.title; }).filter(Boolean);
+      where.text(data.items.length ? titles.join(" · ") : t("noRecordings"));
+      drawFolder(data.items);
+    });
+  }
+  function drawFolder(items) {
+    var files = root.find(".hp-files"), pictures = [];
+    newestFirst(items.filter(function (item) { return item.folder; })).forEach(function (item) {
+      $('<button type="button" class="hp-b">').attr("data-folder", item.id).text(dayName(item.title)).appendTo(root.find(".hp-folders"));
+    });
+    newestFirst(items.filter(function (item) { return !item.folder; })).forEach(function (item) {
+      var entry = $('<button type="button"><span aria-hidden="true"></span><small></small></button>').attr("data-file", item.id).appendTo(files);
+      entry.find("small").text(fileName(item.title));
+      entry.find("span").text(item.image ? "" : "▶");
+      if (item.picture) pictures.push([entry.find("span")[0], "recording_picture " + encode(item.picture)]);
+    });
+    small(pictures);
+  }
+  function openRecording(button) {
+    var id = encode(button.attr("data-file")), title = button.find("small").text();
+    choose(button, id);
+    root.find(".hp-view").html($("<p>").text(t("opening")));
+    showView();
+    api.call("get " + device + " play " + id, function (data) {
+      if (stored !== id) return;
+      if (data.error) problem(t("noPlay") + ": " + data.error);
+      else if (data.image) show(data.image, title);
+      else {
+        record = { id: id, title: title, length: data.duration || 0, at: 0, muted: true };
+        root.find(".hp-seek input").attr("max", Math.floor(record.length));
+        show(button.find("img").attr("src") || EMPTY, title);
+        play(0);
+      }
+    });
+  }
+  function play(at) {
+    still();
+    // go2rtc starts at whole seconds
+    record.at = at = Math.floor(at);
+    drawPosition(at);
+    liveError("");
+    liveStart(null, record.muted);
+  }
+  function pause() {
+    still();
+    record.at = position();
+    liveStop();
+    root.find(".hp-tag").text(record.title);
+  }
+  function position() {
+    var at = record.at + (live && live.video.className ? live.video.currentTime : 0);
+    return record.length ? Math.min(at, record.length) : at;
+  }
+  // the picture which stays while nothing is played
+  function still() {
+    var video = live && live.video, canvas = document.createElement("canvas");
+    if (!video || !video.className || !video.videoWidth) return;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    show(canvas.toDataURL("image/jpeg", 0.85), record.title);
+  }
+  function clock(seconds) {
+    var s = Math.floor(seconds), two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return (s >= 3600 ? Math.floor(s / 3600) + ":" : "") + two(Math.floor(s / 60) % 60) + ":" + two(s % 60);
+  }
+  function drawPosition(at) {
+    var seek = root.find(".hp-seek");
+    seek.find("span").first().text(clock(at));
+    seek.find("span").last().text(clock(record.length));
+    seek.find("input").val(at).attr("aria-valuetext", clock(at));
+  }
+  setInterval(function () {
+    if (!record || !live || !live.video.className || record.moving) return;
+    drawPosition(position());
+    // go2rtc would start again
+    if (record.length && position() >= record.length - 0.4) { pause(); drawPosition(record.length); }
+  }, 250);
   function showCurrent(name) {
-    if (live) liveStop();
+    record = null;
     stored = null;
+    if (live) liveStop();
+    liveError("");
     shown = name;
     drawLive();
     root.find("[data-back]").remove();
@@ -289,7 +464,7 @@ function fhempyHaPictures(device) {
           if (!alive()) return;
           if (!data.error && data.saved[0] !== last) {
             state.saved = data.saved;
-            root.find(".hp-note").text(t("keep").replace("{n}", state.keep));
+            root.find(".hp-saved").prev().text(t("keep").replace("{n}", state.keep));
             drawSaved();
           } else if (++tries < 8) { check(); return; }
           button.prop("disabled", false);

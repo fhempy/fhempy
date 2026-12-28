@@ -65,6 +65,21 @@ def parse_cameras(text):
     return cameras
 
 
+# How ffmpeg opens a recording: at normal speed, from a position on. An address
+# must not contain spaces, so it can't bring its own parameters, only the value
+# of #timeout (whole seconds), go2rtc adds 000000.
+RECORDING = "recording"
+# Both start at the picture before the position (a complete one).
+RECORDING_INPUT = "-re -ss {timeout}us -noaccurate_seek -i {input}"
+
+
+def recording_sources(url, start):
+    """Picture and sound on their own: many files contain the picture of some
+    seconds and then their sound, the sound would come too late"""
+    source = f"ffmpeg:{url}#input={RECORDING}#timeout={int(start)}"
+    return [f"{source}#video=copy", f"{source}#audio=opus"]
+
+
 def config_text(cameras, ports=(API_PORT, WEBRTC_PORT, None), ffmpeg=None):
     """go2rtc.yaml, YAML is a superset of JSON"""
     api_port, webrtc_port, rtsp_port = ports
@@ -75,7 +90,7 @@ def config_text(cameras, ports=(API_PORT, WEBRTC_PORT, None), ffmpeg=None):
         "streams": cameras,
     }
     if ffmpeg:
-        config["ffmpeg"] = {"bin": ffmpeg}
+        config["ffmpeg"] = {"bin": ffmpeg, RECORDING: RECORDING_INPUT}
     return json.dumps(config, indent=2)
 
 

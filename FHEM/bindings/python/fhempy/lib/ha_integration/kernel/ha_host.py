@@ -117,6 +117,7 @@ class Host:
         self._flows = {}
         self._tasks = set()
         self._reauth = None
+        self._library = None
 
     # --- start and stop -----------------------------------------------------
 
@@ -505,6 +506,38 @@ class Host:
         """The browser can't tell that it was closed"""
         await asyncio.sleep(NATIVE_LIVE_TIME)
         camera.close_webrtc_session(session)
+
+    # --- recordings -------------------------------------------------------------------
+
+    @property
+    def library(self):
+        from media import Library, MediaServer
+
+        if self._library is None:
+            server = self.hass.data.setdefault("fhempy_media", MediaServer(self.hass))
+            self._library = Library(self.hass, self.domain, server)
+        return self._library
+
+    async def do_recordings(self, entity_id, folder):
+        """A folder of the recordings, "": the first one of the camera"""
+        from homeassistant.helpers import device_registry as dr, entity_registry as er
+
+        entry = er.async_get(self.hass).async_get(entity_id)
+        device = entry and dr.async_get(self.hass).async_get(entry.device_id)
+        name = device.name if device else None
+        return await self.library.browse(folder, entity_id, name)
+
+    async def do_recording(self, item):
+        """Address of a video, or a picture"""
+        return {**await self.library.file(item), "ffmpeg": shutil.which("ffmpeg")}
+
+    async def do_recording_part(self, url, start):
+        """Address and position to play an HLS recording from start (s)"""
+        return await self.library.part(url, start)
+
+    async def do_recording_picture(self, url):
+        """Small picture of a recording"""
+        return await self.library.picture(url)
 
     async def do_services(self):
         """The services of the integration itself, e.g. roborock.get_maps"""

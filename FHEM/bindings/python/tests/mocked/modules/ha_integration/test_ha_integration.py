@@ -18,7 +18,7 @@ import pytest_asyncio
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.core import device_pictures, live
+from fhempy.lib.core import device_pictures, ffmpeg, live
 from fhempy.lib.core import pictures as core_pictures
 from fhempy.lib.ha_integration import (
     ha_integration as module,
@@ -446,6 +446,82 @@ async def test_live_picture(rig, hub, mocker):
     data = await answer(lambda: device.get_live(hash, params))
     assert data == {"answer": "sdp of ring", "talk": True}
     assert len(asked) == 2
+
+
+def encoded(text):
+    return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+
+
+@pytest.mark.asyncio
+async def test_recordings(rig, hub, mocker):
+    _, _, proc = hub
+    await camera(proc)
+    device, hash = await rig.define("gate", "wled", "cam")
+    await until(lambda: "pictures" in mock_fhem.readings["gate"])
+    # only integrations with a library offer them
+    assert json.loads(await device.get_status(hash, {}))["recordings"] is False
+    mocker.patch.dict(installer.catalog()["wled"], recordings=True)
+    assert json.loads(await device.get_status(hash, {}))["recordings"] is True
+    assert "recordings" in device.part.pictures.get_config()
+
+    folder = {"title": "Gate", "items": [{"id": "DAY|1", "title": "2026/12/28"}]}
+    proc.answers["recordings"] = folder
+    params = {"folder": encoded("CAM|1")}
+    assert await answer(lambda: device.get_recordings(hash, params)) == folder
+    assert proc.requests[-1] == (
+        "recordings",
+        {"entity_id": "camera.gate_fluent", "folder": "CAM|1"},
+    )
+    proc.answers["recording_picture"] = {"type": "image/jpeg", "data": "cGljdHVyZQ=="}
+    params = {"id": encoded("/api/small.jpg")}
+    data = await answer(lambda: device.get_recording_picture(hash, params))
+    assert data == {"image": "data:image/jpeg;base64,cGljdHVyZQ=="}
+
+
+@pytest.mark.asyncio
+async def test_play_a_recording(rig, hub, mocker):
+    _, _, proc = hub
+    await camera(proc)
+    device, hash = await rig.define("gate", "wled", "cam")
+    await until(lambda: "pictures" in mock_fhem.readings["gate"])
+    url = "http://127.0.0.1:1/secret/list.m3u8"
+    played = []
+
+    async def play(logger, key, *args):
+        played.append(args)
+        if len(played) == 3:
+            raise live.LiveError(f"dial {args[0]}: refused")
+        return "sdp answer"
+
+    async def duration(path, address):
+        return 24.0
+
+    mocker.patch.object(live, "play", play)
+    mocker.patch.object(ffmpeg, "duration", duration)
+    found = {"url": url, "type": "application/x-mpegURL", "ffmpeg": "/bin/ffmpeg"}
+    proc.answers["recording"] = found
+    proc.answers["recording_part"] = {"url": url + "?skip=2", "start": 2}
+
+    async def ask(start, offer):
+        params = {"id": encoded("FILE|1"), "start": start, "offer": encoded(offer)}
+        return await answer(lambda: device.get_play(hash, params))
+
+    assert await ask(0, "") == {"duration": 24.0}
+    assert await ask(0, "one") == {"answer": "sdp answer"}
+    assert played[-1] == (url, 0, "one", "/bin/ffmpeg")
+    # another position: the integration doesn't have to prepare it again
+    assert await ask(14, "two") == {"answer": "sdp answer"}
+    assert played[-1] == (url + "?skip=2", 2, "two", "/bin/ffmpeg")
+    assert [cmd for cmd, _ in proc.requests].count("recording") == 1
+    assert await ask(14, "three") == {"error": "dial the recording: refused"}
+    assert await ask(14, "four") == {"answer": "sdp answer"}
+    assert [cmd for cmd, _ in proc.requests].count("recording") == 2
+
+    proc.answers["recording"] = {"type": "image/jpeg", "data": "cGljdHVyZQ=="}
+    data = await answer(
+        lambda: device.get_play(hash, {"id": "eA", "start": 0, "offer": ""})
+    )
+    assert data == {"image": "data:image/jpeg;base64,cGljdHVyZQ=="}
 
 
 @pytest.mark.asyncio
