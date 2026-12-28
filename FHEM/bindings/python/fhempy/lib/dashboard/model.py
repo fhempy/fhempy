@@ -175,7 +175,11 @@ READINGS = READINGS + ("fan", "fan_pct", "fan_mode")
 CO2_READINGS = ("co2", "CO2", "carbonDioxide", "carbon_dioxide")
 # reachability: HomeMatic Activity, zigbee2mqtt/MQTT availability
 # connection: the same values for all fhempy modules (core/connection.py)
-REACH_READINGS = ("Activity", "availability", "connection")
+# LWT: Tasmota and other MQTT devices ("Offline")
+REACH_READINGS = ("Activity", "availability", "connection", "LWT")
+# readings which say 0/false when the device is gone (HUEDevice, deCONZ)
+REACHABLE_READINGS = ("reachable",)
+NOT_REACHABLE = ("0", "false", "no")
 UNREACHABLE_WORDS = (
     "dead",
     "unreachable",
@@ -184,7 +188,7 @@ UNREACHABLE_WORDS = (
     "not connected",
     "auth_error",
 )
-READINGS = READINGS + CO2_READINGS + REACH_READINGS
+READINGS = READINGS + CO2_READINGS + REACH_READINGS + REACHABLE_READINGS
 
 
 # waste collection devices (e.g. ABFALL): text and days of the next pickup
@@ -704,6 +708,10 @@ def unreachable(info):
         value = str(_reading(info, name) or "").strip().lower()
         if value in UNREACHABLE_WORDS:
             return True
+    for name in REACHABLE_READINGS:
+        value = str(_reading(info, name) or "").strip().lower()
+        if value in NOT_REACHABLE:
+            return True
     return False
 
 
@@ -797,10 +805,11 @@ def tile(info, room=None, view=None):
 
 FHEM_STATE_MAX = 200
 FHEM_STATE_INPUT = 4000
-_LINK = re.compile(
-    r"<a\b[^>]*?\bhref\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))[^>]*>(.*?)</a\s*>",
-    re.IGNORECASE | re.DOTALL,
+_LINK_OPEN = re.compile(r"<a\b", re.IGNORECASE)
+_LINK_HREF = re.compile(
+    r"\bhref\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.IGNORECASE
 )
+_LINK_CLOSE = re.compile(r"</a\s*>", re.IGNORECASE)
 _BREAK = re.compile(r"<br\s*/?>|</(?:div|p|li|tr)\s*>", re.IGNORECASE)
 _TAG = re.compile(r"<[^>]*>")
 _URL = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
@@ -828,6 +837,24 @@ def _plain_parts(text):
     return parts
 
 
+def _find_link(text, pos):
+    """(start, end, href, label) of the next <a href=...>label</a> or None"""
+    for tag in _LINK_OPEN.finditer(text, pos):
+        href = _LINK_HREF.search(text, tag.end())
+        if href is None:
+            return None
+        if ">" in text[tag.end() : href.start()]:
+            # an <a> without href, the one found belongs to a later tag
+            continue
+        tag_end = text.find(">", href.end())
+        close = _LINK_CLOSE.search(text, tag_end + 1) if tag_end >= 0 else None
+        if close is None:
+            return None
+        target = next((g for g in href.groups() if g is not None), "")
+        return tag.start(), close.end(), target, text[tag_end + 1 : close.start()]
+    return None
+
+
 def fhem_state(value):
     """STATE of a device as parts [{text, href?}] for a tile: HTML of
     stateFormat is left out, links (<a href> and web addresses) stay
@@ -836,15 +863,16 @@ def fhem_state(value):
     text = str(value or "")[:FHEM_STATE_INPUT]
     parts = []
     pos = 0
-    for match in _LINK.finditer(text):
-        parts += _plain_parts(text[pos : match.start()])
-        href = _web_link(next((g for g in match.groups()[:3] if g is not None), ""))
-        label = " ".join(html.unescape(_TAG.sub("", match.group(4))).split())
+    while (link := _find_link(text, pos)) is not None:
+        start, end, target, label = link
+        parts += _plain_parts(text[pos:start])
+        href = _web_link(target)
+        label = " ".join(html.unescape(_TAG.sub("", label)).split())
         if href:
             parts.append({"text": label or href, "href": href})
         elif label:
             parts.append({"text": label})
-        pos = match.end()
+        pos = end
     parts += _plain_parts(text[pos:])
     return _join_parts(parts)
 
@@ -1549,6 +1577,26 @@ def parse_calendar(text):
     return result
 
 
+# failed calendars when FHEM could not be asked at all
+CALENDAR_ALL = "*"
+# lines of fetch_calendars with the state of a calendar: '#state|name|state'
+CALENDAR_STATE = "#state|"
+
+
+def calendar_failures(text):
+    """names of the calendars which could not be read: FHEM's Calendar sets
+    its state to 'error (...)' and keeps the entries of the last good read,
+    the day would look emptier than it is"""
+    failed = []
+    for line in str(text or "").splitlines():
+        if not line.startswith(CALENDAR_STATE):
+            continue
+        name, _, state = line[len(CALENDAR_STATE) :].rpartition("|")
+        if name and state.strip().lower().startswith("error"):
+            failed.append(name)
+    return sorted(set(failed), key=str.lower)
+
+
 def bin_calendars(events):
     """calendars mostly holding pickups of waste: there every entry is a
     pickup, also "Gelb" or "Papier" alone. Found by the entries, not by the
@@ -1573,10 +1621,11 @@ def _bin_shown(event, day, allday, now):
     return allday or day == 1 or event["start"] > now - 3600
 
 
-def calendar(events, now):
+def calendar(events, now, failed=()):
     """what the tablets show of the calendars: the entries of the next
-    CALENDAR_DAYS days (each tablet chooses how many of them it shows) and
-    the pickups of waste of today and tomorrow"""
+    CALENDAR_DAYS days (each tablet chooses how many of them it shows), the
+    pickups of waste of today and tomorrow and the calendars which could not
+    be read (CALENDAR_ALL: FHEM gave no answer at all)"""
     bin_cals = bin_calendars(events)
     entries, bins = [], []
     for event in events:
@@ -1607,7 +1656,11 @@ def calendar(events, now):
                 "now": event["start"] <= now,
             }
         )
-    return {"entries": entries[:CALENDAR_ENTRIES], "bins": bins}
+    return {
+        "entries": entries[:CALENDAR_ENTRIES],
+        "bins": bins,
+        "failed": list(failed),
+    }
 
 
 def bin_devices(infos):
@@ -1903,6 +1956,27 @@ def _lock(tiles, lock_ids, steps):
             and item["state"].get("locked") is False
         ):
             steps.append((item["id"], "lock", None))
+
+
+def routine_left(tiles, steps, failed=()):
+    """devices of good night / leaving home which are not as wanted a few
+    seconds later: set failed, still on or still unlocked. Blinds take
+    longer than the check and are left out. [{"id", "name", "kind"}]"""
+    left, seen = [], set()
+    for device, action, _ in steps:
+        item = tiles.get(device)
+        if item is None or device in seen:
+            continue
+        state = item["state"]
+        stays = device in failed
+        if action == "off" and item["kind"] in SWITCHABLE:
+            stays = stays or bool(state.get("on"))
+        elif action == "lock":
+            stays = stays or state.get("locked") is False
+        if stays:
+            seen.add(device)
+            left.append({"id": device, "name": item["name"], "kind": item["kind"]})
+    return left
 
 
 # the alarm system mode of good night and leaving home
@@ -2503,7 +2577,8 @@ ACTIVE_VALUES = (
     "offen",
     "ja",
 )
-_NOTICE_RE = re.compile(r"^([^\s:=;]+)(?::([^\s=;]+))?(?:=(\S+))?(?:\s+(.*))?$")
+# device[:reading][=value], the part of a notice in front of its text
+_NOTICE_RE = re.compile(r"([^:=]+)(?::([^=]+))?(?:=(.+))?")
 
 
 def parse_notices(value):
@@ -2513,10 +2588,11 @@ def parse_notices(value):
     result = []
     seen = set()
     for entry in re.split(r"[;\n]", str(value or "")):
-        match = _NOTICE_RE.match(entry.strip())
+        words = entry.split(None, 1)
+        match = _NOTICE_RE.fullmatch(words[0]) if words else None
         if not match:
             continue
-        device, reading, wanted, text = match.groups()
+        device, reading, wanted = match.groups()
         if device in seen:
             continue
         seen.add(device)
@@ -2525,7 +2601,7 @@ def parse_notices(value):
                 "device": device,
                 "reading": reading or "state",
                 "value": wanted,
-                "text": (text or "").strip()[:80],
+                "text": words[1].strip()[:80] if len(words) > 1 else "",
             }
         )
     return result

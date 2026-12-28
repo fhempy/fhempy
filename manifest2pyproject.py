@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from string import ascii_letters, digits
 
 import toml
 
@@ -18,14 +19,18 @@ def extract_requirements_from_manifests(directory):
     return requirements
 
 
-def split_package_version(string):
-    match = re.search(r"([a-zA-Z0-9_-]+)([><!=]=?[0-9\.]+.*)", string)
-    if match:
-        package_name = match.group(1)
-        version_constraint = match.group(2)
-        return package_name, version_constraint
-    else:
-        return string, "*"
+# operator and first digit of a version, directly behind the package name
+CONSTRAINT_RE = re.compile(r"(?<=[a-zA-Z0-9_-])[><!=]=?[0-9.]")
+NAME_CHARS = ascii_letters + digits + "_-"
+
+
+def split_package_version(requirement):
+    match = CONSTRAINT_RE.search(requirement)
+    if match is None:
+        return requirement, "*"
+    head = requirement[: match.start()]
+    package_name = head[len(head.rstrip(NAME_CHARS)) :]
+    return package_name, requirement[match.start() :]
 
 
 def update_pyproject_toml(dependencies):

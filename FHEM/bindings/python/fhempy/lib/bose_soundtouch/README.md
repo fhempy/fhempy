@@ -10,8 +10,8 @@ No USB stick, no app and no technical knowledge needed:
 1. Open **+ Install modules** or the autodiscovery in FHEMWEB: every SoundTouch speaker in
    your network shows up. Click *Set up*.
 2. fhempy saves the presets of the speaker and switches it over to fhempy. The speaker
-   restarts once (about one minute), the reading `cloud_setup` shows the progress and ends
-   with `done`.
+   restarts once (about one minute). Autodiscovery, the doctor and the device page show the
+   steps live, the reading `cloud_setup` ends with `done`.
 3. That's it. The preset buttons on the speaker and on the remote, the radio stations and
    multiroom work again.
 
@@ -20,11 +20,22 @@ Like the community projects [AfterTouch](https://github.com/gesellix/Bose-SoundT
 
 ## Switching over from BOSEST
 
-If speakers are defined with the FHEM module BOSEST, autodiscovery offers to switch them
-over (button *Switch over*). The BOSEST device is deleted and defined again with the same
-name for this module, its attributes (room, alias, channel_07..20, tts...) are kept, so
-notifies, DOIFs and dashboards keep working. The BOSEST main device gets the speaker in its
-attribute `ignoreDeviceIDs` and is deleted after the last speaker was switched over.
+If speakers are defined with the FHEM module BOSEST, autodiscovery and the
+[doctor](../doctor/README.md) offer to switch them over (button *Switch over*). The device is defined again with the same name for this module,
+its attributes (room, alias, userReadings, channel_07..20, tts...) and readings are kept. It
+stays in its structure, readingsGroup and LightScene, and notifies, DOIFs, FileLogs and
+dashboards keep working. The BOSEST main device gets the speaker in its attribute
+`ignoreDeviceIDs`, so it doesn't define it again, and is deleted after the last speaker was
+switched over. Speakers which BOSEST only finds with `staticIPs` are offered as well.
+
+- Switch over all speakers: BOSEST and bose_soundtouch devices can't form a multiroom group.
+- Save the FHEM configuration afterwards (*Save config*). Without it the BOSEST devices are
+  back after a restart of FHEM, and the speakers are offered again.
+- If a step fails, the page explains what to do and offers *Try again* and *Back to BOSEST*.
+- Back to BOSEST at any time: `set <name> back_to_bosest` gives the speaker the Bose
+  addresses back and defines the device for BOSEST again, with the same name and attributes.
+  The BOSEST main device comes back as well if it was deleted. If the speaker can't be
+  reached, it keeps the addresses of fhempy.
 
 ## AfterTouch, soundcork and others
 
@@ -72,14 +83,22 @@ notifies, DOIFs and dashboards keep working when you switch from BOSEST to this 
 | `play`, `pause`, `playPause`, `stop`, `nextTrack`, `prevTrack` | |
 | `volume 0..100` | also relative: `volume +5`, `volume -5` |
 | `mute on\|off\|toggle` | |
-| `bass 1..10` | only on speakers with bass setting |
+| `bass 1..10` | only on speakers with bass setting, soundbars -4..4 |
+| `treble -4..4`, `dialog on\|off\|toggle` | only on soundbars (e.g. SoundTouch 300) |
+| `balance -7..7` | only on stereo pairs |
 | `channel 1..20` | 1-6 are the presets of the speaker, 7-20 are stored in fhempy (`saveChannel`) |
 | `saveChannel 07..20` | stores what is playing now as channel 7-20 (attribute `channel_NN`) |
 | `recent <n>` | plays entry n of the recently played list (reading `recent_NN`) |
-| `source bluetooth\|bt-discover\|aux\|airplay` | `bt-discover` starts Bluetooth pairing (soundbars also `tv`, `hdmi`) |
+| `source bluetooth\|bt-discover\|aux\|airplay` | `bt-discover` starts Bluetooth pairing (soundbars also `tv`, `hdmi1`) |
+| `origin <value>` | `tv`, `bluetooth`, `aux`: like `source`, anything else runs the attribute `originHandler` |
 | `shuffle on\|off`, `repeat all\|one\|off` | |
 | `speak "text" [volume\|+x\|-x] [language]` | speaks the text, afterwards the speaker continues with what it played before |
 | `speakOff "text" [volume] [language]` | like `speak`, the speaker switches off afterwards |
+| `playNotification` | plays a short tone |
+| `saveState` | remembers volume, sound settings and what is playing (until fhempy restarts) |
+| `restoreState [seconds]` | plays what `saveState` remembered, optional after some seconds |
+| `restoreVolAndOff [seconds]` | restores the volume and switches off |
+| `reboot` | restarts the speaker |
 | `playTrack <name>` | searches a track on the DLNA servers of the speaker and plays it |
 | `playEverywhere`, `stopPlayEverywhere` | multiroom: all speakers play the same / end the group |
 | `createZone <deviceIDs>`, `addToZone <deviceIDs>`, `removeFromZone <deviceIDs>` | multiroom with some speakers, comma separated device IDs or FHEM names |
@@ -96,6 +115,7 @@ Additional commands of fhempy:
 | `remove_preset 1..6` | |
 | `notify <url> [volume]` | plays a short mp3, e.g. a door bell, then what played before continues |
 | `local_cloud_setup` | switch the speaker over to fhempy again, normally not needed |
+| `back_to_bosest` | define the device for the FHEM module BOSEST again (only for speakers switched over from BOSEST) |
 
 Pressing the same preset button twice within one second starts `playEverywhere` (or ends the
 group on the master), like with BOSEST.
@@ -113,8 +133,10 @@ offline), `presence`, `IP`, `deviceName`, `model`, `deviceID`, `softwareVersion`
 `album`, `rating`, `description`, `shuffle`, `repeat`, `time`, `timeTotal`, `art`,
 `artStatus`, `contentItemItemName`, `contentItemLocation`, `contentItemSource`,
 `contentItemSourceAccount`, `contentItemType`, `contentItemIsPresetable`,
-`connectionStatusInfo`, `volume`, `mute` (true/false), `bass` (1..10), `channel`,
-`channel_01` .. `channel_06` (preset names), `recent_01` .. `recent_15`, `zoneMaster`,
+`connectionStatusInfo`, `volume`, `mute` (on/off, devices which already had true/false keep it), `bass` (1..10,
+soundbars -4..4), `treble`, `dialog`, `balance`, `origin`, `playinfo1`, `playinfo2` (what is
+playing as text for `stateFormat`), `channel`, `channel_01` .. `channel_06` (preset names),
+`channel_07` .. `channel_20` (names of the stored channels), `recent_01` .. `recent_15`, `zoneMaster`,
 `zoneMember_1` .., `connectedDLNAServers`, `supportClockDisplay`, `clockDisplay`.
 
 Additional: `account`, `cloud` (fhempy, bose, other), `cloud_setup`, `other_cloud`.
@@ -123,6 +145,8 @@ Additional: `account`, `cloud` (fhempy, bose, other), `cloud_setup`, `other_clou
 
 - `channel_07` .. `channel_20`: channels 7-20 (itemName|type|location|source|sourceAccount),
   best stored with `set saveChannel`. Values copied from BOSEST work as they are.
+- `originHandler`: Perl code run by `set origin`, `$DEVICE` and `$ORIGIN` are replaced, e.g.
+  `myRadio('$DEVICE','$ORIGIN')`.
 - `ttsLanguage` (default: `attr global language`), `ttsVolume` (0..100 or +x/-x, empty = current volume).
 - `tts_device`: text to speech device for `speak`, e.g. a [piper](../piper/README.md) device for local speech without cloud. Empty (default): the first one. Without any text to speech device fhempy defines a [google_translate_tts](../google_translate_tts/README.md) device once.
 - `ttsSpeakOnError` 0/1: 1 (default) writes a failed `speak` to the log.

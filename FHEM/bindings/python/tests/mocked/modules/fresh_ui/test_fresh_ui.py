@@ -79,7 +79,8 @@ def test_clean_settings():
     assert settings["instances"]["tablet"] == theme.DEFAULTS
     assert settings["favorites"][:2] == ["a", "d"]
     assert len(settings["favorites"]) == theme.MAX_FAVORITES
-    empty = {"instances": {}, "tiles": {}} | {key: [] for key in theme.DEVICE_LISTS}
+    empty = {"instances": {}, "tiles": {}, "groups": {}}
+    empty |= {key: [] for key in theme.DEVICE_LISTS}
     tiles = {"inside": "a:temp", "outside": "a b;", "other": "a:temp"}
     assert theme.clean_settings({"tiles": tiles})["tiles"] == {"inside": "a:temp"}
     assert theme.clean_settings({"tiles": "x"}) == empty
@@ -415,6 +416,68 @@ async def test_settings_and_favorites(mocker):
 
 
 @pytest.mark.asyncio
+async def test_sort_favorites(mocker):
+    module, hash, fake = await define(mocker)
+    for name in ("a", "b", "c", "d"):
+        await module.set_favorite(hash, {"device": name})
+    assert await module.set_favorites(hash, {"devices": "d,b,a,c"}) == ""
+    assert published(fake)["favorites"] == ["d", "b", "a", "c"]
+    stored = json.loads(mock_fhem.readings["ui"][".settings"])
+    assert stored["favorites"] == ["d", "b", "a", "c"]
+    # a page that doesn't know the latest changes loses and brings back nothing
+    assert await module.set_favorites(hash, {"devices": "c,gone,b,c"}) == ""
+    assert published(fake)["favorites"] == ["c", "b", "d", "a"]
+    assert await module.set_favorites(hash, {"devices": "gone,x;y"}) != ""
+    assert await module.set_favorites(hash, {"devices": ""}) != ""
+    assert published(fake)["favorites"] == ["c", "b", "d", "a"]
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_groups_of_the_start_page(mocker):
+    module, hash, fake = await define(mocker)
+    assert published(fake)["groups"] == {}
+    order = "favorites,often,needs/rooms,recent"
+    assert await module.set_groups(hash, {"order": order}) == ""
+    wide = [["favorites", "often", "needs"], ["rooms", "recent"]]
+    assert published(fake)["groups"] == {"wide": wide}
+    stored = json.loads(mock_fhem.readings["ui"][".settings"])
+    assert stored["groups"] == {"wide": wide}
+    # the phone has its own order
+    order = "recent,rooms,often,needs,favorites"
+    assert await module.set_groups(hash, {"order": order}) == ""
+    assert published(fake)["groups"] == {"wide": wide, "narrow": order.split(",")}
+    # the same as the columns: follows them again
+    order = "favorites,often,needs,rooms,recent"
+    assert await module.set_groups(hash, {"order": order}) == ""
+    assert published(fake)["groups"] == {"wide": wide}
+    # a column may be empty, no group gets lost, doubles and unknown ones do
+    assert await module.set_groups(hash, {"order": "rooms,x,rooms,often/"}) == ""
+    wide = [["rooms", "often", "needs"], ["favorites", "recent"]]
+    assert published(fake)["groups"] == {"wide": wide}
+    order = "often,needs,rooms,favorites,recent/"
+    assert await module.set_groups(hash, {"order": order}) == ""
+    assert published(fake)["groups"]["wide"][1] == []
+    for wrong in ("", "x", "rooms/often/recent"):
+        assert await module.set_groups(hash, {"order": wrong}) != ""
+    assert published(fake)["groups"]["wide"][1] == []
+    # the settings of an instance leave them alone
+    data = theme.encode({"instance": "WEB", "favorites": ["a"]})
+    await module.set_settings(hash, {"data": data})
+    assert published(fake)["groups"]["wide"][1] == []
+    assert await module.set_groups(hash, {"order": "default"}) == ""
+    assert published(fake)["groups"] == {}
+    await module.Undefine(hash)
+
+
+@pytest.mark.parametrize(
+    "broken", [None, [], {"wide": "x", "narrow": 1}, {"wide": [1]}]
+)
+def test_broken_groups(broken):
+    assert theme.clean_settings({"groups": broken})["groups"] == {}
+
+
+@pytest.mark.asyncio
 async def test_pages_at_the_top(mocker):
     module, hash, fake = await define(mocker)
     assert await module.set_page(hash, {"device": "x;y"}) != ""
@@ -462,6 +525,14 @@ async def test_query_log_modules(mocker):
     )
     first = answer["results"][0]
     assert first["device"] == "wz_Lampe" and first["state"] == "on"
+    # the page knows all states: FHEM is not asked for them
+    asked = len(fake.commands)
+    answer = json.loads(
+        await module.get_query(hash, {"data": theme.encode({"q": "steh", "st": 0})})
+    )
+    assert answer["results"][0]["device"] == "wz_Lampe"
+    assert "state" not in answer["results"][0]
+    assert len(fake.commands) == asked
     assert "error" in json.loads(await module.get_query(hash, {"data": "a=b"}))
     # a long command runs as a whole, never only its beginning
     line = "attr wz_Lampe comment " + "x" * 400 + "; { 1 }"

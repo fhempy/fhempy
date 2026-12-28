@@ -1,12 +1,10 @@
 [
  {
   "id": "fresh_ui",
-  "version": "2.38.2",
-  "date": "2026-12-25",
+  "version": "2.39.3",
+  "date": "2026-12-28",
   "changes": [
-   "Delete several devices and show what still uses them",
-   "All devices shows changes live",
-   "FHEMWEB no longer flashes up while a page loads"
+   "Move the groups of the start page by dragging"
   ],
   "added": {
    "version": "2.34.0",
@@ -15,21 +13,52 @@
   "new": false
  },
  {
-  "id": "tuya_cloud",
-  "version": "2.38.2",
-  "date": "2026-12-25",
+  "id": "doctor",
+  "version": "2.39.2",
+  "date": "2026-12-27",
   "changes": [
-   "Retry loading a device and report refused commands"
+   "Switch over BOSEST speakers right in the doctor",
+   "Measuring load spikes can't crash FHEM any more, faster check"
   ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
   "new": false
  },
  {
-  "id": "doctor",
-  "version": "2.38.2",
-  "date": "2026-12-25",
+  "id": "system_monitor",
+  "version": "2.39.2",
+  "date": "2026-12-27",
   "changes": [
-   "Find missing devices in automations, delete devices with missing references, notes first",
-   "Offer empty plots and FileLogs for deleting, warn when storage runs low"
+   "Show model, CPU, memory and operating system"
+  ],
+  "added": {
+   "version": "2.38.0",
+   "date": "2026-12-24"
+  },
+  "new": false
+ },
+ {
+  "id": "alphaesscloud",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "Events only for changed values"
+  ],
+  "added": {
+   "version": "0.1.730",
+   "date": "2024-04-01"
+  },
+  "new": false
+ },
+ {
+  "id": "bose_soundtouch",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "Show the steps of the switch over from BOSEST and a way back",
+   "Switch over from BOSEST keeps rules, readings and all commands"
   ],
   "added": {
    "version": "2.27.0",
@@ -39,10 +68,12 @@
  },
  {
   "id": "dashboard",
-  "version": "2.38.1",
-  "date": "2026-12-24",
+  "version": "2.39.1",
+  "date": "2026-12-26",
   "changes": [
-   "Tablets only get the updates of what they show"
+   "Energy page shows GoodWe, RCT, Huawei and AlphaESS inverters",
+   "Honest states, failed commands with retry, hold to unlock",
+   "History isn't empty while the timeline prepares its answer"
   ],
   "added": {
    "version": "2.14.0",
@@ -51,16 +82,200 @@
   "new": false
  },
  {
-  "id": "system_monitor",
-  "version": "2.38.1",
-  "date": "2026-12-24",
+  "id": "goodwe",
+  "version": "2.39.1",
+  "date": "2026-12-26",
   "changes": [
-   "No averages over a few seconds, boot partition and missing mounts"
+   "Events only for changed values"
   ],
   "added": {
-   "version": "2.38.0",
-   "date": "2026-12-24"
+   "version": "0.1.629",
+   "date": "2023-03-12"
   },
+  "new": false
+ },
+ {
+  "id": "notifications",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "Remove notifications as soon as their subject is done"
+  ],
+  "added": {
+   "version": "2.28.0",
+   "date": "2026-12-09"
+  },
+  "new": false
+ },
+ {
+  "id": "search",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "Search answers every key right away",
+   "Search works again after a request without an answer"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "timeline",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "New events appear without reloading the page",
+   "Search the whole story",
+   "Summary of what happened when you come home",
+   "Duration of entries which go on after midnight"
+  ],
+  "added": {
+   "version": "2.11.0",
+   "date": "2026-10-27"
+  },
+  "new": false
+ },
+ {
+  "id": "warema",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "Open or closed right after the start, fewer events"
+  ],
+  "new": false
+ },
+ {
+  "id": "zappi",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "Energy of today was always 0, fewer events"
+  ],
+  "new": false
+ },
+ {
+  "id": "zigbee2mqtt",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "Create an own network key for new installations"
+  ],
+  "added": {
+   "version": "0.1.272",
+   "date": "2022-04-10"
+  },
+  "new": false
+ },
+ {
+  "id": "tibber",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "Right cheapest times, set cheapest_window, fewer events"
+  ],
+  "added": {
+   "version": "0.1.691",
+   "date": "2023-12-25"
+  },
+  "new": false
+ },
+ {
+  "id": "habits",
+  "version": "2.39.1",
+  "date": "2026-12-26",
+  "changes": [
+   "95 % less writes to the SD card or USB stick",
+   "Learning no longer blocks fhempy"
+  ],
+  "added": {
+   "version": "2.25.0",
+   "date": "2026-11-29"
+  },
+  "new": false
+ },
+ {
+  "id": "device_replace",
+  "version": "2.39.0",
+  "date": "2026-12-25",
+  "changes": [
+   "Replace a broken device, also by another manufacturer"
+  ],
+  "added": {
+   "version": "2.39.0",
+   "date": "2026-12-25"
+  },
+  "new": true
+ },
+ {
+  "id": "house_ghost",
+  "version": "2.39.0",
+  "date": "2026-12-25",
+  "changes": [
+   "New smart home game House Ghost (Hausgeist)"
+  ],
+  "added": {
+   "version": "2.39.0",
+   "date": "2026-12-25"
+  },
+  "new": true
+ },
+ {
+  "id": "update_guard",
+  "version": "2.39.0",
+  "date": "2026-12-25",
+  "changes": [
+   "New module, checks after each update whether all devices still work"
+  ],
+  "added": {
+   "version": "2.39.0",
+   "date": "2026-12-25"
+  },
+  "new": true
+ },
+ {
+  "id": "scooter",
+  "version": "2.39.0",
+  "date": "2026-12-25",
+  "changes": [
+   "Don't take continuation chunks with header bytes as new frame"
+  ],
+  "added": {
+   "version": "2.4.0",
+   "date": "2026-10-20"
+  },
+  "new": false
+ },
+ {
+  "id": "homekit",
+  "version": "2.39.0",
+  "date": "2026-12-25",
+  "changes": [
+   "Find devices, readable readings and set commands per device type"
+  ],
+  "added": {
+   "version": "0.1.653",
+   "date": "2023-06-11"
+  },
+  "new": false
+ },
+ {
+  "id": "pyit600",
+  "version": "2.39.0",
+  "date": "2026-12-25",
+  "changes": [
+   "Additional reading \"available\""
+  ],
+  "new": false
+ },
+ {
+  "id": "tuya_cloud",
+  "version": "2.38.2",
+  "date": "2026-12-25",
+  "changes": [
+   "Retry loading a device and report refused commands"
+  ],
   "new": false
  },
  {
@@ -109,19 +324,6 @@
   "changes": [
    "Gatttool reader without polling twice a second"
   ],
-  "new": false
- },
- {
-  "id": "search",
-  "version": "2.37.1",
-  "date": "2026-12-24",
-  "changes": [
-   "Send the devices reading only when the count changes"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
   "new": false
  },
  {
@@ -303,196 +505,6 @@
   "added": {
    "version": "2.33.0",
    "date": "2026-12-17"
-  },
-  "new": false
- },
- {
-  "id": "timeline",
-  "version": "2.32.5",
-  "date": "2026-12-17",
-  "changes": [
-   "Events are recorded again"
-  ],
-  "added": {
-   "version": "2.11.0",
-   "date": "2026-10-27"
-  },
-  "new": false
- },
- {
-  "id": "wireguard_client",
-  "version": "2.32.1",
-  "date": "2026-12-17",
-  "changes": [
-   "Read QR code photos in fhempy when the browser can't"
-  ],
-  "added": {
-   "version": "2.30.0",
-   "date": "2026-12-12"
-  },
-  "new": false
- },
- {
-  "id": "google_translate_tts",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Google Translate speech as own text to speech module"
-  ],
-  "added": {
-   "version": "2.32.0",
-   "date": "2026-12-16"
-  },
-  "new": true
- },
- {
-  "id": "esphome",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Zeroconf 0.153.0 and aioesphomeapi 46.25.1 so esphome needs no own environment",
-   "Esphome 2026.11.3 and esphome-device-builder 1.30.2",
-   "Install filelock 4.3 or newer instead of vulnerable 4.2.6"
-  ],
-  "new": false
- },
- {
-  "id": "ring",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Ring_doorbell 0.11.2 (push listener retries failed registration)"
-  ],
-  "new": false
- },
- {
-  "id": "skodaconnect",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Lxml 6.2.1 (completes security fix of 6.2.0)"
-  ],
-  "new": false
- },
- {
-  "id": "smlight_ble_proxy",
-  "version": "2.32.0",
-  "date": "2026-12-16",
-  "changes": [
-   "Pysmlight 0.6.3"
-  ],
-  "new": false
- },
- {
-  "id": "piper",
-  "version": "2.31.0",
-  "date": "2026-12-14",
-  "changes": [
-   "Local text to speech with Piper and shared core tts interface"
-  ],
-  "added": {
-   "version": "2.31.0",
-   "date": "2026-12-14"
-  },
-  "new": true
- },
- {
-  "id": "bose_soundtouch",
-  "version": "2.31.0",
-  "date": "2026-12-14",
-  "changes": [
-   "Speak through the shared core text to speech"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "wireguard",
-  "version": "2.31.0",
-  "date": "2026-12-14",
-  "changes": [
-   "Choose and change access per device"
-  ],
-  "added": {
-   "version": "2.22.0",
-   "date": "2026-11-19"
-  },
-  "new": false
- },
- {
-  "id": "system_update",
-  "version": "2.30.8",
-  "date": "2026-12-13",
-  "changes": [
-   "Nightly clean reboot (attr nightly_reboot)"
-  ],
-  "added": {
-   "version": "2.9.0",
-   "date": "2026-10-24"
-  },
-  "new": false
- },
- {
-  "id": "tuya_smartlife",
-  "version": "2.29.1",
-  "date": "2026-12-12",
-  "changes": [
-   "All devices get live updates after a restart"
-  ],
-  "new": false
- },
- {
-  "id": "geosphere",
-  "version": "2.29.0",
-  "date": "2026-12-10",
-  "changes": [
-   "Official weather of GeoSphere Austria for an address"
-  ],
-  "added": {
-   "version": "2.29.0",
-   "date": "2026-12-10"
-  },
-  "new": true
- },
- {
-  "id": "nefit",
-  "version": "2.28.4",
-  "date": "2026-12-10",
-  "changes": [
-   "Own copy of aionefit with slixmpp 1.8.6 (CVE-2022-45197)"
-  ],
-  "added": {
-   "version": "0.1.207",
-   "date": "2022-01-23"
-  },
-  "new": false
- },
- {
-  "id": "piclock",
-  "version": "2.28.4",
-  "date": "2026-12-10",
-  "changes": [
-   "Update pillow to 13.0.0 (security fixes)"
-  ],
-  "added": {
-   "version": "0.1.704",
-   "date": "2024-01-19"
-  },
-  "new": false
- },
- {
-  "id": "alphaesscloud",
-  "version": "2.28.3",
-  "date": "2026-12-09",
-  "changes": [
-   "Back off while the AlphaESS cloud isn't reachable"
-  ],
-  "added": {
-   "version": "0.1.730",
-   "date": "2024-04-01"
   },
   "new": false
  }

@@ -10,7 +10,7 @@ nothing in FHEM is changed for it.
 
 The settings of each FHEMWEB instance (on/off, light/dark, accent colour,
 density), the favourites, the module pages moved to the top and the
-problems of devices the user ignores are kept in the reading .settings and given to the script in its url, so the page is
+problems of devices the user ignores and the order of the start page are kept in the reading .settings and given to the script in its url, so the page is
 drawn right away without asking.
 Order and hiding of rooms and the start page are the FHEMWEB attributes
 sortRooms, hiddenroom and defaultRoom of the instance.
@@ -28,7 +28,13 @@ import time
 from .. import fhem, generic, utils
 from ..core import catalog
 from ..search import engine
-from ..search.search import HIDDEN_ROOMS, build_catalog, search_fields
+from ..search.search import (
+    HIDDEN_ROOMS,
+    LANGUAGE_MAX_AGE,
+    StateCache,
+    build_catalog,
+    search_fields,
+)
 from ..version import __version__
 from .changes import ALL_NAMES, Changes, config_command, undo_commands
 
@@ -60,6 +66,9 @@ IGNORE_LISTS = {
 # without a choice Fresh UI takes the average of the rooms or an outdoor sensor
 TILES = ("inside", "outside")
 SENSOR_RE = re.compile(r"[A-Za-z0-9._]{1,64}:[A-Za-z0-9_./-]{1,64}")
+# groups of the start page in the two columns of a wide screen, a phone shows
+# them below each other
+START_GROUPS = (("often", "needs", "rooms"), ("favorites", "recent"))
 DEVICE_LISTS = ("favorites", "pages", *IGNORE_LISTS.values())
 # readings which tell whether a device is reachable
 REACH_READINGS = ("state", "Activity", "availability", "reachable")
@@ -150,6 +159,42 @@ def is_sensor(value):
     )
 
 
+def clean_groups(columns):
+    """columns with every group of the start page once: unknown ones are left
+    out, missing ones come to the end of the column they belong to"""
+    known = [group for column in START_GROUPS for group in column]
+    result, seen = [], set()
+    for column in columns:
+        names = [n for n in dict.fromkeys(column) if n in known and n not in seen]
+        seen.update(names)
+        result.append(names)
+    for index, column in enumerate(START_GROUPS):
+        result[min(index, len(result) - 1)] += [n for n in column if n not in seen]
+    return result
+
+
+def clean_start(data):
+    """order of the groups on the start page: "wide" (two columns) and "narrow"
+    (phone), only what differs from the order it has without a choice"""
+    data = data if isinstance(data, dict) else {}
+    result = {}
+    wide, narrow = data.get("wide"), data.get("narrow")
+    columns = [list(column) for column in START_GROUPS]
+    if (
+        isinstance(wide, list)
+        and len(wide) == len(START_GROUPS)
+        and all(isinstance(column, list) for column in wide)
+    ):
+        cleaned = clean_groups([[str(n) for n in column] for column in wide])
+        if cleaned != columns:
+            result["wide"] = columns = cleaned
+    if isinstance(narrow, list):
+        cleaned = clean_groups([[str(n) for n in narrow]])[0]
+        if cleaned != [name for column in columns for name in column]:
+            result["narrow"] = cleaned
+    return result
+
+
 def clean_settings(data):
     """whole settings as stored in the reading .settings"""
     if not isinstance(data, dict):
@@ -165,6 +210,7 @@ def clean_settings(data):
     tiles = data.get("tiles")
     tiles = tiles if isinstance(tiles, dict) else {}
     result["tiles"] = {k: tiles[k] for k in TILES if is_sensor(tiles.get(k))}
+    result["groups"] = clean_start(data.get("groups"))
     return result
 
 
@@ -322,6 +368,7 @@ class fresh_ui(generic.FhemModule):
         self._settings = clean_settings({})
         self._catalog = None
         self._catalog_time = 0
+        self._states = StateCache()
         self._build_task = None
         self._rebuild_task = None
         self._stopping = False
@@ -348,6 +395,18 @@ class fresh_ui(generic.FhemModule):
                 "favorite": {
                     "args": ["device"],
                     "help": "Adds the device to the favourites or removes it.",
+                },
+                "favorites": {
+                    "args": ["devices"],
+                    "help": "Order of the favourites: their devices, separated by "
+                    "commas. Favourites that are not named come after them.",
+                },
+                "groups": {
+                    "args": ["order"],
+                    "help": "Order of the groups on the start page, separated by "
+                    "commas: often, needs, rooms, favorites, recent. With a / "
+                    "between the two columns of a wide screen, without it for "
+                    "the phone. default: as it was.",
                 },
                 "page": {
                     "args": ["device"],
@@ -472,11 +531,17 @@ class fresh_ui(generic.FhemModule):
     async def language(self):
         lang = str(getattr(self, "_attr_language", "") or "")
         if not lang:
-            lang = str(
-                await fhem.sendCommandHash(
-                    self.hash, "AttrVal('global', 'language', 'EN')"
+            # asked once a minute, not with every key of the search
+            known, when = getattr(self, "_global_language", ("", 0))
+            if known and time.time() - when < LANGUAGE_MAX_AGE:
+                lang = known
+            else:
+                lang = str(
+                    await fhem.sendCommandHash(
+                        self.hash, "AttrVal('global', 'language', 'EN')"
+                    )
                 )
-            )
+                self._global_language = (lang, time.time())
         return "DE" if lang.upper() == "DE" else "EN"
 
     async def publish(self):
@@ -511,6 +576,37 @@ class fresh_ui(generic.FhemModule):
 
     async def set_favorite(self, hash, params):
         return await self.toggle("favorites", params)
+
+    async def set_favorites(self, hash, params):
+        """sorts the favourites, it neither adds nor removes one: the page of
+        another browser may not know the latest"""
+        names = self._settings["favorites"]
+        wanted = clean_names(str(params.get("devices", "")).split(","))
+        first = [name for name in wanted if name in names]
+        if not first:
+            return "Please give favourites, separated by commas"
+        self._settings["favorites"] = first + [n for n in names if n not in first]
+        await self.save_settings()
+        return ""
+
+    async def set_groups(self, hash, params):
+        """order of the groups on the start page"""
+        order = str(params.get("order", "")).strip()
+        columns = [column.split(",") for column in order.split("/")]
+        known = {group for column in START_GROUPS for group in column}
+        if order == "default":
+            groups = {}
+        elif len(columns) > len(START_GROUPS) or not known.intersection(
+            name for column in columns for name in column
+        ):
+            return "Please give groups, separated by commas, and one / at most"
+        elif len(columns) > 1:
+            groups = {**self._settings["groups"], "wide": columns}
+        else:
+            groups = {**self._settings["groups"], "narrow": columns[0]}
+        self._settings["groups"] = clean_start(groups)
+        await self.save_settings()
+        return ""
 
     async def set_page(self, hash, params):
         return await self.toggle("pages", params)
@@ -739,20 +835,6 @@ class fresh_ui(generic.FhemModule):
             self.refresh()
         return self._catalog
 
-    async def current_states(self, names):
-        if not names:
-            return {}
-        items = ",".join(fhem.perlString(n) for n in names)
-        cmd = (
-            "my %r; foreach my $d (" + items + ") { next if (!$defs{$d});"
-            " $r{$d} = substr(ReadingsVal($d, 'state', $defs{$d}{STATE} // ''),"
-            " 0, 60) } to_json(\\%r)"
-        )
-        try:
-            return json.loads(await fhem.sendCommandHash(self.hash, cmd))
-        except (TypeError, ValueError):
-            return {}
-
     async def get_query(self, hash, params):
         try:
             data = decode(params.get("data", ""))
@@ -770,7 +852,10 @@ class fresh_ui(generic.FhemModule):
         for result in results:
             if result.get("device") and result["device"] not in names:
                 names.append(result["device"])
-        states = await self.current_states(names[:STATE_RESULTS])
+        if isinstance(data, dict) and data.get("st") == 0:
+            # the page knows the states of all devices itself
+            return dumps({"results": results})
+        states = await self._states.get(self.hash, names[:STATE_RESULTS])
         for result in results:
             state = states.get(result.get("device"), "???")
             if state != "???" and result["kind"] in ("device", "action"):

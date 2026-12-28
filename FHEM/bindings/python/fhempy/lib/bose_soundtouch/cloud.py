@@ -181,6 +181,8 @@ class Store:
         self.directory = directory
         self.logger = logger
         self.accounts = {}
+        # speakers share the file of their account and start at the same time
+        self._save_lock = asyncio.Lock()
 
     def load(self):
         os.makedirs(self.directory, exist_ok=True)
@@ -205,10 +207,11 @@ class Store:
         os.replace(tmp, path)
 
     async def save(self, account):
-        data = self.accounts[account]
-        data["etag"] = int(time.time() * 1000)
-        snapshot = json.loads(json.dumps(data))
-        await utils.run_blocking(partial(self._write, account, snapshot))
+        async with self._save_lock:
+            data = self.accounts[account]
+            data["etag"] = int(time.time() * 1000)
+            snapshot = json.loads(json.dumps(data))
+            await utils.run_blocking(partial(self._write, account, snapshot))
 
     def account(self, account, create=False):
         if account not in self.accounts:

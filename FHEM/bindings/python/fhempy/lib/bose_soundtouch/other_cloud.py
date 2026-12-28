@@ -288,11 +288,13 @@ def steps(found, device, german=False):
 def button_html(device, german=False):
     """One click switch over, runs set <device> local_cloud_setup"""
     command = html.escape(json.dumps(f"set {device} local_cloud_setup"), quote=True)
+    name = html.escape(json.dumps(device), quote=True)
     running = html.escape(json.dumps(_t("running", german)), quote=True)
     return (
         "<button type='button' class='fhempy-bose-takeover' "
         f"onclick='FW_cmd(FW_root+\"?cmd=\"+encodeURIComponent({command})+\"&amp;XHR=1\");"
-        f"this.disabled=true;this.textContent={running};'>"
+        f"this.disabled=true;this.textContent={running};"
+        f"if(window.fhempyBoseSetup)fhempyBoseSetup.watch({name});'>"
         f"{_t('button', german)}</button>"
     )
 

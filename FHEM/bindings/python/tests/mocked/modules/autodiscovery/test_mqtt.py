@@ -450,11 +450,13 @@ async def test_zigbee_pairing_set_only_while_running(mocker):
     )
     status = {"running": False, "pairing": False, "until": None}
     device.engine.mqtt.zigbee_status.return_value = status
+    device.engine.mqtt.zigbee_settings.return_value = {}
 
     await device.zigbee_changed()
     assert "zigbeePairing" not in sets.await_args.args[0]
     assert device.zigbee_html() == ""
     readings.assert_any_await(device.hash, "zigbee_pairing", "unavailable")
+    readings.assert_any_await(device.hash, "zigbee_settings", "-")
 
     status.update(running=True, pairing=True, until=1_800_000_000)
     await device.zigbee_changed()

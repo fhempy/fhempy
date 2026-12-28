@@ -1,13 +1,19 @@
 import asyncio
+import datetime
 import functools
+import time
 
 import httpx
 
 from .. import fhem, generic, utils
-from pymyenergi import connection as myenergi_connection
+from pymyenergi import HOUR, connection as myenergi_connection
 from pymyenergi.connection import Connection
 from pymyenergi.zappi import Zappi
 from pymyenergi.harvi import Harvi
+
+# seconds between two requests of the energy of today
+ENERGY_INTERVAL = 600
+
 
 class _SharedSslHttpx:
     """httpx for pymyenergi: every client gets the same SSL context"""
@@ -40,6 +46,8 @@ class zappi(generic.FhemModule):
         self.zappi_box = None
         self.harvis = []
         self.harvi_serials = []
+        self._energy_day = None
+        self._energy_read = 0
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -194,6 +202,27 @@ class zappi(generic.FhemModule):
    
         
 
+    async def refresh_energy(self):
+        """energy since midnight, a request of its own: the values stayed 0
+        without it"""
+        midnight = datetime.datetime.now().astimezone().replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        if (
+            self._energy_day == midnight
+            and time.monotonic() - self._energy_read < ENERGY_INTERVAL
+        ):
+            return
+        try:
+            await self.zappi_box.refresh_history_data(
+                midnight.astimezone(datetime.timezone.utc), 24, HOUR
+            )
+            self._energy_day = midnight
+            self._energy_read = time.monotonic()
+            self._errors.success(key="energy")
+        except Exception:
+            self._errors.failed("Failed to read the energy of today", key="energy")
+
     async def update_zappi_data(self):
             """
             Updates the readings of the Zappi device and its associated Harvi devices.
@@ -202,47 +231,48 @@ class zappi(generic.FhemModule):
                 
                 try:
                     await self.zappi_box.refresh()
-                    
+                    await self.refresh_energy()
+
                     # Update Zappi readings
                     await fhem.readingsBeginUpdate(self.hash)
-                    await fhem.readingsBulkUpdate(self.hash, "operating_status", self.zappi_box.status)
-                    await fhem.readingsBulkUpdate(self.hash, "plug_status", self.zappi_box.plug_status)
-                    await fhem.readingsBulkUpdate(self.hash, "green_energy_min", self.zappi_box.minimum_green_level)
-                    await fhem.readingsBulkUpdate(self.hash, "green_energy_total", self.zappi_box.energy_green)
-                    await fhem.readingsBulkUpdate(self.hash, "energy_total", self.zappi_box.energy_total)
-                    await fhem.readingsBulkUpdate(self.hash, "energy_today", self.zappi_box.energy_total)
-                    await fhem.readingsBulkUpdate(self.hash, "firmware_update_available", self.zappi_box.update_available)
-                    await fhem.readingsBulkUpdate(self.hash, "charge_mode", self.zappi_box.charge_mode)
-                    await fhem.readingsBulkUpdate(self.hash, "locked", self.zappi_box.locked)
-                    await fhem.readingsBulkUpdate(self.hash, "lock_when_plugged", self.zappi_box.lock_when_pluggedin)
-                    await fhem.readingsBulkUpdate(self.hash, "lock_when_unplugged", self.zappi_box.lock_when_unplugged)
-                    await fhem.readingsBulkUpdate(self.hash, "charge_when_locked", self.zappi_box.charge_when_locked)
-                    await fhem.readingsBulkUpdate(self.hash, "charge_session_allowed", self.zappi_box.charge_session_allowed)
-                    await fhem.readingsBulkUpdate(self.hash, "power_grid", self.zappi_box.power_grid)
-                    await fhem.readingsBulkUpdate(self.hash, "power_generated", self.zappi_box.power_generated)
-                    await fhem.readingsBulkUpdate(self.hash, "smart_boosted_energy", self.zappi_box.boost_amount)
-                    await fhem.readingsBulkUpdate(self.hash, "power_ct1", self.zappi_box.ct1.power)
-                    await fhem.readingsBulkUpdate(self.hash, "power_ct2", self.zappi_box.ct2.power)
-                    await fhem.readingsBulkUpdate(self.hash, "power_ct3", self.zappi_box.ct3.power)
-                    await fhem.readingsBulkUpdate(self.hash, "power_total", self.zappi_box.ct1.power + self.zappi_box.ct2.power + self.zappi_box.ct3.power)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "operating_status", self.zappi_box.status)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "plug_status", self.zappi_box.plug_status)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "green_energy_min", self.zappi_box.minimum_green_level)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "green_energy_total", self.zappi_box.energy_green)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "energy_total", self.zappi_box.energy_total)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "energy_today", self.zappi_box.energy_total)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "firmware_update_available", self.zappi_box.update_available)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "charge_mode", self.zappi_box.charge_mode)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "locked", self.zappi_box.locked)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "lock_when_plugged", self.zappi_box.lock_when_pluggedin)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "lock_when_unplugged", self.zappi_box.lock_when_unplugged)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "charge_when_locked", self.zappi_box.charge_when_locked)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "charge_session_allowed", self.zappi_box.charge_session_allowed)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "power_grid", self.zappi_box.power_grid)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "power_generated", self.zappi_box.power_generated)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "smart_boosted_energy", self.zappi_box.boost_amount)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "power_ct1", self.zappi_box.ct1.power)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "power_ct2", self.zappi_box.ct2.power)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "power_ct3", self.zappi_box.ct3.power)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "power_total", self.zappi_box.ct1.power + self.zappi_box.ct2.power + self.zappi_box.ct3.power)
 
                     # Iterate over the Harvi devices and update readings
                     for harvi in self.harvis:
                         await harvi.refresh()
                         harviname = ''.join(e for e in harvi.ct1.name if e.isalnum())
-                        await fhem.readingsBulkUpdate(self.hash, harviname + "_CT1", harvi.ct1.power)
-                        await fhem.readingsBulkUpdate(self.hash, harviname + "_CT2", harvi.ct2.power)
-                        await fhem.readingsBulkUpdate(self.hash, harviname + "_CT3", harvi.ct3.power)
+                        await fhem.readingsBulkUpdateIfChanged(self.hash, harviname + "_CT1", harvi.ct1.power)
+                        await fhem.readingsBulkUpdateIfChanged(self.hash, harviname + "_CT2", harvi.ct2.power)
+                        await fhem.readingsBulkUpdateIfChanged(self.hash, harviname + "_CT3", harvi.ct3.power)
                         
                        
                     """
                     if self.zappi_box.smart_boost_start_hour > -1:
                         smartBoostStart = self.zappi_box.smart_boost_start_hour + ":" + self.zappi_box.smart_boost_start_minute
-                        await fhem.readingsBulkUpdate(self.hash, "smart_boost_start",  smartBoostStart)
+                        await fhem.readingsBulkUpdateIfChanged(self.hash, "smart_boost_start",  smartBoostStart)
                     else:
-                        await fhem.readingsBulkUpdate(self.hash, "smart_boost_start",  "not set")
+                        await fhem.readingsBulkUpdateIfChanged(self.hash, "smart_boost_start",  "not set")
                     """
-                    await fhem.readingsBulkUpdate(self.hash, "smart_boost_amount", self.zappi_box.smart_boost_amount)
+                    await fhem.readingsBulkUpdateIfChanged(self.hash, "smart_boost_amount", self.zappi_box.smart_boost_amount)
                     await fhem.readingsEndUpdate(self.hash, 1)
                     self._errors.success()
                 except Exception:

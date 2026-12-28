@@ -179,3 +179,103 @@ async def test_no_active_home(mocker):
         mock_fhem.readings["testtibberhome"]["state"]
         == "no home with active subscription"
     )
+
+
+def _prices(start, values, minutes=60):
+    step = datetime.timedelta(minutes=minutes)
+    return {(start + i * step).isoformat(): v for i, v in enumerate(values)}
+
+
+async def _tibber_module():
+    await check_and_install_dependencies("tibber")
+    from fhempy.lib.tibber import tibber as tibber_module
+
+    return tibber_module
+
+
+DAY = datetime.datetime(2026, 12, 26, tzinfo=datetime.timezone.utc)
+HOUR = datetime.timedelta(hours=1)
+
+
+@pytest.mark.asyncio
+async def test_cheapest_time_is_not_in_the_past():
+    """the price was looked up in the whole day: the same price in the night
+    before was shown as the cheapest hour of the afternoon"""
+    module = await _tibber_module()
+    values = [0.2] * 24
+    values[2] = values[14] = 0.1
+    slots = module.hourly_slots(module.price_slots(_prices(DAY, values)))
+    now = DAY + 13.5 * HOUR
+    assert module.best_window(slots, HOUR, now)[0] == DAY + 14 * HOUR
+    assert module.best_window(slots, 3 * HOUR, now)[0] == DAY + 13 * HOUR
+    # the last hours count too
+    values[23] = 0.05
+    slots = module.price_slots(_prices(DAY, values))
+    window = module.best_window(slots, 2 * HOUR, now)
+    assert window == (DAY + 22 * HOUR, DAY + 24 * HOUR, 0.125)
+    # not enough prices known: late in the evening
+    assert module.best_window(slots, 3 * HOUR, DAY + 22.5 * HOUR) is None
+    assert module.best_window(slots, HOUR, DAY + 25 * HOUR) is None
+
+
+@pytest.mark.asyncio
+async def test_window_needs_prices_without_gap():
+    module = await _tibber_module()
+    prices = _prices(DAY, [0.3, 0.1, 0.1, 0.3, 0.3, 0.3], 15)
+    slots = module.price_slots(prices)
+    quarter = datetime.timedelta(minutes=15)
+    window = module.best_window(slots, 2 * quarter, DAY)
+    assert window == (DAY + quarter, DAY + 3 * quarter, 0.1)
+    assert module.best_window(slots, 2 * quarter, DAY, highest=True)[2] == 0.3
+    limit = DAY + 2 * quarter
+    assert module.best_window(slots, 2 * quarter, DAY, limit)[0] == DAY
+    del prices[(DAY + 2 * quarter).isoformat()]
+    window = module.best_window(module.price_slots(prices), 2 * quarter, DAY)
+    assert window == (DAY, DAY + 2 * quarter, 0.2)
+
+
+@pytest.mark.asyncio
+async def test_set_cheapest_window(mocker):
+    from unittest.mock import MagicMock
+
+    device = await _define_with_mocked_tibber(mocker, "tibberwindow", MagicMock())
+    hash = {"NAME": "tibberwindow", "FHEMPYTYPE": "tibber"}
+
+    async def window(*args):
+        return await device.Set(
+            hash, ["tibberwindow", "cheapest_window", *args], {}
+        )
+
+    assert "No prices known" in await window("3")
+    now = datetime.datetime.now().astimezone()
+    start = now.replace(minute=0, second=0, microsecond=0)
+    values = [0.3] * 40
+    values[5] = values[6] = 0.1
+    device._home = MagicMock(price_total=_prices(start, values))
+    assert not await window("2")
+    readings = mock_fhem.readings["tibberwindow"]
+    best = (start + 5 * HOUR).astimezone().replace(tzinfo=None)
+    assert str(readings["cheapest_window_start"]) == str(best)
+    assert str(readings["cheapest_window_end"]) == str(best + 2 * HOUR)
+    assert readings["cheapest_window_price"] == 0.1
+    until = (start + 6 * HOUR).astimezone().strftime("%H:%M")
+    assert not await window("1", until)
+    assert str(readings["cheapest_window_end"]) == str(best + HOUR)
+    assert "like 07:00" in await window("1", "25:00")
+    assert "hours has to be" in await window("0")
+
+
+@pytest.mark.asyncio
+async def test_live_values_only_when_they_change(mocker):
+    from unittest.mock import MagicMock
+
+    device = await _define_with_mocked_tibber(mocker, "tibberlive", MagicMock())
+    always = mocker.patch("fhempy.lib.fhem.readingsBulkUpdate")
+    message = {"power": 500, "powerProduction": 0, "currentL1": 2.5}
+    await device.update_rt_data(message)
+    # the meter sends some values only now and then
+    await device.update_rt_data(dict(message, power=510, currentL1=None))
+    always.assert_not_called()
+    readings = mock_fhem.readings["tibberlive"]
+    assert readings["rt_power"] == 510
+    assert readings["rt_currentL1"] == 2.5

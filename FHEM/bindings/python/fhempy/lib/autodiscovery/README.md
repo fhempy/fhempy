@@ -63,6 +63,23 @@ found devices. "Running" is known from the retained messages `<base_topic>/bridg
 `permit_join` there), no polling. Readings: `zigbee2mqtt` (running/not running),
 `zigbee_pairing` (on/off/unavailable), `zigbee_pairing_until`.
 
+### Zigbee2MQTT settings
+
+`bridge/info` also has the settings of Zigbee2MQTT. The reading `zigbee_settings` shows
+the ones worth a check, the [doctor](../doctor/README.md) suggests better values with a
+button. By hand (Zigbee2MQTT 2 or newer, `<bridge>` from `get fhempy_discovery zigbee`):
+
+`set fhempy_discovery zigbeeSettings <bridge> availability:on,mqtt_log:warning`
+
+| Setting | Values |
+|---|---|
+| `availability`, `homeassistant`, `elapsed` | `on`, `off` |
+| `log_level`, `mqtt_log` (log of every published message) | `debug`, `info`, `warning`, `error` |
+| `last_seen` | `disable`, `ISO_8601`, `ISO_8601_local`, `epoch` |
+
+Zigbee2MQTT writes them to its configuration.yaml and is restarted if needed. If it refuses
+a change or doesn't answer, `zigbee_settings_error` shows why.
+
 ## Residents
 
 *Add resident* searches the phones in your network and via Bluetooth. Pick the phone

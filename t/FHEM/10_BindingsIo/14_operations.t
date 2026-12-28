@@ -5,7 +5,7 @@ use Test2::V0;
 our %defs;
 
 InternalTimer(time()+0.5, sub {
-	plan(5);
+	plan(6);
 
 	my $deviceName = q[fhempy_ops];
 	CommandDefine(undef, qq[$deviceName BindingsIo 10.33.11.29:15733 fhempy]);
@@ -24,9 +24,9 @@ InternalTimer(time()+0.5, sub {
 		return BindingsIo_decodeJson($replies[-1]);
 	};
 
-	subtest 'fhempy can detect protocol 2' => sub {
+	subtest 'fhempy can detect protocol 3' => sub {
 		plan(1);
-		is (BindingsIo_protocol(), 2, q[protocol 2]);
+		is (BindingsIo_protocol(), 3, q[protocol 3: operations and readings without reply]);
 	};
 
 	subtest 'values are data, not Perl code' => sub {
@@ -64,6 +64,19 @@ InternalTimer(time()+0.5, sub {
 		my $reply = $run->(q[{"msgtype":"command","awaitId":8,"NAME":"ops_dev","op":"no_such_op","args":{}}]);
 		is ($reply->{error}, 1, q[error]);
 		like ($reply->{errorText}, qr/unknown operation/, q[error text]);
+	};
+
+	subtest 'awaitId is a number with every JSON backend' => sub {
+		# JSON::XS writes a number as string if it was part of a string before
+		my @backends = grep { eval "require $_; 1" } qw(Cpanel::JSON::XS JSON::XS JSON::PP);
+		plan(2 * @backends);
+		foreach my $backend (@backends) {
+			local $main::json_codec = $backend->new->allow_nonref;
+			$run->(q[{"msgtype":"command","awaitId":78,"NAME":"ops_dev","op":"attr_val","args":{"name":"ops_dev","attr":"comment","default":""}}]);
+			like ($replies[-1], qr/"awaitId":78[,}]/, qq[$backend: reply]);
+			$run->(q[{"msgtype":"command","awaitId":79,"NAME":"ops_dev","op":"no_such_op","args":{}}]);
+			like ($replies[-1], qr/"awaitId":79[,}]/, qq[$backend: error reply]);
+		}
 	};
 
 	RemoveInternalTimer($hash);

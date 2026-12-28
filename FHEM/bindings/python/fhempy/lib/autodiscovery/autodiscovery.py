@@ -6,7 +6,7 @@ import time
 
 from .. import fhem, generic
 from ..core import notify
-from . import residents
+from . import residents, zigbee_settings
 from .engine import STATUS_CHECKING, Engine
 
 USAGE = "Usage: define fhempy_discovery fhempy autodiscovery"
@@ -17,6 +17,14 @@ ZIGBEE_PAIRING_SET = {
     "params": {"mode": {"default": "on"}},
     "help": "Zigbee2MQTT lets new Zigbee devices join for 254s (on, default) or "
     "stops it (off). Only available while Zigbee2MQTT is running.",
+}
+
+ZIGBEE_SETTINGS_SET = {
+    "args": ["bridge", "settings"],
+    "help": "Changes settings of a running Zigbee2MQTT and restarts it if "
+    "needed: &lt;bridge from get zigbee&gt; "
+    "availability:on,homeassistant:on,log_level:info,mqtt_log:warning,"
+    "last_seen:disable,elapsed:off (one or more).",
 }
 
 
@@ -157,7 +165,7 @@ class autodiscovery(generic.FhemModule):
                 },
                 "zigbee": {
                     "help": "Zigbee2MQTT as JSON: running, pairing and its end "
-                    "(epoch seconds)."
+                    "(epoch seconds), settings of each bridge."
                 },
                 "search": {
                     "args": ["kind"],
@@ -269,6 +277,7 @@ class autodiscovery(generic.FhemModule):
             config = dict(self._set_config)
             if status["running"]:
                 config["zigbeePairing"] = ZIGBEE_PAIRING_SET
+                config["zigbeeSettings"] = ZIGBEE_SETTINGS_SET
             await self.set_set_config(config)
         if not status["running"]:
             pairing = "unavailable"
@@ -276,6 +285,7 @@ class autodiscovery(generic.FhemModule):
             pairing = "on"
         else:
             pairing = "off"
+        settings = self.engine.mqtt.zigbee_settings()
         until = ""
         if status["pairing"] and status["until"]:
             until = time.strftime("%H:%M:%S", time.localtime(status["until"]))
@@ -289,6 +299,13 @@ class autodiscovery(generic.FhemModule):
             await fhem.readingsBulkUpdateIfChanged(self.hash, "zigbee_pairing", pairing)
             await fhem.readingsBulkUpdateIfChanged(
                 self.hash, "zigbee_pairing_until", until or "-"
+            )
+            # for the doctor module, before zigbee_settings which has the event
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, ".zigbee_settings", json.dumps(settings, sort_keys=True)
+            )
+            await fhem.readingsBulkUpdateIfChanged(
+                self.hash, "zigbee_settings", settings_text(settings)
             )
         finally:
             await fhem.readingsEndUpdate(self.hash, 1)
@@ -468,6 +485,22 @@ class autodiscovery(generic.FhemModule):
         they show up as new devices"""
         return await self.engine.mqtt.permit_join(params["mode"] != "off")
 
+    async def set_zigbeeSettings(self, hash, params):
+        """The answer of Zigbee2MQTT can take longer than FHEM waits for a
+        set, an error is also in the reading zigbee_settings_error"""
+        try:
+            wanted = zigbee_settings.parse(params["settings"])
+        except ValueError as error:
+            return str(error)
+        await self._zigbee_settings_error("-")
+        error = await self.engine.mqtt.change_zigbee_settings(params["bridge"], wanted)
+        if error:
+            await self._zigbee_settings_error(error)
+        return error
+
+    async def _zigbee_settings_error(self, text):
+        await fhem.readingsSingleUpdate(self.hash, "zigbee_settings_error", text, 1)
+
     async def set_ignore(self, hash, params):
         await self.engine.ignore(params["id"])
 
@@ -555,7 +588,8 @@ class autodiscovery(generic.FhemModule):
         return candidate.get("device") or self._created.get(params["id"], "")
 
     async def get_zigbee(self, hash, params):
-        return json.dumps(self.engine.mqtt.zigbee_status())
+        mqtt = self.engine.mqtt
+        return json.dumps({**mqtt.zigbee_status(), "bridges": mqtt.zigbee_settings()})
 
     async def get_search(self, hash, params):
         entry = self._search.get(params["kind"])
@@ -615,6 +649,16 @@ class autodiscovery(generic.FhemModule):
         )
 
 
+def settings_text(bridges):
+    """'availability on, log_level info ...' for the reading"""
+    texts = [
+        (f"{bridge['base']}: " if len(bridges) > 1 else "")
+        + ", ".join(f"{name} {value}" for name, value in bridge["settings"].items())
+        for bridge in bridges.values()
+    ]
+    return "; ".join(texts) or "-"
+
+
 def public(candidates):
     """The values of the candidates the browser needs"""
     keys = (
@@ -637,6 +681,7 @@ def public(candidates):
         "deleted",
         "can_recreate",
         "replaces",
+        "setup_page",
     )
     result = []
     for c in candidates:

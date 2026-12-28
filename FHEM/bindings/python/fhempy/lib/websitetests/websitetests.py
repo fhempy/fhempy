@@ -54,7 +54,7 @@ class websitetests(generic.FhemModule):
         await self.set_attr_config(attr_config)
 
         if len(argsh) > 0:
-            k = list(argsh)[0]
+            k = next(iter(argsh))
             url = k + "=" + argsh[k]
             args.append(url)
         if len(args) != 4:

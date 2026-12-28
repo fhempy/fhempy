@@ -18,7 +18,7 @@ import os
 import re
 
 from .. import fhem, generic, utils
-from ..core import catalog
+from ..core import catalog, page_answers
 from ..dashboard import model as dashboard_model
 from . import classify
 
@@ -43,6 +43,55 @@ def decode(token):
 
 def dumps(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def page_html(name, function, script):
+    """element of the page and its script, function is also the element id"""
+    device = json.dumps(name).replace("<", generic._JS_ESCAPED_LT)
+    return (
+        f'<div id="{function}"></div><script>'
+        'jQuery.getScript(FW_root+"/fhempy/page_api.js",function(){'
+        f'jQuery.getScript(FW_root+"/fhempy/{script}",'
+        f"function(){{{function}({device})}})}})</script>"
+    )
+
+
+def read_file(path, logger):
+    """data of a JSON file, empty if there is none or it is damaged"""
+    try:
+        with open(path, encoding="utf-8") as file:
+            data = json.load(file)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        logger.exception(f"Failed to read {path}")
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def write_file(path, text):
+    """the old file stays complete until the new one is written"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as file:
+        file.write(text)
+    os.replace(tmp, path)
+
+
+async def page_language(hash, lang):
+    """DE or EN: attribute of the device, otherwise of global"""
+    lang = str(lang or "")
+    if not lang:
+        cmd = "AttrVal('global', 'language', 'EN')"
+        lang = str(await fhem.sendCommandHash(hash, cmd))
+    return "DE" if lang.upper() == "DE" else "EN"
+
+
+def keep_reply(replies, rid, result):
+    """the page fetches it with get reply <rid>, only the last 20 are kept"""
+    replies[rid] = result
+    while len(replies) > 20:
+        replies.pop(next(iter(replies)))
 
 
 def stem(name):
@@ -149,6 +198,7 @@ class home_organizer(generic.FhemModule):
         self._stopping = False
         self._lock = asyncio.Lock()
         self._replies = {}
+        self._answers = page_answers.PageAnswers(self)
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -230,12 +280,7 @@ class home_organizer(generic.FhemModule):
         return self.page() + str(detail)
 
     def page(self):
-        name = json.dumps(self.hash["NAME"]).replace("<", generic._JS_ESCAPED_LT)
-        return (
-            '<div id="fhempyRooms"></div><script>'
-            'jQuery.getScript(FW_root+"/fhempy/home_organizer.js",'
-            f"function(){{fhempyRooms({name})}})</script>"
-        )
+        return page_html(self.hash["NAME"], "fhempyRooms", "home_organizer.js")
 
     def get_page(self, hash, params):
         return self.page()
@@ -252,41 +297,22 @@ class home_organizer(generic.FhemModule):
         )
 
     def load(self):
-        try:
-            with open(self.data_path(), encoding="utf-8") as file:
-                data = json.load(file)
-            decisions = data.get("decisions", {})
-            if isinstance(decisions, dict):
-                self.decisions = {
-                    str(k): v
-                    for k, v in decisions.items()
-                    if v in (classify.REAL, classify.TECHNICAL)
-                }
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError):
-            self.logger.exception("Failed to read the decisions")
-
-    def _write(self, text):
-        path = self.data_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as file:
-            file.write(text)
-        os.replace(tmp, path)
+        decisions = read_file(self.data_path(), self.logger).get("decisions")
+        if isinstance(decisions, dict):
+            self.decisions = {
+                str(k): v
+                for k, v in decisions.items()
+                if v in (classify.REAL, classify.TECHNICAL)
+            }
 
     async def save(self):
         text = json.dumps({"decisions": self.decisions}, ensure_ascii=False, indent=1)
-        await utils.run_blocking(functools.partial(self._write, text))
+        await utils.run_blocking(functools.partial(write_file, self.data_path(), text))
 
     # --- FHEM ---------------------------------------------------------------
 
     async def language(self):
-        lang = str(getattr(self, "_attr_language", "") or "")
-        if not lang:
-            cmd = "AttrVal('global', 'language', 'EN')"
-            lang = str(await fhem.sendCommandHash(self.hash, cmd))
-        return "DE" if lang.upper() == "DE" else "EN"
+        return await page_language(self.hash, getattr(self, "_attr_language", ""))
 
     async def fetch(self):
         """all devices from the catalog shared with the other modules: only
@@ -505,9 +531,7 @@ class home_organizer(generic.FhemModule):
         # page fetches the result with get reply <rid> then
         rid = str(data.get("rid") or "") if isinstance(data, dict) else ""
         if rid:
-            self._replies[rid] = result
-            while len(self._replies) > 20:
-                self._replies.pop(next(iter(self._replies)))
+            keep_reply(self._replies, rid, result)
         return result
 
     async def get_reply(self, hash, params):
@@ -549,7 +573,8 @@ class home_organizer(generic.FhemModule):
         return ""
 
     async def get_overview(self, hash, params):
-        return await self.answer()
+        # reading all devices takes longer than FHEM waits in large setups
+        return await self._answers.get("overview", self.answer)
 
 
 def _quote(text):

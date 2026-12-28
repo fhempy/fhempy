@@ -2,6 +2,8 @@ import asyncio
 import datetime
 import json
 import logging
+import os
+import random
 import re
 import sqlite3
 import time
@@ -10,10 +12,19 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.timeline import classify, story, why
-from fhempy.lib.timeline.store import Store, day_of, day_start, events_source
+from fhempy.lib.timeline import away, classify, search, story, why
+from fhempy.lib.timeline.store import (
+    MERGE_SECONDS,
+    Store,
+    add_hour,
+    day_of,
+    day_start,
+    events_source,
+    hourly_source,
+)
 from fhempy.lib.timeline.timeline import (
     FREQUENT_PER_HOUR,
+    FREQUENT_QUIET,
     SKIP_EVENTS,
     matches,
     parse_rules,
@@ -183,6 +194,59 @@ def test_story_repeated_states():
         ("on", at(11_640), None, True),
     ]
     assert entries[1]["count"] == 1 and entries[2]["count"] == 1
+
+
+def test_story_over_midnight(tmp_path):
+    """each day on its own shows how long the light was on"""
+    module = timeline(logger)
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    midnight = day_start("2026-01-06")
+    on, again, off = midnight - 3600, midnight - 1800, midnight + 1800
+    module.store.add(
+        [
+            (on - 7200, "light1", "state", "off", "story", "light"),
+            (on, "light1", "state", "on", "story", "light"),
+            (again, "light1", "state", "on", "story", "light"),
+            (off, "light1", "state", "off", "story", "light"),
+            # on again shortly after: an own entry of the new day
+            (off + 60, "light1", "state", "on", "story", "light"),
+            (off + 7200, "light1", "state", "off", "story", "light"),
+            # already closed the day before
+            (on + 1, "door", "state", "closed", "story", "security"),
+            (off, "door", "state", "closed", "story", "security"),
+            # the end of motion is no entry
+            (midnight - 60, "hall", "motion", "motion", "story", "presence"),
+            (midnight + 60, "hall", "motion", "nomotion", "story", "presence"),
+        ],
+        {},
+        {},
+    )
+
+    def day(start):
+        rows = module.with_context(
+            module.store.story(start, start + 86400), start, start + 86400
+        )
+        entries = story.build_entries(
+            rows, INFOS, [], midnight + 36000, start, start + 86400
+        )
+        return [
+            (e["text"], e["ts"], e.get("since"), e["end"], e["running"])
+            for e in entries
+        ]
+
+    assert day(midnight - 86400) == [
+        ("Light sofa off", on - 7200, None, None, False),
+        ("Light sofa on", on, None, off, False),
+        ("Terrace door closed", on + 1, None, None, False),
+        ("Hallway motion", midnight - 60, None, midnight + 60, False),
+    ]
+    assert day(midnight) == [
+        ("Light sofa off", off, on, None, False),
+        ("Light sofa on", off + 60, None, off + 7200, False),
+    ]
+    module.store.close()
 
 
 def test_story_off_again_is_no_change():
@@ -438,8 +502,9 @@ def test_store(tmp_path):
     store.absence_changed(now - 10, False)
     assert store.long_absences(3600) == [(now - 100_000, now - 10)]
     assert store.absences(now - 1000, now) == [(now - 100_000, now - 10)]
-    store.add_frequent("hall", "action")
-    assert store.frequent() == {("hall", "action")}
+    store.add_frequent("hall", "action", 5.0)
+    store.add_frequent("hall", "action", 7.0)
+    assert store.frequent() == {("hall", "action"): 7.0}
     store.cleanup(14, 730)
     assert store.first_ts() == now
     store.add(
@@ -463,27 +528,248 @@ def test_cleanup_in_chunks(tmp_path):
     store = Store(str(tmp_path / "t.db"))
     store.open()
     now = time.time()
-    old = now - 20 * 86400
+    old = (now // 86400 - 20) * 86400 + 100
     store.add(
-        [(old + i, "hall", "rssi", str(i), "tech", "devices") for i in range(5)]
+        [
+            (old + i, "hall", f"rssi{r}", str(i), "tech", "devices")
+            for i in range(2)
+            for r in range(3)
+        ]
         + [(old, "hall", "temperature", "20", "trend", "climate")]
         + [(old, "door", "state", "open", "story", "security")]
-        + [(now, "hall", "rssi", "1", "tech", "devices")],
+        + [(now, "hall", "rssi1", "1", "tech", "devices")],
         {},
         {},
     )
-    # a few rows per step, the lock is free in between
-    assert [store.cleanup_step(14, 730, limit=2) for _ in range(5)] == [1, 2, 2, 1, 0]
+    # a few readings per step, the lock is free in between
+    steps = [store.cleanup_step(14, 730, limit=3) for _ in range(4)]
+    assert steps == [1, 4, 2, 0]
     # the story of 20 days ago stays, only the hidden events are gone
     assert [row[3] for row in store.story(0, now + 10)] == ["open"]
-    assert store.details(0, now + 10) == [(now, "hall", "rssi", "1", "tech")]
-    # along the index, not over the whole file
-    for layer in ("story", "tech"):
-        plan = store._db.execute(
-            f"EXPLAIN QUERY PLAN SELECT rowid FROM ev_{layer} WHERE ts < ? LIMIT 2",
-            (now,),
+    assert store.details(0, now + 10) == [(now, "hall", "rssi1", "1", "tech")]
+    assert store._days == {"trend": [], "tech": [int(now // 86400)]}
+    # a day is deleted when its last event is old enough
+    assert store.cleanup_step(0, 730) == 0
+    store.close()
+
+
+def test_merge_changes_no_answer(tmp_path):
+    """events are appended, merged into the sorted tables, after a restart or a
+    failed merge: always the same answers"""
+    path = str(tmp_path / "t.db")
+    store = Store(path)
+    store.open()
+    midnight = time.time() // 86400 * 86400
+    now = midnight + 7200
+    rng = random.Random(1)
+    readings = [
+        ("hall", "temperature", "trend", "climate"),
+        ("hall", "rssi", "tech", "devices"),
+        ("hall", "motion", "story", "presence"),
+        ("door", "state", "story", "security"),
+        ("door", "power", "trend", "energy"),
+    ]
+    events, everything = [], []
+    for i in range(600):
+        ts = now - 4 * 86400 + i * 576 + rng.random()
+        device, reading, layer, category = rng.choice(readings)
+        events.append((ts, device, reading, str(i), layer, category))
+
+    def answers():
+        return (
+            store.story(0, now),
+            store.story(midnight - 90000, midnight),
+            store.device_story("door", midnight - 90000, now),
+            store.story_around("door", "state", midnight, True, 3),
+            store.story_around("door", "state", midnight, False, 3),
+            store.newest_story("door", "state", 5),
+            store.last_events("hall", midnight + 60, 7, story_only=False),
+            store.last_events("door", now, 7),
+            store.details(midnight - 7200, now, 20),
+            store.noisy(midnight - 7200, now),
+            store.reading_span("hall", "temperature", midnight - 90000, midnight),
+            store.reading_events("hall", "temperature", midnight - 90000, midnight),
+            store.reading_hourly("hall", "temperature", 0, now),
+            sorted(store.hourly(midnight - 90000, now)),
+            sorted(store.device_hourly("door", 0, now)),
+            sorted(store.values_before(midnight)),
+            sorted(store.values_before(midnight, {"hall"})),
+            store.first_ts(),
+        )
+
+    def view():
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        rows = db.execute(
+            f"SELECT ts, device, reading, value, layer, category"
+            f" FROM {events_source(db)} ORDER BY ts"
         ).fetchall()
-        assert f"ev_{layer}_ts" in str(plan)
+        hours = db.execute(
+            "SELECT device, reading, hour, MIN(min), MAX(max), SUM(n)"
+            f" FROM {hourly_source(db)} GROUP BY 1, 2, 3"
+        ).fetchall()
+        db.close()
+        return rows, hours
+
+    for start in range(0, 600, 50):
+        chunk = events[start : start + 50]
+        hours = {}
+        for ts, device, reading, value, layer, category in chunk:
+            if layer == "trend":
+                number = float(value)
+                add_hour(
+                    hours,
+                    (int(ts // 3600 * 3600), device, reading),
+                    [category, number, number, number, 1, number],
+                )
+        store.add(chunk, hours, {})
+        everything += chunk
+        seen = answers(), view()
+        assert seen[1][0] == everything
+        if start % 100 == 50:
+            store.merge()
+            assert store._recent_count == 0
+            assert (answers(), view()) == seen
+        if start % 150 == 100:
+            store.close()
+            store = Store(path)
+            store.open()
+            assert (answers(), view()) == seen
+    assert seen[0][0] == [
+        (ts, d, r, v, c) for ts, d, r, v, layer, c in events if layer == "story"
+    ]
+
+    store.add([(now, "door", "state", "x", "story", "security")], {}, {})
+    seen = answers(), view()
+    hours, store._merge_hours = store._merge_hours, lambda: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        store.merge()
+    assert (answers(), view()) == seen
+    store._merge_hours = hours
+    store.merge()
+    assert (answers(), view()) == seen
+    store.close()
+
+
+def test_merge_due(tmp_path, monkeypatch):
+    store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time()
+    assert not store.merge_due(now)
+    store.add([(now, "door", "state", "open", "story", "security")], {}, {})
+    assert not store.merge_due(now + 60)
+    assert store.merge_due(now + MERGE_SECONDS)
+    monkeypatch.setattr("fhempy.lib.timeline.store.MERGE_ROWS", 1)
+    assert store.merge_due(now + 60)
+    store.close()
+
+
+def test_few_writes(tmp_path):
+    """hundreds of readings: a flush appends, it doesn't write a page of the
+    sorted tables for each reading"""
+    store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time() // 3600 * 3600
+
+    def add(minute):
+        ts = now + minute * 60
+        rows = [
+            (ts, f"dev{i}", "temperature", "20", "trend", "climate") for i in range(300)
+        ]
+        hours = {
+            (int(now), f"dev{i}", "temperature"): ["climate", 20, 20, 20, 1, 20]
+            for i in range(300)
+        }
+        store.add(rows, hours, {})
+
+    for minute in range(5):
+        add(minute)
+        store.merge()
+    store._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    add(6)
+    # pages of 4 kB: 300 rows of about 20 and 40 bytes
+    assert os.path.getsize(store.path + "-wal") < 20 * 4096
+    store.close()
+
+
+SERIES_SCHEMA = [
+    statement
+    for layer in ("story", "trend", "tech")
+    for statement in (
+        f"CREATE TABLE ev_{layer} ("
+        " ts REAL NOT NULL, series INTEGER NOT NULL, value TEXT NOT NULL)",
+        f"CREATE INDEX ev_{layer}_ts ON ev_{layer} (ts)",
+        f"CREATE INDEX ev_{layer}_series_ts ON ev_{layer} (series, ts)",
+    )
+] + [
+    "CREATE TABLE series ("
+    " id INTEGER PRIMARY KEY, device TEXT NOT NULL, reading TEXT NOT NULL,"
+    " layer TEXT NOT NULL, category TEXT NOT NULL,"
+    " UNIQUE (device, reading, layer, category))",
+]
+
+
+def test_hidden_events_of_older_versions_are_copied(tmp_path):
+    path = str(tmp_path / "t.db")
+    now = time.time()
+    db = sqlite3.connect(path)
+    for statement in SERIES_SCHEMA:
+        db.execute(statement)
+    series = [
+        (1, "hall", "rssi", "tech", "devices"),
+        (2, "hall", "temperature", "trend", "climate"),
+        (3, "door", "state", "story", "security"),
+    ]
+    db.executemany("INSERT INTO series VALUES (?, ?, ?, ?, ?)", series)
+    for sid, layer in ((1, "tech"), (2, "trend"), (3, "story")):
+        db.executemany(
+            f"INSERT INTO ev_{layer} VALUES (?, ?, ?)",
+            [(now - 200_000 + i * 20_000, sid, str(i)) for i in range(10)],
+        )
+    db.commit()
+    db.close()
+
+    def view():
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        rows = db.execute("SELECT * FROM all_events ORDER BY ts, device").fetchall()
+        db.close()
+        return sorted(rows)
+
+    store = Store(path)
+    store.open()
+    assert store.needs_move()
+    store.add([(now, "hall", "rssi", "new", "tech", "devices")], {}, {})
+    store.merge()
+    before = all_queries(store, now), view()
+    assert len(before[1]) == 31
+    assert before[0][3][0] == 21
+    steps = 0
+    while store.move_step(limit=4):
+        steps += 1
+        assert (all_queries(store, now), view()) == before
+        if steps == 2:
+            # interrupted
+            store.close()
+            store = Store(path)
+            store.open()
+            assert (all_queries(store, now), view()) == before
+    assert steps >= 4
+    assert not store.needs_move()
+    assert (all_queries(store, now), view()) == before
+    store.close()
+    db = sqlite3.connect(path)
+    names = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+    assert "ev_tech" not in names and "ev_story" in names
+    # an older version was used again meanwhile
+    db.execute("CREATE TABLE ev_tech (ts REAL, series INTEGER, value TEXT)")
+    db.execute("INSERT INTO ev_tech VALUES (?, 1, 'older version')", (now + 5,))
+    db.commit()
+    db.close()
+    store = Store(path)
+    store.open()
+    assert len(view()) == 32
+    while store.move_step():
+        pass
+    assert len(view()) == 32
     store.close()
 
 
@@ -887,7 +1173,47 @@ async def test_frequent_readings_are_hidden(mocker, tmp_path, monkeypatch):
     # stored as story (bundled) until the limit was reached
     assert max(e["count"] for e in entries) > 1
     assert sum(day["hidden"] for day in data["days"]) == 70 - FREQUENT_PER_HOUR
+    day = day_of(start + 69)
+    noisy = json.loads(await module.Get(hash, ["tl2", "noisy", day], {}))
+    assert [r["frequent"] for r in noisy["readings"]] == [True]
+
+    info = INFOS["light1"]
+
+    def layer(ts, value="on", device="light1"):
+        return module.layer_of(ts, device, "state", value, info)[0]
+
+    # still hidden on quiet days, shown again after three of them
+    busy = module._frequent[("light1", "state")]
+    assert layer(busy + 86400) == "tech"
+    assert layer(busy + FREQUENT_QUIET + 1) == "story"
+    assert module._frequent == {}
+    # often again: the time is counted from the last busy hour
+    times = [busy + 10 * 86400 + i for i in range(FREQUENT_PER_HOUR + 1)]
+    assert [layer(ts) for ts in times][-1] == "tech"
+    times = [ts + 2 * 86400 for ts in times]
+    assert {layer(ts) for ts in times} == {"tech"}
+    assert layer(times[0] + FREQUENT_QUIET - 10) == "tech"
+    # Always show wins, however often it changes
+    module._show_rules = parse_rules("light2:state")
+    assert {layer(busy + i, device="light2") for i in range(200)} == {"story"}
     await module.Undefine(hash)
+
+
+def test_frequent_of_old_databases(tmp_path):
+    """hidden for good by an older version: shown again after quiet days"""
+    path = str(tmp_path / "t.db")
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE frequent (device TEXT NOT NULL, reading TEXT NOT NULL,"
+        " PRIMARY KEY (device, reading))"
+    )
+    db.execute("INSERT INTO frequent VALUES ('light1', 'state')")
+    db.commit()
+    db.close()
+    store = Store(path)
+    store.open()
+    assert store.frequent()[("light1", "state")] == pytest.approx(time.time(), abs=60)
+    store.close()
 
 
 @pytest.mark.asyncio
@@ -1308,3 +1634,240 @@ async def test_history_for_curves(mocker, tmp_path, monkeypatch):
     assert data["values"] == []
     assert len(data["hours"]) >= 720
     await module.Undefine(hash)
+
+
+def test_search_whole_story(tmp_path):
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = store = Store(str(tmp_path / "t.db"))
+    store.open()
+    now = time.time()
+    old = now - 400 * 86400
+    events = [
+        (old, "door", "state", "open", "story", "security"),
+        (old + 600, "door", "state", "closed", "story", "security"),
+        (now - 7200, "light1", "state", "on", "story", "light"),
+        (now - 7199.5, "light2", "state", "on", "story", "light"),
+        (now - 7199, "light3", "state", "on", "story", "light"),
+        (now - 3600, "light1", "state", "off", "story", "light"),
+        (now - 50, "hall", "status", "booting", "story", "devices"),
+    ]
+    store.add(events, {}, {}, [(old - 1, "door", "open", "user", "WEB", "WEB", "")])
+
+    def find(text, limit=100):
+        data = json.loads(module.find_json(search.words_of(text), limit, now))
+        found = [e for day in data["days"] for e in reversed(day["entries"])]
+        assert data["count"] == len(found)
+        return [e["text"] for e in found], data
+
+    texts, data = find("Terrace offen")
+    assert texts == ["Terrace door open"]
+    (day,) = data["days"]
+    assert day["day"] == day_of(old)
+    assert day["entries"][0]["end"] == old + 600
+    assert day["entries"][0]["cause"]["source"] == "user"
+    # also by room and by the value which ended it
+    assert find("hall closed")[0] == ["Terrace door open"]
+    assert find("door on")[0] == []
+    # devices switched together are found one by one, newest first
+    assert find("living an")[0] == [
+        "Light corner on",
+        "Light table on",
+        "Light sofa on",
+    ]
+    texts, data = find("living an", 2)
+    assert texts == ["Light corner on", "Light table on"]
+    assert data["more"]
+    # no device has this name: looked for in the values
+    assert find("booting")[0] == ["Hallway: status booting"]
+    assert find("nonsense")[0] == []
+    module._hidden_rules = parse_rules("door:state")
+    assert find("terrace")[0] == []
+    # only the newest rows of a reading are read: older entries of others
+    # aren't shown as if nothing was missing in between
+    module._hidden_rules = []
+    store.add(
+        [
+            (now - 1000 + i * 2, "light1", "state", v, "story", "light")
+            for i, v in enumerate(["on", "off"] * 100)
+        ],
+        {},
+        {},
+    )
+    texts, data = find("light", 10)
+    assert set(texts) == {"Light sofa on"}
+    assert data["more"]
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_get_find(tmp_path):
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    module._pending.append((time.time(), "door", "state", "open", "story", "security"))
+    data = json.loads(
+        await module.get_find(None, {"limit": "5", "text": "Terrace Open"})
+    )
+    assert data["count"] == 1
+    assert "error" in json.loads(
+        await module.get_find(None, {"limit": "x", "text": "a"})
+    )
+    assert "error" in json.loads(await module.get_find(None, {"limit": "5"}))
+    module.store.close()
+
+
+@pytest.mark.asyncio
+async def test_last_story_right_away(mocker, monkeypatch, tmp_path):
+    """open pages and notifies get a new event within seconds, a burst of
+    events only once"""
+    monkeypatch.setattr("fhempy.lib.timeline.timeline.STORY_DELAY", 0.05)
+    told = mocker.patch.object(fhem, "readingsSingleUpdate", mocker.AsyncMock())
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module.store = Store(str(tmp_path / "t.db"))
+    module.store.open()
+    now = time.time()
+    await module.handle_events(
+        [(now, "light1", "state", "on"), (now, "door", "state", "open")], {}
+    )
+    # no story
+    await module.handle_events([(now, "hall", "temperature", "20")], {})
+    await asyncio.sleep(0.2)
+    told.assert_awaited_once_with(module.hash, "last_story", "Terrace door open", 1)
+    await module.handle_events([(now, "hall", "temperature", "21")], {})
+    await asyncio.sleep(0.1)
+    assert told.await_count == 1
+    await module.handle_events([(now + 1, "door", "state", "closed")], {})
+    await asyncio.sleep(0.1)
+    assert told.await_args.args[2] == "Terrace door closed"
+    module.store.close()
+
+
+@pytest.mark.asyncio
+async def test_complete_waits_for_prepared_answers(monkeypatch):
+    """other modules (dashboard) never get {"loading": ...}, which looked like
+    a day without entries"""
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    calls = []
+
+    async def build():
+        await asyncio.sleep(0.5)
+        calls.append(1)
+        return json.dumps({"days": [{"entries": ["door"]}]})
+
+    async def get(hash, params):
+        return await module.answer("entries x", time.time() - 10, build)
+
+    async def announce(*args):
+        pass
+
+    module._announce = set()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(fhem, "readingsSingleUpdate", announce)
+        assert json.loads(await get(None, {})) == {"loading": "entries x"}
+        assert await module.complete(get, {}) == {"days": [{"entries": ["door"]}]}
+        assert calls == [1]
+
+        async def never(hash, params):
+            module._preparing["x"] = asyncio.get_running_loop().create_future()
+            return '{"loading": "x"}'
+
+        monkeypatch.setattr("fhempy.lib.timeline.timeline.COMPLETE_TIMEOUT", 0.05)
+        with pytest.raises(TimeoutError):
+            await module.complete(never, {})
+
+
+@pytest.mark.asyncio
+async def test_summary_after_absence(mocker, tmp_path):
+    published = mocker.patch(
+        "fhempy.lib.timeline.timeline.notify.publish", mocker.AsyncMock()
+    )
+    told = mocker.patch.object(fhem, "readingsSingleUpdate", mocker.AsyncMock())
+    mocker.patch.object(fhem, "AttrVal", mocker.AsyncMock(return_value="DE"))
+    module = timeline(logger)
+    module.hash = {"NAME": "tl"}
+    module.infos = INFOS
+    module._attr_away_summary = 20
+    module.store = store = Store(str(tmp_path / "t.db"))
+    store.open()
+    end = day_start("2026-08-20") + 43200
+    start = end - 14 * 86400
+
+    await module.update_absence(start, "absent")
+    await module.update_absence(start + 3600, "home")
+    # a short absence
+    published.assert_not_awaited()
+
+    await module.update_absence(start + 7200, "gone")
+    await module.update_absence(end, "home")
+    title = published.await_args.args[2]
+    assert title == {
+        "DE": "14 Tage weg: alles ruhig",
+        "EN": "14 days away: everything quiet",
+    }
+    assert published.await_args.kwargs["level"] == "info"
+
+    motions = [
+        (start + 90000 + i * 3600, "hall", "motion", v, "story", "presence")
+        for i, v in enumerate(["motion", "nomotion"] * 3)
+    ]
+    store.add(
+        [
+            (start + 86400, "door", "state", "open", "story", "security"),
+            (start + 86700, "door", "state", "closed", "story", "security"),
+            (start + 90000, "light1", "state", "on", "story", "light"),
+            # coming home: no alert
+            (end - 60, "door", "state", "open", "story", "security"),
+            *motions,
+        ],
+        {},
+        {},
+    )
+    await module.update_absence(start + 7201, "gone")
+    await module.update_absence(end, "home")
+    title, text = published.await_args.args[2:4]
+    assert title["DE"] == "14 Tage weg: Terrace door offen 1× und mehr"
+    assert text["DE"] == (
+        "Terrace door offen, 07.08. 12:00 · Hallway Bewegung, 3×. Sonst ruhig."
+    )
+    assert text["EN"] == (
+        "Terrace door open, Aug 07, 12:00 · Hallway motion, 3×. Otherwise quiet."
+    )
+    assert published.await_args.kwargs["level"] == "warning"
+    assert told.await_args.args[1:3] == ("away_summary", f"{title['DE']}. {text['DE']}")
+
+    published.reset_mock()
+    module._attr_away_summary = 0
+    await module.update_absence(start + 7202, "gone")
+    await module.update_absence(end, "home")
+    published.assert_not_awaited()
+    store.close()
+
+
+def test_summary_alarm_first_and_short():
+    def entry(i, reading, value, category):
+        name = f"Sensor {i}"
+        return {
+            "device": f"d{i}",
+            "label": name,
+            "reading": reading,
+            "value": value,
+            "category": category,
+            "text": f"{name}: {reading} {value}",
+            "alert": True,
+            "count": 1,
+            "ts": i,
+        }
+
+    entries = [entry(i, "motion", "motion", "presence") for i in range(7)]
+    entries.append(entry(9, "smoke", "smoke", "security"))
+    title, text = away.summary(entries, 0, 30 * 3600, "DE")
+    assert title == "30 Stunden weg: Sensor 9 Rauch 1× und mehr"
+    assert text.startswith("Sensor 9 Rauch, ")
+    assert text.endswith(" · 3 weitere. Sonst ruhig.")

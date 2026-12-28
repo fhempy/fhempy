@@ -339,7 +339,7 @@ def name_words(room):
 
 
 def _starts(word, vocabulary, whole_only=()):
-    word = re.sub(r"\d+$", "", word.strip("."))
+    word = word.strip(".").rstrip("0123456789")
     for item in vocabulary:
         if word == item:
             return True

@@ -342,5 +342,11 @@ async def test_new_version_in_notification_center(binding, monkeypatch):
         monkeypatch.setattr(fhem, "__version__", "2.1.5")
         await fhem.notify_update()
         assert notify.pending()["fhempy_local:update"] is None
+        # gone right after the installation, without asking PyPI again
+        monkeypatch.setattr(fhem, "__version__", "2.1.4")
+        await fhem.notify_update()
+        assert notify.pending()["fhempy_local:update"] is not None
+        await fhem.update_installed()
+        assert notify.pending()["fhempy_local:update"] is None
     finally:
         notify.unregister(listener)

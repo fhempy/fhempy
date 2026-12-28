@@ -455,9 +455,18 @@
     css();
     var $root = $("#fhempyVoiceSetup"), st = null, T = TX.EN, lang = "EN", chat = null, pick = null, keyEdit = false, testPoll = null;
 
-    function load(cb) {
+    // empty: FHEM stopped waiting for fhempy (e.g. right after a start)
+    function load(cb, tries) {
+      tries = tries || 0;
       fhemCmd("get " + dev + " status", function (r) {
-        try { st = JSON.parse(r); } catch (e) { $root.text(r); return; }
+        try { st = JSON.parse(r); } catch (e) {
+          var text = String(r || "").trim();
+          if (!text && tries < 5) { setTimeout(function () { load(cb, tries + 1); }, 1000 * (tries + 1)); return; }
+          $root.text(text || (/^de/i.test(navigator.language || "")
+            ? "FHEM oder fhempy ist gerade beschäftigt und hat nicht geantwortet. Bitte die Seite in einer Minute neu laden."
+            : "FHEM or fhempy is busy and didn't answer. Please reload the page in a minute."));
+          return;
+        }
         lang = st.lang === "DE" || (!st.lang && /^de/i.test(document.documentElement.lang || $("html").attr("lang") || "")) ? "DE" : "EN";
         if (!st.lang) lang = window.fhempyVoiceLang || lang;
         T = TX[lang];

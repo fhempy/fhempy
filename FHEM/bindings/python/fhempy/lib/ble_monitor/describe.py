@@ -11,7 +11,8 @@ import re
 from .upstream_const import MANUFACTURER_DICT, MEASUREMENT_DICT
 
 # "Xiaomi (MiBeacon V3 encrypted)", "BTHome V2", "Ruuvitag V5" -> maker
-_FIRMWARE_SUFFIX = re.compile(r"\s*(\(.*\)|V\d.*)$")
+_VERSION = re.compile(r"V\d")
+_VERSION_OR_BRACKET = re.compile(r"\(|V\d")
 
 # kind of device from what it measures, first match wins
 _KINDS = (
@@ -66,7 +67,10 @@ def manufacturer(values):
     model = _text(values.get("type"))
     if model in MANUFACTURER_DICT:
         return MANUFACTURER_DICT[model]
-    return _FIRMWARE_SUFFIX.sub("", _text(values.get("firmware")))
+    firmware = _text(values.get("firmware"))
+    suffix = _VERSION_OR_BRACKET if firmware.endswith(")") else _VERSION
+    match = suffix.search(firmware)
+    return firmware[: match.start()].rstrip() if match else firmware
 
 
 def label(values):

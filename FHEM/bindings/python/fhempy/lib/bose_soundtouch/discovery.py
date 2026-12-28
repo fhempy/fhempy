@@ -8,7 +8,7 @@ import socket
 import aiohttp
 
 from .. import fhem
-from . import api
+from . import api, progress
 
 SERVICE_TYPE = "_soundtouch._tcp.local."
 logger = logging.getLogger(__name__)
@@ -43,13 +43,15 @@ async def _browse(wait):
     return hosts
 
 
-async def find_speakers(wait=3.0, session=None):
-    """dict device_id -> info (with ip) of all speakers which answer"""
+async def find_speakers(wait=3.0, session=None, known=()):
+    """dict device_id -> info (with ip) of all speakers which answer.
+    known: IP addresses to ask in addition to the mDNS search"""
     try:
         hosts = await _browse(wait)
     except Exception:
         logger.debug("mDNS search for SoundTouch speakers failed", exc_info=True)
-        return {}
+        hosts = set()
+    hosts.update(known)
     own = session is None
     if own:
         session = aiohttp.ClientSession()
@@ -95,9 +97,27 @@ async def hint_for(session, info):
     )
 
 
+def bosest_ips_cmd():
+    """Perl code which returns the IP addresses of the BOSEST speakers"""
+    return (
+        "join(' ', grep { /^\\d+\\.\\d+\\.\\d+\\.\\d+$/ } "
+        "map { ReadingsVal($_, 'IP', '') } "
+        "grep { ($main::defs{$_}{TYPE} // '') eq 'BOSEST' } keys %main::defs)"
+    )
+
+
+async def bosest_ips(hash):
+    """BOSEST finds speakers in other networks with its attribute staticIPs,
+    mDNS doesn't: they should be offered for the switch over as well"""
+    if hash is None:
+        return []
+    return str(await fhem.sendCommandHash(hash, bosest_ips_cmd()) or "").split()
+
+
 async def search(ctx):
+    known = await bosest_ips(ctx.hash)
     async with aiohttp.ClientSession() as session:
-        speakers = await find_speakers(session=session)
+        speakers = await find_speakers(session=session, known=known)
         for device_id, info in speakers.items():
             ctx.found(
                 ip=info["ip"],
@@ -108,11 +128,27 @@ async def search(ctx):
             )
 
 
+def release_cmd():
+    """Perl code run after a BOSEST speaker ($h) was removed: BOSEST leaves its
+    websocket open, so it would go on reporting events under the name of the
+    new device (and speak channels, start groups...)."""
+    return (
+        "eval { Mojo::IOLoop->remove($h->{helper}{mojoping}) "
+        "if ($h->{helper}{mojoping});; "
+        # closes its connections when it's destroyed, BOSEST reports that once
+        # more: without userReadings, FHEM would log a stack trace for them
+        "delete $h->{'.userReadings'};; "
+        "delete $h->{helper}{useragent};; };; "
+    )
+
+
 def replaced_cmd(old_name, device_id):
     """Perl code run after a BOSEST speaker was switched over: the BOSEST
     main device must not define the speaker again (attribute
-    ignoreDeviceIDs), without BOSEST speakers left it is deleted."""
+    ignoreDeviceIDs), without BOSEST speakers left it is deleted. Remembers
+    what set back_to_bosest needs."""
     return (
+        f"{progress.remember_cmd(device_id)}"
         f"my $id = {fhem.perlString(device_id)};; "
         "foreach my $d (sort keys %main::defs) { "
         "next if (($main::defs{$d}{TYPE} // '') ne 'BOSEST');; "
@@ -121,8 +157,12 @@ def replaced_cmd(old_name, device_id):
         "($main::defs{$_}{DEVICEID} // '0') ne '0' } keys %main::defs) { "
         "my $ig = AttrVal($d, 'ignoreDeviceIDs', '');; "
         "next if (index($ig, $id) >= 0);; "
-        "CommandAttr(undef, \"$d ignoreDeviceIDs \" . join(',', grep { $_ ne '' } "
-        "(split(',', $ig), $id)));; "
-        "} else { CommandDelete(undef, $d);; } "
+        # BOSEST reads it from the main device, but only speakers have it
+        "addToDevAttrList($d, 'ignoreDeviceIDs');; "
+        "my $e = CommandAttr(undef, \"$d ignoreDeviceIDs \" . join(',', "
+        "grep { $_ ne '' } (split(',', $ig), $id)));; return $e if ($e);; "
+        "} else { "
+        f"{progress.remember_main_cmd()}"
+        "CommandDelete(undef, $d);; } "
         "} return '';;"
     )

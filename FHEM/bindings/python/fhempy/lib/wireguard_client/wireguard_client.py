@@ -825,6 +825,7 @@ class wireguard_client(RootHelper, generic.FhemModule):
         }
         if handshake and now - handshake < STALE_SECONDS:
             await self.set_readings("connected", **traffic)
+            await self.notify_up()
             return
         if now - self.started_at < CONNECT_GRACE:
             await self.set_readings("connecting", **traffic)
@@ -879,9 +880,8 @@ class wireguard_client(RootHelper, generic.FhemModule):
         )
 
     async def notify_up(self):
-        if self.notified:
-            self.notified = False
-            await notify.withdraw(self.hash, "down")
+        self.notified = False
+        await notify.resolved(self.hash, "down")
 
     # --- set / get ---
 

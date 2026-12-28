@@ -40,6 +40,9 @@ The "Install modules" dialog shows every module with an `installer` section in i
 
 - `category`: home, energy, cars, bt, media, presence or tools
 - `name`: suggested device name, `single: true` if one device is enough
+- `peer`: `false` if the module only makes sense on the fhempy of the FHEM server (e.g. it
+  reads files of FHEM or works together with other local modules), the installer doesn't
+  offer the [peers](docs/peers.md) as "Runs on" then
 - `logo`: file in `www/fhempy` (modules can share one, e.g. `bluetooth.svg`), or `icon`
   with an emoji
 - `order`: position within the category (lower first), modules without come last
@@ -105,6 +108,14 @@ its `manifest.json`. One rule or a list of rules:
 - `action`: `define` (default), `installer` (opens the module installer, `prefill`
   fills its params) or `set` (`set: {device, command, args}` runs a set on a controller
   device, e.g. Matter pairing; the controller is created if needed)
+
+- `replaces`: `{type, internal, value}` of an old FHEM module: its device is offered as
+  *Switch over*, name, attributes and readings stay. `lib/<module>/discovery.py` may have
+  `release_cmd()` (Perl code which ends what the old device `$h` still has open) and
+  `replaced_cmd(old_name, value)` (Perl code which cleans up afterwards)
+- `setup_page`: JavaScript file in `www/fhempy` of a module which needs some time after the
+  define. It sets `fhempySetupPages.<module> = function (element, device)`, which draws the
+  progress into the tile.
 
 A `search()` reports devices with `ctx.found(ip=..., title=..., <key>=...)`, helpers are
 `await ctx.udp_broadcast(port, payload, wait)`, `await ctx.udp_listen(ports, wait)` and

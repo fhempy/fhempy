@@ -132,4 +132,7 @@ class SpotifyController(BaseController):
         """
         Retrieve the Spotify deviceID from provided chromecast info
         """
-        return hashlib.md5(self.castDevice.cast_info.friendly_name.encode()).hexdigest()
+        # Spotify defines the device id as MD5 of the name, not used for security
+        return hashlib.md5(
+            self.castDevice.cast_info.friendly_name.encode(), usedforsecurity=False
+        ).hexdigest()

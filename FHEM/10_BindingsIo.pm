@@ -73,6 +73,9 @@ sub BindingsIo_octetsData($) {
   } elsif ($ref eq "" && defined($data)) {
     # numbers stay numbers (a regex match would make them strings)
     return $data if (!(B::svref_2object(\$data)->FLAGS & B::SVp_POK));
+    # also numbers which were written to the log or a string before, a new
+    # string would get quotes in JSON (fhempy doesn't find awaitId "4")
+    return $data if ($data !~ m/[^\x00-\x7F]/);
     return BindingsIo_toOctets($data);
   }
   return $data;
@@ -89,8 +92,9 @@ sub BindingsIo_encodeJson($) {
 
 sub BindingsIo_decodeJson($) {
   my ($str) = @_;
-  # FHEM expects UTF-8 bytes
+  # FHEM expects UTF-8 bytes, characters with attr global encoding unicode
   $str = Encode::encode("UTF-8", $str) if utf8::is_utf8($str);
+  $str = Encode::decode("UTF-8", $str) if ($main::unicodeEncoding);
   return $json_codec->decode($str);
 }
 
@@ -435,10 +439,10 @@ BindingsIo_writeAll($$) {
 }
 
 # like DevIo_SimpleWrite of a websocket text message, but sent completely
+# $msg: UTF-8 bytes of BindingsIo_encodeJson
 sub
 BindingsIo_SimpleWrite($$) {
   my ($hash, $msg) = @_;
-  $msg = Encode::encode('UTF-8', $msg) if ($main::unicodeEncoding);
   return BindingsIo_writeFrame($hash, 0x1, $msg);
 }
 
@@ -1316,7 +1320,11 @@ sub BindingsIo_processCommand($$) {
           Log3 $hash, 1, "BindingsIo ($hash->{NAME}):    ".$key." = ".($json->{$key} // "");
         }
     };
-    Log3 $hash, 4, "BindingsIo($hash->{NAME}): processCommand ($json->{awaitId}): ".$command;
+    # readings updates of protocol 3 come without awaitId, fhempy doesn't
+    # wait for their reply
+    my $noreply = $json->{noreply};
+    my $awaitId = $json->{awaitId} // 0;
+    Log3 $hash, 4, "BindingsIo($hash->{NAME}): processCommand ($awaitId): ".$command;
     # set commands of fhempy devices are attributed to them (habits)
     local $main::BindingsIo_commandFrom = $json->{NAME};
     if (defined($op)) {
@@ -1329,21 +1337,24 @@ sub BindingsIo_processCommand($$) {
       # Perl code: only modules which have no operation for it
       $ret = eval $json->{command};
     }
+    # a new number for the reply: JSON::XS encodes a number which was part of a
+    # string before (log line above) as string, fhempy then misses the reply
     if ($@) {
       Log3 $hash, 1, "BindingsIo ($hash->{NAME}): ERROR failed (".$command."): ".$@;
       %res = (
-        awaitId => int($json->{awaitId}),
+        awaitId => int($awaitId),
         error => 1,
         errorText => $@,
         result => $ret
       );
     } else {
       %res = (
-        awaitId => int($json->{awaitId}),
+        awaitId => int($awaitId),
         error => 0,
         result => $ret
       );
     }
+    return if ($noreply);
     my $utf8msg = BindingsIo_encodeJson(\%res);
     Log3 $hash, 4, "BindingsIo ($hash->{NAME}): <<< WS: ".$utf8msg;
     if (length $utf8msg > 0) {
@@ -1377,10 +1388,11 @@ sub BindingsIo_readings($) {
 }
 
 # Protocol of the structured commands fhempy may send instead of Perl code:
-# 1 = readings lists (BindingsIo_readings), 2 = operations ("op" + "args").
+# 1 = readings lists (BindingsIo_readings), 2 = operations ("op" + "args"),
+# 3 = readings lists with "noreply" (no reply, fhempy doesn't wait for it).
 # fhempy asks for it once after connecting.
 sub BindingsIo_protocol() {
-  return 2;
+  return 3;
 }
 
 sub BindingsIo_attrList($$) {

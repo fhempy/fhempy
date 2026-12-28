@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import pytest
@@ -153,3 +154,33 @@ async def test_certificates_loaded_once_outside_the_event_loop(mocker):
         assert isinstance(client, httpx.AsyncClient)
         assert client._transport._pool._ssl_context is shared
     assert myenergi_connection.httpx.DigestAuth is httpx.DigestAuth
+
+
+@pytest.mark.asyncio
+async def test_update_writes_changes_and_energy_of_today(mocker):
+    """energy_today was 0 all the time, nothing asked for the energy. All
+    readings created an event every minute."""
+    requests = []
+    api = mock_api(requests)
+
+    async def get(self, url, data=None, oauth=False):
+        if url.startswith("/cgi-jdayhour-"):
+            requests.append(url)
+            # joules: 2 kWh from the grid, 1 kWh green
+            return {f"U{ZAPPI_SERIAL}": [{"h1b": 7200000}, {"h1d": 3600000}]}
+        return await api(self, url, data, oauth)
+
+    device = await define_device(mocker, HUB_SERIAL, get)
+    always = mocker.patch("fhempy.lib.fhem.readingsBulkUpdate")
+    rounds = mocker.AsyncMock(side_effect=[None, None, asyncio.CancelledError])
+    mocker.patch.object(device._errors, "wait", rounds)
+    with pytest.raises(asyncio.CancelledError):
+        await type(device).update_zappi_data(device)
+
+    always.assert_not_called()
+    readings = mock_fhem.readings["testzappi"]
+    assert readings["energy_today"] == 3.0
+    assert readings["green_energy_total"] == 1.0
+    assert readings["power_ct1"] == 100
+    # the energy isn't read each time
+    assert sum(url.startswith("/cgi-jdayhour-") for url in requests) == 1

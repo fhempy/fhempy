@@ -6,6 +6,7 @@
   "category": "tools",
   "name": "fhempy_start",
   "single": true,
+  "peer": false,
   "icon": "🚀"
  },
  {
@@ -76,6 +77,7 @@
   "category": "tools",
   "name": "timeline",
   "single": true,
+  "peer": false,
   "icon": "🕰️"
  },
  {
@@ -85,6 +87,7 @@
   "category": "tools",
   "name": "automations",
   "single": true,
+  "peer": false,
   "icon": "🧩"
  },
  {
@@ -94,6 +97,7 @@
   "category": "tools",
   "name": "fresh_ui",
   "single": true,
+  "peer": false,
   "icon": "✨"
  },
  {
@@ -103,6 +107,7 @@
   "category": "tools",
   "name": "habits",
   "single": true,
+  "peer": false,
   "icon": "🧠"
  },
  {
@@ -184,6 +189,7 @@
   "category": "tools",
   "name": "search",
   "single": true,
+  "peer": false,
   "icon": "🔍"
  },
  {
@@ -224,6 +230,7 @@
   "category": "tools",
   "name": "rooms",
   "single": true,
+  "peer": false,
   "icon": "🏠"
  },
  {
@@ -233,7 +240,18 @@
   "category": "tools",
   "name": "doctor",
   "single": true,
+  "peer": false,
   "icon": "🩺"
+ },
+ {
+  "id": "device_replace",
+  "title": "Replace device",
+  "description": "A new device takes over name, room, automations, plots and history of a broken one, also from another manufacturer, undo with one click",
+  "category": "tools",
+  "name": "geraet_ersetzen",
+  "single": true,
+  "peer": false,
+  "icon": "🔁"
  },
  {
   "id": "notifications",
@@ -242,6 +260,7 @@
   "category": "tools",
   "name": "notifications",
   "single": true,
+  "peer": false,
   "icon": "🔔"
  },
  {
@@ -251,6 +270,16 @@
   "category": "tools",
   "name": "sysmon",
   "icon": "🖥️"
+ },
+ {
+  "id": "update_guard",
+  "title": "Update guard",
+  "description": "Checks after each fhempy update whether all devices still work, tells which ones don't and why, with buttons to connect them again or go back to the previous version",
+  "category": "tools",
+  "name": "update_guard",
+  "single": true,
+  "peer": false,
+  "icon": "🛡️"
  },
  {
   "id": "eq3bt",
@@ -586,6 +615,7 @@
   "category": "tools",
   "name": "restore",
   "single": true,
+  "peer": false,
   "logo": "github.png",
   "params": [
    {
@@ -804,6 +834,7 @@
   "category": "tools",
   "name": "hausgeist",
   "single": true,
+  "peer": false,
   "icon": "👻"
  },
  {

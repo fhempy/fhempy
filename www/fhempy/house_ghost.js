@@ -55,7 +55,7 @@ function fhempyHouseGhost(device) {
     });
   }
   function running() { return status && (status.state === "hunting" || status.state === "challenge"); }
-  function clock(s) { s = Math.max(0, s | 0); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+  function clock(s) { s = Math.max(0, Math.trunc(s) || 0); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
 
   function css() {
     if ($("#fhempyHouseGhostCss").length) { return; }

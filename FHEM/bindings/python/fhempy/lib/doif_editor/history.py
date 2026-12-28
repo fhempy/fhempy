@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 
-from ..timeline.store import events_source
+from ..timeline.store import HOURLY_VIEW, events_source, hourly_source
 
 FUNCTIONS = ("sum", "min", "max", "avg", "count", "since")
 
@@ -18,6 +18,7 @@ class History:
         self._db = None
         self._lock = threading.Lock()
         self._events = "events"
+        self._hourly = "hourly"
 
     def available(self):
         return bool(self.path) and os.path.exists(self.path)
@@ -28,6 +29,7 @@ class History:
                 f"file:{self.path}?mode=ro", uri=True, check_same_thread=False
             )
             self._events = events_source(self._db)
+            self._hourly = hourly_source(self._db)
         return self._db
 
     def close(self):
@@ -68,6 +70,8 @@ class History:
         result = {}
         with self._lock:
             db = self._conn()
+            # the view can have an hour in several parts
+            newest = ", seq DESC" if self._hourly == HOURLY_VIEW else ""
             for device, reading in sorted(set(pairs), key=str):
                 if reading is None:
                     continue
@@ -78,9 +82,9 @@ class History:
                 ).fetchone()
                 if row is None:
                     row = db.execute(
-                        "SELECT hour, COALESCE(last, sum / n) FROM hourly"
+                        f"SELECT hour, COALESCE(last, sum / n) FROM {self._hourly}"
                         " WHERE device = ? AND reading = ? AND hour < ?"
-                        " AND hour >= ? ORDER BY hour DESC LIMIT 1",
+                        f" AND hour >= ? ORDER BY hour DESC{newest} LIMIT 1",
                         (device, reading, int(start), int(start) - days * 86400),
                     ).fetchone()
                 if row is not None:
@@ -116,7 +120,7 @@ class History:
                 "avg": "SUM(sum) / SUM(n)",
             }[function]
             row = db.execute(
-                f"SELECT {column}, COUNT(*) FROM hourly WHERE device = ?"
+                f"SELECT {column}, COUNT(*) FROM {self._hourly} WHERE device = ?"
                 " AND reading = ? AND hour >= ? AND hour < ?",
                 (device, reading, int(start // 3600 * 3600), now),
             ).fetchone()
@@ -141,7 +145,7 @@ class History:
         with self._lock:
             db = self._conn()
             row = db.execute(
-                "SELECT MIN(min), MAX(max) FROM hourly WHERE device = ?"
+                f"SELECT MIN(min), MAX(max) FROM {self._hourly} WHERE device = ?"
                 " AND reading = ? AND hour >= ?",
                 (device, reading, int(time.time() - days * 86400)),
             ).fetchone()

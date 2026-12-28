@@ -118,7 +118,7 @@ window.fhempyProEditor = (function () {
     $pe.find(".pe-body").append(ta);
     var $pre = $pe.find("pre"), $gut = $pe.find(".pe-gut"), $st = $pe.find(".pe-st"), $pb = $pe.find(".pe-pb");
     var ed = { ta: ta, mode: mode, full: !!opts.full, problems: [], checked: false, timer: null, seq: 0, ac: null };
-    var rows = parseInt(ta.getAttribute("rows"), 10) || 8;
+    var rows = Number.parseInt(ta.getAttribute("rows"), 10) || 8;
     ta.style.height = Math.max(120, rows * 19 + 16) + "px";
 
     function paint() {
@@ -317,9 +317,9 @@ window.fhempyProEditor = (function () {
     $ta.on("scroll", sync);
     $ta.on("blur", function () { setTimeout(function () { if (document.activeElement !== ta) closeAc(); }, 150); });
     $ta.on("click", function () { closeAc(); });
-    $pe.on("mousedown", ".pe-ac div", function (e) { e.preventDefault(); ed.ac.sel = parseInt($(this).attr("data-ac"), 10); acceptAc(); });
+    $pe.on("mousedown", ".pe-ac div", function (e) { e.preventDefault(); ed.ac.sel = Number.parseInt($(this).attr("data-ac"), 10); acceptAc(); });
     $pb.on("click", "div[data-p]", function () {
-      var p = ed.problems[parseInt($(this).attr("data-p"), 10)], lines = ta.value.split("\n"), off = 0;
+      var p = ed.problems[Number.parseInt($(this).attr("data-p"), 10)], lines = ta.value.split("\n"), off = 0;
       for (var i = 0; i < p.line - 1 && i < lines.length; i++) off += lines[i].length + 1;
       off += Math.max(0, p.col - 1);
       ta.focus(); ta.setSelectionRange(off, off + (p.len || 0));

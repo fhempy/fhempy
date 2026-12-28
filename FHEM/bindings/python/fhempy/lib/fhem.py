@@ -50,6 +50,15 @@ structured_readings = False
 # BindingsIo runs typed operations ("op" + "args", see BindingsIo_ops) instead
 # of Perl code, values are never compiled as code. Protocol 2 and newer.
 operations = False
+# readings updates are sent without waiting for FHEM's reply. Protocol 3 and
+# newer, BindingsIo doesn't send a reply for them.
+readings_without_reply = False
+# readings updates waiting to be sent: {device: [[trigger, readings], ...]}.
+# They are sent in the next loop iteration, several updates of a device in a
+# row become one readings update in FHEM (one message, one event trigger).
+pending_readings = {}
+_flush_task = None
+_flush_lock = None
 CAPABILITIES_NAME = "fhempy_capabilities"
 CAPABILITIES_LABEL = "BindingsIo protocol check"
 CAPABILITIES_CMD = (
@@ -67,17 +76,23 @@ class _Readings(list):
 
 
 def updateConnection(ws):
-    global wsconnection, structured_readings, operations, connected_at
+    global wsconnection, structured_readings, operations, readings_without_reply
+    global connected_at, _flush_task, _flush_lock
     wsconnection = ws
     connected_at = time.time()
     # FHEM might have been updated or downgraded meanwhile
     structured_readings = False
     operations = False
+    readings_without_reply = False
+    # updates for the old connection are lost, like their commands
+    pending_readings.clear()
+    _flush_task = None
+    _flush_lock = None
 
 
 async def detect_capabilities():
     """Ask BindingsIo which messages it supports, once after connecting."""
-    global structured_readings, operations
+    global structured_readings, operations, readings_without_reply
     while True:
         ret = await sendCommandName(
             CAPABILITIES_NAME, CAPABILITIES_CMD, label=CAPABILITIES_LABEL
@@ -94,6 +109,7 @@ async def detect_capabilities():
         protocol = 0
     structured_readings = protocol >= 1
     operations = protocol >= 2
+    readings_without_reply = protocol >= 3
     logger.debug(f"BindingsIo protocol {protocol}")
 
 
@@ -110,9 +126,72 @@ async def _op(name, op, args, perl, hash=None):
 
 
 async def _send_readings(hash, readings, do_trigger):
-    return await sendCommandName(
-        hash["NAME"], None, fields={"readings": readings, "trigger": do_trigger}
-    )
+    if not readings_without_reply:
+        return await sendCommandName(
+            hash["NAME"], None, fields={"readings": readings, "trigger": do_trigger}
+        )
+    queue_readings(hash["NAME"], readings, do_trigger)
+    return ""
+
+
+def queue_readings(name, readings, do_trigger):
+    """Sends the readings in the next loop iteration without waiting for
+    FHEM's reply. Updates of the same device until then are sent together.
+
+    FHEM handles the messages of a device in the order they arrive, so a
+    command sent later (e.g. ReadingsVal) sees the new values: every command
+    sends the waiting readings first (send_and_wait)."""
+    global _flush_task
+    trigger = 1 if do_trigger else 0
+    batches = pending_readings.setdefault(name, [])
+    if batches and batches[-1][0] == trigger:
+        batches[-1][1].extend(readings)
+    else:
+        batches.append([trigger, list(readings)])
+    if _flush_task is None or _flush_task.done():
+        _flush_task = asyncio.get_running_loop().create_task(flush_readings())
+
+
+def _get_flush_lock():
+    global _flush_lock
+    if _flush_lock is None:
+        _flush_lock = asyncio.Lock()
+    return _flush_lock
+
+
+async def flush_readings():
+    """Sends all waiting readings updates, in the order they were made."""
+    lock = _get_flush_lock()
+    if not pending_readings and not lock.locked():
+        return
+    async with lock:
+        while pending_readings:
+            name = next(iter(pending_readings))
+            for trigger, readings in pending_readings.pop(name):
+                await _send_without_reply(
+                    {
+                        "NAME": name,
+                        "msgtype": "command",
+                        "noreply": 1,
+                        "readings": readings,
+                        "trigger": trigger,
+                    }
+                )
+
+
+async def _send_without_reply(msg):
+    connection = wsconnection
+    if connection is None or connection.is_closed():
+        logger.debug(f"{msg['NAME']}: FHEM connection closed, readings not sent")
+        return
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug(f"<<< readings: {msg}")
+    try:
+        await connection.send(json_dumps(msg))
+    except websockets.exceptions.ConnectionClosed:
+        logger.debug(f"{msg['NAME']}: FHEM connection closed, readings not sent")
+    except Exception:
+        logger.exception(f"{msg['NAME']}: failed to send readings")
 
 
 def fhempy_stopping():
@@ -952,6 +1031,21 @@ async def notify_update():
         logger.exception("Failed to hand the update to the notification center")
 
 
+async def update_installed():
+    """the update notification is done, don't wait for the next look for a
+    release (it comes back if there is a newer version than the new one)"""
+    if not io_name:
+        return
+    from .core import notify
+
+    try:
+        await notify.withdraw({"NAME": io_name}, "update")
+        # another process has the notification center: before the restart
+        await asyncio.wait_for(notify.drained(), 5)
+    except Exception:
+        logger.exception("Failed to remove the update notification")
+
+
 async def send_latest_release():
     while True:
         try:
@@ -1096,6 +1190,9 @@ async def send_and_wait(name, cmd, fields=None):
         except Exception:
             logger.error(f"Failed to set result, received: {rmsg}")
 
+    if pending_readings or (_flush_lock is not None and _flush_lock.locked()):
+        # readings updated before this command have to arrive first
+        await flush_readings()
     connection = wsconnection
     if connection.is_closed():
         raise ConnectionError("FHEM connection closed")

@@ -115,3 +115,28 @@ async def test_offline_event_sets_online_reading(mocker):
 
     assert mock_fhem.readings[NAME]["online"] == "off"
     assert mock_fhem.readings[NAME]["switch_1"] == "off"
+
+
+@pytest.mark.asyncio
+async def test_only_changed_values_are_reported(mocker):
+    dev, _ = await create_device(mocker, mocker.MagicMock())
+    from fhempy.lib.tuya_cloud import tuya_cloud_device
+
+    dev._t_specification = SPEC["result"]
+    dev._t_info = INFO["result"]
+    always = mocker.spy(tuya_cloud_device.fhem, "readingsBulkUpdate")
+    changed = mocker.spy(tuya_cloud_device.fhem, "readingsBulkUpdateIfChanged")
+
+    # the SDK keeps one dictionary per device and changes it in place
+    device = SimpleNamespace(online=True, status={"switch_1": False, "mode": "a"})
+    await dev.update(device)
+    device.status["switch_1"] = True
+    await dev.update(device)
+
+    assert mock_fhem.readings[NAME]["switch_1"] == "on"
+    assert changed.call_count == 4
+    assert always.call_count == 0
+
+    # nothing new: FHEM isn't asked at all
+    await dev.update(device)
+    assert changed.call_count == 4

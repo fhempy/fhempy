@@ -1,4 +1,5 @@
 import asyncio
+import pathlib
 import re
 
 import pytest
@@ -120,3 +121,14 @@ async def test_failed_part_reads_everything_again(mocker):
     mocker.patch.object(fhem, "sendCommandHash", send)
     assert await catalog.devices({"NAME": "x"}) == {}
     assert sorted(await catalog.devices({"NAME": "x"})) == ["door", "lamp", "plug"]
+
+
+def test_filelog_is_not_asked_for_its_commands():
+    """each FileLog looks through all devices for its list of set commands"""
+    commands = "absorb addRegexpPart clear:noArg removeRegexpPart reopen:noArg"
+    assert commands in catalog.SETS
+    assert catalog.SETS in catalog.perl(["log"])
+    # Fresh UI reads the lists on its own, with the same rule
+    root = pathlib.Path(__file__).resolve().parents[5]
+    page = (root / "www" / "fhempy" / "fresh_ui.js").read_text(encoding="utf-8")
+    assert commands in page

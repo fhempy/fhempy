@@ -28,6 +28,7 @@ from zeroconf import IPVersion
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo
 
 from .. import fhem, utils
+from ..core.replace_device import switch_over
 from ..core.ssdp import ssdp
 from ..core.zeroconf import zeroconf
 from . import catalog
@@ -101,28 +102,6 @@ def legacy_cmd(legacy):
         "foreach my $d (sort keys %main::defs) { "
         "next if (($main::defs{$d}{TYPE} // '') ne $t);; "
         "return $d if ((($main::defs{$d}{$i} // '') =~ tr/A-Z/a-z/r) eq $v);; "
-        "} return '';;"
-    )
-
-
-def replace_cmd(old, legacy_type, definition):
-    """Perl code which deletes the device old of the old module and defines
-    it again with the same name: definition is everything after the name.
-    The attributes are taken over directly: an attr command per attribute
-    would ask fhempy each time while FHEM waits, and the new module isn't
-    loaded yet (FHEM froze for seconds per attribute). The module reads its
-    attributes when it starts. Returns an error or ''."""
-    return (
-        f"my $o = {fhem.perlString(old)};; "
-        f"my $t = {fhem.perlString(legacy_type)};; "
-        f"my $def = {fhem.perlString(definition)};; "
-        'return "$o is no $t device (anymore)" '
-        "if (($main::defs{$o}{TYPE} // '') ne $t);; "
-        "my %a = %{$main::attr{$o} // {}};; "
-        "my $r = CommandDelete(undef, $o);; return $r if ($r);; "
-        '$r = CommandDefine(undef, "$o $def");; return $r if ($r);; '
-        "foreach my $k (grep { $_ ne 'IODev' } keys %a) { "
-        "$main::attr{$o}{$k} = $a{$k};; "
         "} return '';;"
     )
 
@@ -211,6 +190,8 @@ class Engine:
         self._popup_task = None
         self._mdns_pending = set()
         self._background = set()
+        # candidate id: running create()
+        self._creating = {}
         self.ble_state = "off"
         self.running = False
         self.mqtt = MqttDiscovery(self)
@@ -727,15 +708,23 @@ class Engine:
                 self.logger.exception("Failed to check the existing devices")
 
     async def recheck(self):
+        """Devices which were deleted or switched over in FHEM meanwhile"""
+        switched = await self._recheck_switch_overs()
+        deleted = await self._recheck_existing()
+        if switched or deleted:
+            await self._notify_frontends()
+
+    async def _recheck_existing(self):
         """Devices which exist(ed) in FHEM: deleted ones are offered again.
-        Devices of a pairing (action set) stay as they are."""
+        Devices of a pairing (action set) stay as they are. Returns True if
+        there are deleted ones."""
         known = [
             c
             for c in self.candidates.values()
             if c["status"] in (STATUS_EXISTS, STATUS_CREATED) and c["action"] != "set"
         ]
         if not known:
-            return
+            return False
         names = sorted({c["device"] for c in known if c.get("device")})
         missing = set()
         if names:
@@ -762,8 +751,32 @@ class Engine:
             self.shown.add(candidate["id"])
             self._set_open(candidate)
             changed = True
-        if changed:
-            await self._notify_frontends()
+        return changed
+
+    async def _recheck_switch_overs(self):
+        """Offered switch overs which were done somewhere else, e.g. by the
+        doctor. Returns True if there are any."""
+        offered = [
+            c
+            for c in self.candidates.values()
+            if c["status"] in (STATUS_NEW, STATUS_IGNORED) and c.get("replaces")
+        ]
+        changed = False
+        for candidate in offered:
+            if await self._switched_elsewhere(candidate):
+                changed = True
+        return changed
+
+    async def _switched_elsewhere(self, candidate):
+        """True if the device of the new module exists, the candidate has its
+        name then"""
+        name = await self.exists(candidate, candidate.get("rule", {}))
+        if not name:
+            return False
+        candidate["device"] = name
+        candidate["status"] = STATUS_EXISTS
+        candidate.pop("replaces", None)
+        return True
 
     def open_candidates(self):
         return [c for c in self.candidates.values() if c["status"] == STATUS_NEW]
@@ -834,7 +847,18 @@ class Engine:
         await self._notify_frontends()
 
     async def create(self, hash, candidate_id, name, params):
-        """Creates the device, returns an error text or ''."""
+        """Creates the device, returns an error text or ''. A second click
+        meanwhile (e.g. in another browser) gets the result of the first."""
+        running = self._creating.get(candidate_id)
+        if running is None:
+            running = asyncio.ensure_future(
+                self._create(hash, candidate_id, name, params)
+            )
+            self._creating[candidate_id] = running
+            running.add_done_callback(lambda _: self._creating.pop(candidate_id, None))
+        return await asyncio.shield(running)
+
+    async def _create(self, hash, candidate_id, name, params):
         candidate = self.candidates.get(candidate_id)
         if candidate is None:
             return f"Device {candidate_id} isn't found (anymore)"
@@ -849,6 +873,25 @@ class Engine:
         for i in range(len(candidate["params"])):
             if params.get(i):
                 args.append(params[i])
+        # the old device may have been renamed or defined again since the last
+        # check, a second device with another name would be created then
+        offered = candidate.get("replaces")
+        await self.find_legacy(candidate)
+        gone = offered and not candidate.get("replaces")
+        if gone and await self._switched_elsewhere(candidate):
+            # e.g. by the doctor
+            await self._notify_frontends()
+            return ""
+        ret = await self._create_device(hash, candidate, name, args)
+        if ret:
+            return str(ret)
+        candidate.pop("deleted", None)
+        candidate["status"] = STATUS_CREATED
+        await self._notify_frontends()
+        return ""
+
+    async def _create_device(self, hash, candidate, name, args):
+        """Returns an error or something empty"""
         if candidate["action"] == "callback":
             ret = await candidate["create"]()
         elif candidate["action"] == "set":
@@ -862,48 +905,23 @@ class Engine:
                 definition += " " + " ".join(define_arg(arg) for arg in args)
             ret = await fhem.CommandDefine(hash, definition)
             candidate["device"] = name
-        if ret:
-            return str(ret)
-        candidate.pop("deleted", None)
-        candidate["status"] = STATUS_CREATED
-        await self._notify_frontends()
-        return ""
+        return ret
 
     async def _replace(self, hash, candidate, args):
-        """Switch over from the old FHEM module: the old device is deleted and
-        defined again with the same name and attributes."""
+        """Switch over from the old FHEM module: the device is defined again
+        with the same name, attributes and readings."""
         old = candidate["replaces"]
         definition = f"fhempy {candidate['module']}"
         if args:
             definition += " " + " ".join(define_arg(arg) for arg in args)
-        ret = await fhem.sendCommandHash(
-            hash, replace_cmd(old, candidate["legacy"]["type"], definition)
+        legacy = candidate["legacy"]
+        ret = await switch_over(
+            hash, old, legacy["type"], legacy["value"], definition, self.logger
         )
         if ret:
             return ret
         candidate["device"] = old
         candidate.pop("replaces", None)
-        self.logger.info(
-            f"{old}: switched over from {candidate['legacy']['type']} "
-            f"to {candidate['module']}"
-        )
-        # the module cleans up what is left of the old module
-        try:
-            discovery = await utils.run_blocking(
-                functools.partial(
-                    importlib.import_module,
-                    f"fhempy.lib.{candidate['module']}.discovery",
-                )
-            )
-        except ImportError:
-            return ""
-        cleanup = getattr(discovery, "replaced_cmd", None)
-        if cleanup is not None:
-            ret = await fhem.sendCommandHash(
-                hash, cleanup(old, candidate["legacy"]["value"])
-            )
-            if ret:
-                self.logger.warning(f"Cleanup after switching over {old}: {ret}")
         return ""
 
     async def recreate(self, candidate_id):

@@ -25,3 +25,6 @@ SERIALNO: serial number of the hub (Zappi v2: serial of the zappi wallbox, Zappi
 APIKEY: apikey for this hub from the myEnergi portal
 [hari1] ... [harviN] are optional harvi serials
 
+## Readings
+Readings create an event only when their value changes. `energy_today`, `energy_total` and `green_energy_total` are the
+energy charged since midnight in kWh, they are read every 10 minutes.

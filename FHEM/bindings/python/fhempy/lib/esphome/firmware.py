@@ -10,7 +10,7 @@ import re
 
 import aiohttp
 
-_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:[-.]?(.+))?$")
+_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 _PART_RE = re.compile(r"\d+|\D+")
 # a firmware build can take several minutes on a Raspberry Pi
 UPLOAD_TIMEOUT = 30 * 60
@@ -22,9 +22,12 @@ def version_key(version):
     match = _VERSION_RE.match(version or "")
     if match is None:
         return (-1, -1, -1, 0, ())
+    suffix = version[match.end() :]
+    if suffix.startswith(("-", ".")):
+        suffix = suffix[1:]
     pre = tuple(
         (0, int(part)) if part.isdecimal() else (1, part)
-        for part in _PART_RE.findall(match[4] or "")
+        for part in _PART_RE.findall(suffix)
     )
     return (int(match[1]), int(match[2]), int(match[3]), 0 if pre else 1, pre)
 

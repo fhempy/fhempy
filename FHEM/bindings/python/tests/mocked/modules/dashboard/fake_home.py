@@ -260,7 +260,10 @@ class FakeFhem:
             d = self.devices.get(match.group(1)) or {"readings": {}}
             return d.get("STATE", d["readings"].get("state", ""))
         if "TYPE=Calendar" in code:
-            return "\n".join(f"{c}|{e[0]}|{e[1]}|{e[2]}" for c, e in self.calendar)
+            lines = [f"{c}|{e[0]}|{e[1]}|{e[2]}" for c, e in self.calendar]
+            states = getattr(self, "calendar_states", {})
+            lines += [f"#state|{c}|{state}" for c, state in states.items()]
+            return "\n".join(lines)
         if "devspec2array" in code:
             names = sorted(self.devices)
             if "(?:^|,)hidden" in code:

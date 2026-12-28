@@ -320,8 +320,13 @@ async def test_warnings_readings_and_notifications(mocker):
     device = await define_device(mocker)
     calls, published, withdrawn = mock_api(mocker, device, now)
     mocker.patch.object(device, "_location", {"latitude": 48.2, "longitude": 16.37, "name": "Wien, Österreich"})
+    others = mocker.patch("fhempy.lib.core.notify.withdraw_others", mocker.AsyncMock())
 
     await device.update_warnings()
+    # warnings which ended while fhempy didn't run
+    others.assert_awaited_once()
+    _, prefix, keep = others.await_args.args
+    assert prefix == "warning_" and sorted(keep) == ["warning_1", "warning_2"]
     r = mock_fhem.readings[NAME]
     assert r["municipality"] == "Wien"
     assert r["warning_count"] == "2"

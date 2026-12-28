@@ -20,6 +20,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import notify
+from ..fhem_modules import UPDATE_HINT
 from ..timeline import classify
 from . import importer
 from . import miner as miner_mod
@@ -28,9 +29,9 @@ from .model import importance, probability
 from .store import Store
 
 # new values of the time series are written to the database this often
-FLUSH_INTERVAL = 10
-# the learned rules (a few hundred kB), not too often on SD cards
-SAVE_INTERVAL = 3600
+FLUSH_INTERVAL = 60
+# the learned rules (up to some MB), not too often on SD cards
+SAVE_INTERVAL = 6 * 3600
 # suggestions listed in the notification
 NOTIFY_SUGGESTIONS = 3
 # readings candidates and suggestions are updated at least this often
@@ -409,6 +410,8 @@ class habits(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.miner = Miner()
+        # the analysis takes up to seconds on a Pi, the event loop goes on
+        self.miner.background = True
         # open suggestions of the last notification (None: none sent yet)
         self._notified = None
         self._stopping = False
@@ -418,6 +421,7 @@ class habits(generic.FhemModule):
         self._shown_actions = None
         self._counters_updated = 0.0
         self._write_lock = asyncio.Lock()
+        self._evaluation = None
         self._sun = {}
         self._aliases = {}
         self._fhempy_types = {}
@@ -643,10 +647,19 @@ class habits(generic.FhemModule):
             return
         async with self._write_lock:
             state = self.miner.to_json() if with_state else None
-            changes = self.miner.history.take_changes()
-            await utils.run_blocking(
-                functools.partial(self._store.write, changes, state)
-            )
+            history = self.miner.history
+            cleared, inserted = history.take_changes()
+            series = None
+            if cleared or self._store.merge_due():
+                series = history.snapshot()
+            try:
+                await utils.run_blocking(
+                    functools.partial(self._store.write, inserted, state, series)
+                )
+            except Exception:
+                # values which got lost are part of the next snapshot
+                history.cleared = history.cleared or cleared
+                raise
         if with_state:
             self._dirty = False
 
@@ -721,7 +734,7 @@ class habits(generic.FhemModule):
             await fhem.readingsSingleUpdate(
                 self.hash,
                 "state",
-                "FHEM update needed: run 'update all' and restart FHEM",
+                f"FHEM update needed: {UPDATE_HINT}",
                 1,
             )
             return
@@ -1004,9 +1017,31 @@ class habits(generic.FhemModule):
                 m.handle_event(timestamp, device, reading, value)
         m.advance(time.time())
         self._dirty = True
+        self.evaluate_rules()
         await self.process_suggestions()
         await self.update_counters()
         self.schedule()
+
+    def evaluate_rules(self):
+        """analyse the touched rules in the background, one after the other"""
+        if not self.miner.has_evaluations():
+            return
+        if self._evaluation is None or self._evaluation.done():
+            self._evaluation = self.create_async_task(self._evaluate_rules())
+
+    async def _evaluate_rules(self):
+        while not self._stopping and self._importing is None:
+            job = self.miner.next_evaluation()
+            if job is None:
+                break
+            group, rule = job
+            try:
+                analysis = await self._analyse(rule, False, True)
+            except Exception:
+                self.logger.exception(f"Failed to evaluate {rule.key}")
+                continue
+            self.miner.finish_evaluation(group, rule, analysis)
+        await self.process_suggestions()
 
     async def update_counters(self):
         """user actions right away, the number of candidates once a minute"""
@@ -1043,6 +1078,7 @@ class habits(generic.FhemModule):
         await self.update_sun()
         self.miner.advance(time.time())
         self._dirty = True
+        self.evaluate_rules()
         await self.process_suggestions()
         await self.update_counters()
         self.schedule()
