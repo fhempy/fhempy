@@ -1,0 +1,8 @@
+{
+  "domain": "persistent_notification",
+  "name": "persistent_notification",
+  "codeowners": [],
+  "documentation": "",
+  "integration_type": "system",
+  "iot_class": "calculated"
+}

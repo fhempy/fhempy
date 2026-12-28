@@ -8,6 +8,7 @@ import logging
 import re
 import shutil
 import subprocess
+import sys
 import zipfile
 
 import pytest
@@ -55,7 +56,7 @@ LIGHT_ON = {
 
 
 class FakeProcess:
-    """HostProcess without a process"""
+    """Integration without a process"""
 
     instances = []
 
@@ -120,13 +121,14 @@ def rig(mocker, tmp_path, monkeypatch):
     mock_fhem.command_attr.clear()
     module._hubs.clear()
     module._undefined.clear()
+    module._devices.clear()
     FakeProcess.instances = []
 
     async def install(domain, progress):
         await progress("installing")
 
     mocker.patch.object(installer, "install", install)
-    mocker.patch.object(process, "HostProcess", FakeProcess)
+    mocker.patch.object(process, "Integration", FakeProcess)
     rig = type("Rig", (), {"commands": [], "instances": "WEB off", "parts": []})()
 
     async def send(hash, cmd, fields=None):
@@ -315,7 +317,7 @@ async def test_delete_removes_login_and_libraries(hub, tmp_path):
     assert proc.stopped.is_set()
     assert folder.exists()
     await module.ha_integration.Delete(hash)
-    assert not folder.parent.exists()
+    await until(lambda: not folder.parent.exists())
 
 
 # --- overview and buttons of web pages ------------------------------------------------
@@ -328,11 +330,26 @@ async def test_overview_adds_an_integration(rig):
     if status.get("pending"):
         await asyncio.sleep(0.2)
         status = json.loads(await device.get_status(hash, {}))
-    assert {i["domain"] for i in status["integrations"]} == set(installer.catalog())
+    assert status["devices"] == {}
     assert status["web"] == {"WEB": "off"}
     assert await device.set_add(hash, {"integration": "wled"}) is None
     assert mock_fhem.command_define == ["ha_wled fhempy ha_integration wled"]
     assert await device.set_add(hash, {"integration": "quatsch"})
+    # its login only works in Home Assistant
+    assert "netatmo" in json.loads(await device.get_catalog(hash, {}))
+    assert await device.set_add(hash, {"integration": "netatmo"})
+    assert len(mock_fhem.command_define) == 1
+
+
+def test_catalog():
+    catalog = installer.catalog()
+    assert len(catalog) > 900
+    tested = [domain for domain, info in catalog.items() if info.get("tested")]
+    assert "wled" in tested
+    assert all(installer.is_offered(domain) for domain in tested)
+    for info in catalog.values():
+        assert info["title"]
+        assert set(info.get("needs", ())) <= set(catalog)
 
 
 @pytest.mark.asyncio
@@ -395,6 +412,8 @@ def test_only_the_needed_files_are_extracted(tmp_path):
             "homeassistant/helpers/entity.py",
             "homeassistant/components/wled/light.py",
             "homeassistant/components/hue/light.py",
+            "homeassistant/components/wled/brand/icon.png",
+            "homeassistant/components/wled/translations/fr.json",
             "homeassistant/components/light/__init__.py",
             "homeassistant/../../evil.py",
         ):
@@ -406,4 +425,185 @@ def test_only_the_needed_files_are_extracted(tmp_path):
     assert "homeassistant/components/wled/light.py" in files
     assert "homeassistant/components/light/__init__.py" in files
     assert "homeassistant/components/hue/light.py" not in files
+    assert not (target / "homeassistant/components/wled/brand").exists()
+    assert not (target / "homeassistant/components/wled/translations").exists()
     assert not (tmp_path / "evil.py").exists()
+    # another integration is added later
+    installer._extract(str(wheel), str(target), ["hue", "light"])
+    assert (target / "homeassistant/components/hue/light.py").exists()
+    assert installer._installed_info(target)["domains"] == ["hue", "light", "wled"]
+
+
+# --- the shared process ---------------------------------------------------------------
+
+# answers like kernel/ha_host.py, "crash" ends it
+KERNEL = """
+import json, os, sys
+def send(**message):
+    print(json.dumps(message), flush=True)
+send(event="started")
+for line in sys.stdin:
+    request = json.loads(line)
+    name, cmd = request["integration"], request["cmd"]
+    if cmd == "crash":
+        os._exit(1)
+    if cmd == "start":
+        send(event="ready", integration=name, ok=True)
+    if cmd == "wrong":
+        send(id=request["id"], error="refused")
+    else:
+        send(id=request["id"], result=[os.getpid(), request.get("domain")])
+"""
+
+
+@pytest_asyncio.fixture
+async def shared(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    host = process.HostProcess()
+    host.command = lambda: [sys.executable, "-c", KERNEL]
+    monkeypatch.setattr(process, "host", host)
+    parts, tasks = [], []
+
+    async def add(domain):
+        events = []
+
+        async def on_event(event):
+            events.append(event)
+
+        async def on_down():
+            events.append("down")
+
+        part = process.Integration(logger, domain, {}, "de", on_event, on_down)
+        part.events = events
+        parts.append(part)
+        tasks.append(asyncio.create_task(part.run()))
+        await until(lambda: events, 10)
+        return part
+
+    host.add_part = add
+    yield host
+    for part in parts:
+        await part.stop()
+    await asyncio.gather(*tasks)
+
+
+@pytest.mark.asyncio
+async def test_all_integrations_share_one_process(shared):
+    wled = await shared.add_part("wled")
+    tado = await shared.add_part("tado")
+    assert wled.events == tado.events == [{"event": "ready", "ok": True}]
+    pid, domain = await wled.request("call", domain="light")
+    assert domain == "light"
+    assert (await tado.request("call"))[0] == pid
+    with pytest.raises(process.RequestError, match="refused"):
+        await tado.request("wrong")
+    # the other one goes on
+    await tado.stop()
+    assert (await wled.request("call"))[0] == pid
+    await wled.stop()
+    with pytest.raises(process.RequestError):
+        await wled.request("call")
+
+
+@pytest.mark.asyncio
+async def test_all_integrations_come_back_after_a_crash(shared):
+    parts = [await shared.add_part("wled"), await shared.add_part("tado")]
+    shared._backoff.next_delay = lambda: 0
+    with pytest.raises(process.RequestError):
+        await parts[0].request("crash")
+    ready = {"event": "ready", "ok": True}
+    for part in parts:
+        await until(lambda part=part: part.events == [ready, "down", ready], 10)
+
+
+@pytest.fixture
+def venv(tmp_path, monkeypatch, mocker):
+    """an environment in which uv only creates folders"""
+    monkeypatch.chdir(tmp_path)
+    site = tmp_path / ".fhempy/ha/venv/lib/python3.14/site-packages"
+    commands = []
+
+    async def run(args):
+        commands.append(args)
+        if args[1] == "venv":
+            python = tmp_path / ".fhempy/ha/venv/bin/python"
+            python.parent.mkdir(parents=True)
+            python.touch()
+        for package in venv.packages:
+            (site / f"{package}.dist-info").mkdir(parents=True, exist_ok=True)
+
+    async def install_src(domain, progress):
+        return ["aiohttp"]
+
+    async def progress(phase):
+        pass
+
+    mocker.patch.object(installer, "_run", run)
+    mocker.patch.object(installer, "_install_src", install_src)
+    mocker.patch.object(installer.pkg_installer, "find_uv", return_value="uv")
+    mocker.patch.object(
+        installer, "_requirements", lambda domain, pins: [*pins, f"lib-{domain}"]
+    )
+    venv = type("Venv", (), {"commands": commands, "packages": [], "site": site})()
+    venv.install = lambda domain: installer.install(domain, progress)
+    return venv
+
+
+@pytest.mark.asyncio
+async def test_libraries_of_all_integrations_fit_together(venv):
+    venv.packages = ["lib-1"]
+    assert await venv.install("wled") is False
+    count = len(venv.commands)
+    assert await venv.install("wled") is False
+    assert len(venv.commands) == count
+    # a new library doesn't disturb the running integrations, another version does
+    venv.packages = ["lib-1", "tado-1"]
+    assert await venv.install("tado") is False
+    assert {"aiohttp", "lib-wled", "lib-tado"} <= set(venv.commands[-1])
+    (venv.site / "lib-1.dist-info").rmdir()
+    (venv.site / "old-1.dist-info").mkdir()
+
+    async def upgrade(args):
+        (venv.site / "old-1.dist-info").rmdir()
+
+    installer._run = upgrade
+    assert await venv.install("daikin") is True
+
+
+@pytest.mark.asyncio
+async def test_uninstall_keeps_the_other_integrations(venv, tmp_path):
+    await venv.install("wled")
+    await venv.install("tado")
+    storage = tmp_path / ".fhempy/ha/config/.storage"
+    storage.mkdir(parents=True)
+    entries = [{"domain": "wled"}, {"domain": "tado"}]
+    path = storage / "core.config_entries"
+    path.write_text(json.dumps({"data": {"entries": entries}}))
+    (storage / "wled_cert.pem").touch()
+    await installer.uninstall("wled", False)
+    assert json.loads(path.read_text())["data"]["entries"] == [{"domain": "tado"}]
+    assert not (storage / "wled_cert.pem").exists()
+    await installer.uninstall("tado", False)
+    assert not storage.parent.exists()
+    assert not (tmp_path / ".fhempy/ha/venv").exists()
+
+
+@pytest.mark.asyncio
+async def test_devices_find_the_integration_which_was_added_again(rig, hub, mocker):
+    old, old_hash, proc = hub
+    await proc.light()
+    device, _ = await rig.define("shelf", "wled", "abc")
+    readings = mock_fhem.readings["shelf"]
+    await until(lambda: readings.get("connection") == "online")
+    await old.Undefine(old_hash)
+    await until(lambda: readings["connection"] == "offline")
+    sleep = asyncio.sleep
+    mocker.patch.object(module.asyncio, "sleep", lambda t: sleep(min(t, 0.01)))
+    new, _ = await rig.define("ha_wled", "wled")
+    await until(lambda: len(FakeProcess.instances) == 2)
+    count = len(mock_fhem.command_define)
+    await FakeProcess.instances[1].light("off")
+    await until(lambda: readings["state"] == "off")
+    assert readings["connection"] == "online"
+    await until(lambda: new.part._data["created"] == ["abc"])
+    assert len(mock_fhem.command_define) == count

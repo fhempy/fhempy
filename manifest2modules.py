@@ -17,6 +17,8 @@ release. It is read from CHANGELOG.md (entries "- **<module>**: ..."), the
 release workflow runs this script after writing the new CHANGELOG section, so
 the file of every release tag contains the release itself.
 
+www/fhempy/ha_catalog.json lists the integrations module ha_integration can run.
+
 Run it after changing an installer or discovery section:
 python3 manifest2modules.py
 Use --check to only verify that both files are up to date.
@@ -31,6 +33,8 @@ LIB_DIR = "FHEM/bindings/python/fhempy/lib"
 WWW_DIR = "www/fhempy"
 OUTPUT = WWW_DIR + "/modules.json"
 DISCOVERY_OUTPUT = LIB_DIR + "/autodiscovery/discovery.json"
+HA_CATALOG = LIB_DIR + "/ha_integration/catalog.json"
+HA_OUTPUT = WWW_DIR + "/ha_catalog.json"
 NEWS_OUTPUT = WWW_DIR + "/modules_news.json"
 CHANGELOG = "CHANGELOG.md"
 # modules in the "New & updated" view of the installer
@@ -111,6 +115,21 @@ def build(lib_dir=LIB_DIR, www_dir=WWW_DIR):
     for entry in modules:
         entry.pop("order", None)
     return json.dumps(modules, indent=1, ensure_ascii=False) + "\n"
+
+
+def build_ha(path=HA_CATALOG):
+    """Integrations of Home Assistant which can run, by title:
+    [[integration, title, 1 if tested with fhempy]]"""
+    with open(path, encoding="utf-8") as catalog_file:
+        catalog = json.load(catalog_file)
+    entries = [
+        [domain, info["title"], int(info.get("tested", False))]
+        for domain, info in catalog.items()
+        if "blocked" not in info
+    ]
+    entries.sort(key=lambda entry: entry[1].lower())
+    lines = ",\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries)
+    return f"[\n{lines}\n]\n"
 
 
 DISCOVERY_SOURCES = ("mdns", "ssdp", "ble", "search")
@@ -316,6 +335,7 @@ def main():
     ret = update(OUTPUT, catalog, check)
     ret |= update(NEWS_OUTPUT, build_news_file(catalog), check)
     ret |= update(DISCOVERY_OUTPUT, build_discovery(), check)
+    ret |= update(HA_OUTPUT, build_ha(), check)
     return ret
 
 

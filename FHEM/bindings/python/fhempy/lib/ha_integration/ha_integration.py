@@ -41,10 +41,19 @@ RETRY_INSTALL = 900
 
 # integration -> its FHEM device (Hub)
 _hubs = {}
+# (integration, key) -> its FHEM device (Device)
+_devices = {}
 # FHEM device -> integration (None: Overview), for Delete which comes after
 # Undefine
 _undefined = {}
 _cleanup_tasks = set()
+_uninstall_lock = asyncio.Lock()
+
+
+async def _uninstall(domain):
+    async with _uninstall_lock:
+        running = await process.host.forget(domain)
+        await installer.uninstall(domain, running)
 
 
 def create_part(module, args):
@@ -67,9 +76,11 @@ class ha_integration(generic.FhemModule):
             return USAGE
         if len(args) == 3:
             return None
-        if args[3] not in installer.catalog():
-            known = ", ".join(sorted(installer.catalog()))
-            return f"{args[3]} is not supported, use one of: {known}"
+        if not installer.is_offered(args[3]):
+            return (
+                f"{args[3]} can't run in fhempy, define a device without an"
+                " integration to see all of them"
+            )
         return None
 
     # FHEM FUNCTION
@@ -101,12 +112,15 @@ class ha_integration(generic.FhemModule):
             return
         domain = _undefined.pop(name)
         if domain is None:
-            # not awaited: FHEM waits for the answer of Delete
-            task = asyncio.create_task(overview.remove(hash))
-            _cleanup_tasks.add(task)
-            task.add_done_callback(_cleanup_tasks.discard)
+            cleanup = overview.remove(hash)
         elif domain not in _hubs:
-            await utils.run_blocking(functools.partial(installer.uninstall, domain))
+            cleanup = _uninstall(domain)
+        else:
+            return
+        # not awaited: FHEM waits for the answer of Delete
+        task = asyncio.create_task(cleanup)
+        _cleanup_tasks.add(task)
+        task.add_done_callback(_cleanup_tasks.discard)
 
     # FHEM FUNCTION
     async def FW_detailFn(self, hash, args, argsh):
@@ -134,6 +148,9 @@ class ha_integration(generic.FhemModule):
 
     async def get_page(self, hash, params):
         return self.part.page()
+
+    async def get_catalog(self, hash, params):
+        return self.part.catalog()
 
     async def get_status(self, hash, params):
         return await self.part.status()
@@ -225,6 +242,10 @@ class Hub:
         proc, self.process = self.process, None
         if proc is not None:
             await proc.stop()
+        self._all_unavailable()
+        for entry in self.devices.values():
+            if entry["fhem"]:
+                entry["fhem"].detach()
 
     def _data_path(self):
         return os.path.join(installer.domain_dir(self.domain), "devices.json")
@@ -236,9 +257,13 @@ class Hub:
     # --- process ------------------------------------------------------------------
 
     async def _run(self):
+        # deleted and added again
+        async with _uninstall_lock:
+            pass
         while True:
             try:
-                await installer.install(self.domain, self._show)
+                if await installer.install(self.domain, self._show):
+                    await process.host.renew()
                 break
             except installer.InstallError as err:
                 self.problem = str(err)
@@ -251,7 +276,7 @@ class Hub:
         language = await page_language(
             self.module.hash, getattr(self.module, "_attr_language", "")
         )
-        self.process = process.HostProcess(
+        self.process = process.Integration(
             self.logger,
             self.domain,
             settings,
@@ -296,11 +321,15 @@ class Hub:
     async def _on_down(self):
         self.entries = []
         await self._show("stopped")
+        self._all_unavailable()
+        for entry in self.devices.values():
+            if entry["fhem"]:
+                entry["fhem"].changed()
+
+    def _all_unavailable(self):
         for entry in self.devices.values():
             for entity in entry["device"].entities.values():
                 entity.update(translation.UNAVAILABLE, entity.attributes)
-            if entry["fhem"]:
-                entry["fhem"].changed()
 
     async def restart(self):
         if self.process is None:
@@ -414,7 +443,11 @@ class Hub:
 
     async def _create(self, key):
         entry = self.devices[key]
-        if not entry["device"].entities or entry["fhem"]:
+        if not entry["device"].entities:
+            return
+        if (self.domain, key) in _devices:
+            # the user kept it when the integration was deleted
+            await self._remember(key)
             return
         title = entry["info"]["name"]
         name = utils.gen_fhemdev_name(title)
@@ -433,6 +466,9 @@ class Hub:
             return
         if name != title:
             await fhem.CommandAttr(self.module.hash, f"{name} alias {title}")
+        await self._remember(key)
+
+    async def _remember(self, key):
         if key not in self._data["created"]:
             self._data["created"].append(key)
         await self._save()
@@ -563,10 +599,13 @@ class Device:
         return self.module.hash["NAME"]
 
     async def define(self):
+        _devices[self.domain, self.key] = self
         self._task = self.module.create_async_task(self._attach())
         return None
 
     async def undefine(self):
+        if _devices.get((self.domain, self.key)) is self:
+            del _devices[self.domain, self.key]
         if self._entry is not None and self._entry["fhem"] is self:
             self._entry["fhem"] = None
 
@@ -592,6 +631,16 @@ class Device:
             await asyncio.sleep(1)
         self._entry = entry
         await self._write(list(entry["device"].entities.values()))
+
+    def detach(self):
+        """The integration was deleted or defined again"""
+        if not self.module.undefined:
+            self._task = self.module.create_async_task(self._detach())
+
+    async def _detach(self):
+        await self._write(list(self._entry["device"].entities.values()))
+        self._entry = None
+        await self._attach()
 
     def changed(self, entity=None):
         """The state of entity changed, None: something about the device"""

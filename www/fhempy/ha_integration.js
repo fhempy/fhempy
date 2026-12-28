@@ -20,20 +20,29 @@ function fhempyHaCss(id) {
     "#fhempyHa .hi-b{border:1px solid var(--md-outline,#C9CED6);background:var(--md-surface,#fff);color:var(--md-on-surface,#1C2128);border-radius:10px;min-height:42px;padding:8px 16px;font:inherit;font-weight:600;cursor:pointer;margin:0 8px 0 0}" +
     "#fhempyHa .hi-b.p{background:var(--md-primary,#2F6DB0);border-color:var(--md-primary,#2F6DB0);color:var(--md-on-primary,#fff)}" +
     ".hi-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--md-outline-variant,#EEF0F3);flex-wrap:wrap}.hi-row:first-of-type{border-top:0}.hi-row .g{flex:1;min-width:150px}.hi-row small{display:block;color:var(--md-on-surface-variant,#69717D)}" +
-    ".hi-msg{background:#FDE8E6;color:#8C1D13;border-radius:10px;padding:10px 12px;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}.hi-row:last-child{padding-bottom:0}.hi-note{color:var(--md-on-surface-variant,#69717D);font-size:13px;margin:4px 0 0}" +
+    ".hi-msg{background:#FDE8E6;color:#8C1D13;border-radius:10px;padding:10px 12px;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}.hi-row:last-child{padding-bottom:0}.hi-list{max-height:60vh;overflow-y:auto;padding-right:6px}.hi-group{font-weight:600;font-size:13px;color:var(--md-on-surface-variant,#69717D);margin:18px 0 2px}.hi-group:first-child{margin-top:0}.hi-note{color:var(--md-on-surface-variant,#69717D);font-size:13px;margin:4px 0 0}" +
     // in the Fresh UI the page already stands in a card
     "html.fhth #fhempyHa{background:none;padding:0;margin:0;max-width:none}html.fhth .hi-card{background:var(--md-low)}html.fhth-dark .hi-state.ok{background:#1E3B28;color:#9BD8AE}" +
     "html.fhth-dark .hi-msg,html.fhth-dark .hi-state.bad{background:#5C1D18;color:#F9DEDC}" +
     "</style>").replace(/#?fhempyHa(?=[ .{C*])/g, function (m) { return m.replace("fhempyHa", id); }));
 }
-// value of a parameter in the address, it is only used once
+// Value of a parameter in the address, a reload of the page doesn't use it again.
+// The Fresh UI may build the same page twice: it stays until fhempyHaDone().
+var fhempyHaParams = window.fhempyHaParams || {};
 function fhempyHaParam(name) {
   "use strict";
   var url = new URL(location.href), value = url.searchParams.get(name);
-  if (value === null) return null;
-  url.searchParams.delete(name);
-  history.replaceState(history.state, "", url.href);
-  return value;
+  if (value !== null) {
+    url.searchParams.delete(name);
+    history.replaceState(history.state, "", url.href);
+    fhempyHaParams[name] = { value: value, device: url.searchParams.get("detail") };
+  }
+  var param = fhempyHaParams[name];
+  return param && param.device === url.searchParams.get("detail") ? param.value : null;
+}
+function fhempyHaDone() {
+  "use strict";
+  fhempyHaParams = {};
 }
 function fhempyHa(device) {
   "use strict";
@@ -247,6 +256,7 @@ function fhempyHa(device) {
         if (dialog && dialog.type === "progress" && data.dialog && data.dialog.flow_id === dialog.flow_id) dialog = data.dialog;
         if (autoStart && data.state === "setup required") {
           autoStart = false;
+          fhempyHaDone();
           send({ action: "start" });
           return;
         }
@@ -295,14 +305,27 @@ function fhempyHaOverview(device) {
   "use strict";
   var TEXTS = {
     title: ["Home-Assistant-Integrationen", "Home Assistant integrations"],
-    intro: ["Geräte dieser Hersteller laufen direkt in FHEM, ohne Home Assistant.", "Devices of these brands run directly in FHEM, without Home Assistant."],
+    intro: ["{0} Integrationen können direkt in FHEM laufen, ohne Home Assistant.", "{0} integrations can run directly in FHEM, without Home Assistant."],
+    search: ["Hersteller oder Gerät suchen", "Search a brand or device"],
+    mine: ["In FHEM", "In FHEM"],
+    tested: ["Mit fhempy getestet", "Tested with fhempy"],
+    others: ["Weitere, noch nicht mit fhempy getestet", "More, not tested with fhempy yet"],
+    blocked: ["Nur in Home Assistant möglich", "Only possible in Home Assistant"],
+    nothing: ["Nichts gefunden.", "Nothing found."],
+    untested: ["Diese Integration ist mit fhempy noch nicht getestet. Du kannst sie jederzeit wieder löschen.", "This integration was not tested with fhempy yet. You can delete it at any time."],
+    whyLogin: ["Die Anmeldung läuft über einen Dienst, den nur Home Assistant hat.", "The login needs a service only Home Assistant has."],
+    whyWeb: ["Der Hersteller schickt die Daten an eine öffentliche Adresse von Home Assistant.", "The manufacturer sends the data to a public address of Home Assistant."],
+    whyBluetooth: ["Braucht das Bluetooth von Home Assistant.", "Needs the Bluetooth of Home Assistant."],
+    whyPart: ["Braucht einen Teil von Home Assistant, den fhempy nicht hat.", "Needs a part of Home Assistant fhempy doesn't have."],
+    whyNothing: ["Liefert nichts, was FHEM anzeigen oder schalten kann.", "Offers nothing FHEM can show or switch."],
+    whyHelper: ["Rechnet nur mit Werten in Home Assistant.", "Only calculates with values in Home Assistant."],
     add: ["Hinzufügen", "Add"],
     open: ["Öffnen", "Open"],
     cancel: ["Abbrechen", "Cancel"],
     ask: ["{0} zu FHEM hinzufügen?", "Add {0} to FHEM?"],
     askText: ["fhempy lädt die Integration herunter, danach beginnt die Einrichtung.", "fhempy downloads the integration, then the setup starts."],
     have: ["{0} ist schon in FHEM.", "{0} is already in FHEM."],
-    unknown: ["{0} gibt es hier noch nicht. Angeboten wird nur, was mit fhempy getestet ist.", "{0} is not available here yet. Only what was tested with fhempy is offered."],
+    unknown: ["{0} gibt es hier nicht.", "{0} is not available here."],
     other: ["Dieser Button gehört zu einer Funktion, die es nur in Home Assistant gibt.", "This button belongs to a function only Home Assistant has."],
     my: ["Buttons „Add integration to my Home Assistant“", "“Add integration to my Home Assistant” buttons"],
     myText: ["Viele Webseiten haben diesen Button. Er kann direkt hierher führen.", "Many web pages have this button. It can lead right here."],
@@ -316,7 +339,7 @@ function fhempyHaOverview(device) {
   };
   var CHANGE_URL = "https://my.home-assistant.io/redirect/_change/?redirect=config_flow_start%2F%3Fdomain%3Dwled";
   var api = fhempyPageApi(device), esc = fhempyHaEsc;
-  var root = $("#fhempyHaOverview"), lang = api.lang, data = null, error = "";
+  var root = $("#fhempyHaOverview"), lang = api.lang, data = null, catalog = null, query = "", error = "";
   var link = fhempyHaParam("ha_my"), wanted = fhempyHaParam("domain") || fhempyHaParam("brand") || "";
   if (link && !/^(config_flow_start|integration|brand)$/.test(link)) wanted = "";
 
@@ -324,14 +347,19 @@ function fhempyHaOverview(device) {
   function button(what, text, primary, domain) {
     return '<button type="button" class="hi-b' + (primary ? " p" : "") + '" data-do="' + what + '" data-domain="' + esc(domain) + '">' + esc(text) + "</button>";
   }
-  function find(domain) { return data.integrations.filter(function (i) { return i.domain === domain; })[0]; }
+  function find(domain) {
+    var info = Object.prototype.hasOwnProperty.call(catalog, domain) && catalog[domain];
+    return info ? { domain: domain, title: info.title, tested: info.tested, blocked: info.blocked, device: data.devices[domain] } : null;
+  }
+  function why(i) { return t("why" + i.blocked.charAt(0).toUpperCase() + i.blocked.slice(1)); }
   function linkHtml() {
     if (!link) return "";
     var known = wanted && find(wanted), body;
     if (!wanted) body = "<p>" + t("other") + "</p>" + button("cancel", "OK");
     else if (!known) body = "<p>" + t("unknown", "<b>" + esc(wanted) + "</b>") + "</p>" + button("cancel", "OK");
+    else if (known.blocked) body = "<h3>" + esc(known.title) + "</h3><p>" + why(known) + "</p>" + button("cancel", "OK");
     else if (known.device) body = "<h3>" + t("have", esc(known.title)) + "</h3>" + button("open", t("open"), true, wanted) + button("cancel", t("cancel"));
-    else body = "<h3>" + t("ask", esc(known.title)) + "</h3><p>" + t("askText") + "</p>" + button("add", t("add"), true, wanted) + button("cancel", t("cancel"));
+    else body = "<h3>" + t("ask", esc(known.title)) + "</h3><p>" + t("askText") + (known.tested ? "" : " " + t("untested")) + "</p>" + button("add", t("add"), true, wanted) + button("cancel", t("cancel"));
     return '<div class="hi-card hi-ask">' + body + "</div>";
   }
   function has(state) { return Object.keys(data.web).some(function (n) { return data.web[n] === state; }); }
@@ -347,20 +375,55 @@ function fhempyHaOverview(device) {
     }
     return '<div class="hi-card">' + body + "</div>";
   }
+  // words may stand in any order, "tv samsung" finds Samsung Smart TV
+  function matches(i) {
+    var text = (i.title + " " + i.domain).toLowerCase();
+    return query.toLowerCase().split(/\s+/).every(function (word) { return text.indexOf(word) >= 0; });
+  }
+  function rowHtml(i) {
+    return '<div class="hi-row"><div class="g"><b>' + esc(i.title) + "</b>" + (i.blocked ? "<small>" + why(i) + "</small>" : "") + "</div>" +
+      (i.blocked ? "" : i.device ? button("open", t("open"), false, i.domain) : button("add", t("add"), true, i.domain)) + "</div>";
+  }
+  function listHtml() {
+    var groups = { mine: [], tested: [], others: [], blocked: [] };
+    Object.keys(catalog).map(find).filter(matches).sort(function (a, b) {
+      return a.title.localeCompare(b.title, lang);
+    }).forEach(function (i) {
+      groups[i.device ? "mine" : i.blocked ? "blocked" : i.tested ? "tested" : "others"].push(i);
+    });
+    // the reason only helps who looks for it
+    if (!query) groups.blocked = [];
+    return Object.keys(groups).map(function (key) {
+      if (!groups[key].length) return "";
+      return '<div class="hi-group">' + t(key) + " (" + groups[key].length + ")</div>" + groups[key].map(rowHtml).join("");
+    }).join("") || "<p>" + t("nothing") + "</p>";
+  }
   function render() {
+    var count = Object.keys(catalog).filter(function (d) { return !catalog[d].blocked; }).length;
+    var top = root.find(".hi-list").scrollTop();
     root.html('<div class="hi-head"><h2>' + t("title") + "</h2></div>" +
       (error ? '<div class="hi-msg">' + esc(error) + "</div>" : "") + linkHtml() +
-      '<div class="hi-card"><p>' + t("intro") + "</p>" + data.integrations.map(function (i) {
-        return '<div class="hi-row"><div class="g"><b>' + esc(i.title) + "</b></div>" +
-          (i.device ? button("open", t("open"), false, i.domain) : button("add", t("add"), true, i.domain)) + "</div>";
-      }).join("") + "</div>" + myHtml() + '<p class="hi-note">' + t("note") + "</p>").removeClass("busy");
+      '<div class="hi-card"><p>' + t("intro", count) + '</p><div class="hi-f"><input type="search" class="hi-search" placeholder="' + esc(t("search")) + '" aria-label="' + esc(t("search")) + '" value="' + esc(query) + '"></div>' +
+      '<div class="hi-list">' + listHtml() + "</div></div>" + myHtml() + '<p class="hi-note">' + t("note") + "</p>").removeClass("busy");
+    root.find(".hi-list").scrollTop(top || 0);
   }
+  root.on("input", ".hi-search", function () {
+    query = $(this).val().trim();
+    root.find(".hi-list").html(listHtml()).scrollTop(0);
+  });
+  // FHEMWEB's page is a form
+  root.on("keydown", ".hi-search", function (ev) { if (ev.which === 13) ev.preventDefault(); });
   function load(then) {
     api.call("get " + device + " status", function (answer) {
       if (answer.error) { root.removeClass("busy").html('<div class="hi-msg">' + esc(answer.error) + "</div>"); return; }
       data = answer;
       lang = api.lang = data.lang;
-      then();
+      if (catalog) { then(); return; }
+      api.call("get " + device + " catalog", function (all) {
+        if (all.error) { root.removeClass("busy").html('<div class="hi-msg">' + esc(all.error) + "</div>"); return; }
+        catalog = all;
+        then();
+      });
     });
   }
   function show(domain, added) {
@@ -397,7 +460,7 @@ function fhempyHaOverview(device) {
         return true;
       });
     } else if (what === "open") show(domain, false);
-    else if (what === "cancel") { link = null; render(); }
+    else if (what === "cancel") { link = null; fhempyHaDone(); render(); }
     else if (what === "copy") copy();
     else set("my_button " + what, function () { return has(what); });
   });

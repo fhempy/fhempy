@@ -1,15 +1,19 @@
-"""Downloads what an integration needs, everything below .fhempy/ha.
+"""Downloads what the integrations need, everything below .fhempy/ha.
 
-- src-<version>: files of the official Home Assistant package on PyPI, only
-  the interface, the entity platforms and the integrations of catalog.json.
-  The version is fixed, it is the one fhempy was tested with.
-- <domain>/venv: Python environment with the libraries of the integration, in
-  the versions Home Assistant uses. Home Assistant needs a newer Python than
-  fhempy, uv downloads it if the system doesn't have it.
+- homeassistant-<version>.whl: the official Home Assistant package of PyPI. The
+  version is fixed, catalog.json (tools/ha_catalog.py) belongs to it.
+- src-<version>: files of this package, only the interface, the entity platforms
+  and the added integrations.
+- venv: Python environment with the libraries of all added integrations, in the
+  versions Home Assistant uses. Home Assistant needs a newer Python than fhempy,
+  uv downloads it if the system doesn't have it.
+- config: settings and logins, written by Home Assistant's code.
+- <domain>: what fhempy itself remembers about an integration.
 """
 
 import asyncio
 import functools
+import glob
 import hashlib
 import json
 import os
@@ -22,6 +26,7 @@ import aiohttp
 
 from .. import pkg_installer, utils
 from ..core import low_priority
+from ..home_organizer.home_organizer import write_file
 
 HA_VERSION = "2026.12.3"
 WHEEL_URL = (
@@ -66,6 +71,7 @@ ENTITY_PLATFORMS = (
     "button",
     "climate",
     "cover",
+    "device_tracker",
     "event",
     "fan",
     "humidifier",
@@ -76,6 +82,7 @@ ENTITY_PLATFORMS = (
     "media_player",
     "number",
     "remote",
+    "scene",
     "select",
     "sensor",
     "siren",
@@ -95,16 +102,30 @@ _CORE_FILES = re.compile(
 )
 
 
+# one integration after the other
+_lock = asyncio.Lock()
+
+
 class InstallError(Exception):
     """The text is for the user."""
 
 
 @functools.cache
 def catalog():
-    """{domain: {"title": ...}} of the integrations fhempy was tested with"""
+    """All integrations of Home Assistant with a setup dialog:
+    {domain: {"title": ..., "tested": True, "needs": other integrations it uses,
+    "blocked": why it can't run here}}"""
     path = os.path.join(os.path.dirname(__file__), "catalog.json")
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def is_offered(domain):
+    return domain in catalog() and "blocked" not in catalog()[domain]
+
+
+def _with_needs(domain):
+    return {domain, *catalog()[domain].get("needs", ())}
 
 
 def base_dir():
@@ -115,42 +136,54 @@ def src_dir():
     return os.path.join(base_dir(), f"src-{HA_VERSION}")
 
 
+def _wheel_path():
+    return os.path.join(base_dir(), f"homeassistant-{HA_VERSION}.whl")
+
+
 def domain_dir(domain):
     return os.path.join(base_dir(), domain)
 
 
-def python_path(domain):
-    return os.path.join(domain_dir(domain), "venv", "bin", "python")
+def config_dir():
+    """Settings and logins of all integrations"""
+    return os.path.join(base_dir(), "config")
 
 
-def _wanted(name, domains):
-    if _CORE_FILES.match(name):
-        return True
+def _venv_dir():
+    return os.path.join(base_dir(), "venv")
+
+
+def python_path():
+    return os.path.join(_venv_dir(), "bin", "python")
+
+
+def _is_wanted(name, domains):
     parts = name.split("/")
     return (
         len(parts) > 3
         and parts[:2] == ["homeassistant", "components"]
         and parts[2] in domains
+        and name.endswith((".py", ".json"))
         # translations: the languages of the dialogs
         and (parts[3] != "translations" or parts[-1] in ("de.json", "en.json"))
     )
 
 
 def _extract(wheel, target, domains):
-    """The needed files of the wheel, complete or not at all"""
-    tmp = target + ".tmp"
-    pins = []
-    shutil.rmtree(tmp, ignore_errors=True)
+    """Adds the files of the integrations, with the first ones also the core"""
+    info = _installed_info(target)
+    missing = set(domains) - set(info.get("domains", ()))
     with zipfile.ZipFile(wheel) as archive:
         for name in archive.namelist():
-            if ".." not in name.split("/") and _wanted(name, domains):
-                archive.extract(name, tmp)
+            if ".." in name.split("/"):
+                continue
+            if _is_wanted(name, missing) or (not info and _CORE_FILES.match(name)):
+                archive.extract(name, target)
             elif name.endswith(".dist-info/METADATA"):
                 pins = _pins(archive.read(name).decode("utf-8"))
-        with open(os.path.join(tmp, "installed.json"), "w", encoding="utf-8") as f:
-            json.dump({"domains": sorted(domains), "pins": pins}, f)
-    shutil.rmtree(target, ignore_errors=True)
-    os.replace(tmp, target)
+    # last, so that an interrupted installation starts again
+    done = {"domains": sorted({*info.get("domains", ()), *domains}), "pins": pins}
+    write_file(os.path.join(target, "installed.json"), json.dumps(done))
 
 
 def _pins(metadata):
@@ -163,18 +196,24 @@ def _pins(metadata):
     return pins
 
 
-def _installed_info():
+def _installed_info(target):
     try:
-        with open(os.path.join(src_dir(), "installed.json"), encoding="utf-8") as f:
+        with open(os.path.join(target, "installed.json"), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
 
 
 def _remove_old_versions():
+    current = (os.path.basename(src_dir()), os.path.basename(_wheel_path()))
     for entry in os.listdir(base_dir()):
-        if entry.startswith("src-") and entry != os.path.basename(src_dir()):
-            shutil.rmtree(os.path.join(base_dir(), entry), ignore_errors=True)
+        path = os.path.join(base_dir(), entry)
+        if entry in current:
+            continue
+        if entry.startswith("src-"):
+            shutil.rmtree(path, ignore_errors=True)
+        elif entry.endswith(".whl"):
+            _remove(path)
 
 
 async def _download(url, path):
@@ -192,36 +231,43 @@ async def _download(url, path):
     return digest.hexdigest()
 
 
-_src_lock = asyncio.Lock()
-
-
-async def install_src(progress):
-    """Files of Home Assistant, shared by all integrations"""
-    async with _src_lock:
-        domains = set(ENTITY_PLATFORMS) | set(catalog())
-        info = await utils.run_blocking(functools.partial(_installed_info))
-        if set(info.get("domains", ())) == domains:
-            return info
+async def _install_src(domain, progress):
+    """Files of Home Assistant, returns its requirements for the kernel"""
+    installed = await utils.run_blocking(functools.partial(_installed_reqs))
+    domains = set(ENTITY_PLATFORMS)
+    for name in {domain, *filter(is_offered, installed)}:
+        domains |= _with_needs(name)
+    info = await utils.run_blocking(functools.partial(_installed_info, src_dir()))
+    if domains <= set(info.get("domains", ())):
+        return info["pins"]
+    if not await utils.run_blocking(functools.partial(os.path.isfile, _wheel_path())):
         await progress("downloading")
+        await _download_wheel()
+    try:
         await utils.run_blocking(
-            functools.partial(os.makedirs, base_dir(), exist_ok=True)
+            functools.partial(_extract, _wheel_path(), src_dir(), domains)
         )
-        fd, wheel = tempfile.mkstemp(dir=base_dir(), suffix=".whl")
-        os.close(fd)
-        try:
-            digest = await _download(WHEEL_URL, wheel)
-            if digest != WHEEL_SHA256:
-                raise InstallError("Download of Home Assistant is damaged")
-            await utils.run_blocking(
-                functools.partial(_extract, wheel, src_dir(), domains)
-            )
-            await utils.run_blocking(functools.partial(_remove_old_versions))
-        except (OSError, aiohttp.ClientError, asyncio.TimeoutError) as err:
-            text = utils.describe_exception(err)
-            raise InstallError(f"Download of Home Assistant failed: {text}") from err
-        finally:
-            await utils.run_blocking(functools.partial(_remove, wheel))
-        return await utils.run_blocking(functools.partial(_installed_info))
+    except zipfile.BadZipFile:
+        await utils.run_blocking(functools.partial(_remove, _wheel_path()))
+        raise InstallError("Download of Home Assistant is damaged") from None
+    info = await utils.run_blocking(functools.partial(_installed_info, src_dir()))
+    return info["pins"]
+
+
+async def _download_wheel():
+    await utils.run_blocking(functools.partial(os.makedirs, base_dir(), exist_ok=True))
+    fd, tmp = tempfile.mkstemp(dir=base_dir(), suffix=".whl")
+    os.close(fd)
+    try:
+        if await _download(WHEEL_URL, tmp) != WHEEL_SHA256:
+            raise InstallError("Download of Home Assistant is damaged")
+        await utils.run_blocking(functools.partial(os.replace, tmp, _wheel_path()))
+        await utils.run_blocking(functools.partial(_remove_old_versions))
+    except (OSError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+        text = utils.describe_exception(err)
+        raise InstallError(f"Download of Home Assistant failed: {text}") from err
+    finally:
+        await utils.run_blocking(functools.partial(_remove, tmp))
 
 
 def _remove(path):
@@ -231,9 +277,47 @@ def _remove(path):
         pass
 
 
-def uninstall(domain):
-    """Everything of the integration, also its settings and logins"""
+async def uninstall(domain, running):
+    """The integration was deleted, the last one takes everything of Home
+    Assistant with it. running: the process of the others
+    removed the logins already, and its files must not be changed."""
+    async with _lock:
+        await utils.run_blocking(functools.partial(_uninstall, domain, running))
+
+
+def _uninstall(domain, running):
     shutil.rmtree(domain_dir(domain), ignore_errors=True)
+    reqs = _installed_reqs()
+    reqs.pop(domain, None)
+    if reqs:
+        if not running:
+            _remove_entries(domain)
+        _remove_files(domain)
+        _write_marker(reqs)
+        return
+    shutil.rmtree(base_dir(), ignore_errors=True)
+
+
+def _storage_dir():
+    return os.path.join(config_dir(), ".storage")
+
+
+def _remove_entries(domain):
+    path = os.path.join(_storage_dir(), "core.config_entries")
+    try:
+        with open(path, encoding="utf-8") as f:
+            content = json.load(f)
+        entries = content["data"]["entries"]
+    except (OSError, ValueError, KeyError):
+        return
+    content["data"]["entries"] = [e for e in entries if e.get("domain") != domain]
+    write_file(path, json.dumps(content))
+
+
+def _remove_files(domain):
+    """e.g. certificates, integrations don't always remove them"""
+    for path in glob.glob(os.path.join(_storage_dir(), glob.escape(domain) + "*")):
+        shutil.rmtree(path) if os.path.isdir(path) else _remove(path)
 
 
 async def _run(args):
@@ -256,61 +340,80 @@ async def _run(args):
 
 
 def _requirements(domain, pins):
-    path = os.path.join(
-        src_dir(), "homeassistant", "components", domain, "manifest.json"
-    )
-    with open(path, encoding="utf-8") as f:
-        return list(pins) + json.load(f).get("requirements", [])
+    folder = os.path.join(src_dir(), "homeassistant", "components")
+    reqs = list(pins)
+    for name in sorted(_with_needs(domain)):
+        path = os.path.join(folder, name, "manifest.json")
+        with open(path, encoding="utf-8") as f:
+            reqs += json.load(f).get("requirements", [])
+    return reqs
 
 
-def _marker(domain):
-    return os.path.join(domain_dir(domain), "requirements.json")
+def _marker():
+    return os.path.join(_venv_dir(), "requirements.json")
 
 
-def _is_installed(domain, reqs):
-    if not os.path.isfile(python_path(domain)):
-        return False
+def _installed_reqs():
+    """{integration: its requirements} of the environment"""
+    if not os.path.isfile(python_path()):
+        return {}
     try:
-        with open(_marker(domain), encoding="utf-8") as f:
-            return json.load(f) == reqs
+        with open(_marker(), encoding="utf-8") as f:
+            return json.load(f)
     except (OSError, ValueError):
-        return False
+        return {}
 
 
-def _write_marker(domain, reqs):
-    with open(_marker(domain), "w", encoding="utf-8") as f:
-        json.dump(reqs, f)
+def _write_marker(reqs):
+    write_file(_marker(), json.dumps(reqs))
+
+
+def _packages():
+    """Installed libraries with their versions"""
+    path = os.path.join(_venv_dir(), "lib", "python*", "site-packages", "*.dist-info")
+    return set(glob.glob(path))
 
 
 async def install(domain, progress):
     """Makes the integration ready to start, quick if nothing is missing.
-    progress: async function, called with downloading or installing"""
-    info = await install_src(progress)
-    reqs = await utils.run_blocking(
-        functools.partial(_requirements, domain, info["pins"])
-    )
-    if await utils.run_blocking(functools.partial(_is_installed, domain, reqs)):
-        return
+    progress: async function, called with downloading or installing.
+    Returns True if a library changed which a running process may use."""
+    async with _lock:
+        pins = await _install_src(domain, progress)
+        return await _install_libraries(domain, pins, progress)
+
+
+async def _install_libraries(domain, pins, progress):
+    installed = await utils.run_blocking(functools.partial(_installed_reqs))
+    # a new version of Home Assistant may not have all of them any more
+    names = {domain, *filter(is_offered, installed)}
+    # together with the others, so that uv finds versions which fit all
+    wanted = {
+        name: await utils.run_blocking(functools.partial(_requirements, name, pins))
+        for name in names
+    }
+    if installed == wanted:
+        return False
     uv = await utils.run_blocking(functools.partial(pkg_installer.find_uv))
     if uv is None:
         raise InstallError(
             "uv is missing, integrations of Home Assistant need fhempy with uv"
         )
     await progress("installing")
-    # settings and logins of the integration
     await utils.run_blocking(
-        functools.partial(
-            os.makedirs, os.path.join(domain_dir(domain), "config"), 0o700, True
-        )
+        functools.partial(os.makedirs, config_dir(), 0o700, exist_ok=True)
     )
-    venv = os.path.join(domain_dir(domain), "venv")
-    await _run([uv, "venv", "--quiet", "--clear", "--python", PYTHON, venv])
+    if not installed:
+        await _run([uv, "venv", "--quiet", "--clear", "--python", PYTHON, _venv_dir()])
+    before = await utils.run_blocking(functools.partial(_packages))
     constraints = os.path.join(src_dir(), "homeassistant", "package_constraints.txt")
     await _run(
-        [uv, "pip", "install", "--quiet", "--python", python_path(domain)]
+        [uv, "pip", "install", "--quiet", "--python", python_path()]
         + pkg_installer.UV_COMPILE_ARGS
         + ["--constraint", constraints]
-        + reqs
+        + sorted({req for reqs in wanted.values() for req in reqs})
         + pkg_installer.uv_index_args()
     )
-    await utils.run_blocking(functools.partial(_write_marker, domain, reqs))
+    await utils.run_blocking(functools.partial(_write_marker, wanted))
+    after = await utils.run_blocking(functools.partial(_packages))
+    return not before <= after

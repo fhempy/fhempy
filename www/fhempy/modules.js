@@ -10,6 +10,8 @@
  * module directly with prefilled parameters (used by autodiscovery).
  * "New & updated" lists the modules added or changed most recently with their
  * release notes (modules_news.json, built from CHANGELOG.md by manifest2modules.py).
+ * "Home Assistant" lists the integrations module ha_integration can run
+ * (ha_catalog.json, also from manifest2modules.py), its page does the rest.
  * German or English like attr global language.
  */
 (function () {
@@ -21,7 +23,9 @@
   var T = {
     EN: {
       title: "Install fhempy modules", loading: "Loading modules...",
-      loadError: "The module list could not be loaded: ", all: "All", news: "New & updated",
+      loadError: "The module list could not be loaded: ", all: "All", news: "New & updated", ha: "Home Assistant",
+      haHint: "{n} integrations of Home Assistant which can run directly in FHEM, without Home Assistant.",
+      haTested: "Tested with fhempy", haUntested: "Not tested with fhempy yet",
       popular: "Popular", home: "Smart home", energy: "Energy & solar", cars: "Cars", bt: "Bluetooth",
       media: "Media", presence: "Presence & discovery", tools: "Information & tools",
       search: "Search {n} modules, e.g. tuya, weather, car...", devices: "{n} devices",
@@ -44,7 +48,9 @@
     },
     DE: {
       title: "fhempy-Module installieren", loading: "Module werden geladen...",
-      loadError: "Die Modulliste konnte nicht geladen werden: ", all: "Alle", news: "Neu & aktualisiert",
+      loadError: "Die Modulliste konnte nicht geladen werden: ", all: "Alle", news: "Neu & aktualisiert", ha: "Home Assistant",
+      haHint: "{n} Integrationen von Home Assistant, die direkt in FHEM laufen können, ohne Home Assistant.",
+      haTested: "Mit fhempy getestet", haUntested: "Noch nicht mit fhempy getestet",
       popular: "Beliebt", home: "Smart Home", energy: "Energie & Solar", cars: "Autos", bt: "Bluetooth",
       media: "Medien", presence: "Anwesenheit & Suche", tools: "Informationen & Werkzeuge",
       search: "{n} Module durchsuchen, z.B. tuya, Wetter, Auto...", devices: "{n} Geräte",
@@ -101,6 +107,8 @@
   /* modules_news.json: [{id, version, date, new, added: {version, date}, changes: [...]}] */
   var news = [];
   var newsById = {};
+  /* ha_catalog.json: [[integration, title, 1 if tested]] */
+  var haList = [];
   /* modules new within this many days get a "New" label on their tile */
   var NEW_DAYS = 60;
 
@@ -256,9 +264,57 @@
     $("#fhempyModules .fmList").html(html).scrollTop(0);
   }
 
+  function haMatches(i) {
+    var text = (i[0] + " " + i[1]).toLowerCase();
+    return view.search.toLowerCase().split(/\s+/).every(function (word) { return text.indexOf(word) >= 0; });
+  }
+
+  function haSection() {
+    /* tested ones first, the list is sorted by title */
+    var list = haList.filter(haMatches).sort(function (a, b) { return b[2] - a[2]; });
+    if (!list.length) return "";
+    return '<div class="fmCat">🧩 ' + esc(t("ha")) + '</div><div class="fmGrid">' + list.map(function (i) {
+      return '<div class="fmTile" data-ha="' + i[0] + '"><span class="fmLogo">🧩</span><div style="min-width:0"><div class="fmTitle">' +
+        esc(i[1]) + '</div><div class="fmDesc">' + esc(t(i[2] ? "haTested" : "haUntested")) + "</div></div></div>";
+    }).join("") + "</div>";
+  }
+
+  /* a new device has its page when fhempy answers */
+  function waitForHa(name, done, tries) {
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("get " + name + " status") + "&XHR=1", function (r) {
+      if (tries && !/^\s*\{/.test(r || "")) setTimeout(function () { waitForHa(name, done, tries - 1); }, 500);
+      else done();
+    });
+  }
+
+  /* the page of ha_integration asks before it installs anything */
+  function openHa(domain) {
+    $("#fhempyModules").html('<div class="fmEmpty">' + esc(t("settingUp")) + "</div>");
+    buttons([{ text: t("close"), click: close }]);
+    var find = '{join(",", grep { $defs{$_} } devspec2array("TYPE=fhempy:FILTER=DEF=ha_integration"))}';
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(find) + "&XHR=1", function (r) {
+      var name = (r || "").trim().split(",")[0];
+      var show = function () {
+        location.href = FW_root + "?detail=" + encodeURIComponent(name) + "&ha_my=config_flow_start&domain=" + encodeURIComponent(domain);
+      };
+      if (name) { show(); return; }
+      name = freeName(byId.ha_integration.name);
+      FW_cmd(FW_root + "?cmd=" + encodeURIComponent("define " + name + " fhempy ha_integration") + "&XHR=1", function (error) {
+        error = (error || "").trim();
+        if (error) $("#fhempyModules").html('<div class="fmError">' + esc(error) + "</div>");
+        else waitForHa(name, show, 20);
+      });
+    });
+  }
+
   function renderList() {
     if (view.cat == "news") {
       renderNews();
+      return;
+    }
+    if (view.cat == "ha") {
+      $("#fhempyModules .fmList").html('<div class="fmHint">' + esc(t("haHint", { n: haList.length })) + "</div>" +
+        (haSection() || '<div class="fmEmpty">' + esc(t("notFound", { s: view.search })) + "</div>")).scrollTop(0);
       return;
     }
     var html = "";
@@ -279,7 +335,10 @@
       }
       section(c, modules.filter(function (m) { return (byCat[m.category] ? m.category : "tools") == c.id; }));
     });
-    if (!shown) html = '<div class="fmEmpty">' + esc(t("notFound", { s: view.search })) +
+    /* hundreds of them, without a search they have their own view */
+    var ha = view.cat == "all" && view.search ? haSection() : "";
+    html += ha;
+    if (!shown && !ha) html = '<div class="fmEmpty">' + esc(t("notFound", { s: view.search })) +
       ' <a href="https://github.com/fhempy/fhempy#-modules" target="_blank">' + esc(t("allOnGithub")) + "</a></div>";
     $("#fhempyModules .fmList").html(html).scrollTop(0);
   }
@@ -289,7 +348,8 @@
       (news.length ? '<span class="fmChip" data-cat="news">🆕 ' + esc(t("news")) + "</span>" : "") +
       categories.map(function (c) {
         return '<span class="fmChip" data-cat="' + c.id + '">' + c.icon + " " + esc(t(c.id)) + "</span>";
-      }).join("");
+      }).join("") +
+      (haList.length ? '<span class="fmChip" data-cat="ha">🧩 ' + esc(t("ha")) + "</span>" : "");
     $("#fhempyModules").html(
       '<div class="fmTop"><input class="fmSearch" type="search" placeholder="🔍 ' +
       esc(t("search", { n: modules.length })) + '" value="' + esc(view.search) + '"></div>' +
@@ -307,7 +367,8 @@
       renderList();
     });
     $("#fhempyModules .fmList").on("click", ".fmTile", function () {
-      renderDetail(byId[$(this).data("id")]);
+      if ($(this).is("[data-ha]")) openHa($(this).attr("data-ha"));
+      else renderDetail(byId[$(this).data("id")]);
     });
     buttons([{ text: t("close"), click: close }]);
   }
@@ -517,6 +578,12 @@
         newsById = {};
         news.forEach(function (n) { newsById[n.id] = n; });
       })
+      .always(function () { loadHa(cb); });
+  }
+
+  function loadHa(cb) {
+    $.ajax({ url: base + "ha_catalog.json", dataType: "json", cache: false })
+      .done(function (list) { haList = byId.ha_integration && $.isArray(list) ? list : []; })
       .always(function () { cb(); });
   }
 

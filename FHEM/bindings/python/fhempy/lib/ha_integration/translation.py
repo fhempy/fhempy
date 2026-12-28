@@ -570,6 +570,8 @@ def _simple(domain, attrs):
         return Command("turn_{value}", _switch_value, "on,off,toggle")
     if domain == "button":
         return Command("press")
+    if domain == "scene":
+        return Command("turn_on")
     if domain == "number":
         return _number(
             "set_value",

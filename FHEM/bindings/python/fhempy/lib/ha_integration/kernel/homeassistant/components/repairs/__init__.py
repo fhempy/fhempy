@@ -2,6 +2,8 @@
 
 from homeassistant import data_entry_flow
 
+RepairsFlowResult = data_entry_flow.FlowResult
+
 
 class RepairsFlow(data_entry_flow.FlowHandler):
     """Base class of repair dialogs."""

@@ -2,13 +2,22 @@
 
 Runs integrations of Home Assistant directly in FHEM, without a Home Assistant installation: their devices become FHEM devices, their values readings and their functions set commands.
 
-This is not an official product of Home Assistant. Only the integrations in the list are offered, they were tested with fhempy. HACS and custom integrations are not supported.
+This is not an official product of Home Assistant. HACS and custom integrations are not supported.
 
 ```
 define home_assistant fhempy ha_integration
 ```
 
-The page of the device lists the integrations. *Add* downloads one, then its setup dialog opens on the page. The devices appear in FHEM by themselves.
+The page of the device lists the integrations, the module installer has them in its category *Home Assistant*. *Add* downloads one, then its setup dialog opens on the page. The devices appear in FHEM by themselves.
+
+More than 600 of about 1000 integrations with a setup dialog can run. The search also shows the others and why they can't:
+
+* The login needs a service only Home Assistant has (OAuth with an application of Home Assistant), e.g. Netatmo.
+* The manufacturer sends the data to a public address of Home Assistant (webhook).
+* They need the Bluetooth, MQTT, Modbus or cameras of Home Assistant.
+* They only have calendars, notifications, voice assistants or calculate with other values.
+
+These were tested with fhempy and simulated devices, all others are marked as not tested:
 
 | Integration | Devices |
 |---|---|
@@ -34,9 +43,10 @@ The page always asks before it adds something. If the integration of the button 
 
 ## Requirements
 
-* About 70 to 110 MB of memory for each integration, each one runs in a process of its own.
+* About 100 MB of memory for the first integration, all of them share one process. Each further one needs about 3 to 20 MB.
+* About 350 MB of disk space.
 * Home Assistant needs Python 3.14, it is downloaded by itself if the system doesn't have it.
-* The original files of a fixed Home Assistant version and the libraries come from PyPI and are stored in `.fhempy/ha`. Logins are stored there too (`.fhempy/ha/<integration>/config`).
+* The original files of a fixed Home Assistant version and the libraries come from PyPI and are stored in `.fhempy/ha`. Logins are stored there too (`.fhempy/ha/config`).
 
 ## Set
 
@@ -44,11 +54,11 @@ The page always asks before it adds something. If the integration of the button 
 |---|---|---|
 | list | `add <integration>` | Creates the device of an integration |
 | list | `my_button on\|off` | Buttons of web pages lead to FHEM |
-| integration | `restart` | Starts the integration again |
+| integration | `restart` | Connects the integration again |
 | integration | `create_devices` | Creates devices again that were deleted in FHEM |
 | device | | Depends on what the device can do at the moment, e.g. `on`, `off`, `pct`, `rgb`, `desired-temp`, `start`, `return_to_base` |
 
-A deleted device doesn't come back by itself. Deleting the device of the integration removes its login and libraries.
+A deleted device doesn't come back by itself. Deleting the device of the integration removes its login, the last one also the libraries.
 
 ## Readings of the devices
 

@@ -96,8 +96,7 @@ class Overview:
             {
                 "add": {
                     "args": ["integration"],
-                    "options": ",".join(sorted(installer.catalog())),
-                    "help": "Creates the device of an integration.",
+                    "help": "Creates the device of an integration, e.g. wled.",
                 },
                 "my_button": {
                     "args": ["state"],
@@ -109,7 +108,8 @@ class Overview:
         )
         await module.set_get_config(
             {
-                "status": {"help": "The integrations as JSON."},
+                "status": {"help": "The added integrations as JSON."},
+                "catalog": {"help": "All integrations (used by the page)."},
                 "page": {"help": "The page (used by FHEMWEB)."},
             }
         )
@@ -137,29 +137,22 @@ class Overview:
                 "lang": await page_language(
                     hash, getattr(self.module, "_attr_language", "")
                 ),
-                "integrations": [
-                    {
-                        "domain": domain,
-                        "title": info["title"],
-                        "device": self._device(domain),
-                        "state": self.hubs[domain].phase
-                        if domain in self.hubs
-                        else None,
-                    }
-                    for domain, info in installer.catalog().items()
-                ],
+                "devices": {
+                    domain: hub.name for domain, hub in self.hubs.items() if hub.defined
+                },
                 "web": await instances(hash),
             }
         )
 
-    def _device(self, domain):
-        hub = self.hubs.get(domain)
-        return hub.name if hub and hub.defined else None
+    @staticmethod
+    def catalog():
+        """Separate because it is big and never changes"""
+        return dumps(installer.catalog())
 
     async def add(self, domain):
         """Returns an error text or None"""
-        if domain not in installer.catalog():
-            return f"{domain} is not supported"
+        if not installer.is_offered(domain):
+            return f"{domain} can't run in fhempy"
         if domain in self.hubs:
             return None
         hash = self.module.hash
