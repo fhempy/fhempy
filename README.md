@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 101 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 102 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -197,6 +197,7 @@ Click a category to see its modules. Each module's README explains its options, 
 |[tuya_smartlife](FHEM/bindings/python/fhempy/lib/tuya_smartlife/README.md)|Recommended: control Tuya devices via cloud incl. real-time updates (WiFi & ZigBee)|
 |[ventilation](FHEM/bindings/python/fhempy/lib/ventilation/README.md)|Ventilation hints: when airing a room helps (humidity inside against outside, CO2, cooling) and when not, warns about windows open too long|
 |[warema](FHEM/bindings/python/fhempy/lib/warema/)|Control Warema devices|
+|[xiaomi_camera](FHEM/bindings/python/fhempy/lib/xiaomi_camera/README.md)|Cameras of the Xiaomi Home app (Mi Home): live video, sound, talking and still pictures, log in with a QR code|
 |[xiaomi_gateway3](FHEM/bindings/python/fhempy/lib/xiaomi_gateway3/README.md)|Xiaomi Gateway V3 (only V3!)|
 |[xiaomi_tokens](FHEM/bindings/python/fhempy/lib/xiaomi_tokens/README.md)|Retrieve all Xiaomi tokens from the cloud|
 |[zigbee2mqtt](FHEM/bindings/python/fhempy/lib/zigbee2mqtt/README.md)|Install, update and run a Zigbee2MQTT server|

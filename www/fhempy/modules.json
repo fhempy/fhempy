@@ -1343,6 +1343,14 @@
   ]
  },
  {
+  "id": "xiaomi_camera",
+  "title": "Xiaomi cameras",
+  "description": "Cameras of the Xiaomi Home app (Mi Home) with live video, sound, talking and still pictures. Log in once by scanning a QR code, your cameras appear by themselves",
+  "category": "home",
+  "name": "xiaomi_cameras",
+  "logo": "miio.png"
+ },
+ {
   "id": "chefbbq",
   "title": "CHEFBBQ thermometer",
   "description": "CHEFBBQ Bluetooth BBQ thermometer with 4 probes",

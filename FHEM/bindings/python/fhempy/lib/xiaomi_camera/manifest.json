@@ -1,0 +1,14 @@
+{
+  "requirements": [],
+  "worker": {
+    "core": true
+  },
+  "installer": {
+    "title": "Xiaomi cameras",
+    "description": "Cameras of the Xiaomi Home app (Mi Home) with live video, sound, talking and still pictures. Log in once by scanning a QR code, your cameras appear by themselves",
+    "category": "home",
+    "order": 99,
+    "name": "xiaomi_cameras",
+    "logo": "miio.png"
+  }
+}

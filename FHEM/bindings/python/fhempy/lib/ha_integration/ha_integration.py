@@ -19,7 +19,7 @@ import re
 from urllib.parse import quote
 
 from .. import fhem, generic, utils
-from ..core import notify, page_answers
+from ..core import new_device, notify, page_answers
 from ..home_organizer.home_organizer import (
     decode,
     dumps,
@@ -102,7 +102,7 @@ class ha_integration(generic.FhemModule):
     async def Delete(cls, hash):
         """The user deleted the integration: its logins and libraries go too"""
         if device := _undefined_devices.pop(hash["NAME"], None):
-            await pictures.forget(*device)
+            await pictures.forget(pictures.folder(*device))
             return
         domain = _undefined.pop(hash["NAME"], None)
         if domain is None or domain in _hubs:
@@ -443,22 +443,15 @@ class Hub:
             await self._remember(key)
             return
         title = entry["info"]["name"]
-        name = utils.gen_fhemdev_name(title)
-        name = re.sub(r"[^A-Za-z0-9_.]", "_", name).strip("_") or self.domain
-        if not re.match(r"[A-Za-z]", name):
-            name = f"{self.domain}_{name}"
-        base, number = name, 2
-        while await fhem.InternalVal(name, "NAME", "") not in ("", None):
-            name = f"{base}_{number}"
-            number += 1
-        error = await fhem.CommandDefine(
-            self.module.hash, f"{name} fhempy ha_integration {self.domain} {key}"
+        error = await new_device.create(
+            self.module.hash,
+            title,
+            f"fhempy ha_integration {self.domain} {key}",
+            self.domain,
         )
         if error:
-            self.logger.error(f"Failed to create {name}: {error}")
+            self.logger.error(error)
             return
-        if name != title:
-            await fhem.CommandAttr(self.module.hash, f"{name} alias {title}")
         await self._remember(key)
 
     async def _remember(self, key):

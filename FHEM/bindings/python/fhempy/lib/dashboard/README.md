@@ -85,7 +85,8 @@ out.
 
 For the live picture the tablets need a camera stream:
 
-- **Cameras of [ha_integration](../ha_integration/README.md)** (Reolink, ONVIF, Ring, Tapo...) need nothing else.
+- **Cameras of [ha_integration](../ha_integration/README.md)** (Reolink, ONVIF, Ring, Tapo...) and
+  [xiaomi_camera](../xiaomi_camera/README.md) need nothing else.
 - **You already use go2rtc** (e.g. of Frigate or Home Assistant): `attr tablets go2rtc http://192.168.1.5:1984`
 - **Otherwise** give the RTSP address of the camera: `attr tablets cameras Door=rtsp://user:password@192.168.1.20/stream1`.
   fhempy downloads [go2rtc](https://github.com/AlexxIT/go2rtc) and starts it with this camera.

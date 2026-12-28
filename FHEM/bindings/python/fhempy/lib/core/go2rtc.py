@@ -51,8 +51,8 @@ def binary():
     return os.path.join(base_directory(), f"go2rtc-{VERSION}")
 
 
-def config_path():
-    return os.path.join(base_directory(), "go2rtc.yaml")
+def config_path(name="go2rtc"):
+    return os.path.join(base_directory(), f"{name}.yaml")
 
 
 def parse_cameras(text):
@@ -100,11 +100,11 @@ def _write_binary(data):
             os.remove(os.path.join(base_directory(), name))
 
 
-def _write_config(text):
+def _write_config(path, text):
     os.makedirs(base_directory(), exist_ok=True)
-    with open(config_path(), "w", encoding="utf-8") as file:
+    with open(path, "w", encoding="utf-8") as file:
         # it contains the passwords of cameras
-        os.chmod(config_path(), stat.S_IRUSR | stat.S_IWUSR)
+        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
         file.write(text)
 
 
@@ -153,22 +153,30 @@ class Go2rtc:
             return
         await install(self.logger)
         text = config_text(cameras, (self.api_port, self.webrtc_port, None))
-        await utils.run_blocking(functools.partial(_write_config, text))
+        await utils.run_blocking(functools.partial(_write_config, config_path(), text))
         await self._run(config_path())
 
-    async def start_empty(self, ffmpeg=None):
+    async def start_empty(self, ffmpeg=None, secrets=""):
         """The cameras are added later, their passwords aren't written into a
-        file. ffmpeg: path, it converts sound and gets it with RTSP"""
+        file. ffmpeg: path, it converts sound and gets it with RTSP.
+        secrets: YAML which must not be visible in the list of processes, go2rtc
+        writes the cameras into its file too."""
         await install(self.logger)
         ports = self.api_port, self.webrtc_port, ffmpeg and self.api_port + 1000
-        await self._run(config_text({}, ports, ffmpeg))
+        configs = [config_text({}, ports, ffmpeg)]
+        if secrets:
+            configs.append(config_path(self.name))
+            await utils.run_blocking(
+                functools.partial(_write_config, configs[-1], secrets)
+            )
+        await self._run(*configs)
 
-    async def _run(self, config):
-        """config: path or the text itself"""
+    async def _run(self, *configs):
+        """configs: paths or the text itself"""
         path = child_process.log_path(self.name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self.proc = await child_process.start_async(
-            [binary(), "-config", config],
+            [binary(), *(arg for config in configs for arg in ("-config", config))],
             cwd=base_directory(),
             stdin=subprocess.DEVNULL,
             output_log=child_process.OutputLog(path, self.logger),
@@ -264,8 +272,10 @@ class Go2rtc:
 
     async def snapshot(self, stream):
         status, content_type, body = await self.request(
-            "GET", f"/api/frame.jpeg?src={stream}"
+            "GET", f"/api/frame.jpeg?src={stream}", seconds=WEBRTC_TIMEOUT
         )
         if status != 200:
-            raise RuntimeError(f"go2rtc answered {status}")
+            raise Go2rtcError(_error(status, body))
+        if not body:
+            raise Go2rtcError("The camera didn't answer")
         return content_type or "image/jpeg", body

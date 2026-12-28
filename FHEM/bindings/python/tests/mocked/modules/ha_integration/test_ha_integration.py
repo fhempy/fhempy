@@ -18,7 +18,7 @@ import pytest_asyncio
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.core import live
+from fhempy.lib.core import device_pictures, live
 from fhempy.lib.core import pictures as core_pictures
 from fhempy.lib.ha_integration import (
     ha_integration as module,
@@ -450,7 +450,7 @@ async def test_live_picture(rig, hub, mocker):
 
 @pytest.mark.asyncio
 async def test_pictures_are_stored_at_events(rig, hub, monkeypatch, tmp_path):
-    monkeypatch.setattr(pictures, "KEEP", 2)
+    monkeypatch.setattr(device_pictures, "KEEP", 2)
     _, _, proc = hub
     await camera(proc)
     device, hash = await rig.define("gate", "wled", "cam")

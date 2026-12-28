@@ -20,7 +20,7 @@ class FakeGo2rtc:
         self.error = None
         FakeGo2rtc.instances.append(self)
 
-    async def start_empty(self, ffmpeg):
+    async def start_empty(self, ffmpeg, secrets):
         self.running = True
 
     async def stop(self):
@@ -43,6 +43,11 @@ class FakeGo2rtc:
             raise go2rtc.Go2rtcError(self.error)
         return f"answer to {offer}"
 
+    async def snapshot(self, name):
+        if self.error:
+            raise go2rtc.Go2rtcError(self.error)
+        return "image/jpeg", b"picture"
+
     async def can_talk(self, name):
         return True
 
@@ -52,7 +57,7 @@ def server(monkeypatch):
     FakeGo2rtc.instances = []
     monkeypatch.setattr(go2rtc, "Go2rtc", FakeGo2rtc)
     monkeypatch.setattr(live, "IDLE_TIME", 0.02)
-    return live._Live()
+    return live.Live()
 
 
 @pytest.mark.asyncio
@@ -91,6 +96,13 @@ async def test_errors_for_the_user(server):
     camera.error = "streams: codecs not matched: video:H265 => video:H264"
     with pytest.raises(live.LiveError, match="can't play the video format"):
         await server.answer(logger, "gate", SOURCE, "offer")
+    with pytest.raises(live.LiveError):
+        await server.picture(logger, "gate", SOURCE, "/bin/ffmpeg")
+    camera.error = None
+    data = await server.picture(logger, "gate", SOURCE, "/bin/ffmpeg")
+    assert data == b"picture"
+    await server.stop()
+    assert not camera.running
     server._watching.cancel()
 
 
