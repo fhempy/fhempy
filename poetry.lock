@@ -3062,19 +3062,20 @@ htmlsoup = ["BeautifulSoup4"]
 
 [[package]]
 name = "markdown2"
-version = "2.5.5"
+version = "2.5.6"
 description = "A fast and complete Python implementation of Markdown"
 optional = false
-python-versions = "<4,>=3.9"
+python-versions = "<4,>=3.10"
 groups = ["main"]
 files = [
-    {file = "markdown2-2.5.5-py3-none-any.whl", hash = "sha256:be798587e09d1f52d2e4d96a649c4b82a778c75f9929aad52a2c95747fa26941"},
-    {file = "markdown2-2.5.5.tar.gz", hash = "sha256:001547e68f6e7fcf0f1cb83f7e82f48aa7d48b2c6a321f0cd20a853a8a2d1664"},
+    {file = "markdown2-2.5.6-py3-none-any.whl", hash = "sha256:6008cc1b170ed25492ead055ad6057ec967167d35e4d8e1c91c7f338f24d1f37"},
+    {file = "markdown2-2.5.6.tar.gz", hash = "sha256:44242359111d68fd6fc8bf9d04f4dc86f61937dcb70d248cd509228cb36e39bf"},
 ]
 
 [package.extras]
-all = ["latex2mathml ; python_version >= \"3.8.1\"", "pygments (>=2.7.3)", "wavedrom"]
+all = ["emoji", "latex2mathml ; python_version >= \"3.8.1\"", "pygments (>=2.7.3)", "wavedrom"]
 code-syntax-highlighting = ["pygments (>=2.7.3)"]
+emojis = ["emoji"]
 latex = ["latex2mathml ; python_version >= \"3.8.1\""]
 wavedrom = ["wavedrom"]
 
@@ -6656,4 +6657,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.16"
-content-hash = "67805af04c1b565f84c75e5fd5bc2eb8143c151cee072798e8f2a2927f6e7a51"
+content-hash = "059afaff9c21cffae522afe92fb4ce4c59d070cf458df69da3fcd6cfe58d8a37"
