@@ -29,7 +29,7 @@ from ..home_organizer.home_organizer import (
     read_file,
     write_file,
 )
-from . import installer, process, translation
+from . import installer, pictures, process, translation
 
 USAGE = "Usage: define <name> fhempy ha_integration <integration>"
 # states arrive one by one, collect them for one update
@@ -44,6 +44,8 @@ _hubs = {}
 _devices = {}
 # FHEM device -> integration, for Delete which comes after Undefine
 _undefined = {}
+# FHEM device -> (integration, key) for the same reason
+_undefined_devices = {}
 _cleanup_tasks = set()
 _uninstall_lock = asyncio.Lock()
 
@@ -92,11 +94,16 @@ class ha_integration(generic.FhemModule):
         await super().Undefine(hash)
         if isinstance(part, Hub):
             _undefined[hash["NAME"]] = part.domain
+        elif part is not None:
+            _undefined_devices[hash["NAME"]] = part.domain, part.key
 
     # FHEM FUNCTION
     @classmethod
     async def Delete(cls, hash):
         """The user deleted the integration: its logins and libraries go too"""
+        if device := _undefined_devices.pop(hash["NAME"], None):
+            await pictures.forget(*device)
+            return
         domain = _undefined.pop(hash["NAME"], None)
         if domain is None or domain in _hubs:
             return
@@ -128,6 +135,15 @@ class ha_integration(generic.FhemModule):
 
     async def get_status(self, hash, params):
         return await self.part.status()
+
+    async def get_picture(self, hash, params):
+        return await self.part.pictures.get_picture(params["name"], params["width"])
+
+    async def get_saved(self, hash, params):
+        return await self.part.pictures.get_saved(params["id"], params["small"])
+
+    async def set_save_picture(self, hash, params):
+        self.part.pictures.save("manual")
 
     async def get_reply(self, hash, params):
         return self.part.reply(params.get("rid", ""))
@@ -576,10 +592,15 @@ class Device:
         self._sets = None
         self._events = []
         self._task = None
+        self.pictures = pictures.Pictures(self)
 
     @property
     def name(self):
         return self.module.hash["NAME"]
+
+    @property
+    def entry(self):
+        return self._entry
 
     async def define(self):
         _devices[self.domain, self.key] = self
@@ -591,6 +612,7 @@ class Device:
             del _devices[self.domain, self.key]
         if self._entry is not None and self._entry["fhem"] is self:
             self._entry["fhem"] = None
+        await self.pictures.stop()
 
     def page(self):
         """a link to the integration. Fresh UI remembers per module if there
@@ -599,10 +621,13 @@ class Device:
         hub = _hubs.get(self.domain)
         if hub is not None:
             title = f'<a href="?detail={quote(hub.name)}">{title}</a>'
-        return f"<div>Integration: {title}</div>"
+        page = f"<div>Integration: {title}</div>"
+        if self.pictures.pictures():
+            page += page_html(self.name, "fhempyHaPictures", "ha_pictures.js")
+        return page
 
     async def status(self):
-        return dumps({})
+        return await self.pictures.status()
 
     async def _attach(self):
         """The hub or the device in its cloud may appear later"""
@@ -661,6 +686,8 @@ class Device:
             readings["connection"] = "online" if available else "offline"
             if device.main is None:
                 readings["state"] = readings["connection"]
+        if names := self.pictures.pictures():
+            readings[pictures.READING] = ",".join(names)
         return readings
 
     async def _write(self, entities):
@@ -669,6 +696,7 @@ class Device:
         readings = self._readings(entities)
         changed = {k: v for k, v in readings.items() if self._written.get(k) != v}
         await self._update_sets()
+        await self.pictures.update()
         if changed or events:
             await fhem.readingsBeginUpdate(hash)
             try:
@@ -679,7 +707,12 @@ class Device:
                         await fhem.readingsBulkUpdate(hash, name, value)
             finally:
                 await fhem.readingsEndUpdate(hash, 1)
+        # not the values at the start of fhempy
+        news = {k: v for k, v in changed.items() if k in self._written}
+        for event in events:
+            news.update(event)
         self._written.update(changed)
+        self.pictures.event(news)
 
     # --- set commands ---------------------------------------------------------------
 
@@ -697,11 +730,22 @@ class Device:
                 conf[name]["options"] = command.options
                 conf[name]["text"] = True
                 conf[name]["params"] = {"value": {"optional": True}}
+        if self.pictures.pictures():
+            conf["save_picture"] = {
+                "help": f"Stores the current picture, the last {pictures.KEEP} "
+                "are kept.",
+            }
         if conf == self._sets or not conf:
             return
         self._sets = conf
         await self.module.set_set_config(conf)
         await fhem.setDefaultAttrs(self.module.hash, device.attributes())
+
+    async def request(self, cmd, **params):
+        hub = _hubs.get(self.domain)
+        if hub is None or self._entry is None:
+            raise process.RequestError(f"{self.name} is not connected")
+        return await hub.request(cmd, **params)
 
     async def set_command(self, params):
         hub = _hubs.get(self.domain)

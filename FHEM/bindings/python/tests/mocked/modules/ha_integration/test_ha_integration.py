@@ -18,12 +18,14 @@ import pytest_asyncio
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
+from fhempy.lib.core import pictures as core_pictures
 from fhempy.lib.ha_integration import (
     ha_integration as module,
 )
 from fhempy.lib.ha_integration import (
     bluetooth,
     installer,
+    pictures,
     process,
     translation,
 )
@@ -125,6 +127,10 @@ def rig(mocker, tmp_path, monkeypatch):
     module._hubs.clear()
     module._undefined.clear()
     module._devices.clear()
+    module._undefined_devices.clear()
+    mocker.patch.object(core_pictures, "_server", core_pictures._Server())
+    for name in ("offer", "withdraw", "get"):
+        mocker.patch.object(core_pictures, name, getattr(core_pictures._server, name))
     FakeProcess.instances = []
 
     async def install(domain, progress):
@@ -326,6 +332,130 @@ async def test_delete_removes_login_and_libraries(hub, tmp_path):
     await until(lambda: not folder.parent.exists())
 
 
+# --- cameras --------------------------------------------------------------------
+
+
+def entity(domain, name, **info):
+    return {
+        "entity_id": f"{domain}.gate_{name}",
+        "domain": domain,
+        "unique": f"{domain}-{name}",
+        "name": name.capitalize(),
+        "main": False,
+        "category": None,
+        "device": "cam",
+        **info,
+    }
+
+
+async def camera(proc):
+    await proc.on_event({"event": "device", "key": "cam", "name": "Gate"})
+    fluent = entity("camera", "fluent", label="Flüssig", motion_detection=True)
+    for info in (
+        fluent,
+        entity("binary_sensor", "motion", label="Bewegung"),
+        entity("binary_sensor", "sd_card", category="diagnostic"),
+        entity("light", "floodlight"),
+    ):
+        await proc.on_event({"event": "entity", **info})
+    await proc.state("camera.gate_fluent", "idle", {"motion_detection": True})
+    await proc.state("binary_sensor.gate_motion", "off", {"device_class": "motion"})
+    await proc.state("binary_sensor.gate_sd_card", "on", {})
+    await proc.state("light.gate_floodlight", "off", {})
+    image = base64.b64encode(b"picture").decode()
+    small = base64.b64encode(b"small").decode()
+    proc.answers["picture"] = {"type": "image/jpeg", "data": image, "small": small}
+
+
+async def answer(get):
+    """the page asks again until the picture is there"""
+    async with asyncio.timeout(5):
+        while (data := json.loads(await get())).get("pending"):
+            await asyncio.sleep(0.01)
+    return data
+
+
+@pytest.mark.asyncio
+async def test_pictures_of_a_camera(rig, hub):
+    _, _, proc = hub
+    await camera(proc)
+    device, hash = await rig.define("gate", "wled", "cam")
+    readings = mock_fhem.readings["gate"]
+    await until(lambda: "pictures" in readings)
+    assert readings["pictures"] == "fluent"
+    assert readings["fluent"] == "idle"
+    # the light belongs to the camera, not the other way round
+    assert readings["state"] == "online"
+    assert readings["floodlight"] == "off"
+    assert "fhempyHaPictures" in device.part.page()
+
+    params = {"name": "", "width": 480}
+    data = await answer(lambda: device.get_picture(hash, params))
+    assert data["image"] == "data:image/jpeg;base64,cGljdHVyZQ=="
+    assert proc.requests[-1] == (
+        "picture",
+        {"entity_id": "camera.gate_fluent", "width": 480},
+    )
+    status = json.loads(await device.get_status(hash, {}))
+    assert status["pictures"] == {"fluent": {"label": "Flüssig", "camera": True}}
+    assert status["triggers"] == {"motion": "Bewegung"}
+    assert status["saved"] == []
+
+    params = {"cmd": "fluent_motion_detection", "value": "off"}
+    assert await device.set_command(hash, params) == ""
+    assert proc.requests[-1][1]["service"] == "disable_motion_detection"
+
+    proc.answers["picture"] = process.RequestError("camera is asleep")
+    params = {"name": "fluent", "width": 0}
+    data = await answer(lambda: device.get_picture(hash, params))
+    assert data == {"error": "camera is asleep"}
+
+
+@pytest.mark.asyncio
+async def test_pictures_are_stored_at_events(rig, hub, monkeypatch, tmp_path):
+    monkeypatch.setattr(pictures, "KEEP", 2)
+    _, _, proc = hub
+    await camera(proc)
+    device, hash = await rig.define("gate", "wled", "cam")
+    readings = mock_fhem.readings["gate"]
+    await until(lambda: "pictures" in readings)
+    folder = tmp_path / ".fhempy" / "ha" / "pictures" / "wled_cam"
+
+    async def motion(state):
+        attributes = {"device_class": "motion"}
+        await proc.state("binary_sensor.gate_motion", state, attributes)
+        await until(lambda: readings["motion"] == state)
+
+    await motion("on")
+    await motion("off")
+    assert not folder.exists()
+
+    device._attr_save_pictures_on = "person, motion"
+    await motion("on")
+    await until(lambda: "last_picture" in readings)
+    name = readings["last_picture"]
+    assert name.endswith("_motion.jpg")
+    params = {"id": name, "small": "1"}
+    saved = json.loads(await device.get_saved(hash, params))
+    assert saved["image"] == "data:image/jpeg;base64,c21hbGw="
+    for wrong in ("../config/secret.jpg", "20260101-000000_motion.jpg"):
+        saved = json.loads(await device.get_saved(hash, {"id": wrong, "small": ""}))
+        assert "error" in saved
+
+    # only the last ones stay
+    for old in ("20250101-000000_motion.jpg", "20250102-000000_motion.jpg"):
+        (folder / old).write_bytes(b"")
+    await device.set_save_picture(hash, {})
+    await until(lambda: readings["last_picture"].endswith("_manual.jpg"))
+    names = [path.name for path in folder.glob("*.jpg")]
+    assert sorted(names) == sorted([name, readings["last_picture"]])
+
+    await device.Undefine(hash)
+    assert folder.exists()
+    await module.ha_integration.Delete(hash)
+    assert not folder.exists()
+
+
 # --- catalog and buttons of web pages ---------------------------------------------------
 
 
@@ -334,12 +464,14 @@ def test_catalog():
     assert len(catalog) > 900
     tested = [domain for domain, info in catalog.items() if info.get("tested")]
     assert "wled" in tested
+    parts = {"bluetooth", "camera", "ffmpeg", "web_rtc", "zone"}
     assert all(installer.is_offered(domain) for domain in tested)
     for info in catalog.values():
         assert info["title"]
-        assert set(info.get("needs", ())) <= {*catalog, "bluetooth", "zone"}
+        assert set(info.get("needs", ())) <= {*catalog, *parts}
     assert installer.uses_bluetooth("bthome")
     assert not installer.uses_bluetooth("wled")
+    assert all(map(installer.is_offered, ("reolink", "onvif", "generic")))
 
 
 @pytest.mark.skipif(shutil.which("perl") is None, reason="needs Perl")

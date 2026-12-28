@@ -1,7 +1,9 @@
 """Settings of the house: hass.config."""
 
 import enum
+import functools
 import os
+from urllib.parse import urlparse
 
 import yarl
 
@@ -10,7 +12,16 @@ from .util import dt as dt_util, location
 from .util.hass_dict import HassKey
 from .util.unit_system import METRIC_SYSTEM
 
+CONF_CREDENTIAL = "credential"
+CONF_ICE_SERVERS = "ice_servers"
 DATA_CUSTOMIZE = HassKey("hass_customize")
+
+
+def validate_stun_or_turn_url(value):
+    url = str(value)
+    if urlparse(url).scheme not in ("stun", "stuns", "turn", "turns"):
+        raise ValueError("invalid url")
+    return url
 
 
 class ConfigSource(enum.StrEnum):
@@ -82,6 +93,13 @@ class Config:
         self.recovery_mode = False
         self.legacy_templates = False
         self.safe_mode = False
+
+    @functools.cached_property
+    def webrtc(self):
+        """Only cameras need it, the library comes with them"""
+        from webrtc_models import RTCConfiguration
+
+        return RTCConfiguration()
 
     def async_initialize(self):
         """Nothing to load."""

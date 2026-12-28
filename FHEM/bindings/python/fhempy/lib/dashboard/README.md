@@ -101,6 +101,9 @@ tablet, then tap *Switch to https* in the settings of the dashboard (port 8096).
 
 ## Camera page
 
+Cameras of [ha_integration](../ha_integration/README.md) (Reolink, ONVIF, Ring, Tapo and many more) appear here by
+themselves, with a new still picture every second instead of the live picture.
+
 With cameras the tablets get a tab *Cameras*: all cameras as still pictures, refreshed every two seconds while the page
 is shown. A tap opens the live picture full screen, swipe or the arrows go to the next camera. A tablet only for
 cameras sets *Start page: Cameras* in its settings; it then starts with the cameras, comes back to them and has no

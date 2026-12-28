@@ -23,6 +23,7 @@ import tempfile
 import time
 
 from .. import fhem, generic, utils
+from ..core import pictures
 from ..fhem_modules import UPDATE_HINT
 from ..version import __version__
 from . import go2rtc, media, model, tablet_view, views
@@ -36,6 +37,8 @@ PAIR_FAILS_WINDOW = 60
 RELOAD_DELAY = 2
 RING_REPEAT = 20
 MAX_MESSAGE_SIZE = 64 * 1024
+# still pictures of cameras: sharp on a tablet, but not megabytes every 2 s
+CAMERA_WIDTH = 1280
 MAX_SDP_SIZE = 32 * 1024
 MAX_IMAGE_SIZE = 3 * 1024 * 1024
 IMAGE_CACHE = 40
@@ -447,6 +450,8 @@ class dashboard(generic.FhemModule):
         self._unique_id = None
         self.cameras = go2rtc.Go2rtc(logger)
         self.streams = []
+        # cameras of other modules: name on the tablet -> (device, picture)
+        self.camera_devices = {}
         self.last_ring = 0
         self.https_ready = False
         self.doorbells = []
@@ -657,6 +662,7 @@ class dashboard(generic.FhemModule):
         await self.start_server()
         self.ready = True
         self.create_async_task(self.start_cameras())
+        self.create_async_task(self.watch_pictures, restart=True)
         self.create_async_task(self.calendar_loop, restart=True)
 
     # FHEM FUNCTION
@@ -1136,7 +1142,7 @@ class dashboard(generic.FhemModule):
         return bells
 
     def door(self):
-        streams = self.streams
+        streams = [*self.streams, *self.camera_devices]
         camera = (self._attr_door_camera or "").strip()
         if camera not in streams:
             camera = streams[0] if streams else ""
@@ -2861,13 +2867,17 @@ class dashboard(generic.FhemModule):
             if self.streams or not self.cameras.url:
                 break
             await asyncio.sleep(1)
-        await fhem.readingsSingleUpdateIfChanged(
-            self.hash, "cameras", ",".join(self.streams) or "none", 1
-        )
+        await self.show_cameras()
         head = self.make_header()
         if head != self.head:
             self.head = head
             await self.send_header()
+
+    async def show_cameras(self):
+        names = [*self.streams, *self.camera_devices]
+        await fhem.readingsSingleUpdateIfChanged(
+            self.hash, "cameras", ",".join(names) or "none", 1
+        )
 
     async def update_state(self, error=None):
         if error:
@@ -3052,11 +3062,32 @@ class dashboard(generic.FhemModule):
         }
         return web.json_response(await self.timeline_sparks(devices))
 
-    def _stream(self, request):
+    async def watch_pictures(self):
+        """Cameras of other modules appear by themselves"""
+        async for devices in pictures.watch():
+            self.camera_devices = await self.name_cameras(devices)
+            await self.show_cameras()
+            await self.update_header()
+
+    async def name_cameras(self, devices):
+        found = {}
+        for device, names in sorted(devices.items()):
+            cameras = {n: p["label"] for n, p in names.items() if p["camera"]}
+            if not cameras:
+                continue
+            alias = await fhem.AttrVal(device, "alias", "")
+            title = model.display_name({"NAME": device, "alias": alias})
+            for name, label in cameras.items():
+                # most devices have one camera
+                text = title if len(cameras) == 1 else f"{title} {label or name}"
+                found[text] = device, name
+        return found
+
+    def _stream(self, request, still=False):
         from aiohttp import web
 
         stream = request.query.get("stream", "")
-        if stream not in self.streams:
+        if stream not in self.streams and not (still and stream in self.camera_devices):
             raise web.HTTPNotFound()
         return stream
 
@@ -3079,9 +3110,14 @@ class dashboard(generic.FhemModule):
         from aiohttp import web
 
         self._checked(request)
-        stream = self._stream(request)
+        stream = self._stream(request, still=True)
         try:
-            content_type, body = await self.cameras.snapshot(stream)
+            if stream in self.streams:
+                content_type, body = await self.cameras.snapshot(stream)
+            else:
+                content_type, body = await pictures.fetch(
+                    *self.camera_devices[stream], CAMERA_WIDTH
+                )
         except Exception:
             raise web.HTTPBadGateway()
         return web.Response(

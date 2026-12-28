@@ -171,3 +171,11 @@ def _get_connector(hass, verify_ssl, family, ssl_cipher):
 
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_CLOSE, close)
     return connectors[key]
+
+
+async def async_aiohttp_proxy_web(hass, request, web_coro, **kwargs):
+    """Passes a video on to a browser, there is no web server."""
+
+
+async def async_aiohttp_proxy_stream(hass, request, stream, content_type, **kwargs):
+    """Passes a video on to a browser, there is no web server."""

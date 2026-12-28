@@ -4093,9 +4093,22 @@
       return fetch("api/webrtc?stream=" + encodeURIComponent(stream), { method: "POST", headers: { Authorization: "Bearer " + S.token, "Content-Type": "application/sdp" }, body: conn.localDescription.sdp });
     }).then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.text(); })
       .then(function (sdp) { if (conn === camPc) { return conn.setRemoteDescription({ type: "answer", sdp: sdp }); } })
-      .catch(function () { /* the still picture stays */ });
+      .catch(function () { if (conn === camPc) { camStills(stream); } });
   }
-  function closeCamLive() { if (camPc) { try { camPc.close(); } catch (e) { /* closed */ } camPc = null; } }
+  // a camera without live picture: a new still picture every second
+  function camStills(stream) {
+    fetch("api/snapshot?stream=" + encodeURIComponent(stream) + "&t=" + Date.now(), { headers: { Authorization: "Bearer " + S.token } })
+      .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.blob(); })
+      .then(function (b) {
+        var img = document.getElementById("camsnap"), old = S.camSnap[stream];
+        if (!img || !S.camView || cameraList()[S.camView.i] !== stream) { return; }
+        S.camSnap[stream] = img.src = URL.createObjectURL(b);
+        if (old) { URL.revokeObjectURL(old); }
+      })
+      .catch(function () { /* camera offline */ })
+      .then(function () { S.stillTimer = setTimeout(function () { if (S.camView && cameraList()[S.camView.i] === stream) { camStills(stream); } }, 1000); });
+  }
+  function closeCamLive() { clearTimeout(S.stillTimer); if (camPc) { try { camPc.close(); } catch (e) { /* closed */ } camPc = null; } }
   function closeCam() { S.camView = null; renderCam(); }
   // ---------- baby monitor: live picture with sound, no time limit, dark at night ----------
   function babyRoomName() {

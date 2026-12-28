@@ -6,6 +6,8 @@ Needed for a new version of Home Assistant (HA_VERSION in installer.py):
 
     tools/ha_catalog.py <homeassistant wheel>
 
+With names of integrations behind the wheel it only shows what they miss.
+
 It has to run with Home Assistant's Python and the libraries of the kernel,
 e.g. .fhempy/ha/venv/bin/python. Each integration is imported on the kernel. Its
 libraries are not needed for this, missing ones are replaced by stand-ins.
@@ -72,10 +74,16 @@ BLUETOOTH_RECEIVERS = {
     "victron_ble",
     "xiaomi_ble",
 }
+# These get their events in another way, too. The web address of Home Assistant
+# they prefer doesn't exist here, they notice it and go on.
+WEB_OPTIONAL = {"motioneye", "onvif", "reolink"}
+# makes no pictures with ffmpeg, only thumbnails of recordings
+WITHOUT_FFMPEG = {"reolink"}
+ALLOWED = {"bluetooth": BLUETOOTH_RECEIVERS, "web": WEB_OPTIONAL}
 # parts of the kernel which use the original files and libraries
 EXTENDED = {"bluetooth"}
 # can't be added by the user, but others use the original files
-USED = {"zone"}
+USED = {"camera", "ffmpeg", "web_rtc", "zone"}
 # helpers which combine entities of Home Assistant
 OTHER_TYPES = {"entity", "hardware", "helper", "system"}
 
@@ -172,7 +180,8 @@ class Components:
         self.platforms = platforms
         own = KERNEL / "homeassistant/components"
         self.available = {path.parent.name for path in own.glob("*/manifest.json")}
-        self.available |= set(platforms)
+        # cameras need further parts and libraries, only installed with a camera
+        self.available |= set(platforms) - USED
 
     def manifest(self, domain):
         path = self.root / domain / "manifest.json"
@@ -249,9 +258,10 @@ class Components:
             d for n in (domain, *needs) for d in self.manifest(n)["dependencies"]
         }
         for part in sorted({*needs, *dependencies} & set(BLOCKED)):
-            if BLOCKED[part] != "bluetooth" or domain not in BLUETOOTH_RECEIVERS:
+            if domain not in ALLOWED.get(BLOCKED[part], ()):
                 return BLOCKED[part]
         if missing:
+            logging.error("%s needs %s", domain, ", ".join(sorted(missing)))
             return "part"
         for name in ("", ".config_flow", *(f".{platform}" for platform in platforms)):
             try:
@@ -259,11 +269,22 @@ class Components:
             except ImportError as err:
                 # a part of Home Assistant the kernel doesn't have
                 if "homeassistant" in str(err):
+                    logging.error("%s: %s", domain, err)
                     return "part"
             except Exception:  # noqa: BLE001
                 # a stand-in was not good enough
                 logging.debug("%s%s", domain, name, exc_info=True)
         return None
+
+    def uses_ffmpeg(self, domain):
+        """If its cameras make still pictures out of a video"""
+        used = self._uses(domain)
+        camera = self.root / domain / "camera.py"
+        return (
+            domain not in WITHOUT_FFMPEG
+            and camera.is_file()
+            and bool({"ffmpeg", "stream"} & used)
+        )
 
     def entry(self, domain, tested):
         """for catalog.json"""
@@ -272,6 +293,8 @@ class Components:
             return {**info, "blocked": reason}
         if needs := self.needs(domain)[0]:
             info["needs"] = needs
+        if self.uses_ffmpeg(domain):
+            info["ffmpeg"] = True
         if domain in tested:
             info["tested"] = True
         return info
@@ -288,11 +311,12 @@ def hide_yaml_integrations(components):
             path.parent.rename(components.root / f"_{domain}")
 
 
-def main(wheel):
+def main(wheel, *domains):
     old = json.loads(CATALOG.read_text("utf-8"))
     tested = {domain for domain, info in old.items() if info.get("tested")}
     warnings.simplefilter("ignore")
-    logging.disable(logging.ERROR)
+    if not domains:
+        logging.disable(logging.ERROR)
     platforms = re.findall(
         r'"(\w+)"',
         re.search(
@@ -320,8 +344,12 @@ def main(wheel):
             if (
                 components.manifest(domain).get("config_flow")
                 and domain not in components.available
+                and (not domains or domain in domains)
             ):
                 catalog[domain] = components.entry(domain, tested)
+    if domains:
+        print(json.dumps(catalog, indent=2))
+        return
     lines = (
         f"  {json.dumps(d)}: {json.dumps(i, ensure_ascii=False)}"
         for d, i in catalog.items()
@@ -332,4 +360,4 @@ def main(wheel):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])

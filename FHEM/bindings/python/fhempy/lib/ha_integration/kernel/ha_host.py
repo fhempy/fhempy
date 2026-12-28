@@ -8,13 +8,16 @@ log file.
 
 import argparse
 import asyncio
+import base64
 import functools
+import glob
 import hashlib
 import importlib
 import importlib.util
 import json
 import logging
 import os
+import shutil
 import signal
 import sys
 import time
@@ -26,6 +29,7 @@ FLOW_CHECK_INTERVAL = 10
 BLUETOOTH_MIN_SEARCH = 10
 BLUETOOTH_MAX_SEARCH = 30
 MAX_LINE = 16 * 1024 * 1024
+IMAGE_TIMEOUT = 20
 
 
 def _json_default(value):
@@ -62,6 +66,10 @@ class Channel:
             yield json.loads(line)
 
 
+# entities which are shown with their name, e.g. to choose one
+LABELED = ("binary_sensor", "camera", "event")
+
+
 def stable_key(*parts):
     """Short key which survives a new device registry"""
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:10]
@@ -76,6 +84,7 @@ class Host:
         self.channel = channel
         self.language = language
         self.texts = None
+        self._class_texts = {}
         self._entities = {}
         self._devices = {}
         self._flows = {}
@@ -95,6 +104,11 @@ class Host:
         self.texts = await hass.async_add_executor_job(
             Texts, str(integration.file_path), self.language
         )
+        for domain in LABELED:
+            component = await loader.async_get_integration(hass, domain)
+            self._class_texts[domain] = await hass.async_add_executor_job(
+                Texts, str(component.file_path), self.language
+            )
         ok = await async_setup_component(hass, self.domain, {})
         # started again: Home Assistant sets up its entries only the first time
         for entry in self.entries():
@@ -213,15 +227,42 @@ class Host:
             "category": None,
             "unique": entity_id,
         }
+        if domain == "camera":
+            info["motion_detection"] = self._has_motion_switch(entity_id)
         if entry is not None:
             name = entry.original_name
             info.update(
                 name=name or "",
+                label=self._label(domain, entry) or name or "",
                 main=not name,
                 category=entry.entity_category and entry.entity_category.value,
                 unique=f"{domain}:{entry.unique_id}",
             )
         return info
+
+    def _label(self, domain, entry):
+        """The name in the language of the user, the readings are English"""
+        if domain not in LABELED:
+            return ""
+        label = ""
+        if entry.translation_key:
+            label = self.texts.get("entity", domain, entry.translation_key, "name")
+        elif device_class := entry.device_class or entry.original_device_class:
+            texts = self._class_texts[domain]
+            label = texts.get("entity_component", device_class, "name")
+        # with a placeholder: only the entity knows its value
+        return "" if "{" in label else label
+
+    def _has_motion_switch(self, entity_id):
+        """Home Assistant offers it for all cameras, most don't have it"""
+        from homeassistant.components.camera import Camera
+        from homeassistant.components.camera.const import DATA_COMPONENT
+
+        camera = type(self.hass.data[DATA_COMPONENT].get_entity(entity_id))
+        return any(
+            getattr(camera, name) is not getattr(Camera, name)
+            for name in ("enable_motion_detection", "async_enable_motion_detection")
+        )
 
     def _announce(self, device):
         if self._devices.get(device["key"]) != device:
@@ -359,6 +400,28 @@ class Host:
             domain, service, data or {}, blocking=True, target=target
         )
 
+    async def do_picture(self, entity_id, width=None, small=None):
+        """Current picture of a camera or an image, e.g. the map of a robot.
+        width: not wider, small: width of a second one for a list"""
+        if entity_id.startswith("camera."):
+            from homeassistant.components import camera as component
+        else:
+            from homeassistant.components import image as component
+        picture = await component.async_get_image(
+            self.hass, entity_id, timeout=IMAGE_TIMEOUT
+        )
+        result = {"type": picture.content_type}
+        for key, size in (("data", width), ("small", small)):
+            if key == "small" and not small:
+                continue
+            content = picture.content
+            if size and picture.content_type in ("image/jpeg", "image/jpg"):
+                content = await self.hass.async_add_executor_job(
+                    smaller_picture, picture, size
+                )
+            result[key] = base64.b64encode(content).decode()
+        return result
+
     async def do_services(self):
         """The services of the integration itself, e.g. roborock.get_maps"""
         services = self.hass.services.async_services_for_domain(self.domain)
@@ -457,6 +520,7 @@ class Kernel:
     async def do_start(self, domain, language):
         # the libraries may be new since the start of the process
         importlib.invalidate_caches()
+        await self.hass.async_add_executor_job(provide_ffmpeg)
         host = self.hosts[domain] = Host(self.hass, domain, self.channel, language)
         await host.start()
 
@@ -495,6 +559,33 @@ class Kernel:
         self.channel.send(answer)
 
 
+def smaller_picture(picture, width):
+    from homeassistant.components.camera.img_util import scale_jpeg_camera_image
+
+    return scale_jpeg_camera_image(picture, width, 1)
+
+
+def provide_ffmpeg():
+    """Everybody finds the one of the environment if the system has none, see
+    FFMPEG_PACKAGE in installer.py"""
+    folder = os.path.dirname(sys.executable)
+    if folder not in os.environ["PATH"].split(os.pathsep):
+        os.environ["PATH"] += os.pathsep + folder
+    if shutil.which("ffmpeg"):
+        return
+    spec = importlib.util.find_spec("imageio_ffmpeg")
+    if spec is None:
+        return
+    for path in glob.glob(
+        os.path.join(os.path.dirname(spec.origin), "binaries", "ffmpeg-*")
+    ):
+        link = os.path.join(folder, "ffmpeg")
+        if os.path.lexists(link):
+            os.remove(link)
+        os.symlink(path, link)
+        return
+
+
 def bluetooth_scanner(hass):
     """None if no integration uses Bluetooth, its libraries are not loaded then"""
     if "bluetooth" not in hass.config.components:
@@ -513,7 +604,7 @@ def config_entries_of(hass):
     from homeassistant.config_entries import ConfigEntries
 
     class Entries(ConfigEntries):
-        """Leaves out what FHEM can't show, e.g. calendars and cameras"""
+        """Leaves out what FHEM can't show, e.g. calendars"""
 
         async def async_forward_entry_setups(self, entry, platforms):
             platforms = [p for p in platforms if has_platform(str(p))]

@@ -297,6 +297,43 @@ def test_clean_layout_and_opener():
     assert parse_opener("Opener") is None
 
 
+@pytest.mark.asyncio
+async def test_cameras_of_other_modules(module, mocker):
+    cameras = {"main": {"label": "Lawn", "camera": True}}
+    two = {
+        "wide": {"label": "Wide", "camera": True},
+        "zoom": {"label": "", "camera": True},
+    }
+    robot = {"map": {"label": "Map", "camera": False}}
+    module.camera_devices = await module.name_cameras(
+        {"Garden": cameras, "Gate": two, "Robot": robot}
+    )
+    assert module.camera_devices == {
+        "Garden": ("Garden", "main"),
+        "Gate Wide": ("Gate", "wide"),
+        "Gate zoom": ("Gate", "zoom"),
+    }
+    assert module.door()["cameras"] == ["Garden", "Gate Wide", "Gate zoom"]
+    await module.show_cameras()
+    assert mock_fhem.readings[NAME]["cameras"] == "Garden,Gate Wide,Gate zoom"
+
+    async def fetch(device, picture, width):
+        assert (device, picture) == ("Gate", "wide")
+        return "image/jpeg", b"picture"
+
+    mocker.patch.object(dash_module.pictures, "fetch", fetch)
+    _, body = await pair(module)
+    auth = {"Authorization": f"Bearer {body['token']}"}
+    async with aiohttp.ClientSession() as session:
+        url = base(module) + "api/snapshot?stream="
+        async with session.get(url + "Gate Wide", headers=auth) as resp:
+            assert await resp.read() == b"picture"
+        async with session.get(url + "Other", headers=auth) as resp:
+            assert resp.status == 404
+        async with session.get(url + "Gate Wide") as resp:
+            assert resp.status in (401, 403)
+
+
 def test_go2rtc_config():
     cameras = go2rtc.parse_cameras(
         "Door=rtsp://u:p@1.2.3.4/s1 b%d=x Garden=onvif://5.6.7.8"
@@ -3264,9 +3301,9 @@ def test_fhem_state_parts():
 
 @pytest.mark.asyncio
 async def test_fhem_state_shown_on_tile(module):
-    module.fake.devices["wz_Stehlampe"][
-        "STATE"
-    ] = 'An <a href="https://example.org/lamp">Info</a>'
+    module.fake.devices["wz_Stehlampe"]["STATE"] = (
+        'An <a href="https://example.org/lamp">Info</a>'
+    )
     module._attr_fhem_state = "wz_Stehlampe"
     await module.reload()
     lamp = module.data["tiles"]["wz_Stehlampe"]

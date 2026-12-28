@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 101 ready-to-use integrations and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 101 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -38,6 +38,7 @@
 
 - **A modern look**: Fresh UI turns FHEMWEB into a clear, extremely fast app with a start page, rooms, light and dark mode and a phone layout. Your devices and settings stay as they are.
 - **Many more devices**: Matter, Tuya, Xiaomi, Google Cast, Spotify, Zigbee2MQTT, ESPHome, solar inverters, cars, Bluetooth sensors and many more, each with one `define`.
+- **More than 680 integrations of Home Assistant**, without a Home Assistant installation: Reolink and other cameras, Roborock, Ecovacs, LG ThinQ, Tado and many more run [directly in FHEM](FHEM/bindings/python/fhempy/lib/ha_integration/README.md).
 - **Smart helpers**: build automations without code, see what happened at home, get told what is wrong and use FHEM from anywhere.
 
 fhempy devices work like any other FHEM device (`define`, `set`, `get`, `attr`, readings). fhempy sets up its own Python and installs what a module needs by itself.
@@ -179,7 +180,7 @@ Click a category to see its modules. Each module's README explains its options, 
 |[esphome](FHEM/bindings/python/fhempy/lib/esphome/README.md)|Installs and starts the ESPHome dashboard for easy ESPHome device management|
 |[esphome_device](FHEM/bindings/python/fhempy/lib/esphome_device/README.md)|ESPHome devices directly in FHEM without MQTT: found automatically, live values, relays, lights, blinds, thermostats, actions and events|
 |[gree_climate](FHEM/bindings/python/fhempy/lib/gree_climate/README.md)|Control Gree HVAC devices|
-|[ha_integration](FHEM/bindings/python/fhempy/lib/ha_integration/README.md)|More than 660 integrations of Home Assistant directly in FHEM, without a Home Assistant installation, e.g. Roborock, Ecovacs, LG ThinQ, Tado, Homematic IP, WLED, FRITZ!Box and Bluetooth sensors|
+|[ha_integration](FHEM/bindings/python/fhempy/lib/ha_integration/README.md)|More than 680 integrations of Home Assistant directly in FHEM, without a Home Assistant installation, e.g. Reolink and other cameras, Roborock, Ecovacs, LG ThinQ, Tado, Homematic IP, WLED, FRITZ!Box and Bluetooth sensors|
 |[heating_control](FHEM/bindings/python/fhempy/lib/heating_control/README.md)|Heating control for mixer, circulation pump and room thermostats: very simple schedules, vacation in one tap, learns the right flow temperature with the weather forecast|
 |[homekit](FHEM/bindings/python/fhempy/lib/homekit/README.md)|Control HomeKit devices|
 |[infrared](FHEM/bindings/python/fhempy/lib/infrared/README.md)|Control TVs, air conditioners and fans by infrared (and 433 MHz) via ESPHome IR/RF proxies, learn the buttons of the original remote|

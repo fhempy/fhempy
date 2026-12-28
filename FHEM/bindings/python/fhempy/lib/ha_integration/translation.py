@@ -46,6 +46,7 @@ GENERIC_TYPES = {
 }
 ICONS = {
     "alarm_control_panel": "secur_alarm",
+    "camera": "it_camera",
     "climate": "sani_heating",
     "cover": "fts_shutter_50",
     "fan": "vent_ventilation",
@@ -60,7 +61,17 @@ ICONS = {
     "weather": "weather_sun",
 }
 # readings of the module, entities can't use these names
-RESERVED = {"state", "connection", "last_error", "model", "manufacturer", "firmware"}
+RESERVED = {
+    "state",
+    "connection",
+    "last_error",
+    "last_picture",
+    "model",
+    "manufacturer",
+    "firmware",
+    "pictures",
+    "save_picture",
+}
 OPENED = {"door", "window", "opening", "garage_door"}
 
 # attributes which describe the entity instead of its state
@@ -570,6 +581,12 @@ def _switch_value(text):
     return {}
 
 
+def _on_off_value(text):
+    if text not in ("on", "off"):
+        raise CommandError("use on or off")
+    return {}
+
+
 def _simple(domain, attrs):
     """An entity with one value: the command has the name of its reading"""
     if domain == "switch":
@@ -686,8 +703,17 @@ class Entity:
             result.update(self._light_readings())
         return result
 
+    def _camera_readings(self):
+        result = {self.name: self._state_text()}
+        if self.info.get("motion_detection"):
+            enabled = self.attributes.get("motion_detection")
+            result[f"{self.name}_motion_detection"] = text_of(bool(enabled))
+        return result
+
     def readings(self):
         """{reading: text}, empty if the device is not reachable"""
+        if self.domain == "camera" and self.available:
+            return self._camera_readings()
         if not self.available or self.domain in ("button", "image", "scene"):
             return {}
         result = {}
@@ -708,9 +734,21 @@ class Entity:
 
     # --- set commands ---------------------------------------------------------------
 
+    def _camera_commands(self):
+        commands = {}
+        if int(self.attributes.get("supported_features") or 0) & 1:
+            commands[self.name] = Command("turn_{value}", _on_off_value, "on,off")
+        if self.info.get("motion_detection"):
+            commands[f"{self.name}_motion_detection"] = Command(
+                "{value}_motion_detection", _on_off_value, "on,off"
+            )
+        return commands
+
     def commands(self):
         """{command: Command}"""
         attrs = self.attributes
+        if self.domain == "camera":
+            return self._camera_commands()
         features = int(attrs.get("supported_features") or 0)
         if self.domain in COMPLEX:
             commands = COMPLEX[self.domain](attrs, features)
@@ -741,6 +779,8 @@ class Entity:
         service = command.service
         if service == "turn_{value}":
             service = "toggle" if text == "toggle" else f"turn_{text}"
+        elif service == "{value}_motion_detection":
+            service = f"{'enable' if text == 'on' else 'disable'}_motion_detection"
         return command.domain or self.domain, service, data
 
 
@@ -752,6 +792,7 @@ class Device:
         self.names = names if names is not None else {}
         self.entities = {}
         self.main = None
+        self.is_camera = False
 
     def add(self, info):
         old = self.entities.get(info["entity_id"])
@@ -779,8 +820,10 @@ class Device:
 
         possible = [e for e in entities if e.domain in MAIN_DOMAINS]
         named = [e for e in possible if e.info.get("main")]
-        if not named:
+        self.is_camera = any(e.domain == "camera" for e in entities)
+        if not named and not self.is_camera:
             # e.g. the only light of the device, but not one of four switches
+            # and not the light of a camera
             best = min((MAIN_DOMAINS.index(e.domain) for e in possible), default=None)
             named = [
                 e
@@ -836,7 +879,8 @@ class Device:
 
     def attributes(self):
         """default attributes of the FHEM device"""
-        domain = self.main.domain if self.main else ""
+        domain = "camera" if self.is_camera else ""
+        domain = self.main.domain if self.main else domain
         web_cmd = {
             "climate": "desired-temp:hvac_mode",
             "cover": "open:close:stop",
