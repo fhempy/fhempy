@@ -1,0 +1,8 @@
+{
+  "domain": "bluetooth",
+  "name": "bluetooth",
+  "codeowners": [],
+  "documentation": "",
+  "integration_type": "system",
+  "iot_class": "calculated"
+}

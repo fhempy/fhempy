@@ -21,6 +21,8 @@ def test_modules_json_is_up_to_date(monkeypatch):
     builder = load_builder()
     current = (REPO / builder.OUTPUT).read_text(encoding="utf-8")
     assert builder.build() == current, "run: python3 manifest2modules.py"
+    current = (REPO / builder.HA_OUTPUT).read_text(encoding="utf-8")
+    assert builder.build_ha() == current, "run: python3 manifest2modules.py"
 
 
 def write_manifest(lib, module, installer):

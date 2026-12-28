@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from types import SimpleNamespace
 
@@ -180,8 +181,6 @@ async def test_warning_and_passive_retry_after_bluez_fix(ble_scanner, mocker):
 
 @pytest.mark.asyncio
 async def test_busy_adapter_logs_error_without_traceback(ble_scanner, mocker, caplog):
-    import asyncio
-
     from bleak.exc import BleakDBusError
 
     class BusyScanner:
@@ -322,8 +321,6 @@ async def test_scans_adapter(ble_scanner, mocker):
 
 @pytest.mark.asyncio
 async def test_wait_for_device(ble_scanner, mocker):
-    import asyncio
-
     scanner = ble_scanner.BleScanner(logging.getLogger(__name__))
     scanner._task = mocker.MagicMock(done=mocker.MagicMock(return_value=False))
     scanner._listening = {None, "hci1"}
@@ -358,8 +355,6 @@ async def test_wait_for_device_quiet_adapter(ble_scanner, mocker):
 
 @pytest.mark.asyncio
 async def test_wait_for_device_other_devices_or_pause_not_quiet(ble_scanner, mocker):
-    import asyncio
-
     scanner = ble_scanner.BleScanner(logging.getLogger(__name__))
     scanner._task = mocker.MagicMock(done=mocker.MagicMock(return_value=False))
     scanner._listening = {None}
@@ -392,3 +387,31 @@ async def test_adapter_of(ble_scanner):
     assert ble_scanner.adapter_of(device("AA")) == "hci0"
     assert ble_scanner.adapter_name(None) == "hci0"
     assert ble_scanner.adapter_name("1") == "hci1"
+
+
+@pytest.mark.asyncio
+async def test_refresh_names_ends_the_passive_scan(ble_scanner, mocker):
+    modes = []
+
+    class FakeBleakScanner:
+        def __init__(self, callback, scanning_mode="active", bluez=None):
+            modes.append(scanning_mode)
+
+        async def start(self):
+            """It works"""
+
+        async def stop(self):
+            """It works"""
+
+    mocker.patch.object(ble_scanner, "BleakScanner", FakeBleakScanner)
+    scanner = ble_scanner.BleScanner(logging.getLogger(__name__))
+    scan = asyncio.create_task(scanner._scan(active=False, duration=60))
+    await asyncio.sleep(0.05)
+    assert not scan.done()
+    scanner.refresh_names()
+    async with asyncio.timeout(5):
+        await scan
+    assert scanner._refresh
+    await scanner._scan(active=True, duration=0)
+    assert modes == ["passive", "active"]
+    assert not scanner._refresh

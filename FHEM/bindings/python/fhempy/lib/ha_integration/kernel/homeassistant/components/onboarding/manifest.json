@@ -1,0 +1,8 @@
+{
+  "domain": "onboarding",
+  "name": "onboarding",
+  "codeowners": [],
+  "documentation": "",
+  "integration_type": "system",
+  "iot_class": "calculated"
+}
