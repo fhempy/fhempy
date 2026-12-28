@@ -45,6 +45,7 @@ jobs:
         install-modules: |
             Test2::Suite
             JSON
+            JSON::XS
             Protocol::WebSocket::Frame
             File::Basename
             Devel::Cover

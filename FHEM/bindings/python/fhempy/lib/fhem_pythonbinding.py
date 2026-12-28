@@ -473,6 +473,11 @@ class fhempy:
         if not isinstance(hash, dict):
             logger.error("Websocket JSON couldn't be decoded")
             return None
+        await_id = hash.get("awaitId")
+        if isinstance(await_id, str) and await_id.isdecimal():
+            # BindingsIo of fhempy 2.39.1 and 2.39.2 sends it as string if FHEM
+            # uses JSON::XS, no command would ever get its reply
+            hash["awaitId"] = int(await_id)
         return hash
 
     def dispatch_without_task(self, hash):
