@@ -211,8 +211,14 @@
       "</style>");
   }
 
+  /* Logos of the integrations come from Home Assistant's own collection, only
+     while they are visible. Without internet or a logo the symbol stays. */
+  function haLogo(domain) {
+    return '<img src="https://brands.home-assistant.io/' + domain + '/icon.png" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(\'🧩\')">';
+  }
+
   function logo(m, big) {
-    var inner = m.logo ? '<img src="' + base + m.logo + '" alt="">' : (m.icon || "🧩");
+    var inner = m.ha ? haLogo(m.ha) : m.logo ? '<img src="' + base + m.logo + '" alt="">' : (m.icon || "🧩");
     var badge = m.badge ? '<span class="fmBadge">' + m.badge + "</span>" : "";
     return '<span class="fmLogo' + (big ? " fmBig" : "") + '">' + inner + badge + "</span>";
   }
@@ -308,7 +314,7 @@
   function haTiles(list) {
     return '<div class="fmGrid">' + list.map(function (i) {
       var text = i[3] ? T[lang].haWhy[i[3]] : t(i[2] ? "haTested" : "haUntested");
-      return '<div class="fmTile' + (i[3] ? " fmOff" : "") + '" data-ha="' + i[0] + '"><span class="fmLogo">🧩</span><div style="min-width:0"><div class="fmTitle">' +
+      return '<div class="fmTile' + (i[3] ? " fmOff" : "") + '" data-ha="' + i[0] + '">' + logo({ ha: i[0] }) + '<div style="min-width:0"><div class="fmTitle">' +
         esc(i[1]) + '</div><div class="fmDesc">' + esc(text) + "</div>" + doneLine(devicesOf(haId(i[0]))) + "</div></div>";
     }).join("") + "</div>";
   }
@@ -333,7 +339,7 @@
     var i = haList.filter(function (x) { return x[0] == domain; })[0];
     if (!i || i[3]) return null;
     return {
-      id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), icon: "🧩", peer: false, once: true,
+      id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), ha: domain, peer: false, once: true,
       name: i[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || domain,
       docs: "https://www.home-assistant.io/integrations/" + domain + "/"
     };

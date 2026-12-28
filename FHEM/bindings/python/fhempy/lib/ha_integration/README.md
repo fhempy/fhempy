@@ -41,6 +41,10 @@ Many web pages have such a button. It can open the module installer with the int
 
 Nothing is installed before you press *Set up*.
 
+## Logos
+
+The installer shows the logos of [Home Assistant's collection](https://github.com/home-assistant/brands). The browser loads them from `brands.home-assistant.io` while the list is open, they are not part of fhempy. Without internet access it shows a symbol. All logos and names are trademarks of their owners and only identify the integration.
+
 ## Requirements
 
 * About 100 MB of memory for the first integration, all of them share one process. Each further one needs about 3 to 20 MB.
