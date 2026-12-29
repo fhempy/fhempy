@@ -12,7 +12,7 @@ UPD 2026-10-22_23:42:33 7897 www/fhempy/bmw.png
 UPD 2026-12-27_08:08:03 14879 www/fhempy/bose_soundtouch.js
 UPD 2026-12-26_21:27:12 22990 www/fhempy/device_replace.js
 UPD 2026-10-22_23:42:33 4236 www/fhempy/discover_upnp.png
-UPD 2026-12-26_22:02:34 42615 www/fhempy/discovery.js
+UPD 2026-12-29_07:30:27 45360 www/fhempy/discovery.js
 UPD 2026-10-22_23:42:33 962 www/fhempy/dlna_dmr.svg
 UPD 2026-12-27_20:14:33 38755 www/fhempy/doctor.js
 UPD 2026-12-26_21:27:12 299848 www/fhempy/doif_editor.js
@@ -34,7 +34,7 @@ UPD 2026-10-22_23:42:33 2831 www/fhempy/goodwe.png
 UPD 2026-10-22_23:42:33 3813 www/fhempy/googlecast.png
 UPD 2026-10-22_23:42:33 3888 www/fhempy/gree_climate.png
 UPD 2026-12-28_21:15:37 36843 www/fhempy/ha_catalog.json
-UPD 2026-12-28_19:40:04 19788 www/fhempy/ha_integration.js
+UPD 2026-12-29_07:30:27 20678 www/fhempy/ha_integration.js
 UPD 2026-12-28_22:11:24 25479 www/fhempy/ha_pictures.js
 UPD 2026-12-26_21:27:12 15357 www/fhempy/home_organizer.js
 UPD 2026-12-08_18:55:36 3269 www/fhempy/home_organizer_menu.js
