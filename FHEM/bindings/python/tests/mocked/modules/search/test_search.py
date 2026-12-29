@@ -528,3 +528,32 @@ def test_search_is_fast():
         engine.search(cat, text, "DE", HIDDEN_ROOMS)
     # was ~40 ms per key on a fast PC (0.3 s on a Pi), now ~2 ms
     assert (time.perf_counter() - start) / 7 < 0.02
+
+
+def test_old_catalogs_are_not_kept():
+    """what the search keeps per device goes away with its catalog"""
+    import gc
+    import weakref
+
+    class Mark(str):
+        pass
+
+    marks = []
+    for number in range(3):
+        name = Mark(f"wz_Lampe{number}")
+        marks.append(weakref.ref(name))
+        cat = build_catalog(
+            {name: {"TYPE": "dummy", "sets": "on off", "readings": ["state"]}}
+        )
+        del name
+        assert engine.search(cat, "lampe", "DE")
+    gc.collect()
+    assert [mark() is None for mark in marks] == [True, True, False]
+
+
+def test_devices_share_equal_lists():
+    first, second, third, other = big_catalog(4)["devices"][:4]
+    assert first["attrs"] is second["attrs"]
+    assert first["sets"] is second["sets"]
+    lists = {id(d["readings"]) for d in (first, second, third, other)}
+    assert len(lists) == 4

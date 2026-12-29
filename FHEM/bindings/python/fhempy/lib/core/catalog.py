@@ -179,6 +179,9 @@ class Catalog:
             if names is None:
                 return None
         found = {}
+        # devices of a type mostly have the same commands and attributes, their
+        # texts are several kB per device: one copy for all
+        texts = {}
         for start in range(0, len(names), CHUNK_SIZE):
             part = _answer(
                 await fhem.sendCommandHash(
@@ -188,6 +191,11 @@ class Catalog:
             )
             if part is None:
                 return None
+            for entry in part.values():
+                for key in ("sets", "gets", "attrlist"):
+                    text = entry.get(key)
+                    if isinstance(text, str):
+                        entry[key] = texts.setdefault(text, text)
             found.update(part)
         return found
 

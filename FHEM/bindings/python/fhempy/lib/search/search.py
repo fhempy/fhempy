@@ -114,6 +114,13 @@ def build_catalog(devices):
     result = []
     rooms = {}
     types = set()
+    # many devices of a type have the same commands and attributes: they share
+    # the lists (never changed) instead of one copy per device
+    sets_of = functools.cache(
+        lambda sets, widgets: engine.SetList(with_widgets(parse_sets(sets), widgets))
+    )
+    names = functools.cache(names_of)
+    readings_of = functools.cache(sorted)
     for name, info in sorted(devices.items(), key=lambda item: item[0].lower()):
         if info.get("TYPE") in SKIP_TYPES:
             continue
@@ -123,21 +130,21 @@ def build_catalog(devices):
             if room and room.lower() != "hidden":
                 rooms[room] = rooms.get(room, 0) + 1
         result.append(
-            {
-                "name": name,
-                "alias": info.get("alias", ""),
-                "room": info.get("room", ""),
-                "group": info.get("group", ""),
-                "type": info.get("TYPE", ""),
-                "fhempy": info.get("FHEMPYTYPE", ""),
-                "kind": device_kind(info),
-                "sets": with_widgets(
-                    parse_sets(info.get("sets", "")), info.get("widgetOverride")
-                ),
-                "gets": names_of(info.get("gets", "")),
-                "attrs": names_of(info.get("attrs", "")),
-                "readings": sorted(info.get("readings", [])),
-            }
+            engine.Device(
+                {
+                    "name": name,
+                    "alias": info.get("alias", ""),
+                    "room": info.get("room", ""),
+                    "group": info.get("group", ""),
+                    "type": info.get("TYPE", ""),
+                    "fhempy": info.get("FHEMPYTYPE", ""),
+                    "kind": device_kind(info),
+                    "sets": sets_of(info.get("sets", ""), info.get("widgetOverride")),
+                    "gets": names(info.get("gets", "")),
+                    "attrs": names(info.get("attrs", "")),
+                    "readings": readings_of(frozenset(info.get("readings", []))),
+                }
+            )
         )
     types.discard("")
     return {
