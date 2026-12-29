@@ -39,14 +39,21 @@ choose_language() {
   [[ -n "$UI_LANG" ]] && return
   local zone
   zone=$(readlink /etc/localtime 2>/dev/null)
-  UI_LANG=en
-  case "${LC_ALL:-${LC_MESSAGES:-$LANG}}" in de*) UI_LANG=de ;; esac
+  case "${LC_ALL:-${LC_MESSAGES:-$LANG}}" in
+    de*) UI_LANG=de ;;
+    *) UI_LANG=en ;;
+  esac
   # Raspberry Pi OS is English by default, the time zone is mostly set
-  case "$zone" in */Berlin | */Vienna | */Zurich | */Busingen | */Vaduz) UI_LANG=de ;; esac
+  case "$zone" in
+    */Berlin | */Vienna | */Zurich | */Busingen | */Vaduz) UI_LANG=de ;;
+    *) ;;
+  esac
 }
 
 setup_look() {
   TTY=0
+  # clears the rest of the line, an older text may be longer
+  EOL=$'\e[K\n'
   [[ -t 1 ]] && [[ "${TERM:-dumb}" != dumb ]] && TTY=1
 
   if [[ -z "$UI_UTF8" ]]; then
@@ -54,6 +61,7 @@ setup_look() {
     # the text console of Linux has no symbols like check marks
     case "${LC_ALL:-${LC_CTYPE:-$LANG}}" in
       *[Uu][Tt][Ff]*8*) [[ "$TERM" != linux ]] && UI_UTF8=1 ;;
+      *) ;;
     esac
   fi
   # ${#text} has to count characters, not bytes
@@ -187,9 +195,10 @@ clock() {
 
 # shortens CUT to the given number of characters
 cut_text() {
+  local max=$2
   CUT=$1
-  if ((${#CUT} > $2)); then
-    CUT="${CUT:0:$(($2 > 3 ? $2 - 3 : 0))}..."
+  if ((${#CUT} > max)); then
+    CUT="${CUT:0:$((max > 3 ? max - 3 : 0))}..."
   fi
 }
 
@@ -224,28 +233,28 @@ draw() {
     printf -v pad '%*s' $((24 - ${#title} > 1 ? 24 - ${#title} : 1)) ""
     cut_text "${STEP_NOTE[$i]}" $((WIDTH - 38))
     printf -v rest '%*s' $((WIDTH - 32 - ${#CUT} - ${#right} > 0 ? WIDTH - 32 - ${#CUT} - ${#right} : 0)) ""
-    out+="  $symbol $color$title$OFF$pad$DIM$CUT$rest$right$OFF"$'\e[K\n'
+    out+="  $symbol $color$title$OFF$pad$DIM$CUT$rest$right$OFF"$EOL
     lines=$((lines + 1))
   done
 
   # what is happening right now
   cut_text "$RUN_DETAIL" $((WIDTH - 6))
-  out+=$'\e[K\n'"  $DIM$CUT$OFF"$'\e[K\n'
+  out+=$EOL"  $DIM$CUT$OFF"$EOL
   total=$((total / 100))
   bar_len=$((WIDTH - 16))
   done_len=$((bar_len * total / 100))
   printf -v bar '%*s' "$done_len" ""
   printf -v rest '%*s' $((bar_len - done_len)) ""
   printf -v right '%3d' "$total"
-  out+="  $BLUE${bar// /$S_BAR}$OFF$DIM${rest// /$S_REST}$OFF  $BOLD$right %$OFF"$'\e[K\n\e[K\n'
+  out+="  $BLUE${bar// /$S_BAR}$OFF$DIM${rest// /$S_REST}$OFF  $BOLD$right %$OFF""$EOL$EOL"
   local tip_title
   tip_title=$(t "Freu dich auf:" "Look forward to:")
   cut_text "${TIPS[$TIP]}" $((WIDTH - 7 - ${#tip_title}))
   # no advertising below an error
   if [[ -n "$STOPPED" ]]; then
-    out+=$'\e[K\n'
+    out+=$EOL
   else
-    out+="  $YELLOW$S_STAR $tip_title$OFF $CUT"$'\e[K\n'
+    out+="  $YELLOW$S_STAR $tip_title$OFF $CUT"$EOL
   fi
   lines=$((lines + 5))
   UI_LINES=$lines
@@ -258,17 +267,36 @@ clear_live() {
   UI_LINES=0
 }
 
+# one line of normal text
+line() {
+  local text=$1
+  printf '  %s\n' "$text"
+}
+
 # values the steps, which run in the background, hand over
-put() { printf '%s' "$2" >"$WORK/$1.new" && mv "$WORK/$1.new" "$WORK/$1"; }
-get() { cat "$WORK/$1" 2>/dev/null; }
+put() {
+  local key=$1 value=$2
+  printf '%s' "$value" >"$WORK/$key.new" && mv "$WORK/$key.new" "$WORK/$key"
+}
+get() {
+  local key=$1
+  cat "$WORK/$key" 2>/dev/null
+}
 # progress <percent of this step> <what is happening>
-progress() { put progress "$1|$2"; }
-note() { put note "$1"; }
+progress() {
+  local percent=$1 text=$2
+  put progress "$percent|$text"
+}
+note() {
+  local text=$1
+  put note "$text"
+}
 # ends a step: what went wrong, and what to do about it
 fail_step() {
-  echo "FAILED: $1"
-  put error "$1"
-  put hint "$2"
+  local error=$1 hint=$2
+  echo "FAILED: $error"
+  put error "$error"
+  put hint "$hint"
   exit 1
 }
 
@@ -362,7 +390,7 @@ show_error() {
 
 show_cancelled() {
   echo
-  printf '  %s\n' "$(t "Abgebrochen. Mit derselben Zeile geht es jederzeit weiter:" \
+  line "$(t "Abgebrochen. Mit derselben Zeile geht es jederzeit weiter:" \
     "Cancelled. The same line goes on at any time:")"
   printf '    %s\n\n' "$BOLD$INSTALL_LINE$OFF"
 }
@@ -385,21 +413,26 @@ cleanup() {
 
 # ---------------------------------------------------------------- helpers
 
-have() { command -v "$1" >/dev/null 2>&1; }
+have() {
+  local program=$1
+  command -v "$program" >/dev/null 2>&1
+}
 
 has_systemd() { [[ -d /run/systemd/system ]] && have systemctl; }
 
 # fetch <url> <file>
 fetch() {
+  local url=$1 file=$2
   if have curl; then
-    curl -fsSL --connect-timeout 15 --retry 3 -o "$2" "$1"
+    curl -fsSL --connect-timeout 15 --retry 3 -o "$file" "$url"
   else
-    wget -q -T 15 -t 3 -O "$2" "$1"
+    wget -q -T 15 -t 3 -O "$file" "$url"
   fi
 }
 
 package_installed() {
-  [[ "$(dpkg-query -W -f '${Status}' "$1" 2>/dev/null)" == *" installed" ]]
+  local package=$1
+  [[ "$(dpkg-query -W -f '${Status}' "$package" 2>/dev/null)" == *" installed" ]]
 }
 
 # apt_run <from percent> <to percent> <apt-get arguments>: apt-get with live progress
@@ -431,6 +464,7 @@ apt_progress() {
         name=${name%%:*}
         progress $((from + (to - from) * (4000 + pct * 60) / 10000)) "$(t "Installiere" "Installing") $name"
         ;;
+      *) ;;
     esac
   done
 }
@@ -465,10 +499,10 @@ fhem_curl() {
 
 # fhem_cmd <command>: runs a FHEM command, prints the answer
 fhem_cmd() {
-  local url token
+  local command=$1 limit=${2:-60} url token
   url=$(get url)
   token=$(fhem_curl -m 60 -D - -o /dev/null "$url?XHR=1" | tr -d '\r' | sed -n 's/^X-FHEM-csrfToken: *//Ip')
-  fhem_curl -m "${2:-60}" --data-urlencode "cmd=$1" --data-urlencode "fwcsrf=$token" -d XHR=1 "$url"
+  fhem_curl -m "$limit" --data-urlencode "cmd=$command" --data-urlencode "fwcsrf=$token" -d XHR=1 "$url"
 }
 
 # finds the web address of FHEM on the given port: 0 found, 2 login needed, 1 no FHEM
@@ -655,7 +689,7 @@ ask_login() {
   [[ -e "$WORK/need_login" ]] || return 0
   { : </dev/tty; } 2>/dev/null || return 0
   clear_live
-  printf '  %s\n' "$(t "Dein FHEM hat ein Passwort. Bitte melde dich an, um fhempy einzurichten." \
+  line "$(t "Dein FHEM hat ein Passwort. Bitte melde dich an, um fhempy einzurichten." \
     "Your FHEM has a password. Please log in to set up fhempy.")"
   printf '  %s%s%s\n\n' "$DIM" "$(t "Es wird nur für diese Installation verwendet und nicht gespeichert." \
     "It's only used for this installation and not stored.")" "$OFF"
@@ -707,7 +741,7 @@ ask_fresh_ui() {
   clear_live
   printf '  %s%s%s\n' "$BOLD" "$(t "Möchtest du auch die neue Oberfläche Fresh UI?" \
     "Would you like the new look Fresh UI, too?")" "$OFF"
-  printf '  %s\n' "$(t "Modern und schnell, am Laptop und am Handy. Deine Geräte und Räume bleiben." \
+  line "$(t "Modern und schnell, am Laptop und am Handy. Deine Geräte und Räume bleiben." \
     "Modern and fast, on the laptop and the phone. Your devices and rooms stay.")"
   printf '  %s%s%s\n\n' "$DIM" "$(t "Zurück zur bisherigen Ansicht geht es jederzeit mit einem Schalter." \
     "A switch brings the previous look back at any time.")" "$OFF"
@@ -723,6 +757,7 @@ ask_fresh_ui() {
         break
         ;;
       [Nn] | [Nn][Ee][Ii][Nn] | [Nn][Oo]) break ;;
+      *) ;; # asks again
     esac
   done
   printf '\e[?25l'
@@ -922,15 +957,16 @@ step_fhempy() {
 }
 
 fhempy_version() {
-  printf 'Version %s' "$(fhem_cmd "{ReadingsVal(\"$1\",\"version\",\"\")}" | head -n1)"
+  local device=$1
+  printf 'Version %s' "$(fhem_cmd "{ReadingsVal(\"$device\",\"version\",\"\")}" | head -n1)"
 }
 
 # ---------------------------------------------------------------- 5. permissions, look, password
 
 add_groups() {
-  local group
+  local user=$1 group
   for group in bluetooth gpio; do
-    getent group "$group" >/dev/null && usermod -aG "$group" "$1"
+    getent group "$group" >/dev/null && usermod -aG "$group" "$user"
   done
 }
 
@@ -948,19 +984,19 @@ EOF
 
 # the Bluetooth auto recovery of fhempy may restart bluetoothd as last resort
 allow_bluetooth_restart() {
-  local file="$WORK/sudoers" systemctl
+  local user=$1 file="$WORK/sudoers" systemctl
   systemctl=$(command -v systemctl)
   [[ -n "$systemctl" ]] && [[ -d /etc/sudoers.d ]] && have visudo || return 0
-  echo "$1 ALL=NOPASSWD: $systemctl restart bluetooth" >"$file"
+  echo "$user ALL=NOPASSWD: $systemctl restart bluetooth" >"$file"
   visudo -cqf "$file" && install -m 0440 "$file" /etc/sudoers.d/fhempy-bluetooth
 }
 
 # lets the module system_update install updates, only through its own helper
 install_update_helper() {
-  local helper
+  local user=$1 helper
   has_systemd || return 0
   helper=$(find "$(get fhem_dir)/.fhempy" -path '*/fhempy/lib/system_update/helper.py' 2>/dev/null | head -n1)
-  [[ -n "$helper" ]] && python3 -I "$helper" install "$1"
+  [[ -n "$helper" ]] && python3 -I "$helper" install "$user"
 }
 
 # easy to type on a phone: no 0/O, 1/l
@@ -972,9 +1008,9 @@ new_password() {
 
 # switch_on_fresh_ui <from percent> <to percent>: fails if it isn't on the page in time
 switch_on_fresh_ui() {
-  local end=$((SECONDS + 180)) text
+  local from=$1 to=$2 end=$((SECONDS + 180)) text
   text=$(t "Schalte Fresh UI ein ..." "Switching on Fresh UI ...")
-  progress "$1" "$text"
+  progress "$from" "$text"
   fhem_cmd 'define fresh_ui fhempy fresh_ui'
   until fhem_curl -m 20 "$(get url)" | grep -q fresh_ui; do
     if ((SECONDS >= end)); then
@@ -982,7 +1018,7 @@ switch_on_fresh_ui() {
       return 1
     fi
     sleep 1
-    progress $(($1 + ($2 - $1) * (SECONDS - end + 180) / 180)) "$text"
+    progress $((from + (to - from) * (SECONDS - end + 180) / 180)) "$text"
   done
 }
 
@@ -1162,7 +1198,7 @@ show_done() {
       "The password couldn't be set, FHEM is open in your home network.")" "$OFF"
   fi
 
-  printf '  %s\n' "$BOLD$(t "So geht es weiter" "What's next")$OFF"
+  line "$BOLD$(t "So geht es weiter" "What's next")$OFF"
   if [[ "$(get mode)" == new ]]; then
     next_line "$(t "„Erste Schritte“ führt dich durch Räume, Geräte und Backup:" \
       "\"Getting started\" leads you through rooms, devices and backup:")"
@@ -1214,7 +1250,7 @@ become_root() {
     exit 1
   fi
   if ! sudo -n true 2>/dev/null; then
-    printf '  %s\n' "$(t "Für Systempakete und Rechte braucht der Installer dein Passwort für sudo." \
+    line "$(t "Für Systempakete und Rechte braucht der Installer dein Passwort für sudo." \
       "The installer needs your sudo password for system packages and permissions.")"
     printf '  %s%s%s\n\n' "$DIM" "$(t "Die Frage kommt von sudo, der Installer sieht dein Passwort nicht." \
       "sudo itself asks for it, the installer doesn't see your password.")" "$OFF"
