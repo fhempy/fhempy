@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import uuid
 
 import pytest
 from tests.utils import mock_fhem
@@ -225,7 +226,9 @@ async def test_speak_uses_core_tts(mocker):
     device._attr_speak_lang = "de"
     device._attr_tts_device = "tts"
     speech = tts.Speech(b"RIFFxxxx", tts.WAV, "tts", 1.0)
-    synthesize = mocker.patch.object(tts, "synthesize", mocker.AsyncMock(return_value=speech))
+    synthesize = mocker.patch.object(
+        tts, "synthesize", mocker.AsyncMock(return_value=speech)
+    )
     tasks = []
     device.create_async_task = lambda coro: tasks.append(coro)
     hash = {"NAME": "testcast"}
@@ -238,3 +241,84 @@ async def test_speak_uses_core_tts(mocker):
     args, kwargs = device.cast.play_media.call_args
     assert args == ("http://192.0.2.1:8080/tts/abc.wav", "audio/wav")
     assert kwargs["metadata"]["title"] == "Hallo Welt"
+
+
+@pytest.mark.asyncio
+async def test_play_leaves_nothing_behind(mocker):
+    """every play kept a controller and an open connection"""
+    import aiohttp
+    from aiohttp import web
+
+    closed = asyncio.Event()
+
+    async def radio(request):
+        response = web.StreamResponse(headers={"Content-Type": "audio/mpeg"})
+        await response.prepare(request)
+        try:
+            while True:
+                await response.write(b"x" * 1000)
+                await asyncio.sleep(0.01)
+        except ConnectionError:
+            return response
+        finally:
+            closed.set()
+
+    app = web.Application()
+    app.router.add_get("/radio", radio)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    sessions = []
+    session_class = aiohttp.ClientSession
+
+    def client_session(*args, **kwargs):
+        sessions.append(session_class(*args, **kwargs))
+        return sessions[-1]
+
+    mocker.patch.object(aiohttp, "ClientSession", client_session)
+    try:
+        device = await create_device(mocker)
+        device._attr_player = "DefaultMediaRenderer"
+        device.cast = mocker.MagicMock()
+        url = f"http://127.0.0.1:{port}/radio"
+        await device.playDefaultMedia(url)
+        device.cast.play_media.assert_called_once_with(url, "audio/mpeg", enqueue=False)
+        assert [session.closed for session in sessions] == [True]
+        await asyncio.wait_for(closed.wait(), 5)
+    finally:
+        await runner.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_only_last_controller_stays_registered(mocker):
+    device = await create_device(mocker)
+    from pychromecast import Chromecast
+    from pychromecast.controllers.dashcast import DashCastController
+    from pychromecast.controllers.youtube import YouTubeController
+    from pychromecast.models import CastInfo
+
+    def cast():
+        # not connected, start() is not called
+        return Chromecast(
+            CastInfo(set(), uuid.uuid4(), "", "TV", "127.0.0.1", 8009, "cast", "")
+        )
+
+    def registered():
+        handlers = device.cast.socket_client._handlers
+        return handlers[website.namespace] | handlers[youtube.namespace]
+
+    device.cast = cast()
+    youtube = YouTubeController()
+    device.use_controller(youtube)
+    for _ in range(3):
+        website = DashCastController()
+        device.use_controller(website)
+    assert registered() == {youtube, website}
+
+    # found again with a new connection
+    device.cast = cast()
+    website = DashCastController()
+    device.use_controller(website)
+    assert registered() == {website}
