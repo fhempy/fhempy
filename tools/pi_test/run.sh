@@ -36,6 +36,12 @@ sudo install -d -m 0755 -o 1000 -g 1000 root/home/pi
 # QEMU resets at once when the watchdog is started
 sudo mkdir -p root/etc/systemd/system.conf.d; ls root/etc/systemd/system.conf.d root/usr/lib/systemd/system.conf.d
 printf '[Manager]\nRuntimeWatchdogSec=0\nRebootWatchdogSec=0\nDefaultDeviceTimeoutSec=900\n' | sudo tee root/etc/systemd/system.conf.d/zz-test.conf
+# the network card of QEMU is a USB one, which the system takes for a direct
+# connection to a computer without DHCP
+printf '%s\n' '[connection]' id=qemu type=ethernet interface-name=usb0 autoconnect-priority=100 '[ipv4]' method=manual \
+  address1=10.0.2.15/24,10.0.2.2 'dns=10.0.2.3;' '[ipv6]' method=disabled |
+  sudo tee root/etc/NetworkManager/system-connections/qemu.nmconnection
+sudo chmod 0600 root/etc/NetworkManager/system-connections/qemu.nmconnection
 sudo mkdir -p root/var/log/journal root/etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=persistent\n' | sudo tee root/etc/systemd/journald.conf.d/test.conf
 sudo install -d -m 0700 -o 1000 -g 1000 root/home/pi/.ssh
