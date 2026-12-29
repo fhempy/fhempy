@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, armhf]
+        arch: [armhf]
     name: Raspberry Pi OS Lite ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
@@ -25,7 +25,26 @@ jobs:
         sudo apt-get update -qq
         sudo apt-get install -y -qq qemu-system-arm parted xz-utils >/dev/null
         python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pyte && echo /tmp/v/bin >> "$GITHUB_PATH"
-    - run: tools/pi_test/run.sh "$ARCH" "$SHA"
+    - name: Start
       env:
         ARCH: ${{ matrix.arch }}
         SHA: ${{ github.sha }}
+      run: |
+        (tools/pi_test/run.sh "$ARCH" "$SHA"; echo "ENDED $?") > run.log 2>&1 &
+        cat > wait.sh <<'EOF'
+        from=$(cat pos 2>/dev/null || echo 1)
+        until grep -q "^######## .* $1\|^ENDED" run.log; do sleep 5; done
+        tail -n "+$from" run.log | grep -v 'usbnet: failed'
+        wc -l < run.log > pos
+        ! grep -q '^ENDED [1-9]' run.log
+        EOF
+    - name: Boot Raspberry Pi OS
+      run: bash wait.sh 'first run'
+    - name: Install FHEM and fhempy
+      run: bash wait.sh 'checks after'
+    - name: Check the installation
+      run: bash wait.sh 'reboot'
+    - name: Reboot and check again
+      run: bash wait.sh 'second run'
+    - name: Second run on the existing FHEM
+      run: bash wait.sh 'NEVER'

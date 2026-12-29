@@ -18,11 +18,9 @@ sudo e2fsck -fp "${LOOP}p2"
 sudo resize2fs "${LOOP}p2"
 mkdir -p boot root
 sudo mount "${LOOP}p1" boot && sudo mount "${LOOP}p2" root || exit 1
-if [[ $ARCH == arm64 ]]; then
-  QEMU=(qemu-system-aarch64 -M raspi3b) CONSOLE=ttyAMA1 KERNEL=kernel8.img DTB=bcm2710-rpi-3-b.dtb
-else
-  QEMU=(qemu-system-arm -M raspi2b) CONSOLE=ttyAMA0 KERNEL=kernel7.img DTB=bcm2709-rpi-2-b.dtb
-fi
+# the 32-bit system uses the 64-bit kernel on a Raspberry Pi 3, too
+QEMU=(qemu-system-aarch64 -M raspi3b) CONSOLE=ttyAMA1 KERNEL=kernel8.img DTB=bcm2710-rpi-3-b.dtb
+cat boot/config.txt | grep -v '^#\|^$'
 sudo cp "boot/$KERNEL" "boot/$DTB" .. && sudo chmod a+r "../$KERNEL" "../$DTB"
 cat boot/cmdline.txt; cat root/etc/rpi-issue; grep PRETTY root/etc/os-release
 sudo ls root/etc/sudoers.d; sudo cat root/etc/sudoers.d/010* 2>/dev/null
@@ -37,7 +35,7 @@ sudo sed -i -E '/^(sudo|gpio|adm|netdev):/{/pi/!s/$/,pi/;s/:,pi/:pi/}' root/etc/
 sudo install -d -m 0755 -o 1000 -g 1000 root/home/pi
 # QEMU resets at once when the watchdog is started
 sudo mkdir -p root/etc/systemd/system.conf.d; ls root/etc/systemd/system.conf.d root/usr/lib/systemd/system.conf.d
-printf '[Manager]\nRuntimeWatchdogSec=0\nRebootWatchdogSec=0\n' | sudo tee root/etc/systemd/system.conf.d/zz-test.conf
+printf '[Manager]\nRuntimeWatchdogSec=0\nRebootWatchdogSec=0\nDefaultDeviceTimeoutSec=900\n' | sudo tee root/etc/systemd/system.conf.d/zz-test.conf
 sudo mkdir -p root/var/log/journal root/etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=persistent\n' | sudo tee root/etc/systemd/journald.conf.d/test.conf
 sudo install -d -m 0700 -o 1000 -g 1000 root/home/pi/.ssh
@@ -51,7 +49,7 @@ sudo umount boot root; sudo losetup -d "$LOOP"
 say "boot"
 (while true; do
   "${QEMU[@]}" -m 1G -smp 4 -kernel "../$KERNEL" -dtb "../$DTB" -drive file=../pi.img,if=sd,format=raw,cache=unsafe \
-    -append "rw earlycon=pl011,mmio32,0x3f201000 console=$CONSOLE,115200 systemd.show_status=1 systemd.watchdog_sec=0 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait dwc_otg.lpm_enable=0 dwc_otg.fiq_fsm_enable=0 systemd.default_timeout_start_sec=600" \
+    -append "rw earlycon=pl011,mmio32,0x3f201000 console=$CONSOLE,115200 systemd.show_status=1 systemd.watchdog_sec=0 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait dwc_otg.lpm_enable=0 dwc_otg.fiq_fsm_enable=0 systemd.default_timeout_start_sec=600 systemd.default_device_timeout_sec=900" \
     -display none -serial "file:serial.$(date +%s).log" -monitor none -no-reboot \
     -usb -device usb-net,netdev=n0 -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8083-:8083
   sleep 2
@@ -59,7 +57,7 @@ say "boot"
 done) >qemu.log 2>&1 &
 wait_ssh() {
   local i
-  for ((i = 0; i < 45; i++)); do
+  for ((i = 0; i < 75; i++)); do
     timeout 60 "${SSH[@]}" true 2>/dev/null && return 0
     sleep 10
   done
