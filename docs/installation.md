@@ -21,7 +21,7 @@ It runs on its own and shows what it does. If `sudo` needs a password, it's aske
 3. installs fhempy,
 4. switches on [Fresh UI](../FHEM/bindings/python/fhempy/lib/fresh_ui/README.md), creates the [getting started](../FHEM/bindings/python/fhempy/lib/getting_started/README.md) checklist and protects FHEM with a password. The user is `fhem`, the password is shown once at the end.
 
-**An existing FHEM stays as it is.** It isn't restarted or updated, only fhempy is added. If your FHEM has a password, the installer asks for it. Fresh UI isn't switched on, the end shows the line for it. Is FHEM running in a container? See [fhempy with Docker](docker.md).
+**An existing FHEM stays as it is.** It isn't restarted or updated, only fhempy is added. If your FHEM has a password, the installer asks for it. It also asks whether you want [Fresh UI](../FHEM/bindings/python/fhempy/lib/fresh_ui/README.md), both before the installation starts. Without a terminal it isn't switched on, the end shows the line for it. Is FHEM running in a container? See [fhempy with Docker](docker.md).
 
 ### What it sets up as root
 | What | Where | Why |

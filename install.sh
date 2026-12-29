@@ -680,6 +680,45 @@ ask_login() {
   RESIZED=$TTY
 }
 
+fresh_ui_missing() {
+  [[ "$(fhem_cmd '{scalar(grep { ($defs{$_}{FHEMPYTYPE} // "") eq "fresh_ui" } keys %defs)}' 2>/dev/null | head -n1)" == 0 ]]
+}
+
+# the look of an existing FHEM is the decision of its owner. Asked before the long
+# steps, so that nobody has to wait for the question.
+ask_fresh_ui() {
+  local answer
+  [[ -z "$FRESH_UI_ASKED" ]] && [[ "$(get mode)" == existing ]] || return 0
+  [[ -e "$WORK/url" ]] && [[ ! -e "$WORK/need_login" ]] || return 0
+  { : </dev/tty; } 2>/dev/null || return 0
+  fresh_ui_missing || return 0
+  FRESH_UI_ASKED=1
+  clear_live
+  printf '  %s%s%s\n' "$BOLD" "$(t "Möchtest du auch die neue Oberfläche Fresh UI?" \
+    "Would you like the new look Fresh UI, too?")" "$OFF"
+  printf '  %s\n' "$(t "Modern und schnell, am Laptop und am Handy. Deine Geräte und Räume bleiben." \
+    "Modern and fast, on the laptop and the phone. Your devices and rooms stay.")"
+  printf '  %s%s%s\n\n' "$DIM" "$(t "Zurück zur bisherigen Ansicht geht es jederzeit mit einem Schalter." \
+    "A switch brings the previous look back at any time.")" "$OFF"
+  while true; do
+    printf '\e[?25h  %s ' "$(t "Fresh UI einschalten? [J/n]" "Switch on Fresh UI? [Y/n]")"
+    if ! IFS= read -r answer </dev/tty; then
+      answer=n
+      echo
+    fi
+    case "$answer" in
+      "" | [JjYy] | [Jj][Aa] | [Yy][Ee][Ss])
+        put want_fresh_ui 1
+        break
+        ;;
+      [Nn] | [Nn][Ee][Ii][Nn] | [Nn][Oo]) break ;;
+    esac
+  done
+  printf '\e[?25l'
+  # the question is answered, take it off the screen
+  RESIZED=$TTY
+}
+
 # ---------------------------------------------------------------- 2. packages
 
 step_packages() {
@@ -920,6 +959,22 @@ new_password() {
   printf '%s-%s-%s' "${raw:0:4}" "${raw:4:4}" "${raw:8:4}"
 }
 
+# switch_on_fresh_ui <from percent> <to percent>: fails if it isn't on the page in time
+switch_on_fresh_ui() {
+  local end=$((SECONDS + 180)) text
+  text=$(t "Schalte Fresh UI ein ..." "Switching on Fresh UI ...")
+  progress "$1" "$text"
+  fhem_cmd 'define fresh_ui fhempy fresh_ui'
+  until fhem_curl -m 20 "$(get url)" | grep -q fresh_ui; do
+    if ((SECONDS >= end)); then
+      echo "Fresh UI isn't on the page yet"
+      return 1
+    fi
+    sleep 1
+    progress $(($1 + ($2 - $1) * (SECONDS - end + 180) / 180)) "$text"
+  done
+}
+
 step_finish() {
   local user=fhem password end name
   [[ "$(get mode)" == existing ]] && user=$(get fhem_user)
@@ -942,34 +997,32 @@ step_finish() {
 
   name=$(get fhempy_name)
   if [[ "$(get mode)" == existing ]]; then
-    [[ "$(fhem_cmd '{scalar(grep { ($defs{$_}{FHEMPYTYPE} // "") eq "fresh_ui" } keys %defs)}' | head -n1)" == 0 ]] &&
-      put offer_fresh_ui 1
+    note "$(t "Bluetooth, System-Updates" "Bluetooth, system updates")"
+    if [[ -e "$WORK/want_fresh_ui" ]]; then
+      # fhempy was there before, then nobody has looked for unsaved changes yet
+      [[ -e "$WORK/unsaved" ]] || put unsaved "$(fhem_cmd '{int(@main::structChangeHist)}' | head -n1)"
+      if switch_on_fresh_ui 30 90; then
+        put fresh_ui_on 1
+        note "$(t "Fresh UI, Bluetooth, System-Updates" "Fresh UI, Bluetooth, system updates")"
+      else
+        touch "$WORK/warning"
+      fi
+    fi
+    fresh_ui_missing && put offer_fresh_ui 1
     if [[ -n "$name" ]] && [[ "$(get unsaved)" == 0 ]]; then
       fhem_cmd save
     elif [[ -n "$(get unsaved)" ]]; then
       put save_later 1
     fi
-    note "$(t "Bluetooth, System-Updates" "Bluetooth, system updates")"
     return 0
   fi
 
-  progress 30 "$(t "Schalte Fresh UI ein ..." "Switching on Fresh UI ...")"
   [[ "$UI_LANG" == de ]] && fhem_cmd 'attr global language DE'
-  fhem_cmd 'define fresh_ui fhempy fresh_ui'
   # the checklist for everything else: rooms, devices, dashboard, backup
   fhem_cmd 'define fhempy_start fhempy getting_started'
   # fhempy creates it itself after a minute, but then it isn't saved
   fhem_cmd 'define fhempy_discovery fhempy autodiscovery'
-  end=$((SECONDS + 180))
-  until fhem_curl -m 20 "$(get url)" | grep -q fresh_ui; do
-    if ((SECONDS >= end)); then
-      echo "Fresh UI isn't on the page yet"
-      touch "$WORK/warning"
-      break
-    fi
-    sleep 1
-    progress $((30 + 50 * (SECONDS - end + 180) / 180)) "$(t "Schalte Fresh UI ein ..." "Switching on Fresh UI ...")"
-  done
+  switch_on_fresh_ui 30 80 || touch "$WORK/warning"
 
   # an allowed device is only there if somebody protected this FHEM already
   if [[ -z "$NO_PASSWORD" ]] &&
@@ -1107,6 +1160,8 @@ show_done() {
   else
     [[ -e "$WORK/save_later" ]] && next_line "$(t "In FHEM „Save config“ drücken, es gab schon ungespeicherte Änderungen" \
       "Press \"Save config\" in FHEM, there were unsaved changes before")"
+    [[ -e "$WORK/fresh_ui_on" ]] && next_line "$(t "Bisherige Ansicht zurückholen: set fresh_ui disable WEB" \
+      "Bring the previous look back: set fresh_ui disable WEB")"
     [[ -e "$WORK/offer_fresh_ui" ]] && next_line "$(t "Neue Oberfläche einschalten:" "Switch on the new look:") define fresh_ui fhempy fresh_ui"
     next_line "$(t "Module installieren: „+ Install modules“ im Raum fhempy" \
       "Install modules: \"+ Install modules\" in the room fhempy")"
@@ -1215,9 +1270,11 @@ main() {
   [[ "$TTY" == 1 ]] && printf '\e[?25l'
   run_step 0 step_check
   ask_login
+  ask_fresh_ui
   run_step 1 step_packages
   run_step 2 step_fhem
   ask_login
+  ask_fresh_ui
   run_step 3 step_fhempy
   run_step 4 step_finish
   show_done
