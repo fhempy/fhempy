@@ -15,10 +15,11 @@ working. Defined on a fhempy peer (IODev) it monitors that computer.
 import asyncio
 import datetime
 import re
+import time
 
 from .. import fhem, generic
 from ..core import notify
-from . import sysinfo
+from . import memory_report, sysinfo
 
 DEFAULT_FILESYSTEMS = "fs_root:/:Root"
 # first values this long after the start or a changed attribute
@@ -225,6 +226,7 @@ class system_monitor(generic.FhemModule):
         super().__init__(logger)
         self.root = "/"
         self.lang = "EN"
+        self._memory_task = None
         # snapshot the averages start from, None: no averages this time
         self.previous = None
         self.current = None
@@ -307,6 +309,11 @@ class system_monitor(generic.FhemModule):
                 "clock": {
                     "help": "How much of the time the CPU ran at which clock, "
                     "in the last interval and since the start."
+                },
+                "memory": {
+                    "help": "Memory of the fhempy process per module, device and "
+                    "library. Measured in the background, the next call shows "
+                    "the result."
                 },
                 "uptime": {"help": "Running since."},
                 "hardware": {
@@ -631,6 +638,25 @@ class system_monitor(generic.FhemModule):
         lines.append("")
         lines.append("CPU in percent of one core over the last interval.")
         return "\n".join(lines)
+
+    def get_memory(self, hash, params):
+        """The last measurement. FHEM waits for the answer of a get, so a new
+        one (up to some minutes on a Raspberry Pi) runs in the background."""
+        last = memory_report.last
+        running = self._memory_task is not None and not self._memory_task.done()
+        if not running and memory_report.is_old(last, time.time()):
+            self._memory_task = self.create_async_task(self.measure_memory())
+            running = True
+        return memory_report.report(last, memory_report.first, running, self.lang)
+
+    async def measure_memory(self):
+        await memory_report.measure()
+        await fhem.readingsSingleUpdate(
+            self.hash,
+            "memory_measured",
+            datetime.datetime.now().isoformat(sep=" ", timespec="seconds"),
+            1,
+        )
 
     async def get_clock(self, hash, params):
         now = (self.current or {}).get("clock") or {}
