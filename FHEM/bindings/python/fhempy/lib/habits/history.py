@@ -8,7 +8,9 @@ are kept when a series is thinned out, only the changes in between are
 dropped. So a reading which changes every minute (lux, power) is still
 known for the observations of the last weeks."""
 
+import array
 import bisect
+import sys
 
 # changes kept per reading besides the ones valid at observation times
 MAX_PER_SERIES = 400
@@ -17,6 +19,11 @@ MAX_TOTAL = 300000
 # age of discrete values ("door changed 3 minutes ago"), at most a week
 MAX_AGE_MINUTES = 7 * 1440
 AGE_SUFFIX = "@age"
+
+
+def _shared(value):
+    """most readings change between a few texts, one copy of each is enough"""
+    return sys.intern(value) if type(value) is str else value
 
 
 def _same(old, new):
@@ -39,8 +46,10 @@ def _kept(times, pins, index):
 
 class History:
     def __init__(self, pinned=None):
-        self.series = {}  # name -> ([times], [values])
+        self.series = {}  # name -> (array of times, [values])
         self.total = 0
+        # name -> name of its age, one text for all contexts
+        self._age_names = {}
         # callable: sorted times whose values must be kept
         self.pinned = pinned or (lambda: ())
         # length of a series at which it is thinned out next
@@ -60,20 +69,28 @@ class History:
     def snapshot(self):
         """copy of all series, sorted by name: [(name, times, values)]"""
         return [
-            (name, list(times), list(values))
+            (name, times[:], values[:])
             for name, (times, values) in sorted(self.series.items())
         ]
+
+    def _series(self, name):
+        series = self.series.get(name)
+        if series is None:
+            series = self.series[name] = (array.array("d"), [])
+            self._age_names[name] = name + AGE_SUFFIX
+        return series
 
     def names(self):
         return list(self.series)
 
     def record(self, name, timestamp, value):
-        times, values = self.series.setdefault(name, ([], []))
+        times, values = self._series(name)
         if values and _same(values[-1], value):
             return
         # unique times per reading, they are the key in the store
         if times and timestamp <= times[-1]:
             timestamp = round(times[-1] + 0.001, 3)
+        value = _shared(value)
         times.append(timestamp)
         values.append(value)
         self.inserted.append((name, timestamp, value))
@@ -100,7 +117,9 @@ class History:
         if not drop:
             return 0
         dropped = set(drop)
-        times[:] = [t for i, t in enumerate(times) if i not in dropped]
+        times[:] = array.array(
+            "d", (t for i, t in enumerate(times) if i not in dropped)
+        )
         values[:] = [v for i, v in enumerate(values) if i not in dropped]
         self.total -= len(drop)
         return len(drop)
@@ -130,7 +149,9 @@ class History:
             features[name] = value
             if isinstance(value, str) and index > 0:
                 age = (timestamp - times[index]) / 60
-                features[name + AGE_SUFFIX] = float(min(round(age, 1), MAX_AGE_MINUTES))
+                features[self._age_names[name]] = float(
+                    min(round(age, 1), MAX_AGE_MINUTES)
+                )
         return features
 
     def load_rows(self, rows):
@@ -138,10 +159,11 @@ class History:
         self.series = {}
         self.total = 0
         self._limits = {}
+        self._age_names = {}
         for name, timestamp, value in rows:
-            times, values = self.series.setdefault(name, ([], []))
+            times, values = self._series(name)
             times.append(timestamp)
-            values.append(value)
+            values.append(_shared(value))
             self.total += 1
         # values dropped since the last snapshot are still in the store
         pins = self.pinned()

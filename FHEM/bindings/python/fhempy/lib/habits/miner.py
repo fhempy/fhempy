@@ -18,6 +18,7 @@ min_streak times in a row (under its condition), its hit rate is high and
 chance alone can't explain it (binomial test against the rate of the
 action)."""
 
+import array
 import bisect
 import collections
 import copy
@@ -49,7 +50,9 @@ MAX_RULES = 3000
 # readings used as context (all non technical readings of all devices)
 MAX_FEATURES = 5000
 # contexts of observation times kept in memory for the analysis
-CONTEXT_CACHE = 500
+CONTEXT_CACHE = 200
+# while the logs are read: all rules are analysed again for every day
+CONTEXT_CACHE_REPLAY = 500
 # seconds of rule evaluation per round while fhempy runs: the context of
 # every observation is read from the history of all readings, many touched
 # rules blocked the event loop for seconds on a Raspberry Pi. The rest is
@@ -304,6 +307,64 @@ def _decayed_rate(selected, now):
     return weight_hits / weight_all if weight_all else 0.0
 
 
+class Observations:
+    """(time, outcome, time of the context) of a rule, oldest first. There are
+    up to MAX_RULES * MAX_OBSERVATIONS of them, as numbers in an array they take
+    a sixth of the memory of lists."""
+
+    __slots__ = ("_data",)
+
+    def __init__(self, items=()):
+        self._data = array.array(
+            "d",
+            (value for at, hit, context in items for value in (at, hit, context)),
+        )
+
+    def __len__(self):
+        return len(self._data) // 3
+
+    def __iter__(self):
+        values = iter(self._data)
+        return ((at, int(hit), context) for at, hit, context in zip(*[values] * 3))
+
+    def append(self, item):
+        self._data.extend(item)
+        del self._data[: -3 * MAX_OBSERVATIONS]
+
+    def copy(self):
+        copied = Observations()
+        copied._data = self._data[:]
+        return copied
+
+    def to_json(self):
+        return [list(item) for item in self]
+
+    @property
+    def hits(self):
+        return int(sum(self._data[1::3]))
+
+    @property
+    def last_time(self):
+        """0 if there is none"""
+        return self._data[-3] if self._data else 0
+
+    @property
+    def contexts(self):
+        return self._data[2::3]
+
+
+def compact(data):
+    """object_hook for the stored rules: the lists of one rule are gone before the
+    next one is read, all of them together would leave holes in the memory"""
+    if "observations" in data:
+        try:
+            data["observations"] = Observations(data["observations"])
+        except (TypeError, ValueError):
+            # damaged: only this rule is left out, see Miner.load
+            pass
+    return data
+
+
 class Rule:
     """trigger -> action with its observations"""
 
@@ -315,7 +376,7 @@ class Rule:
         )  # (device, reading, value) or (TIME_FEATURE, minute, "")
         self.action = tuple(action)  # (device, command)
         self.created = created
-        self.observations = []  # [time, outcome, time of the context]
+        self.observations = Observations()
         self.delays = []
         self.minutes = []  # time rules: minutes of day of the hits
         self.status = "candidate"
@@ -347,7 +408,7 @@ class Rule:
             "trigger": list(self.trigger),
             "action": list(self.action),
             "created": self.created,
-            "observations": self.observations,
+            "observations": self.observations.copy(),
             "delays": self.delays,
             "minutes": self.minutes,
             "status": self.status,
@@ -368,8 +429,11 @@ class Rule:
     @classmethod
     def from_json(cls, data):
         rule = cls(data["kind"], data["trigger"], data["action"], data["created"])
+        observations = data.get("observations", ())
+        if not isinstance(observations, Observations):
+            observations = Observations(observations)
+        rule.observations = observations
         for name in (
-            "observations",
             "delays",
             "minutes",
             "status",
@@ -584,7 +648,7 @@ class Miner:
         candidates = [
             r for r in self.rules.values() if r.status in ("candidate", "redundant")
         ]
-        candidates.sort(key=lambda r: (sum(o[1] for o in r.observations), r.last_seen))
+        candidates.sort(key=lambda r: (r.observations.hits, r.last_seen))
         for rule in candidates[: len(self.rules) - int(MAX_RULES * 0.9)]:
             self._remove_rule(rule.key)
 
@@ -639,9 +703,15 @@ class Miner:
         features = self.history.at(timestamp)
         features.update(self._builtin_features(timestamp))
         self._contexts[timestamp] = features
-        if len(self._contexts) > CONTEXT_CACHE:
+        replay = self.deferred is not None
+        if len(self._contexts) > (CONTEXT_CACHE_REPLAY if replay else CONTEXT_CACHE):
             self._contexts.popitem(last=False)
         return features
+
+    def forget_contexts(self):
+        """after an analysis: each of them holds the values of all readings, the
+        next one reads what it needs from the history again"""
+        self._contexts.clear()
 
     def _remember_feature(self, timestamp, device, reading, value):
         name = f"{device}:{reading}"
@@ -1038,7 +1108,7 @@ class Miner:
         event = self.rules.get(rule_key("event", trigger, action))
         if event is not None:
             event.leaves += 1
-            hits = sum(o[1] for o in event.observations)
+            hits = event.observations.hits
             if event.status == "suggested" and _mostly_leaving(event, hits):
                 # the last motion was someone walking out
                 self.withdrawn.append(event.suggestion)
@@ -1059,7 +1129,7 @@ class Miner:
         """minutes without the trigger before switching off: the shortest
         which wouldn't have switched off wrongly too often"""
         if hits is None:
-            hits = sum(o[1] for o in rule.observations)
+            hits = rule.observations.hits
         for minutes in range(IDLE_MIN_MINUTES, IDLE_MAX_MINUTES + 1):
             wrong = sum(1 for gap in rule.gaps if gap > minutes * 60)
             if hits and hits / (hits + wrong) >= self.min_confidence:
@@ -1068,7 +1138,7 @@ class Miner:
         return IDLE_MAX_MINUTES
 
     def idle_analysis(self, rule):
-        hits = sum(o[1] for o in rule.observations)
+        hits = rule.observations.hits
         minutes = self.idle_minutes(rule, hits)
         wrong = sum(1 for gap in rule.gaps if gap > minutes * 60)
         total = hits + wrong
@@ -1132,7 +1202,7 @@ class Miner:
         rule.delays = (rule.delays + [delay])[-20:]
         if physical and delay <= COUPLED_SECONDS:
             rule.coupled += 1
-            hits = sum(o[1] for o in rule.observations) + 1
+            hits = rule.observations.hits + 1
             if rule.status == "suggested" and _mostly_automatic(rule, hits):
                 # it follows the trigger by itself, e.g. a group
                 self.withdrawn.append(rule.suggestion)
@@ -1229,7 +1299,11 @@ class Miner:
         of observations which are gone stay until the next start."""
         if self._pins is None:
             self._pins = sorted(
-                {o[2] for rule in self.rules.values() for o in rule.observations}
+                {
+                    at
+                    for rule in self.rules.values()
+                    for at in rule.observations.contexts
+                }
             )
         return self._pins
 
@@ -1240,9 +1314,7 @@ class Miner:
             index = bisect.bisect_left(self._pins, sid)
             if index == len(self._pins) or self._pins[index] != sid:
                 self._pins.insert(index, sid)
-        rule.observations.append([round(timestamp, 1), outcome, sid])
-        if len(rule.observations) > MAX_OBSERVATIONS:
-            rule.observations = rule.observations[-MAX_OBSERVATIONS:]
+        rule.observations.append((round(timestamp, 1), outcome, sid))
 
     # --- time ---
 
@@ -1468,7 +1540,7 @@ class Miner:
     def copy_rule(rule):
         """a copy whose observations don't change while it is analysed"""
         copied = copy.copy(rule)
-        copied.observations = list(rule.observations)
+        copied.observations = rule.observations.copy()
         copied.conditions = list(rule.conditions or [])
         return copied
 
@@ -1478,7 +1550,7 @@ class Miner:
         gets a new observation"""
         signature = (
             len(rule.observations),
-            rule.observations[-1][0] if rule.observations else 0,
+            rule.observations.last_time,
         )
         cached = self._models.get(rule.key)
         if cached is not None and cached[0] == signature:
@@ -1619,7 +1691,7 @@ class Miner:
         which follows by itself and no switch off while someone is there"""
         if rule.status != "candidate" or rule.kind == "idle":
             return False
-        hits = sum(o[1] for o in rule.observations)
+        hits = rule.observations.hits
         if hits < self.min_streak or _mostly_leaving(rule, hits):
             return False
         if _mostly_automatic(rule, hits) or self._automatic_action(rule.action):
@@ -1660,7 +1732,7 @@ class Miner:
             if rule.leaves:
                 return True
             command = rule.action[1].split(" ")[0].lower()
-            hits = sum(o[1] for o in rule.observations)
+            hits = rule.observations.hits
             if command not in OFF_COMMANDS and hits >= self.min_streak:
                 return True
         return False
