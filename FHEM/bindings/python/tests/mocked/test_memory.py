@@ -1,4 +1,6 @@
 import asyncio
+import subprocess
+import sys
 
 import pytest
 from fhempy.lib.core import memory
@@ -190,3 +192,75 @@ async def test_first_freeze_after_start_is_the_light_one(monkeypatch):
     task.cancel()
     assert calls[0] is True
     assert len(calls) >= 2 and not any(calls[1:])
+
+
+AREAS_OF_THREADS = """
+import ctypes, sys, threading
+from fhempy.lib.core import memory
+
+if sys.argv[1] == "limit":
+    print(memory.limit_malloc())
+libc = ctypes.CDLL("libc.so.6")
+libc.malloc.restype = ctypes.c_void_p
+barrier = threading.Barrier(12)
+areas = set()
+
+
+def work():
+    barrier.wait()
+    # each area of a thread starts at a multiple of its maximum size (64 MB)
+    areas.add(libc.malloc(1000) >> 26)
+    barrier.wait()
+
+
+threads = [threading.Thread(target=work) for _ in range(12)]
+[t.start() for t in threads]
+[t.join() for t in threads]
+print(len(areas))
+"""
+
+
+def areas_of_threads(mode):
+    result = subprocess.run(
+        [sys.executable, "-c", AREAS_OF_THREADS, mode],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return result.stdout.split()
+
+
+@pytest.mark.skipif(
+    memory._get_malloc_trim() is None or sys.maxsize < 2**32,
+    reason="needs glibc on 64 bit",
+)
+def test_threads_share_few_memory_areas(monkeypatch):
+    monkeypatch.delenv("MALLOC_ARENA_MAX", raising=False)
+    done, areas = areas_of_threads("limit")
+    assert done == "True"
+    assert int(areas) <= memory.ARENAS
+    assert int(areas_of_threads("default")[0]) > memory.ARENAS
+
+
+def test_limit_keeps_values_of_the_user(monkeypatch):
+    calls = []
+
+    class Mallopt:
+        def __call__(self, parameter, value):
+            calls.append(parameter)
+            return 1
+
+    class Libc:
+        mallopt = Mallopt()
+
+    monkeypatch.setattr(memory, "_load_libc", lambda: Libc)
+    monkeypatch.setenv("MALLOC_ARENA_MAX", "4")
+    monkeypatch.delenv("MALLOC_MMAP_THRESHOLD_", raising=False)
+    assert memory.limit_malloc() is True
+    assert calls == [memory.M_MMAP_THRESHOLD]
+
+
+def test_limit_without_glibc(monkeypatch):
+    monkeypatch.setattr(memory, "_load_libc", lambda: object())
+    assert memory.limit_malloc() is False

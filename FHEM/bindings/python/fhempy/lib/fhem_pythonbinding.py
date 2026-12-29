@@ -1355,6 +1355,7 @@ def run_worker(socket_path, group):
     """Entry point of a worker process, see core/workers.py"""
     global worker_group
     worker_group = group
+    memory.limit_malloc()
     logging.getLogger("asyncio").setLevel(logging.WARNING)
     logging.getLogger("websockets.server").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -1486,6 +1487,7 @@ def _cancel_all_tasks_with_timeout(
 
 def run():
     global exit_code
+    memory.limit_malloc()
     logging.getLogger("asyncio").setLevel(logging.WARNING)
     # httpx logs every request on INFO, polling modules (e.g. prusalink) flood the log
     logging.getLogger("httpx").setLevel(logging.WARNING)
