@@ -482,3 +482,36 @@ def test_bridge_keeps_values_in_range():
     assert "measuredValue: temperatureValue(state.temperature)" in script
     assert "localTemperature = temperatureValue(state.current)" in script
     assert "failed: true" in script
+
+
+@pytest.mark.asyncio
+async def test_no_listeners_after_delete(mocker):
+    """deleted while the devices are still read from FHEM"""
+    mock_fhem.mock_module(mocker)
+    mocker.patch.object(fhem, "setEventDevices", mocker.AsyncMock(return_value=True))
+    bridge = matter_bridge(logger)
+    bridge.hash = {"NAME": "bridge", "FHEMPYTYPE": "matter_bridge"}
+    reading = asyncio.Event()
+    answered = asyncio.Event()
+
+    async def resolve_devices():
+        reading.set()
+        await answered.wait()
+        return ["Lamp"]
+
+    async def stop_bridge():
+        # FHEM answers while the process of the bridge is stopped, the tasks
+        # are cancelled afterwards
+        answered.set()
+        await asyncio.sleep(0.05)
+
+    mocker.patch.object(bridge, "resolve_devices", resolve_devices)
+    mocker.patch.object(bridge, "fetch_infos", mocker.AsyncMock(return_value={}))
+    mocker.patch.object(bridge, "stop_bridge", stop_bridge)
+    await bridge.register_events(["Lamp"])
+    assert bridge.handle_event in fhem.event_listeners["Lamp"]
+    bridge.create_async_task(bridge.reload_devices())
+    await reading.wait()
+    await bridge.Undefine(bridge.hash)
+    assert "Lamp" not in fhem.event_listeners
+    assert bridge.handle_global_event not in fhem.event_listeners.get("global", [])

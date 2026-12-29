@@ -657,6 +657,10 @@ class matter_bridge(generic.FhemModule):
 
     async def register_events(self, names):
         await self.unregister_events()
+        if self._stopping:
+            # deleted while the devices were read: the listeners would keep
+            # this device in memory
+            return
         for name in names:
             fhem.register_event_listener(name, self.handle_event)
         # attribute changes, renamed and deleted devices
