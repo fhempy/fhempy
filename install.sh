@@ -58,13 +58,15 @@ setup_look() {
   # ${#text} has to count characters, not bytes
   if locale -a 2>/dev/null | grep -qix 'C.utf-\?8'; then export LC_ALL=C.UTF-8; else unset LC_ALL; fi
 
-  BOLD="" DIM="" BLUE="" YELLOW="" GREEN="" RED="" OFF=""
+  BOLD="" DIM="" BLUE="" YELLOW="" GREEN="" RED="" OFF="" WALL="" DARK="" DUSK=""
   if [[ "$TTY" == 1 ]] && [[ -z "$NO_COLOR" ]]; then
     BOLD=$'\e[1m' OFF=$'\e[0m'
     if [[ "$TERM" == *256color* ]] || [[ -n "$COLORTERM" ]]; then
       DIM=$'\e[38;5;245m' BLUE=$'\e[38;5;74m' YELLOW=$'\e[38;5;221m' GREEN=$'\e[38;5;78m' RED=$'\e[38;5;203m'
+      WALL=$'\e[48;5;74m' DARK=$'\e[38;5;238m' DUSK=$'\e[38;5;136m'
     else
       DIM=$'\e[2m' BLUE=$'\e[36m' YELLOW=$'\e[33m' GREEN=$'\e[32m' RED=$'\e[31m'
+      WALL=$'\e[46m' DARK=$'\e[30m' DUSK=$'\e[30m'
     fi
   fi
 
@@ -79,14 +81,30 @@ setup_look() {
   [[ "$UI_UTF8" == 1 ]] || case "${LC_ALL:-${LC_CTYPE:-$LANG}}" in *[Uu][Tt][Ff]*) ;; *) UI_LANG=en ;; esac
 }
 
+# The house in the logo: every finished step switches on a light, the one of the
+# running step flickers. With the last one the home shines.
+house() {
+  local i light=() off=$OFF$BLUE$WALL
+  for ((i = 0; i < 4; i++)); do
+    case "${STEP_STATUS[$i]}" in
+      ok | warn) light[i]=$YELLOW ;;
+      run) if ((TICK / 5 % 2)); then light[i]=$DUSK; else light[i]=$DARK; fi ;;
+      *) light[i]=$DARK ;;
+    esac
+  done
+  local star="$BLUE "
+  [[ "${STEP_STATUS[4]}" == ok || "${STEP_STATUS[4]}" == warn ]] && star="$YELLOW$S_STAR$BLUE"
+  printf '%s\n' \
+    "  $star  ▄▄████▄▄  $star   ${OFF}${BOLD}█▀▀ █ █ █▀▀ █▄█${OFF} ${BLUE}█▀█ █ █${OFF}" \
+    "   ${BLUE}▄████$WALL${light[2]}▄▄$OFF${BLUE}████▄    ${OFF}${BOLD}█▀▀ █▀█ █▀▀ █ █${OFF} ${BLUE}█▀▀ ▀█▀${OFF}" \
+    "    ${BLUE}█$WALL${light[0]}▄▄$off█${light[3]}▄▄$off█${light[1]}▄▄$OFF${BLUE}█     ${OFF}${BOLD}▀   ▀ ▀ ▀▀▀ ▀ ▀${OFF} ${BLUE}▀    ▀${OFF}" \
+    "    ${BLUE}████${light[3]}██${BLUE}████     ${OFF}${DIM}$(t "Dein Zuhause, deine Regeln" "Your home, your rules")${OFF}"
+}
+
 banner() {
   echo
   if [[ "$UI_UTF8" == 1 ]]; then
-    printf '%s\n' \
-      "    ${BLUE}  ▄▄██▄▄      ${OFF}${BOLD}█▀▀ █ █ █▀▀ █▄█${OFF} ${BLUE}█▀█ █ █${OFF}" \
-      "    ${BLUE}▄████████▄    ${OFF}${BOLD}█▀▀ █▀█ █▀▀ █ █${OFF} ${BLUE}█▀▀ ▀█▀${OFF}" \
-      "    ${BLUE} ██ ${YELLOW}▄▄${BLUE} ██     ${OFF}${BOLD}▀   ▀ ▀ ▀▀▀ ▀ ▀${OFF} ${BLUE}▀    ▀${OFF}" \
-      "    ${BLUE} ██ ${YELLOW}██${BLUE} ██     ${OFF}${DIM}$(t "Dein Zuhause, deine Regeln" "Your home, your rules")${OFF}"
+    house
   else
     printf '%s\n' \
       "      ${BLUE}/\\${OFF}     ${BOLD}FHEM${OFF} + ${BLUE}fhempy${OFF}" \
@@ -95,19 +113,38 @@ banner() {
   echo
 }
 
+# starts on an empty screen, what was there before stays in the scrollback if
+# the terminal has one
+clear_screen() {
+  [[ "$TTY" == 1 ]] && printf '\e[H\e[2J'
+}
+
+# promise "title" "what it means"
+promise() {
+  local pad
+  printf -v pad '%*s' $((26 - ${#1})) ""
+  printf '  %s%s%s%s%s\n' "$BLUE" "$1" "$OFF" "$pad" "$2"
+}
+
 welcome() {
+  clear_screen
+  UI_LINES=0
   banner
-  printf '  %s\n\n' "$(t "Richtet dein Smart Home komplett ein, du musst nichts weiter tun:" \
-    "Sets up your smart home completely, there's nothing else to do:")"
-  printf "  ${GREEN}$S_OK${OFF} %s\n" \
-    "$(t "FHEM aus der offiziellen Quelle, fhempy und die neue Oberfläche Fresh UI" \
-      "FHEM from its official source, fhempy and the new look Fresh UI")" \
-    "$(t "Alle Systempakete und Rechte, auch für Bluetooth" \
-      "All system packages and permissions, also for Bluetooth")" \
-    "$(t "Ein vorhandenes FHEM bleibt, wie es ist, fhempy kommt nur dazu" \
-      "An existing FHEM stays as it is, fhempy is only added")" \
-    "$(t "Läuft lokal bei dir, ohne Konto und ohne Cloud" \
-      "Runs locally at your home, no account and no cloud")"
+  printf '  %s%s%s %s\n\n' "$BOLD" "$(t "Schön, dass du da bist!" "Great to have you here!")" "$OFF" \
+    "$(t "Dein Smart Home entsteht, lehn dich zurück." \
+      "Your smart home is on its way, just lean back.")"
+  promise "$(t "Offizielle Quellen" "Official sources")" \
+    "$(t "FHEM von fhem.de, fhempy von GitHub, Open Source" \
+      "FHEM from fhem.de, fhempy from GitHub, open source")"
+  promise "$(t "Alles dabei" "All included")" \
+    "$(t "Pakete, Rechte, Bluetooth und Oberfläche Fresh UI" \
+      "packages, permissions, Bluetooth, new look Fresh UI")"
+  promise "$(t "Nichts geht verloren" "Nothing gets lost")" \
+    "$(t "ein vorhandenes FHEM bleibt, wie es ist" \
+      "an existing FHEM stays as it is")"
+  promise "$(t "Ganz bei dir" "All yours")" \
+    "$(t "läuft lokal, ohne Konto und ohne Cloud" \
+      "runs locally, no account and no cloud")"
   echo
 }
 
@@ -124,29 +161,29 @@ TIP=0
 tips() {
   if [[ "$UI_LANG" == de ]]; then
     TIPS=(
-      "Matter-Geräte direkt in FHEM, ohne Zusatzhardware"
-      "Fresh UI: dein Zuhause auf einen Blick, am Laptop und am Handy"
-      "Automationen bauen ohne eine Zeile Code"
-      "Über 100 Module: Zigbee2MQTT, ESPHome, Tuya, Spotify, Google Cast ..."
-      "Dazu Hunderte Integrationen von Home Assistant, direkt in FHEM"
-      "Geräte im Netzwerk werden gefunden und mit einem Klick angelegt"
-      "Deine FHEM-Geräte in Apple Home, Google Home und Alexa"
-      "Die Timeline erzählt dir, was zuhause passiert ist"
-      "Die Waschmaschine sagt Bescheid, wenn sie fertig ist"
-      "Ein Dashboard für das Tablet an der Wand"
+      "Matter-Geräte ohne Zusatzhardware"
+      "dein Zuhause auf einen Blick, am Laptop und am Handy"
+      "Automationen ohne eine Zeile Code"
+      "Zigbee, ESPHome, Tuya, Spotify, Google Cast ..."
+      "über 100 Module, dazu Integrationen von Home Assistant"
+      "Geräte im Netzwerk, die ein Klick anlegt"
+      "deine Geräte in Apple Home, Google Home und Alexa"
+      "eine Timeline, die zeigt, was zuhause passiert ist"
+      "eine Waschmaschine, die sagt, wenn sie fertig ist"
+      "ein Dashboard für das Tablet an der Wand"
     )
   else
     TIPS=(
-      "Matter devices right in FHEM, no extra hardware"
-      "Fresh UI: your home at a glance, on the laptop and the phone"
-      "Build automations without a line of code"
-      "More than 100 modules: Zigbee2MQTT, ESPHome, Tuya, Spotify, Google Cast ..."
-      "Plus hundreds of Home Assistant integrations, right in FHEM"
-      "Devices in your network are found and created with one click"
-      "Your FHEM devices in Apple Home, Google Home and Alexa"
-      "The timeline tells you what happened at home"
-      "The washing machine tells you when it's done"
-      "A dashboard for the tablet on the wall"
+      "Matter devices, no extra hardware"
+      "your home at a glance, on the laptop and the phone"
+      "automations without a line of code"
+      "Zigbee, ESPHome, Tuya, Spotify, Google Cast ..."
+      "more than 100 modules, plus Home Assistant integrations"
+      "devices in your network, created with one click"
+      "your devices in Apple Home, Google Home and Alexa"
+      "a timeline of everything that happened at home"
+      "a washing machine that tells you when it's done"
+      "a dashboard for the tablet on the wall"
     )
   fi
 }
@@ -154,7 +191,8 @@ tips() {
 update_width() {
   local size
   size=$( (stty size </dev/tty) 2>/dev/null)
-  WIDTH=${size#* }
+  WIDTH=${size#* } ROWS=${size% *}
+  [[ "$ROWS" =~ ^[0-9]+$ ]] || ROWS=24
   [[ "$WIDTH" =~ ^[0-9]+$ ]] && ((WIDTH >= 20)) || WIDTH=80
   ((WIDTH > 100)) && WIDTH=100
 }
@@ -173,6 +211,14 @@ cut_text() {
 }
 
 draw() {
+  if [[ -n "$RESIZED" ]]; then
+    # the terminal has moved the lines, start on an empty screen
+    RESIZED=""
+    welcome
+  elif [[ "$UI_UTF8" == 1 ]] && ((UI_LINES > 0 && ROWS >= 24 && WIDTH >= 80)); then
+    # nothing has scrolled away, the house is still in the second line
+    printf '\e7\e[2;1H%s\e8' "$(house)"
+  fi
   local out="" i pct=0 total=0 lines=0 symbol color title right pad bar_len done_len bar rest
   ((UI_LINES > 0)) && out=$'\e['"${UI_LINES}A"
   for ((i = 0; i < STEP_COUNT; i++)); do
@@ -195,9 +241,9 @@ draw() {
       clock "${STEP_TIME[$i]}"
       right=$CLOCK
     fi
-    printf -v pad '%*s' $((36 - ${#title} > 1 ? 36 - ${#title} : 1)) ""
-    cut_text "${STEP_NOTE[$i]}" $((WIDTH - 50))
-    printf -v rest '%*s' $((WIDTH - 44 - ${#CUT} - ${#right} > 0 ? WIDTH - 44 - ${#CUT} - ${#right} : 0)) ""
+    printf -v pad '%*s' $((24 - ${#title} > 1 ? 24 - ${#title} : 1)) ""
+    cut_text "${STEP_NOTE[$i]}" $((WIDTH - 38))
+    printf -v rest '%*s' $((WIDTH - 32 - ${#CUT} - ${#right} > 0 ? WIDTH - 32 - ${#CUT} - ${#right} : 0)) ""
     out+="  $symbol $color$title$OFF$pad$DIM$CUT$rest$right$OFF"$'\e[K\n'
     lines=$((lines + 1))
   done
@@ -212,12 +258,14 @@ draw() {
   printf -v rest '%*s' $((bar_len - done_len)) ""
   printf -v right '%3d' "$total"
   out+="  $BLUE${bar// /$S_BAR}$OFF$DIM${rest// /$S_REST}$OFF  $BOLD$right %$OFF"$'\e[K\n\e[K\n'
-  cut_text "${TIPS[$TIP]}" $((WIDTH - 8))
+  local tip_title
+  tip_title=$(t "Freu dich auf:" "Look forward to:")
+  cut_text "${TIPS[$TIP]}" $((WIDTH - 7 - ${#tip_title}))
   # no advertising below an error
   if [[ -n "$STOPPED" ]]; then
     out+=$'\e[K\n'
   else
-    out+="  $YELLOW$S_STAR$OFF $CUT"$'\e[K\n'
+    out+="  $YELLOW$S_STAR $tip_title$OFF $CUT"$'\e[K\n'
   fi
   lines=$((lines + 5))
   UI_LINES=$lines
@@ -642,12 +690,15 @@ ask_login() {
       rm -f "$WORK/need_login"
       # the questions are answered, take them off the screen
       printf '\e[%sA\e[J' "$lines"
+      RESIZED=$TTY
       return 0
     fi
     lines=$((lines + 2))
     rm -f "$WORK/login"
     printf '  %s%s%s\n\n' "$YELLOW" "$(t "Das hat FHEM nicht angenommen." "FHEM didn't accept this.")" "$OFF"
   done
+  # with the wrong password the last message goes, the result says what's left
+  RESIZED=$TTY
 }
 
 # ---------------------------------------------------------------- 2. packages
@@ -985,7 +1036,7 @@ frame_line() {
   local pad
   printf -v pad '%*s' $((FRAME - ${#1} - 2 > 0 ? FRAME - ${#1} - 2 : 0)) ""
   if [[ "$UI_UTF8" == 1 ]]; then
-    printf '  %s│%s  %s%s%s%s%s│%s\n' "$GREEN" "$OFF" "$2" "$1" "$OFF" "$pad" "$GREEN" "$OFF"
+    printf '  %s│%s  %s%s%s%s%s│%s\n' "$YELLOW" "$OFF" "$2" "$1" "$OFF" "$pad" "$YELLOW" "$OFF"
   else
     printf '    %s%s%s\n' "$2" "$1" "$OFF"
   fi
@@ -995,7 +1046,7 @@ frame_edge() {
   local bar
   printf -v bar '%*s' "$FRAME" ""
   if [[ "$UI_UTF8" == 1 ]]; then
-    printf '  %s%s%s%s%s\n' "$GREEN" "$1" "${bar// /─}" "$2" "$OFF"
+    printf '  %s%s%s%s%s\n' "$YELLOW" "$1" "${bar// /─}" "$2" "$OFF"
   else
     echo
   fi
@@ -1015,13 +1066,18 @@ show_done() {
   password=$(get password)
   FRAME=$((WIDTH - 6 > 62 ? 62 : WIDTH - 6))
 
-  clear_live
-  # the live area goes, the finished steps stay
+  # only the result stays: the finished steps, the address and what's next
+  if [[ "$TTY" == 1 ]]; then
+    clear_screen
+    banner
+  fi
   local i pad
   for ((i = 0; i < STEP_COUNT; i++)); do
     [[ "$TTY" == 1 ]] || break
-    printf -v pad '%*s' $((36 - ${#STEP_TITLE[i]} > 1 ? 36 - ${#STEP_TITLE[i]} : 1)) ""
-    cut_text "${STEP_NOTE[$i]}" $((WIDTH - 42))
+    # a small terminal keeps its lines for the address and the password
+    ((ROWS >= 36)) || [[ "${STEP_STATUS[$i]}" == warn ]] || continue
+    printf -v pad '%*s' $((24 - ${#STEP_TITLE[i]} > 1 ? 24 - ${#STEP_TITLE[i]} : 1)) ""
+    cut_text "${STEP_NOTE[$i]}" $((WIDTH - 30))
     if [[ "${STEP_STATUS[$i]}" == warn ]]; then
       printf '  %s%s%s ' "$YELLOW" "$S_WARN" "$OFF"
     else
@@ -1040,11 +1096,11 @@ show_done() {
 
   frame_edge "╭" "╮"
   if [[ "$(get mode)" == new ]]; then
-    frame_line "$(t "Willkommen! Dein Smart Home ist bereit." "Welcome! Your smart home is ready.")" "$BOLD"
+    frame_line "$S_STAR $(t "Willkommen zuhause! Dein Smart Home ist bereit." "Welcome home! Your smart home is ready.")" "$BOLD"
   elif [[ -e "$WORK/already_there" ]]; then
-    frame_line "$(t "Alles eingerichtet, fhempy läuft in deinem FHEM." "All set, fhempy runs in your FHEM.")" "$BOLD"
+    frame_line "$S_STAR $(t "Alles eingerichtet, fhempy läuft in deinem FHEM." "All set, fhempy runs in your FHEM.")" "$BOLD"
   else
-    frame_line "$(t "Fertig! Dein FHEM hat jetzt fhempy." "Done! Your FHEM now has fhempy.")" "$BOLD"
+    frame_line "$S_STAR $(t "Geschafft! Dein FHEM hat jetzt fhempy." "Done! Your FHEM now has fhempy.")" "$BOLD"
   fi
   frame_line "" ""
   frame_line "$(t "Öffne im Browser, am Computer oder am Handy:" "Open in your browser, on the computer or the phone:")" ""
@@ -1079,6 +1135,7 @@ show_done() {
       "Bluetooth permissions apply after the next restart of FHEM")"
   fi
   next_line "$(t "Fragen und Antworten: forum.fhem.de" "Questions and answers: forum.fhem.de")"
+  printf '\n  %s%s%s' "$BOLD" "$(t "Viel Freude mit deinem Smart Home!" "Enjoy your smart home!")" "$OFF"
   printf '\n  %s%s%s\n\n' "$DIM" "$(t "Installiert in $CLOCK Minuten $S_DOT Protokoll: $LOG" \
     "Installed in $CLOCK minutes $S_DOT log: $LOG")" "$OFF"
 }
@@ -1113,6 +1170,8 @@ become_root() {
   if ! sudo -n true 2>/dev/null; then
     printf '  %s\n' "$(t "Für Systempakete und Rechte braucht der Installer dein Passwort für sudo." \
       "The installer needs your sudo password for system packages and permissions.")"
+    printf '  %s%s%s\n\n' "$DIM" "$(t "Die Frage kommt von sudo, der Installer sieht dein Passwort nicht." \
+      "sudo itself asks for it, the installer doesn't see your password.")" "$OFF"
   fi
   script=$(mktemp) || exit 1
   {
@@ -1144,7 +1203,9 @@ main() {
   done
   choose_language
   setup_look
-  [[ -n "$WELCOMED" ]] || welcome
+  update_width
+  # as root again: takes the question for the sudo password off the screen
+  [[ -n "$WELCOMED" ]] && [[ "$TTY" != 1 ]] || welcome
   [[ "$(id -u)" == 0 ]] || become_root
 
   SECONDS=0
@@ -1163,8 +1224,7 @@ main() {
   chmod 0644 "$LOG"
 
   tips
-  update_width
-  trap update_width WINCH
+  trap 'update_width; RESIZED=1' WINCH
   TIP=$((RANDOM % ${#TIPS[@]}))
   STEP_TITLE=(
     "$(t "System prüfen" "Check the system")"
