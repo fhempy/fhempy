@@ -995,7 +995,7 @@ allow_bluetooth_restart() {
 install_update_helper() {
   local user=$1 helper
   has_systemd || return 0
-  helper=$(find "$(get fhem_dir)/.fhempy" -path '*/fhempy/lib/system_update/helper.py' 2>/dev/null | head -n1)
+  helper=$(find "$(get fhem_dir)/.fhempy" -path '*/fhempy/lib/system_update/helper.py' -print -quit 2>/dev/null)
   [[ -n "$helper" ]] && python3 -I "$helper" install "$user"
 }
 
