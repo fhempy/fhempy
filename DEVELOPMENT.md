@@ -124,6 +124,11 @@ A `search()` reports devices with `ctx.found(ip=..., title=..., <key>=...)`, hel
 Parts which find devices themselves (e.g. MQTT discovery in `autodiscovery/mqtt.py`) offer them with
 `Engine.running_instance().report(...)`.
 
+Integrations of Home Assistant are suggested by `autodiscovery/home_assistant.py`. How their
+devices are recognized is in `ha_integration/discovery.json`, which `tools/ha_catalog.py` creates
+from their manifests. If a new fhempy module has no search but an integration with the same
+name can be found, add it to `OWN_MODULES` there.
+
 `python3 manifest2modules.py` also builds `lib/autodiscovery/discovery.json`.
 
 ## Worker processes

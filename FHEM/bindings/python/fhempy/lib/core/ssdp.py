@@ -10,7 +10,6 @@ from async_upnp_client.search import async_search as async_ssdp_search
 
 # ssdp search class can be used by other modules as well
 class ssdp:
-
     __instance = None
 
     @staticmethod
@@ -24,6 +23,8 @@ class ssdp:
             raise Exception("ssdp already defined, use getInstance")
         self.logger = logger
         self.listeners = []
+        # called with the headers of everything which is alive
+        self.header_listeners = []
         self.listener = None
         self.search_tasks = []
         self.advertisement_task = None
@@ -66,6 +67,14 @@ class ssdp:
                 self.listener = None
             # the session is kept, the factory uses it for the next search
 
+    def add_header_listener(self, listener):
+        if listener not in self.header_listeners:
+            self.header_listeners.append(listener)
+
+    def remove_header_listener(self, listener):
+        if listener in self.header_listeners:
+            self.header_listeners.remove(listener)
+
     def register_listener(self, listener, ssdp_filter={"service_type": "ssdp:all"}):
         listenerFilter = {
             "listener": listener,
@@ -98,6 +107,9 @@ class ssdp:
             else:
                 st = ""
             self.logger.debug("found: " + usn)
+            if msg == "alive":
+                for listener in self.header_listeners:
+                    listener(data)
             # filter for listeners
             for listenerFilter in self.listeners:
                 listener = listenerFilter["listener"]

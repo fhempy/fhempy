@@ -33,6 +33,7 @@ from ..core.ssdp import ssdp
 from ..core.zeroconf import zeroconf
 from . import catalog
 from .context import SearchContext
+from .home_assistant import HomeAssistant
 from .mqtt import MDNS_TYPE as MQTT_MDNS_TYPE
 from .mqtt import MqttDiscovery
 
@@ -195,6 +196,7 @@ class Engine:
         self.ble_state = "off"
         self.running = False
         self.mqtt = MqttDiscovery(self)
+        self.home_assistant = HomeAssistant(self)
 
     # --- frontends: the autodiscovery devices in FHEM ---
 
@@ -241,6 +243,8 @@ class Engine:
         self.running = True
         self.catalog = await utils.run_blocking(functools.partial(catalog.load))
         await self.load_store()
+        if self.frontends and self.frontends[0].home_assistant_enabled():
+            await self.home_assistant.start()
         self._tasks.append(asyncio.create_task(self._start_mdns()))
         self._tasks.append(asyncio.create_task(self._ssdp_loop()))
         self._tasks.append(asyncio.create_task(self._search_loop()))
@@ -255,22 +259,38 @@ class Engine:
         else:
             self.mqtt.configure()
 
+    async def update_home_assistant(self):
+        """Attribute home_assistant"""
+        enabled = bool(self.frontends) and self.frontends[0].home_assistant_enabled()
+        if enabled == self.home_assistant.enabled:
+            return
+        if enabled:
+            await self.home_assistant.start()
+        else:
+            self.home_assistant.stop()
+            self.candidates = {
+                k: c for k, c in self.candidates.items() if not c.get("ha")
+            }
+            await self._notify_frontends()
+        # with other service types
+        await self._stop_mdns()
+        await self._start_mdns()
+        if enabled:
+            self._run_later(self.search_all())
+            self._run_later(ssdp.getInstance(self.logger).search_once())
+
     async def stop(self):
         self.running = False
         self.mqtt.stop()
+        if self.home_assistant.enabled:
+            self.home_assistant.stop()
         for task in self._tasks:
             task.cancel()
         self._tasks = []
         if self._popup_task:
             self._popup_task.cancel()
             self._popup_task = None
-        if self._browser:
-            browser = self._browser
-            self._browser = None
-            try:
-                await browser.async_cancel()
-            except Exception:
-                self.logger.exception("Failed to stop mDNS browser")
+        await self._stop_mdns()
         for listener in self._ssdp_listeners:
             await ssdp.getInstance(self.logger).stop_search(listener)
         self._ssdp_listeners = []
@@ -297,12 +317,27 @@ class Engine:
     # --- mDNS ---
 
     async def _start_mdns(self):
-        types = sorted(set(catalog.mdns_types(self.catalog)) | {MQTT_MDNS_TYPE})
+        types = sorted(
+            {
+                *catalog.mdns_types(self.catalog),
+                MQTT_MDNS_TYPE,
+                *self.home_assistant.mdns_types(),
+            }
+        )
         try:
             self._zeroconf = zeroconf.get_instance(self.logger).get_async_zeroconf()
             self._browser = AsyncServiceBrowser(self._zeroconf.zeroconf, types, self)
         except Exception:
             self.logger.exception("Failed to start mDNS discovery")
+
+    async def _stop_mdns(self):
+        browser, self._browser = self._browser, None
+        if browser is None:
+            return
+        try:
+            await browser.async_cancel()
+        except Exception:
+            self.logger.exception("Failed to stop mDNS browser")
 
     # zeroconf callbacks, they run in the event loop and mustn't wait
     def add_service(self, zc, service_type, name):
@@ -339,6 +374,7 @@ class Engine:
             return
         for entry, rule in catalog.match_mdns(self.catalog, service_type, values):
             await self.found(catalog.candidate(entry, rule, values, "mdns"), rule)
+        self.home_assistant.found_service(service_type, values)
 
     async def is_own_bridge(self, values):
         """True if the Matter device is a matter_bridge of this fhempy, it is
@@ -460,6 +496,7 @@ class Engine:
         return self._ble
 
     def _ble_advertisement(self, device, advertisement):
+        self.home_assistant.found_advertisement(device, advertisement)
         name = advertisement.local_name or device.name or ""
         uuids = {uuid.lower() for uuid in advertisement.service_uuids or []}
         uuids.update(uuid.lower() for uuid in (advertisement.service_data or {}))
@@ -542,9 +579,14 @@ class Engine:
             await self.search_all()
             await asyncio.sleep(SEARCH_INTERVAL)
 
-    async def search_all(self):
+    async def search_all(self, now=False):
+        """now: the user wants it, also searches which run once an hour"""
         for entry, rule in list(catalog.rules(self.catalog, "search")):
             await self.search_module(entry, rule)
+        try:
+            await self.home_assistant.search(now)
+        except Exception:
+            self.logger.exception("Search for Home Assistant's integrations failed")
 
     async def search_module(self, entry, rule):
         module = entry["module"]
@@ -653,6 +695,23 @@ class Engine:
         self._set_open(candidate)
         await self._notify_frontends()
 
+    def set_exists(self, candidate, name):
+        """name: device in FHEM, '' if it doesn't have the candidate any more. Returns
+        True if this is new."""
+        open_status = (STATUS_NEW, STATUS_IGNORED)
+        if name:
+            changed = candidate["status"] in open_status
+            candidate["status"] = STATUS_EXISTS
+            candidate["device"] = name
+            return changed
+        if candidate["status"] in open_status:
+            return False
+        candidate.pop("device", None)
+        # no popup, the user removed it on purpose
+        self.shown.add(candidate["id"])
+        self._set_open(candidate)
+        return True
+
     async def find_legacy(self, candidate):
         """A device of the old FHEM module which the module replaces: offered
         as switch over, the device keeps its name and attributes."""
@@ -676,7 +735,7 @@ class Engine:
                 f"Found {candidate['kind']}: {candidate['title']} "
                 f"({candidate['source']})"
             )
-            if candidate["id"] not in self.shown:
+            if candidate["id"] not in self.shown and candidate.get("popup", True):
                 self._queue_popup(candidate["id"])
 
     async def exists(self, candidate, rule):
@@ -702,6 +761,8 @@ class Engine:
             await asyncio.sleep(RECHECK_INTERVAL)
             try:
                 await self.recheck()
+                if await self.home_assistant.recheck():
+                    await self._notify_frontends()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -779,7 +840,15 @@ class Engine:
         return True
 
     def open_candidates(self):
-        return [c for c in self.candidates.values() if c["status"] == STATUS_NEW]
+        """New devices, without what is only an alternative"""
+        return [
+            c
+            for c in self.candidates.values()
+            if c["status"] == STATUS_NEW and not self.alternative_to(c)
+        ]
+
+    def alternative_to(self, candidate):
+        return self.home_assistant.alternative_to(candidate)
 
     def forget_old(self):
         limit = time.time() - BLE_FORGET
@@ -816,6 +885,7 @@ class Engine:
             and self.candidates[cid]["status"] == STATUS_NEW
             and cid not in self.shown
             and cid not in self.ignored
+            and not self.alternative_to(self.candidates[cid])
         ]
         if not new:
             return

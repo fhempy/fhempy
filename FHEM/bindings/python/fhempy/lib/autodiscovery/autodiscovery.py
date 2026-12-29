@@ -45,6 +45,7 @@ class autodiscovery(generic.FhemModule):
         self._attr_ble = "continuous"
         self._attr_ble_interval = 300
         self._attr_notify = ""
+        self._attr_home_assistant = 1
         self._attr_mqtt = "auto"
         self._attr_mqtt_username = ""
         self._attr_mqtt_password = ""
@@ -94,6 +95,13 @@ class autodiscovery(generic.FhemModule):
                     "default": "",
                     "help": "Name of a push device, new devices are also sent "
                     "to the phones.",
+                },
+                "home_assistant": {
+                    "default": 1,
+                    "format": "int",
+                    "options": "0,1",
+                    "help": "Also suggest integrations of Home Assistant for found "
+                    "devices (default 1).",
                 },
                 "mqtt": {
                     "default": "auto",
@@ -196,6 +204,9 @@ class autodiscovery(generic.FhemModule):
 
     def popup_enabled(self):
         return self._attr_popup == 1
+
+    def home_assistant_enabled(self):
+        return self._attr_home_assistant == 1
 
     def mqtt_settings(self):
         return (self._attr_mqtt, self._attr_mqtt_username, self._attr_mqtt_password)
@@ -399,6 +410,10 @@ class autodiscovery(generic.FhemModule):
     async def set_attr_ble_interval(self, hash):
         await self.set_attr_ble(hash)
 
+    async def set_attr_home_assistant(self, hash):
+        if self.engine is not None and self.engine.running:
+            await self.engine.update_home_assistant()
+
     async def set_attr_mqtt(self, hash):
         if self.engine is not None and self.engine.running:
             self.engine.update_mqtt()
@@ -412,7 +427,7 @@ class autodiscovery(generic.FhemModule):
     # --- set ---
 
     async def set_scan(self, hash, params):
-        self.create_async_task(self.engine.search_all())
+        self.create_async_task(self.engine.search_all(now=True))
 
     def _candidate_device(self, candidate_id):
         return (self.engine.candidates.get(candidate_id) or {}).get("device", "")
@@ -580,7 +595,9 @@ class autodiscovery(generic.FhemModule):
         listed = [
             c for c in self.engine.candidates.values() if c["status"] != STATUS_CHECKING
         ]
-        return json.dumps(public(listed), ensure_ascii=False)
+        return json.dumps(
+            public(listed, self.engine.alternative_to), ensure_ascii=False
+        )
 
     async def get_device(self, hash, params):
         """Name of the created device: candidate id, resident or tag"""
@@ -659,8 +676,9 @@ def settings_text(bridges):
     return "; ".join(texts) or "-"
 
 
-def public(candidates):
-    """The values of the candidates the browser needs"""
+def public(candidates, alternative_to=None):
+    """The values of the candidates the browser needs. alternative_to: what is
+    better for the same device"""
     keys = (
         "id",
         "module",
@@ -682,12 +700,17 @@ def public(candidates):
         "can_recreate",
         "replaces",
         "setup_page",
+        "ha",
+        "tested",
     )
     result = []
     for c in candidates:
         values = {k: c[k] for k in keys if k in c}
         if callable(c.get("details")):
             values["details"] = _details(c)
+        better = alternative_to(c) if alternative_to else ""
+        if better:
+            values["alternative_to"] = better
         result.append(values)
     return result
 

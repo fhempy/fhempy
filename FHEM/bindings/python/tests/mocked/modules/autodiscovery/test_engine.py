@@ -193,6 +193,7 @@ async def test_get_candidates_lists_all_but_checking(mocker):
     device = autodiscovery(logging.getLogger(__name__))
     device.engine = mocker.MagicMock()
     device.engine.recheck = mocker.AsyncMock()
+    device.engine.alternative_to = lambda candidate: ""
     device.engine.candidates = {
         s: {"id": s, "status": s, "device": "d", "create": print}
         for s in ("new", "ignored", "exists", "created", "checking")

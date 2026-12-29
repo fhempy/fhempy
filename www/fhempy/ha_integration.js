@@ -89,13 +89,15 @@ function fhempyHa(device) {
     unsupported: ["Dieses Feld wird noch nicht unterstützt", "This field is not supported yet"],
     required: ["Bitte ausfüllen", "Please fill in"],
     devices: ["Geräte", "Devices"],
+    found: ["Gefunden", "Found"],
     creating: ["wird angelegt", "being created"],
     notInFhem: ["nicht in FHEM", "not in FHEM"]
   };
   var api = fhempyPageApi(device);
   var root = $("#fhempyHa"), lang = api.lang, data = null, dialog = null, error = "", busy = false, timer = null, typed = null;
   // the user just chose this integration: the dialog opens by itself
-  var autoStart = fhempyHaParam("ha_add") !== null, searching = false;
+  // ha_add: 1 or the id of a device autodiscovery found
+  var autoStart = fhempyHaParam("ha_add"), searching = false;
 
   function pick(entry) { return entry ? entry[lang === "DE" ? 0 : 1] : ""; }
   function t(key) { return pick(TEXTS[key]); }
@@ -217,6 +219,16 @@ function fhempyHa(device) {
     var name = d.device ? '<a href="' + FW_root + "?detail=" + encodeURIComponent(d.device) + '">' + esc(d.name) + "</a>" : esc(d.name);
     return '<div class="hi-row"><div class="g"><b>' + name + "</b><small>" + esc(d.model || "") + "</small></div>" + (d.device ? "" : "<small>" + t("notInFhem") + "</small>") + "</div>";
   }
+  function foundHtml(f) {
+    return '<div class="hi-row"><div class="g"><b>' + esc(f.title) + '</b></div><button type="button" class="hi-b p" data-do="found" data-id="' + esc(f.id) + '">' + t("setup") + "</button></div>";
+  }
+  function isRunning() { return !/^(starting|downloading|installing|installation failed|stopped)$/.test(data.state); }
+  // the dialog which opens by itself, null: not yet or not any more
+  function firstRequest() {
+    if (autoStart === null || !isRunning()) return null;
+    if (data.found.some(function (f) { return f.id === autoStart; })) return { action: "start", found: autoStart };
+    return data.state === "setup required" ? { action: "start" } : null;
+  }
   function render() {
     var state = data.state, cls = "";
     if (state === "connected") cls = " ok";
@@ -224,16 +236,16 @@ function fhempyHa(device) {
     var html = '<div class="hi-head"><h2>' + esc(data.title) + '</h2><span class="hi-state' + cls + '">' + esc(pick(TEXTS.states[state]) || state) + "</span></div>";
     if (error || data.problem) html += '<div class="hi-msg">' + esc(error || data.problem) + "</div>";
     if (data.bluetooth_problem) html += '<div class="hi-msg">' + esc(pick(TEXTS.bluetooth[data.bluetooth_problem])) + "</div>";
-    var running = !/^(starting|downloading|installing|installation failed|stopped)$/.test(state);
     if (searching) {
       html += '<div class="hi-card">' + t("searching") + "</div>";
     } else if (dialog) {
       html += dialogHtml();
-    } else if (running) {
+    } else if (isRunning()) {
       if (data.reauth.length) html += '<div class="hi-card"><button type="button" class="hi-b p" data-do="login">' + t("login") + "</button></div>";
+      if (data.found.length) html += '<div class="hi-card"><h3>' + t("found") + "</h3>" + data.found.map(foundHtml).join("") + "</div>";
       if (data.entries.length) html += '<div class="hi-card">' + data.entries.map(entryHtml).join("") + "</div>";
       if (data.devices.length) html += '<div class="hi-card"><h3>' + t("devices") + "</h3>" + data.devices.map(deviceHtml).join("") + "</div>";
-      html += '<button type="button" class="hi-b' + (data.entries.length ? "" : " p") + '" data-do="start">' + t(data.entries.length ? "more" : "setup") + "</button>";
+      html += '<button type="button" class="hi-b' + (data.entries.length || data.found.length ? "" : " p") + '" data-do="start">' + t(data.entries.length ? "more" : "setup") + "</button>";
     }
     root.html(html).toggleClass("busy", busy);
   }
@@ -269,10 +281,11 @@ function fhempyHa(device) {
         lang = api.lang = data.lang;
         // the integration goes on by itself, e.g. after a login elsewhere
         if (dialog && dialog.type === "progress" && data.dialog && data.dialog.flow_id === dialog.flow_id) dialog = data.dialog;
-        if (autoStart && data.state === "setup required") {
-          autoStart = false;
+        var first = firstRequest();
+        if (first) {
+          autoStart = null;
           fhempyHaDone();
-          send({ action: "start" });
+          send(first);
           return;
         }
         // what the user types stays: the form is only painted for a new step
@@ -299,6 +312,7 @@ function fhempyHa(device) {
   root.on("click", "[data-do]", function () {
     var el = $(this), what = el.attr("data-do"), id = el.attr("data-id");
     if (what === "start") send({ action: "start" });
+    else if (what === "found") send({ action: "start", found: id });
     else if (what === "options") send({ action: "start", entry: id });
     else if (what === "login") send({ action: "step", flow: data.reauth[0], data: null });
     else if (what === "menu") send({ action: "step", flow: dialog.flow_id, data: { next_step_id: dialog.menu[el.attr("data-i")][0] } });

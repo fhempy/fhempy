@@ -29,7 +29,7 @@ from ..home_organizer.home_organizer import (
     read_file,
     write_file,
 )
-from . import installer, pictures, process, translation
+from . import found, installer, pictures, process, translation
 
 USAGE = "Usage: define <name> fhempy ha_integration <integration>"
 # states arrive one by one, collect them for one update
@@ -38,8 +38,8 @@ COLLECT_TIME = 0.05
 SET_WAIT = 0.3
 RETRY_INSTALL = 900
 
-# integration -> its FHEM device (Hub)
-_hubs = {}
+# integration -> its FHEM device (Hub), autodiscovery uses them too
+_hubs = found.hubs
 # (integration, key) -> its FHEM device (Device)
 _devices = {}
 # FHEM device -> integration, for Delete which comes after Undefine
@@ -107,6 +107,7 @@ class ha_integration(generic.FhemModule):
         domain = _undefined.pop(hash["NAME"], None)
         if domain is None or domain in _hubs:
             return
+        found.chosen.pop(domain, None)
         # not awaited: FHEM waits for the answer of Delete
         task = asyncio.create_task(_uninstall(domain))
         _cleanup_tasks.add(task)
@@ -184,6 +185,10 @@ class Hub:
         self._data = {"names": {}, "created": []}
         self._replies = {}
         self._dialog = None
+        # the device of autodiscovery the dialog is for
+        self._choice = None
+        # the integration is started, it answers questions
+        self.ready = False
         self._create_lock = asyncio.Lock()
         self._answers = page_answers.PageAnswers(module)
 
@@ -323,6 +328,7 @@ class Hub:
         await self._show(state)
 
     async def _on_down(self):
+        self.ready = False
         self.entries = []
         await self._show("stopped")
         self._all_unavailable()
@@ -342,6 +348,7 @@ class Hub:
         return ""
 
     async def _restart(self):
+        self.ready = False
         proc, self.process = self.process, None
         await proc.stop()
         await self._run()
@@ -355,6 +362,7 @@ class Hub:
         if not event["ok"]:
             self.problem = f"{self.title} did not start, see the log file"
             self.logger.error(self.problem)
+        self.ready = event["ok"]
         await self._show_entries()
 
     async def _on_entries(self, event):
@@ -390,7 +398,27 @@ class Hub:
 
     async def _on_flow(self, event):
         """a step which waited for something is done"""
-        self._dialog = event["dialog"]
+        self._show_dialog(event["dialog"])
+
+    def _show_dialog(self, dialog):
+        self._dialog = dialog
+        kind = (dialog or {}).get("type")
+        if kind == "create_entry" or found.is_known((dialog or {}).get("reason")):
+            found.done(self.domain, self._choice)
+        if kind in (None, "create_entry", "abort"):
+            self._choice = None
+
+    # --- devices found by autodiscovery ------------------------------------------------
+
+    def entry_ids(self):
+        return {entry["id"] for entry in self.entries}
+
+    async def refuses(self, source, data):
+        """None if a device found in the network can be set up, otherwise the reason of
+        the integration, see found.is_known. It also learns a new address this way."""
+        if not self.entries:
+            return None
+        return await self.request("discovered", source=source, data=data)
 
     async def _on_device(self, event):
         key = event["key"]
@@ -522,6 +550,10 @@ class Hub:
                 "entries": self.entries,
                 "reauth": self.reauth,
                 "dialog": self._dialog,
+                "found": [
+                    {"id": number, "title": info["title"]}
+                    for number, info in found.chosen.get(self.domain, {}).items()
+                ],
                 "bluetooth": installer.uses_bluetooth(self.domain),
                 "bluetooth_problem": self._bluetooth_problem(),
                 "devices": [
@@ -570,13 +602,21 @@ class Hub:
         if action == "start":
             if installer.uses_bluetooth(self.domain):
                 process.host.bluetooth.refresh_names()
-            self._dialog = await self.request("flow_init", entry_id=data.get("entry"))
+            choice = found.chosen.get(self.domain, {}).get(data.get("found"))
+            params = {"entry_id": data.get("entry")}
+            if choice is not None:
+                params = {"source": choice["source"], "data": choice["data"]}
+            dialog = await self.request("flow_init", **params)
+            self._choice = data.get("found")
+            self._show_dialog(dialog)
         elif action == "step":
-            self._dialog = await self.request(
-                "flow_step", flow_id=data["flow"], data=data.get("data")
+            self._show_dialog(
+                await self.request(
+                    "flow_step", flow_id=data["flow"], data=data.get("data")
+                )
             )
         elif action == "cancel":
-            self._dialog = None
+            self._show_dialog(None)
             await self.request("flow_abort", flow_id=data["flow"])
         elif action in ("remove", "reload"):
             await self.request(action, entry_id=data["entry"])

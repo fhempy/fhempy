@@ -205,6 +205,7 @@ def candidate(entry, rule, values, source):
         "kind": entry["title"],
         "name": name,
         "ip": values.get("ip", ""),
+        "address": values.get("address", ""),
         "source": source,
         "action": rule.get("action", "define"),
         "define": [render(arg, values) for arg in rule.get("define", [])],

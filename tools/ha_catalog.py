@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Creates ha_integration's catalog.json: every integration of Home Assistant
-which has a setup dialog, and if fhempy's kernel can run it.
+which has a setup dialog, and if fhempy's kernel can run it. And discovery.json: how
+the devices of those which can run are recognized in the network.
 
 Needed for a new version of Home Assistant (HA_VERSION in installer.py):
 
@@ -34,6 +35,7 @@ MODULE = (
 )
 KERNEL = MODULE / "kernel"
 CATALOG = MODULE / "catalog.json"
+DISCOVERY = MODULE / "discovery.json"
 PREFIX = "homeassistant.components."
 
 # Part of Home Assistant an integration depends on -> why it can't run. The
@@ -84,6 +86,36 @@ EXTENDED = {"bluetooth"}
 # their library is a photo album, not the recordings of the cameras
 PHOTOS = {"synology_dsm"}
 USED = {"camera", "ffmpeg", "web_rtc", "zone"}
+# How devices are recognized (manifest). usb, mqtt: not used by autodiscovery.
+DISCOVERY_SOURCES = ("zeroconf", "ssdp", "dhcp", "homekit", "bluetooth")
+# Also sent by many other devices. Home Assistant starts the integration to find out
+# if it is the right one, fhempy would have to install it first.
+VAGUE = {
+    # every iPhone and Mac
+    "apple_tv": (
+        "_companion-link._tcp.local.",
+        "_airport._tcp.local.",
+        "_sleep-proxy._udp.local.",
+        "_touch-able._tcp.local.",
+        "_hscp._tcp.local.",
+    ),
+    # standard services of scales
+    "bthome": (
+        "0000181c-0000-1000-8000-00805f9b34fb",
+        "0000181e-0000-1000-8000-00805f9b34fb",
+    ),
+    # every beacon of the neighbours
+    "ibeacon": (76,),
+    # used by devices without a number of their own
+    "kegtron": (65535,),
+    # everything of Xiaomi and Tuya, and all scales
+    "xiaomi_ble": (
+        "0000181b-0000-1000-8000-00805f9b34fb",
+        "0000181d-0000-1000-8000-00805f9b34fb",
+        "0000fd50-0000-1000-8000-00805f9b34fb",
+        "0000fe95-0000-1000-8000-00805f9b34fb",
+    ),
+}
 # helpers which combine entities of Home Assistant
 OTHER_TYPES = {"entity", "hardware", "helper", "system"}
 
@@ -307,6 +339,53 @@ class Components:
         return info
 
 
+def discovery(domain, manifest):
+    """for discovery.json, empty if its devices can't be found"""
+    vague = VAGUE.get(domain, ())
+    found = {}
+    for source in DISCOVERY_SOURCES:
+        matchers = manifest.get(source, [])
+        if source == "homekit":
+            matchers = matchers.get("models", []) if matchers else []
+        else:
+            matchers = [m if isinstance(m, dict) else {"type": m} for m in matchers]
+            matchers = [
+                {k: v for k, v in m.items() if k != "connectable"}
+                for m in matchers
+                # devices the integration knows already
+                if "registered_devices" not in m and not set(vague) & _values(m)
+            ]
+        if matchers:
+            found[source] = matchers
+    if found and manifest.get("single_config_entry"):
+        found["single"] = True
+    return found
+
+
+def _values(matcher):
+    return {value for value in matcher.values() if isinstance(value, (str, int))}
+
+
+def write_lines(path, entries):
+    """JSON with a line for each integration"""
+    lines = (
+        f"  {json.dumps(d)}: {json.dumps(i, ensure_ascii=False)}"
+        for d, i in entries.items()
+    )
+    path.write_text("{\n" + ",\n".join(lines) + "\n}\n", "utf-8")
+
+
+def write_discovery(components, catalog):
+    found = {
+        domain: discovery(domain, components.manifest(domain))
+        for domain, info in catalog.items()
+        if "blocked" not in info
+    }
+    found = {domain: matchers for domain, matchers in found.items() if matchers}
+    write_lines(DISCOVERY, found)
+    print(len(found), "can be found in the network")
+
+
 def hide_yaml_integrations(components):
     """The kernel decides which parts exist, not the wheel"""
     for path in list(components.root.glob("*/manifest.json")):
@@ -357,11 +436,8 @@ def main(wheel, *domains):
     if domains:
         print(json.dumps(catalog, indent=2))
         return
-    lines = (
-        f"  {json.dumps(d)}: {json.dumps(i, ensure_ascii=False)}"
-        for d, i in catalog.items()
-    )
-    CATALOG.write_text("{\n" + ",\n".join(lines) + "\n}\n", "utf-8")
+    write_lines(CATALOG, catalog)
+    write_discovery(components, catalog)
     count = collections.Counter(i.get("blocked", "ok") for i in catalog.values())
     print(len(catalog), dict(count))
 
