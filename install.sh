@@ -651,7 +651,7 @@ find_existing_fhem() {
 
 # an existing FHEM may have a password, the only thing the installer has to ask for
 ask_login() {
-  local user password try lines=3
+  local user password try code message lines=3
   [[ -e "$WORK/need_login" ]] || return 0
   { : </dev/tty; } 2>/dev/null || return 0
   clear_live
@@ -667,7 +667,9 @@ ask_login() {
     printf '\n\e[?25l\n'
     lines=$((lines + 3))
     put login "$user:$password"
-    if fhem_curl -m 10 -o /dev/null -w '%{http_code}' "$(get url)?XHR=1" 2>/dev/null | grep -q '^[23]'; then
+    # a busy FHEM may answer late, that's not a wrong password
+    code=$(fhem_curl -m 60 -o /dev/null -w '%{http_code}' "$(get url)?XHR=1" 2>/dev/null)
+    if [[ "$code" == [23]* ]]; then
       rm -f "$WORK/need_login"
       # the questions are answered, take them off the screen
       printf '\e[%sA\e[J' "$lines"
@@ -676,7 +678,9 @@ ask_login() {
     fi
     lines=$((lines + 2))
     rm -f "$WORK/login"
-    printf '  %s%s%s\n\n' "$YELLOW" "$(t "Das hat FHEM nicht angenommen." "FHEM didn't accept this.")" "$OFF"
+    message=$(t "Das hat FHEM nicht angenommen." "FHEM didn't accept this.")
+    [[ "$code" == 000 ]] && message=$(t "FHEM antwortet gerade nicht, bitte nochmal." "FHEM doesn't answer right now, please try again.")
+    printf '  %s%s%s\n\n' "$YELLOW" "$message" "$OFF"
   done
   # with the wrong password the last message goes, the result says what's left
   RESIZED=$TTY

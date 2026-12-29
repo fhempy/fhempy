@@ -5,8 +5,10 @@ ARCH=$1 REF=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p out && cd out || exit 1
 say() { printf '\n######## %s %s\n' "$(date +%T)" "$*"; }
-SSH=(ssh -q -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -i key pi@127.0.0.1)
+SSH=(ssh -q -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=20 -i key -l pi 127.0.0.1)
 on_pi() { timeout 900 "${SSH[@]}" "$@"; }
+# sudo asks for a password, so everything that needs root goes in as root
+on_root() { timeout 900 "${SSH[@]:0:${#SSH[@]}-3}" root@127.0.0.1 "$@"; }
 
 say "image"
 curl -fsSL -o image.xz -w '%{url_effective}\n' "https://downloads.raspberrypi.com/raspios_lite_${ARCH}_latest" || exit 1
@@ -57,6 +59,8 @@ sudo mkdir -p root/var/log/journal root/etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=persistent\n' | sudo tee root/etc/systemd/journald.conf.d/test.conf
 sudo install -d -m 0700 -o 1000 -g 1000 root/home/pi/.ssh
 sudo install -m 0600 -o 1000 -g 1000 key.pub root/home/pi/.ssh/authorized_keys
+sudo install -d -m 0700 root/root/.ssh
+sudo install -m 0600 key.pub root/root/.ssh/authorized_keys
 sudo ssh-keygen -A -f root
 sudo systemctl --root "$PWD/root" enable ssh
 sudo systemctl --root "$PWD/root" mask userconfig regenerate_ssh_host_keys sshswitch
@@ -99,7 +103,7 @@ grep -n '^=====\|FAILED\|rror' install1.log | head -60
 [[ $RET == 0 ]] || { tail -n 80 install1.log; exit 1; }
 PASSWORD=$(show new.json | sed -n 's/.*Pass\(word\|wort\) *\([a-z0-9-]*\) .*/\2/p')
 FAILED=0
-check() { if on_pi "$2" >check.txt 2>&1; then echo "OK   $1"; else echo "FAIL $1"; FAILED=1; fi; sed 's/^/       /' check.txt | head -20; }
+check() { if on_root "$2" >check.txt 2>&1; then echo "OK   $1"; else echo "FAIL $1"; FAILED=1; fi; sed 's/^/       /' check.txt | head -20; }
 web() { curl -s -m 60 -u "fhem:$PASSWORD" "$@"; }
 fhem() {
   local token
@@ -108,9 +112,9 @@ fhem() {
 }
 checks() {
   check "FHEM is active" 'systemctl is-active fhem'
-  check "sudoers valid" 'sudo visudo -c'
-  check "no half installed packages" 'test -z "$(sudo dpkg --audit)" && sudo apt-get check -qq'
-  check "Bluetooth permissions" 'P=$(pgrep -o -f fhem.pl); grep CapEff /proc/$P/status; sudo -u fhem id; test "$(systemctl show fhem -p AmbientCapabilities --value | wc -w)" -ge 2'
+  check "sudoers valid" 'visudo -c'
+  check "no half installed packages" 'test -z "$(dpkg --audit)" && apt-get check -qq'
+  check "Bluetooth permissions" 'P=$(pgrep -o -f fhem.pl); grep CapEff /proc/$P/status; runuser -u fhem id; test "$(systemctl show fhem -p AmbientCapabilities --value | wc -w)" -ge 2'
   check "fhempy runs as fhem, not root" 'ps -eo user:12,rss,args | grep "[f]hempy" | cut -c1-150; ! ps -eo user,args | grep "[f]hempy" | grep -q ^root'
   check "memory" 'free -m; swapon --show'
   check "failed services" 'systemctl --failed --no-pager'
@@ -125,24 +129,30 @@ checks() {
 }
 say "checks after the installation"
 checks
-on_pi 'sudo tail -n 60 /opt/fhem/log/fhem-*.log; sudo tail -n 60 /opt/fhem/log/fhempy-*.log' | cut -c1-220
+on_root 'tail -n 60 /opt/fhem/log/fhem-*.log; tail -n 60 /opt/fhem/log/fhempy-*.log' | cut -c1-220
 
 say "reboot"
-on_pi 'sudo systemctl reboot' ; sleep 30
+BOOT=$(on_pi 'cat /proc/sys/kernel/random/boot_id')
+on_root 'systemctl reboot'; sleep 60
 wait_ssh || exit 1
+BOOT2=$(on_pi 'cat /proc/sys/kernel/random/boot_id')
+if [[ -n "$BOOT" && -n "$BOOT2" && "$BOOT" != "$BOOT2" ]]; then echo "OK   rebooted"; else echo "FAIL not rebooted: $BOOT $BOOT2"; FAILED=1; fi
 on_pi 'uptime; for i in $(seq 60); do systemctl is-active -q fhem && break; sleep 5; done'
 checks
 
 say "second run, existing FHEM with password, Fresh UI switched off before"
 fhem 'delete fresh_ui'; fhem save
 PID=$(on_pi 'systemctl show fhem -p MainPID --value')
+(while sleep 90; do echo "---- $(date +%T)"; show again.json | grep -v '^$'; on_root 'tail -n 5 /var/log/fhempy-install.log' | cut -c1-200; done) &
+WATCH=$!
 INPUTS='[["password for pi:","raspberry\n"],["User:","fhem\n"],["Password:","'$PASSWORD'\n"],["[Y/n]","\n"]]' \
-  python3 "$HERE/rec.py" again.json 84 40 3600 "${SSH[@]}" -tt "$LINE" || FAILED=1
+  python3 "$HERE/rec.py" again.json 84 40 1500 "${SSH[@]}" -tt "$LINE" || FAILED=1
+kill $WATCH
 show again.json
 [[ "$PID" == "$(on_pi 'systemctl show fhem -p MainPID --value')" ]] && echo "OK   FHEM not restarted" || { echo "FAIL FHEM restarted"; FAILED=1; }
 checks
 on_pi 'cat /var/log/fhempy-install.log' >install2.log
-touch stop; on_pi 'sudo poweroff'; sleep 20
+touch stop; on_root poweroff; sleep 20
 say "result: FAILED=$FAILED"
 for f in new again; do echo "BEGIN $f"; gzip -9c $f.json | base64 -w 200; echo "END $f"; done
 exit $FAILED
