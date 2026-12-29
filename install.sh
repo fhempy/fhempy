@@ -23,6 +23,7 @@ REPO_RAW="https://raw.githubusercontent.com/fhempy/fhempy/${FHEMPY_REF:-master}"
 FHEM_DEBIAN="${FHEM_DEBIAN:-https://debian.fhem.de}"
 FHEMPY_LINE="{eval GetFileFromURL(\"$REPO_RAW/install_fhempy.pl\")}"
 INSTALL_LINE="curl -fsSL $REPO_RAW/install.sh | bash"
+ISSUES="https://github.com/fhempy/fhempy/issues"
 LOG=/var/log/fhempy-install.log
 STATE_DIR=/var/lib/fhempy-install
 MIN_FREE_MB=2000
@@ -355,7 +356,8 @@ show_error() {
     "$(t "Du kannst den Installer einfach nochmal starten, er macht dort weiter:" \
       "You can simply start the installer again, it goes on from here:")" "$BOLD$INSTALL_LINE$OFF"
   printf '  %s\n    %s\n' "$(t "Ganzes Protokoll:" "Whole log:")" "$LOG"
-  printf '  %s\n    %s\n\n' "$(t "Hilfe:" "Help:")" "https://github.com/fhempy/fhempy/issues"
+  printf '  %s\n    %s\n\n' "$(t "Fehler auf GitHub melden, am besten mit dem Protokoll:" \
+    "Report the bug on GitHub, best with the log:")" "$BLUE$ISSUES$OFF"
 }
 
 show_cancelled() {
@@ -1174,6 +1176,7 @@ show_done() {
       "Bluetooth permissions apply after the next restart of FHEM")"
   fi
   next_line "$(t "Fragen und Antworten: forum.fhem.de" "Questions and answers: forum.fhem.de")"
+  next_line "$(t "Fehler auf GitHub melden:" "Report bugs on GitHub:") $BLUE$ISSUES$OFF"
   printf '\n  %s%s%s' "$BOLD" "$(t "Viel Freude mit deinem Smart Home!" "Enjoy your smart home!")" "$OFF"
   printf '\n  %s%s%s\n\n' "$DIM" "$(t "Installiert in $CLOCK Minuten $S_DOT Protokoll: $LOG" \
     "Installed in $CLOCK minutes $S_DOT log: $LOG")" "$OFF"
@@ -1214,7 +1217,7 @@ become_root() {
   fi
   script=$(mktemp) || exit 1
   {
-    declare -p REPO_RAW FHEM_DEBIAN FHEMPY_LINE INSTALL_LINE LOG STATE_DIR MIN_FREE_MB LOCAL_NAME \
+    declare -p REPO_RAW FHEM_DEBIAN FHEMPY_LINE INSTALL_LINE ISSUES LOG STATE_DIR MIN_FREE_MB LOCAL_NAME \
       APT_HINT_DE APT_HINT_EN STEP_COUNT STEP_TITLE STEP_STATUS STEP_NOTE STEP_TIME STEP_WEIGHT UI_LINES TICK TIP
     declare -f
     echo 'main "$@"'
