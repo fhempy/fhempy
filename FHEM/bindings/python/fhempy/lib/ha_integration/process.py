@@ -15,6 +15,7 @@ import subprocess
 
 from .. import utils
 from ..core import child_process
+from ..json_utils import json_loads
 from . import bluetooth, installer
 
 # setups and calls of clouds take their time
@@ -197,7 +198,7 @@ class HostProcess:
         starts = set()
         try:
             while line := await reader.readline():
-                message = json.loads(line)
+                message = json_loads(line)
                 if "event" not in message:
                     self._answer(message)
                 elif message["event"] == "started":

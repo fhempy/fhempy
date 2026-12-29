@@ -778,12 +778,15 @@ async def test_libraries_of_all_integrations_fit_together(venv):
     # a new library doesn't disturb the running integrations, another version does
     venv.packages = ["lib-1", "tado-1"]
     assert await venv.install("tado") is False
-    assert {"aiohttp", "lib-wled", "lib-tado"} <= set(venv.commands[-1])
+    assert {"aiohttp", "lib-wled", "lib-tado"} <= set(venv.commands[-2])
+    # not left to the running process
+    assert "compileall" in venv.commands[-1]
     (venv.site / "lib-1.dist-info").rmdir()
     (venv.site / "old-1.dist-info").mkdir()
 
     async def upgrade(args):
-        (venv.site / "old-1.dist-info").rmdir()
+        if "pip" in args:
+            (venv.site / "old-1.dist-info").rmdir()
 
     installer._run = upgrade
     assert await venv.install("daikin") is True
@@ -916,3 +919,47 @@ async def test_only_bluetooth_integrations_use_the_scan(scanner, shared):
     assert len(scanner.callbacks) == 1
     await beacon.stop()
     assert scanner.callbacks == []
+
+
+@pytest.mark.asyncio
+async def test_only_what_changed_is_calculated_again(rig, hub, mocker):
+    _, _, proc = hub
+    await proc.light()
+    device, _ = await rig.define("shelf", "wled", "abc")
+    readings = mock_fhem.readings["shelf"]
+    await until(lambda: readings.get("connection") == "online")
+    entities = device.part.entry["device"].entities
+    light, signal = entities["light.shelf"], entities["sensor.shelf_signal"]
+    before = light.readings()
+    commands = device.part.entry["device"].commands()
+    # the process leaves out attributes which are the same
+    event = {"event": "state", "entity_id": "sensor.shelf_signal", "state": "-70"}
+    await proc.on_event(event)
+    await until(lambda: readings["signal_strength"] == "-70")
+    assert signal.attributes["unit_of_measurement"] == "dBm"
+    assert light.readings() is before
+    assert device.part.entry["device"].commands() is commands
+    # new attributes may mean new commands
+    await proc.state("light.shelf", "on", {**LIGHT_ON, "brightness": 255})
+    await until(lambda: readings["pct"] == "100")
+    assert device.part.entry["device"].commands() is not commands
+    # nothing changed, nothing to do
+    write = mocker.spy(device.part, "_write")
+    await proc.on_event(event)
+    await asyncio.sleep(0.1)
+    assert write.call_count == 0
+
+
+def test_commands_follow_the_attributes_and_the_state():
+    device = translation.Device()
+    entity = device.add({**LIGHT, "entity_id": "light.a"})
+    assert device.commands() == {}
+    entity.update("on", {"supported_color_modes": ["onoff"]})
+    assert "pct" not in device.commands()
+    entity.update("on", LIGHT_ON)
+    assert "pct" in device.commands()
+    # the name of a second light is not the one of the first
+    device.add({**LIGHT, "entity_id": "light.b", "unique": "a", "main": False})
+    assert device.main is entity
+    device.remove("light.a")
+    assert device.commands() == {}

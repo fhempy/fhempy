@@ -11,6 +11,7 @@ of the missing parts fails with a ModuleNotFoundError naming it.
 from pkgutil import extend_path
 
 import httpx2
+import lazy_ssl
 import probatio
 from probatio import BuildPolicy, set_build_policy
 from probatio.compat import install_as_voluptuous
@@ -24,6 +25,8 @@ install_as_voluptuous()
 set_build_policy(BuildPolicy.LAZY)
 # resolved here, not in the event loop
 _ = probatio.to_field_list
+
+lazy_ssl.install()
 
 from .util.httpx2_ssl import setup_certifi_ssl_context  # noqa: E402
 

@@ -628,10 +628,27 @@ class Entity:
         self.is_main = False
         self.state = None
         self.attributes = {}
+        # calculated when somebody needs them, None: not since the last change
+        self._readings = None
+        self._commands = None
 
-    def update(self, state, attributes):
+    def update(self, state, attributes=None):
+        """attributes: None if only the state changed.
+        Returns True if anything changed"""
+        same = attributes is None or attributes == self.attributes
+        if same and state == self.state:
+            return False
+        self._readings = None
         self.state = state
-        self.attributes = attributes or {}
+        if not same:
+            self.attributes = attributes
+            self._commands = None
+        return True
+
+    def rename(self, name, is_main):
+        self.name = name
+        self.is_main = is_main
+        self._readings = self._commands = None
 
     @property
     def available(self):
@@ -712,6 +729,11 @@ class Entity:
 
     def readings(self):
         """{reading: text}, empty if the device is not reachable"""
+        if self._readings is None:
+            self._readings = self._get_readings()
+        return self._readings
+
+    def _get_readings(self):
         if self.domain == "camera" and self.available:
             return self._camera_readings()
         if not self.available or self.domain in ("button", "image", "scene"):
@@ -745,7 +767,12 @@ class Entity:
         return commands
 
     def commands(self):
-        """{command: Command}"""
+        """{command: Command}, the same object as long as they are the same"""
+        if self._commands is None:
+            self._commands = self._get_commands()
+        return self._commands
+
+    def _get_commands(self):
         attrs = self.attributes
         if self.domain == "camera":
             return self._camera_commands()
@@ -784,6 +811,12 @@ class Entity:
         return command.domain or self.domain, service, data
 
 
+def _identical(parts, others):
+    return len(parts) == len(others) and all(
+        a is c and b is d for (a, b), (c, d) in zip(parts, others)
+    )
+
+
 class Device:
     """A device of Home Assistant with all its entities"""
 
@@ -793,6 +826,9 @@ class Device:
         self.entities = {}
         self.main = None
         self.is_camera = False
+        self._commands = {}
+        # the commands of each entity self._commands was made of
+        self._parts = None
 
     def add(self, info):
         old = self.entities.get(info["entity_id"])
@@ -833,9 +869,8 @@ class Device:
             named = named if len(named) == 1 else []
         self.main = min(named, key=rank, default=None)
         for entity in entities:
-            entity.is_main = entity is self.main
-            if not entity.is_main:
-                entity.name = self._name(entity)
+            is_main = entity is self.main
+            entity.rename(entity.name if is_main else self._name(entity), is_main)
 
     def _name(self, entity):
         unique = entity.info["unique"]
@@ -867,15 +902,20 @@ class Device:
         return any(e.available for e in states) if states else None
 
     def commands(self):
-        """{command: (entity, Command)}"""
-        result = {}
-        entities = sorted(self.entities.values(), key=lambda e: not e.is_main)
-        for entity in entities:
-            if entity.state is None:
-                continue
-            for name, command in entity.commands().items():
-                result.setdefault(name, (entity, command))
-        return result
+        """{command: (entity, Command)}, the same object as long as they are the
+        same"""
+        parts = [
+            (entity, entity.commands())
+            for entity in self.entities.values()
+            if entity.state is not None
+        ]
+        if self._parts is not None and _identical(parts, self._parts):
+            return self._commands
+        self._parts, self._commands = parts, {}
+        for entity, commands in sorted(parts, key=lambda p: not p[0].is_main):
+            for name, command in commands.items():
+                self._commands.setdefault(name, (entity, command))
+        return self._commands
 
     def attributes(self):
         """default attributes of the FHEM device"""

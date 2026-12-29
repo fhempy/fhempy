@@ -16,6 +16,7 @@ import functools
 import glob
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -354,6 +355,15 @@ async def _run(args):
         raise InstallError(stderr.decode("utf-8", "replace").strip()[-2000:])
 
 
+async def _compile():
+    """Like uv does it with the libraries. Otherwise the running process does it,
+    and keeps the memory it took."""
+    try:
+        await _run([python_path(), "-m", "compileall", "-q", src_dir()])
+    except InstallError as err:
+        logging.getLogger(__name__).debug(f"Failed to compile: {err}")
+
+
 def _requirements(domain, pins):
     folder = os.path.join(src_dir(), "homeassistant", "components")
     reqs = list(pins)
@@ -436,6 +446,7 @@ async def _install_libraries(domain, pins, progress):
         + sorted({req for reqs in wanted.values() for req in reqs})
         + pkg_installer.uv_index_args()
     )
+    await _compile()
     await utils.run_blocking(functools.partial(_write_marker, wanted))
     after = await utils.run_blocking(functools.partial(_packages))
     return bool(before - after)
