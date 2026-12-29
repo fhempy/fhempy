@@ -193,7 +193,7 @@ cut_text() {
 }
 
 draw() {
-  if [[ -n "$RESIZED" ]]; then
+  if [[ -n "$RESIZED" && "$RESIZED" != 0 ]]; then
     # the terminal has moved the lines, start on an empty screen
     RESIZED=""
     welcome
@@ -653,8 +653,8 @@ ask_login() {
   [[ -e "$WORK/need_login" ]] || return 0
   { : </dev/tty; } 2>/dev/null || return 0
   clear_live
-  printf '  %s\n' "$(t "Dein FHEM hat ein Passwort. Damit fhempy eingerichtet werden kann, melde dich bitte an." \
-    "Your FHEM has a password. Please log in, so that fhempy can be set up.")"
+  printf '  %s\n' "$(t "Dein FHEM hat ein Passwort. Bitte melde dich an, um fhempy einzurichten." \
+    "Your FHEM has a password. Please log in to set up fhempy.")"
   printf '  %s%s%s\n\n' "$DIM" "$(t "Es wird nur für diese Installation verwendet und nicht gespeichert." \
     "It's only used for this installation and not stored.")" "$OFF"
   for try in 1 2 3; do
@@ -693,6 +693,11 @@ ask_fresh_ui() {
   { : </dev/tty; } 2>/dev/null || return 0
   fresh_ui_missing || return 0
   FRESH_UI_ASKED=1
+  # nothing of the login stays above the question
+  if [[ -n "$RESIZED" && "$RESIZED" != 0 ]]; then
+    RESIZED=""
+    welcome
+  fi
   clear_live
   printf '  %s%s%s\n' "$BOLD" "$(t "Möchtest du auch die neue Oberfläche Fresh UI?" \
     "Would you like the new look Fresh UI, too?")" "$OFF"
