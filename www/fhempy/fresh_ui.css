@@ -533,6 +533,7 @@ html.fhth-dark #fhth svg.fhth-ms { color:var(--ms-d, var(--muted)); }
 .fhth-dev.embed .embedbox svg.fhth-ms { width:24px; height:24px; vertical-align:middle; }
 .fhth-webbtn .i { display:block; }
 #fhth .fhth-own { display:inline-block; } .fhth-own > * { display:block; width:100%; height:100%; object-fit:contain; }
+#fhth .fhth-own svg:not([fill]) { fill:currentColor; }
 .fhth-dev.embed .embedbox .col_header, .fhth-modpage .col_header { background:var(--md-secondary-container); color:var(--md-on-secondary-container); }
 .fhth-dsicell a { margin-right:6px; }
 .fhth-dsi:not(:has(a, svg, img, button)) { display:none; }

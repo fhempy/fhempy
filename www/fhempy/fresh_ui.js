@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "c232426835";
+  var CSS_HASH = "adbb475786";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -2061,8 +2061,7 @@
       wanted = [];
       cmd("{ my @c;; foreach my $i (qw(" + names.join(" ") + ")) { push(@c, FW_iconPath($i) ? FW_makeImage($i) : '') } toJSON(\\@c) }").then(function (text) {
         JSON.parse(text).forEach(function (pic, i) {
-          // black is the colour FHEMWEB replaces too, it can not be read on dark ground
-          if (/^\s*<(svg|img)\b/i.test(pic)) drawn[names[i]] = pic.replace(/(\bfill(?:="|:))#000000\b/gi, "$1currentColor");
+          if (/^\s*<(svg|img)\b/i.test(pic)) drawn[names[i]] = pic;
         });
         Object.keys(S.devices).forEach(function (n) {
           var a = S.devices[n].A;
