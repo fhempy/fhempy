@@ -928,6 +928,8 @@ step_finish() {
   fhem_cmd 'define fresh_ui fhempy fresh_ui'
   # the checklist for everything else: rooms, devices, dashboard, backup
   fhem_cmd 'define fhempy_start fhempy getting_started'
+  # fhempy creates it itself after a minute, but then it isn't saved
+  fhem_cmd 'define fhempy_discovery fhempy autodiscovery'
   end=$((SECONDS + 180))
   until fhem_curl -m 20 "$(get url)" | grep -q fresh_ui; do
     if ((SECONDS >= end)); then
@@ -960,6 +962,12 @@ step_finish() {
       fhem_cmd 'delete allowed_WEB'
     fi
   fi
+  # it sets its attributes when its libraries are installed, save them too
+  progress 90 "$(t "Suche Geräte in deinem Zuhause ..." "Looking for devices in your home ...")"
+  end=$((SECONDS + 180))
+  until [[ -n "$(fhem_cmd '{AttrVal("fhempy_discovery", "icon", "")}' | head -n1)" ]] || ((SECONDS >= end)); do
+    sleep 1
+  done
   progress 95 "$(t "Speichere die Einstellungen ..." "Saving the settings ...")"
   fhem_cmd save
   rm -f "$STATE_DIR/new"

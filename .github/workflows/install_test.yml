@@ -71,7 +71,7 @@ jobs:
         check visudo -c
         check bash -c 'test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8083/fhem)" = 401'
         check bash -c "curl -sf -u 'fhem:$password' http://127.0.0.1:8083/fhem | grep -q fresh_ui"
-        check grep -E '^define (fhempy_local|fresh_ui|fhempy_start|allowed_WEB) ' /opt/fhem/fhem.cfg
+        check grep -E '^define (fhempy_local|fresh_ui|fhempy_start|fhempy_discovery|allowed_WEB) ' /opt/fhem/fhem.cfg
         check test -x /usr/local/sbin/fhempy-system-update
         check test ! -e /etc/apt/sources.list.d/debianfhemde.list
 
