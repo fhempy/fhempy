@@ -59,8 +59,29 @@ function fhempyHa(device) {
       connected: ["Verbunden", "Connected"],
       "partly connected": ["Teilweise verbunden", "Partly connected"],
       disconnected: ["Nicht verbunden", "Not connected"],
+      "not possible": ["Kann in FHEM nicht laufen", "Can't run in FHEM"],
       stopped: ["Gestoppt", "Stopped"]
     },
+    // why an integration from GitHub can't run, {x}: detail
+    why: {
+      not_found: ["Das Repository gibt es auf GitHub nicht (mehr), oder es ist privat.", "The repository doesn't exist on GitHub (any more), or it is private."],
+      no_integration: ["Im Repository ist keine Integration mit diesem Namen.", "The repository has no integration with this name."],
+      version: ["Diese Integration braucht Home Assistant {x}. Die Teile, die fhempy davon mitbringt, sind älter. Mit einem späteren fhempy-Update kann es klappen.", "This integration needs Home Assistant {x}. The parts of it fhempy has are older. It may work after a later update of fhempy."],
+      yaml: ["Diese Integration hat keinen Einrichtungsdialog, sie wird in Dateien von Home Assistant eingestellt.", "This integration has no setup dialog, it is configured in files of Home Assistant."],
+      helper: ["Diese Integration rechnet nur mit Werten in Home Assistant.", "This integration only calculates with values in Home Assistant."],
+      nothing: ["Diese Integration liefert nichts, was FHEM anzeigen oder schalten kann.", "This integration offers nothing FHEM can show or switch."],
+      login: ["Die Anmeldung läuft über einen Dienst, den nur Home Assistant hat.", "The login needs a service only Home Assistant has."],
+      web: ["Der Hersteller schickt die Daten an eine öffentliche Adresse von Home Assistant.", "The manufacturer sends the data to a public address of Home Assistant."],
+      bluetooth: ["Diese Integration braucht eine Bluetooth-Verbindung zum Gerät, das geht noch nicht.", "This integration needs a Bluetooth connection to the device, which is not possible yet."],
+      part: ["Diese Integration braucht Teile von Home Assistant, die fhempy nicht hat: {x}", "This integration needs parts of Home Assistant fhempy doesn't have: {x}"],
+      libraries: ["Die Bibliotheken dieser Integration passen nicht zu den anderen:\n{x}", "The libraries of this integration don't fit to the others:\n{x}"],
+      invalid: ["Diese Integration ist fehlerhaft: {x}", "This integration is faulty: {x}"]
+    },
+    remove_device: ["Du kannst dieses Gerät wieder löschen, es bleibt nichts zurück.", "You can delete this device again, nothing is left behind."],
+    fromGithub: ["Integration von GitHub, nicht von fhempy geprüft", "Integration from GitHub, not checked by fhempy"],
+    version: ["Version {x}", "Version {x}"],
+    newVersion: ["Version {x} ist verfügbar", "Version {x} is available"],
+    update: ["Aktualisieren", "Update"],
     setup: ["Einrichten", "Set up"],
     more: ["Weiteres Konto oder Gerät hinzufügen", "Add another account or device"],
     login: ["Neu anmelden", "Log in again"],
@@ -101,6 +122,7 @@ function fhempyHa(device) {
 
   function pick(entry) { return entry ? entry[lang === "DE" ? 0 : 1] : ""; }
   function t(key) { return pick(TEXTS[key]); }
+  function fill(text, x) { return text.replace("{x}", function () { return x; }); }
   var esc = fhempyHaEsc;
   // the texts of the integrations use a little Markdown
   function md(text) {
@@ -222,7 +244,18 @@ function fhempyHa(device) {
   function foundHtml(f) {
     return '<div class="hi-row"><div class="g"><b>' + esc(f.title) + '</b></div><button type="button" class="hi-b p" data-do="found" data-id="' + esc(f.id) + '">' + t("setup") + "</button></div>";
   }
-  function isRunning() { return !/^(starting|downloading|installing|installation failed|stopped)$/.test(data.state); }
+  function isRunning() { return !/^(starting|downloading|installing|installation failed|not possible|stopped)$/.test(data.state); }
+  function problem() {
+    var why = data.reason && pick(TEXTS.why[data.reason[0]]);
+    if (!why) return data.problem;
+    return fill(why, data.reason[1]) + (data.state === "not possible" ? "\n" + t("remove_device") : "");
+  }
+  function githubHtml(g) {
+    var hint = g.newest ? fill(t("newVersion"), g.newest) : t("fromGithub");
+    return '<div class="hi-card" style="margin:12px 0 0"><div class="hi-row"><div class="g"><b><a href="https://github.com/' + esc(g.repo) + '" target="_blank" rel="noopener">' + esc(g.repo) + "</a></b><small>" +
+      (g.version ? esc(fill(t("version"), g.version)) + " · " : "") + esc(hint) + "</small></div>" +
+      (g.newest && isRunning() ? '<button type="button" class="hi-b p" data-do="update">' + t("update") + "</button>" : "") + "</div></div>";
+  }
   // the dialog which opens by itself, null: not yet or not any more
   function firstRequest() {
     if (autoStart === null || !isRunning()) return null;
@@ -232,9 +265,9 @@ function fhempyHa(device) {
   function render() {
     var state = data.state, cls = "";
     if (state === "connected") cls = " ok";
-    else if (/failed|disconnected|stopped|login/.test(state)) cls = " bad";
+    else if (/failed|disconnected|stopped|login|not possible/.test(state)) cls = " bad";
     var html = '<div class="hi-head"><h2>' + esc(data.title) + '</h2><span class="hi-state' + cls + '">' + esc(pick(TEXTS.states[state]) || state) + "</span></div>";
-    if (error || data.problem) html += '<div class="hi-msg">' + esc(error || data.problem) + "</div>";
+    if (error || data.problem) html += '<div class="hi-msg">' + esc(error || problem()) + "</div>";
     if (data.bluetooth_problem) html += '<div class="hi-msg">' + esc(pick(TEXTS.bluetooth[data.bluetooth_problem])) + "</div>";
     if (searching) {
       html += '<div class="hi-card">' + t("searching") + "</div>";
@@ -247,6 +280,7 @@ function fhempyHa(device) {
       if (data.devices.length) html += '<div class="hi-card"><h3>' + t("devices") + "</h3>" + data.devices.map(deviceHtml).join("") + "</div>";
       html += '<button type="button" class="hi-b' + (data.entries.length || data.found.length ? "" : " p") + '" data-do="start">' + t(data.entries.length ? "more" : "setup") + "</button>";
     }
+    if (data.github && !dialog) html += githubHtml(data.github);
     root.html(html).toggleClass("busy", busy);
   }
   function send(request) {
@@ -258,7 +292,7 @@ function fhempyHa(device) {
     api.apply(request, function (answer) {
       busy = searching = false;
       if (answer.error) error = answer.error;
-      else if (request.action !== "remove" && request.action !== "reload") {
+      else if (["remove", "reload", "update"].indexOf(request.action) < 0) {
         var step = dialog && dialog.step;
         dialog = answer.dialog || null;
         // the same step again because of an error: keep what was typed
@@ -318,6 +352,7 @@ function fhempyHa(device) {
     else if (what === "menu") send({ action: "step", flow: dialog.flow_id, data: { next_step_id: dialog.menu[el.attr("data-i")][0] } });
     else if (what === "cancel") { send({ action: "cancel", flow: dialog.flow_id }); dialog = null; }
     else if (what === "close") location.reload(); // the head of a new device still shows its first state
+    else if (what === "update") send({ action: "update" });
     else if (what === "reload") send({ action: "reload", entry: id });
     else if (what === "remove") {
       if (el.data("sure")) send({ action: "remove", entry: id });

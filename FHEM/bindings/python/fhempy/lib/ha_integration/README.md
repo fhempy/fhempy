@@ -2,7 +2,7 @@
 
 Runs integrations of Home Assistant directly in FHEM, without a Home Assistant installation: their devices become FHEM devices, their values readings and their functions set commands.
 
-This is not an official product of Home Assistant. HACS and custom integrations are not supported.
+This is not an official product of Home Assistant. Integrations made for HACS can be added with their GitHub link, see [Integrations from GitHub](#integrations-from-github-hacs).
 
 *Install modules* of fhempy lists them in the category *Home Assistant*, the search finds them there as well. *Set up* creates one device for the integration, e.g.
 
@@ -64,12 +64,31 @@ define Reolink fhempy ha_integration reolink
 
 They use the Bluetooth scan all modules of fhempy share, also the receivers of `esphome_ble_proxy` and `smlight_ble_proxy`. The setup dialog looks for devices for up to 30 seconds. Integrations which connect to a device, e.g. to switch it, can't run yet. A few of the above read some values with a connection, e.g. the battery of older Xiaomi sensors: these values are missing.
 
+## Integrations from GitHub (HACS)
+
+Many integrations are not part of Home Assistant, their authors offer them on GitHub, usually for HACS. fhempy can run them too:
+
+1. Open *Install modules* and paste the GitHub link of the integration into the search, or into the field in the category *Home Assistant*.
+2. *Trust and set up* installs it, then its setup dialog opens.
+
+```
+define Pump fhempy ha_integration <integration> <owner>/<repository>
+```
+
+* **It is code of a third party.** Neither fhempy nor Home Assistant has checked it, and it runs with the rights of fhempy. Only add integrations whose author you trust.
+* fhempy checks first if the integration can run and tells why not. Not possible are integrations without a setup dialog, dashboard cards, themes and add-ons, integrations which need a part of Home Assistant fhempy doesn't have (e.g. its web pages, MQTT, calendars), and those which need a newer Home Assistant than the version fhempy uses.
+* The newest release is installed, without releases the default branch. Nothing is updated by itself: the page of the device shows when there is a new version, *Update* or `set <name> update` installs it. If that fails, the last version goes on.
+* If its libraries don't fit to the ones of the other integrations, it can't run together with them. The integrations of Home Assistant win.
+* The browser and fhempy ask GitHub, only when you add an integration, update it or open its page.
+
 ## "Add integration to my Home Assistant" buttons
 
 Many web pages have such a button. It can open the module installer with the integration:
 
 1. *Switch on* at the top of the category *Home Assistant* sets the attribute `redirectTo fhempy_ha` for all FHEMWEB devices that don't use `redirectTo` yet. FHEMWEB then forwards the address of the button to the installer, all other unknown addresses still open the start page.
 2. Enter the address shown there as "Home Assistant URL" on [my.home-assistant.io](https://my.home-assistant.io). This is needed once per browser, it is only stored in the browser. A Home Assistant address can stay there as well.
+
+The buttons with which HACS opens a repository work the same way.
 
 Nothing is installed before you press *Set up*.
 
@@ -89,6 +108,7 @@ The installer shows the logos of [Home Assistant's collection](https://github.co
 | Device | Command | Description |
 |---|---|---|
 | integration | `restart` | Connects the integration again |
+| integration | `update` | Only integrations from GitHub: installs the newest version |
 | integration | `create_devices` | Creates devices again that were deleted in FHEM |
 | device | `save_picture` | Only cameras and images: stores the current picture |
 | device | | Depends on what the device can do at the moment, e.g. `on`, `off`, `pct`, `rgb`, `desired-temp`, `start`, `return_to_base` |
@@ -97,7 +117,7 @@ A deleted device doesn't come back by itself. Deleting the device of the integra
 
 ## Readings of the devices
 
-The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `last_error` the error of the last command. Devices with pictures have their names in `pictures` and the newest stored one in `last_picture`.
+The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `version` of an integration from GitHub is the installed release, `last_error` the error of the last command. Devices with pictures have their names in `pictures` and the newest stored one in `last_picture`.
 
 ## Attributes
 

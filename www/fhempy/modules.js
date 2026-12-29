@@ -14,6 +14,8 @@
  * (ha_catalog.json, also from manifest2modules.py).
  * fhempyModules("", {ha: "wled"}) opens one of them, "" their list (used by
  * the "Add integration to my Home Assistant" buttons, 10_BindingsIo.pm).
+ * {ha: "owner/name"} opens an integration from GitHub, like its link pasted into
+ * the search or the field in "Home Assistant".
  * German or English like attr global language.
  */
 (function () {
@@ -44,6 +46,19 @@
       myOn: "Switch on", myOff: "Switch off", myCopy: "Copy", myCopied: "Copied",
       myStep: "Once per browser: enter this address on {l} as “Home Assistant URL”.",
       myUsed: "The attribute redirectTo of FHEMWEB is already in use, so this is not possible here.",
+      gh: "Integration from GitHub", ghHint: "Paste the GitHub link of an integration made for HACS:", ghNext: "Next",
+      ghPlaceholder: "https://github.com/owner/name", ghOpen: "Set up the integration from this GitHub link",
+      ghBad: "This is no link to a repository on GitHub, e.g. https://github.com/owner/name",
+      ghLoading: "Looking at {r} on GitHub...", ghOffline: "GitHub can't be reached at the moment.",
+      ghLimit: "GitHub doesn't answer more requests at the moment, please try again in an hour.",
+      ghNotFound: "This repository doesn't exist on GitHub or it is private.",
+      ghNone: "This repository has no integration. Dashboard cards, themes and add-ons only work in Home Assistant.",
+      ghYaml: "This integration has no setup dialog, it is configured in files of Home Assistant.",
+      ghDesc: "Made for Home Assistant (HACS), it runs directly in FHEM. Its setup opens afterwards.",
+      ghBuiltIn: "fhempy also offers an integration with this name without GitHub, look in “Home Assistant”.",
+      ghWarnTitle: "Code of a third party",
+      ghWarn: "This integration comes from {o} on GitHub. Neither fhempy nor Home Assistant has checked it. It runs on your computer with the rights of fhempy and can reach your network. Only set it up if you trust {o}.",
+      ghTrust: "Trust and set up",
       popular: "Popular", home: "Smart home", energy: "Energy & solar", cars: "Cars", bt: "Bluetooth",
       media: "Media", presence: "Presence & discovery", tools: "Information & tools",
       search: "Search {n} modules, e.g. tuya, weather, car...", devices: "{n} devices",
@@ -85,6 +100,19 @@
       myOn: "Einschalten", myOff: "Ausschalten", myCopy: "Kopieren", myCopied: "Kopiert",
       myStep: "Einmal je Browser: Trage auf {l} diese Adresse als „Home Assistant URL“ ein.",
       myUsed: "Das Attribut redirectTo von FHEMWEB ist schon anders belegt, deshalb geht das hier nicht.",
+      gh: "Integration von GitHub", ghHint: "Füge den GitHub-Link einer Integration für HACS ein:", ghNext: "Weiter",
+      ghPlaceholder: "https://github.com/besitzer/name", ghOpen: "Die Integration von diesem GitHub-Link einrichten",
+      ghBad: "Das ist kein Link zu einem Repository auf GitHub, z.B. https://github.com/besitzer/name",
+      ghLoading: "{r} wird auf GitHub angesehen...", ghOffline: "GitHub ist gerade nicht erreichbar.",
+      ghLimit: "GitHub beantwortet gerade keine weiteren Anfragen, bitte versuche es in einer Stunde noch einmal.",
+      ghNotFound: "Dieses Repository gibt es auf GitHub nicht, oder es ist privat.",
+      ghNone: "In diesem Repository ist keine Integration. Dashboard-Karten, Themes und Add-ons funktionieren nur in Home Assistant.",
+      ghYaml: "Diese Integration hat keinen Einrichtungsdialog, sie wird in Dateien von Home Assistant eingestellt.",
+      ghDesc: "Für Home Assistant (HACS) gemacht, läuft direkt in FHEM. Danach öffnet sich ihre Einrichtung.",
+      ghBuiltIn: "Eine Integration mit diesem Namen bietet fhempy auch ohne GitHub an, schau unter „Home Assistant“.",
+      ghWarnTitle: "Fremder Code",
+      ghWarn: "Diese Integration kommt von {o} auf GitHub. Weder fhempy noch Home Assistant haben sie geprüft. Sie läuft auf deinem Rechner mit den Rechten von fhempy und erreicht dein Netzwerk. Richte sie nur ein, wenn du {o} vertraust.",
+      ghTrust: "Vertrauen und einrichten",
       popular: "Beliebt", home: "Smart Home", energy: "Energie & Solar", cars: "Autos", bt: "Bluetooth",
       media: "Medien", presence: "Anwesenheit & Suche", tools: "Informationen & Werkzeuge",
       search: "{n} Module durchsuchen, z.B. tuya, Wetter, Auto...", devices: "{n} Geräte",
@@ -205,6 +233,9 @@
       "@media (max-width:600px){#fhempyModules .fmChips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}#fhempyModules .fmHint{display:none}}" +
       "#fhempyModules .fmTile.fmOff{cursor:default;opacity:0.7;transform:none;box-shadow:none}#fhempyModules .fmOff .fmDesc{-webkit-line-clamp:4}" +
       "#fhempyModules .fmMy{font-size:var(--fs-m,13px);margin:0 0 10px}#fhempyModules .fmMy summary{cursor:pointer;opacity:0.8}#fhempyModules .fmMy>div{margin:8px 0 0 14px}#fhempyModules .fmMy p{margin:0 0 8px}#fhempyModules .fmMy .fmBtn{margin-left:8px}" +
+      "#fhempyModules .fmGh{margin:0 0 12px;padding:10px 12px;border-radius:12px;border:1px solid rgba(128,128,128,0.35)}#fhempyModules .fmGh label{display:block;font-size:var(--fs-m,13px);margin-bottom:6px}#fhempyModules .fmGh>div{display:flex;gap:8px;align-items:center}" +
+      "#fhempyModules .fmGh input{flex:1;min-width:0;margin:0;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid rgba(128,128,128,0.45);font-size:var(--fs-m,14px);background:transparent;color:inherit}" +
+      "#fhempyModules .fmWarn{margin:12px 0;padding:10px 12px;border-radius:12px;border:1px solid #d99a2b;background:rgba(217,154,43,0.14);font-size:var(--fs-m,13px)}" +
       "#fhempyModules .fmMeta{font-size:var(--fs-s,12px);opacity:0.65;margin-top:2px}" +
       "@keyframes fmSpin{to{transform:rotate(360deg)}}" +
       "#fhempyModules .fmSpin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #fff;border-top-color:transparent;animation:fmSpin 1s linear infinite;vertical-align:-2px;margin-right:6px}" +
@@ -217,8 +248,13 @@
     return '<img src="https://brands.home-assistant.io/' + domain + '/icon.png" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(\'🧩\')">';
   }
 
+  /* new integrations bring their logo along */
+  function ghLogo(m) {
+    return '<img src="' + esc(m.icon) + '" data-ha="' + m.ha + '" alt="" referrerpolicy="no-referrer" onerror="this.onerror=function(){this.replaceWith(\'🧩\')};this.src=\'https://brands.home-assistant.io/\'+this.dataset.ha+\'/icon.png\'">';
+  }
+
   function logo(m, big) {
-    var inner = m.ha ? haLogo(m.ha) : m.logo ? '<img src="' + base + m.logo + '" alt="">' : (m.icon || "🧩");
+    var inner = m.repo && m.ha ? ghLogo(m) : m.ha ? haLogo(m.ha) : m.logo ? '<img src="' + base + m.logo + '" alt="">' : (m.icon || "🧩");
     var badge = m.badge ? '<span class="fmBadge">' + m.badge + "</span>" : "";
     return '<span class="fmLogo' + (big ? " fmBig" : "") + '">' + inner + badge + "</span>";
   }
@@ -334,13 +370,17 @@
   /* integrations are modules with a name after a slash, see loadDefined */
   function haId(domain) { return "ha_integration/" + domain; }
 
+  function haName(title, domain) {
+    return title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_/, "").replace(/_$/, "") || domain;
+  }
+
   /* integration like an entry of modules.json. It runs only once, its page has the setup dialog */
   function haModule(domain) {
     var i = haList.filter(function (x) { return x[0] == domain; })[0];
     if (!i || i[3]) return null;
     return {
       id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), ha: domain, peer: false, once: true,
-      name: i[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_/, "").replace(/_$/, "") || domain,
+      name: haName(i[1], domain),
       docs: "https://www.home-assistant.io/integrations/" + domain + "/"
     };
   }
@@ -380,7 +420,97 @@
     });
   }
 
+  /* owner/name of a link to GitHub or of a HACS button, "" for everything else */
+  function ghRepo(text) {
+    text = text.trim();
+    var my = /^https?:\/\/my\.home-assistant\.io\/redirect\/(?:hacs|marketplace)_repository\/?\?(.*)$/i.exec(text);
+    if (my) {
+      var query = new URLSearchParams(my[1]);
+      text = "github.com/" + query.get("owner") + "/" + query.get("repository");
+    }
+    var link = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([a-z0-9-]+)\/([\w.-]+)(?:[/?#].*)?$/i.exec(text);
+    var name = link ? link[2].replace(/\.git$/i, "") : "";
+    return name && !/^\.*$/.test(name) ? link[1] + "/" + name : "";
+  }
+
+  /* rejects with the key of a text */
+  function ghGet(url) {
+    return fetch(url, { referrerPolicy: "no-referrer" }).then(function (r) {
+      if (r.status === 404) return null;
+      if (r.status === 403 || r.status === 429) return Promise.reject("ghLimit");
+      return r.ok ? r.json() : Promise.reject("ghOffline");
+    }, function () { return Promise.reject("ghOffline"); });
+  }
+
+  /* The browser only looks which integration it is, fhempy checks if it can run */
+  function ghLook(repo) {
+    var api = "https://api.github.com/repos/" + repo, raw = "https://raw.githubusercontent.com/" + repo + "/HEAD/";
+    var manifest = function (folder) {
+      return ghGet(raw + folder + "manifest.json").then(function (m) {
+        return m && /^[a-z0-9_]+$/.test(m.domain) ? { manifest: m, icon: raw + folder + "brand/icon.png" } : null;
+      });
+    };
+    return ghGet(api + "/contents/custom_components").then(function (list) {
+      if (list === null) {
+        /* the repository itself may be the integration */
+        return manifest("").then(function (found) {
+          return found || ghGet(api).then(function (r) { return Promise.reject(r === null ? "ghNotFound" : "ghNone"); });
+        });
+      }
+      var folders = (Array.isArray(list) ? list : []).filter(function (f) { return f.type === "dir"; });
+      return folders.reduce(function (before, f) {
+        return before.then(function (found) { return found || manifest("custom_components/" + encodeURIComponent(f.name) + "/"); });
+      }, Promise.resolve(null));
+    }).then(function (found) {
+      if (!found) return Promise.reject("ghNone");
+      if (!found.manifest.config_flow) return Promise.reject("ghYaml");
+      return found;
+    });
+  }
+
+  function ghModule(repo, found) {
+    var domain = found.manifest.domain, title = String(found.manifest.name || domain);
+    var builtIn = haList.some(function (i) { return i[0] === domain && !i[3]; });
+    return {
+      id: haId(domain), title: title, description: t("ghDesc") + (builtIn ? " " + t("ghBuiltIn") : ""), ha: domain, repo: repo, icon: found.icon,
+      peer: false, once: true, args: [repo], name: haName(title, domain), docs: "https://github.com/" + repo
+    };
+  }
+
+  function renderGithub(repo) {
+    var div = $("#fhempyModules");
+    div.html('<div><a href="#" class="fmBack">' + esc(t("back")) + '</a></div><div class="fmEmpty">' + esc(t("ghLoading", { r: repo })) + "</div>");
+    div.find(".fmBack").click(function (e) { e.preventDefault(); renderMain(); });
+    var state = div.find(".fmEmpty");
+    /* the user may have left the view meanwhile */
+    var here = function () { return state.closest("body").length > 0; };
+    buttons([{ text: t("backBtn"), click: renderMain }]);
+    ghLook(repo).then(function (found) {
+      if (here()) renderDetail(ghModule(repo, found));
+    }).catch(function (key) {
+      if (here()) state.attr("class", "fmError").text(T.EN[key] ? t(key) : t("ghOffline"));
+    });
+  }
+
+  function ghForm() {
+    return '<form class="fmGh"><label for="fmGhLink"><b>' + esc(t("gh")) + "</b><br>" + esc(t("ghHint")) + '</label><div><input id="fmGhLink" type="text" inputmode="url" autocomplete="off" placeholder="' +
+      esc(t("ghPlaceholder")) + '"><button type="submit" class="fmBtn">' + esc(t("ghNext")) + '</button></div><div class="fmError"></div></form>';
+  }
+
+  function ghSubmit(e) {
+    e.preventDefault();
+    var link = $("#fmGhLink").val(), repo = ghRepo(link) || ghRepo("github.com/" + link.trim());
+    if (repo) renderGithub(repo);
+    else $("#fhempyModules .fmGh .fmError").text(t("ghBad"));
+  }
+
   function renderList() {
+    var repo = ghRepo(view.search);
+    if (repo) {
+      $("#fhempyModules .fmList").html('<div class="fmGrid"><div class="fmTile" data-gh="' + esc(repo) + '">' + logo({}) + '<div style="min-width:0"><div class="fmTitle" style="overflow-wrap:anywhere">' +
+        esc(repo) + '</div><div class="fmDesc">' + esc(t("ghOpen")) + "</div></div></div></div>");
+      return;
+    }
     if (view.cat == "news") {
       renderNews();
       return;
@@ -389,8 +519,9 @@
       var count = haList.filter(function (i) { return !i[3]; }).length;
       $("#fhempyModules .fmList").html((view.note ? '<div class="fmError">' + esc(view.note) + "</div>" : "") +
         '<div class="fmHint">' + esc(t("haHint", { n: count })) + "</div>" +
-        (view.search ? "" : '<details class="fmMy"><summary>' + esc(t("my")) + "</summary><div></div></details>") +
+        (view.search ? "" : ghForm() + '<details class="fmMy"><summary>' + esc(t("my")) + "</summary><div></div></details>") +
         (haSection() + haBlocked() || '<div class="fmEmpty">' + esc(t("notFound", { s: view.search })) + "</div>")).scrollTop(0);
+      $("#fhempyModules .fmGh").on("submit", ghSubmit);
       $("#fhempyModules .fmMy").on("toggle", function () { if (this.open) loadMy(); });
       return;
     }
@@ -445,6 +576,10 @@
       renderList();
     });
     $("#fhempyModules .fmList").on("click", ".fmTile", function () {
+      if ($(this).is("[data-gh]")) {
+        renderGithub($(this).attr("data-gh"));
+        return;
+      }
       var m = $(this).is("[data-ha]") ? haModule($(this).attr("data-ha")) : byId[$(this).data("id")];
       if (m) renderDetail(m);
     });
@@ -524,6 +659,8 @@
         return '<label class="fmMode" style="font-weight:normal"><input type="radio" name="fmMode" value="' + i + '"' +
           (i ? "" : " checked") + "> " + esc(mo.label) + "</label>";
       }).join("") + "</div>" : "";
+    var warning = m.repo ? '<div class="fmWarn"><b>⚠️ ' + esc(t("ghWarnTitle")) + "</b><br>" + esc(t("ghWarn", { o: m.repo.split("/")[0] })) + "</div>" : "";
+    var action = t(m.repo ? "ghTrust" : "setup");
     $("#fhempyModules").html(
       '<div><a href="#" class="fmBack">' + esc(t("back")) + "</a></div>" +
       '<div style="display:flex;gap:14px;align-items:center;margin:12px 0">' + logo(m, true) +
@@ -531,7 +668,7 @@
       '<div style="font-size:var(--fs-m,13px);opacity:0.8">' + esc(m.description) + "</div>" +
       '<div style="font-size:var(--fs-s,12px);margin-top:3px"><a href="' + (m.docs || docs + m.id) + '" target="_blank">' + esc(t("docs")) + "</a>" +
       (m.docs ? "" : " · " + esc(t("module")) + " " + esc(m.id)) + "</div>" + last + existing + "</div></div>" +
-      '<div class="fmForm"' + (m.once && devs.length ? ' style="display:none"' : "") + ">" + modes +
+      '<div class="fmForm"' + (m.once && devs.length ? ' style="display:none"' : "") + ">" + warning + modes +
       '<div class="fmField"><label for="fmName">' + esc(t("devName")) + '</label><input id="fmName" type="text" value="' +
       esc(freeName(m.name)) + '"></div>' + runsOn(m) + '<div class="fmParams"></div><div class="fmError"></div></div>');
     renderParams(m);
@@ -540,7 +677,7 @@
     $("#fhempyModules input").keydown(function (e) { if (e.which == 13) setup(m); });
     buttons([
       m.once && devs.length ? { text: t("open", { n: devs[0] }), click: function () { openDevice(devs[0]); } }
-        : { text: t("setup"), "class": "fmSetupBtn", click: function () { setup(m); } },
+        : { text: action, "class": "fmSetupBtn", click: function () { setup(m); } },
       { text: t("backBtn"), click: renderMain }
     ]);
     var first = $("#fhempyModules .fmParams input, #fhempyModules .fmParams select").first();
@@ -593,7 +730,7 @@
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
       r = (r || "").replace(/[\r\n]+$/, "");
       if (r !== "") {
-        btn.prop("disabled", false).text(t("setup"));
+        btn.prop("disabled", false).text(t(m.repo ? "ghTrust" : "setup"));
         err.text(r.replace(/<br>/g, "\n").replace(/<[^>]+>/g, ""));
         return;
       }
@@ -683,8 +820,8 @@
   }
 
   function loadDefined(cb) {
-    /* "ha_integration wled" becomes ha_integration/wled, without the devices of it ("ha_integration wled <key>") */
-    var cmd = '{join(",", map {$_.":".(InternalVal($_,"DEF","") =~ m/^(ha_integration) (\\w+)$/ ? "$1/$2" : InternalVal($_,"FHEMPYTYPE",""))} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")."|".' +
+    /* "ha_integration wled" and "ha_integration wled <owner>/<name>" become ha_integration/wled, without the devices of it ("ha_integration wled <key>") */
+    var cmd = '{join(",", map {$_.":".(InternalVal($_,"DEF","") =~ m/^(ha_integration) (\\w+)(?: \\S+\\/\\S+)?$/ ? "$1/$2" : InternalVal($_,"FHEMPYTYPE",""))} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")."|".' +
       'join(",", map {join(":", $_, InternalVal($_,"localBinding",0) ? 1 : 0, DevIo_IsOpen($defs{$_}) ? 1 : 0, AttrVal($_,"alias","") =~ tr/,:|/ /r)} devspec2array("TYPE=BindingsIo:FILTER=BindingType=fhempy"))}';
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
       var parts = (r || "").replace(/[\r\n]+$/, "").split("|");
@@ -727,6 +864,12 @@
           return;
         }
         if (open && open.ha !== undefined) {
+          var repo = ghRepo("github.com/" + open.ha);
+          if (repo) {
+            view.cat = "ha";
+            renderGithub(repo);
+            return;
+          }
           var ha = haModule(open.ha);
           if (ha) {
             renderDetail(ha);
