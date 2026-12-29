@@ -481,6 +481,21 @@ async def test_collected_events_are_not_dispatched_twice():
         fhem._dispatched.clear()
 
 
+def test_dispatched_values_are_forgotten(monkeypatch):
+    from fhempy.lib import fhem
+
+    now = 1000.0
+    monkeypatch.setattr(fhem, "_dispatched_cleaned", 1000.0)
+    monkeypatch.setattr(fhem, "_dispatched", {})
+    fhem._remember_dispatched(("old", "state"), "x" * 1000, now)
+    now += fhem.DISPATCHED_CLEANUP - 1
+    fhem._remember_dispatched(("new", "state"), "on", now)
+    assert len(fhem._dispatched) == 2
+    now += 1
+    fhem._remember_dispatched(("third", "state"), "on", now)
+    assert set(fhem._dispatched) == {("new", "state"), ("third", "state")}
+
+
 def fake_installed(monkeypatch, dists):
     def distribution(name):
         try:

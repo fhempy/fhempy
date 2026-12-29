@@ -585,7 +585,8 @@ class RepeatedLogFilter(logging.Filter):
             return True
         if logging.getLogger(record.name).isEnabledFor(logging.DEBUG):
             return True
-        key = (record.name, record.levelno, str(record.msg))
+        # the hash instead of the text: a library may log whole answers
+        key = (record.name, record.levelno, hash(str(record.msg)))
         now = record.created
         with self._lock:
             entry = self._seen.get(key)

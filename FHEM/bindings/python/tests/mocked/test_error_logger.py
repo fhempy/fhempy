@@ -208,6 +208,15 @@ def test_repeated_log_filter():
     assert record.getMessage() == "Reconnect to host failed"
 
 
+def test_repeated_log_filter_keeps_no_texts():
+    log_filter = utils.RepeatedLogFilter()
+    text = "answer: " + "x" * 10000
+    for expected in (True, False):
+        record = logging.LogRecord("lib", logging.INFO, "", 1, text, None, None)
+        assert log_filter.filter(record) is expected
+    assert not [part for key in log_filter._seen for part in key if part == text]
+
+
 def test_repeated_log_filter_verbose5_shows_everything():
     logging.getLogger("lib.verbose").setLevel(logging.DEBUG)
     flt = utils.RepeatedLogFilter()
