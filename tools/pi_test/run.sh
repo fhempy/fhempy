@@ -19,9 +19,9 @@ sudo resize2fs "${LOOP}p2"
 mkdir -p boot root
 sudo mount "${LOOP}p1" boot && sudo mount "${LOOP}p2" root || exit 1
 if [[ $ARCH == arm64 ]]; then
-  QEMU=(qemu-system-aarch64 -M raspi3b) KERNEL=kernel8.img DTB=bcm2710-rpi-3-b.dtb
+  QEMU=(qemu-system-aarch64 -M raspi3b) CONSOLE=ttyAMA1 KERNEL=kernel8.img DTB=bcm2710-rpi-3-b.dtb
 else
-  QEMU=(qemu-system-arm -M raspi2b) KERNEL=kernel7.img DTB=bcm2709-rpi-2-b.dtb
+  QEMU=(qemu-system-arm -M raspi2b) CONSOLE=ttyAMA0 KERNEL=kernel7.img DTB=bcm2709-rpi-2-b.dtb
 fi
 sudo cp "boot/$KERNEL" "boot/$DTB" .. && sudo chmod a+r "../$KERNEL" "../$DTB"
 cat boot/cmdline.txt; cat root/etc/rpi-issue; grep PRETTY root/etc/os-release
@@ -30,6 +30,13 @@ grep '^pi:' root/etc/passwd || echo "no user pi"
 # what Raspberry Pi Imager does: user, password, SSH
 ssh-keygen -q -t ed25519 -N '' -f key
 sudo sed -i "s|^pi:[^:]*:|pi:$(openssl passwd -6 raspberry):|" root/etc/shadow
+# Imager sets the shell too, it's nologin until the user is set up
+sudo sed -i 's|^\(pi:.*:\)[^:]*$|\1/bin/bash|' root/etc/passwd
+grep -E '^(sudo|gpio|adm|netdev):' root/etc/group; ls -la root/home root/home/pi
+sudo sed -i -E '/^(sudo|gpio|adm|netdev):/{/pi/!s/$/,pi/;s/:,pi/:pi/}' root/etc/group
+sudo install -d -m 0755 -o 1000 -g 1000 root/home/pi
+sudo mkdir -p root/var/log/journal root/etc/systemd/journald.conf.d
+printf '[Journal]\nStorage=persistent\n' | sudo tee root/etc/systemd/journald.conf.d/test.conf
 sudo install -d -m 0700 -o 1000 -g 1000 root/home/pi/.ssh
 sudo install -m 0600 -o 1000 -g 1000 key.pub root/home/pi/.ssh/authorized_keys
 sudo ssh-keygen -A -f root
@@ -41,19 +48,22 @@ sudo umount boot root; sudo losetup -d "$LOOP"
 say "boot"
 (while true; do
   "${QEMU[@]}" -m 1G -smp 4 -kernel "../$KERNEL" -dtb "../$DTB" -drive file=../pi.img,if=sd,format=raw,cache=unsafe \
-    -append "rw earlycon=pl011,mmio32,0x3f201000 console=ttyAMA0,115200 console=ttyAMA1,115200 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait dwc_otg.lpm_enable=0 dwc_otg.fiq_fsm_enable=0 systemd.default_timeout_start_sec=600" \
-    -display none -serial file:serial.$(date +%s).log -monitor none -no-reboot \
+    -append "rw earlycon=pl011,mmio32,0x3f201000 console=$CONSOLE,115200 systemd.show_status=1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait dwc_otg.lpm_enable=0 dwc_otg.fiq_fsm_enable=0 systemd.default_timeout_start_sec=600" \
+    -display none -serial "file:serial.$(date +%s).log" -monitor none -no-reboot \
     -usb -device usb-net,netdev=n0 -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8083-:8083
   sleep 2
   [[ -e stop ]] && break
 done) >qemu.log 2>&1 &
 wait_ssh() {
   local i
-  for ((i = 0; i < 90; i++)); do
+  for ((i = 0; i < 45; i++)); do
     timeout 60 "${SSH[@]}" true 2>/dev/null && return 0
     sleep 10
   done
-  say "NO SSH"; cat qemu.log; tail -n 80 serial.*.log
+  say "NO SSH"; sort qemu.log | uniq -c | head -20; tail -n 60 serial.*.log
+  touch stop; sudo pkill qemu-system; sleep 5
+  sudo losetup -Pf --show ../pi.img >loop; sudo mount "$(cat loop)p2" root
+  sudo journalctl -D root/var/log/journal --no-pager -o short-monotonic | grep -v kernel: | cut -c1-200 | tail -n 250
   return 1
 }
 wait_ssh || exit 1
