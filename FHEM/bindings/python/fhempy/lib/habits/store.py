@@ -12,6 +12,8 @@ import sqlite3
 import threading
 import time
 
+from .miner import compact
+
 SCHEMA = (
     # value has no type: numbers stay numbers, texts stay texts
     "CREATE TABLE IF NOT EXISTS series (name TEXT NOT NULL, t REAL NOT NULL,"
@@ -23,6 +25,10 @@ SCHEMA = (
 
 # the series are sorted into their table this often
 MERGE_SECONDS = 86400
+
+
+def _to_json(value):
+    return value.to_json()
 
 
 class Store:
@@ -70,17 +76,24 @@ class Store:
                 self._db = None
 
     def load(self):
-        """(learned state or None, series rows sorted by name and time)"""
+        """(learned state or None, series rows sorted by name and time). The
+        rows are read one after the other: all of them at once took more memory
+        than the history they are for."""
         with self._lock:
             row = self._db.execute(
                 "SELECT value FROM state WHERE key = 'miner'"
             ).fetchone()
-            rows = self._db.execute(
+        state = json.loads(row[0], object_hook=compact) if row else None
+        return state, self._rows()
+
+    def _rows(self):
+        with self._lock:
+            if self._db is None:
+                return
+            yield from self._db.execute(
                 "SELECT name, t, value FROM series UNION ALL"
                 " SELECT name, t, value FROM pending ORDER BY name, t"
-            ).fetchall()
-        state = json.loads(row[0]) if row else None
-        return state, rows
+            )
 
     def write(self, inserted, state=None, series=None):
         """inserted: new values (name, time, value), state: the learned rules
@@ -111,7 +124,6 @@ class Store:
                     self._set_merged(time.time())
                 if state is not None:
                     db.execute(
-                        "INSERT OR REPLACE INTO state (key, value)"
-                        " VALUES ('miner', ?)",
-                        (json.dumps(state, separators=(",", ":")),),
+                        "INSERT OR REPLACE INTO state (key, value) VALUES ('miner', ?)",
+                        (json.dumps(state, separators=(",", ":"), default=_to_json),),
                     )

@@ -13,6 +13,7 @@ from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_con
 from fhempy.lib.habits.history import History
 from fhempy.lib.habits.miner import (
     Miner,
+    Observations,
     Rule,
     normalize_action,
     presence_off,
@@ -29,6 +30,12 @@ START = time.mktime((2026, 11, 2, 0, 0, 0, 0, 0, -1))
 def dark(timestamp):
     hour = time.localtime(timestamp).tm_hour
     return hour >= 17 or hour < 7
+
+
+def stored(m):
+    """what the store writes and reads"""
+    text = json.dumps(m.to_json(), default=lambda value: value.to_json())
+    return json.loads(text)
 
 
 def make_miner():
@@ -462,6 +469,7 @@ def test_store_keeps_series_and_rules(tmp_path):
     store = Store(str(tmp_path / "habits" / "habits.db"))
     store.open()
     state, rows = store.load()
+    rows = list(rows)
     store.close()
     loaded = make_miner()
     loaded.load(state)
@@ -551,7 +559,7 @@ def test_sensor_twins_are_merged():
     ]
     # persistence
     copy = Miner(now=START)
-    copy.load(json.loads(json.dumps(m.to_json())))
+    copy.load(stored(m))
     assert copy.twins.twin_of("motion:motion") == "motion2:occupancy"
     assert copy.twins.split("motion:motion")
     assert copy.twins.twin_of("motion:motion") is None
@@ -651,7 +659,7 @@ def test_time_rule_and_reject_and_persistence():
     rules = [r for r in m.suggestions() if r.action == ("light", "off")]
     assert 22 * 60 + 30 <= rules[0].trigger[1] <= 22 * 60 + 36
     restored = Miner()
-    restored.load(json.loads(json.dumps(m.to_json())))
+    restored.load(stored(m))
     assert restored.by_suggestion(rules[0].suggestion).key == rules[0].key
     restored.reject(restored.by_suggestion(rules[0].suggestion))
     assert rules[0].key in restored.ignored
@@ -831,6 +839,7 @@ async def test_habits_module(mocker, tmp_path, monkeypatch):
     store = Store(str(tmp_path / ".fhempy" / "habits" / "hb.db"))
     store.open()
     saved, rows = store.load()
+    rows = list(rows)
     store.close()
     assert rows
     assert any(r["status"] == "accepted" for r in saved["rules"])
@@ -865,6 +874,7 @@ def test_store_sorts_the_new_values_once_a_day(tmp_path, monkeypatch):
     store.open()
     assert not store.merge_due()
     _, rows = store.load()
+    rows = list(rows)
     store.close()
     loaded = History()
     loaded.load_rows(rows)
@@ -980,7 +990,7 @@ def test_hub_reporting_the_actions_of_many_devices_is_no_trigger():
     assert not [r for r in m.rules.values() if r.trigger[0] == "hub"]
     # learned again after a restart
     other = Miner(now=START)
-    other.load(json.loads(json.dumps(m.to_json())))
+    other.load(stored(m))
     assert ("hub", "report") in other.relays
 
 
@@ -1027,7 +1037,7 @@ def test_leaving_the_room_teaches_no_motion_then_off():
     )
     # saved and loaded
     other = Miner(now=START)
-    other.load(json.loads(json.dumps(m.to_json())))
+    other.load(stored(m))
     loaded = other.rules[rule.key]
     assert loaded.kind == "idle" and loaded.gaps == rule.gaps
 
@@ -1066,7 +1076,7 @@ def test_switching_off_when_someone_is_in_the_room_is_no_habit():
     m.device_info["motion"] = {"sensor": True, "type": "PIR", "rooms": ["Bath"]}
     m.device_info["light"] = {"type": "Lamp", "rooms": ["Bath", "Lights"]}
     rule = _off_after_motion(m)
-    hits = sum(o[1] for o in rule.observations)
+    hits = rule.observations.hits
     assert hits == 10 and rule.leaves == 0
     # someone is in the bathroom: switching its light off is no habit
     assert rule.status == "candidate"
@@ -1092,7 +1102,7 @@ def test_rooms_named_like_a_type_say_nothing():
     trigger = ("motion", "occupancy", "true")
     assert not m.same_area(trigger, "light")
     on = Rule("event", trigger, ("light", "on"), START)
-    on.observations = [[START + i * 3600, 1, 0] for i in range(3)]
+    on.observations = Observations([[START + i * 3600, 1, 0] for i in range(3)])
     m._add_rule(on)
     assert m.same_area(trigger, "light")
 
@@ -1204,7 +1214,7 @@ def test_device_following_another_by_itself_is_no_habit():
     # neither "when lamp a, then lamp b" nor "every day at 20:00"
     assert m.suggestions() == []
     other = Miner(now=START)
-    other.load(json.loads(json.dumps(m.to_json())))
+    other.load(stored(m))
     assert other.coupled_actions[("lamp_b", "color_temp 186")] == 6
 
 
@@ -1653,3 +1663,60 @@ def test_history_drop_keeps_pinned_values_fast():
     started = time.monotonic()
     h._drop("power", 40, h.pinned())
     assert time.monotonic() - started < 0.05
+
+
+def test_observations_are_kept_as_numbers():
+    observations = Observations([[START, 1, START - 1]])
+    copied = observations.copy()
+    observations.append((START + 60, 0, START + 59))
+    assert list(copied) == [(START, 1, START - 1)]
+    assert list(observations)[1] == (START + 60, 0, START + 59)
+    assert (observations.hits, observations.last_time) == (1, START + 60)
+    assert list(observations.contexts) == [START - 1, START + 59]
+    for i in range(200):
+        observations.append((START + 100 + i, i % 2, START))
+    assert len(observations) == 150
+    assert next(iter(observations))[0] == START + 150
+    assert (Observations().hits, Observations().last_time) == (0, 0)
+
+
+def test_memory_of_the_history():
+    """Each reading keeps hundreds of values, thousands of readings fit into a
+    few megabytes only if the values are shared"""
+    history = History()
+    for i in range(10):
+        # equal texts, but different objects like from FHEM
+        history.record("door:state", START + i, "".join(["op", "en"[: 1 + i % 2]]))
+    values = history.series["door:state"][1]
+    assert values[0] is values[2]
+    first, second = history.at(START + 3), history.at(START + 4)
+    assert {id(name) for name in first} == {id(name) for name in second}
+
+
+def test_contexts_are_read_again_when_they_were_forgotten():
+    m = make_miner()
+    for day in range(4):
+        evening(m, day)
+    m.context(START + 86400)
+    assert m._contexts
+    m.forget_contexts()
+    assert not m._contexts
+    before = m.context(START + 86400)
+    m.forget_contexts()
+    assert m.context(START + 86400) == before
+
+
+def test_a_damaged_rule_does_not_lose_the_others(tmp_path):
+    m = make_miner()
+    for day in range(4):
+        evening(m, day)
+    state = stored(m)
+    assert len(state["rules"]) > 1
+    state["rules"][0]["observations"] = [[None, 1]]
+    store = Store(str(tmp_path / "habits.db"))
+    store.open()
+    store.write([], state)
+    loaded = make_miner()
+    loaded.load(store.load()[0])
+    store.close()
+    assert len(loaded.rules) == len(state["rules"]) - 1
