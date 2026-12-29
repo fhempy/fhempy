@@ -294,7 +294,7 @@ note() {
 # ends a step: what went wrong, and what to do about it
 fail_step() {
   local error=$1 hint=$2
-  echo "FAILED: $error"
+  echo "FAILED: $error" >&2
   put error "$error"
   put hint "$hint"
   exit 1
