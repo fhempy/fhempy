@@ -42,6 +42,17 @@ printf '%s\n' '[connection]' id=qemu type=ethernet interface-name=usb0 autoconne
   address1=10.0.2.15/24,10.0.2.2 'dns=10.0.2.3;' '[ipv6]' method=disabled |
   sudo tee root/etc/NetworkManager/system-connections/qemu.nmconnection
 sudo chmod 0600 root/etc/NetworkManager/system-connections/qemu.nmconnection
+# and once more without NetworkManager, in case it changes its mind
+sudo tee root/etc/systemd/system/qemu-net.service >/dev/null <<'EOF'
+[Unit]
+DefaultDependencies=no
+After=local-fs.target
+[Service]
+ExecStart=/bin/bash -c 'while true; do for d in /sys/class/net/*; do d=$${d##*/}; [[ $$d == lo ]] && continue; ip addr show dev $$d | grep -q 10.0.2.15 || { echo "address for $$d"; ip link set $$d up; ip addr add 10.0.2.15/24 dev $$d; }; ip route show default | grep -q 10.0.2.2 || ip route add default via 10.0.2.2 dev $$d; done; grep -q nameserver /etc/resolv.conf || echo nameserver 10.0.2.3 >>/etc/resolv.conf; sleep 5; done'
+[Install]
+WantedBy=sysinit.target
+EOF
+sudo systemctl --root "$PWD/root" enable qemu-net
 sudo mkdir -p root/var/log/journal root/etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=persistent\n' | sudo tee root/etc/systemd/journald.conf.d/test.conf
 sudo install -d -m 0700 -o 1000 -g 1000 root/home/pi/.ssh
@@ -63,7 +74,7 @@ say "boot"
 done) >qemu.log 2>&1 &
 wait_ssh() {
   local i
-  for ((i = 0; i < 75; i++)); do
+  for ((i = 0; i < 40; i++)); do
     timeout 60 "${SSH[@]}" true 2>/dev/null && return 0
     sleep 10
   done

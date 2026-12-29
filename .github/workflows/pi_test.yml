@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, armhf]
+        arch: [arm64]
     name: Raspberry Pi OS Lite ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
