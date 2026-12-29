@@ -285,15 +285,25 @@ def _sub(device, lang, hidden):
     return " · ".join(p for p in parts if p)
 
 
-_fields_cache = {}
+class Device(dict):
+    """Entry of a catalog. What the search derives from it is kept in the entry
+    itself: a cache beside it kept the entries of old catalogs in memory."""
+
+    __slots__ = ("fields",)
+
+
+class SetList(list):
+    """Set commands [{cmd, options}], devices with the same ones share it."""
+
+    __slots__ = ("options",)
 
 
 def _fields(device):
     """plain forms of the fields device_score looks at, made once per device
     of a catalog: (name/alias/type/group, rooms)"""
-    hit = _fields_cache.get(id(device))
-    if hit is not None and hit[0] is device:
-        return hit[1]
+    kept = getattr(device, "fields", None)
+    if kept is not None:
+        return kept
     base = tuple(
         (plain(text), words(text), weight)
         for text, weight in (
@@ -309,9 +319,8 @@ def _fields(device):
         for room in str(device.get("room") or "").split(",")
         if room and plain(room)
     )
-    if len(_fields_cache) >= _CACHE_MAX // 4:
-        _fields_cache.clear()
-    _fields_cache[id(device)] = (device, (base, rooms))
+    if isinstance(device, Device):
+        device.fields = (base, rooms)
     return base, rooms
 
 
@@ -496,19 +505,15 @@ def _count(n, de):
     return f"{n} " + ("Geräte" if de else "devices")
 
 
-_sets_cache = {}
-
-
 def _sets_of(device):
-    """set command -> options (made once per device, do not change it)"""
-    hit = _sets_cache.get(id(device))
-    if hit is not None and hit[0] is device:
-        return hit[1]
-    sets = {s["cmd"]: s.get("options", "") for s in device.get("sets", [])}
-    if len(_sets_cache) >= _CACHE_MAX // 4:
-        _sets_cache.clear()
-    _sets_cache[id(device)] = (device, sets)
-    return sets
+    """set command -> options (made once per list, do not change it)"""
+    sets = device.get("sets", [])
+    options = getattr(sets, "options", None)
+    if options is None:
+        options = {s["cmd"]: s.get("options", "") for s in sets}
+        if isinstance(sets, SetList):
+            sets.options = options
+    return options
 
 
 def parse_sentence(query):
