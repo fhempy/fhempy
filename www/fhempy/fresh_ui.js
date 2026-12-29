@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "62939cf9b9";
+  var CSS_HASH = "c232426835";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -2043,19 +2043,49 @@
       watcher.observe(node, { childList: true, subtree: true });
       look(node);
     }
+    /* The user's own icons and those without a counterpart, as FHEMWEB draws
+       them: one question for all, "" for names FHEMWEB has no file for. */
+    var drawn = {}, wanted = [];
+    function own(name, cls) {
+      if (!name) return "";
+      if (!file) { need(); return ""; }
+      if (file.get(String(name).split("@")[0]) || !/^[\w.@+-]+$/.test(name)) return "";
+      if (drawn[name] === undefined) {
+        drawn[name] = "";
+        if (wanted.push(name) === 1) setTimeout(draw, 0);
+      }
+      return drawn[name] && '<span class="i fhth-own ' + (cls || "") + '" aria-hidden="true">' + drawn[name] + "</span>";
+    }
+    function draw() {
+      var names = wanted;
+      wanted = [];
+      cmd("{ my @c;; foreach my $i (qw(" + names.join(" ") + ")) { push(@c, FW_iconPath($i) ? FW_makeImage($i) : '') } toJSON(\\@c) }").then(function (text) {
+        JSON.parse(text).forEach(function (pic, i) {
+          // black is the colour FHEMWEB replaces too, it can not be read on dark ground
+          if (/^\s*<(svg|img)\b/i.test(pic)) drawn[names[i]] = pic.replace(/(\bfill(?:="|:))#000000\b/gi, "$1currentColor");
+        });
+        Object.keys(S.devices).forEach(function (n) {
+          var a = S.devices[n].A;
+          if (names.some(function (i) { return drawn[i] && (a.icon === i || String(a.cmdIcon || "").indexOf(i) >= 0); })) touch(n);
+        });
+      }).catch(function () { names.forEach(function (n) { delete drawn[n]; }); });
+    }
     /* the icon with this name as text, "" while there is none */
     function html(name, cls) {
       if (!name) return "";
       if (!file) { need(); return ""; }
-      var bits = String(name).split("@"), icon = file.get(bits[0]), c = icon && bits[1] ? shade(/^[0-9a-f]{6}$/i.test(bits[1]) ? "#" + bits[1] : bits[1]) : null;
-      return icon ? '<svg class="i ' + (cls || "") + (c ? ' fhth-ms" style="--ms-l:' + c[0] + ";--ms-d:" + c[1] : "") + '" viewBox="' + icon[0] + '" aria-hidden="true">' + icon[1] + "</svg>" : "";
+      var bits = String(name).split("@"), icon = file.get(bits[0]);
+      if (!icon) return own(name, cls);
+      var c = bits[1] ? shade(/^[0-9a-f]{6}$/i.test(bits[1]) ? "#" + bits[1] : bits[1]) : null;
+      return '<svg class="i ' + (cls || "") + (c ? ' fhth-ms" style="--ms-l:' + c[0] + ";--ms-d:" + c[1] : "") + '" viewBox="' + icon[0] + '" aria-hidden="true">' + icon[1] + "</svg>";
     }
     try { if (localStorage.getItem(USED)) need(); } catch (e) { /* private window */ }
-    return { watch: watch, html: html };
+    return { watch: watch, html: html, own: own };
   })();
-  /* the icon of a device: the attribute icon counts where Fresh UI only knows a general one */
+  /* the icon of a device: the attribute icon counts where Fresh UI only knows
+     a general one, an own icon of the user for every device */
   function devIcon(dev, cls) {
-    return (/^(switch|generic|sensor|embed|automation)$/.test(dev.kind) ? FhemIcons.html(dev.A.icon, cls) : "") || ic(iconOf(dev), cls);
+    return (/^(switch|generic|sensor|embed|automation)$/.test(dev.kind) ? FhemIcons.html(dev.A.icon, cls) : FhemIcons.own(dev.A.icon, cls)) || ic(iconOf(dev), cls);
   }
 
   /* ---------- devStateIcon ----------
