@@ -1,4 +1,4 @@
-UPD 2026-12-28_19:40:04 64333 FHEM/10_BindingsIo.pm
+UPD 2026-12-29_21:14:06 64705 FHEM/10_BindingsIo.pm
 UPD 2022-08-12_18:31:17 4663 FHEM/10_PythonBinding.pm
 UPD 2022-08-12_18:30:57 3253 FHEM/10_PythonModule.pm
 UPD 2026-12-27_07:34:39 42307 FHEM/10_fhempy.pm
@@ -34,7 +34,7 @@ UPD 2026-10-22_23:42:33 2831 www/fhempy/goodwe.png
 UPD 2026-10-22_23:42:33 3813 www/fhempy/googlecast.png
 UPD 2026-10-22_23:42:33 3888 www/fhempy/gree_climate.png
 UPD 2026-12-28_21:15:37 36843 www/fhempy/ha_catalog.json
-UPD 2026-12-29_07:30:27 20678 www/fhempy/ha_integration.js
+UPD 2026-12-29_21:14:06 24365 www/fhempy/ha_integration.js
 UPD 2026-12-28_22:11:24 25479 www/fhempy/ha_pictures.js
 UPD 2026-12-26_21:27:12 15357 www/fhempy/home_organizer.js
 UPD 2026-12-08_18:55:36 3269 www/fhempy/home_organizer_menu.js
@@ -49,7 +49,7 @@ UPD 2026-12-23_23:17:58 13352 www/fhempy/matter_bridge.js
 UPD 2026-10-22_23:42:33 1882 www/fhempy/mcp_server.png
 UPD 2026-10-22_23:42:33 1869 www/fhempy/meross.png
 UPD 2026-10-22_23:42:33 3849 www/fhempy/miio.png
-UPD 2026-12-28_19:40:04 40898 www/fhempy/modules.js
+UPD 2026-12-29_21:14:06 50154 www/fhempy/modules.js
 UPD 2026-12-28_22:01:33 41397 www/fhempy/modules.json
 UPD 2026-12-28_09:28:42 9520 www/fhempy/modules_news.json
 UPD 2026-10-22_23:42:33 6803 www/fhempy/mqtt_ha_discovery.png
@@ -58,7 +58,7 @@ UPD 2026-10-22_23:42:33 1628 www/fhempy/nespresso_ble.png
 UPD 2026-12-23_23:17:58 19753 www/fhempy/notifications.js
 UPD 2026-10-22_23:42:33 275 www/fhempy/object_detection.svg
 UPD 2026-10-22_23:42:33 11027 www/fhempy/openmeteo_weather.png
-UPD 2026-12-27_20:14:33 2516 www/fhempy/page_api.js
+UPD 2026-12-29_21:14:06 2625 www/fhempy/page_api.js
 UPD 2026-10-22_23:42:33 8526 www/fhempy/piclock.png
 UPD 2026-10-22_23:42:33 3402 www/fhempy/prusalink.png
 UPD 2026-10-25_18:55:02 25292 www/fhempy/push.js
