@@ -35,6 +35,9 @@ sudo sed -i 's|^\(pi:.*:\)[^:]*$|\1/bin/bash|' root/etc/passwd
 grep -E '^(sudo|gpio|adm|netdev):' root/etc/group; ls -la root/home root/home/pi
 sudo sed -i -E '/^(sudo|gpio|adm|netdev):/{/pi/!s/$/,pi/;s/:,pi/:pi/}' root/etc/group
 sudo install -d -m 0755 -o 1000 -g 1000 root/home/pi
+# QEMU resets at once when the watchdog is started
+sudo mkdir -p root/etc/systemd/system.conf.d; ls root/etc/systemd/system.conf.d root/usr/lib/systemd/system.conf.d
+printf '[Manager]\nRuntimeWatchdogSec=0\nRebootWatchdogSec=0\n' | sudo tee root/etc/systemd/system.conf.d/zz-test.conf
 sudo mkdir -p root/var/log/journal root/etc/systemd/journald.conf.d
 printf '[Journal]\nStorage=persistent\n' | sudo tee root/etc/systemd/journald.conf.d/test.conf
 sudo install -d -m 0700 -o 1000 -g 1000 root/home/pi/.ssh
@@ -48,7 +51,7 @@ sudo umount boot root; sudo losetup -d "$LOOP"
 say "boot"
 (while true; do
   "${QEMU[@]}" -m 1G -smp 4 -kernel "../$KERNEL" -dtb "../$DTB" -drive file=../pi.img,if=sd,format=raw,cache=unsafe \
-    -append "rw earlycon=pl011,mmio32,0x3f201000 console=$CONSOLE,115200 systemd.show_status=1 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait dwc_otg.lpm_enable=0 dwc_otg.fiq_fsm_enable=0 systemd.default_timeout_start_sec=600" \
+    -append "rw earlycon=pl011,mmio32,0x3f201000 console=$CONSOLE,115200 systemd.show_status=1 systemd.watchdog_sec=0 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait dwc_otg.lpm_enable=0 dwc_otg.fiq_fsm_enable=0 systemd.default_timeout_start_sec=600" \
     -display none -serial "file:serial.$(date +%s).log" -monitor none -no-reboot \
     -usb -device usb-net,netdev=n0 -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8083-:8083
   sleep 2
@@ -60,7 +63,7 @@ wait_ssh() {
     timeout 60 "${SSH[@]}" true 2>/dev/null && return 0
     sleep 10
   done
-  say "NO SSH"; sort qemu.log | uniq -c | head -20; tail -n 60 serial.*.log
+  say "NO SSH"; sort qemu.log | uniq -c | head -20; ls serial.*; tail -n 60 "$(ls serial.* | tail -n 1)"
   touch stop; sudo pkill qemu-system; sleep 5
   sudo losetup -Pf --show ../pi.img >loop; sudo mount "$(cat loop)p2" root
   sudo journalctl -D root/var/log/journal --no-pager -o short-monotonic | grep -v kernel: | cut -c1-200 | tail -n 250
