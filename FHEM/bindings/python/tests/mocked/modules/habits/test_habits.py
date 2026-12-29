@@ -1,13 +1,14 @@
 import asyncio
 import json
 import logging
+import random
 import time
 
 import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.habits import conditions, importer, model, stats
+from fhempy.lib.habits import conditions, importer, model, stats, twins
 from fhempy.lib.habits import habits as habits_module
 from fhempy.lib.habits.habits import definition, habits, notify_regexp, perl_condition
 from fhempy.lib.habits.history import History
@@ -625,6 +626,35 @@ def test_rarely_together_are_no_twins():
         if day == 11:
             assert m.twins.twins == {"window:state": "door:state"}
     assert m.twins.twins == {}
+
+
+def test_pairs_of_readings_are_limited(monkeypatch):
+    """readings which only happen to have the same value at the same time"""
+    monkeypatch.setattr(twins, "MAX_PAIRS", 200)
+    learned = twins.Twins()
+    learned.together[("a:x", "b:x")] = -100
+    rnd = random.Random(1)
+    now = START
+    for step in range(20000):
+        now += 0.3
+        learned.observe(now, f"dev{rnd.randrange(60)}", "state", rnd.choice("ab"))
+        if step % 400 == 0:
+            # the same door in two integrations between all the others
+            learned.observe(now, "door", "contact", f"v{step}")
+            learned.observe(now + 0.1, "door2", "state", f"v{step}")
+        assert len(learned.together) <= 200
+    assert set(*learned.twins.items()) == {"door2:state", "door:contact"}
+    # split by the user, stays known
+    assert learned.together[("a:x", "b:x")] == -100
+    assert learned.together[("door2:state", "door:contact")] == 50
+
+    # a file of an older version with too many pairs
+    data = learned.to_json()
+    data["together"] += [[[f"o{i}:s", "p:s"], 1] for i in range(500)]
+    loaded = twins.Twins()
+    loaded.load(data)
+    assert len(loaded.together) == 100
+    assert loaded.together[("door2:state", "door:contact")] == 50
 
 
 def test_already_on_is_no_miss():

@@ -10,6 +10,7 @@ So for devices FHEM can switch, a twin also needs evidence that a set command
 to one device made the other one change."""
 
 import collections
+import sys
 
 # changes of twins arrive within this time
 TWIN_SECONDS = 1.5
@@ -21,6 +22,10 @@ MIN_SHARE = 0.9
 SPLIT_SHARE = 0.8
 # set command to one device, the other one followed without one
 MIN_ECHOES = 2
+# pairs which are counted: any two readings which had the same value at the same
+# time are one, with many readings there were more and more of them. Above this
+# number the half whose readings mostly change apart is dropped.
+MAX_PAIRS = 10000
 
 
 def _norm(value):
@@ -55,7 +60,7 @@ class Twins:
             return
         self.changes = collections.Counter(dict(data.get("changes", [])))
         self.together = collections.Counter(
-            {tuple(k): v for k, v in data.get("together", [])}
+            {tuple(map(sys.intern, k)): v for k, v in data.get("together", [])}
         )
         self.echoes = collections.Counter(
             {tuple(k): v for k, v in data.get("echoes", [])}
@@ -63,6 +68,7 @@ class Twins:
         self.commanded = collections.Counter(dict(data.get("commanded", [])))
         self.twins = dict(data.get("twins", {}))
         self.devices = dict(data.get("devices", {}))
+        self._limit_pairs()
 
     # --- learning ---
 
@@ -77,7 +83,8 @@ class Twins:
         """a reading changed; set_at(device) -> time of the last set command
         of a device, actuator(device) -> True if FHEM can switch it.
         Returns the pairs which just became twins."""
-        feature = f"{device}:{reading}"
+        # many pairs name the same reading: one text for all
+        feature = sys.intern(f"{device}:{reading}")
         norm = _norm(value)
         while self.recent and timestamp - self.recent[0][0] > TWIN_SECONDS:
             self.recent.popleft()
@@ -97,7 +104,23 @@ class Twins:
                     new.append(self._merge(pair, actuator))
         self.recent.append((timestamp, feature, device, norm))
         self._check(feature)
+        self._limit_pairs()
         return new
+
+    def _limit_pairs(self):
+        if len(self.together) <= MAX_PAIRS:
+            return
+        # twins and what the user split (negative count) stay
+        keep = {tuple(sorted(pair)) for pair in self.twins.items()}
+
+        def share(entry):
+            pair, count = entry
+            if count < 0 or pair in keep:
+                return 2
+            return count / max(1, *(self.changes[f] for f in pair))
+
+        best = sorted(self.together.items(), key=share, reverse=True)
+        self.together = collections.Counter(dict(best[: MAX_PAIRS // 2]))
 
     def _check(self, feature):
         """twins which change apart more and more often were no twins, e.g.
