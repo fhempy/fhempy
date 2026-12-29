@@ -639,7 +639,7 @@ class system_monitor(generic.FhemModule):
         lines.append("CPU in percent of one core over the last interval.")
         return "\n".join(lines)
 
-    async def get_memory(self, hash, params):
+    def get_memory(self, hash, params):
         """The last measurement. FHEM waits for the answer of a get, so a new
         one (up to some minutes on a Raspberry Pi) runs in the background."""
         last = memory_report.last

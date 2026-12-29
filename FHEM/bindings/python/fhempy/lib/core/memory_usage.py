@@ -9,7 +9,8 @@ aren't followed, they belong to their own device or module.
 A big process has several million objects. The walk runs in the event loop in
 slices of a few ms, so FHEM and all devices go on meanwhile. It isn't done in a
 thread: dropping the last reference of an object there would run its cleanup in
-the wrong thread. Seen objects are bits by address instead of a set of ids, 400
+the wrong thread. Everything else may change dicts between two slices, so the
+walk loops over copies. Seen objects are bits by address instead of a set of ids, 400
 MB of objects need about 3 MB for it instead of more than 100 MB.
 """
 
@@ -80,7 +81,7 @@ def module_owner(name, packages=()):
 def module_packages():
     """module types of fhempy which are imported (all but the core)"""
     names = set()
-    for name in list(sys.modules):
+    for name in sys.modules.copy():
         if name.startswith(LIB_PACKAGE) and name.count(".") > 2:
             names.add(name.split(".")[2])
     return names - {"core"}
@@ -183,12 +184,12 @@ class Walk:
         for own in (*self.devices.values(), *self._tasks):
             self.seen.add(own)
         yield
-        for module in list(sys.modules.values()):
+        for module in sys.modules.copy().values():
             values = getattr(module, "__dict__", None)
             if type(values) is not dict:
                 continue
             self.seen.add(values)
-            for value in list(values.values()):
+            for value in values.copy().values():
                 if type(value) not in ATOMIC:
                     self.seen.add(value)
             yield
@@ -197,7 +198,7 @@ class Walk:
         for name, device in self.devices.items():
             kind = type(device).__module__
             owner = module_owner(kind, self.packages)
-            for attribute, value in list(getattr(device, "__dict__", {}).items()):
+            for attribute, value in getattr(device, "__dict__", {}).copy().items():
                 if value is not device and self._own(value):
                     yield from self._unit(value, owner, f"{name} {attribute}")
 
@@ -222,7 +223,7 @@ class Walk:
         order = {LIBRARY: 0, CORE: 1, DEVICE: 2}
         modules = [
             (module_owner(name, self.packages), module)
-            for name, module in list(sys.modules.items())
+            for name, module in sys.modules.copy().items()
         ]
         # a module which imports something is listed before what it imports
         modules.sort(key=lambda entry: order[entry[0][0]])
@@ -238,7 +239,7 @@ class Walk:
             self.sizes[(owner, CODE)] = self.sizes.get(
                 (owner, CODE), 0
             ) + sys.getsizeof(values)
-            for name, value in list(values.items()):
+            for name, value in values.copy().items():
                 yield from self._variable(owner, name, value, done)
 
     def _variable(self, owner, name, value, done):
@@ -269,7 +270,7 @@ class Walk:
             yield from self._unit(obj, owner, f"{CODE} {name}")
 
     def _walk_loop(self, loop):
-        for name, value in list(getattr(loop, "__dict__", {}).items()):
+        for name, value in getattr(loop, "__dict__", {}).copy().items():
             if self._own(value):
                 yield from self._unit(value, (LIBRARY, "asyncio"), f"loop {name}")
 

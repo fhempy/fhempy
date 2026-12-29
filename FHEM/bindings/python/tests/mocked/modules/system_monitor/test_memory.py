@@ -178,21 +178,21 @@ async def test_get_measures_in_the_background(mocker, monkeypatch, example):
     monkeypatch.setattr(fhem_pythonbinding, "loadedModuleInstances", example)
     device = mod.system_monitor(logging.getLogger("test"))
     device.hash = {"NAME": NAME, "FHEMPYTYPE": "system_monitor"}
-    assert "in the background" in await device.get_memory(device.hash, {})
+    assert "in the background" in device.get_memory(device.hash, {})
     task = device._memory_task
     # a second call doesn't start it again
-    await device.get_memory(device.hash, {})
+    device.get_memory(device.hash, {})
     assert device._memory_task is task
     await task
     assert "memory_measured" in mock_fhem.readings[NAME]
-    text = await device.get_memory(device.hash, {})
+    text = device.get_memory(device.hash, {})
     assert "example" in text and "Second text" in text
     assert "Change since" not in text
     # an old result is shown and measured again
     memory_report.last["time"] = time.time() - memory_report.MAX_AGE - 1
     memory_report.first["time"] = memory_report.last["time"]
     example["Second"].more = collections.deque(["q" * MB, "r" * MB])
-    assert "is running" in await device.get_memory(device.hash, {})
+    assert "is running" in device.get_memory(device.hash, {})
     await device._memory_task
-    text = await device.get_memory(device.hash, {})
+    text = device.get_memory(device.hash, {})
     assert "Change since" in text and "Second more" in text
