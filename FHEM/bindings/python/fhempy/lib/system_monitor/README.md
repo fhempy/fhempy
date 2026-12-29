@@ -56,6 +56,7 @@ How it was measured: a real FHEM with a 340 MB process and a real fhempy 2.38.0 
 | `hardware_ram` | memory, e.g. `4 GB`: the installed size on a Raspberry Pi, elsewhere what the system can use (a bit less) |
 | `os`, `kernel` | operating system, e.g. `Debian GNU/Linux 13 (trixie)`, and kernel version |
 | `warnings` | the current warnings or `none` |
+| `memory_measured` | when `get sysmon memory` measured last |
 
 The hardware is read once when fhempy starts, so it costs nothing afterwards and causes no events. Values the system doesn't tell are left out. Serial number and MAC address are not shown on purpose. In a Docker container `os` is the system of the container.
 
@@ -66,9 +67,37 @@ Not taken over from SYSMON: `uptime`, `uptime_text`, `fhemuptime`, `idletime` (t
 | Command | Result |
 |---|---|
 | `get sysmon processes` | the 15 processes with the most CPU in the last interval and their memory |
+| `get sysmon memory` | memory of the fhempy process per module, device and library, see below |
 | `get sysmon clock` | percent of time at each clock, last interval and since the start |
 | `get sysmon uptime` | running time |
 | `get sysmon hardware` | model, CPU, memory and operating system below each other, ready to copy into a forum post |
+
+### Which module needs the memory
+
+`get sysmon memory` shows where the memory of the main process of fhempy goes:
+
+```
+Main process of fhempy: 118 MB, measured 02.03. 10:15
+Change since the first measurement: 01.03. 09:58
+
+Parts                                                   118.0 MB     +6.1
+  Data and code in Python (tables below)                 71.2 MB     +5.8
+  Libraries in C                                         12.4 MB
+  Program files                                          22.0 MB
+  Gaps and not assignable                                12.4 MB     +0.3
+
+Modules with their devices                               24.9 MB     +5.8
+  example_module                                         19.3 MB     +5.8
+      myDevice _history                                  17.8 MB
+  ...
+```
+
+- The measurement runs in the background, FHEM and all devices go on meanwhile. The first call starts it, call it again about a minute later (longer on a Raspberry Pi). The reading `memory_measured` changes when the result is there. A result older than 5 minutes is shown and measured again.
+- The first measurement after the start of fhempy is kept: the last column shows what has grown since then. To find a leak, call it once and again a day later.
+- Indented lines name the biggest parts of a module: device and variable, a background task (`task ...`) or a variable of the program. `unreferenced` are objects only libraries written in C hold.
+- `Biggest collections` lists the lists and tables with the most entries.
+- Modules with their own process are listed as a whole at the end.
+- For a fhempy peer define the device with `IODev` of this peer.
 
 ## Attributes
 
