@@ -742,13 +742,12 @@ class Entity:
         if self.state == UNKNOWN and (self._is_number() or self.domain == "event"):
             # no value, the last one stays
             return {}
-        result["state" if self.is_main else self.name] = self._state_text()
         if self.domain in COMPLEX or self.domain == "weather":
             for name, text in self._attribute_readings().items():
-                if self.is_main and name == "state":
-                    continue
                 result[self._prefixed(name)] = text
-        elif self.domain == "update":
+        # last: an attribute may also have the name state
+        result["state" if self.is_main else self.name] = self._state_text()
+        if self.domain == "update":
             for name in ("installed_version", "latest_version"):
                 if self.attributes.get(name):
                     result[f"{self.name}_{name}"] = str(self.attributes[name])
@@ -772,6 +771,16 @@ class Entity:
             self._commands = self._get_commands()
         return self._commands
 
+    def _named_commands(self, commands):
+        """of an entity which isn't the main one"""
+        result = {self._prefixed(name): c for name, c in commands.items()}
+        if "on" in commands and "off" in commands:
+            # like a switch: set <device> <name> on
+            for name in ("on", "off", "toggle"):
+                result.pop(self._prefixed(name), None)
+            result[self.name] = _simple("switch", self.attributes)
+        return result
+
     def _get_commands(self):
         attrs = self.attributes
         if self.domain == "camera":
@@ -780,15 +789,7 @@ class Entity:
         if self.domain in COMPLEX:
             commands = COMPLEX[self.domain](attrs, features)
             commands = {k: c for k, c in commands.items() if c.options != ""}
-            if self.is_main:
-                return commands
-            result = {self._prefixed(name): c for name, c in commands.items()}
-            if "on" in commands and "off" in commands:
-                # like a switch: set <device> <name> on
-                for name in ("on", "off", "toggle"):
-                    result.pop(self._prefixed(name), None)
-                result[self.name] = _simple("switch", attrs)
-            return result
+            return commands if self.is_main else self._named_commands(commands)
         if self.domain == "switch" and self.is_main:
             return _switchable(3, 1, 2)
         command = _simple(self.domain, attrs)
