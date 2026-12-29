@@ -733,6 +733,13 @@ class Entity:
             self._readings = self._get_readings()
         return self._readings
 
+    def _version_readings(self):
+        return {
+            f"{self.name}_{name}": str(self.attributes[name])
+            for name in ("installed_version", "latest_version")
+            if self.attributes.get(name)
+        }
+
     def _get_readings(self):
         if self.domain == "camera" and self.available:
             return self._camera_readings()
@@ -748,9 +755,7 @@ class Entity:
         # last: an attribute may also have the name state
         result["state" if self.is_main else self.name] = self._state_text()
         if self.domain == "update":
-            for name in ("installed_version", "latest_version"):
-                if self.attributes.get(name):
-                    result[f"{self.name}_{name}"] = str(self.attributes[name])
+            result.update(self._version_readings())
         return result
 
     # --- set commands ---------------------------------------------------------------
