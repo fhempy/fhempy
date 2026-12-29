@@ -35,6 +35,8 @@ MIN_LENGTH = 1000
 BIGGEST = 10
 # a class or function is named when it holds this much (e.g. a cache)
 NAMED_CODE = 256 * 1024
+# the walk stops after finding this many times the memory of the process
+LIMIT = 1.25
 # up to this size Python has its own memory pools, malloc is used above
 SMALL_OBJECT = 512
 
@@ -43,6 +45,7 @@ CODE = "code"
 LIB_PACKAGE = "fhempy.lib."
 
 FUNCTIONS = (types.FunctionType, types.BuiltinFunctionType)
+C_METHODS = (types.MethodDescriptorType, types.WrapperDescriptorType)
 ATOMIC = frozenset((str, bytes, bytearray, int, float, complex, bool, type(None)))
 SIZED = frozenset((dict, list, set, frozenset, tuple))
 
@@ -64,6 +67,16 @@ class Seen:
             return False
         chunk[index] |= mask
         return True
+
+
+def has_c_size(kind):
+    """False if the class has an own __sizeof__ in Python. It's looked up in
+    the dicts, getattr would already run code of some classes (e.g. mocks)."""
+    for cls in type.__dict__["__mro__"].__get__(kind):
+        method = cls.__dict__.get("__sizeof__")
+        if method is not None:
+            return type(method) in C_METHODS
+    return False
 
 
 def module_owner(name, packages=()):
@@ -108,24 +121,38 @@ class Walk:
         # (owner, name) -> bytes
         self.sizes = {}
         self.objects = 0
+        # bytes found
+        self.found = 0
         # bytes of objects which don't fit into Python's own pools
         self.big_objects = 0
         # smallest first: (length, number, type name, owner, name)
         self.biggest = []
         self._classes = []
-        # classes and functions which were counted
-        self._counted = Seen()
+        self._queued = Seen()
+        # class -> its __sizeof__ is written in C
+        self._c_size = {}
         self._unit_size = 0
         self._tasks = []
 
     # --- one unit: all objects reached from root ------------------------------
 
-    def _count(self, obj, kind, unit):
+    def _size(self, obj, kind):
+        """Without running Python code of the class: it could create new
+        objects with every call, the walk would never end."""
+        c_size = self._c_size.get(kind)
+        if c_size is None:
+            c_size = self._c_size[kind] = has_c_size(kind)
+        if not c_size:
+            return object.__sizeof__(obj)
         try:
-            size = sys.getsizeof(obj, 0)
+            return sys.getsizeof(obj, 0)
         except Exception:
-            size = 0
+            return 0
+
+    def _count(self, obj, kind, unit):
+        size = self._size(obj, kind)
         self.objects += 1
+        self.found += size
         self._unit_size += size
         if size > SMALL_OBJECT:
             self.big_objects += size
@@ -134,13 +161,18 @@ class Walk:
             add = heapq.heappush if len(self.biggest) < BIGGEST else heapq.heappushpop
             add(self.biggest, entry)
 
+    def _queue(self, obj):
+        """classes and functions are counted at the end, once"""
+        if self._queued.add(obj):
+            self._classes.append(obj)
+
     def _visit(self, obj, unit, stack, root=False):
         kind = type(obj)
         if kind is types.ModuleType or issubclass(kind, types.ModuleType):
             return
         if not root and (kind in FUNCTIONS or issubclass(kind, type)):
             # belongs to the module it's defined in
-            self._classes.append(obj)
+            self._queue(obj)
             return
         if not self.seen.add(obj) and not root:
             return
@@ -248,19 +280,13 @@ class Walk:
             if self.seen.add(value):
                 yield from self._unit(value, owner, name)
         elif kind in FUNCTIONS or issubclass(kind, type):
-            self._classes.append(value)
+            self._queue(value)
         elif not issubclass(kind, types.ModuleType) and done.add(value):
             yield from self._unit(value, owner, name)
 
     def _walk_classes(self):
         while self._classes:
             obj = self._classes.pop()
-            if not self.seen.add(obj):
-                # variables of modules are marked before, count them once
-                if not self._counted.add(obj):
-                    continue
-            else:
-                self._counted.add(obj)
             try:
                 module = obj.__module__
                 name = obj.__qualname__
@@ -280,7 +306,7 @@ class Walk:
         for obj in gc.get_objects():
             kind = type(obj)
             if kind in FUNCTIONS or issubclass(kind, type):
-                self._classes.append(obj)
+                self._queue(obj)
             elif not issubclass(kind, types.ModuleType) and self.seen.add(obj):
                 module = kind.__dict__.get("__module__")
                 owner = module_owner(module, self.packages)
@@ -356,9 +382,12 @@ async def measure(devices):
     process = await asyncio.to_thread(smaps)
     used = await asyncio.to_thread(malloc_used)
     walk = Walk(devices)
+    # the walk stops there: if it ever followed objects which are created
+    # meanwhile, it would fill the memory
+    limit = LIMIT * (process.get("Rss", 0) + process.get("Swap", 0)) or float("inf")
     steps = walk.run(asyncio.get_running_loop())
     finished = False
-    while not finished:
+    while not finished and walk.found <= limit:
         end = time.perf_counter() + SLICE
         while time.perf_counter() < end:
             if next(steps, walk) is walk:
@@ -370,6 +399,7 @@ async def measure(devices):
     anonymous = process.get("Anonymous", 0)
     return {
         "time": time.time(),
+        "complete": finished,
         "seconds": time.monotonic() - start,
         "sizes": walk.sizes,
         "objects": walk.objects,

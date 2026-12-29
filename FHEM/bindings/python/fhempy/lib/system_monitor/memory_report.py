@@ -30,6 +30,8 @@ TEXTS = {
         "running": "Eine neue Messung läuft, bitte gleich noch einmal aufrufen.",
         "title": "Hauptprozess von fhempy: {rss} MB, gemessen {time}",
         "since": "Veränderung seit der ersten Messung: {time}",
+        "incomplete": "Die Messung wurde abgebrochen, weil sie mehr fand, als der "
+        "Prozess belegt. Die Werte sind unvollständig.",
         "parts": "Aufteilung",
         "python": "Daten und Code in Python (Tabellen unten)",
         "native": "Bibliotheken in C",
@@ -51,6 +53,8 @@ TEXTS = {
         "running": "A new measurement is running, please call this again soon.",
         "title": "Main process of fhempy: {rss} MB, measured {time}",
         "since": "Change since the first measurement: {time}",
+        "incomplete": "The measurement was stopped because it found more than the "
+        "process uses. The values are incomplete.",
         "parts": "Parts",
         "python": "Data and code in Python (tables below)",
         "native": "Libraries in C",
@@ -214,6 +218,8 @@ def report(result, start, running, lang):
             rss=round(result["process"] / MB), time=time_text(result["time"])
         )
     )
+    if not result.get("complete", True):
+        lines.append(texts["incomplete"])
     if start is not None and start["time"] == result["time"]:
         start = None
     if start is not None:

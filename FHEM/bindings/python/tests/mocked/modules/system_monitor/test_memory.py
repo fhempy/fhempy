@@ -4,6 +4,7 @@ import logging
 import sys
 import time
 import types
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -107,6 +108,35 @@ async def test_loop_goes_on(example):
             await asyncio.sleep(0)
     assert max(counts) <= 2 * memory_usage.STEP
     assert len(counts) > 50
+
+
+@pytest.mark.asyncio
+async def test_walk_ends_with_classes_which_create_objects(example):
+    """MagicMock creates a new mock whenever its __sizeof__ is asked"""
+
+    class Growing:
+        def __sizeof__(self):
+            self.next = Growing()
+            return 100
+
+    example["First"].mock = MagicMock()
+    example["First"].growing = Growing()
+    walk = memory_usage.Walk(example)
+    for count, _ in enumerate(walk.run(asyncio.get_running_loop())):
+        assert walk.objects < 3000000
+        if count % 50 == 0:
+            await asyncio.sleep(0)
+    assert not hasattr(example["First"].growing, "next")
+
+
+@pytest.mark.asyncio
+async def test_walk_stops_at_the_memory_of_the_process(example, monkeypatch):
+    monkeypatch.setattr(memory_usage, "LIMIT", 0.01)
+    result = await memory_usage.measure(example)
+    assert not result["complete"]
+    assert result["python"] < 10 * MB
+    result["processes"] = []
+    assert "incomplete" in memory_report.report(result, None, False, "EN")
 
 
 def result_of(sizes, when=1000.0, **fields):
