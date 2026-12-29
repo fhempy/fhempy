@@ -73,13 +73,12 @@ def _ref(tag):
     return f"refs/tags/{tag}" if tag else "HEAD"
 
 
-async def newest_version(session, info):
-    """of an installed integration"""
-    if tag := await _release(session, info["repo"]):
+async def newest_version(session, repo, folder):
+    """folder: of the integration in the repository. None if it has no version"""
+    if tag := await _release(session, repo):
         return tag
-    path = f"{info['path']}manifest.json"
-    manifest = await _json(session, info["repo"], "HEAD", path)
-    return str(manifest.get("version") or info["version"])
+    manifest = await _json(session, repo, "HEAD", f"{folder}manifest.json")
+    return str(manifest["version"]) if manifest.get("version") else None
 
 
 async def fetch(session, repo, path, ha_version):
@@ -95,7 +94,8 @@ async def fetch(session, repo, path, ha_version):
             needed,
         )
     if tag and hacs.get("zip_release") and hacs.get("filename"):
-        name = quote(str(hacs["filename"]))
+        # only a name, it must not lead to another repository
+        name = quote(str(hacs["filename"]), safe="")
         url = f"{GITHUB}/{repo}/releases/download/{quote(tag)}/{name}"
     else:
         url = f"{ARCHIVE}/{repo}/zip/{quote(_ref(tag))}"

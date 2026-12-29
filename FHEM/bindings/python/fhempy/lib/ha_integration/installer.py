@@ -311,7 +311,7 @@ async def _download_wheel():
                 raise InstallError("Download of Home Assistant is damaged")
         await utils.run_blocking(functools.partial(os.replace, tmp, _wheel_path()))
         await utils.run_blocking(functools.partial(_remove_old_versions))
-    except (OSError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+    except (OSError, aiohttp.ClientError) as err:
         raise failed("Home Assistant", err) from err
     finally:
         await utils.run_blocking(functools.partial(_remove, tmp))
@@ -481,12 +481,15 @@ async def install(domain, progress, repo=None, update=False):
         return CODE if undo is not None else ""
 
 
-async def newest_version(domain):
+async def newest_version(domain, repo):
     """of an integration from GitHub, None if GitHub doesn't answer"""
+    # Home Assistant only finds folders with the name of the integration
+    nested = info(domain).get("path")
+    folder = f"custom_components/{domain}/" if nested else ""
     try:
         async with new_session() as session:
-            return await custom.newest_version(session, from_github()[domain])
-    except (InstallError, OSError, aiohttp.ClientError, asyncio.TimeoutError):
+            return await custom.newest_version(session, repo, folder)
+    except (InstallError, OSError, aiohttp.ClientError):
         return None
 
 
@@ -500,7 +503,7 @@ async def _install_from_github(domain, repo, update, progress):
         functools.partial(os.path.isdir, _github_dir(domain))
     ):
         old = None
-    if old and update and await newest_version(domain) in (None, old["version"]):
+    if old and update and await newest_version(domain, repo) in (None, old["version"]):
         update = False
     if old and not update and old["ha"] == HA_VERSION:
         return None
@@ -546,7 +549,7 @@ async def _fetch(repo, domain, folder, target):
         )
     except zipfile.BadZipFile:
         raise InstallError(f"Download of {repo} is damaged") from None
-    except (OSError, aiohttp.ClientError, asyncio.TimeoutError) as err:
+    except (OSError, aiohttp.ClientError) as err:
         raise failed(repo, err) from err
     return path, tag
 

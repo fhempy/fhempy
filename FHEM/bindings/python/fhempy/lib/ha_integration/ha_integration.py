@@ -143,7 +143,7 @@ class ha_integration(generic.FhemModule):
         return await self.part.restart()
 
     async def set_update(self, hash, params):
-        return await self.part.update()
+        return self.part.update()
 
     async def set_create_devices(self, hash, params):
         return await self.part.create_all()
@@ -348,7 +348,7 @@ class Hub:
             self.module.hash, "version", installer.info(self.domain)["version"], 1
         )
 
-    async def update(self):
+    def update(self):
         """Newest version from GitHub"""
         if self.process is None or self._updating:
             return f"{self.title} is not ready"
@@ -385,7 +385,7 @@ class Hub:
         self.module.create_async_task(self._check_update())
 
     async def _check_update(self):
-        self._newest = await installer.newest_version(self.domain)
+        self._newest = await installer.newest_version(self.domain, self.repo)
 
     def _github(self):
         """for the page, None for the integrations of Home Assistant"""
@@ -725,7 +725,7 @@ class Hub:
             self._show_dialog(None)
             await self.request("flow_abort", flow_id=data["flow"])
         elif action == "update":
-            if error := await self.update():
+            if error := self.update():
                 raise process.RequestError(error)
             return {}
         elif action in ("remove", "reload"):

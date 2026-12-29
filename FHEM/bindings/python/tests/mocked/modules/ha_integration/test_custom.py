@@ -7,6 +7,7 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from yarl import URL
@@ -148,6 +149,10 @@ async def test_default_branch_without_releases(github):
     assert info["path"] == "custom_components/pump/"
     assert names(installer.config_dir(), "custom_components") == {"pump"}
     assert installer.is_offered("pump")
+    # a newer version there
+    manifest = f"{custom.RAW}/{REPO}/HEAD/custom_components/pump/manifest.json"
+    github.pages[manifest] = b'{"version": "1.1"}'
+    assert await installer.newest_version("pump", REPO) == "1.1"
     # after a restart nothing is asked
     github.asked.clear()
     installer._read_from_github.cache_clear()
@@ -173,6 +178,18 @@ async def test_file_of_a_release(github):
 
 
 @pytest.mark.asyncio
+async def test_release_file_stays_in_the_repository(github):
+    github.release("v1")
+    raw = f"{custom.RAW}/{REPO}/refs/tags/v1/hacs.json"
+    name = b"../../../../../other/repo/releases/download/v1/x.zip"
+    github.pages[raw] = b'{"zip_release": true, "filename": "' + name + b'"}'
+    asked = f"{custom.GITHUB}/{REPO}/releases/download/v1/{quote(name, safe='')}"
+    github.pages[asked] = source(top="")
+    await install()
+    assert installer.info("pump")["version"] == "v1"
+
+
+@pytest.mark.asyncio
 async def test_update(github):
     github.release("v1")
     tag = f"{custom.ARCHIVE}/{REPO}/zip/refs/tags/"
@@ -181,7 +198,7 @@ async def test_update(github):
     folder = installer._github_dir("pump")
     assert not await install(update=True)
     github.release("v2")
-    assert await installer.newest_version("pump") == "v2"
+    assert await installer.newest_version("pump", REPO) == "v2"
     # not looked for without the user
     assert not await install()
     # libraries which can't be installed: the last version stays

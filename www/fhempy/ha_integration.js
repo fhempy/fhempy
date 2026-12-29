@@ -5,6 +5,10 @@ function fhempyHaEsc(v) {
   "use strict";
   return $("<div>").text(v === undefined || v === null ? "" : String(v)).html().replace(/"/g, "&quot;");
 }
+function fhempyHaFill(text, x) {
+  "use strict";
+  return text.replace("{x}", function () { return x; });
+}
 function fhempyHaCss() {
   "use strict";
   if ($("#fhempyHaCss").length) return;
@@ -122,7 +126,6 @@ function fhempyHa(device) {
 
   function pick(entry) { return entry ? entry[lang === "DE" ? 0 : 1] : ""; }
   function t(key) { return pick(TEXTS[key]); }
-  function fill(text, x) { return text.replace("{x}", function () { return x; }); }
   var esc = fhempyHaEsc;
   // the texts of the integrations use a little Markdown
   function md(text) {
@@ -248,12 +251,12 @@ function fhempyHa(device) {
   function problem() {
     var why = data.reason && pick(TEXTS.why[data.reason[0]]);
     if (!why) return data.problem;
-    return fill(why, data.reason[1]) + (data.state === "not possible" ? "\n" + t("remove_device") : "");
+    return fhempyHaFill(why, data.reason[1]) + (data.state === "not possible" ? "\n" + t("remove_device") : "");
   }
   function githubHtml(g) {
-    var hint = g.newest ? fill(t("newVersion"), g.newest) : t("fromGithub");
+    var hint = g.newest ? fhempyHaFill(t("newVersion"), g.newest) : t("fromGithub");
     return '<div class="hi-card" style="margin:12px 0 0"><div class="hi-row"><div class="g"><b><a href="https://github.com/' + esc(g.repo) + '" target="_blank" rel="noopener">' + esc(g.repo) + "</a></b><small>" +
-      (g.version ? esc(fill(t("version"), g.version)) + " · " : "") + esc(hint) + "</small></div>" +
+      (g.version ? esc(fhempyHaFill(t("version"), g.version)) + " · " : "") + esc(hint) + "</small></div>" +
       (g.newest && isRunning() ? '<button type="button" class="hi-b p" data-do="update">' + t("update") + "</button>" : "") + "</div></div>";
   }
   // the dialog which opens by itself, null: not yet or not any more
@@ -292,7 +295,7 @@ function fhempyHa(device) {
     api.apply(request, function (answer) {
       busy = searching = false;
       if (answer.error) error = answer.error;
-      else if (["remove", "reload", "update"].indexOf(request.action) < 0) {
+      else if (!["remove", "reload", "update"].includes(request.action)) {
         var step = dialog && dialog.step;
         dialog = answer.dialog || null;
         // the same step again because of an error: keep what was typed
