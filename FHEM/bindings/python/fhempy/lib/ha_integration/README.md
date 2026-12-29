@@ -79,7 +79,7 @@ The installer shows the logos of [Home Assistant's collection](https://github.co
 
 ## Requirements
 
-* About 100 MB of memory for the first integration, all of them share one process. Each further one needs about 3 to 20 MB.
+* About 80 MB of memory for the first integration, all of them share one process. Each further one needs about 3 to 15 MB.
 * About 350 MB of disk space.
 * Home Assistant needs Python 3.14, it is downloaded by itself if the system doesn't have it.
 * The original files of a fixed Home Assistant version and the libraries come from PyPI and are stored in `.fhempy/ha`. Logins are stored there too (`.fhempy/ha/config`).

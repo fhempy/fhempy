@@ -23,7 +23,6 @@ import sys
 import time
 
 LOG = logging.getLogger("ha_host")
-FLOW_CHECK_INTERVAL = 10
 # How long (s) the setup dialog looks for Bluetooth devices. Some only send
 # every few seconds, therefore it doesn't stop with the first one.
 BLUETOOTH_MIN_SEARCH = 10
@@ -33,8 +32,13 @@ IMAGE_TIMEOUT = 20
 
 
 def _json_default(value):
-    if isinstance(value, (set, frozenset, tuple)):
+    if isinstance(value, (set, frozenset)):
         return sorted(value, key=str)
+    # orjson doesn't know classes made of them, e.g. named tuples
+    if isinstance(value, tuple):
+        return list(value)
+    if isinstance(value, float):
+        return float(value)
     if hasattr(value, "isoformat"):
         return value.isoformat()
     if hasattr(value, "as_dict"):
@@ -42,18 +46,44 @@ def _json_default(value):
     return str(value)
 
 
+def json_line(message):
+    import orjson
+
+    try:
+        return orjson.dumps(
+            message,
+            default=_json_default,
+            option=orjson.OPT_NON_STR_KEYS
+            | orjson.OPT_PASSTHROUGH_DATACLASS
+            | orjson.OPT_APPEND_NEWLINE,
+        )
+    except TypeError:
+        # it is stricter, e.g. with very big numbers
+        return (json.dumps(message, default=_json_default) + "\n").encode()
+
+
 class Channel:
     """JSON lines on the original stdin and stdout"""
 
     def __init__(self):
         # print() of a library must not end up between the JSON lines
-        self._out = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+        self._out = os.fdopen(os.dup(1), "wb")
         os.dup2(2, 1)
+        self._waiting = []
         self.closed = asyncio.Event()
 
     def send(self, message):
+        """Written at the end of this round of the event loop: an update of a
+        device usually changes many entities at once"""
+        if not self._waiting:
+            asyncio.get_running_loop().call_soon(self.flush)
+        self._waiting.append(json_line(message))
+
+    def flush(self):
+        lines, self._waiting = self._waiting, []
         try:
-            self._out.write(json.dumps(message, default=_json_default) + "\n")
+            self._out.writelines(lines)
+            self._out.flush()
         except (BrokenPipeError, ValueError):
             self.closed.set()
 
@@ -117,6 +147,8 @@ class Host:
         self._flows = {}
         self._tasks = set()
         self._reauth = None
+        self._stop_watching = None
+        self._sent = {}
         self._library = None
 
     # --- start and stop -----------------------------------------------------
@@ -139,7 +171,7 @@ class Host:
                 # cameras are only installed with an integration which has some
                 continue
             self._class_texts[domain] = await hass.async_add_executor_job(
-                Texts, str(component.file_path), self.language
+                class_texts, str(component.file_path), self.language
             )
         ok = await async_setup_component(hass, self.domain, {})
         # started again: Home Assistant sets up its entries only the first time
@@ -148,10 +180,15 @@ class Host:
                 await hass.config_entries.async_setup(entry.entry_id)
         self.send_entries()
         self.send({"event": "ready", "ok": ok})
-        self.create_task(self._watch_reauth())
+        self._stop_watching = hass.config_entries.flow.async_subscribe_flow(
+            self._on_flow
+        )
+        self._send_reauth()
 
     async def stop(self):
         """The other integrations go on"""
+        if self._stop_watching is not None:
+            self._stop_watching()
         for task in self._tasks:
             task.cancel()
         for flow_id in list(self._flows):
@@ -199,20 +236,22 @@ class Host:
             }
         )
 
-    async def _watch_reauth(self):
+    def _on_flow(self, change, flow_id):
+        """A dialog which the user didn't start began or ended"""
+        self._send_reauth()
+
+    def _send_reauth(self):
         """The integration asks for a new login with a flow of its own"""
-        while True:
-            flows = [
-                flow["flow_id"]
-                for flow in self.hass.config_entries.flow.async_progress_by_handler(
-                    self.domain
-                )
-                if flow["context"].get("source") == "reauth"
-            ]
-            if flows != self._reauth:
-                self._reauth = flows
-                self.send({"event": "reauth", "flows": flows})
-            await asyncio.sleep(FLOW_CHECK_INTERVAL)
+        flows = [
+            flow["flow_id"]
+            for flow in self.hass.config_entries.flow.async_progress_by_handler(
+                self.domain
+            )
+            if flow["context"].get("source") == "reauth"
+        ]
+        if flows != self._reauth:
+            self._reauth = flows
+            self.send({"event": "reauth", "flows": flows})
 
     # --- devices and entities ---------------------------------------------------
 
@@ -305,24 +344,31 @@ class Host:
         entity_id = event.data["entity_id"]
         state = event.data["new_state"]
         if state is None:
+            self._sent.pop(entity_id, None)
             if self._entities.pop(entity_id, None) is not None:
                 self.send({"event": "removed", "entity_id": entity_id})
             return
         if entity_id not in self._entities:
-            info = self._entity_info(entity_id, state)
-            self._entities[entity_id] = info
-            self.send({"event": "entity", **info})
+            self._send_entity(self._entity_info(entity_id, state))
         self._send_state(state)
 
+    def _send_entity(self, info):
+        self._entities[info["entity_id"]] = info
+        self._sent.pop(info["entity_id"], None)
+        self.send({"event": "entity", **info})
+
     def _send_state(self, state):
-        self.send(
-            {
-                "event": "state",
-                "entity_id": state.entity_id,
-                "state": state.state,
-                "attributes": dict(state.attributes),
-            }
-        )
+        """The attributes only if they changed: most of the time it is the
+        value alone, and Home Assistant keeps the same object then"""
+        message = {
+            "event": "state",
+            "entity_id": state.entity_id,
+            "state": state.state,
+        }
+        if self._sent.get(state.entity_id) is not state.attributes:
+            self._sent[state.entity_id] = state.attributes
+            message["attributes"] = dict(state.attributes)
+        self.send(message)
 
     def on_device(self, event):
         """e.g. a new name or firmware"""
@@ -341,8 +387,7 @@ class Host:
         if entity_id in self._entities and state is not None:
             info = self._entity_info(entity_id, state)
             if info != self._entities[entity_id]:
-                self._entities[entity_id] = info
-                self.send({"event": "entity", **info})
+                self._send_entity(info)
                 self._send_state(state)
 
     # --- setup dialogs ------------------------------------------------------------
@@ -597,6 +642,7 @@ class Kernel:
         self.channel = channel
         self.hosts = {}
         self._tasks = set()
+        self._sources = None
 
     async def start(self):
         from homeassistant import config_entries
@@ -605,6 +651,9 @@ class Kernel:
         from homeassistant.data_entry_flow import EVENT_DATA_ENTRY_FLOW_PROGRESSED
         from homeassistant.helpers import device_registry as dr, entity_registry as er
         from homeassistant.helpers.dispatcher import async_dispatcher_connect
+        from homeassistant.helpers.entity import entity_sources
+
+        self._sources = functools.partial(entity_sources, self.hass)
 
         def listener(func):
             # without a marked function the bus calls it in a thread
@@ -637,10 +686,8 @@ class Kernel:
     # --- events: to the integration they belong to ----------------------------------
 
     def _on_state(self, event):
-        from homeassistant.helpers.entity import entity_sources
-
         entity_id = event.data["entity_id"]
-        source = entity_sources(self.hass).get(entity_id)
+        source = self._sources().get(entity_id)
         if source is not None:
             host = self.hosts.get(source["domain"])
             if host is not None:
@@ -711,6 +758,14 @@ class Kernel:
             LOG.debug("request failed", exc_info=True)
             answer["error"] = str(err) or type(err).__name__
         self.channel.send(answer)
+
+
+@functools.cache
+def class_texts(component_dir, language):
+    """Texts of the entity classes, the same for all integrations"""
+    from ha_forms import Texts
+
+    return Texts(component_dir, language)
 
 
 def smaller_picture(picture, width):
@@ -851,6 +906,7 @@ async def main(args):
         await channel.closed.wait()
     finally:
         await hass.async_stop(force=True)
+        channel.flush()
 
 
 def parse_args():

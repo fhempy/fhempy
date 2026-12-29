@@ -339,7 +339,7 @@ class Hub:
     def _all_unavailable(self):
         for entry in self.devices.values():
             for entity in entry["device"].entities.values():
-                entity.update(translation.UNAVAILABLE, entity.attributes)
+                entity.update(translation.UNAVAILABLE)
 
     async def restart(self):
         if self.process is None:
@@ -446,8 +446,9 @@ class Hub:
             return
         entry = self.devices[key]
         entity = entry["device"].entities[event["entity_id"]]
-        entity.update(event["state"], event["attributes"])
-        if entry["fhem"]:
+        # the same button pressed twice are two events
+        changed = entity.update(event["state"], event.get("attributes"))
+        if entry["fhem"] and (changed or entity.domain == "event"):
             entry["fhem"].changed(entity)
 
     async def _on_removed(self, event):
@@ -637,7 +638,10 @@ class Device:
         self._entry = None
         self._written = {}
         self._sets = None
+        # what self._sets was made of
+        self._commands = None
         self._events = []
+        self._dirty = False
         self._task = None
         self.pictures = pictures.Pictures(self)
 
@@ -685,7 +689,8 @@ class Device:
                 break
             await asyncio.sleep(1)
         self._entry = entry
-        await self._write(list(entry["device"].entities.values()))
+        self._dirty = True
+        await self._write_soon()
 
     def detach(self):
         """The integration was deleted or defined again"""
@@ -699,6 +704,7 @@ class Device:
 
     def changed(self, entity=None):
         """The state of entity changed, None: something about the device"""
+        self._dirty = True
         if entity is not None and entity.domain == "event":
             # the same button pressed twice are two events
             self._events.append(entity.readings())
@@ -706,18 +712,10 @@ class Device:
             self._task = self.module.create_async_task(self._write_soon())
 
     async def _write_soon(self):
-        while True:
+        while self._dirty:
             await asyncio.sleep(COLLECT_TIME)
-            before = self._snapshot()
+            self._dirty = False
             await self._write(list(self._entry["device"].entities.values()))
-            if self._snapshot() == before and not self._events:
-                return
-
-    def _snapshot(self):
-        return [
-            (e.entity_id, e.state, id(e.attributes))
-            for e in self._entry["device"].entities.values()
-        ]
 
     def _readings(self, entities):
         device, info = self._entry["device"], self._entry["info"]
@@ -766,8 +764,15 @@ class Device:
     async def _update_sets(self):
         """The commands depend on what the device can do right now"""
         device = self._entry["device"]
+        commands = device.commands()
+        has_pictures = bool(self.pictures.pictures())
+        if self._commands is not None and (
+            commands is self._commands[0] and has_pictures == self._commands[1]
+        ):
+            return
+        self._commands = commands, has_pictures
         conf = {}
-        for name, (entity, command) in device.commands().items():
+        for name, (entity, command) in commands.items():
             conf[name] = {
                 "function": "set_command",
                 "help": entity.info.get("name") or entity.domain.replace("_", " "),
@@ -777,7 +782,7 @@ class Device:
                 conf[name]["options"] = command.options
                 conf[name]["text"] = True
                 conf[name]["params"] = {"value": {"optional": True}}
-        if self.pictures.pictures():
+        if has_pictures:
             conf["save_picture"] = {
                 "help": f"Stores the current picture, the last {pictures.KEEP} "
                 "are kept.",
