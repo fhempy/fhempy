@@ -1,0 +1,33 @@
+name: Test on an emulated Raspberry Pi
+
+on:
+  push:
+    branches: ['claude/project-thread-8w1mns']
+    paths: ['tools/pi_test/**', '.github/workflows/pi_test.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  pi:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [armhf]
+        try: [1, 2]
+    name: Raspberry Pi OS Lite ${{ matrix.arch }} ${{ matrix.try }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq qemu-system-arm parted xz-utils >/dev/null
+        python3 -m venv /tmp/v && /tmp/v/bin/pip install -q pyte && echo /tmp/v/bin >> "$GITHUB_PATH"
+    - name: Test
+      env:
+        ARCH: ${{ matrix.arch }}
+        SHA: ${{ github.sha }}
+      run: tools/pi_test/run.sh "$ARCH" "$SHA"
