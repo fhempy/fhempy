@@ -1446,10 +1446,14 @@ async def test_habits_module_starts_with_history(
     log.parent.mkdir()
     if with_timeline:
         # the timeline has all events: FileLog and DbLog aren't read
-        timeline = TimelineStore(str(tmp_path / ".fhempy" / "timeline" / "tl.db"))
-        timeline.open()
-        timeline.add([(*e, "light") for e in events], {}, {})
-        timeline.close()
+        def write_timeline():
+            timeline = TimelineStore(str(tmp_path / ".fhempy" / "timeline" / "tl.db"))
+            timeline.open()
+            timeline.add([(*e, "light") for e in events], {}, {})
+            timeline.close()
+
+        # like the timeline module: a slow disk doesn't block the event loop
+        await asyncio.to_thread(write_timeline)
         log.write_text("")
     else:
         lines = [

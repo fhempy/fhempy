@@ -163,6 +163,8 @@ class googlecast(generic.FhemModule):
         # do only error logging for pychromecast library
         logging.getLogger("pychromecast").setLevel(logging.ERROR)
         self.cast = None
+        # type -> (cast, controller), see use_controller
+        self._controllers = {}
         self.loop = asyncio.get_running_loop()
         self.hash = None
         self.currPosTask = None
@@ -633,14 +635,23 @@ class googlecast(generic.FhemModule):
     def queueUrl(self, url):
         self.create_async_task(self.playDefaultMedia(url, enqueue=True))
 
+    def use_controller(self, controller):
+        """registers the controller of an app instead of the last one of the
+        same app, pychromecast keeps all which are registered"""
+        old_cast, old = self._controllers.pop(type(controller), (None, None))
+        if old is not None:
+            old_cast.socket_client.unregister_handler(old)
+        self.cast.register_handler(controller)
+        self._controllers[type(controller)] = (self.cast, controller)
+
     async def playDefaultMedia(self, uri, enqueue=False):
         try:
-            session = aiohttp.ClientSession()
-            res = await session.get(uri)
-            mime = res.headers["Content-Type"]
+            # only the headers are needed, a radio station never ends
+            async with aiohttp.ClientSession() as session, session.get(uri) as res:
+                mime = res.headers["Content-Type"]
             if self._attr_player == "BubbleUpnp":
                 bubbleupnp = BubbleUPNPController()
-                self.cast.register_handler(bubbleupnp)
+                self.use_controller(bubbleupnp)
                 await utils.run_blocking(functools.partial(bubbleupnp.launch))
                 await utils.run_blocking(
                     functools.partial(bubbleupnp.play_media, uri, mime)
@@ -726,7 +737,7 @@ class googlecast(generic.FhemModule):
         await self.update_token()
         # Launch the spotify app on the cast we want to cast to
         sp = SpotifyController(self.cast, self.spotify_access_token, self.spotify_expires)
-        self.cast.register_handler(sp)
+        self.use_controller(sp)
         await utils.run_blocking(functools.partial(sp.launch_app))
 
     async def playSpotify(self, uri):
@@ -740,7 +751,7 @@ class googlecast(generic.FhemModule):
             await self.update_token()
             # Launch the spotify app on the cast we want to cast to
             sp = SpotifyController(self.cast, self.spotify_access_token, self.spotify_expires)
-            self.cast.register_handler(sp)
+            self.use_controller(sp)
             await utils.run_blocking(functools.partial(sp.launch_app))
 
             if not sp.is_launched and not sp.credential_error:
@@ -798,7 +809,7 @@ class googlecast(generic.FhemModule):
 
     async def displayWebsite(self, url):
         d = dashcast.DashCastController()
-        self.cast.register_handler(d)
+        self.use_controller(d)
         d.load_url(url, force=True, reload_seconds=30)
 
     async def playYoutubeAudio(self, uri):
@@ -832,7 +843,7 @@ class googlecast(generic.FhemModule):
 
     async def playYoutube(self, videoid, playlistid):
         yt = YouTubeController()
-        self.cast.register_handler(yt)
+        self.use_controller(yt)
         await utils.run_blocking(functools.partial(yt.play_video, videoid, playlistid))
 
     def extract_video_id(self, url):
