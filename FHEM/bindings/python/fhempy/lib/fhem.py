@@ -710,8 +710,21 @@ def unregister_event_listener(device, callback):
 # with an event filter (setEventFilter) gets the newest value 0.3 s later
 # again in an eventlist if another fhempy device listens without filter.
 _dispatched = {}
+_dispatched_cleaned = 0.0
 # an eventlist entry with the value dispatched within this time (s) is a repeat
 REPEAT_WINDOW = 2.0
+# older values are dropped this often (s), otherwise the last value of every
+# reading stayed in memory, also of deleted devices
+DISPATCHED_CLEANUP = 60
+
+
+def _remember_dispatched(key, value, now):
+    global _dispatched_cleaned
+    if now - _dispatched_cleaned >= DISPATCHED_CLEANUP:
+        _dispatched_cleaned = now
+        for old in [k for k, v in _dispatched.items() if now - v[1] >= REPEAT_WINDOW]:
+            del _dispatched[old]
+    _dispatched[key] = (value, now)
 
 
 async def dispatch_event(device, event, collected=False):
@@ -732,7 +745,7 @@ async def dispatch_event(device, event, collected=False):
         if last is not None and last[0] == value and now - last[1] < REPEAT_WINDOW:
             return
     else:
-        _dispatched[key] = (value, now)
+        _remember_dispatched(key, value, now)
     for callback in list(callbacks):
         try:
             result = callback(device, reading, value)
