@@ -14,7 +14,6 @@ e.g. .fhempy/ha/venv/bin/python. Each integration is imported on the kernel. Its
 libraries are not needed for this, missing ones are replaced by stand-ins.
 """
 
-import ast
 import collections
 import importlib
 import importlib.abc
@@ -38,15 +37,11 @@ CATALOG = MODULE / "catalog.json"
 DISCOVERY = MODULE / "discovery.json"
 PREFIX = "homeassistant.components."
 
-# Part of Home Assistant an integration depends on -> why it can't run. The
-# texts are in ha_integration.js.
-BLOCKED = {
-    "application_credentials": "login",
-    "webhook": "web",
-    "cloud": "web",
-    "bluetooth": "bluetooth",
-    "bluetooth_adapters": "bluetooth",
-}
+# needs.py also runs as a script, without the package of fhempy
+sys.path.append(str(MODULE))
+needs = importlib.import_module("needs")
+sys.path.remove(str(MODULE))
+
 # These integrations only receive Bluetooth advertisements, the kernel can't
 # connect to devices. A few connect in addition, e.g. for the battery of some
 # sensors, and work without it. A new version of Home Assistant may have more of
@@ -80,12 +75,8 @@ BLUETOOTH_RECEIVERS = {
 # they prefer doesn't exist here, they notice it and go on.
 WEB_OPTIONAL = {"motioneye", "onvif", "reolink"}
 ALLOWED = {"bluetooth": BLUETOOTH_RECEIVERS, "web": WEB_OPTIONAL}
-# parts of the kernel which use the original files and libraries
-EXTENDED = {"bluetooth"}
-# can't be added by the user, but others use the original files
 # their library is a photo album, not the recordings of the cameras
 PHOTOS = {"synology_dsm"}
-USED = {"camera", "ffmpeg", "web_rtc", "zone"}
 # How devices are recognized (manifest). usb, mqtt: not used by autodiscovery.
 DISCOVERY_SOURCES = ("zeroconf", "ssdp", "dhcp", "homekit", "bluetooth")
 # Also sent by many other devices. Home Assistant starts the integration to find out
@@ -116,8 +107,6 @@ VAGUE = {
         "0000fe95-0000-1000-8000-00805f9b34fb",
     ),
 }
-# helpers which combine entities of Home Assistant
-OTHER_TYPES = {"entity", "hardware", "helper", "system"}
 
 
 # --- stand-ins for libraries which are not installed ----------------------------
@@ -206,77 +195,19 @@ class Libraries(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 # --- integrations ---------------------------------------------------------------
 
 
-class Components:
+class Components(needs.Components):
     def __init__(self, root, platforms):
+        super().__init__(self._read, platforms)
         self.root = root
-        self.platforms = platforms
-        own = KERNEL / "homeassistant/components"
-        self.available = {path.parent.name for path in own.glob("*/manifest.json")}
-        # cameras need further parts and libraries, only installed with a camera
-        self.available |= set(platforms) - USED
 
-    def manifest(self, domain):
-        path = self.root / domain / "manifest.json"
-        return {"dependencies": [], **json.loads(path.read_text("utf-8"))}
-
-    def needs(self, domain):
-        """Other integrations whose files it uses, and what doesn't exist"""
-        found, missing, todo = set(), set(), [domain]
-        while todo:
-            uses = self._uses(todo.pop())
-            found |= uses & EXTENDED
-            if "bluetooth_adapters" in uses:
-                found.add("bluetooth")
-            for used in uses - self.available - found - {domain}:
-                if (self.root / used / "manifest.json").is_file():
-                    found.add(used)
-                    todo.append(used)
-                else:
-                    missing.add(used)
-        return sorted(found), missing
-
-    def _uses(self, domain):
-        """What is imported at the start of its files"""
-        folder = self.root / domain
-        used = set(self.manifest(domain)["dependencies"])
-        seen, todo = set(), ["__init__", "config_flow", *self.platforms]
-        while todo:
-            name = todo.pop()
-            path = folder / f"{name}.py"
-            if name in seen:
-                continue
-            seen.add(name)
-            if not path.is_file():
-                path = folder / name / "__init__.py"
-                if not path.is_file():
-                    continue
-            for node in ast.parse(path.read_text("utf-8")).body:
-                if not isinstance(node, ast.ImportFrom):
-                    continue
-                names = [alias.name for alias in node.names]
-                if node.level:
-                    parent = path.parent
-                    for _ in range(node.level - 1):
-                        parent = parent.parent
-                    if not parent.is_relative_to(folder):
-                        continue
-                    base = parent.relative_to(folder).parts
-                    base += tuple((node.module or "").split(".")) if node.module else ()
-                    todo += [
-                        "/".join((*base, n)).strip("/")
-                        for n in ("", *names)
-                        if base or n
-                    ]
-                elif node.module == PREFIX[:-1]:
-                    used |= set(names)
-                elif (node.module or "").startswith(PREFIX):
-                    used.add(node.module.split(".")[2])
-        return used - {domain}
+    def _read(self, path):
+        file = self.root / path
+        return file.read_text("utf-8") if file.is_file() else None
 
     def reason(self, domain):
         """Why it can't run, None if it can"""
         manifest = self.manifest(domain)
-        if manifest.get("integration_type") in OTHER_TYPES:
+        if manifest.get("integration_type") in needs.OTHER_TYPES:
             return "helper"
         platforms = [
             name
@@ -285,13 +216,11 @@ class Components:
         ]
         if not platforms:
             return "nothing"
-        needs, missing = self.needs(domain)
-        dependencies = {
-            d for n in (domain, *needs) for d in self.manifest(n)["dependencies"]
-        }
-        for part in sorted({*needs, *dependencies} & set(BLOCKED)):
-            if domain not in ALLOWED.get(BLOCKED[part], ()):
-                return BLOCKED[part]
+        used, missing = self.needs(domain)
+        parts = {*used, *self.dependencies(domain)}
+        for part in sorted(parts & set(needs.BLOCKED)):
+            if domain not in ALLOWED.get(needs.BLOCKED[part], ()):
+                return needs.BLOCKED[part]
         if missing:
             logging.error("%s needs %s", domain, ", ".join(sorted(missing)))
             return "part"
@@ -308,13 +237,6 @@ class Components:
                 logging.debug("%s%s", domain, name, exc_info=True)
         return None
 
-    def uses_ffmpeg(self, domain):
-        """If its cameras make still pictures out of a video, or the sound of
-        their live pictures may have to be converted for browsers"""
-        used = self._uses(domain)
-        camera = self.root / domain / "camera.py"
-        return camera.is_file() and bool({"ffmpeg", "stream"} & used)
-
     def has_recordings(self, domain):
         """media.py lists and plays the recordings of its cameras"""
         folder = self.root / domain
@@ -327,8 +249,8 @@ class Components:
         info = {"title": self.manifest(domain)["name"]}
         if reason := self.reason(domain):
             return {**info, "blocked": reason}
-        if needs := self.needs(domain)[0]:
-            info["needs"] = needs
+        if used := self.needs(domain)[0]:
+            info["needs"] = used
         recordings = self.has_recordings(domain)
         if recordings or self.uses_ffmpeg(domain):
             info["ffmpeg"] = True
@@ -392,7 +314,7 @@ def hide_yaml_integrations(components):
         domain = path.parent.name
         if (
             not components.manifest(domain).get("config_flow")
-            and domain not in components.available | USED
+            and domain not in components.available | needs.USED
         ):
             path.parent.rename(components.root / f"_{domain}")
 
@@ -433,11 +355,11 @@ def main(wheel, *domains):
                 and (not domains or domain in domains)
             ):
                 catalog[domain] = components.entry(domain, tested)
-    if domains:
-        print(json.dumps(catalog, indent=2))
-        return
-    write_lines(CATALOG, catalog)
-    write_discovery(components, catalog)
+        if domains:
+            print(json.dumps(catalog, indent=2))
+            return
+        write_lines(CATALOG, catalog)
+        write_discovery(components, catalog)
     count = collections.Counter(i.get("blocked", "ok") for i in catalog.values())
     print(len(catalog), dict(count))
 

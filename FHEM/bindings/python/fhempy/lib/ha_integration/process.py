@@ -45,6 +45,8 @@ class HostProcess:
         self._wake = asyncio.Event()
         self._pending = {}
         self._last_id = 0
+        # integrations the process loaded, it keeps their code
+        self.loaded = set()
         self._backoff = child_process.RestartBackoff()
         self.bluetooth = bluetooth.Feed(self._send_bluetooth)
 
@@ -79,6 +81,7 @@ class HostProcess:
     async def _start(self, integration):
         if installer.uses_bluetooth(integration.domain):
             self.bluetooth.start()
+        self.loaded.add(integration.domain)
         try:
             await self.request(
                 integration.domain,
@@ -88,7 +91,9 @@ class HostProcess:
             )
         except RequestError as err:
             integration.logger.error(f"{integration.domain} did not start: {err}")
-            await integration.on_event({"event": "ready", "ok": False})
+            await integration.on_event(
+                {"event": "ready", "ok": False, "reason": str(err)}
+            )
 
     async def discard(self, integration):
         """The process ends with its last integration"""
@@ -170,6 +175,7 @@ class HostProcess:
         finally:
             log.close()
         self._backoff.started()
+        self.loaded.clear()
         try:
             await self._read(self._proc)
         finally:

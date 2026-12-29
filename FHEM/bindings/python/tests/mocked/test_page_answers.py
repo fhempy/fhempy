@@ -69,7 +69,12 @@ Object.defineProperty(globalThis, "navigator", {value: {language: "de-AT"}, conf
 globalThis.FW_root = "/fhem";
 globalThis.setTimeout = (f) => { queueMicrotask(f); return 0; };
 const answers = JSON.parse(process.argv[2]), asked = [];
+// jQuery of FHEMWEB: the page is ready a moment after the scripts ran
+let ready = false;
+queueMicrotask(() => { ready = true; });
+globalThis.$ = (f) => queueMicrotask(f);
 globalThis.FW_cmd = (url, cb) => {
+  if (!ready) throw new Error("asked without the csrfToken");
   asked.push(decodeURIComponent(url));
   cb(answers.length > 1 ? answers.shift() : answers[0]);
 };

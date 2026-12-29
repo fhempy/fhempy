@@ -134,8 +134,9 @@ def rig(mocker, tmp_path, monkeypatch):
         mocker.patch.object(core_pictures, name, getattr(core_pictures._server, name))
     FakeProcess.instances = []
 
-    async def install(domain, progress):
+    async def install(domain, progress, repo=None, update=False):
         await progress("installing")
+        return ""
 
     mocker.patch.object(installer, "install", install)
     mocker.patch.object(process, "Integration", FakeProcess)
@@ -266,6 +267,48 @@ async def test_setup_dialog(hub):
     entry = {"id": "1", "title": "Regal", "state": "loaded", "reason": None}
     await proc.on_event({"event": "entries", "entries": [entry]})
     assert readings["state"] == "connected"
+
+
+@pytest.mark.asyncio
+async def test_integration_from_github(rig, hub, mocker):
+    known = {"title": "Pump", "version": "v1"}
+    mocker.patch.object(installer, "from_github", return_value={"pump": known})
+    mocker.patch.object(process.host, "renew")
+    newest = mocker.patch.object(installer, "newest_version", return_value="v2")
+    device, hash = await rig.define("ha_pump", "pump", "owner/ha-pump")
+    await until(lambda: device.part.ready)
+    assert mock_fhem.readings["ha_pump"]["version"] == "v1"
+    await device.get_status(hash, {})
+    await until(lambda: device.part._newest)
+    status = json.loads(await device.get_status(hash, {}))
+    assert status["github"] == {
+        "repo": "owner/ha-pump",
+        "version": "v1",
+        "newest": "v2",
+    }
+    # GitHub isn't asked again each time
+    assert newest.call_count == 1
+
+    async def install(domain, progress, repo, update):
+        assert (domain, repo, update) == ("pump", "owner/ha-pump", True)
+        known["version"] = "v2"
+        return installer.CODE
+
+    mocker.patch.object(installer, "install", install)
+    assert not await device.set_update(hash, {})
+    await until(lambda: process.host.renew.called)
+    assert json.loads(await device.get_status(hash, {}))["github"]["newest"] is None
+
+    async def refuse(*args):
+        raise installer.NotPossible("needs more", "version", "2099.1")
+
+    # the running version goes on
+    mocker.patch.object(installer, "install", refuse)
+    await device.set_update(hash, {})
+    await until(lambda: device.part.reason)
+    status = json.loads(await device.get_status(hash, {}))
+    assert status["reason"] == ["version", "2099.1"]
+    assert device.part.process is not None
 
 
 @pytest.mark.asyncio
@@ -600,6 +643,11 @@ def test_catalog():
             "/fhem?detail=io&fhempy_ha=wled",
         ),
         ("/_my_redirect/config_flow_start?domain=<b>", "/fhem?detail=io&fhempy_ha="),
+        (
+            "/_my_redirect/hacs_repository/?owner=me&repository=ha-x.y&category=a",
+            "/fhem?detail=io&fhempy_ha=me/ha-x.y",
+        ),
+        ("/_my_redirect/hacs_repository?owner=me", "/fhem?detail=io&fhempy_ha="),
         ("/_my_redirect/blueprint_import?domain=wled", "/fhem?detail=io&fhempy_ha="),
         ("/", "/fhem"),
         ("/other", "/fhem"),
@@ -771,13 +819,13 @@ def venv(tmp_path, monkeypatch, mocker):
 @pytest.mark.asyncio
 async def test_libraries_of_all_integrations_fit_together(venv):
     venv.packages = ["lib-1"]
-    assert await venv.install("wled") is False
+    assert not await venv.install("wled")
     count = len(venv.commands)
-    assert await venv.install("wled") is False
+    assert not await venv.install("wled")
     assert len(venv.commands) == count
     # a new library doesn't disturb the running integrations, another version does
     venv.packages = ["lib-1", "tado-1"]
-    assert await venv.install("tado") is False
+    assert not await venv.install("tado")
     assert {"aiohttp", "lib-wled", "lib-tado"} <= set(venv.commands[-2])
     # not left to the running process
     assert "compileall" in venv.commands[-1]
@@ -789,7 +837,7 @@ async def test_libraries_of_all_integrations_fit_together(venv):
             (venv.site / "old-1.dist-info").rmdir()
 
     installer._run = upgrade
-    assert await venv.install("daikin") is True
+    assert await venv.install("daikin") == installer.LIBRARIES
 
 
 @pytest.mark.asyncio

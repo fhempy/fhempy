@@ -1,6 +1,6 @@
 /* Commands of the fhempy pages (home_organizer, device_replace): get with a
    JSON answer, and changes with "set <device> apply <data>". */
-/* global FW_cmd, FW_root */
+/* global $, FW_cmd, FW_root */
 function fhempyPageApi(device) {
   "use strict";
   var NO_ANSWER = {
@@ -18,7 +18,8 @@ function fhempyPageApi(device) {
     return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replaceAll("=", "");
   }
   function send(cmd, cb) {
-    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", cb);
+    // FHEMWEB reads its csrfToken when the page is ready, cached scripts run earlier
+    $(function () { FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", cb); });
   }
   function parse(answer) {
     try { return JSON.parse(answer); } catch (e) { return null; }

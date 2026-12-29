@@ -339,6 +339,12 @@ BindingsIo_haButton($) {
     my ($link, $query) = ($1, $2 // "");
     my $domain = $link =~ m/^(config_flow_start|integration|brand)$/
       && $query =~ m/(?:^|&)(?:domain|brand)=(\w+)/ ? $1 : "";
+    # buttons of integrations for HACS
+    if ($link =~ m/^(hacs|marketplace)_repository$/) {
+      my ($owner) = $query =~ m/(?:^|&)owner=([\w-]+)/;
+      my ($repo) = $query =~ m/(?:^|&)repository=([\w.-]+)/;
+      $domain = "$owner/$repo" if ($owner && $repo);
+    }
     $to .= "?detail=$io&fhempy_ha=$domain";
   }
   FW_redirect($to);
@@ -359,7 +365,8 @@ BindingsIo_detailFn($$$$) {
     # from BindingsIo_haButton, only once: not again after a reload
     ."<script type=\"text/javascript\">(function(){var u=new URL(location.href),d=u.searchParams.get('fhempy_ha');"
     ."if(d===null)return;u.searchParams.delete('fhempy_ha');history.replaceState(history.state,'',u.href);"
-    ."jQuery.getScript(FW_root+'/fhempy/modules.js',function(){fhempyModules('',{ha:d})});})();</script>";
+    # not before FHEMWEB read its csrfToken, which it does when the page is ready
+    ."jQuery(function(){jQuery.getScript(FW_root+'/fhempy/modules.js',function(){fhempyModules('',{ha:d})})});})();</script>";
 }
 
 # checksum of a devStateIcon, ignores whitespace and ;; from fhem.cfg

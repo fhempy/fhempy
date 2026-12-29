@@ -6,6 +6,8 @@ integrations (www/fhempy/modules.js). Two kinds of FHEM devices:
 
 - define <name> fhempy ha_integration <integration>: installs and runs it, the
   page shows its setup dialog
+- define <name> fhempy ha_integration <integration> <owner>/<name>: the same with an
+  integration from GitHub, see custom.py
 - define <name> fhempy ha_integration <integration> <key>: one device of it,
   created by the first one
 """
@@ -16,6 +18,7 @@ import html
 import json
 import os
 import re
+import time
 from urllib.parse import quote
 
 from .. import fhem, generic, utils
@@ -29,14 +32,16 @@ from ..home_organizer.home_organizer import (
     read_file,
     write_file,
 )
-from . import found, installer, pictures, process, translation
+from . import custom, found, installer, pictures, process, translation
 
-USAGE = "Usage: define <name> fhempy ha_integration <integration>"
+USAGE = "Usage: define <name> fhempy ha_integration <integration> [<owner>/<name>]"
 # states arrive one by one, collect them for one update
 COLLECT_TIME = 0.05
 # FHEM waits this long for the result of a set command (s)
 SET_WAIT = 0.3
 RETRY_INSTALL = 900
+# the page asks GitHub for a new version, not more often than this (s)
+CHECK_UPDATE = 12 * 3600
 
 # integration -> its FHEM device (Hub), autodiscovery uses them too
 _hubs = found.hubs
@@ -47,6 +52,8 @@ _undefined = {}
 # FHEM device -> (integration, key) for the same reason
 _undefined_devices = {}
 _cleanup_tasks = set()
+# integration -> repository its running code came from, None: Home Assistant
+_sources = {}
 _uninstall_lock = asyncio.Lock()
 
 
@@ -58,7 +65,8 @@ async def _uninstall(domain):
 
 def create_part(module, args):
     """Hub or Device for the define arguments"""
-    return Device(module, args) if len(args) > 4 else Hub(module, args)
+    is_device = len(args) > 4 and "/" not in args[4]
+    return Device(module, args) if is_device else Hub(module, args)
 
 
 class ha_integration(generic.FhemModule):
@@ -72,8 +80,14 @@ class ha_integration(generic.FhemModule):
     def validate_define(args, argsh):
         if len(args) not in (4, 5):
             return USAGE
-        if not installer.is_offered(args[3]):
-            return f"{args[3]} can't run in fhempy, the module installer lists all"
+        domain, more = args[3], args[4] if len(args) > 4 else ""
+        if "/" in more:
+            if not custom.is_repo(more):
+                return f"{more} is no repository of GitHub (<owner>/<name>)"
+            return None if custom.is_domain(domain) else f"{domain} is no integration"
+        # a device of an integration from GitHub may come before it
+        if not installer.is_offered(domain) and not (more and custom.is_domain(domain)):
+            return f"{domain} can't run in fhempy, the module installer lists all"
         return None
 
     # FHEM FUNCTION
@@ -81,7 +95,7 @@ class ha_integration(generic.FhemModule):
         error = self.validate_define(args, argsh)
         if error:
             return error
-        self.default_group = installer.catalog()[args[3]]["title"]
+        self.default_group = installer.title(args[3])
         await super().Define(hash, args, argsh)
         self.part = create_part(self, args)
         return await self.part.define()
@@ -128,6 +142,9 @@ class ha_integration(generic.FhemModule):
     async def set_restart(self, hash, params):
         return await self.part.restart()
 
+    async def set_update(self, hash, params):
+        return self.part.update()
+
     async def set_create_devices(self, hash, params):
         return await self.part.create_all()
 
@@ -171,12 +188,19 @@ class Hub:
         self.module = module
         self.logger = module.logger
         self.domain = args[3]
-        self.title = installer.catalog()[self.domain]["title"]
+        # owner/name of an integration from GitHub
+        self.repo = args[4] if len(args) > 4 else None
+        self.title = installer.title(self.domain)
         self.process = None
         self.entries = []
         self.reauth = []
         self.phase = "starting"
         self.problem = ""
+        # why it can't run: [reason, detail], see installer.NotPossible
+        self.reason = None
+        self._updating = False
+        self._newest = None
+        self._checked = None
         # FHEM can show the page of the device
         self.defined = False
         # key -> {"info": ..., "device": translation.Device, "fhem": Device}
@@ -211,18 +235,19 @@ class Hub:
                 }
             }
         )
-        await module.set_set_config(
-            {
-                "create_devices": {
-                    "help": "Creates the devices in FHEM again which were deleted.",
-                },
-                "restart": {"help": "Starts the integration again."},
-                "apply": {
-                    "args": ["data"],
-                    "help": "Answer of the setup dialog (used by the page).",
-                },
-            }
-        )
+        sets = {
+            "create_devices": {
+                "help": "Creates the devices in FHEM again which were deleted.",
+            },
+            "restart": {"help": "Starts the integration again."},
+            "apply": {
+                "args": ["data"],
+                "help": "Answer of the setup dialog (used by the page).",
+            },
+        }
+        if self.repo:
+            sets["update"] = {"help": "Installs the newest version from GitHub."}
+        await module.set_set_config(sets)
         await module.set_get_config(
             {
                 "status": {"help": "State of the integration as JSON."},
@@ -271,14 +296,19 @@ class Hub:
             pass
         while True:
             try:
-                if await installer.install(self.domain, self._show):
-                    await process.host.renew()
+                changed = await installer.install(self.domain, self._show, self.repo)
                 break
             except installer.InstallError as err:
-                self.problem = str(err)
-                self.logger.error(f"Installation of {self.title} failed: {err}")
-                await self._show("installation failed")
+                if await self._install_failed(err):
+                    return
                 await asyncio.sleep(RETRY_INSTALL)
+        self._newest = None
+        loaded = self.domain in process.host.loaded
+        other = _sources.get(self.domain) != self.repo or changed == installer.CODE
+        _sources[self.domain] = self.repo
+        if changed == installer.LIBRARIES or (loaded and other):
+            await process.host.renew()
+        await self._show_title()
         self.problem = ""
         await self._show("starting")
         settings = await self._settings()
@@ -294,6 +324,77 @@ class Hub:
             self._on_down,
         )
         await self.process.run()
+
+    async def _install_failed(self, err):
+        """Returns True if another try doesn't help"""
+        self.problem = str(err)
+        self.logger.error(f"Installation of {self.title} failed: {err}")
+        if isinstance(err, installer.NotPossible):
+            self.reason = [err.reason, err.detail]
+            await self._show("not possible")
+            return True
+        await self._show("installation failed")
+        return False
+
+    async def _show_title(self):
+        """The name of an integration from GitHub is only known now"""
+        old, self.title = self.title, installer.title(self.domain)
+        if self.repo is None:
+            return
+        name = self.name
+        if old != self.title and await fhem.AttrVal(name, "group", "") == old:
+            await fhem.CommandAttr(self.module.hash, f"{name} group {self.title}")
+        await fhem.readingsSingleUpdateIfChanged(
+            self.module.hash, "version", installer.info(self.domain)["version"], 1
+        )
+
+    def update(self):
+        """Newest version from GitHub"""
+        if self.process is None or self._updating:
+            return f"{self.title} is not ready"
+        self._updating = True
+        self.module.create_async_task(self._update())
+        return ""
+
+    async def _update(self):
+        self.problem, self.reason = "", None
+        try:
+            if await installer.install(self.domain, self._show, self.repo, True):
+                await self._show("starting")
+                await self._show_title()
+                await process.host.renew()
+                return
+        except installer.InstallError as err:
+            # the last version goes on
+            self.problem = str(err)
+            if isinstance(err, installer.NotPossible):
+                self.reason = [err.reason, err.detail]
+            self.logger.error(f"Update of {self.title} failed: {err}")
+        finally:
+            self._updating = False
+        await self._show_entries()
+
+    def _look_for_update(self):
+        """While somebody looks at the page"""
+        now = time.monotonic()
+        if self.process is None or (
+            self._checked is not None and now - self._checked < CHECK_UPDATE
+        ):
+            return
+        self._checked = now
+        self.module.create_async_task(self._check_update())
+
+    async def _check_update(self):
+        self._newest = await installer.newest_version(self.domain, self.repo)
+
+    def _github(self):
+        """for the page, None for the integrations of Home Assistant"""
+        if self.repo is None:
+            return None
+        self._look_for_update()
+        version = installer.info(self.domain).get("version")
+        newest = self._newest if self._newest != version else None
+        return {"repo": self.repo, "version": version, "newest": newest}
 
     async def _settings(self):
         """location of the house, some clouds and calculations need it"""
@@ -361,6 +462,8 @@ class Hub:
     async def _on_ready(self, event):
         if not event["ok"]:
             self.problem = f"{self.title} did not start, see the log file"
+            if event.get("reason"):
+                self.problem = f"{self.title} did not start: {event['reason']}"
             self.logger.error(self.problem)
         self.ready = event["ok"]
         await self._show_entries()
@@ -548,6 +651,8 @@ class Hub:
                 "title": self.title,
                 "state": self.phase,
                 "problem": self.problem,
+                "reason": self.reason,
+                "github": self._github(),
                 "entries": self.entries,
                 "reauth": self.reauth,
                 "dialog": self._dialog,
@@ -619,6 +724,10 @@ class Hub:
         elif action == "cancel":
             self._show_dialog(None)
             await self.request("flow_abort", flow_id=data["flow"])
+        elif action == "update":
+            if error := self.update():
+                raise process.RequestError(error)
+            return {}
         elif action in ("remove", "reload"):
             await self.request(action, entry_id=data["entry"])
             return {}
@@ -668,7 +777,7 @@ class Device:
     def page(self):
         """a link to the integration. Fresh UI remembers per module if there
         is a page, so the devices need one like the integration."""
-        title = html.escape(installer.catalog()[self.domain]["title"])
+        title = html.escape(installer.title(self.domain))
         hub = _hubs.get(self.domain)
         if hub is not None:
             title = f'<a href="?detail={quote(hub.name)}">{title}</a>'

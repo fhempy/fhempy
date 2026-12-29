@@ -35,7 +35,7 @@ class Pictures(DevicePictures):
 
     @property
     def recordings(self):
-        info = installer.catalog().get(self.device.domain, {})
+        info = installer.info(self.device.domain)
         return bool(info.get("recordings")) and self._camera() is not None
 
     def _camera(self):

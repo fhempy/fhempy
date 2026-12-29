@@ -161,6 +161,9 @@ class Host:
 
         hass = self.hass
         integration = await loader.async_get_integration(hass, self.domain)
+        if not integration.is_built_in:
+            # otherwise only the log says what is missing
+            await integration.async_get_platforms(["config_flow"])
         self.texts = await hass.async_add_executor_job(
             Texts, str(integration.file_path), self.language
         )
@@ -719,8 +722,11 @@ class Kernel:
     # --- requests -------------------------------------------------------------------
 
     async def do_start(self, domain, language):
-        # the libraries may be new since the start of the process
+        from homeassistant.loader import async_clear_custom_components_cache
+
+        # the libraries and the integrations of GitHub may be new since the start
         importlib.invalidate_caches()
+        async_clear_custom_components_cache(self.hass)
         await self.hass.async_add_executor_job(provide_ffmpeg)
         host = self.hosts[domain] = Host(self.hass, domain, self.channel, language)
         await host.start()
@@ -926,4 +932,6 @@ if __name__ == "__main__":
     if here in sys.path:
         sys.path.remove(here)
     sys.path.insert(0, here)
+    # custom_components, the integrations from GitHub. Last: a library wins
+    sys.path.append(ARGS.config)
     asyncio.run(main(ARGS))

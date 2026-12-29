@@ -180,7 +180,7 @@ Click a category to see its modules. Each module's README explains its options, 
 |[esphome](FHEM/bindings/python/fhempy/lib/esphome/README.md)|Installs and starts the ESPHome dashboard for easy ESPHome device management|
 |[esphome_device](FHEM/bindings/python/fhempy/lib/esphome_device/README.md)|ESPHome devices directly in FHEM without MQTT: found automatically, live values, relays, lights, blinds, thermostats, actions and events|
 |[gree_climate](FHEM/bindings/python/fhempy/lib/gree_climate/README.md)|Control Gree HVAC devices|
-|[ha_integration](FHEM/bindings/python/fhempy/lib/ha_integration/README.md)|More than 680 integrations of Home Assistant directly in FHEM, without a Home Assistant installation, e.g. Reolink and other cameras, Roborock, Ecovacs, LG ThinQ, Tado, Homematic IP, WLED, FRITZ!Box and Bluetooth sensors|
+|[ha_integration](FHEM/bindings/python/fhempy/lib/ha_integration/README.md)|More than 680 integrations of Home Assistant directly in FHEM, without a Home Assistant installation, e.g. Reolink and other cameras, Roborock, Ecovacs, LG ThinQ, Tado, Homematic IP, WLED, FRITZ!Box and Bluetooth sensors. Integrations for HACS with their GitHub link|
 |[heating_control](FHEM/bindings/python/fhempy/lib/heating_control/README.md)|Heating control for mixer, circulation pump and room thermostats: very simple schedules, vacation in one tap, learns the right flow temperature with the weather forecast|
 |[homekit](FHEM/bindings/python/fhempy/lib/homekit/README.md)|Control HomeKit devices|
 |[infrared](FHEM/bindings/python/fhempy/lib/infrared/README.md)|Control TVs, air conditioners and fans by infrared (and 433 MHz) via ESPHome IR/RF proxies, learn the buttons of the original remote|
