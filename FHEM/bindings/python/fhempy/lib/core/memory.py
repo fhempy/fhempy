@@ -6,6 +6,12 @@ peaks several MB stay allocated although Python doesn't use them anymore.
 malloc_trim releases them. Other C libraries (e.g. musl) don't have it,
 nothing is done there.
 
+glibc also gives threads their own memory areas (arenas), up to 8 per CPU core.
+Each one keeps its own gaps, memory freed in one isn't used by threads of
+another. fhempy has many threads, but mostly one of them runs at a time (GIL):
+limit_malloc() allows two areas and takes big buffers from the system directly,
+so they are given back as soon as they are freed.
+
 The objects which exist after the startup (imported modules, defined devices)
 stay alive until fhempy stops. Python's garbage collector still checks all of
 them in every full collection: on a Raspberry Pi 2 this blocks the event loop
@@ -29,6 +35,7 @@ import ctypes
 import ctypes.util
 import gc
 import logging
+import os
 import time
 import zlib
 
@@ -47,6 +54,13 @@ WORKER_SLOTS = 8
 REMOVAL_SETTLE = 60
 # a full check is logged as INFO from this duration on (s)
 SLOW_COLLECTION = 0.5
+
+# parameters of mallopt (malloc.h)
+M_MMAP_THRESHOLD = -3
+M_ARENA_MAX = -8
+ARENAS = 2
+# glibc's start value, setting it stops glibc from raising it up to 32 MB
+BIG_BUFFER = 128 * 1024
 
 _malloc_trim = None
 _loaded = False
@@ -89,6 +103,26 @@ def _get_malloc_trim():
         except (OSError, AttributeError):
             _malloc_trim = None
     return _malloc_trim
+
+
+def limit_malloc():
+    """At the start of a process, before it has threads: existing areas stay.
+    Values set by the user (environment) are kept. True if it was done."""
+    try:
+        mallopt = _load_libc().mallopt
+        mallopt.argtypes = [ctypes.c_int, ctypes.c_int]
+        mallopt.restype = ctypes.c_int
+        done = True
+        for variable, parameter, value in (
+            ("MALLOC_ARENA_MAX", M_ARENA_MAX, ARENAS),
+            ("MALLOC_MMAP_THRESHOLD_", M_MMAP_THRESHOLD, BIG_BUFFER),
+        ):
+            if variable not in os.environ:
+                done = mallopt(parameter, value) == 1 and done
+        return done
+    except (OSError, AttributeError, TypeError):
+        # not glibc
+        return False
 
 
 def trim():
