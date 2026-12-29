@@ -58,15 +58,13 @@ setup_look() {
   # ${#text} has to count characters, not bytes
   if locale -a 2>/dev/null | grep -qix 'C.utf-\?8'; then export LC_ALL=C.UTF-8; else unset LC_ALL; fi
 
-  BOLD="" DIM="" BLUE="" YELLOW="" GREEN="" RED="" OFF="" WALL="" DARK="" DUSK=""
+  BOLD="" DIM="" BLUE="" YELLOW="" GREEN="" RED="" OFF=""
   if [[ "$TTY" == 1 ]] && [[ -z "$NO_COLOR" ]]; then
     BOLD=$'\e[1m' OFF=$'\e[0m'
     if [[ "$TERM" == *256color* ]] || [[ -n "$COLORTERM" ]]; then
       DIM=$'\e[38;5;245m' BLUE=$'\e[38;5;74m' YELLOW=$'\e[38;5;221m' GREEN=$'\e[38;5;78m' RED=$'\e[38;5;203m'
-      WALL=$'\e[48;5;74m' DARK=$'\e[38;5;238m' DUSK=$'\e[38;5;136m'
     else
       DIM=$'\e[2m' BLUE=$'\e[36m' YELLOW=$'\e[33m' GREEN=$'\e[32m' RED=$'\e[31m'
-      WALL=$'\e[46m' DARK=$'\e[30m' DUSK=$'\e[30m'
     fi
   fi
 
@@ -81,30 +79,14 @@ setup_look() {
   [[ "$UI_UTF8" == 1 ]] || case "${LC_ALL:-${LC_CTYPE:-$LANG}}" in *[Uu][Tt][Ff]*) ;; *) UI_LANG=en ;; esac
 }
 
-# The house in the logo: every finished step switches on a light, the one of the
-# running step flickers. With the last one the home shines.
-house() {
-  local i light=() off=$OFF$BLUE$WALL
-  for ((i = 0; i < 4; i++)); do
-    case "${STEP_STATUS[$i]}" in
-      ok | warn) light[i]=$YELLOW ;;
-      run) if ((TICK / 5 % 2)); then light[i]=$DUSK; else light[i]=$DARK; fi ;;
-      *) light[i]=$DARK ;;
-    esac
-  done
-  local star="$BLUE "
-  [[ "${STEP_STATUS[4]}" == ok || "${STEP_STATUS[4]}" == warn ]] && star="$YELLOW$S_STAR$BLUE"
-  printf '%s\n' \
-    "  $star  ▄▄████▄▄  $star   ${OFF}${BOLD}█▀▀ █ █ █▀▀ █▄█${OFF} ${BLUE}█▀█ █ █${OFF}" \
-    "   ${BLUE}▄████$WALL${light[2]}▄▄$OFF${BLUE}████▄    ${OFF}${BOLD}█▀▀ █▀█ █▀▀ █ █${OFF} ${BLUE}█▀▀ ▀█▀${OFF}" \
-    "    ${BLUE}█$WALL${light[0]}▄▄$off█${light[3]}▄▄$off█${light[1]}▄▄$OFF${BLUE}█     ${OFF}${BOLD}▀   ▀ ▀ ▀▀▀ ▀ ▀${OFF} ${BLUE}▀    ▀${OFF}" \
-    "    ${BLUE}████${light[3]}██${BLUE}████     ${OFF}${DIM}$(t "Dein Zuhause, deine Regeln" "Your home, your rules")${OFF}"
-}
-
 banner() {
   echo
   if [[ "$UI_UTF8" == 1 ]]; then
-    house
+    printf '%s\n' \
+      "    ${BLUE}  ▄▄██▄▄      ${OFF}${BOLD}█▀▀ █ █ █▀▀ █▄█${OFF} ${BLUE}█▀█ █ █${OFF}" \
+      "    ${BLUE}▄████████▄    ${OFF}${BOLD}█▀▀ █▀█ █▀▀ █ █${OFF} ${BLUE}█▀▀ ▀█▀${OFF}" \
+      "    ${BLUE} ██ ${YELLOW}▄▄${BLUE} ██     ${OFF}${BOLD}▀   ▀ ▀ ▀▀▀ ▀ ▀${OFF} ${BLUE}▀    ▀${OFF}" \
+      "    ${BLUE} ██ ${YELLOW}██${BLUE} ██     ${OFF}${DIM}$(t "Dein Zuhause, deine Regeln" "Your home, your rules")${OFF}"
   else
     printf '%s\n' \
       "      ${BLUE}/\\${OFF}     ${BOLD}FHEM${OFF} + ${BLUE}fhempy${OFF}" \
@@ -215,9 +197,6 @@ draw() {
     # the terminal has moved the lines, start on an empty screen
     RESIZED=""
     welcome
-  elif [[ "$UI_UTF8" == 1 ]] && ((UI_LINES > 0 && ROWS >= 24 && WIDTH >= 80)); then
-    # nothing has scrolled away, the house is still in the second line
-    printf '\e7\e[2;1H%s\e8' "$(house)"
   fi
   local out="" i pct=0 total=0 lines=0 symbol color title right pad bar_len done_len bar rest
   ((UI_LINES > 0)) && out=$'\e['"${UI_LINES}A"
