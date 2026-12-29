@@ -136,7 +136,7 @@ checks
 say "second run, existing FHEM with password, Fresh UI switched off before"
 fhem 'delete fresh_ui'; fhem save
 PID=$(on_pi 'systemctl show fhem -p MainPID --value')
-INPUTS='[["User:","fhem\n"],["Password:","'$PASSWORD'\n"],["[Y/n]","\n"]]' \
+INPUTS='[["password for pi:","raspberry\n"],["User:","fhem\n"],["Password:","'$PASSWORD'\n"],["[Y/n]","\n"]]' \
   python3 "$HERE/rec.py" again.json 84 40 3600 "${SSH[@]}" -tt "$LINE" || FAILED=1
 show again.json
 [[ "$PID" == "$(on_pi 'systemctl show fhem -p MainPID --value')" ]] && echo "OK   FHEM not restarted" || { echo "FAIL FHEM restarted"; FAILED=1; }
