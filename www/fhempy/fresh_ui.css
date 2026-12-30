@@ -1307,13 +1307,13 @@ html.fhth .fhn-pop :is(a,a:visited) { color:var(--accent-text) !important; } htm
 .fhth-pagehead:has([data-favsort]) { max-width:640px; }
 /* ---------- move the groups of the start page ---------- */
 [data-group] > header { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; }
-/* all are folded to their heads, the lifted one follows the finger */
+/* the lifted one follows the finger, on a phone all are folded to their heads */
 .grouping > div { min-height:60px; }
 .grouping [data-group] { transition:transform .18s ease; }
-.grouping [data-group] > :not(header) { display:none !important; }
-.grouping [data-group] > header { cursor:grabbing; border-radius:var(--r) !important; }
-.grouping [data-group].lifted { position:relative; transition:none; z-index:3; }
-.grouping [data-group].lifted > header { box-shadow:0 6px 18px rgba(0,0,0,.35); }
+.grouping [data-group] > header { cursor:grabbing; }
+.folded [data-group] > :not(header) { display:none !important; }
+.folded [data-group] > header { border-radius:var(--r) !important; }
+.grouping [data-group].lifted { position:relative; transition:none; z-index:3; border-radius:var(--r); background:var(--bg); box-shadow:0 6px 18px rgba(0,0,0,.35); opacity:.95; }
 .grouping [data-group].lifted.landing { transition:transform .15s ease; }
 
 /* ---------- user and pro mode ---------- */
