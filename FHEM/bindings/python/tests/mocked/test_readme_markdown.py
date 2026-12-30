@@ -76,3 +76,19 @@ async def test_fenced_code_and_table_survive_detail_page_and_reload(readme):
         assert "#fhempyReadme th, #fhempyReadme td" in output
         # Fresh UI takes the page of FHEMWEB away before the scripts start
         assert 'if (!document.getElementById("content")) return;' in output
+
+
+@pytest.mark.asyncio
+async def test_tables_are_folded_only_on_pages_of_modules(readme):
+    device, path = readme
+    path.write_text("# Help", encoding="utf-8")
+    args = ["", "", "", ""]
+    assert "fhempyFoldLink" not in await device.FW_detailFn(device.hash, args, {})
+
+    class WithPage(generic.FhemModule):
+        async def FW_detailFn(self, hash, args, argsh):
+            return "<p>page</p>" + await super().FW_detailFn(hash, args, argsh)
+
+    page = WithPage(logging.getLogger("markdown_example"))
+    page.hash = device.hash
+    assert "fhempyFoldLink" in await page.FW_detailFn(page.hash, args, {})

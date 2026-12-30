@@ -1315,3 +1315,54 @@ html.fhth .fhn-pop :is(a,a:visited) { color:var(--accent-text) !important; } htm
 .grouping [data-group].lifted { position:relative; transition:none; z-index:3; }
 .grouping [data-group].lifted > header { box-shadow:0 6px 18px rgba(0,0,0,.35); }
 .grouping [data-group].lifted.landing { transition:transform .15s ease; }
+
+/* ---------- user and pro mode ---------- */
+html.fhth-simple .fhth-pro { display:none !important; }
+.fhth-side .fhth-mode { margin:0 8px 10px; flex:none; position:sticky; bottom:0; z-index:1; background:var(--bg); box-shadow:0 0 0 10px var(--bg); }
+.fhth-mode > button { min-height:32px !important; padding:0 14px !important; }
+.fhth-moderow { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:18px 4px 8px; padding:0 12px; color:var(--muted); }
+.fhth-moderow .fhth-mode { min-width:180px; }
+
+/* ---------- device page: usage, settings, technical part ---------- */
+.fhth-devpage:not([data-view=use]) > [data-part=use], .fhth-devpage:not([data-view=settings]) > [data-part=settings], .fhth-devpage:not([data-view=tech]) > [data-part=tech] { display:none; }
+/* the page of the module belongs to the usage; without one it stays above the technical part */
+.fhth-devpage[data-view=settings] > .fhth-modpage, .fhth-devpage[data-view=tech]:not(.nouse) > .fhth-modpage { display:none; }
+.fhth-devpage .fhth-subtabs { padding:0; margin-bottom:16px; }
+.fhth-devpage .fhth-subtabs[hidden] { display:none; }
+.fhth-devpage .fhth-subtabs > button { padding:12px 20px !important; }
+.fhth-devpage .fhth-subtabs > button.on { color:var(--md-primary) !important; border-color:var(--md-primary) !important; }
+.fhth-techtools { display:flex; gap:10px; margin-bottom:14px; }
+.fhth-techtools .fhth-input { min-width:0; border-radius:20px; padding:0 14px; min-height:40px; background:var(--md-high); border:0; }
+.fhth-techtools .fhth-input input { width:100%; min-width:0; }
+.fhth-techtools .fhth-btn { border-radius:20px !important; flex:none; }
+.fhth-sortrow { display:none; }
+.fhth-secs > .closed > .fhth-sech { border-radius:var(--r) !important; }
+.fhth-setsec > h2 + .fhth-optrow { border-top:0; padding-top:0; }
+.closed > .fhth-sech .sum { font-weight:400; }
+.fhth-secs .fhth-secbody > .fhth-cmds { padding:8px 12px 12px; }
+.fhth-cmdrow > pre.fhth-code { max-height:420px; overflow:auto; margin:0 0 8px; border-radius:12px; border:0; }
+.fhth-rtable > .fhth-allcmds, a.fhth-allcmds { justify-content:center; min-height:44px; color:var(--md-primary) !important; font-weight:600; }
+#fhth table.fhth-readings tr.fhth-mark td, .fhth-attrrow.fhth-mark { animation:fhthMark 3s ease-out; }
+@keyframes fhthMark { 0%, 60% { background:var(--md-secondary-container); } }
+.fhth-main24 { margin-bottom:14px; }
+.fhth-main24 > .vals, .fhth-main24 > .hist { background:var(--surface); }
+.fhth-main24 > .vals .fhth-row { cursor:default; }
+.fhth-main24 > .hist:not(:empty) { padding:8px 0; }
+.fhth-devpage [data-part=settings] { max-width:760px; }
+.fhth-optval { display:flex; align-items:center; gap:8px; min-width:0; }
+.fhth-optval em { font-style:normal; color:var(--muted); min-width:24px; }
+#fhth .fhth-optval .fhth-field { width:110px; box-sizing:border-box; min-height:38px; }
+#fhth .fhth-optval input[data-num] { text-align:right; }
+#fhth .fhth-optval select.fhth-field { width:auto; max-width:230px; }
+.fhth-optrow.wide .fhth-optval { flex:0 1 320px; }
+#fhth .fhth-optrow.wide .fhth-optval .fhth-field { width:100%; }
+.fhth-optrow > .fhth-toggle, .fhth-optrow > .fhth-btn { flex:none; }
+@media (max-width:760px), (max-width:1000px) and (max-height:500px) {
+  #fhth .fhth-devhead > a.fhth-iconbtn.desk { display:none !important; }
+  html.fhth-simple .fhth-phtop .fhth-save + .fhth-tools-slot { margin-left:auto !important; }
+  .fhth-devpage .fhth-subtabs > button { flex:1; justify-content:center; padding:12px 8px !important; }
+  .fhth-sortrow { display:flex; padding:6px 14px; }
+  .fhth-optrow.wide { flex-direction:column; align-items:stretch; gap:8px; }
+  .fhth-optrow.wide .fhth-optval { flex:none; }
+  .fhth-techtools { gap:8px; }
+}
