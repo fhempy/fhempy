@@ -357,6 +357,10 @@ _WHOLE_TECH = {w for w in TECH_WORDS if len(w) <= 4}
 _WHOLE_REAL = {w for w in REAL_WORDS if len(w) <= 4}
 
 
+def is_tech_word(word):
+    return _starts(word, TECH_WORDS, _WHOLE_TECH)
+
+
 def by_name(room, module_types=()):
     """(kind, reason) from the name of a room, kind None: the name says
     nothing"""

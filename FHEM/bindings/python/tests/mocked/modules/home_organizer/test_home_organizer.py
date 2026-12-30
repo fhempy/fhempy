@@ -9,7 +9,7 @@ from tests.utils import catalog_fake
 
 from fhempy.lib import fhem
 from fhempy.lib.dashboard import model as dashboard_model
-from fhempy.lib.home_organizer import classify
+from fhempy.lib.home_organizer import classify, live
 from fhempy.lib.home_organizer.home_organizer import home_organizer, overview, stem
 
 logger = logging.getLogger(__name__)
@@ -170,6 +170,10 @@ class FakeFhem:
             name = cmd.split("'")[1].split(" ")[0]
             self.devices[name]["room"] = ""
             return ""
+        if cmd.startswith("my %w = "):
+            return json.dumps(
+                {n: d["readings"] for n, d in self.devices.items() if f"'{n}'" in cmd}
+            )
         if "AttrVal('global', 'language'" in cmd:
             return "DE"
         return ""
@@ -286,6 +290,59 @@ async def test_module(mocker, tmp_path, monkeypatch):
     await module.set_move(hash, {"device": "Lonely", "room": ""})
     assert fake.devices["Lonely"]["room"] == ""
 
+    # many devices at once, one unknown device doesn't stop the others
+    async def apply(rid, *ops):
+        data = token({"rid": rid, "ops": list(ops)})
+        return json.loads(await module.set_apply(hash, {"data": data}))
+
+    before = fake.devices["ku_Spot"]["room"]
+    answer = await apply(
+        "r1", {"op": "move", "devices": ["Lonely", "nope", "ku_Spot"], "room": "Loft"}
+    )
+    assert answer["errors"] == ["unknown device nope"]
+    assert fake.devices["Lonely"]["room"] == "Loft"
+    assert fake.devices["ku_Spot"]["room"] == "Loft,Zigbee"
+    assert "Loft" in [r["name"] for r in answer["rooms"]]
+
+    # needs no room: listed separately, kept, and not counted
+    without = mock_fhem.readings["rooms"]["unassigned"]
+    await module.set_needs_room(hash, {"device": "bad_Licht", "needed": "no"})
+    await module.set_move(hash, {"device": "Lonely", "room": ""})
+    await module.set_needs_room(hash, {"device": "Lonely", "needed": "no"})
+    assert mock_fhem.readings["rooms"]["unassigned"] == without
+    stored = json.loads(
+        (tmp_path / ".fhempy" / "home_organizer" / "rooms.json").read_text()
+    )
+    assert "Lonely" in stored["no_room"]
+    assert "Lonely" in [d["id"] for d in (await apply("r2"))["no_room"]]
+
+    # current values and identify
+    values = json.loads(await module.get_values(hash, {}))["values"]
+    assert values["ku_Decke"] == {"on": True} and "Rule1" not in values
+    only = json.loads(await module.get_values(hash, {"devices": "ku_Decke,nope"}))
+    assert only == {"values": {"ku_Decke": {"on": True}}}
+    mocker.patch.object(live, "identify_commands", lambda info: [("off", 0), ("on", 0)])
+    answer = json.loads(
+        await module.set_apply(hash, {"data": token({"identify": "ku_Decke"})})
+    )
+    assert answer == {"ok": True}
+    await asyncio.sleep(0.05)
+    sent = [c for c in fake.commands if c.startswith("CommandSet(")]
+    assert sent == [f"CommandSet(undef, 'ku_Decke {c}')" for c in ("off", "on")]
+    assert "unknown device" in await module.set_identify(hash, {"device": "nope"})
+
+    # undo: the last changes one by one, then the one of the page by its name
+    for _ in range(3):
+        assert await module.set_undo(hash, {}) == ""
+    assert fake.devices["Lonely"]["room"] == "Loft"
+    fake.devices["Lonely"]["room"] = "Keller"
+    answer = await apply("r3", {"op": "undo", "rid": "r1"})
+    assert answer["errors"] == [] and answer["no_room"] == []
+    # changed somewhere else since then: stays
+    assert fake.devices["ku_Spot"]["room"] == before
+    answer = await apply("r4", {"op": "undo", "rid": "r1"})
+    assert answer["errors"] == ["nothing to undo"]
+
     await module.Undefine(hash)
     assert "delete $data{FWEXT}" in fake.commands[-1]
 
@@ -310,3 +367,73 @@ def test_move_out_of_unsorted():
     infos = {"L": dev("L", "Unsorted,Zigbee"), "K": dev("K", "Küche")}
     classes = classify.classify(infos, {})
     assert classify.moved(infos["L"], classes, "Küche") == "Küche,Zigbee"
+
+
+def test_suggestions_learn_from_rooms():
+    infos = {
+        i["NAME"]: i
+        for i in [
+            dev("d1", "Kinderzimmer", alias="Lampe Anna"),
+            dev("d2", "Kinderzimmer", alias="Rollo Anna"),
+            dev("d3", "Büro", alias="Lampe Paul"),
+            dev("tuya_1", "Flur", alias="Nachtlicht"),
+            # a word two devices of one room share, one device is not enough
+            dev("n1", "Zigbee", alias="Radio Anna"),
+            dev("n2", "Zigbee", alias="Radio Paul"),
+            # the same device in another module
+            dev("local_1", "Zigbee", alias="Nachtlicht"),
+            # says what it is, not where
+            dev("n3", "Zigbee", alias="Lampe"),
+        ]
+    }
+    classes = classify.classify(infos, {})
+    data = overview(infos, classes, no_room={"n3"})
+    found = {d["id"]: (d["suggestion"], d["why"]) for d in data["unassigned"]}
+    assert found == {
+        "n1": ("Kinderzimmer", "word"),
+        "n2": ("", ""),
+        "local_1": ("Flur", "same"),
+    }
+    assert [d["id"] for d in data["no_room"]] == ["n3"]
+    # the word is in two rooms: no place
+    infos["d3"]["alias"] = "Lampe Anna 2"
+    data = overview(infos, classes)
+    assert not any(d["why"] == "word" for d in data["unassigned"])
+
+
+def test_live_values():
+    def values(sets="", gdt="", name="x", **readings):
+        return live.values(dev(name, "", sets=sets, gdt=gdt, readings=readings))
+
+    assert values(gdt="temperature", temperature="8.2", humidity="71") == {
+        "temperature": 8.2,
+        "humidity": 71,
+    }
+    assert values("on off", "switch", state="on", power="12.5") == {
+        "on": True,
+        "power": 12.5,
+    }
+    assert values(gdt="contact", contact="true") == {"closed": True}
+    # nothing known: the words of the device, not the ones of FHEM
+    assert values(state="ready") == {"text": "ready"}
+    assert values(state="Initialized") == {}
+
+
+def test_identify():
+    def commands(sets, state="off", gdt="light", name="x", type_="MQTT2_DEVICE"):
+        info = dev(name, "", type_, sets, {"state": state}, gdt=gdt)
+        return [c for c, _ in live.identify_commands(info)]
+
+    # back into the state from before, a lamp blinks twice
+    assert commands("on off") == ["on", "off", "on", "off"]
+    assert commands("on off", "on") == ["off", "on", "off", "on"]
+    assert commands("on off", "on", "switch") == ["off", "on"]
+    # own commands win
+    assert commands("on off identify:noArg") == ["identify"]
+    assert commands("on off effect:blink,breathe") == ["effect blink"]
+    # unknown state, doors, dummies: nothing is switched
+    assert commands("on off", "set_on", "switch") == []
+    assert commands("on off", gdt="switch", name="Garagentor") == []
+    assert commands("on off", type_="dummy") == []
+    ask = dev("x", "", sets="on off", gdt="switch")
+    assert live.identify_mode(ask) == live.ASK

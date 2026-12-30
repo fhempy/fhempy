@@ -3,8 +3,8 @@
 FHEM has one attribute room for two things: the rooms of the home (living
 room, kitchen) and technical groups (Zigbee, MQTT2_DEVICE, Logs ...). This
 module tells them apart (classify.py), the user confirms or changes it with
-one click. Devices are moved into rooms by drag and drop, their technical
-rooms stay. Other modules use the result: readings rooms and technical_rooms,
+one click. Devices are moved into rooms, many at once, their technical rooms
+stay, and every change can be taken back. Other modules use the result: readings rooms and technical_rooms,
 the dashboard shows only the rooms of the home, the FHEMWEB menu shows the
 technical groups folded under "Technik".
 """
@@ -12,6 +12,7 @@ technical groups folded under "Technik".
 import asyncio
 import base64
 import binascii
+import collections
 import functools
 import json
 import os
@@ -20,13 +21,29 @@ import re
 from .. import fhem, generic, utils
 from ..core import catalog, page_answers
 from ..dashboard import model as dashboard_model
-from . import classify
+from . import classify, live
 
 FWEXT_KEY = "/fhempy_home_organizer"
 GLOBAL_DELAY = 2
 ROOM_ATTRS = ("room", "alias")
 # devices which never need a room of the home
 NO_ROOM_TYPES = {"dummy", "LightScene", "structure", "Twilight", "Astro", "Calendar"}
+# words which say what a device is, not where: no hint for a room
+GENERIC_WORDS = set(
+    "licht lampe light lamp leuchte deckenlampe stehlampe strip stripe schalter "
+    "switch steckdose stecker plug socket outlet sensor kontakt contact motion "
+    "bewegung bewegungsmelder heizung heizkoerper thermostat thermo heating "
+    "fenster window tuer door rollo rollladen jalousie blind shutter temperatur "
+    "temperature temp feuchte humidity device geraet smart home wasser water "
+    "leak rauchmelder smoke radio media player speaker taster button remote "
+    "links rechts left right oben unten mitte middle hinten vorne gross klein "
+    "decke wand boden color white dimmer relay relais kanal channel local cloud "
+    "power energy strom auto klima ventilator".split()
+)
+# so many devices without room share the word: it is no name of a place
+MAX_WORD_DEVICES = 12
+# answers for the page and changes which can be taken back
+KEEP_REPLIES = 20
 
 
 def decode(token):
@@ -88,9 +105,9 @@ async def page_language(hash, lang):
 
 
 def keep_reply(replies, rid, result):
-    """the page fetches it with get reply <rid>, only the last 20 are kept"""
+    """the page fetches it with get reply <rid>, only the last KEEP_REPLIES are kept"""
     replies[rid] = result
-    while len(replies) > 20:
+    while len(replies) > KEEP_REPLIES:
         replies.pop(next(iter(replies)))
 
 
@@ -99,25 +116,74 @@ def stem(name):
     return re.sub(r"[_.\-](?:\d+|[A-Za-z]{1,3}\d*)$", "", str(name))
 
 
-def suggestion(info, infos, classes, real_rooms):
+def place_words(info):
+    """words of name and alias which may say where or whose a device is:
+    'Rollo Anna' -> {anna}"""
+    text = f"{info.get('NAME', '')} {info.get('alias') or ''}"
+    words = {
+        w
+        for w in classify.name_words(text)
+        if len(w) >= 4 and w.isalpha() and w not in GENERIC_WORDS
+    }
+    types = {classify.plain(info.get(k)) for k in ("TYPE", "FHEMPYTYPE")}
+    return {w for w in words - types if not classify.is_tech_word(w)}
+
+
+class Hints:
+    """what the devices which are in a room already say about the others"""
+
+    def __init__(self, infos, classes, gateways=()):
+        self.stems, self.names, self.words = {}, {}, {}
+        self.waiting = collections.Counter()
+        for name in sorted(infos, key=str.lower):
+            info = infos[name]
+            if not classify.is_home_device(info, gateways):
+                continue
+            rooms = classify.real_rooms_of(info, classes)
+            words = place_words(info)
+            if not rooms:
+                self.waiting.update(words)
+                continue
+            self.stems.setdefault(stem(name), rooms[0])
+            shown = classify.plain(dashboard_model.display_name(info))
+            self.names.setdefault(shown, set()).add(rooms[0])
+            for word in words:
+                self.words.setdefault(word, []).append(rooms[0])
+
+    def by_word(self, info):
+        """a word which only devices of one room have, at least two of them"""
+        for word in sorted(place_words(info), key=lambda w: (-len(w), w)):
+            rooms = self.words.get(word, [])
+            if (
+                len(rooms) >= 2
+                and len(set(rooms)) == 1
+                and self.waiting[word] <= MAX_WORD_DEVICES
+            ):
+                return rooms[0]
+        return ""
+
+
+def suggestion(info, hints, real_rooms):
     """(room, why) for a device without room of the home: a sibling (same
-    hardware) is in a room, otherwise the name or alias names a room. Always
-    only a suggestion the user confirms."""
+    hardware) or a device with the same name is in a room, the name or alias
+    names a room, or it shares a word (Anna) with the devices of one
+    room. Always only a suggestion the user confirms."""
     base = stem(info["NAME"])
-    if base != info["NAME"]:
-        for other in infos.values():
-            if other["NAME"] != info["NAME"] and stem(other["NAME"]) == base:
-                rooms = classify.real_rooms_of(other, classes)
-                if rooms:
-                    return rooms[0], "sibling"
+    if base != info["NAME"] and base in hints.stems:
+        return hints.stems[base], "sibling"
+    same = hints.names.get(classify.plain(dashboard_model.display_name(info)), ())
+    if len(same) == 1:
+        return next(iter(same)), "same"
     room = dashboard_model.suggest_room(info, real_rooms)
     if room:
         return room, "name"
-    return "", ""
+    room = hints.by_word(info)
+    return (room, "word") if room else ("", "")
 
 
-def overview(infos, classes, gateways=()):
-    """data of the page"""
+def overview(infos, classes, gateways=(), no_room=()):
+    """data of the page, no_room: devices which need no room (the user said
+    so), they are not counted as devices without room"""
     real = sorted(
         (r for r, c in classes.items() if c["kind"] == classify.REAL), key=str.lower
     )
@@ -132,6 +198,7 @@ def overview(infos, classes, gateways=()):
             "name": dashboard_model.display_name(info),
             "kind": dashboard_model.kind_of(info) or "",
             "type": info.get("TYPE", ""),
+            "identify": live.identify_mode(info),
         }
 
     rooms = []
@@ -162,7 +229,8 @@ def overview(infos, classes, gateways=()):
         }
         for room in technical
     ]
-    unassigned = []
+    unassigned, without = [], []
+    hints = Hints(infos, classes, gateways)
     for name in sorted(infos, key=str.lower):
         info = infos[name]
         if (
@@ -174,12 +242,16 @@ def overview(infos, classes, gateways=()):
             continue
         entry = item(name)
         entry["groups"] = classify.rooms_of(info)
-        entry["suggestion"], entry["why"] = suggestion(info, infos, classes, real)
+        if name in no_room:
+            without.append(entry)
+            continue
+        entry["suggestion"], entry["why"] = suggestion(info, hints, real)
         unassigned.append(entry)
     return {
         "rooms": rooms,
         "technical": groups,
         "unassigned": sorted(unassigned, key=lambda d: d["name"].lower()),
+        "no_room": sorted(without, key=lambda d: d["name"].lower()),
     }
 
 
@@ -191,6 +263,10 @@ class home_organizer(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self.decisions = {}
+        self.no_room = set()
+        self._undo = {}
+        self._identifying = set()
+        self._undo_count = 0
         self.infos = {}
         self.gateways = set()
         self.classes = {}
@@ -218,11 +294,28 @@ class home_organizer(generic.FhemModule):
                     "params": {"room": {"optional": True, "default": ""}},
                     "text": True,
                     "help": "Puts a device into a room of the home, its "
-                    "technical rooms stay. Without room: out of all rooms of "
-                    "the home.",
+                    "technical rooms stay. Several devices: separated by "
+                    "commas. Without room: out of all rooms of the home.",
+                },
+                "needs_room": {
+                    "args": ["device", "needed"],
+                    "params": {"needed": {"options": "yes,no"}},
+                    "help": "no: the device belongs to no room (weather, car, "
+                    "calendar), it is not listed as device without room "
+                    "anymore. Several devices: separated by commas.",
+                },
+                "identify": {
+                    "args": ["device"],
+                    "help": "Lets a device show which one it is: with its own "
+                    "command (matter, zigbee2mqtt), a lamp blinks, a switch is "
+                    "switched and back after 2 seconds.",
+                },
+                "undo": {
+                    "help": "Takes back the last change (up to "
+                    f"{KEEP_REPLIES} changes since fhempy started)."
                 },
                 "accept_suggestions": {
-                    "help": "Puts every device without room into the suggested " "room."
+                    "help": "Puts every device without room into the suggested room."
                 },
                 "apply": {
                     "args": ["data"],
@@ -235,8 +328,13 @@ class home_organizer(generic.FhemModule):
             {
                 "overview": {
                     "args": [],
-                    "help": "Rooms, technical groups and devices without room "
-                    "as JSON.",
+                    "help": "Rooms, technical groups and devices without room as JSON.",
+                },
+                "values": {
+                    "args": ["devices"],
+                    "params": {"devices": {"default": "", "optional": True}},
+                    "help": "Current values of all or of these devices as JSON"
+                    " (used by the page).",
                 },
                 "page": {"args": [], "help": "The page (used by FHEMWEB)."},
                 "reply": {
@@ -256,8 +354,7 @@ class home_organizer(generic.FhemModule):
                 "language": {
                     "default": "",
                     "options": ",DE,EN",
-                    "help": "Language of the page, default from attr global "
-                    "language.",
+                    "help": "Language of the page, default from attr global language.",
                 },
             }
         )
@@ -297,7 +394,11 @@ class home_organizer(generic.FhemModule):
         )
 
     def load(self):
-        decisions = read_file(self.data_path(), self.logger).get("decisions")
+        data = read_file(self.data_path(), self.logger)
+        no_room = data.get("no_room")
+        if isinstance(no_room, list):
+            self.no_room = {str(name) for name in no_room}
+        decisions = data.get("decisions")
         if isinstance(decisions, dict):
             self.decisions = {
                 str(k): v
@@ -306,7 +407,8 @@ class home_organizer(generic.FhemModule):
             }
 
     async def save(self):
-        text = json.dumps({"decisions": self.decisions}, ensure_ascii=False, indent=1)
+        data = {"decisions": self.decisions, "no_room": sorted(self.no_room)}
+        text = json.dumps(data, ensure_ascii=False, indent=1)
         await utils.run_blocking(functools.partial(write_file, self.data_path(), text))
 
     # --- FHEM ---------------------------------------------------------------
@@ -366,7 +468,7 @@ class home_organizer(generic.FhemModule):
                         "devices": [],
                         "home": 0,
                     }
-            data = overview(self.infos, self.classes, self.gateways)
+            data = overview(self.infos, self.classes, self.gateways, self.no_room)
             real = [r["name"] for r in data["rooms"]]
             technical = [g["name"] for g in data["technical"]]
             await fhem.readingsBeginUpdate(self.hash)
@@ -443,7 +545,9 @@ class home_organizer(generic.FhemModule):
 
     # --- changes ------------------------------------------------------------
 
-    async def set_room(self, name, value):
+    async def set_room(self, name, value, log=None):
+        """log: rooms before and after, for undo"""
+        before = self.infos[name].get("room") or ""
         if value:
             cmd = f"CommandAttr(undef, {fhem.perlString(f'{name} room {value}')})"
         else:
@@ -454,8 +558,10 @@ class home_organizer(generic.FhemModule):
         if result:
             raise ValueError(str(result))
         self.infos[name]["room"] = value
+        if log is not None:
+            log[name] = (log.get(name, (before,))[0], value)
 
-    async def move(self, name, room):
+    async def move(self, name, room, log=None):
         if name not in self.infos:
             raise ValueError(f"unknown device {name}")
         target = classify.clean_room(room) if room else ""
@@ -464,19 +570,22 @@ class home_organizer(generic.FhemModule):
         if target and self.classes.get(target, {}).get("kind") == classify.TECHNICAL:
             raise ValueError(f"{target} is a technical group, not a room")
         value = classify.moved(self.infos[name], self.classes, target)
-        await self.set_room(name, value)
+        if value != (self.infos[name].get("room") or ""):
+            await self.set_room(name, value, log)
+        if target:
+            self.no_room.discard(name)
         if target and target not in self.classes:
             # a new room: it is a room of the home
             self.decisions[target] = classify.REAL
             self.classes[target] = {"kind": classify.REAL, "devices": []}
 
-    async def rename(self, source, target):
+    async def rename(self, source, target, log=None):
         target = classify.clean_room(target)
         if target is None or source not in self.classes:
             raise ValueError("invalid room")
         for name in self.classes[source]["devices"]:
             await self.set_room(
-                name, classify.renamed(self.infos[name], source, target)
+                name, classify.renamed(self.infos[name], source, target), log
             )
         if source in self.decisions:
             self.decisions[target] = self.decisions.pop(source)
@@ -489,25 +598,80 @@ class home_organizer(generic.FhemModule):
         else:
             raise ValueError("kind must be real, technical or auto")
 
-    async def run_ops(self, ops):
+    def mark_needs_room(self, name, needed):
+        if name not in self.infos:
+            raise ValueError(f"unknown device {name}")
+        if needed:
+            self.no_room.discard(name)
+        else:
+            self.no_room.add(name)
+
+    async def undo(self, rid=""):
+        """takes back the change rid of the page, without rid the last one"""
+        if not self._undo or (rid and rid not in self._undo):
+            raise ValueError("nothing to undo")
+        entry = self._undo.pop(rid or next(reversed(self._undo)))
+        self.decisions = entry["decisions"]
+        self.no_room = entry["no_room"]
         errors = []
-        changed_kind = False
-        for op in ops:
+        for name, (before, after) in entry["rooms"].items():
+            # deleted or changed again since then: stays as it is
+            if (self.infos.get(name, {}).get("room") or "") != after:
+                continue
             try:
-                kind = op.get("op")
+                await self.set_room(name, before)
+            except (KeyError, ValueError) as exc:
+                errors.append(f"{name}: {exc}")
+        return errors
+
+    async def run_op(self, op, log):
+        """one change of the page or of a set command -> errors"""
+        kind = op.get("op")
+        if kind == "undo":
+            return await self.undo(str(op.get("rid") or ""))
+        if kind == "kind":
+            self.set_kind(str(op.get("room", "")), str(op.get("kind", "")))
+            return []
+        if kind == "rename":
+            await self.rename(str(op.get("from", "")), str(op.get("to", "")), log)
+            return []
+        if kind not in ("move", "needs_room"):
+            return [f"unknown change {kind}"]
+        names = op.get("devices")
+        if not isinstance(names, list):
+            names = [op.get("device", "")]
+        errors = []
+        for name in map(str, names):
+            # one device which fails doesn't stop the others
+            try:
                 if kind == "move":
-                    await self.move(str(op.get("device", "")), str(op.get("room", "")))
-                elif kind == "kind":
-                    self.set_kind(str(op.get("room", "")), str(op.get("kind", "")))
-                    changed_kind = True
-                elif kind == "rename":
-                    await self.rename(str(op.get("from", "")), str(op.get("to", "")))
-                    changed_kind = True
+                    await self.move(name, str(op.get("room", "")), log)
                 else:
-                    errors.append(f"unknown change {kind}")
+                    self.mark_needs_room(name, bool(op.get("needed")))
             except ValueError as exc:
                 errors.append(str(exc))
-        if changed_kind or any(o.get("op") == "move" for o in ops):
+        return errors
+
+    async def run_ops(self, ops, rid=""):
+        """rid: name of this change for undo"""
+        errors = []
+        entry = {
+            "decisions": dict(self.decisions),
+            "no_room": set(self.no_room),
+            "rooms": {},
+        }
+        for op in ops:
+            try:
+                errors += await self.run_op(op, entry["rooms"])
+            except ValueError as exc:
+                errors.append(str(exc))
+        changed = entry["rooms"] or (
+            (entry["decisions"], entry["no_room"]) != (self.decisions, self.no_room)
+        )
+        if changed and not any(o.get("op") == "undo" for o in ops):
+            self._undo_count += 1
+            keep_reply(self._undo, rid or f"set{self._undo_count}", entry)
+        if ops:
             await self.save()
         return errors
 
@@ -525,11 +689,17 @@ class home_organizer(generic.FhemModule):
         except ValueError as exc:
             return dumps({"error": str(exc)})
         ops = data.get("ops", []) if isinstance(data, dict) else []
-        errors = await self.run_ops([o for o in ops if isinstance(o, dict)][:500])
+        rid = str(data.get("rid") or "") if isinstance(data, dict) else ""
+        if isinstance(data, dict) and data.get("identify"):
+            error = await self.identify(str(data["identify"]))
+            result = dumps({"error": error} if error else {"ok": True})
+            if rid:
+                keep_reply(self._replies, rid, result)
+            return result
+        errors = await self.run_ops([o for o in ops if isinstance(o, dict)][:500], rid)
         result = await self.answer(errors)
         # FHEM gets an empty answer when a set takes longer than 50 ms, the
         # page fetches the result with get reply <rid> then
-        rid = str(data.get("rid") or "") if isinstance(data, dict) else ""
         if rid:
             keep_reply(self._replies, rid, result)
         return result
@@ -553,8 +723,65 @@ class home_organizer(generic.FhemModule):
     async def set_move(self, hash, params):
         await self.update(notify=False)
         errors = await self.run_ops(
-            [{"op": "move", "device": params["device"], "room": params.get("room", "")}]
+            [
+                {
+                    "op": "move",
+                    "devices": _names(params["device"]),
+                    "room": params.get("room", ""),
+                }
+            ]
         )
+        return "\n".join(errors)
+
+    async def set_needs_room(self, hash, params):
+        await self.update(notify=False)
+        errors = await self.run_ops(
+            [
+                {
+                    "op": "needs_room",
+                    "devices": _names(params["device"]),
+                    "needed": params["needed"] == "yes",
+                }
+            ]
+        )
+        await self.update()
+        return "\n".join(errors)
+
+    async def set_identify(self, hash, params):
+        return await self.identify(params["device"])
+
+    async def identify(self, name):
+        """error text, empty: the device shows itself in the background"""
+        if name not in self.infos:
+            return f"unknown device {name}"
+        if name in self._identifying:
+            return ""
+        readings = (await live.read(self.hash, [name])).get(name)
+        if readings is None:
+            return "FHEM did not answer"
+        steps = live.identify_commands({**self.infos[name], "readings": readings})
+        if not steps:
+            return f"{name} can't show itself or its state is unknown"
+        self._identifying.add(name)
+        self.create_async_task(self.run_identify(name, steps))
+        return ""
+
+    async def run_identify(self, name, steps):
+        """a step which fails doesn't keep the last one from being sent"""
+        try:
+            for command, wait in steps:
+                cmd = f"CommandSet(undef, {fhem.perlString(f'{name} {command}')})"
+                error = await fhem.run_command(self.hash, cmd)
+                if error:
+                    self.logger.warning(f"identify {name}: {error}")
+                await asyncio.sleep(wait)
+        finally:
+            self._identifying.discard(name)
+
+    async def set_undo(self, hash, params):
+        await self.update(notify=False)
+        errors = await self.run_ops([{"op": "undo"}])
+        await self.update()
         return "\n".join(errors)
 
     async def set_accept_suggestions(self, hash, params):
@@ -572,9 +799,36 @@ class home_organizer(generic.FhemModule):
         await self.update()
         return ""
 
+    async def live_values(self, only=()):
+        names = [
+            name
+            for name, info in self.infos.items()
+            if (not only or name in only)
+            and classify.is_home_device(info, self.gateways)
+        ]
+        found = await live.read(self.hash, names)
+        values = {}
+        for name, readings in found.items():
+            if name in self.infos:
+                shown = live.values({**self.infos[name], "readings": readings})
+                if shown:
+                    values[name] = shown
+        return dumps({"values": values})
+
+    async def get_values(self, hash, params):
+        # the page asks for single devices as soon as FHEM reports a change
+        only = params.get("devices", "")
+        return await self._answers.get(
+            f"values {only}", functools.partial(self.live_values, _names(only))
+        )
+
     async def get_overview(self, hash, params):
         # reading all devices takes longer than FHEM waits in large setups
         return await self._answers.get("overview", self.answer)
+
+
+def _names(text):
+    return [name for name in str(text).split(",") if name]
 
 
 def _quote(text):

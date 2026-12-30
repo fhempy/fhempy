@@ -12,20 +12,29 @@ define rooms fhempy home_organizer
 
 Open the device in FHEMWEB:
 
-- **Devices without room**: every lamp, plug, sensor or thermostat which is in no room of the home, only in technical groups or in none. A suggestion button puts it into the room fhempy thinks fits (*to Flur ✓*), *Accept all suggestions* does it for all, or choose any room.
-- **Rooms of the home**: one card per room with its devices. Drag a device onto another room, or tap it and then tap the room (works on the phone). ✎ renames a room for all its devices, *Group* says it is a technical group, *+ New room* creates a room.
-- **Technical groups**: with the reason why fhempy thinks so, *Is a room* if it is wrong.
+1. Tap one device or many on the left.
+2. Tap the room. The rooms are always visible: on the right, on a phone at the bottom.
+
+The devices are gone from the list at once, FHEM saves in the background. **Undo** takes back every change, one after the other.
+
+- **Suggestions**: devices fhempy already has an idea for, sorted by room. *To Flur* takes all devices of one room, *Accept all suggestions* takes everything, the cross says a suggestion is wrong. There are new suggestions while you go on: when two devices named *Anna* are in one room, the other devices named *Anna* are suggested for it too.
+- **Many devices**: search for a part of the name, show only lights, switches, blinds ... and take all of them with *Select all*. *Shift + click* selects a range. On a computer you can also drag the devices onto a room, or type the start of the room and press *Enter*. *Ctrl + Z* is undo, *Esc* clears the selection.
+- **Which device is it?** Every tile has the symbol the device has in its room (also your own one from the attribute `icon`) and shows the current values: of two sensors called *Temperature* the one with 8 °C is outside. Symbol and values change as soon as the device reports something, and a tile lights up when its device is switched, opened or moved: press the switch or open the window and see which one it is. The torch lets a device show itself: with its own command (matter `identify`, zigbee2mqtt `effect`), a lamp blinks twice, a switch or plug is switched and back after 2 seconds. The page asks before it switches a plug, because something is connected to it. Doors, gates, locks, dummies and plugs with unknown state are never switched.
+- **Needs no room**: for a weather service or a car. The device is not listed as device without room anymore, it has its own list.
+- **Is this a room of the home?**: rooms fhempy isn't sure about, answer once with *Yes* or *No*.
+- **A room**: tap it while no device is selected to see its devices, move them, take them out, rename the room or say it is no room.
+- **Technical groups**: folded at the bottom, with the reason why fhempy thinks so, *Is a room* if it is wrong.
 
 Moving a device only changes its room of the home: `Zigbee`, `MQTT2_DEVICE` and other groups stay in its `room` attribute, so nothing you built on them breaks. A device can't be moved into a technical group by mistake.
 
 ## How rooms are told apart
 
-1. your decision (*Is a room* / *Group*), always wins and is kept
+1. your decision (*Is a room* / *Is no room*), always wins and is kept
 2. rooms of FHEM and fhempy: `hidden`, `Unsorted`, `Logs`, `fhempy` ...
 3. the name: words of rooms (Küche, Bad, Kinderzimmer Anna, EG, 1.OG, living room, kitchen ...) or technical words and names of module types (Zigbee, MQTT2_DEVICE, Homematic, Batterien, Logs, Alexa ...)
 4. the devices: only DOIFs, notifies, logs, dummies and gateways → technical; most devices are also in a room of the home → a group across the home (e.g. *Favorites*); otherwise a room of the home
 
-Rooms decided by 4 are marked *please check*. Suggestions for devices come from devices of the same hardware (`HM_1A2B3C_Sw_01` is in *Flur*, so `HM_1A2B3C_Sw_02` probably too) and then from the name or alias; they are only suggestions.
+For rooms decided by 4 the page asks you. Suggestions for devices come from devices of the same hardware (`HM_1A2B3C_Sw_01` is in *Flur*, so `HM_1A2B3C_Sw_02` probably too), from devices with the same name, from the room in the name or alias, and from a word which only the devices of one room have in common (*Anna*); they are only suggestions.
 
 ## What other modules get
 
@@ -39,7 +48,10 @@ Everything happens on FHEM events (define, delete, rename, attr room/alias), not
 
 | Command | |
 |---|---|
-| `set rooms move <device> [<room>]` | puts the device into a room of the home, its technical groups stay; without room: out of all rooms of the home |
+| `set rooms move <device> [<room>]` | puts the device into a room of the home, its technical groups stay; without room: out of all rooms of the home. Several devices: `lamp1,lamp2` |
+| `set rooms needs_room <device> yes\|no` | `no`: the device belongs to no room and is not listed as device without room |
+| `set rooms identify <device>` | the device shows itself (see above), the command doesn't ask |
+| `set rooms undo` | takes back the last change |
 | `set rooms room_kind <room> real\|technical\|auto` | room of the home or technical group, `auto`: fhempy decides again |
 | `set rooms accept_suggestions` | puts every device without room into the suggested room |
 | `set rooms refresh` | reads all rooms again |
