@@ -823,3 +823,11 @@ def test_device_list_does_not_encode_twice():
     )
     texts = [bytes.fromhex(x).decode("utf-8") for x in result.stdout.split()]
     assert texts == ["68.2 °C", "68.2 °C", "68.2 °C", "⚠ °", "on"]
+
+
+def test_unsaved_changes_are_shown_at_the_top():
+    """in the bar which stays on every page, on the desktop and on the phone"""
+    script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
+    for bar in ("topbar", "phoneTop"):
+        body = script.split(f"function {bar}(")[1].split("\n  }")[0]
+        assert "saveButton(" in body

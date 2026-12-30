@@ -49,7 +49,7 @@ The look follows **Material Design 3**. All colours are computed from one accent
 * The green dot means that FHEM has just answered, with the time it took. When FHEM or the network is gone, a red bar says so and since when the values are old. The page finds back by itself, also after a restart of FHEM.
 * A switch moves at once, but the command only counts when the device reports the new value: then a check mark appears. Otherwise the line says *waiting for the device* or *not confirmed* and shows the state FHEM knows. A command that could not be sent is never shown as done.
 
-**Save changes** first shows what is not saved yet: the last commands (`save ?`) and the difference between the config file and what `save` would write. With configDB only the commands are shown.
+**Save changes** stands at the top of every page as long as something is not saved yet, on the phone and on the desktop. It first shows what is not saved yet: the last commands (`save ?`) and the difference between the config file and what `save` would write. With configDB only the commands are shown.
 
 Order and hiding of rooms and the start page are the FHEMWEB attributes `sortRooms`, `hiddenroom` and `defaultRoom` of the instance, so they also work in the classic look.
 
