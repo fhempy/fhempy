@@ -2,7 +2,7 @@
    visible on the right (at the bottom on a phone). Tap one or many devices,
    tap the room, done. The page changes at once and saves in the background,
    everything can be taken back. */
-/* global fhempyPageApi, $ */
+/* global FW_cmd, FW_root, fhempyPageApi, $ */
 function fhempyRooms(device) {
   "use strict";
   // every text as [German, English]
@@ -19,7 +19,7 @@ function fhempyRooms(device) {
     without: ["Ohne Raum", "Without room"],
     all: ["Alle", "All"],
     noRoom: ["Braucht keinen Raum", "Needs no room"],
-    help: ["Ein oder mehrere Geräte antippen, dann den Raum antippen.", "Tap one or more devices, then tap the room."],
+    help: ["Ein oder mehrere Geräte antippen, dann den Raum antippen. Mit der Maus kannst du sie auch auf den Raum ziehen.", "Tap one or more devices, then tap the room. With a mouse you can also drag them onto the room."],
     selectAll: ["Alle {n} auswählen", "Select all {n}"],
     deselect: ["Auswahl aufheben", "Clear selection"],
     suggestions: ["Vorschläge", "Suggestions"],
@@ -27,7 +27,7 @@ function fhempyRooms(device) {
     toRoom: ["Nach {r}", "To {r}"],
     wrong: ["Vorschlag passt nicht", "Suggestion doesn't fit"],
     rest: ["Noch offen", "Still open"],
-    done: ["Alle Geräte haben einen Raum. 🎉", "Every device has a room. 🎉"],
+    done: ["Alle Geräte haben einen Raum.", "Every device has a room."],
     nothing: ["Kein Gerät gefunden.", "No device found."],
     empty: ["Noch kein Gerät in diesem Raum.", "No device in this room yet."],
     rooms: ["Räume im Haus", "Rooms of the home"],
@@ -76,9 +76,36 @@ function fhempyRooms(device) {
       name: ["am Namen erkannt", "recognized by the name"], logic: ["nur Logik und Gateways", "only logic and gateways"],
       overlap: ["die Geräte sind auch in echten Räumen", "its devices are in real rooms too"], guess: ["vermutet", "guessed"] }
   };
-  var ICON = { light: "💡", dimmer: "💡", blind: "🪟", thermostat: "🌡️", switch: "🔌", outlet: "🔌", contact: "🚪", motion: "🏃",
-    temperature: "🌡️", humidity: "💧", media: "🎵", lock: "🔒", fan: "🌀", smoke: "🔥", water: "💧", inputs: "🎛️",
-    vacuum: "🧹", car: "🚗", wallbox: "⚡", heatpump: "♨️", irrigation: "🌱" };
+  // Material Symbols by Google, Apache License 2.0 (the same as in Fresh UI)
+  var ICONS = {
+    light: "M422.5-103.5Q399-127 399-161h162q0 34-23.5 57.5T480-80q-34 0-57.5-23.5ZM348-223q-13 0-21.5-8.5T318-253q0-13 8.5-21.5T348-283h264q13 0 21.5 8.5T642-253q0 13-8.5 21.5T612-223H348Zm-25-121q-66-43-104.5-107.5T180-597q0-122 89-211t211-89q122 0 211 89t89 211q0 81-38 145.5T637-344H323Zm22-60h271q48-32 76-83t28-110q0-99-70.5-169.5T480-837q-99 0-169.5 70.5T240-597q0 59 28 110t77 83Zm135 0Z",
+    blind: "M160-180v-600q0-24.75 17.63-42.38Q195.25-840 220-840h520q24.75 0 42.38 17.62Q800-804.75 800-780v600h50q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H110q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32Q97.25-180 110-180h50Zm60-495h355v-105H220v105Zm0 165h355v-105H220v105Zm0 330h520v-270H635v88q14 8 22 21.5t8 30.5q0 24.86-17.6 42.43T604.9-250q-24.9 0-42.4-17.57T545-310q0-17 8-30.5t22-21.5v-88H220v270Zm415-495h105v-105H635v105Zm0 165h105v-105H635v105Z",
+    thermostat: "M553-580q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h170q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H553Zm0-120q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h260q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H553ZM167-174.24Q114-227.47 114-303q0-48 24-90.5t66-68.5v-286q0-38.33 26.76-65.17 26.77-26.83 65-26.83Q334-840 361-813.17q27 26.84 27 65.17v286q42 26 66 68.5t24 90.5q0 75.53-53 128.76Q372-121 296-121t-129-53.24ZM174-303h244q0-40-19-71.5T348-420l-20-9v-319q0-13.6-9.2-22.8-9.2-9.2-22.8-9.2-13.6 0-22.8 9.2-9.2 9.2-9.2 22.8v319l-20 9q-32 14-51 46t-19 71Z",
+    switch: "M280-240q-100 0-170-70T40-480q0-100 70-170t170-70h400q100 0 170 70t70 170q0 100-70 170t-170 70H280Zm0-60h400q75 0 127.5-52.5T860-480q0-75-52.5-127.5T680-660H280q-75 0-127.5 52.5T100-480q0 75 52.5 127.5T280-300Zm472.5-108.5Q782-438 782-480t-29.5-71.5Q723-581 681-581t-71.5 29.5Q580-522 580-480t29.5 71.5Q639-379 681-379t71.5-29.5ZM480-480Z",
+    outlet: "M360.18-490q12.82 0 21.32-8.63 8.5-8.62 8.5-21.37v-120q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v120q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63ZM440-250h80q12.75 0 21.38-8.63Q550-267.25 550-280v-40q0-28.88-20.59-49.44T479.91-390q-28.91 0-49.41 20.56Q410-348.88 410-320v40q0 12.75 8.63 21.37Q427.25-250 440-250Zm160.18-240q12.82 0 21.32-8.63 8.5-8.62 8.5-21.37v-120q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v120q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63ZM480.27-80q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z",
+    contact: "M230-90q-24.75 0-42.37-17.63Q170-125.25 170-150v-660q0-24.75 17.63-42.38Q205.25-870 230-870h500q24.75 0 42.38 17.62Q790-834.75 790-810v660q0 24.75-17.62 42.37Q754.75-90 730-90H230Zm0-60h500v-660H230v660Zm390.12-280q20.88 0 35.38-14.62 14.5-14.62 14.5-35.5 0-20.88-14.62-35.38-14.62-14.5-35.5-14.5-20.88 0-35.38 14.62-14.5 14.62-14.5 35.5 0 20.88 14.62 35.38 14.62 14.5 35.5 14.5ZM230-810v660-660Z",
+    motion: "M480-520q-50 0-85-35t-35-85q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35Zm0-60q25 0 42.5-17.5T540-640q0-25-17.5-42.5T480-700q-25 0-42.5 17.5T420-640q0 25 17.5 42.5T480-580ZM240-340v-16q0-26 14-45t46-36q42-22 87-32.5t93-10.5q48 0 93 10.5t87 32.5q32 17 46 36t14 45v16q0 25-17.5 42.5T660-280H300q-25 0-42.5-17.5T240-340Zm147-67q-45 13-87 39v28h360v-28q-42-26-87-39t-93-13q-48 0-93 13Zm284-447q-12-6-17-18t0-24q5-12 17.5-15.5T696-909q69 35 123.5 89.5T909-696q6 12 2 24.5T895-654q-12 5-24 0t-18-17q-30-59-77-106t-105-77Zm-384 1q-60 30-105 75.5T107-672q-6 12-18 17.5t-24 .5q-12-5-16-17.5t2-24.5q35-69 89.5-123.5T264-909q12-6 25-2t18 16q5 12-1.5 24T287-853ZM107-289q30 60 76 105.5T289-107q12 6 17.5 18t.5 24q-5 12-18 16t-25-2q-69-35-123.5-89.5T51-264q-6-12-2-25t16-18q12-5 24 .5t18 17.5Zm746 1q6-12 18-18t24-1q12 5 16 18t-2 25q-35 69-89.5 123.5T696-51q-12 6-24.5 2T654-65q-5-12 0-24t17-18q59-30 105.5-76T853-288ZM480-640Zm93 300h87-360 273Z",
+    temperature: "M338.5-138.5Q280-197 280-280q0-51 23-96t68-67v-328q0-45.42 32-77.21Q435-880 480-880t77 31.79q32 31.79 32 77.21v328q45 22 68 67t23 96q0 83-58.5 141.5T480-80q-83 0-141.5-58.5ZM431-515h98v-53h-49v-39h49v-87h-49v-38.5h49V-771q0-20.83-14.12-34.91-14.13-14.09-35-14.09Q459-820 445-805.91q-14 14.08-14 34.91v256Z",
+    humidity: "M615.5-264.62q14.5-14.62 14.5-35.5 0-20.88-14.62-35.38-14.62-14.5-35.5-14.5-20.88 0-35.38 14.62-14.5 14.62-14.5 35.5 0 20.88 14.62 35.38 14.62 14.5 35.5 14.5 20.88 0 35.38-14.62ZM378-268q12 0 21-9l204-204q9-9 9-21t-9.05-21q-9.06-9-21.5-9-12.45 0-21.45 9L357-319q-9 8.8-9 20.9 0 12.1 9 21.1 9 9 21 9Zm37.5-196.62q14.5-14.62 14.5-35.5 0-20.88-14.62-35.38-14.62-14.5-35.5-14.5-20.88 0-35.38 14.62-14.5 14.62-14.5 35.5 0 20.88 14.62 35.38 14.62 14.5 35.5 14.5 20.88 0 35.38-14.62ZM251.5-174Q160-268 160-408q0-64 29-127.04 29-63.04 72.5-121t94-108.46Q406-815 450-854q7-6 14.57-8.5t15.5-2.5q7.93 0 15.43 2.5T510-854q44 39 94.62 89.7 50.61 50.7 94 108.5Q742-598 771-535q29 63 29 127 0 140-91.5 234T480-80q-137 0-228.5-94ZM666-216.5q74-76.5 74-191.82 0-78.68-66.5-179.18T480-800Q353-688 286.5-587.5T220-408.32Q220-293 294-216.5T480-140q112 0 186-76.5ZM480-480Z",
+    media: "M286.5-163.5Q243-207 243-270t43.5-106.5Q330-420 393-420q28 0 50.5 8t39.5 22v-420q0-13 8.5-21.5T513-840h174q13 0 21.5 8.5T717-810v75q0 13-8.5 21.5T687-705H543v435q0 63-43.5 106.5T393-120q-63 0-106.5-43.5Z",
+    lock: "M220-80q-24.75 0-42.37-17.63Q160-115.25 160-140v-434q0-24.75 17.63-42.38Q195.25-634 220-634h70v-96q0-78.85 55.61-134.42Q401.21-920 480.11-920q78.89 0 134.39 55.58Q670-808.85 670-730v96h70q24.75 0 42.38 17.62Q800-598.75 800-574v434q0 24.75-17.62 42.37Q764.75-80 740-80H220Zm0-60h520v-434H220v434Zm314.5-162.03Q557-324.06 557-355q0-30-22.67-54.5t-54.5-24.5q-31.83 0-54.33 24.5t-22.5 55q0 30.5 22.67 52.5t54.5 22q31.83 0 54.33-22.03ZM350-634h260v-96q0-54.17-37.88-92.08-37.88-37.92-92-37.92T388-822.08q-38 37.91-38 92.08v96ZM220-140v-434 434Z",
+    fan: "M424-80q-51 0-77.5-30.5T320-180q0-26 11.5-50.5T367-271q22-14 36.5-37.5T425-373q-1 0-1-.5t-2-1.5l-116 41q-17 6-33 10t-33 4q-63 0-111.5-55T80-536q0-51 30.5-77.5T179-640q26 0 51 11.5t41 35.5q14 22 39.5 37.5T373-535q.67-1 1.33-2 .67-1 .67-2l-41-115q-6-17-10-33t-4-32q0-64 55-112.5T536-880q51 0 77.5 30.5T640-781q0 26-11.5 51T593-689q-26 17-40.5 45T536-586q1 1 1.5.5t1.5 1.5l115-43q17-6 32.5-9.5T719-640q81 0 121 67t40 149q0 51-32 77.5T777-320q-25 0-48.5-11.5T689-367q-14-22-37.5-36.5T587-426q-1 2-1.6 3.06-.6 1.06-1.4 1.94l42 115q6 16 10 30.5t4 30.5q1 65-54 115T424-80Zm56-340q25 0 42.5-17.5T540-480q0-25-17.5-42.5T480-540q-25 0-42.5 17.5T420-480q0 25 17.5 42.5T480-420Zm-58-165q12-5 26-9t28-6q8-45 29.5-81t54.5-58q10-7 15-17.5t5-24.5q0-16.42-10.5-27.71T536-820q-43 0-98.5 20.55-55.5 20.54-57.5 80.32 0 11.21 2.5 21.17T388-680l34 95ZM240-380q14 0 40-8l95-34q-8-14-11.5-28t-3.5-26q-45-8-81-29.5T221-560q-7-10-19-15t-23-5q-19 0-29 10.5T140-536q0 61.94 25.63 108.97Q191.25-380 240-380Zm184 240q53.13 0 104.57-23Q580-186 580-242q0-11-2-19t-6-19l-34-95q-13 6-26.5 10t-27.5 5q-8 45-29.5 81T400-221q-9 6-14.5 18.5T380-179q1 15 11 27t33 12Zm353-240q16.83 0 29.91-9.17Q820-398.33 820-424q0-44-20.5-99t-81.33-57q-11.17 0-20.67 2-9.5 2-17.5 5l-95 35q5 8 10 25.5t5 28.5q45 8 81 29.5t58 54.5q6 8 16.67 14 10.66 6 21.33 6ZM600-484ZM476-600ZM360-476Zm124 116Z",
+    smoke: "M485-77q-12-4-17.5-15t-1.5-23q10-30 8.5-57.5T456-228q-28-45-30.5-83t12.5-87q4-11 14.5-17t22.5-2q12 4 17.5 15t1.5 23q-11 32-10 58t20 55q27 44 30 83t-12 87q-4 11-14.5 17T485-77Zm-176 0q-12-4-17.5-15t-1.5-23q10-29 8.5-58T280-229q-29-42-30.5-82t12.5-87q4-11 14.5-17t22.5-2q12 4 17.5 15t1.5 23q-10 30-10 58.5t20 55.5q27 41 29.5 82.5T346-96q-4 11-14.5 17T309-77Zm348 0q-12-4-17.5-15t-1.5-23q10-29 8.5-58T628-229q-29-41-30.5-82t12.5-87q4-11 14.5-17t22.5-2q12 4 17.5 15t1.5 23q-11 31-10.5 57.5T676-266q28 42 30 82.5T694-96q-4 11-14.5 17T657-77ZM180-780v60h600v-60H180Zm121 120 18 60h322l18-60H301Zm18 120q-20 0-35.5-11.5T262-582l-25-78h-57q-25 0-42.5-17.5T120-720v-60q0-25 17.5-42.5T180-840h600q25 0 42.5 17.5T840-780v60q0 25-17.5 42.5T780-660h-57l-30 81q-7 17-22.5 28T636-540H319ZM180-780v60-60Z",
+    water: "M251.5-174Q160-268 160-408q0-64 29-127t72.5-121q43.5-58 94-108.5T450-854q7-6 14.5-8.5T480-865q8 0 15.5 2.5T510-854q44 39 94.5 89.5t94 108.5Q742-598 771-535t29 127q0 140-91.5 234T480-80q-137 0-228.5-94ZM666-216.5Q740-293 740-408q0-79-66.5-179.5T480-800Q353-688 286.5-587.5T220-408q0 115 74 191.5T480-140q112 0 186-76.5ZM480-480Zm-1 272q16 0 24.5-5.5T512-230q0-11-8.5-17t-25.5-6q-42 0-85.5-26.5T337-373q-2-9-9-14.5t-15-5.5q-11 0-17 8.5t-4 17.5q15 84 71 121.5T479-208Z",
+    inputs: "M300-40q-24.75 0-42.37-17.63Q240-75.25 240-100v-760q0-24.75 17.63-42.38Q275.25-920 300-920h360q24.75 0 42.38 17.62Q720-884.75 720-860v760q0 24.75-17.62 42.37Q684.75-40 660-40H300Zm0-60h360v-760H300v760Zm258-502.12q32-32.12 32-78T557.88-758q-32.12-32-78-32T402-757.88q-32 32.12-32 78T402.12-602q32.12 32 78 32T558-602.12Zm-113.5-42.2q-14.5-14.33-14.5-35.5 0-21.18 14.32-35.68 14.33-14.5 35.5-14.5 21.18 0 35.68 14.32 14.5 14.33 14.5 35.5 0 21.18-14.32 35.68-14.33 14.5-35.5 14.5-21.18 0-35.68-14.32Zm-23 225.64q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm160 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm-160 120q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm160 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm-160 120q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68Zm160 0q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68ZM300-100v-760 760Z",
+    vacuum: "M73-113q-33-33-33-81t33-81q33-33 81-33t81 33q33 33 33 81t-33 81q-33 33-81 33t-81-33Zm120-42q15-15 15-39t-15-39q-15-15-39-15t-39 15q-15 15-15 39t15 39q15 15 39 15t39-15Zm301-285v300q0 24.75-17.62 42.37Q458.75-80 434-80h-98q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h98v-300q0-37.54-26.73-64.27Q380.54-531 343-531H142v133q0 13-8.68 21-8.67 8-21.5 8-12.82 0-21.32-8.63Q82-386.25 82-399v-132q0-24.75 17.63-42.38Q117.25-591 142-591h65v-153q0-72 52-124t124-52q56 0 100 29t65 80l278 671h64q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32Q902.75-80 890-80H684q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h80L489-786q-15-35-41.5-54.5T383-860q-48 0-82 34t-34 82v153h76.16Q406-591 450-547t44 107ZM288-336Z",
+    car: "M200-204v44q0 16.67-11.74 28.33Q176.53-120 159.76-120q-16.76 0-28.26-11.67Q120-143.33 120-160v-304q0-4.67.5-9.33.5-4.67 2.5-9.67l78-236q6-19 21.75-30T258-760h444q19.5 0 35.25 11T759-719l78 236q2 5 2.5 9.67.5 4.66.5 9.33v304q0 16.67-11.74 28.33Q816.53-120 799.76-120q-16.76 0-28.26-11.67Q760-143.33 760-160v-44H200Zm3-330h554l-55-166H258l-55 166Zm-23 60v210-210Zm105.76 160q23.24 0 38.74-15.75Q340-345.5 340-368q0-23.33-15.75-39.67Q308.5-424 286-424q-23.33 0-39.67 16.26Q230-391.47 230-368.24q0 23.24 16.26 38.74 16.27 15.5 39.5 15.5ZM675-314q23.33 0 39.67-15.75Q731-345.5 731-368q0-23.33-16.26-39.67Q698.47-424 675.24-424q-23.24 0-38.74 16.26-15.5 16.27-15.5 39.5 0 23.24 15.75 38.74Q652.5-314 675-314Zm-495 50h600v-210H180v210Z",
+    wallbox: "M220-552h269v-228H220v228Zm0 372h269v-312H220v312Zm269 0H220h269Zm30 60H190q-12.75 0-21.37-8.63Q160-137.25 160-150v-630q0-24 18-42t42-18h269q24 0 42 18t18 42v288h65q20.71 0 35.36 14.64Q664-462.71 664-442v219q0 22 17.5 36.5T722-172q23 0 43-14.5t20-36.5v-387h-15q-12.75 0-21.37-8.63Q740-627.25 740-640v-75q0-6 4.5-10.5T755-730h5v-35q0-6 4.5-10.5T775-780q6 0 10.5 4.5T790-765v35h40v-35q0-6 4.5-10.5T845-780q6 0 10.5 4.5T860-765v35h5q6 0 10.5 4.5T880-715v75q0 12.75-8.62 21.37Q862.75-610 850-610h-15v386.69Q835-180 801-150t-79.18 30q-44.16 0-75.99-30T614-223v-219h-65v292q0 12.75-8.62 21.37Q531.75-120 519-120Zm-182-94 88-140h-53v-105l-87 140h52v105Z",
+    heatpump: "M310-310q-70-70-70-170t70-170q70-70 170-70t170 70q70 70 70 170t-70 170q-70 70-170 70t-170-70Zm150 9v-131l-92 92q20 17 43 27t49 12Zm40 0q26-3 49-13.5t43-25.5l-92-92v131Zm120-67q16-20 27-43t13-49H528l92 92Zm-92-132h131q-2-26-12-49t-27-43l-92 92Zm-28-28 92-92q-20-16-43-26.5T500-659v131Zm1.5 69.32q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68ZM460-528v-131q-26 1-49 11.5T368-620l92 92Zm-159 28h131l-92-92q-16 20-26.5 43T301-500Zm39 132 92-92H301q3 26 13 49t26 43ZM180-120q-24 0-42-18t-18-42v-600q0-24 18-42t42-18h600q24 0 42 18t18 42v600q0 24-18 42t-42 18H180Zm0-60h600v-600H180v600Zm0-600v600-600Z",
+    irrigation: "M451-490q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12Zm0-160q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12Zm0-160q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12Zm119 399q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12Zm113-114q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12Zm113-112q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12ZM332-411q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12ZM219-525q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12ZM106-637q-12-12-12-29t12-29q12-12 29-12t29 12q12 12 12 29t-12 29q-12 12-29 12t-29-12Zm344 387H320q-13 0-21.5-8.5T290-280q0-13 8.5-21.5T320-310h320q13 0 21.5 8.5T670-280q0 13-8.5 21.5T640-250H510v140q0 13-8.5 21.5T480-80q-13 0-21.5-8.5T450-110v-140Z",
+    other: "M411-635ZM140-160q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h710q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H140v520h107q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H140Zm680-60v-400H621v400h199Zm-214 60q-18 0-31.5-13.5T561-205v-430q0-18 13.5-31.5T606-680h229q18 0 31.5 13.5T880-635v430q0 18-13.5 31.5T835-160H606Zm115-360q12 0 21-9t9-21q0-12-9-21t-21.48-9Q709-580 700-571t-9 21.48q0 11.52 9 20.52t21 9ZM352-182l-12-44q-18-15-28.5-36.74Q301-284.48 301-310t10.5-47.26Q322-379 340-394l12-44q3.17-9.86 11.08-15.93Q371-460 381-460h60q10 0 17.92 6.07 7.91 6.07 11.08 15.93l12 44q18 15 28.5 36.74Q521-335.52 521-310t-10.5 47.26Q500-241 482-226l-12 44q-3.17 9.86-11.08 15.93Q451-160 441-160h-60q-10 0-17.92-6.07-7.91-6.07-11.08-15.93Zm59.47-58q30.53 0 50.03-20.38t19.5-49.5q0-29.12-21-49.62-21-20.5-49-20.5t-49 19.77q-21 19.76-21 50Q341-280 360.97-260q19.96 20 50.5 20ZM721-420Z",
+    identify: "M330-140v-383l-80-117q-5.38-7.73-7.69-16.23Q240-664.73 240-674v-146q0-24.75 17.63-42.38Q275.25-880 300-880h360q24.75 0 42.38 17.62Q720-844.75 720-820v146q0 9.27-2.31 17.77T710-640l-80 117v383q0 24.75-17.62 42.37Q594.75-80 570-80H390q-24.75 0-42.37-17.63Q330-115.25 330-140Zm114-200.82q-15-14.83-15-36Q429-398 443.82-413q14.83-15 36-15Q501-428 516-413.18q15 14.83 15 36Q531-356 516.18-341q-14.83 15-36 15Q459-326 444-340.82ZM300-764h360v-56H300v56Zm360 60H300v35l90 131v398h180v-398l90-131v-35ZM480-480Z",
+    close: "M480-438 270-228q-9 9-21 9t-21-9q-9-9-9-21t9-21l210-210-210-210q-9-9-9-21t9-21q9-9 21-9t21 9l210 210 210-210q9-9 21-9t21 9q9 9 9 21t-9 21L522-480l210 210q9 9 9 21t-9 21q-9 9-21 9t-21-9L480-438Z",
+    check: "m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z",
+    undo: "M289-200q-13 0-21.5-8.5T259-230q0-13 8.5-21.5T289-260h280q70 0 120.5-46.5T740-422q0-69-50.5-115.5T569-584H274l93 93q9 9 9 21t-9 21q-9 9-21 9t-21-9L181-593q-5-5-7-10t-2-11q0-6 2-11t7-10l144-144q9-9 21-9t21 9q9 9 9 21t-9 21l-93 93h294q95 0 163.5 64T800-422q0 94-68.5 158T568-200H289Z",
+    add: "M450-450H230q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h220v-220q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v220h220q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H510v220q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-220Z"
+  };
+  ICONS.dimmer = ICONS.light;
   var KINDS = { light: "light", dimmer: "light", switch: "power", outlet: "power", fan: "climate", thermostat: "climate", temperature: "climate",
     humidity: "climate", heatpump: "climate", blind: "blind", contact: "sensor", motion: "sensor", smoke: "sensor", water: "sensor", lock: "sensor",
     inputs: "sensor", media: "media" };
@@ -343,7 +370,7 @@ function fhempyRooms(device) {
     } else if (pickedIds().length) {
       assign(name);
     } else {
-      run([{ op: "kind", room: name, kind: "real" }], "+ " + name);
+      run([{ op: "kind", room: name, kind: "real" }], name);
     }
   }
 
@@ -374,10 +401,10 @@ function fhempyRooms(device) {
       ".ho-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:6px}" +
       ".ho-dev{position:relative;display:flex;align-items:center;gap:9px;min-height:46px;padding:5px 10px;border-radius:10px;border:1px solid var(--c-line);background:var(--c-card);cursor:pointer;user-select:none;-webkit-user-select:none;min-width:0}" +
       ".ho-dev:hover{border-color:var(--c-ac)}.ho-dev.sel{background:var(--c-soft);color:var(--c-onsoft);border-color:var(--c-ac);box-shadow:inset 0 0 0 1px var(--c-ac)}" +
-      ".ho-ic{flex:0 0 22px;text-align:center;font-size:var(--fs-l,16px)}.ho-dev.sel .ho-ic{font-size:0}.ho-dev.sel .ho-ic::before{content:'✓';display:inline-block;width:20px;height:20px;border-radius:10px;background:var(--c-ac);color:var(--c-onac);font-size:13px;line-height:20px;font-weight:700}" +
+      ".ho-i{width:20px;height:20px;flex:0 0 auto;display:inline-block;vertical-align:middle}#fhempyRooms .ho-i,#fhempyRooms .ho-i *{fill:currentColor}.ho-b .ho-i{width:18px;height:18px;margin:-3px 4px 0 0}.ho-ic{flex:0 0 24px;height:24px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--c-mu)}.ho-own{display:flex;color:inherit}.ho-own>svg,.ho-own>img,#fhempyRooms .ho-own .i{width:20px;height:20px;margin:0}.ho-ic>.ho-i{display:none}.ho-dev.sel .ho-ic{background:var(--c-ac);color:var(--c-onac)}.ho-dev.sel .ho-own{display:none}.ho-dev.sel .ho-ic>.ho-i{display:block;width:18px;height:18px}" +
       ".ho-tx{flex:1;min-width:0}.ho-tx b,.ho-tx i{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ho-tx b{font-weight:600}.ho-tx i{font-style:normal;font-size:var(--fs-s,12px);color:var(--c-mu)}" +
       ".ho-val{color:var(--c-tx);font-weight:600}.ho-val:not(:empty)::after{content:' · ';font-weight:400}.ho-dev.show{animation:hoShow .6s ease-in-out infinite alternate}@keyframes hoShow{to{background:var(--c-soft);border-color:var(--c-ac)}}" +
-      "#fhempyRooms .ho-x+.ho-x{margin-left:-6px}#fhempyRooms .ho-x{flex:0 0 28px;height:28px;border:0;border-radius:14px;background:transparent;color:var(--c-mu);padding:0}#fhempyRooms .ho-x:hover{background:var(--c-line)}" +
+      "#fhempyRooms .ho-x+.ho-x{margin-left:-6px}#fhempyRooms .ho-x{display:inline-flex;align-items:center;justify-content:center;flex:0 0 28px;height:28px;border:0;border-radius:14px;background:transparent;color:var(--c-mu);padding:0}#fhempyRooms .ho-x:hover{background:var(--c-line)}" +
       ".ho-sug{display:grid;grid-template-columns:190px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--c-line);align-items:start}#fhempyRooms .ho-sug>.ho-b{width:100%;height:46px;border-radius:10px;color:var(--c-ac)}#fhempyRooms .ho-sug>.ho-b:hover{background:var(--c-soft);color:var(--c-onsoft)}" +
       ".ho-ask{border-radius:12px;background:var(--c-card);border:1px solid var(--c-line);border-left:4px solid var(--on,#E09A1A);padding:10px 12px;margin-bottom:14px}.ho-ask>b{display:block;margin-bottom:4px}.ho-q{display:flex;align-items:center;gap:8px;padding:4px 0}#fhempyRooms .ho-ask .ho-link{padding-left:0}" +
       ".ho-side{position:sticky;top:12px;background:var(--c-card);border:1px solid var(--c-line);border-radius:16px;padding:12px;max-height:calc(100vh - 24px);overflow-y:auto}.ho-side.sel{border-color:var(--c-ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--c-ac) 20%,transparent)}" +
@@ -403,8 +430,52 @@ function fhempyRooms(device) {
       "</style>");
   }
 
+  // every symbol is in the page once, the tiles only refer to it
+  function sprite() {
+    return '<svg width="0" height="0" style="position:absolute" aria-hidden="true">' + Object.keys(ICONS).map(function (k) {
+      return '<symbol id="hoIcon-' + k + '" viewBox="0 -960 960 960"><path d="' + ICONS[k] + '"/></symbol>';
+    }).join("") + "</svg>";
+  }
+  function icon(name) {
+    return '<svg class="ho-i" aria-hidden="true"><use href="#hoIcon-' + (ICONS[name] ? name : "other") + '"/></svg>';
+  }
+
+  // --- the symbol of a device, the same as in its room -----------------------
+  // Fresh UI: its own symbol of the device (also the user's icons, open or
+  // closed doors). Classic styles: the attribute icon drawn by FHEMWEB.
+  // Without both the symbol of the kind.
+  var drawn = {};
+
+  function freshUi() { return !!window.freshUiDevIcon && document.documentElement.classList.contains("fhth"); }
+  function devIcon(id, kind) {
+    if (!freshUi()) return drawn[id] || icon(kind);
+    // empty until Fresh UI has read the devices, no change of symbols before the eyes
+    return window.freshUiDevIcon(id) || (window.freshUiDevIcon(device) ? icon(kind) : "");
+  }
+  function iconsChanged(ids) {
+    var changed = {};
+    (ids || []).forEach(function (id) { changed[id] = true; });
+    root.find(".ho-dev[data-dev]").each(function () {
+      var id = $(this).attr("data-dev");
+      if (ids && !changed[id] && !changed[device]) return;
+      var box = $(this).find(".ho-own"), now = devIcon(id, box.attr("data-kind"));
+      if (box.data("icon") === now) return;
+      box.data("icon", now).html(now);
+    });
+  }
+  function loadIcons() {
+    if (freshUi()) return;
+    var code = "{ my %i;; foreach my $d (devspec2array('icon=.+')) { my $n = AttrVal($d, 'icon', '');; $i{$d} = FW_makeImage($n) if (FW_iconPath((split('@', $n))[0])) } toJSON(\\%i) }";
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent(code) + "&XHR=1", function (text) {
+      var found = {};
+      try { found = JSON.parse(text); } catch (e) { return; }
+      Object.keys(found).forEach(function (id) { if (/^\s*<(svg|img)\b/i.test(found[id])) drawn[id] = found[id]; });
+      iconsChanged();
+    });
+  }
+
   function frame() {
-    root.html('<div class="ho-top"></div><div class="ho-cols"><div class="ho-main"><div class="ho-asks"></div><div class="ho-tools"><input type="search" class="ho-find" autocomplete="off"><div class="ho-tabs"></div></div>' +
+    root.html(sprite() + '<div class="ho-top"></div><div class="ho-cols"><div class="ho-main"><div class="ho-asks"></div><div class="ho-tools"><input type="search" class="ho-find" autocomplete="off"><div class="ho-tabs"></div></div>' +
       '<div class="ho-list"></div></div><div class="ho-side"></div></div><details class="ho-tech"></details><div class="ho-toasts"></div>');
     root.find(".ho-find").attr("placeholder", t("search")).attr("aria-label", t("search"));
   }
@@ -417,7 +488,7 @@ function fhempyRooms(device) {
     var all = allDevices().length - data.no_room.length, done = all - data.unassigned.length;
     root.find(".ho-top").html('<div class="ho-h"><h2>' + esc(t("title")) + '</h2><span class="ho-sum">' + esc(t("progress", { n: done, a: all })) +
       (queue.length ? " · " + esc(t("saving")) : "") + "</span>" +
-      button("undo", "↶ " + esc(t("undo")), "ho-b", undo.length ? "" : " disabled") + "</div>" +
+      button("undo", icon("undo") + esc(t("undo")), "ho-b", undo.length ? "" : " disabled") + "</div>" +
       '<div class="ho-prog"><i style="width:' + (all ? Math.round(done * 100 / all) : 100) + '%"></i></div>' +
       errors.map(function (e) { return '<div class="ho-err">' + esc(e) + "</div>"; }).join(""));
   }
@@ -429,8 +500,8 @@ function fhempyRooms(device) {
     info = info.filter(Boolean).join(" · ") || d.type;
     return '<div class="ho-dev' + (S.picked[d.id] ? " sel" : "") + '" role="checkbox" tabindex="0" aria-checked="' + !!S.picked[d.id] + '" draggable="true"' + attr("dev", d.id) +
       ' title="' + esc(d.name + "\n" + d.id + " · " + d.type + ((d.groups || []).length ? "\n" + d.groups.join(", ") : "") + (extra ? "\n→ " + d.suggestion + ": " + t(d.why, null, "why") : "")) + '">' +
-      '<span class="ho-ic">' + (ICON[d.kind] || "▫️") + '</span><span class="ho-tx"><b>' + esc(d.name) + '</b><i><span class="ho-val">' + esc(valueText(d.id)) + "</span>" + esc(info) + "</i></span>" +
-      (d.identify ? button("identify", "🔦", "ho-x", attr("id", d.id) + attr("how", d.identify) + ' title="' + esc(t("identify")) + '" aria-label="' + esc(t("identify")) + '"') : "") + (extra || "") + "</div>";
+      '<span class="ho-ic">' + '<span class="ho-own"' + attr("kind", d.kind) + ">" + devIcon(d.id, d.kind) + "</span>" + icon("check") + '</span><span class="ho-tx"><b>' + esc(d.name) + '</b><i><span class="ho-val">' + esc(valueText(d.id)) + "</span>" + esc(info) + "</i></span>" +
+      (d.identify ? button("identify", icon("identify"), "ho-x", attr("id", d.id) + attr("how", d.identify) + ' title="' + esc(t("identify")) + '" aria-label="' + esc(t("identify")) + '"') : "") + (extra || "") + "</div>";
   }
   function grid(list) { return '<div class="ho-grid">' + list.map(function (d) { return tile(d); }).join("") + "</div>"; }
   function section(title, n, right) { return '<div class="ho-sec">' + esc(title) + " <span>" + n + "</span>" + (right || "") + "</div>"; }
@@ -492,9 +563,9 @@ function fhempyRooms(device) {
       h += section(t("suggestions"), n, filtered ? "" : button("accept", esc(t("accept", { n: n })), "ho-b p"));
       Object.keys(groups).sort(function (a, b) { return lower(a) < lower(b) ? -1 : 1; }).forEach(function (r) {
         var devs = groups[r];
-        h += '<div class="ho-sug">' + button("take", esc(t("toRoom", { r: r })) + " ✓", "ho-b", attr("room", r) + attr("devs", JSON.stringify(ids(devs)))) +
+        h += '<div class="ho-sug">' + button("take", icon("check") + esc(t("toRoom", { r: r })), "ho-b", attr("room", r) + attr("devs", JSON.stringify(ids(devs)))) +
           '<div class="ho-grid">' + devs.map(function (d) {
-            return tile(d, button("wrong", "✕", "ho-x", attr("id", d.id) + ' title="' + esc(t("wrong")) + '" aria-label="' + esc(t("wrong")) + '"'));
+            return tile(d, button("wrong", icon("close"), "ho-x", attr("id", d.id) + ' title="' + esc(t("wrong")) + '" aria-label="' + esc(t("wrong")) + '"'));
           }).join("") + "</div></div>";
       });
       if (rest.length) h += section(t("rest"), rest.length);
@@ -515,7 +586,7 @@ function fhempyRooms(device) {
 
   function editor(value) {
     return '<div class="ho-edit"><input type="text" class="ho-name" maxlength="40" value="' + esc(value) + '" placeholder="' + esc(t("newName")) + '" aria-label="' + esc(t("newName")) + '">' +
-      button("saveName", esc(t("ok")), "ho-b p") + button("cancelName", "✕", "ho-b", ' aria-label="' + esc(t("cancel")) + '"') + "</div>";
+      button("saveName", esc(t("ok")), "ho-b p") + button("cancelName", icon("close"), "ho-b", ' aria-label="' + esc(t("cancel")) + '"') + "</div>";
   }
   function hits() {
     if (!S.typed) return [];
@@ -526,13 +597,13 @@ function fhempyRooms(device) {
     var inRoom = n && allDevices().some(function (d) { return S.picked[d.id] && d.inRooms; });
     var noRoom = n && data.no_room.some(function (d) { return S.picked[d.id]; });
     var h = '<div class="ho-st"><span>' + esc(!n ? t("rooms") + " (" + data.rooms.length + ")" : n === 1 ? t("chosen1", { d: named(picked) }) : t("chosen", { n: n })) + "</span>" +
-      (n ? button("clear", "✕", "ho-x", ' title="' + esc(t("deselect")) + '" aria-label="' + esc(t("deselect")) + '"') : "") + "</div>";
+      (n ? button("clear", icon("close"), "ho-x", ' title="' + esc(t("deselect")) + '" aria-label="' + esc(t("deselect")) + '"') : "") + "</div>";
     h += '<div class="ho-rooms">' + data.rooms.map(function (r) {
       var cls = "ho-room" + (S.view === "room" && S.room === r.name && !n ? " on" : "") + (S.typed ? (r === hit[0] ? " hit" : hit.indexOf(r) < 0 ? " dim" : "") : "");
       return button("room", "<span>" + esc(r.name) + "</span><i>" + r.devices.length + "</i>", cls, attr("room", r.name) + ' title="' + esc(r.name) + '"');
     }).join("") + "</div>";
     h += S.edit === "new" ? editor("") : "";
-    h += '<div class="ho-acts">' + (S.edit === "new" ? "" : button("new", "+ " + esc(t("newRoom")))) +
+    h += '<div class="ho-acts">' + (S.edit === "new" ? "" : button("new", icon("add") + esc(t("newRoom")))) +
       (inRoom ? button("takeOut", esc(t("takeOut"))) : "") +
       (n ? button("needs", esc(t(noRoom ? "needsRoom" : "noRoom")), "ho-b", attr("needed", noRoom ? 1 : "")) : "") + "</div>";
     if (n) h += '<div class="ho-key">' + esc(t("keys")) + "</div>";
@@ -710,6 +781,7 @@ function fhempyRooms(device) {
     root.on("dragleave", ".ho-room", function () { $(this).removeClass("over"); });
     root.on("drop", ".ho-room", function (e) { e.preventDefault(); if (pickedIds().length) assign($(this).attr("data-room")); });
     document.addEventListener("keydown", keys, true);
+    document.addEventListener("freshUiDevices", function (e) { if (document.contains(root[0])) iconsChanged(e.detail); });
     $(document).off(".fhempyRooms").on("visibilitychange.fhempyRooms", function () { if (document.contains(root[0])) loadValues(); });
   }
 
@@ -719,6 +791,6 @@ function fhempyRooms(device) {
     if (answer.lang) api.lang = answer.lang;
     if (answer.rooms && answer.no_room) { frame(); bind(); }
     receive(answer);
-    if (data) loadValues(true);
+    if (data) { loadValues(true); loadIcons(); }
   });
 }

@@ -1112,6 +1112,7 @@
       S.dirty = {};
       Rooms.live(names);
       S.listeners.slice().forEach(function (fn) { fn(names); });
+      document.dispatchEvent(new CustomEvent("freshUiDevices", { detail: Object.keys(names) })); // for module pages
     });
   }
 
@@ -2184,6 +2185,8 @@
   function devIcon(dev, cls) {
     return (/^(switch|generic|sensor|embed|automation)$/.test(dev.kind) ? FhemIcons.html(dev.A.icon, cls) : FhemIcons.own(dev.A.icon, cls)) || ic(iconOf(dev), cls);
   }
+  // for the room organizer, "" as long as the device isn't loaded
+  window.freshUiDevIcon = function (name) { return S.devices[name] ? devIcon(S.devices[name]) : ""; };
 
   /* ---------- devStateIcon ----------
      Commands a user put into devStateIcon (regexp:icon:command) are shown on
