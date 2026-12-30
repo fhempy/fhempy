@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "a4f8f8861b"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "4303e88f14";
+  var CSS_HASH = "e13ddf465f";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -373,6 +373,7 @@
       deleted: "{d} wurde gelöscht.", favHint: "Mit dem Stern auf einer Geräteseite kommen Geräte hierher.",
       favSort: "Sortieren", favSortHint: "Am Griff an die gewünschte Stelle ziehen.", favMove: "{d} verschieben",
       groupDrag: "Zum Verschieben ziehen", moveLeft: "Nach links", moveRight: "Nach rechts", groupsReset: "Ursprüngliche Anordnung",
+      tooOld: "fhempy {v} kennt das noch nicht. Bitte fhempy aktualisieren.",
       allRoomsHint: "Kein Raum ist als echter Raum erkannt, darum stehen hier alle Räume. Das Modul home_organizer trennt echte Räume von technischen.",
       organizerHint: "Der home_organizer führt noch keinen echten Raum, darum stehen hier alle Räume. Dort kannst du Räume als echte Räume markieren.",
       installOrganizer: "home_organizer installieren", openOrganizer: "home_organizer öffnen", hideHint: "Hinweis ausblenden",
@@ -486,6 +487,7 @@
       deleted: "{d} was deleted.", favHint: "The star on a device page brings devices here.",
       favSort: "Sort", favSortHint: "Drag the handle to the place you want.", favMove: "Move {d}",
       groupDrag: "Drag to move", moveLeft: "Move left", moveRight: "Move right", groupsReset: "Original arrangement",
+      tooOld: "fhempy {v} does not know this yet. Please update fhempy.",
       allRoomsHint: "No room is recognised as a real room, so all rooms are listed here. The home_organizer module separates real rooms from technical ones.",
       organizerHint: "The home_organizer lists no real room yet, so all rooms are listed here. Mark your real rooms there.",
       installOrganizer: "Install home_organizer", openOrganizer: "Open home_organizer", hideHint: "Hide hint",
@@ -775,7 +777,10 @@
     });
   }
   function setModule(setName, data) {
-    return cmd("set " + DEV + " " + setName + " " + (typeof data === "string" ? data : b64(data)));
+    return cmd("set " + DEV + " " + setName + " " + (typeof data === "string" ? data : b64(data))).then(function (out) {
+      // FHEM's update brings this script before fhempy itself is updated
+      return /^\s*Command not available for this device/.test(out) ? t("tooOld", { v: VERSION }) : out;
+    });
   }
 
   /* ---------- is FHEM there? ----------
@@ -6903,7 +6908,8 @@
     };
   })();
   /* move the groups: pull the head of one with the mouse, or hold a finger on it
-     and pull. All groups fold to their heads meanwhile, so that the way is short.
+     and pull. On a phone all groups fold to their heads meanwhile, so that the
+     way is short.
      Right click, or a finger that holds and goes up again, offers a menu. */
   function groupSorter(box, redraw) {
     var HOLD = 380, press = null, lift = null, held = false, timer = 0;
@@ -6945,7 +6951,7 @@
           y += o.space;
         });
       });
-      me.node.style.transform = "translate(" + dx + "px," + dy + "px) scale(1.02)";
+      me.node.style.transform = "translate(" + dx + "px," + dy + "px)";
     };
     var start = function () {
       var node = press.head.parentNode, grid = q(".fhth-startgrid", box), page = pageY();
@@ -6954,6 +6960,7 @@
       held = true;
       var before = node.getBoundingClientRect().top, height = grid.offsetHeight;
       grid.classList.add("grouping");
+      if (press.touch && Groups.query.matches) grid.classList.add("folded");
       // the page keeps its height and the head its place under the finger
       grid.style.minHeight = height + "px";
       grid.style.paddingTop = Math.max(0, before - node.getBoundingClientRect().top) + "px";
@@ -6968,7 +6975,8 @@
           return o;
         }) };
       });
-      lift.bottom = lift.top + lift.me.space * qa("[data-group]", grid).length;
+      // the end of the longest column without the lifted group
+      lift.bottom = lift.top + Math.max.apply(null, lift.cols.map(function (c) { return c.list.reduce(function (sum, o) { return sum + (o === lift.me ? 0 : o.space); }, 0); }));
       node.classList.add("lifted");
       if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
       follow();
@@ -6996,7 +7004,7 @@
       setTimeout(function () {
         var top = me.node.getBoundingClientRect().top;
         lift = null;
-        l.grid.classList.remove("grouping");
+        l.grid.classList.remove("grouping", "folded");
         l.grid.style.minHeight = l.grid.style.paddingTop = "";
         me.node.classList.remove("lifted", "landing");
         l.cols.forEach(function (c) { c.list.forEach(function (o) { o.node.style.transform = ""; }); });
