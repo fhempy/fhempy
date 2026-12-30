@@ -1,5 +1,14 @@
 [
  {
+  "id": "energy_manager",
+  "title": "Energy manager",
+  "description": "Runs the wallbox, hot water, pool pump and other devices when the sun shines or power is cheap: finds your inverter and meter, plans ahead with solar forecast and prices, always tells why and what it saved",
+  "category": "energy",
+  "name": "energie",
+  "single": true,
+  "icon": "⚡"
+ },
+ {
   "id": "getting_started",
   "title": "Getting started",
   "description": "Checklist for a new FHEM: language, rooms, find devices, dashboard, notifications, health check, history and backup, each with one button",

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 102 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 103 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -131,6 +131,7 @@ Drag *WHEN*, *AND ONLY IF* and *THEN* blocks together or start from a recipe (li
 | **Timeline**: what happened at home, e.g. during the holidays, as a readable story per day | `define timeline fhempy timeline` · [README](FHEM/bindings/python/fhempy/lib/timeline/README.md) |
 | **Health check**: empty batteries, quiet devices, rule errors and log errors in plain language, with a fix button | `define doctor fhempy doctor` · [README](FHEM/bindings/python/fhempy/lib/doctor/README.md) |
 | **Notification center**: updates and problems of all modules behind one bell | `define notifications fhempy notifications` · [README](FHEM/bindings/python/fhempy/lib/notifications/README.md) |
+| **Energy manager**: runs wallbox, hot water and pool pump when the sun shines or power is cheap, tells why and what it saved | `define energie fhempy energy_manager` · [README](FHEM/bindings/python/fhempy/lib/energy_manager/README.md) |
 | **Appliances**: washing machine, dryer and dishwasher on a metering plug, learns the programs and tells time left and when they are done | `define washer fhempy appliance_monitor <plug> washer` · [README](FHEM/bindings/python/fhempy/lib/appliance_monitor/README.md) |
 | **Habits**: learns what you switch by hand and suggests it as automation after 3 times in a row | `define habits fhempy habits` · [README](FHEM/bindings/python/fhempy/lib/habits/README.md) |
 | **Rooms**: sets up the rooms of the home and keeps technical groups (Zigbee, Logs) apart | `define rooms fhempy home_organizer` · [README](FHEM/bindings/python/fhempy/lib/home_organizer/README.md) |
@@ -149,12 +150,13 @@ Drag *WHEN*, *AND ONLY IF* and *THEN* blocks together or start from a recipe (li
 Click a category to see its modules. Each module's README explains its options, its Python libraries are installed automatically on first use.
 
 <details>
-<summary><b>☀️ Energy & solar</b> (10)</summary>
+<summary><b>☀️ Energy & solar</b> (11)</summary>
 
 |Module | Description|
 |-------|------------|
 |[alphaesscloud](FHEM/bindings/python/fhempy/lib/alphaesscloud/)|Alpha ESS inverter cloud integration|
 |[energie_gv_at](FHEM/bindings/python/fhempy/lib/energie_gv_at/)|Retrieve current Austrian energy status|
+|[energy_manager](FHEM/bindings/python/fhempy/lib/energy_manager/README.md)|Runs wallbox, hot water, pool pump and other devices with solar surplus or cheap power: finds inverter and meter, plans with forecast and prices, tells why and what it saved|
 |[fusionsolar](FHEM/bindings/python/fhempy/lib/fusionsolar/README.md)|Retrieve data from FusionSolar|
 |[goodwe](FHEM/bindings/python/fhempy/lib/goodwe/)|Get data from GoodWe inverters|
 |[huawei_modbus](FHEM/bindings/python/fhempy/lib/huawei_modbus/)|Retrieve data from Huawei inverters|

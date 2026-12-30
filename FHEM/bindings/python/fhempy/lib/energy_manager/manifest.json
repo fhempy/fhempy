@@ -1,0 +1,17 @@
+{
+  "requirements": [],
+  "worker": {
+    "with": [
+      "timeline"
+    ]
+  },
+  "installer": {
+    "title": "Energy manager",
+    "description": "Runs the wallbox, hot water, pool pump and other devices when the sun shines or power is cheap: finds your inverter and meter, plans ahead with solar forecast and prices, always tells why and what it saved",
+    "category": "energy",
+    "order": 0,
+    "name": "energie",
+    "single": true,
+    "icon": "⚡"
+  }
+}
