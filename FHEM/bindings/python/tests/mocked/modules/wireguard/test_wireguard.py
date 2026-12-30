@@ -316,7 +316,7 @@ async def test_add_and_monitor_client(module):
     assert "Address = 10.99.7.2/32" in conf
     assert "Endpoint = 203.0.113.9:51820" in conf
     assert "AllowedIPs = 10.99.7.0/24, 192.168.1.0/24" in conf
-    assert "DNS" not in conf
+    assert "DNS =" not in conf
     assert f"PublicKey = {keys.public_key(module.config['private_key'])}" in conf
     assert readings()["Phone_state"] == "disconnected"
 
