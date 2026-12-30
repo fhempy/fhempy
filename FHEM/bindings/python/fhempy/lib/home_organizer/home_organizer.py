@@ -331,8 +331,10 @@ class home_organizer(generic.FhemModule):
                     "help": "Rooms, technical groups and devices without room as JSON.",
                 },
                 "values": {
-                    "args": [],
-                    "help": "Current values of the devices as JSON (used by the page).",
+                    "args": ["devices"],
+                    "params": {"devices": {"default": "", "optional": True}},
+                    "help": "Current values of all or of these devices as JSON"
+                    " (used by the page).",
                 },
                 "page": {"args": [], "help": "The page (used by FHEMWEB)."},
                 "reply": {
@@ -797,11 +799,12 @@ class home_organizer(generic.FhemModule):
         await self.update()
         return ""
 
-    async def live_values(self):
+    async def live_values(self, only=()):
         names = [
             name
             for name, info in self.infos.items()
-            if classify.is_home_device(info, self.gateways)
+            if (not only or name in only)
+            and classify.is_home_device(info, self.gateways)
         ]
         found = await live.read(self.hash, names)
         values = {}
@@ -813,7 +816,11 @@ class home_organizer(generic.FhemModule):
         return dumps({"values": values})
 
     async def get_values(self, hash, params):
-        return await self._answers.get("values", self.live_values)
+        # the page asks for single devices as soon as FHEM reports a change
+        only = params.get("devices", "")
+        return await self._answers.get(
+            f"values {only}", functools.partial(self.live_values, _names(only))
+        )
 
     async def get_overview(self, hash, params):
         # reading all devices takes longer than FHEM waits in large setups

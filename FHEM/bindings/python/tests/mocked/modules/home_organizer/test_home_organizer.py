@@ -319,6 +319,8 @@ async def test_module(mocker, tmp_path, monkeypatch):
     # current values and identify
     values = json.loads(await module.get_values(hash, {}))["values"]
     assert values["ku_Decke"] == {"on": True} and "Rule1" not in values
+    only = json.loads(await module.get_values(hash, {"devices": "ku_Decke,nope"}))
+    assert only == {"values": {"ku_Decke": {"on": True}}}
     mocker.patch.object(live, "identify_commands", lambda info: [("off", 0), ("on", 0)])
     answer = json.loads(
         await module.set_apply(hash, {"data": token({"identify": "ku_Decke"})})

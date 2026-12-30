@@ -2,7 +2,7 @@
    visible on the right (at the bottom on a phone). Tap one or many devices,
    tap the room, done. The page changes at once and saves in the background,
    everything can be taken back. */
-/* global FW_cmd, FW_root, fhempyPageApi, $ */
+/* global FW_cmd, FW_longpoll, FW_pollConn, FW_root, FW_widgets, fhempyPageApi, $ */
 function fhempyRooms(device) {
   "use strict";
   // every text as [German, English]
@@ -267,6 +267,8 @@ function fhempyRooms(device) {
       if (entry.undo) data = clone(entry.undo.before);
       else { entry.before = clone(data); entry.ops.forEach(change); }
     });
+    known = {};
+    allDevices().forEach(function (d) { known[d.id] = true; });
     if (S.view === "room" && !roomOf(S.room)) S.view = "open";
     render();
   }
@@ -281,7 +283,74 @@ function fhempyRooms(device) {
       valuesTime = Date.now();
       if (!answer.values) return;
       values = answer.values;
-      root.find(".ho-dev[data-dev]").each(function () { $(this).find(".ho-val").text(valueText($(this).attr("data-dev"))); });
+      valuesChanged();
+    });
+  }
+  function valuesChanged(ids) {
+    root.find(".ho-dev[data-dev]").each(function () {
+      var id = $(this).attr("data-dev");
+      if (ids && ids.indexOf(id) < 0) return;
+      $(this).removeClass("on warn").addClass(stateClass(id)).find(".ho-val").text(valueText(id));
+    });
+  }
+  // the colour of the symbol, as in the rooms of Fresh UI
+  function stateClass(id) {
+    var all = values[id] || {};
+    return all.on || all.playing ? "on" : all.closed === false || all.alarm === true ? "warn" : "";
+  }
+
+  // --- changes of the devices, as soon as FHEM reports them ------------------
+  // Somebody switches a lamp or opens a window to see which device it is.
+  var known = {}, changedIds = {}, changesAsked = false, seen = {};
+  // a change of these is something somebody did, not a measured value
+  var ACTIONS_SEEN = ["on", "level", "closed", "tilted", "occupied", "position", "alarm", "locked", "playing"];
+
+  function listen() {
+    if (freshUi()) window.freshUiLive(device);
+    else {
+      document.body.setAttribute("longpollfilter", ".*");
+      if (window.FW_pollConn) {
+        // FHEMWEB would report the end of the old connection as an error
+        FW_pollConn.onclose = FW_pollConn.onerror = FW_pollConn.onmessage = FW_pollConn.onreadystatechange = null;
+        FW_longpoll();
+      }
+    }
+    FW_widgets.fhempyRooms = { updateDevs: function (lines) { if (document.contains(root[0])) heard(lines); } };
+  }
+  // lines of FHEMWEB: [device or device-reading, value, html]
+  function heard(lines) {
+    lines.forEach(function (line) {
+      var key = String(line[0]), id = key.split("-")[0];
+      if (!known[id] || /-ts$/.test(key) || seen[key] === line[1]) return;
+      seen[key] = line[1];
+      changedIds[id] = true;
+    });
+    askChanged();
+  }
+  function askChanged() {
+    var ids = Object.keys(changedIds);
+    if (changesAsked || document.hidden || !ids.length) return;
+    changesAsked = true;
+    // a scene switches many at once
+    ids = ids.slice(0, 40);
+    ids.forEach(function (id) { delete changedIds[id]; });
+    api.call("get " + device + " values " + ids.join(","), function (answer) {
+      // sensors report all the time, FHEM is asked at most twice a second
+      setTimeout(function () { changesAsked = false; askChanged(); }, 500);
+      if (!answer.values) return;
+      var acted = ids.filter(function (id) {
+        var old = values[id], now = answer.values[id];
+        if (now) values[id] = now; else delete values[id];
+        return old && now && ACTIONS_SEEN.some(function (k) { return old[k] !== undefined && old[k] !== now[k]; });
+      });
+      valuesChanged(ids);
+      acted.forEach(function (id) {
+        var box = $(tileOf(id)).removeClass("acted");
+        if (!box.length) return;
+        void box[0].offsetWidth; // starts the animation again
+        box.addClass("acted");
+        setTimeout(function () { box.removeClass("acted"); }, 4000);
+      });
     });
   }
   function num(v, unit) {
@@ -401,8 +470,9 @@ function fhempyRooms(device) {
       ".ho-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:6px}" +
       ".ho-dev{position:relative;display:flex;align-items:center;gap:9px;min-height:46px;padding:5px 10px;border-radius:10px;border:1px solid var(--c-line);background:var(--c-card);cursor:pointer;user-select:none;-webkit-user-select:none;min-width:0}" +
       ".ho-dev:hover{border-color:var(--c-ac)}.ho-dev.sel{background:var(--c-soft);color:var(--c-onsoft);border-color:var(--c-ac);box-shadow:inset 0 0 0 1px var(--c-ac)}" +
-      ".ho-i{width:20px;height:20px;flex:0 0 auto;display:inline-block;vertical-align:middle}#fhempyRooms .ho-i,#fhempyRooms .ho-i *{fill:currentColor}.ho-b .ho-i{width:18px;height:18px;margin:-3px 4px 0 0}.ho-ic{flex:0 0 24px;height:24px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--c-mu)}.ho-own{display:flex;color:inherit}.ho-own>svg,.ho-own>img,#fhempyRooms .ho-own .i{width:20px;height:20px;margin:0}.ho-ic>.ho-i{display:none}.ho-dev.sel .ho-ic{background:var(--c-ac);color:var(--c-onac)}.ho-dev.sel .ho-own{display:none}.ho-dev.sel .ho-ic>.ho-i{display:block;width:18px;height:18px}" +
+      ".ho-i{width:20px;height:20px;flex:0 0 auto;display:inline-block;vertical-align:middle}#fhempyRooms .ho-i,#fhempyRooms .ho-i *{fill:currentColor}.ho-b .ho-i{width:18px;height:18px;margin:-3px 4px 0 0}.ho-ic{flex:0 0 24px;height:24px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--c-mu)}.ho-own{display:flex;color:inherit}.ho-own>svg,.ho-own>img,#fhempyRooms .ho-own .i{width:20px;height:20px;margin:0}.ho-ic>.ho-i{display:none}.ho-dev.on .ho-ic{color:var(--lit,#b26a00)}.ho-dev.warn .ho-ic{color:var(--warn,#b0400c)}.ho-ic{position:relative}.ho-dev.sel .ho-ic>.ho-i{display:block;position:absolute;right:-6px;bottom:-5px;width:16px;height:16px;border-radius:8px;background:var(--c-ac);color:var(--c-onac)}" +
       ".ho-tx{flex:1;min-width:0}.ho-tx b,.ho-tx i{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ho-tx b{font-weight:600}.ho-tx i{font-style:normal;font-size:var(--fs-s,12px);color:var(--c-mu)}" +
+      ".ho-dev.acted{animation:hoActed 4s ease-out}@keyframes hoActed{0%,60%{background:var(--c-soft);border-color:var(--c-ac);box-shadow:0 0 0 2px var(--c-ac)}}" +
       ".ho-val{color:var(--c-tx);font-weight:600}.ho-val:not(:empty)::after{content:' · ';font-weight:400}.ho-dev.show{animation:hoShow .6s ease-in-out infinite alternate}@keyframes hoShow{to{background:var(--c-soft);border-color:var(--c-ac)}}" +
       "#fhempyRooms .ho-x+.ho-x{margin-left:-6px}#fhempyRooms .ho-x{display:inline-flex;align-items:center;justify-content:center;flex:0 0 28px;height:28px;border:0;border-radius:14px;background:transparent;color:var(--c-mu);padding:0}#fhempyRooms .ho-x:hover{background:var(--c-line)}" +
       ".ho-sug{display:grid;grid-template-columns:190px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--c-line);align-items:start}#fhempyRooms .ho-sug>.ho-b{width:100%;height:46px;border-radius:10px;color:var(--c-ac)}#fhempyRooms .ho-sug>.ho-b:hover{background:var(--c-soft);color:var(--c-onsoft)}" +
@@ -498,7 +568,7 @@ function fhempyRooms(device) {
     var info = [plain(d.id) === plain(d.name) ? "" : d.id].concat(d.groups || []);
     if (S.view === "all" && d.inRooms && d.inRooms.length > 1) info = d.inRooms;
     info = info.filter(Boolean).join(" · ") || d.type;
-    return '<div class="ho-dev' + (S.picked[d.id] ? " sel" : "") + '" role="checkbox" tabindex="0" aria-checked="' + !!S.picked[d.id] + '" draggable="true"' + attr("dev", d.id) +
+    return '<div class="ho-dev ' + stateClass(d.id) + (S.picked[d.id] ? " sel" : "") + '" role="checkbox" tabindex="0" aria-checked="' + !!S.picked[d.id] + '" draggable="true"' + attr("dev", d.id) +
       ' title="' + esc(d.name + "\n" + d.id + " · " + d.type + ((d.groups || []).length ? "\n" + d.groups.join(", ") : "") + (extra ? "\n→ " + d.suggestion + ": " + t(d.why, null, "why") : "")) + '">' +
       '<span class="ho-ic">' + '<span class="ho-own"' + attr("kind", d.kind) + ">" + devIcon(d.id, d.kind) + "</span>" + icon("check") + '</span><span class="ho-tx"><b>' + esc(d.name) + '</b><i><span class="ho-val">' + esc(valueText(d.id)) + "</span>" + esc(info) + "</i></span>" +
       (d.identify ? button("identify", icon("identify"), "ho-x", attr("id", d.id) + attr("how", d.identify) + ' title="' + esc(t("identify")) + '" aria-label="' + esc(t("identify")) + '"') : "") + (extra || "") + "</div>";
@@ -782,7 +852,7 @@ function fhempyRooms(device) {
     root.on("drop", ".ho-room", function (e) { e.preventDefault(); if (pickedIds().length) assign($(this).attr("data-room")); });
     document.addEventListener("keydown", keys, true);
     document.addEventListener("freshUiDevices", function (e) { if (document.contains(root[0])) iconsChanged(e.detail); });
-    $(document).off(".fhempyRooms").on("visibilitychange.fhempyRooms", function () { if (document.contains(root[0])) loadValues(); });
+    $(document).off(".fhempyRooms").on("visibilitychange.fhempyRooms", function () { if (document.contains(root[0])) { loadValues(); askChanged(); } });
   }
 
   css();
@@ -791,6 +861,6 @@ function fhempyRooms(device) {
     if (answer.lang) api.lang = answer.lang;
     if (answer.rooms && answer.no_room) { frame(); bind(); }
     receive(answer);
-    if (data) { loadValues(true); loadIcons(); }
+    if (data) { loadValues(true); loadIcons(); listen(); }
   });
 }

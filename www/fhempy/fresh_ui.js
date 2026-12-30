@@ -1436,6 +1436,7 @@
   }
   /* live values for all rooms of the home, so every page is up to date when it opens */
   function homeFilter() {
+    if (S.detail && S.detail === S.live) return ".*"; // its page shows devices of all rooms and without one
     var safe = function (r) { return r.replace(/[^A-Za-z0-9_]+/g, ".+"); };
     var rooms = homeRooms();
     if (!rooms.length) rooms = S.rooms;
@@ -2185,7 +2186,12 @@
   function devIcon(dev, cls) {
     return (/^(switch|generic|sensor|embed|automation)$/.test(dev.kind) ? FhemIcons.html(dev.A.icon, cls) : FhemIcons.own(dev.A.icon, cls)) || ic(iconOf(dev), cls);
   }
-  // for the room organizer, "" as long as the device isn't loaded
+  // for the room organizer: changes of all devices while its page is open
+  window.freshUiLive = function (name) {
+    S.live = name;
+    if (S.detail === name && S.filter) listen(homeFilter());
+  };
+  // "" as long as the device isn't loaded
   window.freshUiDevIcon = function (name) { return S.devices[name] ? devIcon(S.devices[name]) : ""; };
 
   /* ---------- devStateIcon ----------
