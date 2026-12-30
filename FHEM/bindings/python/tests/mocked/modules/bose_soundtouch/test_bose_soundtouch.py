@@ -765,6 +765,8 @@ async def test_soundbar_commands_of_bosest(speaker):
     module, hash = await define(free_tcp_port())
     try:
         await wait_for(lambda: reading("balance") == 3)
+        # the commands are offered a moment after the first readings
+        await wait_for(lambda: "bass" in module._conf_set)
         assert (reading("bass"), reading("treble")) == (2, -1)
         assert reading("dialog") == "off"
 
