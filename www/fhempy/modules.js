@@ -268,7 +268,9 @@
   function matches(m) {
     var s = view.search.toLowerCase();
     if (!s) return true;
-    return (m.id + " " + m.title + " " + m.description).toLowerCase().indexOf(s) >= 0;
+    /* the titles are English, the category is found in the language of the user */
+    var cat = t(byCat[m.category] ? m.category : "tools");
+    return (m.id + " " + m.title + " " + m.description + " " + cat).toLowerCase().indexOf(s) >= 0;
   }
 
   function parseDate(d) {
