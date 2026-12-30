@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "a4f8f8861b"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "e13ddf465f";
+  var CSS_HASH = "407f1e47c4";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -909,6 +909,7 @@
   /* the readings behind the quick commands: is the switch on? */
   function webReadings(A) { return String(A.webCmd || "").split(":").map(function (c) { return c.trim().split(" ")[0]; }).filter(function (k) { return k && LEAN_R.indexOf(k) < 0; }); }
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
+  LEAN_R.push("room_groups"); // of the fresh_ui device: order of the groups in the rooms
   keepReading(S.tiles.inside);
   keepReading(S.tiles.outside);
   var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE", "currentlogfile"];
@@ -4227,6 +4228,102 @@
       return x === y ? byName(a.title, b.title) : x - y;
     });
   }
+  /* own order of the groups in each room, moved by hand: { room: { "3": lanes,
+     "2": lanes, "1": [groups] } }, one for each number of columns. Several
+     columns: [above, column, column, ..., below], groups over the whole width
+     stand above or below. Without an order of its own a number of columns takes
+     the groups one after the other as in the one with more columns. */
+  var RoomGroups = (function () {
+    var raw = "", all = {}, waiting = 0, saving = Promise.resolve();
+    var FROM = { 1: ["1", "3", "2"], 2: ["2", "3"], 3: ["3", "2"] };
+    var reading = function () { return (S.devices[DEV] || { R: {} }).R.room_groups; };
+    var known = function () {
+      var now = reading(), v = now ? now.v : "";
+      if (waiting || v === raw) return all;
+      raw = v;
+      try { all = JSON.parse(v || "{}") || {}; } catch (e) { all = {}; }
+      return all;
+    };
+    var of = function (room) { return Object.prototype.hasOwnProperty.call(known(), room) ? known()[room] : {}; };
+    var keep = function (room, value) {
+      if (Object.keys(value).length) all[room] = value; else delete all[room];
+      // also for the next page, drawn from the memory of the browser
+      raw = JSON.stringify(all);
+      if (S.devices[DEV]) S.devices[DEV].R.room_groups = { v: raw, t: "" };
+      House.save();
+    };
+    var store = function (room, value, redraw) {
+      var old = of(room);
+      waiting++;
+      keep(room, value);
+      var undo = function (why) {
+        // not if something newer is on its way
+        if (all[room] === value || !all[room]) { keep(room, old); redraw(); }
+        toast(why, true);
+      };
+      saving = saving.then(function () { return setModule("roomgroups", { room: room, groups: value }); }).then(function (out) {
+        waiting--;
+        out = String(out || "").trim();
+        if (out) undo(out);
+      }, function (e) { waiting--; undo(whyText(e)); });
+      return saving;
+    };
+    var has = function (room) { return Object.keys(of(room)).length > 0; };
+    return {
+      has: has,
+      own: function (room, n) { return n > 1 && of(room)[n] || null; },
+      /* all groups one after the other */
+      sorted: function (room, n, list) {
+        var mine = of(room), from = FROM[n].filter(function (k) { return mine[k]; })[0];
+        if (!from) return list;
+        var order = [].concat.apply([], mine[from]), at = function (s) { var i = order.indexOf(s.key); return i < 0 ? order.length + list.indexOf(s) : i; };
+        return list.map(function (s) { return [at(s), s]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; });
+      },
+      /* the groups in their columns; new ones go to the shortest column */
+      columns: function (lanes, list, isWide) {
+        var out = lanes.map(function () { return []; }), last = lanes.length - 1, rows = lanes.map(function () { return 0; }), rest = [];
+        var put = function (s, l) { out[l].push(s); rows[l] += s.devs.length + 2; };
+        var by = {};
+        list.forEach(function (s) { by[s.key] = s; });
+        lanes.forEach(function (keys, l) {
+          keys.forEach(function (k) {
+            var s = by[k];
+            if (!s || isWide(s) !== (l === 0 || l === last)) return;
+            delete by[k];
+            put(s, l);
+          });
+        });
+        list.forEach(function (s) { if (by[s.key] === s) rest.push(s); });
+        rest.forEach(function (s) {
+          var to = 1;
+          for (var l = 2; l < last; l++) if (rows[l] < rows[to]) to = l;
+          put(s, isWide(s) ? last : to);
+        });
+        return out;
+      },
+      set: function (room, n, lanes, redraw) {
+        var value = Object.assign({}, of(room)), shown = [].concat.apply([], lanes);
+        // groups which are not shown now keep their column
+        (value[n] || []).forEach(function (keys, l) { keys.forEach(function (k) { if (shown.indexOf(k) < 0 && lanes[l]) lanes[l].push(k); }); });
+        value[n] = lanes;
+        store(room, value, redraw);
+      },
+      changed: function (room, n) { var mine = of(room); return n > 1 ? !!(mine[2] || mine[3]) : !!mine[1]; },
+      reset: function (room, n, redraw) {
+        var value = Object.assign({}, of(room));
+        if (n > 1) { delete value[2]; delete value[3]; } else delete value[1];
+        store(room, value, redraw);
+      },
+      clear: function (room) { return has(room) ? store(room, {}, function () { return null; }) : Promise.resolve(); }
+    };
+  })();
+  function isWide(s) { return s.devs.some(function (d) { return Plots.is(d) || S.embeds[d.name]; }); }
+  /* how many columns the compact view has: columns of .fhth-rows in fresh_ui.css */
+  function columnCount(secBox) {
+    if (viewMode() !== "rows") return 1;
+    var phone = phoneQuery.matches, fit = Math.floor((secBox.clientWidth + 14) / ((phone ? 340 : 330) + 14));
+    return Math.max(1, Math.min(phone ? 2 : 3, fit));
+  }
   function rowSections(devs, groupOrder) {
     var groups = {}, list = [];
     devs.forEach(function (d) {
@@ -4301,7 +4398,7 @@
       if (S.embeds[d.name]) return '<div data-keep="1" data-dev="' + esc(d.name) + '" data-embed="1"></div>';
       return rows ? rowHtml(d) : cardHtml(d);
     }).join("") + "</div>";
-    return '<section class="fhth-section' + (embeds ? " wide" : "") + '" data-key="' + esc(s.key) + '" data-title="' + esc(s.title) + '" data-auto="' + (s.auto ? "1" : "") + '"><div class="fhth-sechead"><span class="fhth-grip">' + ic("grip-vertical", "sm") + "</span>" + ic(s.icon) +
+    return '<section class="fhth-section' + (embeds ? " wide" : "") + '" data-key="' + esc(s.key) + '" data-title="' + esc(s.title) + '" data-auto="' + (s.auto ? "1" : "") + '"><div class="fhth-sechead"' + (mouse() ? ' title="' + esc(t("groupDrag")) + '"' : "") + '><span class="fhth-grip">' + ic("grip-vertical", "sm") + "</span>" + ic(s.icon) +
       "<h2>" + esc(s.title) + '</h2><span class="sum">' + sumHtml(s.devs) + '</span>' + head + '<span class="fhth-zoomslot" data-keep="1"></span></div>' + body + foot + "</section>";
   }
   function mouse() { return !!window.matchMedia && window.matchMedia("(hover:hover) and (pointer:fine)").matches; }
@@ -4442,11 +4539,22 @@
       find.addEventListener("input", search);
       find.addEventListener("keydown", function (e) { if (e.key === "Escape" && find.value) { e.stopPropagation(); find.value = ""; search(); } });
     }
+    var mover = null, cols = 0;
     var htmlNow = function () {
-      var view = viewMode();
-      return (view === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder)).map(function (s) { return sectionHtml(s, view, room, box.classList.contains("arranging") || !!wanted.length); }).join("");
+      var view = viewMode(), arranging = box.classList.contains("arranging"), list = view === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder), lanes = null;
+      var html = function (part) { return part.map(function (s) { return sectionHtml(s, view, room, arranging || !!wanted.length); }).join(""); };
+      if (RoomGroups.has(room)) {
+        cols = columnCount(secBox);
+        lanes = !arranging && RoomGroups.own(room, cols);
+        list = RoomGroups.sorted(room, cols, list);
+      }
+      secBox.classList.toggle("own", !!lanes);
+      if (!lanes) return html(list);
+      lanes = RoomGroups.columns(lanes, list, isWide);
+      return html(lanes[0]) + '<div class="fhth-cols" data-key="|">' + lanes.slice(1, -1).map(function (lane) { return "<div>" + html(lane) + "</div>"; }).join("") + "</div>" + html(lanes[lanes.length - 1]);
     };
     var draw = function () {
+      if (mover && mover.busy()) return; // drawn when the group has landed
       secBox.classList.toggle("fhth-rows", viewMode() === "rows");
       redrawInto(slot, scenesRow(devs));
       redrawInto(secBox, htmlNow());
@@ -4486,6 +4594,13 @@
     var byName = {};
     devs.forEach(function (d) { byName[d.name] = d; });
     arrangeRoom(box, secBox, room, byName, draw);
+    mover = roomSorter(box, secBox, room, draw);
+    // other columns in a smaller window
+    var resized = function () {
+      if (!box.isConnected) window.removeEventListener("resize", resized);
+      else if (cols && RoomGroups.has(room) && columnCount(secBox) !== cols) draw();
+    };
+    window.addEventListener("resize", resized);
     box.addEventListener("click", function (e) {
       if (box.classList.contains("arranging")) return;
       var sc = e.target.closest("[data-scene]"), b = e.target.closest("[data-sact], [data-sall]");
@@ -4526,6 +4641,62 @@
     House.save();
   }
 
+  /* move the groups of a room, see groupSorter */
+  function roomSorter(box, secBox, room, draw) {
+    var keyOf = function (n) { return n.getAttribute("data-key"); }, wide = function (n) { return n.classList.contains("wide"); };
+    var sections = function (at) { return qa(":scope > .fhth-section", at); };
+    /* the groups as they stand now: one list or above, columns, below */
+    var zones = function () {
+      var n = columnCount(secBox), block = q(":scope > .fhth-cols", secBox), list = sections(secBox);
+      if (n === 1) return { n: 1, lanes: [list] };
+      if (block) return { n: n, block: block, lanes: [list.filter(function (s) { return s.compareDocumentPosition(block) & 4; })].concat(qa(":scope > div", block).map(sections), [list.filter(function (s) { return s.compareDocumentPosition(block) & 2; })]) };
+      // balanced by the browser: each group stays in the column where it is
+      var lanes = [], left = secBox.getBoundingClientRect().left, step = (secBox.clientWidth + 14) / n, seen = false;
+      for (var i = 0; i < n + 2; i++) lanes.push([]);
+      list.forEach(function (s) {
+        if (!wide(s)) seen = true;
+        lanes[wide(s) ? (seen ? n + 1 : 0) : 1 + Math.max(0, Math.min(n - 1, Math.round((s.getBoundingClientRect().left - left) / step)))].push(s);
+      });
+      return { n: n, lanes: lanes };
+    };
+    return groupSorter(secBox, draw, {
+      head: ".fhth-section > .fhth-sechead",
+      idOf: keyOf,
+      grid: function () { return secBox; },
+      off: function () { return box.classList.contains("arranging") || box.classList.contains("sifting"); },
+      begin: function () {
+        var z = zones();
+        if (z.n === 1 || z.block) return;
+        // the same picture with real columns, the nodes stay: a finger is on one
+        var block = el("div", { "class": "fhth-cols", "data-key": "|" });
+        secBox.insertBefore(block, z.lanes[z.n + 1][0] || null);
+        z.lanes.slice(1, -1).forEach(function (lane) {
+          var col = el("div");
+          block.appendChild(col);
+          lane.forEach(function (s) { col.appendChild(s); });
+        });
+        z.lanes[0].forEach(function (s) { secBox.insertBefore(s, block); });
+        secBox.classList.add("own");
+      },
+      lanes: function (node) {
+        var z = zones(), last = z.lanes.length - 1;
+        if (z.n === 1) return [{ node: secBox, list: z.lanes[0] }];
+        // over the whole width: above or below the columns
+        if (wide(node)) return [{ node: secBox, list: z.lanes[0].concat(z.block || [], z.lanes[last]) }];
+        return z.lanes.slice(1, -1).map(function (list, i) { return { node: z.block ? z.block.children[i] : secBox, list: list }; });
+      },
+      after: function (node) { var z = zones(); return z.n === 1 || wide(node) ? [] : z.lanes[z.n + 1]; },
+      place: function (node, lane, next) {
+        var z = zones(), to = z.n === 1 ? 0 : lane + 1, lanes = z.lanes.map(function (l) { return l.filter(function (s) { return s !== node; }); });
+        if (z.n > 1 && wide(node)) to = next && (next === z.block || lanes[0].indexOf(next) >= 0) ? 0 : z.n + 1;
+        var at = next ? lanes[to].indexOf(next) : -1;
+        lanes[to].splice(at < 0 ? lanes[to].length : at, 0, node);
+        RoomGroups.set(room, z.n, lanes.map(function (l) { return l.map(keyOf); }), draw);
+      },
+      changed: function () { return RoomGroups.changed(room, columnCount(secBox)); },
+      reset: function () { RoomGroups.reset(room, columnCount(secBox), draw); }
+    });
+  }
   /* ---------- arrange a room ----------
      Drag cards inside and between sections and drag whole sections, all in
      Fresh UI. Stored the FHEM way, so the classic view shows the same order:
@@ -4593,6 +4764,8 @@
             try { return !new RegExp("^" + r + "$").test(room); } catch (e) { return true; }
           });
           cmds.push("attr " + S.web + " column " + fhemArg(parts.concat([mine]).join(" ")));
+          // the order from here counts, not the one of moved groups
+          return RoomGroups.clear(room);
         });
       }
       return column.then(function () {
@@ -6907,76 +7080,97 @@
       reset: function (redraw) { store(original(), redraw); }
     };
   })();
-  /* move the groups: pull the head of one with the mouse, or hold a finger on it
-     and pull. On a phone all groups fold to their heads meanwhile, so that the
-     way is short.
-     Right click, or a finger that holds and goes up again, offers a menu. */
-  function groupSorter(box, redraw) {
+  /* move the groups of the start page or of a room: pull the head of one with
+     the mouse, or hold a finger on it and pull. On a phone all groups fold to
+     their heads meanwhile, so that the way is short.
+     Right click, or a finger that holds and goes up again, offers a menu.
+     o: head     selector of the heads
+        idOf     name of a group
+        grid     what holds the groups
+        lanes    the columns a group can go to: [{ node, list: [groups] }]
+        after    groups below the columns, they follow when these grow
+        begin    called before a group is lifted
+        place    puts a group into a lane in front of another one (or to the end)
+        changed, reset   is there an own order, back to the original one
+        off      nothing can be moved now */
+  function groupSorter(box, redraw, o) {
     var HOLD = 380, press = null, lift = null, held = false, timer = 0;
-    var headAt = function (e) { var h = e.target.closest && e.target.closest("[data-group] > header"); return h && !e.target.closest("button, a") ? h : null; };
-    var idOf = function (g) { return g.getAttribute("data-group"); };
-    var shown = function () { return qa(".fhth-startgrid > div", box).map(function (col) { return qa(":scope > [data-group]", col); }); };
-    var find = function (id) { return q('[data-group="' + id + '"]', box); };
+    var headAt = function (e) { var h = !(o.off && o.off()) && e.target.closest && e.target.closest(o.head); return h && !e.target.closest("button, a, .fhth-zoomslot") ? h : null; };
+    var find = function (id) { return qa(o.head, box).map(function (h) { return h.parentNode; }).filter(function (g) { return o.idOf(g) === id; })[0]; };
     var letGo = function () { clearTimeout(timer); press = null; };
     var menu = function (id, x, y) {
-      var cols = shown().map(function (c) { return c.map(idOf); }), items = [], at = { top: y, bottom: y, right: x + 160 };
-      var col = cols.findIndex(function (c) { return c.indexOf(id) >= 0; });
+      var node = find(id);
+      if (S.simple || !node) return;
+      var lanes = o.lanes(node), items = [], at = { top: y, bottom: y, right: x + 160 };
+      var col = lanes.findIndex(function (c) { return c.list.indexOf(node) >= 0; });
       if (col < 0) return;
-      var list = cols[col], i = list.indexOf(id), other = 1 - col;
-      if (S.simple) return;
-      var add = function (icon, label, to, next) { items.push({ icon: icon, label: t(label), fn: function () { Groups.place(id, to, next, redraw); redraw(); find(id).scrollIntoView({ block: "nearest" }); } }); };
+      var list = lanes[col].list, i = list.indexOf(node);
+      var add = function (icon, label, to, next) { items.push({ icon: icon, label: t(label), fn: function () { o.place(node, to, next); redraw(); find(id).scrollIntoView({ block: "nearest" }); } }); };
       if (i > 0) add("arrow-up", "moveUp", col, list[i - 1]);
       if (i < list.length - 1) add("arrow-down", "moveDown", col, list[i + 2]);
-      if (cols.length > 1) add(col ? "arrow-left" : "arrow-right", col ? "moveLeft" : "moveRight", other, cols[other][i]);
-      if (Groups.changed()) items.push({ icon: "rotate-ccw", label: t("groupsReset"), fn: function () { Groups.reset(redraw); redraw(); } });
+      if (col > 0) add("arrow-left", "moveLeft", col - 1, lanes[col - 1].list[i]);
+      if (col < lanes.length - 1) add("arrow-right", "moveRight", col + 1, lanes[col + 1].list[i]);
+      if (o.changed()) items.push({ icon: "rotate-ccw", label: t("groupsReset"), fn: function () { o.reset(); redraw(); } });
       if (items.length) popMenu({ getBoundingClientRect: function () { return at; } }, items);
     };
-    var shift = function (o, x, y) { o.node.style.transform = x || y ? "translate(" + x + "px," + y + "px)" : ""; };
+    var shift = function (g, x, y) { g.node.style.transform = x || y ? "translate(" + x + "px," + y + "px)" : ""; };
+    var height = function (list) { return list.reduce(function (sum, g) { return sum + (g === lift.me ? 0 : g.space); }, 0); };
     /* the lifted group follows the finger, the others make room */
     var follow = function () {
-      var me = lift.me, cols = lift.cols, last = cols[cols.length - 1];
-      var dx = Math.max(cols[0].left - me.left, Math.min(last.left - me.left, lift.x - lift.x0));
+      var me = lift.me, lanes = lift.lanes, far = Infinity, ends = [];
+      var dx = Math.max(lanes[0].left - me.left, Math.min(lanes[lanes.length - 1].left - me.left, lift.x - lift.x0));
       var dy = Math.max(lift.top - me.top, Math.min(lift.bottom - me.top, lift.y - lift.y0 + pageY() - lift.page));
-      lift.col = cols.length > 1 && lift.x > (cols[0].left + cols[0].width + last.left) / 2 ? 1 : 0;
-      cols.forEach(function (col, c) {
-        var y = lift.top, others = col.list.filter(function (o) { return o !== me; }), to = others.length;
+      lanes.forEach(function (lane, c) {
+        var way = Math.abs(lift.x - lane.left - lane.width / 2);
+        if (way < far) { far = way; lift.col = c; }
+      });
+      lanes.forEach(function (lane, c) {
+        var y = lane.top, others = lane.list.filter(function (g) { return g !== me; }), to = others.length;
         if (c === lift.col) {
           var free = y;
-          to = others.filter(function (o) { var before = me.top + dy > free + o.space / 2; free += o.space; return before; }).length;
+          to = others.filter(function (g) { var before = me.top + dy > free + g.space / 2; free += g.space; return before; }).length;
           lift.to = to;
         }
-        others.forEach(function (o, i) {
+        others.forEach(function (g, i) {
           if (c === lift.col && i === to) y += me.space;
-          shift(o, 0, y - o.top);
-          y += o.space;
+          shift(g, 0, y - g.top);
+          y += g.space;
         });
+        ends.push(lane.top + height(lane.list) + (c === lift.col ? me.space : 0));
       });
+      lift.after.forEach(function (g) { shift(g, 0, Math.max.apply(null, ends) - lift.end); });
       me.node.style.transform = "translate(" + dx + "px," + dy + "px)";
     };
     var start = function () {
-      var node = press.head.parentNode, grid = q(".fhth-startgrid", box), page = pageY();
+      var node = press.head.parentNode, grid = o.grid(), page = pageY();
       clearTimeout(timer);
-      if (!node.isConnected || !grid || qa("[data-group]", grid).length < 2) { letGo(); return; }
-      held = true;
-      var before = node.getBoundingClientRect().top, height = grid.offsetHeight;
+      if (!node.isConnected || !grid || qa(o.head, grid).length < 2) { letGo(); return; }
+      held = S.moving = true;
+      var before = node.getBoundingClientRect().top, tall = grid.offsetHeight, folded = press.touch && Groups.query.matches;
+      if (o.begin) o.begin();
       grid.classList.add("grouping");
-      if (press.touch && Groups.query.matches) grid.classList.add("folded");
+      if (folded) grid.classList.add("folded");
       // the page keeps its height and the head its place under the finger
-      grid.style.minHeight = height + "px";
-      grid.style.paddingTop = Math.max(0, before - node.getBoundingClientRect().top) + "px";
+      grid.style.minHeight = tall + "px";
+      if (folded) grid.style.paddingTop = Math.max(0, before - node.getBoundingClientRect().top) + "px";
       pageTo(page);
-      lift = { x0: press.x0, y0: press.y0, x: press.x, y: press.y, page: page, touch: press.touch, grid: grid };
-      lift.cols = shown().map(function (nodes, c) {
-        var r = grid.children[c].getBoundingClientRect();
-        lift.top = r.top + page;
-        return { left: r.left, width: r.width, list: nodes.map(function (n) {
-          var b = n.getBoundingClientRect(), o = { node: n, left: b.left, top: b.top + page, space: b.height + (parseFloat(getComputedStyle(n).marginBottom) || 0) };
-          if (n === node) lift.me = o;
-          return o;
-        }) };
+      lift = { x0: press.x0, y0: press.y0 + node.getBoundingClientRect().top - before, x: press.x, y: press.y, page: page, touch: press.touch, grid: grid, after: [] };
+      var measure = function (n) {
+        var b = n.getBoundingClientRect(), g = { node: n, left: b.left, top: b.top + page, space: b.height + (parseFloat(getComputedStyle(n).marginBottom) || 0) };
+        if (n === node) lift.me = g;
+        return g;
+      };
+      lift.lanes = o.lanes(node).map(function (lane) {
+        var r = lane.node.getBoundingClientRect(), list = lane.list.map(measure);
+        // with the space between them
+        list.forEach(function (g, i) { if (list[i + 1]) g.space = list[i + 1].top - g.top; });
+        return { left: r.left, width: r.width, top: list.length ? list[0].top : r.top + page, list: list };
       });
+      if (o.after) lift.after = o.after(node).map(measure);
+      lift.top = Math.min.apply(null, lift.lanes.map(function (c) { return c.top; }));
       // the end of the longest column without the lifted group
-      lift.bottom = lift.top + Math.max.apply(null, lift.cols.map(function (c) { return c.list.reduce(function (sum, o) { return sum + (o === lift.me ? 0 : o.space); }, 0); }));
+      lift.bottom = Math.max.apply(null, lift.lanes.map(function (c) { return c.top + height(c.list); }));
+      lift.end = Math.max.apply(null, lift.lanes.map(function (c) { return c.top + height(c.list) + (c.list.indexOf(lift.me) < 0 ? 0 : lift.me.space); }));
       node.classList.add("lifted");
       if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
       follow();
@@ -6990,24 +7184,25 @@
       S.timers.push(lift.scroll);
     };
     var drop = function (cancelled) {
-      var l = lift, me = l.me, id = idOf(me.node), still = l.touch && !l.moved, x = l.x, y = l.y;
+      var l = lift, me = l.me, id = o.idOf(me.node), still = l.touch && !l.moved, x = l.x, y = l.y;
       if (l.done) return;
       l.done = true;
       clearInterval(l.scroll);
-      var others = l.cols[l.col].list.filter(function (o) { return o !== me; }), next = others[l.to];
+      var lane = l.lanes[l.col], others = lane.list.filter(function (g) { return g !== me; }), next = others[l.to], all = l.after.concat.apply(l.after, l.lanes.map(function (c) { return c.list; }));
       me.node.classList.add("landing");
-      if (cancelled) l.cols.forEach(function (c) { c.list.forEach(function (o) { shift(o, 0, 0); }); });
+      if (cancelled) all.forEach(function (g) { shift(g, 0, 0); });
       else {
-        shift(me, l.cols[l.col].left - me.left, l.top + others.slice(0, l.to).reduce(function (sum, o) { return sum + o.space; }, 0) - me.top);
-        if (l.moved && (l.cols[l.col].list.indexOf(me) !== l.to)) Groups.place(id, l.col, next && idOf(next.node), redraw);
+        shift(me, lane.left - me.left, lane.top + height(others.slice(0, l.to)) - me.top);
+        if (l.moved && lane.list.indexOf(me) !== l.to) o.place(me.node, l.col, next && next.node);
       }
       setTimeout(function () {
         var top = me.node.getBoundingClientRect().top;
         lift = null;
+        S.moving = false;
         l.grid.classList.remove("grouping", "folded");
         l.grid.style.minHeight = l.grid.style.paddingTop = "";
         me.node.classList.remove("lifted", "landing");
-        l.cols.forEach(function (c) { c.list.forEach(function (o) { o.node.style.transform = ""; }); });
+        all.forEach(function (g) { g.node.style.transform = ""; });
         if (!box.isConnected) return;
         redraw();
         // unfolded again: its head stays where it was dropped
@@ -7062,7 +7257,7 @@
       if (!head) return;
       e.preventDefault();
       if (press && press.touch || lift) return; // the finger is still down
-      menu(idOf(head.parentNode), e.clientX, e.clientY);
+      menu(o.idOf(head.parentNode), e.clientX, e.clientY);
     });
     // Escape puts the group back
     var escape = function (e) {
@@ -7117,7 +7312,15 @@
         Groups.columns().map(function (col) { return "<div>" + col.map(function (g) { return groups[g] || ""; }).join("") + "</div>"; }).join("") + "</div>";
     };
     var redraw = function () { if (!sorter.busy() && !mover.busy()) redrawInto(box, draw()); };
-    var sorter = favSorter(box, redraw), mover = groupSorter(box, redraw);
+    var sorter = favSorter(box, redraw), mover = groupSorter(box, redraw, {
+      head: "[data-group] > header",
+      idOf: function (g) { return g.getAttribute("data-group"); },
+      grid: function () { return q(".fhth-startgrid", box); },
+      lanes: function () { return qa(".fhth-startgrid > div", box).map(function (col) { return { node: col, list: qa(":scope > [data-group]", col) }; }); },
+      place: function (g, lane, next) { Groups.place(g.getAttribute("data-group"), lane, next && next.getAttribute("data-group"), redraw); },
+      changed: Groups.changed,
+      reset: function () { Groups.reset(redraw); }
+    });
     box.innerHTML = draw();
     placeDsi(box);
     bindCards(box);
@@ -8106,10 +8309,11 @@
     var x = 0, y = 0, from = null;
     document.addEventListener("touchstart", function (e) {
       from = null;
-      if (S.view !== "room" || e.touches.length !== 1 || !e.target.closest || !e.target.closest(".fhth-content") || e.target.closest("input, .embed, .fhth-scenes, .arranging")) return;
+      if (S.moving || S.view !== "room" || e.touches.length !== 1 || !e.target.closest || !e.target.closest(".fhth-content") || e.target.closest("input, .embed, .fhth-scenes, .arranging")) return;
       from = e.target; x = e.touches[0].clientX; y = e.touches[0].clientY;
     }, { passive: true });
     document.addEventListener("touchend", function (e) {
+      if (S.moving) from = null; // a group was moved, not the page
       if (!from || !e.changedTouches.length) return;
       var dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y, list = homeRooms().map(function (r) { return r.name; }), i = list.indexOf(S.room);
       from = null;

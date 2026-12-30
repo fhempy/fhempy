@@ -558,6 +558,48 @@ async def test_groups_of_the_start_page(mocker):
     await module.Undefine(hash)
 
 
+@pytest.mark.asyncio
+async def test_groups_of_the_rooms(mocker):
+    module, hash, _ = await define(mocker)
+
+    async def arrange(room, groups):
+        data = theme.encode({"room": room, "groups": groups})
+        return await module.set_roomgroups(hash, {"data": data})
+
+    def stored():
+        return json.loads(mock_fhem.readings["ui"]["room_groups"])
+
+    two = [["k:embed"], ["g:Licht", "k:more:dummy"], ["k:blind"], []]
+    assert await arrange("Küche, oben", {"2": two}) == ""
+    assert stored() == {"Küche, oben": {"2": two}}
+    assert mock_fhem.readings["ui"]["room_groups"].isascii()
+    # each group once, wrong numbers of columns are left out
+    one = [["a", "a", "", "x" * 300, "b"]]
+    groups = {"1": one, "2": one, "3": [["a"], ["a", "b"], [], [], []], "4": two}
+    assert await arrange("Bad", groups) == ""
+    layouts = {"1": [["a", "b"]], "3": [["a"], ["b"], [], [], []]}
+    assert stored()["Bad"] == layouts
+    # still there after a restart
+    assert await module.load_rooms() == stored()
+    # without groups as it was
+    assert await arrange("Bad", {}) == ""
+    assert list(stored()) == ["Küche, oben"]
+    for wrong in ("", 5, "x" * 300):
+        assert await arrange(wrong, {"1": one}) != ""
+    assert await module.set_roomgroups(hash, {"data": "a=b"}) != ""
+    assert await module.set_roomgroups(hash, {"data": theme.encode([1])}) != ""
+    mocker.patch.object(theme, "MAX_ROOMS", 1)
+    assert await arrange("Bad", {"1": one}) != ""
+    assert await module.set_roomgroups(hash, {"data": "default"}) == ""
+    assert stored() == {}
+    await module.Undefine(hash)
+
+
+@pytest.mark.parametrize("broken", [None, [], {"r": 1}, {"r": {"1": [1], "2": 3}}])
+def test_broken_rooms(broken):
+    assert theme.clean_rooms(broken) == {}
+
+
 @pytest.mark.parametrize(
     "broken", [None, [], {"wide": "x", "narrow": 1}, {"wide": [1]}]
 )
