@@ -28,7 +28,7 @@
   // an old cached stylesheet
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "adbb475786";
+  var CSS_HASH = "2e9fd0361c";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -376,7 +376,7 @@
       shortcutsList: [["Strg K", "Befehlsleiste öffnen"], ["/", "Befehlsleiste öffnen"], [">", "FHEM-Befehl in der Befehlsleiste"],
         ["Tab", "Befehl vervollständigen"], ["Esc", "schließen"], ["g dann r", "Räume"], ["g dann l", "Ereignisse & Log"]],
       classicBack: "Fresh UI", moreMenu: "Mehr", deviceCount: "{n} Geräte · {m} Räume",
-      saveDone: "Gespeichert.",
+      saveDone: "Gespeichert.", saveShort: "Speichern", saveOpen: "Es gibt Änderungen, die noch nicht gespeichert sind",
       error: "Fehler", copyName: "Name der Kopie", hidden: "ausgeblendet",
       justNow: "gerade eben", agoS: "vor {n} s", agoM: "vor {n} Min.", agoH: "vor {n} Std.", agoD1: "vor 1 Tag", agoD: "vor {n} Tagen",
       arrangeHint: "Geräte und Bereiche mit der Maus oder dem Finger an ihren Platz ziehen. Ein Gerät in einen anderen Bereich ziehen setzt seine Gruppe.",
@@ -483,7 +483,7 @@
       shortcutsList: [["Ctrl K", "Open the command bar"], ["/", "Open the command bar"], [">", "FHEM command in the command bar"],
         ["Tab", "Complete a command"], ["Esc", "Close"], ["g then r", "Rooms"], ["g then l", "Events & log"]],
       classicBack: "Fresh UI", moreMenu: "More", deviceCount: "{n} devices · {m} rooms",
-      saveDone: "Saved.",
+      saveDone: "Saved.", saveShort: "Save", saveOpen: "There are changes which are not saved yet",
       error: "Error", copyName: "Name of the copy", hidden: "hidden",
       justNow: "just now", agoS: "{n} s ago", agoM: "{n} min ago", agoH: "{n} h ago", agoD1: "1 day ago", agoD: "{n} days ago",
       arrangeHint: "Drag devices and sections to their place with the mouse or your finger. Dragging a device into another section sets its group.",
@@ -1733,7 +1733,6 @@
       navLink(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg"), S.view === "changes") +
       navLink(fhemUrl("#fresh-settings"), "settings", t("settings"), S.view === "settings") +
       '<div class="grow"></div>' +
-      '<button class="fhth-save fhth-keep-hidden" data-act="save">' + ic("save", "sm") + " " + esc(t("save")) + "</button>" +
       '<div class="fhth-status">' + Net.html() + "</div>" +
       "</aside>";
   }
@@ -1741,15 +1740,20 @@
     if (!S.list) return "";
     return S.list.filter(function (d) { return AUTO_TYPES[d.type]; }).length || "";
   }
+  /* only there while changes wait to be saved (watchSave), on every page at the
+     same place: the bar at the top stays while the page scrolls */
+  function saveButton(label) {
+    return '<button class="fhth-save fhth-keep-hidden" data-act="save" title="' + esc(t("saveOpen")) + '" aria-label="' + esc(t("save")) + '">' + ic("save", "sm") + "<span>" + esc(t(label)) + "</span></button>";
+  }
   function topbar(crumbs) {
-    return '<div class="fhth-top"><div class="fhth-crumb">' + crumbs + '</div><div class="sp"></div>' +
+    return '<div class="fhth-top"><div class="fhth-crumb">' + crumbs + '</div><div class="sp"></div>' + saveButton("save") +
       '<div class="fhth-tools-slot"></div>' +
       '<button class="fhth-iconbtn" data-act="cycletheme" title="' + esc(t("look")) + '">' + ic("sun-moon") + "</button>" +
       '<button class="fhth-btn primary" data-act="add">' + ic("plus", "sm") + " " + esc(t("addDevice")) + "</button></div>";
   }
   function phoneTop(title, extra) {
     return '<div class="fhth-phtop"><div class="ttl">' + esc(title) + '</div><span class="fhth-phx">' + (extra || "") +
-      '</span><div class="fhth-tools-slot"></div></div>';
+      '</span>' + saveButton("saveShort") + '<div class="fhth-tools-slot"></div></div>';
   }
   function tabbar(active) {
     var item = function (href, icon, label, key) {
@@ -6797,7 +6801,6 @@
       pageLinks(pageList(false), link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations"))); };
     box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
       '<button class="fhth-ctlrow" data-act="add" style="width:100%;justify-content:flex-start;gap:12px">' + ic("plus") + '<span class="fhth-lbl">' + esc(t("addDevice")) + "</span></button>" +
-      '<button class="fhth-ctlrow fhth-save fhth-keep-hidden" data-act="save" style="width:100%">' + ic("save") + " " + esc(t("save")) + "</button>" +
       link(location.pathname + "?fresh_ui=off", "monitor", t("classic")) + "</div>";
     S.redraw = function () { q(".fhth-morelinks", box).innerHTML = links(); };
     S.listeners.push(S.redraw);

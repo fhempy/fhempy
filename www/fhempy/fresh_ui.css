@@ -85,7 +85,7 @@ html.fhth .fhth-keep-hidden { display:none !important; }
 .fhth-status { display:flex; align-items:center; gap:8px; font-size:var(--fs-s); color:var(--muted); padding:10px 6px 0; }
 .fhth-dot { width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 3px var(--ok-soft); flex:none; }
 .fhth-dot.off { background:var(--err); box-shadow:0 0 0 3px var(--err-soft); }
-.fhth-save { display:flex; align-items:center; gap:8px; justify-content:center; background:var(--accent) !important; color:var(--on-accent) !important; border-radius:10px !important; padding:8px 10px !important; font-weight:600; }
+.fhth-save { display:flex; align-items:center; gap:8px; justify-content:center; flex:none; white-space:nowrap; background:var(--accent) !important; color:var(--on-accent) !important; border-radius:10px !important; min-height:40px; padding:8px 18px 8px 14px !important; font-weight:600; }
 .fhth-more-rooms { display:none; }
 .fhth-more-rooms.open { display:block; }
 .fhth-main { min-width:0; }
@@ -855,9 +855,13 @@ html.fhth.fhth-compact .fhth-row, html.fhth.fhth-compact .fhth-rest { min-height
   .fhth-tabbar > .on > .i { background:var(--md-secondary-container); color:var(--md-on-secondary-container); }
   #fhth table.fhth-readings td { padding:9px 16px !important; }
   .fhth-phtop .fhth-tools-slot { margin-left:auto; }
+  .fhth-phtop .fhth-save { margin-left:auto; padding:8px 16px !important; }
+  .fhth-phtop .fhth-save .i { display:none; }
+  .fhth-phtop .fhth-save:not(.fhth-keep-hidden) + .fhth-tools-slot { margin-left:0; }
   #fhth .fhth-pagehead h1 { display:none; }
   .fhth-toast { bottom:calc(62px + env(safe-area-inset-bottom)); left:16px; right:16px; width:auto; max-width:none; transform:none; }
 }
+@media (max-width:370px) { .fhth-phtop .fhth-save { padding:8px 12px !important; } .fhth-phtop .fhth-save span { display:none; } .fhth-phtop .fhth-save .i { display:block; } }
 
 /* ---------- control: tiles for the values, commands below ---------- */
 .fhth-control .fhth-ctlgrid { grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:8px; }
