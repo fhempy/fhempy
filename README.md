@@ -45,6 +45,17 @@ fhempy devices work like any other FHEM device (`define`, `set`, `get`, `attr`, 
 
 ## 🚀 Get started in 3 steps
 
+### New to FHEM? One line installs everything
+On a Raspberry Pi or any computer with Raspberry Pi OS, Debian or Ubuntu, paste this line into the terminal:
+```
+curl -fsSL https://raw.githubusercontent.com/fhempy/fhempy/master/install.sh | bash
+```
+It installs FHEM from its official source, fhempy and Fresh UI, sets a password and shows the address to open in your browser. Then go on with step 3. An existing FHEM stays as it is, only fhempy is added. [What it does in detail](docs/installation.md#fhem-and-fhempy-with-one-line)
+
+<p align="center"><img src="docs/images/install-terminal.png" alt="Installer in the terminal: finished steps, progress bar and what is installed right now" width="720"></p>
+
+### You already have FHEM
+
 **1. Install fhempy.** Copy this line into the FHEM command field and press enter:
 ```
 {eval GetFileFromURL("https://raw.githubusercontent.com/fhempy/fhempy/master/install_fhempy.pl")}
