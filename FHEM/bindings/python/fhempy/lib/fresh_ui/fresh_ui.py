@@ -56,6 +56,7 @@ DEFAULTS = {
     "mode": "pro",
 }
 MAX_FAVORITES = 60
+NAME_NEEDED = "Please give the name of a device"
 INVALID_DATA = "invalid data"
 # lists of devices in the settings: favourites, module pages at the top,
 # devices whose problem is not reported until it was over once, sensors whose
@@ -632,7 +633,7 @@ class fresh_ui(generic.FhemModule):
         name = str(params.get("device", ""))
         what = str(params.get("what") or "auto")
         if not NAME_RE.match(name):
-            return "Please give the name of a device"
+            return NAME_NEEDED
         if what != "auto" and what not in USER_LISTS:
             return f"Please choose one of {', '.join(USER_LISTS)}, auto"
         if what != "auto":
@@ -649,7 +650,7 @@ class fresh_ui(generic.FhemModule):
         """puts a device on a list of the settings or takes it off"""
         name = str(params.get("device", ""))
         if not NAME_RE.match(name):
-            return "Please give the name of a device"
+            return NAME_NEEDED
         names = self._settings[key]
         if name in names:
             names.remove(name)
@@ -686,7 +687,7 @@ class fresh_ui(generic.FhemModule):
         name = str(params.get("device", ""))
         what = str(params.get("what") or "unreachable")
         if not NAME_RE.match(name):
-            return "Please give the name of a device"
+            return NAME_NEEDED
         if what not in IGNORE_LISTS:
             return f"Please choose one of {', '.join(IGNORE_LISTS)}"
         names = self._settings[IGNORE_LISTS[what]]
