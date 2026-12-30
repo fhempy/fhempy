@@ -21,7 +21,7 @@ import re
 from .. import fhem, generic, utils
 from ..core import catalog, page_answers
 from ..dashboard import model as dashboard_model
-from . import classify
+from . import classify, live
 
 FWEXT_KEY = "/fhempy_home_organizer"
 GLOBAL_DELAY = 2
@@ -198,6 +198,7 @@ def overview(infos, classes, gateways=(), no_room=()):
             "name": dashboard_model.display_name(info),
             "kind": dashboard_model.kind_of(info) or "",
             "type": info.get("TYPE", ""),
+            "identify": live.identify_mode(info),
         }
 
     rooms = []
@@ -264,6 +265,7 @@ class home_organizer(generic.FhemModule):
         self.decisions = {}
         self.no_room = set()
         self._undo = {}
+        self._identifying = set()
         self._undo_count = 0
         self.infos = {}
         self.gateways = set()
@@ -302,6 +304,12 @@ class home_organizer(generic.FhemModule):
                     "calendar), it is not listed as device without room "
                     "anymore. Several devices: separated by commas.",
                 },
+                "identify": {
+                    "args": ["device"],
+                    "help": "Lets a device show which one it is: with its own "
+                    "command (matter, zigbee2mqtt), a lamp blinks, a switch is "
+                    "switched and back after 2 seconds.",
+                },
                 "undo": {
                     "help": "Takes back the last change (up to "
                     f"{KEEP_REPLIES} changes since fhempy started)."
@@ -321,6 +329,10 @@ class home_organizer(generic.FhemModule):
                 "overview": {
                     "args": [],
                     "help": "Rooms, technical groups and devices without room as JSON.",
+                },
+                "values": {
+                    "args": [],
+                    "help": "Current values of the devices as JSON (used by the page).",
                 },
                 "page": {"args": [], "help": "The page (used by FHEMWEB)."},
                 "reply": {
@@ -676,6 +688,12 @@ class home_organizer(generic.FhemModule):
             return dumps({"error": str(exc)})
         ops = data.get("ops", []) if isinstance(data, dict) else []
         rid = str(data.get("rid") or "") if isinstance(data, dict) else ""
+        if isinstance(data, dict) and data.get("identify"):
+            error = await self.identify(str(data["identify"]))
+            result = dumps({"error": error} if error else {"ok": True})
+            if rid:
+                keep_reply(self._replies, rid, result)
+            return result
         errors = await self.run_ops([o for o in ops if isinstance(o, dict)][:500], rid)
         result = await self.answer(errors)
         # FHEM gets an empty answer when a set takes longer than 50 ms, the
@@ -727,6 +745,37 @@ class home_organizer(generic.FhemModule):
         await self.update()
         return "\n".join(errors)
 
+    async def set_identify(self, hash, params):
+        return await self.identify(params["device"])
+
+    async def identify(self, name):
+        """error text, empty: the device shows itself in the background"""
+        if name not in self.infos:
+            return f"unknown device {name}"
+        if name in self._identifying:
+            return ""
+        readings = (await live.read(self.hash, [name])).get(name)
+        if readings is None:
+            return "FHEM did not answer"
+        steps = live.identify_commands({**self.infos[name], "readings": readings})
+        if not steps:
+            return f"{name} can't show itself or its state is unknown"
+        self._identifying.add(name)
+        self.create_async_task(self.run_identify(name, steps))
+        return ""
+
+    async def run_identify(self, name, steps):
+        """a step which fails doesn't keep the last one from being sent"""
+        try:
+            for command, wait in steps:
+                cmd = f"CommandSet(undef, {fhem.perlString(f'{name} {command}')})"
+                error = await fhem.run_command(self.hash, cmd)
+                if error:
+                    self.logger.warning(f"identify {name}: {error}")
+                await asyncio.sleep(wait)
+        finally:
+            self._identifying.discard(name)
+
     async def set_undo(self, hash, params):
         await self.update(notify=False)
         errors = await self.run_ops([{"op": "undo"}])
@@ -747,6 +796,24 @@ class home_organizer(generic.FhemModule):
     async def set_refresh(self, hash, params):
         await self.update()
         return ""
+
+    async def live_values(self):
+        names = [
+            name
+            for name, info in self.infos.items()
+            if classify.is_home_device(info, self.gateways)
+        ]
+        found = await live.read(self.hash, names)
+        values = {}
+        for name, readings in found.items():
+            if name in self.infos:
+                shown = live.values({**self.infos[name], "readings": readings})
+                if shown:
+                    values[name] = shown
+        return dumps({"values": values})
+
+    async def get_values(self, hash, params):
+        return await self._answers.get("values", self.live_values)
 
     async def get_overview(self, hash, params):
         # reading all devices takes longer than FHEM waits in large setups

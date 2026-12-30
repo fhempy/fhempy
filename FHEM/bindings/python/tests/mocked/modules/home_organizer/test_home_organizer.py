@@ -9,7 +9,7 @@ from tests.utils import catalog_fake
 
 from fhempy.lib import fhem
 from fhempy.lib.dashboard import model as dashboard_model
-from fhempy.lib.home_organizer import classify
+from fhempy.lib.home_organizer import classify, live
 from fhempy.lib.home_organizer.home_organizer import home_organizer, overview, stem
 
 logger = logging.getLogger(__name__)
@@ -170,6 +170,10 @@ class FakeFhem:
             name = cmd.split("'")[1].split(" ")[0]
             self.devices[name]["room"] = ""
             return ""
+        if cmd.startswith("my %w = "):
+            return json.dumps(
+                {n: d["readings"] for n, d in self.devices.items() if f"'{n}'" in cmd}
+            )
         if "AttrVal('global', 'language'" in cmd:
             return "DE"
         return ""
@@ -312,6 +316,19 @@ async def test_module(mocker, tmp_path, monkeypatch):
     assert "Lonely" in stored["no_room"]
     assert "Lonely" in [d["id"] for d in (await apply("r2"))["no_room"]]
 
+    # current values and identify
+    values = json.loads(await module.get_values(hash, {}))["values"]
+    assert values["ku_Decke"] == {"on": True} and "Rule1" not in values
+    mocker.patch.object(live, "identify_commands", lambda info: [("off", 0), ("on", 0)])
+    answer = json.loads(
+        await module.set_apply(hash, {"data": token({"identify": "ku_Decke"})})
+    )
+    assert answer == {"ok": True}
+    await asyncio.sleep(0.05)
+    sent = [c for c in fake.commands if c.startswith("CommandSet(")]
+    assert sent == [f"CommandSet(undef, 'ku_Decke {c}')" for c in ("off", "on")]
+    assert "unknown device" in await module.set_identify(hash, {"device": "nope"})
+
     # undo: the last changes one by one, then the one of the page by its name
     for _ in range(3):
         assert await module.set_undo(hash, {}) == ""
@@ -380,3 +397,41 @@ def test_suggestions_learn_from_rooms():
     infos["d3"]["alias"] = "Lampe Anna 2"
     data = overview(infos, classes)
     assert not any(d["why"] == "word" for d in data["unassigned"])
+
+
+def test_live_values():
+    def values(sets="", gdt="", name="x", **readings):
+        return live.values(dev(name, "", sets=sets, gdt=gdt, readings=readings))
+
+    assert values(gdt="temperature", temperature="8.2", humidity="71") == {
+        "temperature": 8.2,
+        "humidity": 71,
+    }
+    assert values("on off", "switch", state="on", power="12.5") == {
+        "on": True,
+        "power": 12.5,
+    }
+    assert values(gdt="contact", contact="true") == {"closed": True}
+    # nothing known: the words of the device, not the ones of FHEM
+    assert values(state="ready") == {"text": "ready"}
+    assert values(state="Initialized") == {}
+
+
+def test_identify():
+    def commands(sets, state="off", gdt="light", name="x", type_="MQTT2_DEVICE"):
+        info = dev(name, "", type_, sets, {"state": state}, gdt=gdt)
+        return [c for c, _ in live.identify_commands(info)]
+
+    # back into the state from before, a lamp blinks twice
+    assert commands("on off") == ["on", "off", "on", "off"]
+    assert commands("on off", "on") == ["off", "on", "off", "on"]
+    assert commands("on off", "on", "switch") == ["off", "on"]
+    # own commands win
+    assert commands("on off identify:noArg") == ["identify"]
+    assert commands("on off effect:blink,breathe") == ["effect blink"]
+    # unknown state, doors, dummies: nothing is switched
+    assert commands("on off", "set_on", "switch") == []
+    assert commands("on off", gdt="switch", name="Garagentor") == []
+    assert commands("on off", type_="dummy") == []
+    ask = dev("x", "", sets="on off", gdt="switch")
+    assert live.identify_mode(ask) == live.ASK

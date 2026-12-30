@@ -19,6 +19,7 @@ The devices are gone from the list at once, FHEM saves in the background. **Undo
 
 - **Suggestions**: devices fhempy already has an idea for, sorted by room. *To Flur ✓* takes all devices of one room, *Accept all suggestions* takes everything, ✕ says a suggestion is wrong. There are new suggestions while you go on: when two devices named *Anna* are in one room, the other devices named *Anna* are suggested for it too.
 - **Many devices**: search for a part of the name, show only lights, switches, blinds ... and take all of them with *Select all*. *Shift + click* selects a range. On a computer you can also drag the devices onto a room, or type the start of the room and press *Enter*. *Ctrl + Z* is undo, *Esc* clears the selection.
+- **Which device is it?** Every tile shows the current values: of two sensors called *Temperature* the one with 8 °C is outside. 🔦 lets a device show itself: with its own command (matter `identify`, zigbee2mqtt `effect`), a lamp blinks twice, a switch or plug is switched and back after 2 seconds. The page asks before it switches a plug, because something is connected to it. Doors, gates, locks, dummies and plugs with unknown state are never switched.
 - **Needs no room**: for a weather service or a car. The device is not listed as device without room anymore, it has its own list.
 - **Is this a room of the home?**: rooms fhempy isn't sure about, answer once with *Yes* or *No*.
 - **A room**: tap it while no device is selected to see its devices, move them, take them out, rename the room or say it is no room.
@@ -49,6 +50,7 @@ Everything happens on FHEM events (define, delete, rename, attr room/alias), not
 |---|---|
 | `set rooms move <device> [<room>]` | puts the device into a room of the home, its technical groups stay; without room: out of all rooms of the home. Several devices: `lamp1,lamp2` |
 | `set rooms needs_room <device> yes\|no` | `no`: the device belongs to no room and is not listed as device without room |
+| `set rooms identify <device>` | the device shows itself (see above), the command doesn't ask |
 | `set rooms undo` | takes back the last change |
 | `set rooms room_kind <room> real\|technical\|auto` | room of the home or technical group, `auto`: fhempy decides again |
 | `set rooms accept_suggestions` | puts every device without room into the suggested room |

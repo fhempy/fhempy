@@ -60,6 +60,14 @@ function fhempyRooms(device) {
     markedYes: ["{d}: braucht einen Raum", "{d}: needs a room"],
     undone: ["Rückgängig gemacht", "Undone"],
     accepted: ["{d} in ihre Räume verteilt", "{d} put into their rooms"],
+    identify: ["Zeigen, welches Gerät das ist", "Show which device this is"],
+    showing: ["{d} meldet sich", "{d} shows itself"],
+    askSwitch: ["{d} schaltet kurz um, auch was daran hängt.", "{d} switches briefly, with everything connected to it."],
+    doSwitch: ["Umschalten", "Switch"],
+    values: { on: ["an", "on"], off: ["aus", "off"], open: ["offen", "open"], closed: ["zu", "closed"], tilted: ["gekippt", "tilted"],
+      occupied: ["Bewegung", "motion"], quiet: ["keine Bewegung", "no motion"], alarm: ["Alarm", "alarm"], ok: ["kein Alarm", "no alarm"],
+      locked: ["versperrt", "locked"], unlocked: ["entsperrt", "unlocked"], playing: ["spielt", "playing"], target: ["Soll", "target"],
+      openAt: ["offen", "open"], unreachable: ["nicht erreichbar", "not reachable"] },
     kinds: { light: ["Licht", "Lights"], power: ["Schalter", "Switches"], climate: ["Klima", "Climate"], blind: ["Rollos", "Blinds"],
       sensor: ["Sensoren", "Sensors"], media: ["Musik & TV", "Media"], other: ["Sonstige", "Other"] },
     why: { sibling: ["gehört zu einem Gerät in diesem Raum", "belongs to a device in this room"], same: ["ein Gerät mit diesem Namen ist in diesem Raum", "a device with this name is in this room"],
@@ -78,6 +86,8 @@ function fhempyRooms(device) {
   // questions "Is this a room?" shown at once
   var MAX_QUESTIONS = 3;
   var TOAST_TIME = 8000;
+  // values older than this are read again when the page is used
+  var VALUES_AGE = 20000;
 
   var api = fhempyPageApi(device);
   var root = $("#fhempyRooms");
@@ -86,6 +96,8 @@ function fhempyRooms(device) {
   var S = { view: "open", room: "", kind: "", find: "", picked: {}, last: "", wrong: {}, edit: "", typed: "", questions: false, groups: false };
   // changes: one is sent, the others wait. undo: changes which can be taken back
   var queue = [], sending = false, fresh = null, undo = [], errors = [], toastTimer = null;
+  // current values of the devices: {id: {temperature: 8.2, ...}}
+  var values = {}, valuesTime = 0, valuesAsked = false;
 
   function t(key, values, group) {
     var text = (group ? TEXTS[group] : TEXTS)[key];
@@ -189,6 +201,7 @@ function fhempyRooms(device) {
     render();
     toast(text, noUndo);
     send();
+    loadValues();
   }
   function send() {
     if (sending || !queue.length) return;
@@ -231,6 +244,61 @@ function fhempyRooms(device) {
     render();
   }
 
+  // --- values and identify ---------------------------------------------------
+
+  function loadValues(now) {
+    if (valuesAsked || document.hidden || (!now && Date.now() - valuesTime < VALUES_AGE)) return;
+    valuesAsked = true;
+    api.call("get " + device + " values", function (answer) {
+      valuesAsked = false;
+      valuesTime = Date.now();
+      if (!answer.values) return;
+      values = answer.values;
+      root.find(".ho-dev[data-dev]").each(function () { $(this).find(".ho-val").text(valueText($(this).attr("data-dev"))); });
+    });
+  }
+  function num(v, unit) {
+    var text = String(Math.round(v * 10) / 10);
+    return (api.lang === "DE" ? text.replace(".", ",") : text) + "\u00a0" + unit;
+  }
+  function word(key) { return t(key, null, "values"); }
+  // [part of the values, its text]
+  var VALUE_TEXTS = [
+    ["unreachable", function () { return word("unreachable"); }],
+    ["temperature", function (v) { return num(v, "°C"); }],
+    ["current", function (v) { return num(v, "°C"); }],
+    ["target", function (v) { return word("target") + " " + num(v, "°C"); }],
+    ["humidity", function (v) { return num(v, "%"); }],
+    ["co2", function (v) { return num(v, "ppm"); }],
+    ["on", function (v, all) { return all.playing ? "" : word(v ? "on" : "off"); }],
+    ["level", function (v, all) { return all.on === false ? "" : num(v, "%"); }],
+    ["percent", function (v, all) { return all.on === false ? "" : num(v, "%"); }],
+    ["power", function (v) { return num(v, "W"); }],
+    ["closed", function (v, all) { return word(v ? "closed" : all.tilted ? "tilted" : "open"); }],
+    ["occupied", function (v) { return word(v ? "occupied" : "quiet"); }],
+    ["position", function (v) { return v === 0 ? word("closed") : v === 100 ? word("open") : num(v, "%") + " " + word("openAt"); }],
+    ["alarm", function (v) { return word(v ? "alarm" : "ok"); }],
+    ["locked", function (v) { return word(v ? "locked" : "unlocked"); }],
+    ["playing", function (v) { return v ? word("playing") : ""; }],
+    ["title", function (v, all) { return all.playing ? v : ""; }],
+    ["text", function (v) { return v; }]
+  ];
+  function valueText(id) {
+    var all = values[id];
+    if (!all) return "";
+    return VALUE_TEXTS.map(function (e) { return all[e[0]] === undefined ? "" : e[1](all[e[0]], all); }).filter(Boolean).slice(0, 3).join(" · ");
+  }
+  function identify(id) {
+    clearTimeout(toastTimer);
+    root.find(".ho-toasts").empty();
+    var tileBox = $(tileOf(id)).addClass("show");
+    setTimeout(function () { tileBox.removeClass("show"); loadValues(true); }, 6000);
+    api.apply({ identify: id }, function (answer) {
+      if (answer.error) { tileBox.removeClass("show"); toast(answer.error, true); }
+      else toast(t("showing", { d: named([id]) }), true);
+    });
+  }
+
   // --- actions ---------------------------------------------------------------
 
   function assign(room, list) {
@@ -250,6 +318,7 @@ function fhempyRooms(device) {
     S.view = view; S.room = room || ""; S.kind = ""; S.find = ""; S.last = "";
     root.find(".ho-find").val("");
     clearPicked();
+    loadValues();
     // the start of the list, when the page is scrolled further down
     var top = root[0].getBoundingClientRect().top;
     if (top < 0) window.scrollBy(0, top - 8);
@@ -307,7 +376,8 @@ function fhempyRooms(device) {
       ".ho-dev:hover{border-color:var(--c-ac)}.ho-dev.sel{background:var(--c-soft);color:var(--c-onsoft);border-color:var(--c-ac);box-shadow:inset 0 0 0 1px var(--c-ac)}" +
       ".ho-ic{flex:0 0 22px;text-align:center;font-size:var(--fs-l,16px)}.ho-dev.sel .ho-ic{font-size:0}.ho-dev.sel .ho-ic::before{content:'✓';display:inline-block;width:20px;height:20px;border-radius:10px;background:var(--c-ac);color:var(--c-onac);font-size:13px;line-height:20px;font-weight:700}" +
       ".ho-tx{flex:1;min-width:0}.ho-tx b,.ho-tx i{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ho-tx b{font-weight:600}.ho-tx i{font-style:normal;font-size:var(--fs-s,12px);color:var(--c-mu)}" +
-      "#fhempyRooms .ho-x{flex:0 0 28px;height:28px;border:0;border-radius:14px;background:transparent;color:var(--c-mu);padding:0}#fhempyRooms .ho-x:hover{background:var(--c-line)}" +
+      ".ho-val{color:var(--c-tx);font-weight:600}.ho-val:not(:empty)::after{content:' · ';font-weight:400}.ho-dev.show{animation:hoShow .6s ease-in-out infinite alternate}@keyframes hoShow{to{background:var(--c-soft);border-color:var(--c-ac)}}" +
+      "#fhempyRooms .ho-x+.ho-x{margin-left:-6px}#fhempyRooms .ho-x{flex:0 0 28px;height:28px;border:0;border-radius:14px;background:transparent;color:var(--c-mu);padding:0}#fhempyRooms .ho-x:hover{background:var(--c-line)}" +
       ".ho-sug{display:grid;grid-template-columns:190px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--c-line);align-items:start}#fhempyRooms .ho-sug>.ho-b{width:100%;height:46px;border-radius:10px;color:var(--c-ac)}#fhempyRooms .ho-sug>.ho-b:hover{background:var(--c-soft);color:var(--c-onsoft)}" +
       ".ho-ask{border-radius:12px;background:var(--c-card);border:1px solid var(--c-line);border-left:4px solid var(--on,#E09A1A);padding:10px 12px;margin-bottom:14px}.ho-ask>b{display:block;margin-bottom:4px}.ho-q{display:flex;align-items:center;gap:8px;padding:4px 0}#fhempyRooms .ho-ask .ho-link{padding-left:0}" +
       ".ho-side{position:sticky;top:12px;background:var(--c-card);border:1px solid var(--c-line);border-radius:16px;padding:12px;max-height:calc(100vh - 24px);overflow-y:auto}.ho-side.sel{border-color:var(--c-ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--c-ac) 20%,transparent)}" +
@@ -321,6 +391,7 @@ function fhempyRooms(device) {
       ".ho-tech{margin-top:22px;border-top:1px solid var(--c-line);padding-top:12px}.ho-tech summary{cursor:pointer;font-weight:600}.ho-tech summary span{color:var(--c-mu);font-weight:400}.ho-tech p{color:var(--c-mu);max-width:760px;margin:8px 0}" +
       ".ho-tech .ho-dev{cursor:default}.ho-empty{color:var(--c-mu);padding:18px 4px}.ho-err{background:#FDECEC;color:#8A1F1F;border-radius:10px;padding:8px 12px;margin:0 0 10px}" +
       ".ho-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px);background:var(--c-inv);color:var(--c-oninv);border-radius:12px;padding:10px 16px;box-shadow:0 4px 16px rgba(0,0,0,.3)}.ho-toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+      ".ho-toast[role=alertdialog] span{white-space:normal}" +
       "#fhempyRooms .ho-toast button{border:0;background:transparent;color:inherit;font-weight:700;text-decoration:underline;padding:4px}" +
       ".ho-drag{position:absolute;top:-200px;left:0;background:var(--md-primary,#2F6FB3);color:var(--md-on-primary,#fff);border-radius:12px;padding:8px 14px;font:600 14px sans-serif}" +
       "@media (max-width:800px){#fhempyRooms{border-radius:0;padding:12px}.ho-cols{display:flex;flex-direction:column;align-items:stretch;gap:12px}.ho-grid,.ho-sug{grid-template-columns:minmax(0,1fr)}#fhempyRooms .ho-sug>.ho-b{height:38px}.ho-key{display:none}" +
@@ -358,7 +429,8 @@ function fhempyRooms(device) {
     info = info.filter(Boolean).join(" · ") || d.type;
     return '<div class="ho-dev' + (S.picked[d.id] ? " sel" : "") + '" role="checkbox" tabindex="0" aria-checked="' + !!S.picked[d.id] + '" draggable="true"' + attr("dev", d.id) +
       ' title="' + esc(d.name + "\n" + d.id + " · " + d.type + ((d.groups || []).length ? "\n" + d.groups.join(", ") : "") + (extra ? "\n→ " + d.suggestion + ": " + t(d.why, null, "why") : "")) + '">' +
-      '<span class="ho-ic">' + (ICON[d.kind] || "▫️") + '</span><span class="ho-tx"><b>' + esc(d.name) + "</b><i>" + esc(info) + "</i></span>" + (extra || "") + "</div>";
+      '<span class="ho-ic">' + (ICON[d.kind] || "▫️") + '</span><span class="ho-tx"><b>' + esc(d.name) + '</b><i><span class="ho-val">' + esc(valueText(d.id)) + "</span>" + esc(info) + "</i></span>" +
+      (d.identify ? button("identify", "🔦", "ho-x", attr("id", d.id) + attr("how", d.identify) + ' title="' + esc(t("identify")) + '" aria-label="' + esc(t("identify")) + '"') : "") + (extra || "") + "</div>";
   }
   function grid(list) { return '<div class="ho-grid">' + list.map(function (d) { return tile(d); }).join("") + "</div>"; }
   function section(title, n, right) { return '<div class="ho-sec">' + esc(title) + " <span>" + n + "</span>" + (right || "") + "</div>"; }
@@ -537,6 +609,7 @@ function fhempyRooms(device) {
     else S.picked[id] = true;
     S.last = id; S.typed = "";
     picksChanged();
+    loadValues();
     // on a phone the sheet with the rooms must not cover the device
     var box = tileOf(id), sheet = root.find(".ho-side.sel")[0];
     if (box && sheet && getComputedStyle(sheet).position === "fixed") {
@@ -550,6 +623,15 @@ function fhempyRooms(device) {
     clear: clearPicked,
     accept: acceptAll,
     take: function (b) { assign(b.attr("data-room"), JSON.parse(b.attr("data-devs"))); },
+    identify: function (b) {
+      var id = b.attr("data-id");
+      if (b.attr("data-how") !== "ask") { identify(id); return; }
+      clearTimeout(toastTimer);
+      root.find(".ho-toasts").html('<div class="ho-toast" role="alertdialog"><span>' + esc(t("askSwitch", { d: named([id]) })) + "</span>" +
+        button("switch", esc(t("doSwitch")), "", attr("id", id)) + button("noSwitch", esc(t("cancel")), "") + "</div>");
+    },
+    switch: function (b) { identify(b.attr("data-id")); },
+    noSwitch: function () { root.find(".ho-toasts").empty(); },
     wrong: function (b) { S.wrong[b.attr("data-id")] = true; render(); },
     view: function (b) { open(b.attr("data-view")); },
     filter: function (b) { S.kind = S.kind === b.attr("data-kind") ? "" : b.attr("data-kind"); S.last = ""; render(); },
@@ -628,6 +710,7 @@ function fhempyRooms(device) {
     root.on("dragleave", ".ho-room", function () { $(this).removeClass("over"); });
     root.on("drop", ".ho-room", function (e) { e.preventDefault(); if (pickedIds().length) assign($(this).attr("data-room")); });
     document.addEventListener("keydown", keys, true);
+    $(document).off(".fhempyRooms").on("visibilitychange.fhempyRooms", function () { if (document.contains(root[0])) loadValues(); });
   }
 
   css();
@@ -636,5 +719,6 @@ function fhempyRooms(device) {
     if (answer.lang) api.lang = answer.lang;
     if (answer.rooms && answer.no_room) { frame(); bind(); }
     receive(answer);
+    if (data) loadValues(true);
   });
 }
