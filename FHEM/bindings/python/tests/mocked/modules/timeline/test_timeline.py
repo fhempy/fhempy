@@ -876,6 +876,34 @@ def test_old_database_is_moved_in_chunks(tmp_path):
     again.close()
 
 
+@pytest.mark.asyncio
+async def test_module_moves_an_old_database(tmp_path, monkeypatch):
+    """the module itself, not only the store, moves both older formats"""
+    monkeypatch.setattr("fhempy.lib.timeline.timeline.MIGRATE_PAUSE", 0)
+    path = str(tmp_path / "old.db")
+    now = time.time()
+    events = [
+        (now - 9 + i, "hall", "rssi", str(i), "tech", "devices") for i in range(5)
+    ]
+    legacy_db(path, events)
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE ev_trend (ts REAL, series INTEGER, value TEXT)")
+    db.commit()
+    db.close()
+    module = timeline(logging.getLogger("timeline"))
+    module.store = Store(path)
+    module.store.open()
+    assert module.store.needs_migration() and module.store.needs_move()
+    before = all_queries(module.store, now)
+    await module.migrate()
+    assert not module.store.needs_migration() and not module.store.needs_move()
+    assert all_queries(module.store, now) == before
+    assert not await module.migrate_with(
+        module.store.needs_migration, module.store.migrate_step
+    )
+    module.store.close()
+
+
 def test_series_tables_are_half_the_size(tmp_path):
     import os
     import random

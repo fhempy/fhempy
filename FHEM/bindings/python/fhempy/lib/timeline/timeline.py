@@ -780,7 +780,7 @@ class timeline(generic.FhemModule):
 
     async def migrate_with(self, needed, step):
         """runs step until it is done -> True if there was something to do"""
-        if not await utils.run_blocking(needed):
+        if not await utils.run_blocking(functools.partial(needed)):
             return False
         self.logger.info(
             "Moving the timeline events into the compact format in the"
@@ -789,7 +789,7 @@ class timeline(generic.FhemModule):
         started = time.monotonic()
         while not self._stopping:
             chunk = time.monotonic()
-            if not await utils.run_blocking(step):
+            if not await utils.run_blocking(functools.partial(step)):
                 break
             # half of the time for the others, also on a slow computer
             await asyncio.sleep(max(MIGRATE_PAUSE, time.monotonic() - chunk))
