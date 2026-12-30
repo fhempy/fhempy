@@ -428,7 +428,8 @@ class fresh_ui(generic.FhemModule):
                     },
                     "help": "Shows or hides a device in the user mode: show, hide "
                     "or auto (default: DOIF, notify, logs and gateways are "
-                    "hidden, except favourites and automations with webCmd).",
+                    "hidden, except favourites and automations with something to "
+                    "press, e.g. webCmd).",
                 },
                 "ignore": {
                     "args": ["device", "what"],

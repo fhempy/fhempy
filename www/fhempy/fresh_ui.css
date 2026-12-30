@@ -1344,6 +1344,7 @@ html.fhth-simple .fhth-pro { display:none !important; }
 .fhth-rtable > .fhth-allcmds, a.fhth-allcmds { justify-content:center; min-height:44px; color:var(--md-primary) !important; font-weight:600; }
 #fhth table.fhth-readings tr.fhth-mark td, .fhth-attrrow.fhth-mark { animation:fhthMark 3s ease-out; }
 @keyframes fhthMark { 0%, 60% { background:var(--md-secondary-container); } }
+.fhth-websw { display:inline-flex; align-items:center; gap:10px; flex:none; color:var(--muted); font-size:var(--fs-m); }
 .fhth-main24 { margin-bottom:14px; }
 .fhth-main24 > .vals, .fhth-main24 > .hist { background:var(--surface); }
 .fhth-main24 > .vals .fhth-row { cursor:default; }

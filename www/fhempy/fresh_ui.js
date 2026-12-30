@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "a4f8f8861b"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "2183728b85";
+  var CSS_HASH = "4303e88f14";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -317,7 +317,7 @@
       modeUser: "Nutzer", modePro: "Profi", mode: "Ansicht", modeTitle: "Nutzer und Profi", modeDesc: "Nutzer zeigt nur, was man im Alltag bedient. Profi zeigt alles. Umgeschaltet wird je Browser: am Handy unten unter „Mehr“, am Laptop unten in der Seitenleiste.", modeStart: "Neue Browser starten mit", modeStartHint: "Gilt, bis jemand in diesem Browser umschaltet",
       tabSet: "Einstellungen", tabTech: "Technik", toUse: "Zurück zur Nutzung", techFind: "In der Technik suchen", unfoldAll: "Alles aufklappen", foldAll: "Alles zuklappen", unfoldShort: "Aufklappen", foldShort: "Zuklappen", showAllN: "Alle {n} zeigen", lastAt: "zuletzt {t}", commandsSec: "Befehle", cmdGet: "Abfragen (get)",
       userHide: "Im Nutzer-Modus ausblenden", userShown: "{d} ist im Nutzer-Modus zu sehen", userHidden: "{d} ist im Nutzer-Modus ausgeblendet", readingsNow: "Messwerte", readingsAll: "Readings",
-      setAdd: "Eintragen", setLook: "Anzeige", setName: "Name", setRoom: "Raum", setGroup: "Gruppe im Raum", setIcon: "Symbol", setKind: "Art des Geräts", setKindHint: "Bestimmt Symbol und Bedienung", setNote: "Notiz", setUser: "Im Nutzer-Modus zeigen", setUserHint: "Die Ansicht für alle im Haushalt", setOff: "Deaktiviert", setOffHint: "Das Gerät bleibt gespeichert, macht aber nichts", setOptions: "Optionen", setDevice: "Gerät", setAuto: "Automatisch", setNone: "Keine", setKept: "Gesetzt", setTech: "Alle Attribute und Werte stehen unter Technik",
+      setAdd: "Eintragen", setLook: "Anzeige", setName: "Name", setRoom: "Raum", setGroup: "Gruppe im Raum", setIcon: "Symbol", setKind: "Art des Geräts", setKindHint: "Bestimmt Symbol und Bedienung", setNote: "Notiz", setUser: "Im Nutzer-Modus zeigen", setUserHint: "Wird automatisch entschieden, hier änderst du es für dieses Gerät", setOff: "Deaktiviert", setOffHint: "Das Gerät bleibt gespeichert, macht aber nichts", setOptions: "Optionen", setDevice: "Gerät", setAuto: "Automatisch", setNone: "Keine", setKept: "Gesetzt", setTech: "Alle Attribute und Werte stehen unter Technik",
       kinds: { light: "Licht", dimmer: "Dimmer", blind: "Rollo", thermostat: "Thermostat", "switch": "Schalter", outlet: "Steckdose", contact: "Tür- oder Fensterkontakt", window: "Fensterkontakt", sensor: "Sensor", lock: "Schloss", speaker: "Lautsprecher", media: "Medien", motion: "Bewegungsmelder", presence: "Anwesenheit", fan: "Lüfter" },
       readNames: { temperature: "Temperatur", "measured-temp": "Temperatur", humidity: "Luftfeuchte", co2: "CO₂", power: "Leistung", luminance: "Helligkeit", illuminance: "Helligkeit", energy: "Energie", pressure: "Luftdruck", battery: "Batterie" },
       home: "Zuhause", devices: "Geräte", device: "Gerät", searchTab: "Suche", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
@@ -430,7 +430,7 @@
       modeUser: "User", modePro: "Pro", mode: "View", modeTitle: "User and pro", modeDesc: "User shows only what is used every day. Pro shows everything. Every browser has its own choice: on the phone at the end of \"More\", on the desktop at the bottom of the sidebar.", modeStart: "New browsers start with", modeStartHint: "Until somebody switches this browser",
       tabSet: "Settings", tabTech: "Technical", toUse: "Back to the controls", techFind: "Search in technical", unfoldAll: "Unfold all", foldAll: "Fold all", unfoldShort: "Unfold", foldShort: "Fold", showAllN: "Show all {n}", lastAt: "last {t}", commandsSec: "Commands", cmdGet: "Queries (get)",
       userHide: "Hide in user mode", userShown: "{d} is shown in user mode", userHidden: "{d} is hidden in user mode", readingsNow: "Values", readingsAll: "Readings",
-      setAdd: "Enter", setLook: "Display", setName: "Name", setRoom: "Room", setGroup: "Group in the room", setIcon: "Icon", setKind: "Kind of device", setKindHint: "Decides about icon and controls", setNote: "Note", setUser: "Show in user mode", setUserHint: "The view for everybody at home", setOff: "Disabled", setOffHint: "The device is kept but does nothing", setOptions: "Options", setDevice: "Device", setAuto: "Automatic", setNone: "None", setKept: "Set", setTech: "All attributes and values are under Technical",
+      setAdd: "Enter", setLook: "Display", setName: "Name", setRoom: "Room", setGroup: "Group in the room", setIcon: "Icon", setKind: "Kind of device", setKindHint: "Decides about icon and controls", setNote: "Note", setUser: "Show in user mode", setUserHint: "Decided automatically, change it here for this device", setOff: "Disabled", setOffHint: "The device is kept but does nothing", setOptions: "Options", setDevice: "Device", setAuto: "Automatic", setNone: "None", setKept: "Set", setTech: "All attributes and values are under Technical",
       kinds: { light: "Light", dimmer: "Dimmer", blind: "Blind", thermostat: "Thermostat", "switch": "Switch", outlet: "Outlet", contact: "Door or window contact", window: "Window contact", sensor: "Sensor", lock: "Lock", speaker: "Speaker", media: "Media", motion: "Motion sensor", presence: "Presence", fan: "Fan" },
       readNames: { temperature: "Temperature", "measured-temp": "Temperature", humidity: "Humidity", co2: "CO₂", power: "Power", luminance: "Brightness", illuminance: "Brightness", energy: "Energy", pressure: "Air pressure", battery: "Battery" },
       home: "Home", devices: "devices", device: "Device", searchTab: "Search", search: "Search, command …", start: "Start", overview: "Overview",
@@ -894,13 +894,15 @@
      All devices with the few values rooms and the start page need, in one
      request, kept up to date by the live channel. Pages are drawn from here
      at once. A copy in the browser draws the first page before FHEM answered. */
-  var LEAN_A = "room alias group genericDeviceType icon devStateIcon stateFormat webCmd webCmdLabel cmdIcon sortby disable column fixedrange fixedoffset SVGcache title logtype".split(" ");
+  var LEAN_A = "room alias group genericDeviceType icon devStateIcon stateFormat webCmd webCmdLabel cmdIcon sortby disable column fixedrange fixedoffset SVGcache title logtype uiTable uiState".split(" ");
   // the current power in W, the first one present counts (the same names as in the dashboard)
   var POWER_R = ["power", "cur_power", "current_power", "currentPower", "actPower", "ENERGY_Power"];
   var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 luminance illuminance energy pressure " +
     "battery batteryState batteryPercent battery_level Activity availability reachable position pct level brightness dim bri desired-temp desiredTemperature desired " +
     "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion pictures last_picture").split(" ").concat(POWER_R);
   // the readings chosen for the start page can have any name
+  /* the readings behind the quick commands: is the switch on? */
+  function webReadings(A) { return String(A.webCmd || "").split(":").map(function (c) { return c.trim().split(" ")[0]; }).filter(function (k) { return k && LEAN_R.indexOf(k) < 0; }); }
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
   keepReading(S.tiles.inside);
   keepReading(S.tiles.outside);
@@ -931,7 +933,7 @@
       else changed = !sameKeys(d.A, a);
       LEAN_A.forEach(function (k) { if (a[k] === undefined) delete d.A[k]; else d.A[k] = a[k]; });
       LEAN_I.forEach(function (k) { if (i[k] === undefined) delete d.I[k]; else d.I[k] = i[k]; });
-      LEAN_R.forEach(function (k) { if (rd[k] === undefined) delete d.R[k]; else d.R[k] = { v: String(rd[k].Value), t: rd[k].Time }; });
+      LEAN_R.concat(webReadings(d.A).filter(function (k) { return rd[k] !== undefined; })).forEach(function (k) { if (rd[k] === undefined) delete d.R[k]; else d.R[k] = { v: String(rd[k].Value), t: rd[k].Time }; });
       finish(d);
       return changed;
     }
@@ -979,10 +981,10 @@
         // characters are encoded, or "°" would become "Â°"
         'my $s = sub { my $v = "$_[0]";; return $v if($unicodeEncoding || !utf8::is_utf8($v));; join("", map { my ($b, $e) = ($_, $_);; utf8::encode($e);; utf8::downgrade($b, 1) && utf8::decode(my $c = $b) ? $b : $e } $v =~ m/([\\x00-\\xFF]+|[^\\x00-\\xFF]+)/g) }',
         'foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d))',
-        "my ($h, $a, $r) = ($defs{$d}, $attr{$d} || {}, $defs{$d}{READINGS} || {})", "my (%i, %a, %r)",
+        "my ($h, $a, $r) = ($defs{$d}, $attr{$d} || {}, $defs{$d}{READINGS} || {})", "my (%i, %a, %r)", "my %W = map { m/([^ ]+)/ ? ($1 => 1) : () } split(':', $a->{webCmd} // '')",
         "foreach my $k (qw(" + LEAN_I.join(" ") + ")) { $i{$k} = $s->($h->{$k}) if(defined($h->{$k}) && !ref($h->{$k})) }",
         "foreach my $k (keys %$a) { $a{$k} = $s->($a->{$k}) if($A{$k} && defined($a->{$k})) }",
-        "foreach my $k (keys %$r) { $r{$k} = [$s->($r->{$k}{VAL}), $s->($r->{$k}{TIME} // '')] if($R{$k} && ref($r->{$k}) eq 'HASH' && defined($r->{$k}{VAL})) }",
+        "foreach my $k (keys %$r) { $r{$k} = [$s->($r->{$k}{VAL}), $s->($r->{$k}{TIME} // '')] if(($R{$k} || $W{$k}) && ref($r->{$k}) eq 'HASH' && defined($r->{$k}{VAL})) }",
         "$at{$d} = push(@out, [$d, \\%i, \\%a, \\%r]) - 1 }",
         withSets ? 'foreach my $d (sort { $b->[1] <=> $a->[1] } map { [$_, (grep { $_ eq $room } split(",", $attr{$_}{room} // "")) ? 1 : 0] } sort keys %at) { last if(gettimeofday() - $t0 > 0.25)' +
           ";; push(@{$out[$at{$d->[0]}]}, $s->(" + SETS_PERL + "->($d->[0]))) }" : "",
@@ -1055,7 +1057,7 @@
       var devs = S.list.map(function (d) {
         var A = {}, R = {}, sets = {};
         LEAN_A.forEach(function (k) { if (d.A[k] !== undefined) A[k] = d.A[k]; });
-        LEAN_R.forEach(function (k) { if (d.R[k]) R[k] = d.R[k]; });
+        LEAN_R.concat(webReadings(d.A)).forEach(function (k) { if (d.R[k]) R[k] = d.R[k]; });
         var web = String(d.A.webCmd || "").split(":");
         Object.keys(d.sets).forEach(function (k) { if (LEAN_SETS.test(k) || web.indexOf(k) >= 0) sets[k] = d.sets[k]; });
         return [d.name, { TYPE: d.I.TYPE, STATE: String(d.I.STATE || "").slice(0, 400), FHEMPYTYPE: d.I.FHEMPYTYPE, currentlogfile: d.I.currentlogfile }, A, R, d.hasSets ? sets : 0, d.sig];
@@ -1169,7 +1171,7 @@
       var ask = function (last) {
         return function () {
           if (dev.P !== p) return;
-          jsonlist(dev.name + " " + LEAN_A.concat(LEAN_R, LEAN_I).join(" ")).then(function (res) {
+          jsonlist(dev.name + " " + LEAN_A.concat(LEAN_R, LEAN_I, webReadings(dev.A)).join(" ")).then(function (res) {
             if (dev.P !== p) return;
             if (res[0]) unaimed(dev, function () { House.merge(res[0]); });
             if (p.aim.any || unaimed(dev, p.aim.ok)) settle(dev, p, "ok");
@@ -1587,15 +1589,21 @@
     var FHEMPY_BEHIND = /^(fresh_ui|search|doif_editor|doctor|autodiscovery|discover_ble|discover_mdns|discover_upnp|device_replace|getting_started|github_backup|github_restore|home_organizer|notifications|push|mcp_server|matter_bridge|remote_access|wireguard|wireguard_client|update_guard|system_update|system_monitor|ddnssde|esphome|esphome_ble_proxy|smlight_ble_proxy|ble_reset|ble_monitor|mqtt_ha_discovery|ha_integration|tuya_cloud|tuya_smartlife|xiaomi_tokens|zigbee2mqtt|websitetests|piper|google_translate_tts|habits|voice_assistant|dashboard)$/;
     function read() { var m = null; try { m = localStorage.getItem(KEY); } catch (e) { /* private mode */ } return m || S.inst.mode; }
     function behind(d) { return BEHIND.test(d.type) || d.type === "fhempy" && FHEMPY_BEHIND.test(d.fhempy) || d.name === DEV; }
+    /* a rule with something to press: quick commands, a state icon with a
+       command (regexp:icon:command) or a table of its own (DOIF) */
+    function handy(d) {
+      var icon = String(d.A.devStateIcon || "").trim();
+      return !!(d.A.webCmd || d.A.uiTable || d.A.uiState) || (/^\{/.test(icon) ? /cmd[.=]/.test(icon) : icon.split(/\s+/).some(function (x) { var c = x.split(":")[2]; return !!c && c !== "noFhemwebLink"; }));
+    }
     /* what the rules say without a choice of the user */
     function rule(d) {
       if (S.favorites.indexOf(d.name) >= 0) return true;
-      return AUTO_TYPES[d.type] ? !!d.A.webCmd : !behind(d);
+      return AUTO_TYPES[d.type] ? handy(d) : !behind(d);
     }
     function daily(d) { return S.userShow.indexOf(d.name) >= 0 || S.userHide.indexOf(d.name) < 0 && rule(d); }
     function apply() { S.simple = read() === "user"; html.classList.toggle("fhth-simple", S.simple); }
     return {
-      apply: apply, behind: behind, daily: daily,
+      apply: apply, behind: behind, handy: handy, daily: daily,
       keep: function () { try { localStorage.setItem(KEY, S.simple ? "user" : "pro"); } catch (e) { /* private mode */ } },
       sees: function (d) { return !S.simple || daily(d); },
       html: function () {
@@ -2442,7 +2450,7 @@
     labels = /^\s*\{/.test(labels) ? [] : labels.split(/[:\n]/);
     var icons = {};
     String(dev.A.cmdIcon || "").split(/\s+/).forEach(function (x) { var i = x.indexOf(":"); if (i > 0) icons[x.slice(0, i)] = x.slice(i + 1); });
-    return String(dev.A.webCmd || "").split(":").map(function (c, i) {
+    var web = String(dev.A.webCmd || "").split(":").map(function (c, i) {
       c = c.trim();
       var word = c.split(" ")[0], opts = String(dev.sets[word] || ""), kind = "button", list = null;
       if (c === word && opts && opts !== "noArg") {
@@ -2451,10 +2459,39 @@
         else { kind = "select"; list = opts.replace(/^(select|selectnumbers),/, "").split(","); if (list.length < 2) kind = "button"; }
       }
       return { cmd: c, word: word, kind: kind, list: list, label: (labels[i] || "").trim() || c, icon: icons[c] };
-    }).filter(function (w) { return w.cmd; });
+    }).filter(function (w) { return w.cmd; }).map(function (w) { return asSwitch(dev, w); });
+    // "on" and "off" (or "mode on" and "mode off") next to each other are one switch
+    for (var n = web.length - 1; n > 0; n--) {
+      var both = pairSwitch(dev, web[n - 1], web[n]);
+      if (both) web.splice(n - 1, 2, both);
+    }
+    return web;
+  }
+  /* is the value of a reading on or off right now? */
+  function knownSwitch(dev, word) { return /^(on|off)$/i.test(String(rv(dev, [word]))); }
+  function pairSwitch(dev, a, b) {
+    var x = a.cmd.match(/^(?:(\S+) )?(on|off)$/i), y = b.cmd.match(/^(?:(\S+) )?(on|off)$/i);
+    if (!x || !y || a.icon || b.icon || x[1] !== y[1] || x[2].toLowerCase() === y[2].toLowerCase()) return null;
+    // a text of the user is more than on and off
+    if ([a, b].some(function (w) { return w.label !== w.cmd && !/^(on|off|ein|aus|an)$/i.test(w.label); })) return null;
+    if (x[1]) { var w = asSwitch(dev, { cmd: x[1], word: x[1], kind: "select", list: [x[2], y[2]], label: x[1] }); return w.kind === "switch" ? w : null; }
+    var now = stateOf(dev).toLowerCase();
+    if (now !== "on" && now !== "off") return null;
+    return { cmd: "on", word: "on", kind: "switch", on: now === "on", to: (x[2].toLowerCase() === now ? y : x)[2], label: t("on") + " / " + t("off"), bare: true };
+  }
+  /* a choice of nothing but on and off is a switch. While its value is not
+     known it stays a choice: a switch would claim to be off. */
+  function asSwitch(dev, w) {
+    var on = (w.list || []).filter(function (x) { return /^on$/i.test(x); })[0], off = (w.list || []).filter(function (x) { return /^off$/i.test(x); })[0];
+    if (w.kind !== "select" || w.list.length !== 2 || !on || !off || !knownSwitch(dev, w.word)) return w;
+    w.kind = "switch";
+    w.on = /^on$/i.test(String(rv(dev, [w.word])));
+    w.to = w.word + " " + (w.on ? off : on);
+    return w;
   }
   function webHtml(dev, w, attr) {
     var now = stateOf(dev), val = rv(dev, [w.word]);
+    if (w.kind === "switch") return '<span class="fhth-websw">' + (w.bare ? "" : "<span>" + esc(w.label) + "</span>") + '<button class="fhth-toggle' + (w.on ? " on" : "") + '" role="switch" aria-checked="' + w.on + '" aria-label="' + esc(dev.alias + " " + w.label) + '" ' + attr + '="' + esc(w.to) + '"></button></span>';
     if (w.kind === "select") {
       var cur = val !== undefined ? String(val) : now;
       return '<label class="fhth-websel">' + (w.label !== w.cmd ? "<span>" + esc(w.label) + "</span>" : "") + '<select data-websel="' + esc(w.word) + '" aria-label="' + esc(dev.alias + " " + w.label) + '">' + (w.list.indexOf(cur) < 0 ? '<option value="" selected>' + esc(w.word) + "</option>" : "") +
@@ -4714,7 +4751,8 @@
         '" data-dact="slide" data-set="' + esc(s) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(val) ? rg.min : val) + '" style="--p:' + p + '%"></div>';
     });
     var both = dev.sets.on !== undefined && dev.sets.off !== undefined;
-    var quick = web.filter(function (w) { return w.kind !== "slider" && !(both && /^(on|off|toggle)$/.test(w.cmd)); });
+    web.forEach(function (w) { if (w.kind === "switch" && !(both && w.cmd === "on")) items += '<div class="fhth-ctl"><div class="fhth-lbl">' + esc(w.label) + "</div>" + webHtml(dev, Object.assign({ bare: true }, w), 'data-dact="quick" data-cmd') + "</div>"; });
+    var quick = web.filter(function (w) { return w.kind !== "slider" && w.kind !== "switch" && !(both && /^(on|off|toggle)$/.test(w.cmd)); });
     var quickHtml = quick.length ? '<div class="fhth-quick">' + quick.map(function (w) { return webHtml(dev, w, 'data-dact="quick" data-cmd'); }).join("") + "</div>" : "";
     var dsi = dsiHtml(dev);
     if (dsi) quickHtml = '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("stateIcons")) + "</span>" + dsi + "</div>" + quickHtml;
@@ -4795,7 +4833,7 @@
       function hasPage() { return !blank && (content ? !!modContent : S.flags[typeKey(dev)] === "own"); }
       function noUse() {
         if (S.simple || dev.fhempy && hasPage()) return false;
-        if (auto ? !dev.A.webCmd : Mode.behind(dev)) return true;
+        if (auto ? !Mode.handy(dev) : Mode.behind(dev)) return true;
         return !hasPage() && !SHEET_KINDS.test(dev.kind) && !sensorsOf(dev).length && !(dev.hasSets && !dev.full) && !controlHtml();
       }
       function view() { return S.simple ? "use" : S.sub || (noUse() ? "tech" : "use"); }
@@ -4836,6 +4874,8 @@
       /* alone: nothing above it, then also what runs without a value */
       function fewHtml(alone) {
         if (hasPage() && dev.fhempy) return "";
+        // checkall, cmd_1, disable: nothing for everyday use of a rule
+        if (AUTO_TYPES[dev.type]) { if (S.simple) return ""; alone = false; }
         var shown = {};
         webItems(dev).forEach(function (w) { shown[w.word] = true; });
         qa("[data-set]", el("div", {}, panelParts(dev).items)).forEach(function (n) { shown[n.getAttribute("data-set")] = true; });
