@@ -286,6 +286,44 @@ async def test_module(mocker, tmp_path, monkeypatch):
     await module.set_move(hash, {"device": "Lonely", "room": ""})
     assert fake.devices["Lonely"]["room"] == ""
 
+    # many devices at once, one unknown device doesn't stop the others
+    async def apply(rid, *ops):
+        data = token({"rid": rid, "ops": list(ops)})
+        return json.loads(await module.set_apply(hash, {"data": data}))
+
+    before = fake.devices["ku_Spot"]["room"]
+    answer = await apply(
+        "r1", {"op": "move", "devices": ["Lonely", "nope", "ku_Spot"], "room": "Loft"}
+    )
+    assert answer["errors"] == ["unknown device nope"]
+    assert fake.devices["Lonely"]["room"] == "Loft"
+    assert fake.devices["ku_Spot"]["room"] == "Loft,Zigbee"
+    assert "Loft" in [r["name"] for r in answer["rooms"]]
+
+    # needs no room: listed separately, kept, and not counted
+    without = mock_fhem.readings["rooms"]["unassigned"]
+    await module.set_needs_room(hash, {"device": "bad_Licht", "needed": "no"})
+    await module.set_move(hash, {"device": "Lonely", "room": ""})
+    await module.set_needs_room(hash, {"device": "Lonely", "needed": "no"})
+    assert mock_fhem.readings["rooms"]["unassigned"] == without
+    stored = json.loads(
+        (tmp_path / ".fhempy" / "home_organizer" / "rooms.json").read_text()
+    )
+    assert "Lonely" in stored["no_room"]
+    assert "Lonely" in [d["id"] for d in (await apply("r2"))["no_room"]]
+
+    # undo: the last changes one by one, then the one of the page by its name
+    for _ in range(3):
+        assert await module.set_undo(hash, {}) == ""
+    assert fake.devices["Lonely"]["room"] == "Loft"
+    fake.devices["Lonely"]["room"] = "Keller"
+    answer = await apply("r3", {"op": "undo", "rid": "r1"})
+    assert answer["errors"] == [] and answer["no_room"] == []
+    # changed somewhere else since then: stays
+    assert fake.devices["ku_Spot"]["room"] == before
+    answer = await apply("r4", {"op": "undo", "rid": "r1"})
+    assert answer["errors"] == ["nothing to undo"]
+
     await module.Undefine(hash)
     assert "delete $data{FWEXT}" in fake.commands[-1]
 
@@ -310,3 +348,35 @@ def test_move_out_of_unsorted():
     infos = {"L": dev("L", "Unsorted,Zigbee"), "K": dev("K", "Küche")}
     classes = classify.classify(infos, {})
     assert classify.moved(infos["L"], classes, "Küche") == "Küche,Zigbee"
+
+
+def test_suggestions_learn_from_rooms():
+    infos = {
+        i["NAME"]: i
+        for i in [
+            dev("d1", "Kinderzimmer", alias="Lampe Anna"),
+            dev("d2", "Kinderzimmer", alias="Rollo Anna"),
+            dev("d3", "Büro", alias="Lampe Paul"),
+            dev("tuya_1", "Flur", alias="Nachtlicht"),
+            # a word two devices of one room share, one device is not enough
+            dev("n1", "Zigbee", alias="Radio Anna"),
+            dev("n2", "Zigbee", alias="Radio Paul"),
+            # the same device in another module
+            dev("local_1", "Zigbee", alias="Nachtlicht"),
+            # says what it is, not where
+            dev("n3", "Zigbee", alias="Lampe"),
+        ]
+    }
+    classes = classify.classify(infos, {})
+    data = overview(infos, classes, no_room={"n3"})
+    found = {d["id"]: (d["suggestion"], d["why"]) for d in data["unassigned"]}
+    assert found == {
+        "n1": ("Kinderzimmer", "word"),
+        "n2": ("", ""),
+        "local_1": ("Flur", "same"),
+    }
+    assert [d["id"] for d in data["no_room"]] == ["n3"]
+    # the word is in two rooms: no place
+    infos["d3"]["alias"] = "Lampe Anna 2"
+    data = overview(infos, classes)
+    assert not any(d["why"] == "word" for d in data["unassigned"])
