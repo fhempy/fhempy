@@ -1305,16 +1305,23 @@ html.fhth .fhn-pop :is(a,a:visited) { color:var(--accent-text) !important; } htm
 .lifting > .fhth-row.lifted.landing { transition:transform .15s ease; }
 .lifting > .fhth-row.lifted .n { color:inherit; }
 .fhth-pagehead:has([data-favsort]) { max-width:640px; }
-/* ---------- move the groups of the start page ---------- */
-[data-group] > header { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; }
+/* ---------- move the groups of the start page and of the rooms ---------- */
+[data-group] > header, .fhth-content:not(.arranging) .fhth-sechead { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; }
+/* a room with groups moved by hand: they stay in their column */
+.fhth-rows.own { columns:auto; }
+.fhth-cols { display:flex; gap:14px; align-items:flex-start; }
+.fhth-cols > div { flex:1 1 0; min-width:0; min-height:60px; }
+.fhth-cols .fhth-section { margin:0 0 18px; border-radius:20px; }
 /* the lifted one follows the finger, on a phone all are folded to their heads */
+.grouping { box-sizing:border-box; overflow-anchor:none; }
 .grouping > div { min-height:60px; }
-.grouping [data-group] { transition:transform .18s ease; }
-.grouping [data-group] > header { cursor:grabbing; }
-.folded [data-group] > :not(header) { display:none !important; }
-.folded [data-group] > header { border-radius:var(--r) !important; }
-.grouping [data-group].lifted { position:relative; transition:none; z-index:3; border-radius:var(--r); background:var(--bg); box-shadow:0 6px 18px rgba(0,0,0,.35); opacity:.95; }
-.grouping [data-group].lifted.landing { transition:transform .15s ease; }
+.grouping :is([data-group],.fhth-section,.fhth-cols) { transition:transform .18s ease; }
+.grouping :is([data-group] > header,.fhth-sechead) { cursor:grabbing !important; }
+.folded [data-group] > :not(header), .folded .fhth-section > :not(.fhth-sechead) { display:none !important; }
+.folded .fhth-section { padding-bottom:0 !important; }
+.folded :is([data-group] > header,.fhth-sechead) { border-radius:var(--r) !important; }
+.grouping .lifted { position:relative; transition:none !important; z-index:3; border-radius:var(--r); background:var(--bg); box-shadow:0 6px 18px rgba(0,0,0,.35); opacity:.95; }
+.grouping .lifted.landing { transition:transform .15s ease !important; }
 
 /* ---------- user and pro mode ---------- */
 html.fhth-simple .fhth-pro { display:none !important; }

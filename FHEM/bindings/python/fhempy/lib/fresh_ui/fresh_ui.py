@@ -76,6 +76,14 @@ SENSOR_RE = re.compile(r"[A-Za-z0-9._]{1,64}:[A-Za-z0-9_./-]{1,64}")
 START_GROUPS = (("often", "needs", "rooms"), ("favorites", "recent"))
 # devices the user mode shows or hides against its own rules
 USER_LISTS = {"show": "user_show", "hide": "user_hide"}
+# order of the groups in the rooms, a reading of its own: too long for the url of
+# the script. Number of columns -> number of lists, several columns have one more
+# above and one below them for groups over the whole width
+ROOM_GROUPS = "room_groups"
+ROOM_LANES = {"1": 1, "2": 4, "3": 5}
+MAX_ROOMS = 200
+MAX_ROOM_GROUPS = 100
+MAX_NAME = 200
 DEVICE_LISTS = ("favorites", "pages", *IGNORE_LISTS.values(), *USER_LISTS.values())
 # readings which tell whether a device is reachable
 REACH_READINGS = ("state", "Activity", "availability", "reachable")
@@ -201,6 +209,34 @@ def clean_start(data):
         if cleaned != [name for column in columns for name in column]:
             result["narrow"] = cleaned
     return result
+
+
+def clean_room(layouts):
+    """order of the groups of one room for each number of columns, each group
+    once"""
+    result = {}
+    for count, lanes in layouts.items() if isinstance(layouts, dict) else ():
+        if not isinstance(lanes, list) or ROOM_LANES.get(count) != len(lanes):
+            continue
+        if not all(isinstance(lane, list) for lane in lanes):
+            continue
+        seen, cleaned = set(), []
+        for lane in lanes:
+            names = [n for n in dict.fromkeys(map(str, lane)) if n not in seen]
+            names = [n for n in names if n and len(n) <= MAX_NAME]
+            seen.update(names)
+            cleaned.append(names[:MAX_ROOM_GROUPS])
+        if seen:
+            result[count] = cleaned
+    return result
+
+
+def clean_rooms(data):
+    rooms = {
+        str(room): clean_room(layouts)
+        for room, layouts in (data.items() if isinstance(data, dict) else ())
+    }
+    return {room: layouts for room, layouts in rooms.items() if layouts}
 
 
 def clean_settings(data):
@@ -374,6 +410,7 @@ class fresh_ui(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self._settings = clean_settings({})
+        self._rooms = {}
         self._catalog = None
         self._catalog_time = 0
         self._states = StateCache()
@@ -415,6 +452,11 @@ class fresh_ui(generic.FhemModule):
                     "commas: often, needs, rooms, favorites, recent. With a / "
                     "between the two columns of a wide screen, without it for "
                     "the phone. default: as it was.",
+                },
+                "roomgroups": {
+                    "args": ["data"],
+                    "help": "Order of the groups of a room as base64url JSON (used "
+                    "by the room page), default: all rooms as they were.",
                 },
                 "page": {
                     "args": ["device"],
@@ -507,6 +549,7 @@ class fresh_ui(generic.FhemModule):
         )
         await self.set_icon("rc_SETUP")
         self._settings = await self.load_settings()
+        self._rooms = await self.load_rooms()
         fhem.register_event_listener("global", self.handle_global)
         await self.watch_ignored()
         # over while fhempy was not running
@@ -539,6 +582,13 @@ class fresh_ui(generic.FhemModule):
             return clean_settings(json.loads(raw)) if raw else clean_settings({})
         except (TypeError, ValueError):
             return clean_settings({})
+
+    async def load_rooms(self):
+        raw = await fhem.ReadingsVal(self.hash["NAME"], ROOM_GROUPS, "")
+        try:
+            return clean_rooms(json.loads(raw)) if raw else {}
+        except (TypeError, ValueError):
+            return {}
 
     async def save_settings(self):
         await fhem.readingsSingleUpdate(
@@ -624,6 +674,31 @@ class fresh_ui(generic.FhemModule):
             groups = {**self._settings["groups"], "narrow": columns[0]}
         self._settings["groups"] = clean_start(groups)
         await self.save_settings()
+        return ""
+
+    async def set_roomgroups(self, hash, params):
+        """order of the groups of a room, without groups as it was"""
+        text = str(params.get("data", ""))
+        if text == "default":
+            self._rooms = {}
+        else:
+            try:
+                data = decode(text)
+            except ValueError as exc:
+                return str(exc)
+            room = data.get("room") if isinstance(data, dict) else None
+            if not isinstance(room, str) or not 0 < len(room) <= MAX_NAME:
+                return INVALID_DATA
+            layouts = clean_room(data.get("groups"))
+            if not layouts:
+                self._rooms.pop(room, None)
+            elif room in self._rooms or len(self._rooms) < MAX_ROOMS:
+                self._rooms[room] = layouts
+            else:
+                return f"Not more than {MAX_ROOMS} rooms can be arranged"
+        # only ASCII, other pages get it with the event
+        value = json.dumps(self._rooms, separators=(",", ":"))
+        await fhem.readingsSingleUpdate(self.hash, ROOM_GROUPS, value, 1)
         return ""
 
     async def set_page(self, hash, params):
