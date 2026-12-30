@@ -27,8 +27,9 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
+  var OPTIONS_HASH = "a4f8f8861b"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "2e9fd0361c";
+  var CSS_HASH = "4303e88f14";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -37,10 +38,13 @@
   CFG.instances = CFG.instances || {};
   CFG.favorites = CFG.favorites || [];
   CFG.pages = CFG.pages || [];
+  // exceptions from the rules of the user mode
+  CFG.user_show = CFG.user_show || [];
+  CFG.user_hide = CFG.user_hide || [];
   // the lists of devices behind "set <fresh_ui> ignore <device> <what>"
   var IGNORE = { unreachable: "ignored", open: "ignored_open", battery: "ignored_battery", temperature: "no_temp" };
 
-  var DEFAULTS = { enabled: true, theme: "auto", accent: "blue", density: "comfortable" };
+  var DEFAULTS = { enabled: true, theme: "auto", accent: "blue", density: "comfortable", mode: "pro" };
   var html = document.documentElement;
   var urlParams = new URLSearchParams(location.search);
   if (urlParams.get("fresh_ui") === "off" || !DEV) return;
@@ -310,6 +314,12 @@
   /* ---------- texts ---------- */
   var T = {
     DE: {
+      modeUser: "Nutzer", modePro: "Profi", mode: "Ansicht", modeTitle: "Nutzer und Profi", modeDesc: "Nutzer zeigt nur, was man im Alltag bedient. Profi zeigt alles. Umgeschaltet wird je Browser: am Handy unten unter „Mehr“, am Laptop unten in der Seitenleiste.", modeStart: "Neue Browser starten mit", modeStartHint: "Gilt, bis jemand in diesem Browser umschaltet",
+      tabSet: "Einstellungen", tabTech: "Technik", toUse: "Zurück zur Nutzung", techFind: "In der Technik suchen", unfoldAll: "Alles aufklappen", foldAll: "Alles zuklappen", unfoldShort: "Aufklappen", foldShort: "Zuklappen", showAllN: "Alle {n} zeigen", lastAt: "zuletzt {t}", commandsSec: "Befehle", cmdGet: "Abfragen (get)",
+      userHide: "Im Nutzer-Modus ausblenden", userShown: "{d} ist im Nutzer-Modus zu sehen", userHidden: "{d} ist im Nutzer-Modus ausgeblendet", readingsNow: "Messwerte", readingsAll: "Readings",
+      setAdd: "Eintragen", setLook: "Anzeige", setName: "Name", setRoom: "Raum", setGroup: "Gruppe im Raum", setIcon: "Symbol", setKind: "Art des Geräts", setKindHint: "Bestimmt Symbol und Bedienung", setNote: "Notiz", setUser: "Im Nutzer-Modus zeigen", setUserHint: "Wird automatisch entschieden, hier änderst du es für dieses Gerät", setOff: "Deaktiviert", setOffHint: "Das Gerät bleibt gespeichert, macht aber nichts", setOptions: "Optionen", setDevice: "Gerät", setAuto: "Automatisch", setNone: "Keine", setKept: "Gesetzt", setTech: "Alle Attribute und Werte stehen unter Technik",
+      kinds: { light: "Licht", dimmer: "Dimmer", blind: "Rollo", thermostat: "Thermostat", "switch": "Schalter", outlet: "Steckdose", contact: "Tür- oder Fensterkontakt", window: "Fensterkontakt", sensor: "Sensor", lock: "Schloss", speaker: "Lautsprecher", media: "Medien", motion: "Bewegungsmelder", presence: "Anwesenheit", fan: "Lüfter" },
+      readNames: { temperature: "Temperatur", "measured-temp": "Temperatur", humidity: "Luftfeuchte", co2: "CO₂", power: "Leistung", luminance: "Helligkeit", illuminance: "Helligkeit", energy: "Energie", pressure: "Luftdruck", battery: "Batterie" },
       home: "Zuhause", devices: "Geräte", device: "Gerät", searchTab: "Suche", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
       favorites: "Favoriten", rooms: "Räume", system: "System", allDevices: "Alle Geräte", automations: "Automationen",
       events: "Ereignisse & Log", charts: "Diagramme", settings: "Einstellungen", more: "Mehr", log: "Log",
@@ -324,7 +334,7 @@
       playing: "Spielt", paused: "Pausiert", embedNote: "{t} aus FHEM, unverändert eingebettet",
       attrGroups: ["Anzeige", "Werte und Ereignisse", "Gerät"], control: "Steuerung", refresh: "Neu laden", allCmds: "Alle Befehle", lessCmds: "Weniger Befehle", cmdDirect: "Befehle", cmdValue: "Befehle mit Auswahl oder Wert", cmdTimer: "Zeitschaltung", cmdHelp: "Hilfe zu diesem Befehl", cmdSure: "„{c}“ wirklich ausführen?", run: "Ausführen",
       today: "Heute", usedIn: "Verwendet in", values: "Werte", attributes: "Attribute", internals: "Internals",
-      definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf", filterValues: "Werte filtern …",
+      definition: "Definition", eventsTab: "Ereignisse", history: "Verlauf",
       helpFor: "Hilfe zu {t}", reading: "Reading", value: "Wert", changed: "Geändert",
       attrHint: "Tippe auf den Stift, um einen Wert zu ändern", attrHintDbl: "Doppelklick auf einen Wert ändert ihn",
       readCopy: "Wert kopieren", readDel: "Reading löschen …", readDelAsk: "Reading „{r}“ löschen? Sendet das Gerät es wieder, kommt es zurück.", readDelDone: "„{r}“ gelöscht", readDelNot: "FHEM hat „{r}“ nicht gelöscht",
@@ -417,6 +427,12 @@
       recentTitle: "Zuletzt passiert", recentNone: "Noch nichts, seit du hier bist.", byYou: "von dir", agoShort: "vor {t}", gone: "{d} gibt es nicht (mehr)."
     },
     EN: {
+      modeUser: "User", modePro: "Pro", mode: "View", modeTitle: "User and pro", modeDesc: "User shows only what is used every day. Pro shows everything. Every browser has its own choice: on the phone at the end of \"More\", on the desktop at the bottom of the sidebar.", modeStart: "New browsers start with", modeStartHint: "Until somebody switches this browser",
+      tabSet: "Settings", tabTech: "Technical", toUse: "Back to the controls", techFind: "Search in technical", unfoldAll: "Unfold all", foldAll: "Fold all", unfoldShort: "Unfold", foldShort: "Fold", showAllN: "Show all {n}", lastAt: "last {t}", commandsSec: "Commands", cmdGet: "Queries (get)",
+      userHide: "Hide in user mode", userShown: "{d} is shown in user mode", userHidden: "{d} is hidden in user mode", readingsNow: "Values", readingsAll: "Readings",
+      setAdd: "Enter", setLook: "Display", setName: "Name", setRoom: "Room", setGroup: "Group in the room", setIcon: "Icon", setKind: "Kind of device", setKindHint: "Decides about icon and controls", setNote: "Note", setUser: "Show in user mode", setUserHint: "Decided automatically, change it here for this device", setOff: "Disabled", setOffHint: "The device is kept but does nothing", setOptions: "Options", setDevice: "Device", setAuto: "Automatic", setNone: "None", setKept: "Set", setTech: "All attributes and values are under Technical",
+      kinds: { light: "Light", dimmer: "Dimmer", blind: "Blind", thermostat: "Thermostat", "switch": "Switch", outlet: "Outlet", contact: "Door or window contact", window: "Window contact", sensor: "Sensor", lock: "Lock", speaker: "Speaker", media: "Media", motion: "Motion sensor", presence: "Presence", fan: "Fan" },
+      readNames: { temperature: "Temperature", "measured-temp": "Temperature", humidity: "Humidity", co2: "CO₂", power: "Power", luminance: "Brightness", illuminance: "Brightness", energy: "Energy", pressure: "Air pressure", battery: "Battery" },
       home: "Home", devices: "devices", device: "Device", searchTab: "Search", search: "Search, command …", start: "Start", overview: "Overview",
       favorites: "Favorites", rooms: "Rooms", system: "System", allDevices: "All devices", automations: "Automations",
       events: "Events & log", charts: "Charts", settings: "Settings", more: "More", log: "Log",
@@ -431,7 +447,7 @@
       playing: "Playing", paused: "Paused", embedNote: "{t} from FHEM, embedded as is",
       attrGroups: ["Display", "Values and events", "Device"], control: "Control", refresh: "Reload", allCmds: "All commands", lessCmds: "Fewer commands", cmdDirect: "Commands", cmdValue: "Commands with a choice or value", cmdTimer: "Timers", cmdHelp: "Help for this command", cmdSure: "Really run \"{c}\"?", run: "Run",
       today: "Today", usedIn: "Used in", values: "Values", attributes: "Attributes", internals: "Internals",
-      definition: "Definition", eventsTab: "Events", history: "History", filterValues: "Filter values …",
+      definition: "Definition", eventsTab: "Events", history: "History",
       helpFor: "Help for {t}", reading: "Reading", value: "Value", changed: "Changed",
       attrHint: "Tap the pencil to change a value", attrHintDbl: "Double-click a value to change it",
       readCopy: "Copy the value", readDel: "Delete the reading …", readDelAsk: "Delete the reading “{r}”? It comes back if the device sends it again.", readDelDone: "“{r}” deleted", readDelNot: "FHEM has not deleted “{r}”",
@@ -690,7 +706,7 @@
   /* ---------- FHEMWEB access ---------- */
   var S = {
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
-    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), groups: Object.assign({}, CFG.groups), quiet: {},
+    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), groups: Object.assign({}, CFG.groups), quiet: {}, userShow: CFG.user_show.slice(), userHide: CFG.user_hide.slice(), simple: false, sub: "", at: "",
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
     byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], watch: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
   };
@@ -878,13 +894,15 @@
      All devices with the few values rooms and the start page need, in one
      request, kept up to date by the live channel. Pages are drawn from here
      at once. A copy in the browser draws the first page before FHEM answered. */
-  var LEAN_A = "room alias group genericDeviceType icon devStateIcon stateFormat webCmd webCmdLabel cmdIcon sortby disable column fixedrange fixedoffset SVGcache title logtype".split(" ");
+  var LEAN_A = "room alias group genericDeviceType icon devStateIcon stateFormat webCmd webCmdLabel cmdIcon sortby disable column fixedrange fixedoffset SVGcache title logtype uiTable uiState".split(" ");
   // the current power in W, the first one present counts (the same names as in the dashboard)
   var POWER_R = ["power", "cur_power", "current_power", "currentPower", "actPower", "ENERGY_Power"];
   var LEAN_R = ("state contact window temperature measured-temp actual-temp measuredTemperature current humidity co2 luminance illuminance energy pressure " +
     "battery batteryState batteryPercent battery_level Activity availability reachable position pct level brightness dim bri desired-temp desiredTemperature desired " +
     "technical_rooms actuator ValvePosition valveposition valve volume Volume title currentTitle station presence motion pictures last_picture").split(" ").concat(POWER_R);
   // the readings chosen for the start page can have any name
+  /* the readings behind the quick commands: is the switch on? */
+  function webReadings(A) { return String(A.webCmd || "").split(":").map(function (c) { return c.trim().split(" ")[0]; }).filter(function (k) { return k && LEAN_R.indexOf(k) < 0; }); }
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
   keepReading(S.tiles.inside);
   keepReading(S.tiles.outside);
@@ -915,7 +933,7 @@
       else changed = !sameKeys(d.A, a);
       LEAN_A.forEach(function (k) { if (a[k] === undefined) delete d.A[k]; else d.A[k] = a[k]; });
       LEAN_I.forEach(function (k) { if (i[k] === undefined) delete d.I[k]; else d.I[k] = i[k]; });
-      LEAN_R.forEach(function (k) { if (rd[k] === undefined) delete d.R[k]; else d.R[k] = { v: String(rd[k].Value), t: rd[k].Time }; });
+      LEAN_R.concat(webReadings(d.A).filter(function (k) { return rd[k] !== undefined; })).forEach(function (k) { if (rd[k] === undefined) delete d.R[k]; else d.R[k] = { v: String(rd[k].Value), t: rd[k].Time }; });
       finish(d);
       return changed;
     }
@@ -963,10 +981,10 @@
         // characters are encoded, or "°" would become "Â°"
         'my $s = sub { my $v = "$_[0]";; return $v if($unicodeEncoding || !utf8::is_utf8($v));; join("", map { my ($b, $e) = ($_, $_);; utf8::encode($e);; utf8::downgrade($b, 1) && utf8::decode(my $c = $b) ? $b : $e } $v =~ m/([\\x00-\\xFF]+|[^\\x00-\\xFF]+)/g) }',
         'foreach my $d (devspec2array(".*", $cl)) { next if(!$defs{$d} || IsIgnored($d))',
-        "my ($h, $a, $r) = ($defs{$d}, $attr{$d} || {}, $defs{$d}{READINGS} || {})", "my (%i, %a, %r)",
+        "my ($h, $a, $r) = ($defs{$d}, $attr{$d} || {}, $defs{$d}{READINGS} || {})", "my (%i, %a, %r)", "my %W = map { m/([^ ]+)/ ? ($1 => 1) : () } split(':', $a->{webCmd} // '')",
         "foreach my $k (qw(" + LEAN_I.join(" ") + ")) { $i{$k} = $s->($h->{$k}) if(defined($h->{$k}) && !ref($h->{$k})) }",
         "foreach my $k (keys %$a) { $a{$k} = $s->($a->{$k}) if($A{$k} && defined($a->{$k})) }",
-        "foreach my $k (keys %$r) { $r{$k} = [$s->($r->{$k}{VAL}), $s->($r->{$k}{TIME} // '')] if($R{$k} && ref($r->{$k}) eq 'HASH' && defined($r->{$k}{VAL})) }",
+        "foreach my $k (keys %$r) { $r{$k} = [$s->($r->{$k}{VAL}), $s->($r->{$k}{TIME} // '')] if(($R{$k} || $W{$k}) && ref($r->{$k}) eq 'HASH' && defined($r->{$k}{VAL})) }",
         "$at{$d} = push(@out, [$d, \\%i, \\%a, \\%r]) - 1 }",
         withSets ? 'foreach my $d (sort { $b->[1] <=> $a->[1] } map { [$_, (grep { $_ eq $room } split(",", $attr{$_}{room} // "")) ? 1 : 0] } sort keys %at) { last if(gettimeofday() - $t0 > 0.25)' +
           ";; push(@{$out[$at{$d->[0]}]}, $s->(" + SETS_PERL + "->($d->[0]))) }" : "",
@@ -1039,7 +1057,7 @@
       var devs = S.list.map(function (d) {
         var A = {}, R = {}, sets = {};
         LEAN_A.forEach(function (k) { if (d.A[k] !== undefined) A[k] = d.A[k]; });
-        LEAN_R.forEach(function (k) { if (d.R[k]) R[k] = d.R[k]; });
+        LEAN_R.concat(webReadings(d.A)).forEach(function (k) { if (d.R[k]) R[k] = d.R[k]; });
         var web = String(d.A.webCmd || "").split(":");
         Object.keys(d.sets).forEach(function (k) { if (LEAN_SETS.test(k) || web.indexOf(k) >= 0) sets[k] = d.sets[k]; });
         return [d.name, { TYPE: d.I.TYPE, STATE: String(d.I.STATE || "").slice(0, 400), FHEMPYTYPE: d.I.FHEMPYTYPE, currentlogfile: d.I.currentlogfile }, A, R, d.hasSets ? sets : 0, d.sig];
@@ -1153,7 +1171,7 @@
       var ask = function (last) {
         return function () {
           if (dev.P !== p) return;
-          jsonlist(dev.name + " " + LEAN_A.concat(LEAN_R, LEAN_I).join(" ")).then(function (res) {
+          jsonlist(dev.name + " " + LEAN_A.concat(LEAN_R, LEAN_I, webReadings(dev.A)).join(" ")).then(function (res) {
             if (dev.P !== p) return;
             if (res[0]) unaimed(dev, function () { House.merge(res[0]); });
             if (p.aim.any || unaimed(dev, p.aim.ok)) settle(dev, p, "ok");
@@ -1560,6 +1578,57 @@
     if (S.technical.indexOf(String(room).toLowerCase()) >= 0) return true;
     return TECHNICAL.test(room);
   }
+  /* ---------- user mode and pro mode ----------
+     The user mode shows only what people at home use every day. It tidies up, it
+     protects nothing: everybody can switch it. Every browser has its own mode,
+     the instance of FHEMWEB says with which one a new browser starts. */
+  var Mode = (function () {
+    var KEY = "fhthMode:" + location.port + root;
+    // what works in the background: logs, connections, gateways
+    var BEHIND = /^(Global|FHEMWEB|FileLog|DbLog|DbRep|logProxy|telnet|allowed|autocreate|eventTypes|BindingsIo|MQTT|MQTT2_SERVER|MQTT2_CLIENT|MQTT_GENERIC_BRIDGE|CUL|CUN|CUL_MAX|MAXLAN|STACKABLE_CC|STACKABLE|HMLAN|HMUARTLGW|HMinfo|HMCCU|ZWDongle|TCM|KNXIO|TUL|EIBD|FHEM2FHEM|RFXTRX|TRX|SIGNALduino|SIGNALESP|JeeLink|LaCrosseGateway|HUEBridge|FBAHA|FBAHAHTTP|tradfri|TradfriGateway|ModbusAttr|Modbus|apptime|Installer|statistics|average|cloneDummy|configDB|alexa|gassistant|siri|homebridge|msgConfig|RandomTimer|DOIFtools)$/;
+    var FHEMPY_BEHIND = /^(fresh_ui|search|doif_editor|doctor|autodiscovery|discover_ble|discover_mdns|discover_upnp|device_replace|getting_started|github_backup|github_restore|home_organizer|notifications|push|mcp_server|matter_bridge|remote_access|wireguard|wireguard_client|update_guard|system_update|system_monitor|ddnssde|esphome|esphome_ble_proxy|smlight_ble_proxy|ble_reset|ble_monitor|mqtt_ha_discovery|ha_integration|tuya_cloud|tuya_smartlife|xiaomi_tokens|zigbee2mqtt|websitetests|piper|google_translate_tts|habits|voice_assistant|dashboard)$/;
+    function read() { var m = null; try { m = localStorage.getItem(KEY); } catch (e) { /* private mode */ } return m || S.inst.mode; }
+    function behind(d) { return BEHIND.test(d.type) || d.type === "fhempy" && FHEMPY_BEHIND.test(d.fhempy) || d.name === DEV; }
+    /* a rule with something to press: quick commands, a state icon with a
+       command (regexp:icon:command) or a table of its own (DOIF) */
+    function handy(d) {
+      var icon = String(d.A.devStateIcon || "").trim();
+      return !!(d.A.webCmd || d.A.uiTable || d.A.uiState) || (/^\{/.test(icon) ? /cmd[.=]/.test(icon) : icon.split(/\s+/).some(function (x) { var c = x.split(":")[2]; return !!c && c !== "noFhemwebLink"; }));
+    }
+    /* what the rules say without a choice of the user */
+    function rule(d) {
+      if (S.favorites.indexOf(d.name) >= 0) return true;
+      return AUTO_TYPES[d.type] ? handy(d) : !behind(d);
+    }
+    function daily(d) { return S.userShow.indexOf(d.name) >= 0 || S.userHide.indexOf(d.name) < 0 && rule(d); }
+    function apply() { S.simple = read() === "user"; html.classList.toggle("fhth-simple", S.simple); }
+    return {
+      apply: apply, behind: behind, handy: handy, daily: daily,
+      keep: function () { try { localStorage.setItem(KEY, S.simple ? "user" : "pro"); } catch (e) { /* private mode */ } },
+      sees: function (d) { return !S.simple || daily(d); },
+      html: function () {
+        return '<span class="fhth-segm fhth-mode" role="group" aria-label="' + esc(t("mode")) + '">' + [["user", "modeUser"], ["pro", "modePro"]].map(function (x) { var on = S.simple === (x[0] === "user"); return '<button type="button" class="' + (on ? "on" : "") + '" aria-pressed="' + on + '" data-act="mode" data-mode="' + x[0] + '">' + esc(t(x[1])) + "</button>"; }).join("") + "</span>";
+      },
+      set: function (mode) {
+        try { localStorage.setItem(KEY, mode); } catch (e) { S.inst.mode = mode; }
+        apply();
+        S.facts = {};
+        closeLayers();
+        if (canShow(new URL(location.href))) show(S.view === "more" ? pageY() : 0); else location.reload();
+      },
+      /* shows or hides one device; what the rules say anyway needs no exception */
+      choose: function (d, on) {
+        var what = on === rule(d) ? "auto" : on ? "show" : "hide", old = [S.userShow, S.userHide];
+        var without = function (list) { return list.filter(function (n) { return n !== d.name; }); };
+        S.userShow = without(S.userShow).concat(what === "show" ? [d.name] : []);
+        S.userHide = without(S.userHide).concat(what === "hide" ? [d.name] : []);
+        return setModule("usermode", d.name + " " + what).then(function (out) { out = String(out || "").trim(); if (out) throw new Error(out); }).catch(function (e) {
+          S.userShow = old[0]; S.userHide = old[1];
+          toast(e.fhth ? whyText(e) : e.message, true);
+        });
+      }
+    };
+  })();
   /* a room with only the timeline, the automations editor or the heating
      control is no room of the home but a page of this module: FHEMWEB shows
      the module on the whole page there (fhempy_summaryFn), so does Fresh UI */
@@ -1568,7 +1637,7 @@
     var names = S.byRoom[room] || [], d = names.length === 1 && S.devices[names[0]];
     return d && d.type === "fhempy" && PAGES[d.fhempy] ? d : null;
   }
-  function pageRooms() { return S.rooms.filter(function (r) { return pageOf(r.name); }); }
+  function pageRooms() { return S.rooms.filter(function (r) { var d = pageOf(r.name); return d && Mode.sees(d); }); }
   /* the pages stand under System, a long press moves them up to Start and
      Favorites (reading .settings, so the same on phone and laptop) */
   function pageList(up) {
@@ -1606,6 +1675,7 @@
     }, function (e) { flip(); toast(whyText(e), true); });
   }
   function pageMenu(anchor) {
+    if (S.simple) return;
     var name = anchor.getAttribute("data-page"), up = S.pages.indexOf(name) >= 0;
     popMenu(anchor, [{ icon: up ? "chevron-down" : "chevron-up", label: t(up ? "pageDown" : "pageUp"), fn: function () { movePage(name); } }]);
   }
@@ -1715,8 +1785,8 @@
     var anyTechActive = tech.some(roomActive);
     return '<aside class="fhth-side">' +
       '<a class="fhth-brand" href="' + esc(fhemUrl("#fresh-start")) + '"><div class="fhth-logo">F</div><div><b>FHEM</b><small>' + esc(t("home")) +
-      (total ? " · " + total + " " + esc(t("devices")) : "") + "</small></div></a>" +
-      '<button class="fhth-searchbtn" data-act="palette">' + ic("search", "sm") + " " + esc(t("search")) + ' <span class="fhth-kbd">' + (/Mac/.test(navigator.platform) ? "⌘ K" : "Strg K".replace("Strg", LANG === "DE" ? "Strg" : "Ctrl")) + "</span></button>" +
+      (total && !S.simple ? " · " + total + " " + esc(t("devices")) : "") + "</small></div></a>" +
+      '<button class="fhth-searchbtn" data-act="palette">' + ic("search", "sm") + " " + esc(t(S.simple ? "searchTab" : "search")) + ' <span class="fhth-kbd">' + (/Mac/.test(navigator.platform) ? "⌘ K" : "Strg K".replace("Strg", LANG === "DE" ? "Strg" : "Ctrl")) + "</span></button>" +
       navLink(fhemUrl("#fresh-start"), "house", t("start"), S.view === "start") +
       navLink(fhemUrl("#fresh-favorites"), "star", t("favorites"), S.view === "favorites", S.favorites.length || "") + pageLinks(pageList(true), pageNav) +
       '<div class="fhth-navlabel">' + esc(t("rooms")) + "</div>" +
@@ -1724,15 +1794,15 @@
       (tech.length ? '<button class="fhth-nav" data-act="morerooms">' + ic(anyTechActive ? "chevron-down" : "chevron-right") + ' <span class="t">' + esc(t("moreRooms")) + '</span><span class="cnt">' + tech.length + "</span></button>" +
         '<div class="fhth-more-rooms' + (anyTechActive ? " open" : "") + '">' +
         tech.map(function (r) { return navLink(roomUrl(r.name), "layers", r.label, roomActive(r), roomCount(r.name)); }).join("") + "</div>" : "") +
-      '<div class="fhth-navlabel">' + esc(t("system")) + "</div>" +
+      (S.simple ? pageLinks(pageList(false), pageNav) : '<div class="fhth-navlabel">' + esc(t("system")) + "</div>" +
       navLink(fhemUrl("?room=all"), "layout-grid", t("allDevices"), S.view === "all", total) +
       pageLinks(pageList(false), pageNav) +
       (hasEditor() ? "" : navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount())) +
       navLink(fhemUrl("#fresh-log"), "activity", t("events"), S.view === "log") +
       navLink(fhemUrl("#fresh-charts"), "chart-line", t("charts"), S.view === "charts") +
       navLink(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg"), S.view === "changes") +
-      navLink(fhemUrl("#fresh-settings"), "settings", t("settings"), S.view === "settings") +
-      '<div class="grow"></div>' +
+      navLink(fhemUrl("#fresh-settings"), "settings", t("settings"), S.view === "settings")) +
+      '<div class="grow"></div>' + Mode.html() +
       '<div class="fhth-status">' + Net.html() + "</div>" +
       "</aside>";
   }
@@ -1743,13 +1813,13 @@
   /* only there while changes wait to be saved (watchSave), on every page at the
      same place: the bar at the top stays while the page scrolls */
   function saveButton(label) {
-    return '<button class="fhth-save fhth-keep-hidden" data-act="save" title="' + esc(t("saveOpen")) + '" aria-label="' + esc(t("save")) + '">' + ic("save", "sm") + "<span>" + esc(t(label)) + "</span></button>";
+    return '<button class="fhth-save fhth-pro fhth-keep-hidden" data-act="save" title="' + esc(t("saveOpen")) + '" aria-label="' + esc(t("save")) + '">' + ic("save", "sm") + "<span>" + esc(t(label)) + "</span></button>";
   }
   function topbar(crumbs) {
     return '<div class="fhth-top"><div class="fhth-crumb">' + crumbs + '</div><div class="sp"></div>' + saveButton("save") +
       '<div class="fhth-tools-slot"></div>' +
       '<button class="fhth-iconbtn" data-act="cycletheme" title="' + esc(t("look")) + '">' + ic("sun-moon") + "</button>" +
-      '<button class="fhth-btn primary" data-act="add">' + ic("plus", "sm") + " " + esc(t("addDevice")) + "</button></div>";
+      '<button class="fhth-btn primary fhth-pro" data-act="add">' + ic("plus", "sm") + " " + esc(t("addDevice")) + "</button></div>";
   }
   function phoneTop(title, extra) {
     return '<div class="fhth-phtop"><div class="ttl">' + esc(title) + '</div><span class="fhth-phx">' + (extra || "") +
@@ -1762,7 +1832,7 @@
     return '<nav class="fhth-tabbar">' + item(fhemUrl("#fresh-start"), "house", t("start"), "start") +
       item(fhemUrl("#fresh-rooms"), "layout-grid", t("rooms"), "rooms") +
       '<button data-act="palette">' + ic("search") + esc(t("searchTab")) + "</button>" +
-      item(fhemUrl("#fresh-log"), "activity", t("log"), "log") + item(fhemUrl("#fresh-more"), "settings", t("more"), "more") + "</nav>";
+      (S.simple ? item(fhemUrl("#fresh-favorites"), "star", t("favorites"), "favorites") : item(fhemUrl("#fresh-log"), "activity", t("log"), "log")) + item(fhemUrl("#fresh-more"), "settings", t("more"), "more") + "</nav>";
   }
   function crumbRoom(room) {
     var r = S.rooms.filter(function (x) { return x.name === room; })[0];
@@ -1780,7 +1850,7 @@
       document.body.appendChild(app);
     }
     if (!opts.page) closePage();
-    var phoneTab = opts.tab || (S.view === "room" || S.view === "device" ? "rooms" : S.view === "log" ? "log" : S.view === "start" ? "start" : "more");
+    var phoneTab = S.simple && S.view === "favorites" ? "favorites" : opts.tab || (S.view === "room" || S.view === "device" ? "rooms" : S.view === "log" ? "log" : S.view === "start" ? "start" : "more");
     var cls = "fhth-content" + (opts.wide ? " wide" : "") + (opts.classic ? " classic-wrap" : "");
     qa(":scope > #content", app).forEach(function (n) { n.remove(); });
     document.title = (opts.title ? opts.title + " · " : "") + "FHEM";
@@ -1856,7 +1926,9 @@
   function readUrl() {
     var p = new URLSearchParams(location.search);
     S.room = p.get("room") || ""; S.detail = p.get("detail") || ""; S.cmd = "";
+    readView(p);
   }
+  function readView(p) { var v = p.get("view"); S.sub = v === "tech" || v === "settings" ? v : ""; S.at = p.get("at") || ""; }
   function roomFlag(room) { return S.flags["r:" + room] || {}; }
   // Module of a device: ha_integration runs many integrations, their name follows in the DEF
   function typeName(dev) {
@@ -1873,6 +1945,8 @@
     var detail = p.get("detail"), room = p.get("room");
     if (detail) {
       var dev = S.devices[detail], own = dev && S.flags[typeKey(dev)];
+      // settings and technical part need nothing of FHEMWEB
+      if (dev && !S.simple && /^(tech|settings)$/.test(p.get("view") || "")) return true;
       // scripts of fhempy modules add their part only to a page of FHEMWEB: "plain" is known after the first one
       return !!dev && own !== "own" && (own === "plain" || !dev.fhempy);
     }
@@ -1887,12 +1961,25 @@
     // the page takes the place of the quick view in the history
     if (sheet) { sheet.fhthClose(true); replace = true; }
     closeLayers();
+    if (sameDevice(u) && S.onSub(new URLSearchParams(u.search).get("view"), true)) {
+      try { history.replaceState({ fhthY: pageY() }, ""); } catch (e) { /* none */ }
+      if (u.href !== location.href) history[replace ? "replaceState" : "pushState"]({ fhthY: 0 }, "", u.href);
+      readUrl();
+      S.onSub();
+      pageTo(0);
+      return;
+    }
     if (u.origin !== location.origin || u.pathname !== location.pathname || !canShow(u)) { load(u); return; }
     try { history.replaceState({ fhthY: pageY() }, ""); } catch (e) { /* none */ }
     if (u.href === location.href) replace = true;
     history[replace ? "replaceState" : "pushState"]({ fhthY: 0 }, "", u.href);
     show(0);
     if (!replace) arrive();
+  }
+  /* another part of the device page that is open: nothing to load */
+  function sameDevice(u) {
+    var p = new URLSearchParams(u.search);
+    return !!S.onSub && u.origin === location.origin && u.pathname === location.pathname && !u.hash && !p.get("cmd") && p.get("detail") === S.detail;
   }
   /* a page FHEMWEB has to make: until it is there, its picture from the memory */
   function load(u) {
@@ -1947,7 +2034,9 @@
     var layer = qa(".fhth-overlay", app || document).filter(function (o) { return o.fhthPushed; }).pop();
     if (layer) { layer.fhthClose(true); return; }
     closeLayers();
-    if (!canShow(new URL(location.href))) { location.reload(); return; }
+    var here = new URL(location.href);
+    if (sameDevice(here) && S.onSub(here.searchParams.get("view"), true)) { readUrl(); S.onSub(); pageTo(e.state && e.state.fhthY || 0); return; }
+    if (!canShow(here)) { location.reload(); return; }
     show(e.state && e.state.fhthY);
   }
   function closeLayers() {
@@ -2263,10 +2352,10 @@
     f.hum = median(f.hums);
     return f;
   }
-  function devsOf(room) { return (S.byRoom[room] || []).map(function (n) { return S.devices[n]; }).filter(Boolean); }
+  function devsOf(room) { return (S.byRoom[room] || []).map(function (n) { return S.devices[n]; }).filter(function (d) { return d && Mode.sees(d); }); }
   function roomFacts(room) { return S.facts[room] || (S.facts[room] = factsOf(devsOf(room))); }
-  function homeRooms() { return S.rooms.filter(function (r) { return !isTechnical(r.name) && !pageOf(r.name); }); }
-  function techRooms() { return S.rooms.filter(function (r) { return isTechnical(r.name) && !pageOf(r.name); }); }
+  function homeRooms() { return S.rooms.filter(function (r) { return !isTechnical(r.name) && !pageOf(r.name) && (!S.simple || !S.list || devsOf(r.name).length > 0); }); }
+  function techRooms() { return S.simple ? [] : S.rooms.filter(function (r) { return isTechnical(r.name) && !pageOf(r.name); }); }
   function homeDevs(rooms) {
     var seen = {}, out = [];
     rooms.forEach(function (r) { devsOf(r.name).forEach(function (d) { if (!seen[d.name] && !isDisabled(d)) { seen[d.name] = 1; out.push(d); } }); });
@@ -2321,6 +2410,9 @@
     if (dev.P) return dev.P.phase === "send" || dev.P.phase === "wait" ? "wait" : dev.P.phase;
     return Date.now() - (dev.okAt || 0) < 1200 ? "done" : "";
   }
+  /* the technical part of a device, at: the row to show, "r:reading" or "a:attribute" */
+  function techUrl(name, at) { return detailUrl(name) + "&view=tech" + (at ? "&at=" + encodeURIComponent(at) : ""); }
+  function setupUrl(name) { return detailUrl(name) + "&view=settings"; }
   function detailUrl(name) { return fhemUrl("?detail=" + encodeURIComponent(name)); }
   function roomUrl(name) { return fhemUrl("?room=" + encodeURIComponent(name)); }
   function toggleHtml(on, label) { return '<button class="fhth-toggle' + (on ? " on" : "") + '" data-act="toggle" role="switch" aria-checked="' + (on ? "true" : "false") + '" aria-label="' + esc(label) + '"></button>'; }
@@ -2358,7 +2450,7 @@
     labels = /^\s*\{/.test(labels) ? [] : labels.split(/[:\n]/);
     var icons = {};
     String(dev.A.cmdIcon || "").split(/\s+/).forEach(function (x) { var i = x.indexOf(":"); if (i > 0) icons[x.slice(0, i)] = x.slice(i + 1); });
-    return String(dev.A.webCmd || "").split(":").map(function (c, i) {
+    var web = String(dev.A.webCmd || "").split(":").map(function (c, i) {
       c = c.trim();
       var word = c.split(" ")[0], opts = String(dev.sets[word] || ""), kind = "button", list = null;
       if (c === word && opts && opts !== "noArg") {
@@ -2367,10 +2459,39 @@
         else { kind = "select"; list = opts.replace(/^(select|selectnumbers),/, "").split(","); if (list.length < 2) kind = "button"; }
       }
       return { cmd: c, word: word, kind: kind, list: list, label: (labels[i] || "").trim() || c, icon: icons[c] };
-    }).filter(function (w) { return w.cmd; });
+    }).filter(function (w) { return w.cmd; }).map(function (w) { return asSwitch(dev, w); });
+    // "on" and "off" (or "mode on" and "mode off") next to each other are one switch
+    for (var n = web.length - 1; n > 0; n--) {
+      var both = pairSwitch(dev, web[n - 1], web[n]);
+      if (both) web.splice(n - 1, 2, both);
+    }
+    return web;
+  }
+  /* is the value of a reading on or off right now? */
+  function knownSwitch(dev, word) { return /^(on|off)$/i.test(String(rv(dev, [word]))); }
+  function pairSwitch(dev, a, b) {
+    var x = a.cmd.match(/^(?:(\S+) )?(on|off)$/i), y = b.cmd.match(/^(?:(\S+) )?(on|off)$/i);
+    if (!x || !y || a.icon || b.icon || x[1] !== y[1] || x[2].toLowerCase() === y[2].toLowerCase()) return null;
+    // a text of the user is more than on and off
+    if ([a, b].some(function (w) { return w.label !== w.cmd && !/^(on|off|ein|aus|an)$/i.test(w.label); })) return null;
+    if (x[1]) { var w = asSwitch(dev, { cmd: x[1], word: x[1], kind: "select", list: [x[2], y[2]], label: x[1] }); return w.kind === "switch" ? w : null; }
+    var now = stateOf(dev).toLowerCase();
+    if (now !== "on" && now !== "off") return null;
+    return { cmd: "on", word: "on", kind: "switch", on: now === "on", to: (x[2].toLowerCase() === now ? y : x)[2], label: t("on") + " / " + t("off"), bare: true };
+  }
+  /* a choice of nothing but on and off is a switch. While its value is not
+     known it stays a choice: a switch would claim to be off. */
+  function asSwitch(dev, w) {
+    var on = (w.list || []).filter(function (x) { return /^on$/i.test(x); })[0], off = (w.list || []).filter(function (x) { return /^off$/i.test(x); })[0];
+    if (w.kind !== "select" || w.list.length !== 2 || !on || !off || !knownSwitch(dev, w.word)) return w;
+    w.kind = "switch";
+    w.on = /^on$/i.test(String(rv(dev, [w.word])));
+    w.to = w.word + " " + (w.on ? off : on);
+    return w;
   }
   function webHtml(dev, w, attr) {
     var now = stateOf(dev), val = rv(dev, [w.word]);
+    if (w.kind === "switch") return '<span class="fhth-websw">' + (w.bare ? "" : "<span>" + esc(w.label) + "</span>") + '<button class="fhth-toggle' + (w.on ? " on" : "") + '" role="switch" aria-checked="' + w.on + '" aria-label="' + esc(dev.alias + " " + w.label) + '" ' + attr + '="' + esc(w.to) + '"></button></span>';
     if (w.kind === "select") {
       var cur = val !== undefined ? String(val) : now;
       return '<label class="fhth-websel">' + (w.label !== w.cmd ? "<span>" + esc(w.label) + "</span>" : "") + '<select data-websel="' + esc(w.word) + '" aria-label="' + esc(dev.alias + " " + w.label) + '">' + (w.list.indexOf(cur) < 0 ? '<option value="" selected>' + esc(w.word) + "</option>" : "") +
@@ -3236,7 +3357,11 @@
       load();
       return { load: load, find: function (text) { query = text.trim(); load(); } };
     }
-    return { list: list };
+    return {
+      list: list,
+      /* when the device was changed last, "" for never */
+      last: function (device) { return module("changes", { d: device, q: "", before: 0 }).then(function (res) { return res && res.rows && res.rows.length ? clock(res.rows[0].ts, true) : ""; }); }
+    };
   })();
   function renderChanges() {
     S.view = "changes";
@@ -3962,7 +4087,7 @@
       top: function (n) {
         var all = get(), p = part();
         var score = function (u) { return (u.n[p] * 2 + u.n.reduce(function (a, b) { return a + b; }, 0)) * faded(u); };
-        return Object.keys(all).filter(function (k) { return S.devices[k] && score(all[k]) >= 2; }).sort(function (a, b) { return score(all[b]) - score(all[a]); }).slice(0, n).map(function (k) { return S.devices[k]; });
+        return Object.keys(all).filter(function (k) { return S.devices[k] && Mode.sees(S.devices[k]) && score(all[k]) >= 2; }).sort(function (a, b) { return score(all[b]) - score(all[a]); }).slice(0, n).map(function (k) { return S.devices[k]; });
       }
     };
   })();
@@ -4185,7 +4310,7 @@
   }
   window.freshUiViewSwitch = viewSwitch; // for the page of the automations
   function roomTools() {
-    return viewSwitch() + '<button class="fhth-iconbtn" data-ract="bulk" title="' + esc(t("bulk")) + '" aria-label="' + esc(t("bulk")) + '">' + ic("checklist", "sm") + '</button><button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>";
+    return viewSwitch() + (S.simple ? "" : '<button class="fhth-iconbtn" data-ract="bulk" title="' + esc(t("bulk")) + '" aria-label="' + esc(t("bulk")) + '">' + ic("checklist", "sm") + '</button><button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>");
   }
   function roomChips(room) {
     var chips = pageList(true).concat(pageList(false).filter(function (r) { return r.name === room; }));
@@ -4224,8 +4349,9 @@
   function renderPage(dev, label, content) {
     // drawn again (new devices, new names): a page that runs stays as it is
     var same = app && qa(".fhth-page", app).filter(function (n) { return n.getAttribute("data-dev") === dev.name; })[0];
-    var box = mount({ wide: true, page: same, tab: S.pages.indexOf(dev.name) >= 0 ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(S.room),
-      phoneExtra: Net.html() + '<span class="sp"></span><a class="fhth-iconbtn" aria-label="' + esc(t("settings")) + '" href="' + esc(detailUrl(dev.name)) + '">' + ic("settings") + "</a>" });
+    var gear = '<a class="fhth-iconbtn fhth-pro" title="' + esc(t("settings")) + '" aria-label="' + esc(t("settings")) + '" href="' + esc(setupUrl(dev.name)) + '">' + ic("settings", "sm") + "</a>";
+    var box = mount({ wide: true, page: same, tab: S.pages.indexOf(dev.name) >= 0 ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }) + gear, phoneTitle: label, title: label, beforeContent: roomChips(S.room),
+      phoneExtra: Net.html() + '<span class="sp"></span>' + gear });
     var node = content && S.pageNode, page = same || el("div", { "class": "fhth-page", "data-dev": dev.name });
     box.appendChild(page);
     if (same) return;
@@ -4267,12 +4393,12 @@
     names = withNewGroups(room, names);
     var box = mount({ crumbs: crumbs({ icon: "house", items: ['<a href="' + esc(fhemUrl("#fresh-start")) + '">' + esc(t("rooms")) + "</a>", esc(label)] }), phoneTitle: label, title: label,
       phoneExtra: Net.html() + '<span class="sp"></span><button class="fhth-iconbtn" data-act="roommenu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis") + "</button>", beforeContent: roomChips(room) });
-    var many = names.length > 20;
+    var sees = function (n) { return !S.devices[n] || Mode.sees(S.devices[n]); }, many = names.filter(sees).length > 20;
     box.innerHTML = '<div class="fhth-pagehead room"><h1>' + esc(label) + "</h1>" + Net.html() + '<div class="sp"></div>' + (many ? '<label class="fhth-input fhth-roomfind">' + ic("search", "sm") + '<input type="search" autocomplete="off" spellcheck="false" placeholder="' + esc(t("roomFind")) + '" aria-label="' + esc(t("roomFind")) + '"></label>' : "") + '<div class="fhth-headtools"></div></div><div class="fhth-scenes-slot"></div><div class="fhth-sections"></div>';
-    var devs = names.map(function (n) { return S.devices[n]; }).filter(Boolean);
+    var devs = names.filter(sees).map(function (n) { return S.devices[n]; }).filter(Boolean);
     if (!devs.length) {
       q(".fhth-sections", box).innerHTML = '<div class="fhth-card fhth-classic fhth-empty">' + esc(t("none")) + "</div>";
-      if (content && content.textContent.trim()) { var c = q(".fhth-classic", box); c.classList.remove("fhth-empty"); c.textContent = ""; c.appendChild(content); }
+      if (content && !S.simple && content.textContent.trim()) { var c = q(".fhth-classic", box); c.classList.remove("fhth-empty"); c.textContent = ""; c.appendChild(content); }
       return;
     }
     S.embeds = {};
@@ -4625,7 +4751,8 @@
         '" data-dact="slide" data-set="' + esc(s) + '" min="' + rg.min + '" max="' + rg.max + '" step="' + rg.step + '" value="' + (isNaN(val) ? rg.min : val) + '" style="--p:' + p + '%"></div>';
     });
     var both = dev.sets.on !== undefined && dev.sets.off !== undefined;
-    var quick = web.filter(function (w) { return w.kind !== "slider" && !(both && /^(on|off|toggle)$/.test(w.cmd)); });
+    web.forEach(function (w) { if (w.kind === "switch" && !(both && w.cmd === "on")) items += '<div class="fhth-ctl"><div class="fhth-lbl">' + esc(w.label) + "</div>" + webHtml(dev, Object.assign({ bare: true }, w), 'data-dact="quick" data-cmd') + "</div>"; });
+    var quick = web.filter(function (w) { return w.kind !== "slider" && w.kind !== "switch" && !(both && /^(on|off|toggle)$/.test(w.cmd)); });
     var quickHtml = quick.length ? '<div class="fhth-quick">' + quick.map(function (w) { return webHtml(dev, w, 'data-dact="quick" data-cmd'); }).join("") + "</div>" : "";
     var dsi = dsiHtml(dev);
     if (dsi) quickHtml = '<div class="fhth-quick"><span class="fhth-lbl">' + esc(t("stateIcons")) + "</span>" + dsi + "</div>" + quickHtml;
@@ -4651,7 +4778,7 @@
       if (content) { S.flags[typeKey(dev)] = modContent ? "own" : "plain"; House.save(); }
       if (refresh) refresh(); else refresh = drawDevice(dev);
       var icon = dev.A.devStateIcon && !DSI[name];
-      if (content || S.looked[name] && !icon) return;
+      if (content || S.sub || S.looked[name] && !icon) return;
       // does the module of this device show something of its own here? FHEM works
       // long on this page: where the answer is most likely no, the curves come first
       if (S.flags[typeKey(dev)] === "plain" && !icon) setTimeout(function () { if (S.visit === visit) look(dev); }, 1500);
@@ -4664,7 +4791,7 @@
         var special = !!detailModuleContent(page), cell = q("#ddtable td[informId]", page);
         if (special || !dev.fhempy) S.flags[typeKey(dev)] = special ? "own" : "plain";
         if (S.visit !== visit) return;
-        if (special) { House.store(); location.reload(); return; }
+        if (special) { House.store(); if (!S.sub) location.reload(); return; }
         if (cell && dev.A.devStateIcon && !DSI[name]) { keepDsi(dev, document.importNode(cell, true)); refresh(true); }
       });
     }
@@ -4682,10 +4809,37 @@
         return '<button class="fhth-iconbtn fhth-star' + (on ? " on" : "") + '" data-dact="fav" aria-pressed="' + on + '" title="' + esc(t("favorite")) + '" aria-label="' + esc(t("favorite")) + '">' + ic(on ? "star-fill" : "star") + "</button>";
       };
       var box = mount({ title: dev.alias, crumbs: crumbs({ icon: "house", items: ["<span>" + esc(t("rooms")) + "</span>"].concat(mainRoom ? [crumbRoom(mainRoom)] : []).concat([esc(dev.alias)]) }),
-        phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span>' + favBtn() + '<button class="fhth-iconbtn" data-dact="menu">' + ic("ellipsis") + "</button>" });
-      var open = { values: true }, docs = null, docsWhy = "", devEvents = [];
-      try { open = JSON.parse(localStorage.getItem("fhthDevOpen") || "null") || open; } catch (e) { /* defaults */ }
+        phoneTitle: "", phoneExtra: '<a class="fhth-iconbtn fhth-up" aria-label="' + esc(t("rooms")) + '" href="' + esc(mainRoom ? fhemUrl("?room=" + encodeURIComponent(mainRoom)) : fhemUrl("#fresh-start")) + '" style="order:-1">' + ic("chevron-left", "sm") + "</a>" + Net.html() + '<span class="sp"></span>' + favBtn() + gearBtn() + '<button class="fhth-iconbtn fhth-pro" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis") + "</button>" });
+      var docs = null, docsWhy = "", devEvents = [];
+      function gearBtn() { return '<a class="fhth-iconbtn fhth-pro fhth-gear" title="' + esc(t("settings")) + '" aria-label="' + esc(t("settings")) + '" href="' + esc(setupUrl(name)) + '">' + ic("settings", "sm") + "</a>"; }
+      // the sections of the technical part that are open; rules begin with their
+      // definition, the desktop has room for more than the phone
+      var auto = !!AUTO_TYPES[dev.type], OPEN_KEY = "fhthTech" + (auto ? ":auto" : ""), chosen = null, forced = {}, find = "", at = S.at;
+      try { chosen = JSON.parse(localStorage.getItem(OPEN_KEY) || "null"); } catch (e) { /* defaults */ }
+      function isOpenSec(id) {
+        if (forced[id] !== undefined) return forced[id];
+        if (chosen && chosen[id] !== undefined) return chosen[id];
+        return auto ? id === "def" : id === "values" || id === "attrs" && !phoneQuery.matches || id === "cmds" && noUse() && !Object.keys(dev.R).length;
+      }
+      function keepOpen(id, on) {
+        delete forced[id];
+        chosen = chosen || {};
+        chosen[id] = on;
+        try { localStorage.setItem(OPEN_KEY, JSON.stringify(chosen)); } catch (e) { /* full */ }
+      }
+      /* does the module draw a page of its own, does the device have anything to
+         use? Without it its page begins with the technical part. */
+      var pageKey = "p:" + typeKey(dev), blank = S.flags[pageKey] === 0;
+      function hasPage() { return !blank && (content ? !!modContent : S.flags[typeKey(dev)] === "own"); }
+      function noUse() {
+        if (S.simple || dev.fhempy && hasPage()) return false;
+        if (auto ? !Mode.handy(dev) : Mode.behind(dev)) return true;
+        return !hasPage() && !SHEET_KINDS.test(dev.kind) && !sensorsOf(dev).length && !(dev.hasSets && !dev.full) && !controlHtml();
+      }
+      function view() { return S.simple ? "use" : S.sub || (noUse() ? "tech" : "use"); }
       function headHtml() {
+        // settings and technical part: only the name and the way back
+        if (view() !== "use" && !noUse()) return '<a class="fhth-iconbtn desk" href="' + esc(detailUrl(name)) + '" title="' + esc(t("toUse")) + '" aria-label="' + esc(t("toUse")) + '">' + ic("chevron-left", "sm") + '</a><h1>' + esc(dev.alias) + '</h1><div class="actions">' + Net.html() + '<button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
         var on = isOn(dev);
         var cls = (dev.kind === "light" || dev.kind === "switch" || dev.kind === "media") && on ? " on" : dev.kind === "thermostat" ? " heat" : dev.kind === "contact" && !isOpen(dev) ? " okc" : "";
         var st = stateText(dev);
@@ -4694,47 +4848,72 @@
         var phase = phaseOf(dev), bad = trouble(dev);
         if (phase === "late" || phase === "err") st = dev.P.text;
         return '<div class="fhth-bigic' + cls + '">' + devIcon(dev, "xl") + '</div><div style="min-width:0"><h1>' + esc(dev.alias) + '</h1><div class="meta">' + (Plots.is(dev) ? "" : '<span class="fhth-pill state ' + (phase === "err" ? "err" : phase === "late" ? "warn" : on ? "on" : "") + (phase ? " p-" + phase : "") + '">' + (phase === "done" ? ic("check", "sm") : phase === "late" ? ic("clock", "sm") : "") + esc(st.slice(0, 40)) + "</span>") + (bad ? '<span class="fhth-pill warn">' + ic("triangle-alert", "sm") + " " + esc(bad) + "</span>" : "") + connectivity(dev) +
-          '</div><div class="facts">' + [dev.alias !== dev.name ? "<span>" + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + typeName(dev) : dev.type) + "</span>"].concat(rooms.map(function (r) {
+          '</div><div class="facts">' + (S.simple ? [] : [dev.alias !== dev.name ? "<span>" + esc(dev.name) + "</span>" : "", "<span>" + esc(dev.fhempy ? "fhempy " + typeName(dev) : dev.type) + "</span>"]).concat(rooms.map(function (r) {
             return '<a href="' + esc(fhemUrl("?room=" + encodeURIComponent(r))) + '">' + esc(r) + "</a>"; })).filter(Boolean).join("<i>·</i>") + "</div></div>" +
-          '<div class="actions"><span class="desk">' + Net.html() + '</span>' + favBtn() + '<button class="fhth-iconbtn" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
+          '<div class="actions"><span class="desk">' + Net.html() + '</span>' + favBtn() + (view() === "use" ? gearBtn() : "") + '<button class="fhth-iconbtn fhth-pro" data-dact="menu" aria-label="' + esc(t("more")) + '">' + ic("ellipsis", "sm") + "</button></div>";
       }
-      var cmdOpen = false, cmdSel = "", cmdInfo = "", cmdLast = "";
+      var cmdSel = "", cmdInfo = "", cmdLast = "", gets = null, answers = {};
       var often = Used.commands(name); // read once: nothing moves under the finger
-      // one card above the sections: switch, sliders and the quick commands of
-      // webCmd, then the commands of the module: a tap runs one without a
-      // value, one with a value opens its input and its help
+      // the usage: switch, sliders and the quick commands of webCmd, then what
+      // is used often. Every command of the module is in the technical part.
       function controlHtml() {
-        var setNames = Object.keys(dev.sets), parts = panelParts(dev), items = parts.items, quickHtml = parts.quick;
-        if (!setNames.length && !items && !quickHtml) return "";
+        var parts = panelParts(dev), items = parts.items, cmds = fewHtml(!items && !parts.quick);
+        if (!items && !parts.quick && !cmds) return "";
         return '<section class="fhth-g fhth-control"><header>' + ic("sliders-horizontal") + "<h2>" + esc(t("control")) + "</h2></header>" +
-          (items || quickHtml ? '<div class="body">' + (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + quickHtml + "</div>" : "") + commandsHtml(setNames, !items && !quickHtml) + "</section>";
+          (items || parts.quick ? '<div class="body">' + (items ? '<div class="fhth-ctlgrid">' + items + "</div>" : "") + parts.quick + "</div>" : "") + cmds +
+          (S.simple || !Object.keys(dev.sets).length ? "" : '<a class="fhth-allcmds" href="' + esc(techUrl(name, "cmds")) + '">' + esc(t("allCmds")) + " <em>" + Object.keys(dev.sets).length + "</em>" + ic("chevron-right", "sm") + "</a>") + "</section>";
       }
       // names without a widget: FHEM does not say if they need a value
       var PLAIN = /^(on|off|toggle|up|down|stop|open|close|start|play|pause|next|previous|mute|unmute|lock|unlock)$/, TIMER = /^((on|off)-(for-timer|till|till-overnight)|intervals|blink|attrTemplate)$/;
       var RISKY = /^(reboot|restart|shutdown|factory|reset|delete|remove|clear|erase|unpair|unregister|format|rollback)/i;
       function direct(c) { return dev.sets[c] === "noArg" || (!dev.sets[c] && PLAIN.test(c)); }
-      function commandsHtml(names, alone) {
-        if (!names.length) return "";
-        // what the card shows above is repeated only in the full list
-        var shown = {}, both = dev.sets.on !== undefined && dev.sets.off !== undefined;
+      var timer = function (c) { return TIMER.test(c); };
+      var cmdPart = function (title, html) { return html ? '<div class="fhth-cmds">' + (title ? "<h3>" + esc(title) + "</h3>" : "") + html + "</div>" : ""; };
+      // the ones used most come first
+      function byUse(a, b) { return (often[b] || 0) - (often[a] || 0) || byName(a, b); }
+      /* alone: nothing above it, then also what runs without a value */
+      function fewHtml(alone) {
+        if (hasPage() && dev.fhempy) return "";
+        // checkall, cmd_1, disable: nothing for everyday use of a rule
+        if (AUTO_TYPES[dev.type]) { if (S.simple) return ""; alone = false; }
+        var shown = {};
         webItems(dev).forEach(function (w) { shown[w.word] = true; });
         qa("[data-set]", el("div", {}, panelParts(dev).items)).forEach(function (n) { shown[n.getAttribute("data-set")] = true; });
-        if (both) shown.on = shown.off = shown.toggle = true;
-        // the ones used most come first, also timers
-        names = names.slice().sort(function (a, b) { return (often[b] || 0) - (often[a] || 0) || byName(a, b); });
-        var timer = function (c) { return TIMER.test(c) && !often[c]; };
-        var rest = names.filter(function (c) { return !shown[c] && !timer(c); });
-        var tiles = rest.filter(direct), rows = rest.filter(function (c) { return !direct(c); }), timers = [];
-        var few = tiles.slice(0, 6), fewRows = rows.slice(0, 4), more = names.length - few.length - fewRows.length;
-        if (cmdOpen) {
-          tiles = names.filter(function (c) { return direct(c) && !timer(c); });
-          rows = names.filter(function (c) { return !direct(c) && !timer(c); });
-          timers = names.filter(timer);
-        } else { tiles = few; rows = fewRows; }
-        var part = function (title, html) { return html ? '<div class="fhth-cmds">' + (title ? '<h3>' + esc(title) + "</h3>" : "") + html + "</div>" : ""; };
-        return part(alone && !rows.length ? "" : t("cmdDirect"), tiles.length ? '<div class="fhth-cmdgrid">' + tiles.map(tileHtml).join("") + "</div>" : "") +
-          part(t("cmdValue"), rows.map(cmdRowHtml).join("")) + part(t("cmdTimer"), timers.map(cmdRowHtml).join("")) +
-          (more > 0 ? '<button class="fhth-allcmds' + (cmdOpen ? " open" : "") + '" data-dact="allcmds" aria-expanded="' + cmdOpen + '">' + esc(t(cmdOpen ? "lessCmds" : "allCmds")) + (cmdOpen ? "" : " <em>" + names.length + "</em>") + ic(cmdOpen ? "chevron-up" : "chevron-down", "sm") + "</button>" : "");
+        if (dev.sets.on !== undefined && dev.sets.off !== undefined) shown.on = shown.off = shown.toggle = true;
+        var names = Object.keys(dev.sets).filter(function (c) { return !shown[c] && (often[c] || alone && direct(c) && !timer(c) && !RISKY.test(c)); }).sort(byUse);
+        var tiles = names.filter(direct).slice(0, 6), rows = names.filter(function (c) { return !direct(c); }).slice(0, 4);
+        return cmdPart(alone && !rows.length ? "" : t("cmdDirect"), tiles.length ? '<div class="fhth-cmdgrid">' + tiles.map(tileHtml).join("") + "</div>" : "") + cmdPart(t("cmdValue"), rows.map(cmdRowHtml).join(""));
+      }
+      function getNames() { return Object.keys(gets || {}).sort(byName); }
+      /* all of them, and what the device can be asked for */
+      function commandsHtml() {
+        var hit = function (c) { return finds(c) || finds(cmdHelp(c).short); }, names = Object.keys(dev.sets).filter(hit).sort(byUse), asks = getNames().filter(function (c) { return finds(c); });
+        var tiles = names.filter(function (c) { return direct(c) && !timer(c); });
+        return cmdPart(t("cmdDirect"), tiles.length ? '<div class="fhth-cmdgrid">' + tiles.map(tileHtml).join("") + "</div>" : "") +
+          cmdPart(t("cmdValue"), names.filter(function (c) { return !direct(c) && !timer(c); }).map(cmdRowHtml).join("")) + cmdPart(t("cmdTimer"), names.filter(timer).map(cmdRowHtml).join("")) +
+          cmdPart(t("cmdGet"), asks.map(getRowHtml).join(""));
+      }
+      /* get: the answer stands below it */
+      function getRowHtml(c) {
+        var isSel = cmdSel === "?" + c, plain = gets[c] === "noArg", said = answers[c];
+        return '<div class="fhth-cmdrow' + (isSel ? " open" : "") + '" data-key="g:' + esc(c) + '"><button class="hd" data-dact="' + (plain ? "ask" : "cmdsel") + '" data-cmd="' + esc((plain ? "" : "?") + c) + '" title="get ' + esc(name + " " + c) + '"><span class="tx"><b>' + esc(c) + "</b></span>" + ic(plain ? "play" : isSel ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+          (isSel ? '<div class="fhth-cmdform" data-cmd="' + esc("?" + c) + '">' + cmdFieldHtml(c, undefined, gets[c]) + "</div>" : "") + (said !== undefined ? '<pre class="fhth-code">' + esc(said || "–") + "</pre>" : "") + "</div>";
+      }
+      function askDevice(c) {
+        var word = c.split(" ")[0];
+        answers[word] = "…";
+        drawCmds();
+        cmd("get " + name + " " + c).then(function (text) { return plainValue(String(text || "").trim()).slice(0, 20000); }, whyText).then(function (text) { answers[word] = text; if (S.visit === visit) drawCmds(); });
+      }
+      // FHEM names the queries in its answer to an unknown one
+      function loadGets() {
+        if (gets || S.early) return;
+        gets = {};
+        cmd("get " + name + " ?").then(function (text) {
+          var m = String(text || "").match(/choose one of\s+([^]*)$/i);
+          (m ? m[1].trim().split(/\s+/) : []).forEach(function (w) { var i = w.indexOf(":"), k = i < 0 ? w : w.slice(0, i); if (/^[\w.-]+$/.test(k) && k !== "?") gets[k] = i < 0 ? "" : w.slice(i + 1); });
+          if (S.visit === visit) drawSec("cmds");
+        }, function () { gets = null; });
       }
       function cmdHelp(c) { return docs ? docs.cmd(c) : { html: "", short: SET_HELP[LANG][c] || "" }; }
       function cmdPhase(c) { return cmdLast === c ? phaseOf(dev) : ""; }
@@ -4750,8 +4929,8 @@
           (phase === "done" ? ic("check", "sm") : "") + (now !== undefined && String(now).length < 40 ? '<span class="now">' + esc(now) + "</span>" : "") + ic(isSel ? "chevron-up" : "chevron-down", "sm") + "</button>" +
           (isSel ? '<div class="fhth-cmdform" data-cmd="' + esc(c) + '">' + cmdFieldHtml(c, now) + (h.html ? '<div class="fhth-doc">' + h.html + "</div>" : "") + "</div>" : "") + "</div>";
       }
-      function cmdFieldHtml(c, now) {
-        var opts = String(dev.sets[c] || ""), word = opts.split(",")[0], cur = now === undefined ? "" : String(now);
+      function cmdFieldHtml(c, now, asked) {
+        var opts = String((asked === undefined ? dev.sets[c] : asked) || ""), word = opts.split(",")[0], cur = now === undefined ? "" : String(now);
         var send = '<button class="fhth-btn primary" data-dact="run">' + esc(t("run")) + "</button>", input = function (type, value) { return '<div class="ln"><input class="fhth-field val" type="' + type + '" placeholder="' + esc(t("value")) + '" aria-label="' + esc(c) + '" autocapitalize="off" autocomplete="off" value="' + esc(value) + '">' + send + "</div>"; };
         if (/^(slider|knob)/.test(opts) || /^colorpicker,(CT|BRI|HUE),/.test(opts)) {
           var m = opts.match(/^colorpicker,\w+,(-?[\d.]+),([\d.]+),(-?[\d.]+)/), rg = m ? { min: +m[1], step: +m[2], max: +m[3] } : range(opts), v = num(cur);
@@ -4763,7 +4942,7 @@
         if (word === "selectnumbers") return input("text", cur);
         var list = opts.replace(/^select,/, "").split(",").filter(Boolean);
         // a few choices: one tap on the choice is the command
-        if (list.length <= 12) return '<div class="fhth-chips">' + list.map(function (o) { return '<button class="fhth-chip' + (o === cur ? " active" : "") + '" data-dact="direct" data-cmd="' + esc(c + " " + o) + '">' + (o === cur ? ic("check", "sm") : "") + esc(o.replace(/#/g, " ")) + "</button>"; }).join("") + "</div>";
+        if (list.length <= 12) return '<div class="fhth-chips">' + list.map(function (o) { return '<button class="fhth-chip' + (o === cur ? " active" : "") + '" data-dact="' + (asked === undefined ? "direct" : "ask") + '" data-cmd="' + esc(c + " " + o) + '">' + (o === cur ? ic("check", "sm") : "") + esc(o.replace(/#/g, " ")) + "</button>"; }).join("") + "</div>";
         return '<div class="ln"><select class="fhth-field val" aria-label="' + esc(c) + '">' + list.map(function (o) { return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + ">" + esc(o.replace(/#/g, " ")) + "</option>"; }).join("") + "</select>" + send + "</div>";
       }
       function runCommand(c) {
@@ -4771,6 +4950,7 @@
         if (RISKY.test(c)) confirmBox(t("cmdSure", { c: c }), t("run"), true).then(send); else send(true);
       }
       function usesHtml() {
+        if (S.simple) return "";
         var items = uses.map(function (u) {
           var k = useKind((u.Internals || {}).TYPE);
           var def = String((u.Internals || {}).DEF || "").replace(/\s+/g, " ");
@@ -4810,9 +4990,12 @@
       try { var saved = JSON.parse(localStorage.getItem("fhthReadingSort") || "null"); if (saved && /^(name|value|changed)$/.test(saved.c)) { rsort = saved.c; rdir = saved.d === -1 ? -1 : 1; } } catch (e) { /* defaults */ }
       // every row is one line, a long value is cut and opens with a click
       var opened = {};
-      function openAttrs(key, cls) { return 'class="' + (cls ? cls + " " : "") + "line" + (opened[key] ? " open" : "") + '" data-dact="open" data-k="' + esc(key) + '"'; }
-      function readingsTable(filter) {
-        var keys = Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (!filter || k.toLowerCase().indexOf(filter) >= 0 || plainValue(dev.R[k].v).toLowerCase().indexOf(filter) >= 0); });
+      function finds(text) { return !find || String(text).toLowerCase().indexOf(find) >= 0; }
+      var allRows = false, marked = "";
+      function openAttrs(key, cls) { return 'class="' + (cls ? cls + " " : "") + "line" + (opened[key] ? " open" : "") + (marked === key ? " fhth-mark" : "") + '" data-dact="open" data-k="' + esc(key) + '"'; }
+      function readingNames() { return Object.keys(dev.R).filter(function (k) { return k.charAt(0) !== "." && (finds(k) || finds(plainValue(dev.R[k].v))); }); }
+      function readingsTable() {
+        var keys = readingNames(), all = keys.length, few = phoneQuery.matches ? 8 : 20;
         keys.sort(function (a, b) {
           var r;
           if (rsort === "changed") r = String(dev.R[a].t || "").localeCompare(String(dev.R[b].t || ""));
@@ -4820,7 +5003,9 @@
           else r = 0;
           return (r || byName(a, b)) * rdir;
         });
-        if (!keys.length) return '<div class="fhth-empty">–</div>';
+        if (!all) return '<div class="fhth-empty">–</div>';
+        // a few more are not worth a button
+        if (!allRows && !find && !(chosen && chosen.rows) && all > few + 2) keys = keys.slice(0, few);
         var head = function (col, label, cls) {
           var on = rsort === col;
           return '<th class="sortable' + (cls ? " " + cls : "") + (on ? " on" : "") + '" data-dact="rsort" data-col="' + col + '" title="' + esc(t("sortBy", { c: label })) + '">' + esc(label) +
@@ -4831,11 +5016,11 @@
             var hist = History.has(dev, k);
             return "<tr " + openAttrs("r:" + k, (i % 2 ? "z" : "") + (ago(dev.R[k].t) < 60 ? " fresh" : "")) + ' data-hold="' + esc(k) + '"><td class="k" title="' + esc(k) + '">' + esc(k) + (hist ? ic("chart-line", "sm") : "") + '</td><td class="v">' + valueHtml(dev.R[k].v) +
               '</td><td class="t" title="' + esc(dev.R[k].t || "") + " · " + esc(sinceText(ago(dev.R[k].t))) + '">' + esc(String(dev.R[k].t || "").slice(0, 19)) + "</td></tr>" + (hist && opened["r:" + k] ? '<tr class="hist" data-key="h:' + esc(k) + '" data-keep="1"><td colspan="3">' + Plots.hist(dev, [k], false) + "</td></tr>" : "");
-          }).join("") + "</table>";
+          }).join("") + "</table>" + (keys.length < all ? '<button class="fhth-allcmds" data-dact="allrows">' + esc(t("showAllN", { n: all })) + ic("chevron-down", "sm") + "</button>" : "");
       }
       function attrRows() {
         var helpOf = function (a) { return docs ? docs.short(a) : ATTR_HELP[LANG][a]; };
-        var names = Object.keys(dev.A).sort(byName), parts = [[], [], []];
+        var names = Object.keys(dev.A).filter(function (a) { return finds(a) || finds(dev.A[a]) || finds(helpOf(a) || ""); }).sort(byName), parts = [[], [], []];
         names.forEach(function (a) { parts[ATTR_SHOW.test(a) ? 0 : ATTR_EVENTS.test(a) ? 1 : 2].push(a); });
         // a few attributes need no headings
         var heads = names.length > 5 && parts.filter(function (p) { return p.length; }).length > 1;
@@ -4865,10 +5050,10 @@
         }).join("\n");
       }
       function secBody(tab) {
-        if (tab === "values") return (Object.keys(dev.R).length < 9 ? "" : '<div class="fhth-tabtools">' + '<label class="fhth-input">' + ic("search", "sm") + '<input data-dact="rfilter" placeholder="' + esc(t("filterValues")) + '"></label>' + '<button class="fhth-btn sm" data-dact="refresh" title="' + esc(t("refresh")) + '" aria-label="' + esc(t("refresh")) + '">' + ic("refresh-cw", "sm") + '</button><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed" title="' + esc(t("sortBy", { c: t("changed") })) + '" aria-label="' + esc(t("sortBy", { c: t("changed") })) + '">' + ic("clock", "sm") + '</button></div>') + '<div class="fhth-rtable">' + readingsTable("") + "</div>";
+        if (tab === "values") return (readingNames().length < 9 ? "" : '<div class="fhth-tabtools fhth-sortrow"><span class="sp"></span><button class="fhth-btn sm fhth-bytime' + (rsort === "changed" ? " on" : "") + '" data-dact="rsort" data-col="changed">' + ic("clock", "sm") + " " + esc(t("sortBy", { c: t("changed") })) + "</button></div>") + '<div class="fhth-rtable">' + readingsTable() + "</div>";
         if (tab === "attrs") return '<div class="fhth-tabtools"><span class="faint hint" style="font-size:var(--fs-s)">' + esc(t(mouse() ? "attrHintDbl" : "attrHint")) + '</span><div class="sp"></div><button class="fhth-btn sm" data-dact="attradd">' + ic("plus", "sm") + " " + esc(t("attrAdd")) + "</button></div>" + attrRows();
         if (tab === "internals") return '<table class="fhth-table fhth-readings"><tr><th>' + esc(t("internals")) + '</th><th class="v">' + esc(t("value")) + "</th></tr>" +
-          Object.keys(dev.I).sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + (isHtml(dev.I[k]) ? valueHtml(dev.I[k]) : esc(dev.I[k])) + "</td></tr>"; }).join("") + "</table>";
+          internalNames().sort(byName).map(function (k) { return "<tr " + openAttrs("i:" + k) + '><td class="k" title="' + esc(k) + '">' + esc(k) + '</td><td class="v">' + (isHtml(dev.I[k]) ? valueHtml(dev.I[k]) : esc(dev.I[k])) + "</td></tr>"; }).join("") + "</table>";
         if (tab === "def") return '<div class="fhth-defbox"><div class="fhth-deftools"><button class="fhth-btn sm" data-dact="copydef">' + ic("copy", "sm") + " " + esc(t("copy")) + '</button><button class="fhth-btn sm" data-dact="editdef">' + ic("pencil", "sm") + " " + esc(t("edit")) + '</button></div><pre class="fhth-code">' + rawHtml() + "</pre></div>";
         if (tab === "help") return '<div class="fhth-doc">' + (docs ? docs.html || "<p>" + esc(t("helpNone", { t: typeName(dev) })) + "</p>" : "<p>" + esc(docsWhy || t("helpLoading")) + "</p>") + "</div>";
         if (tab === "changes") return '<div class="fhth-chgs"></div>';
@@ -4876,19 +5061,50 @@
         if (tab === "history") return historyLines && historyLines.length ? historyLines.slice(-200).reverse().map(function (l) { return '<div class="fhth-ln full" style="grid-template-columns:minmax(0,1fr)"><span class="x">' + esc(l) + "</span></div>"; }).join("") : '<div class="fhth-empty">' + esc(t("noHistory")) + "</div>";
         return "";
       }
-      // like the groups of a room: a bar with a name, below it one line per value
-      var SECS = [["values", "activity", "values"], ["attrs", "tag", "attributes"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["internals", "info", "internals"], ["def", "code", "definition"], ["changes", "history", "chg"], ["help", "circle-help", "helpTitle"]];
+      function internalNames() { return Object.keys(dev.I).filter(function (k) { return finds(k) || finds(dev.I[k]); }); }
+      // like the groups of a room: a bar with a name, below it one line per value.
+      // The same order for every device; a rule begins with its definition.
+      var SECS = [["values", "activity", "readingsAll"], ["attrs", "tag", "attributes"], ["def", "code", "definition"], ["cmds", "play", "commandsSec"], ["events", "zap", "eventsTab"], ["history", "history", "history"], ["changes", "history", "chg"], ["internals", "info", "internals"], ["help", "circle-help", "helpTitle"]];
+      if (auto) SECS.unshift(SECS.splice(2, 1)[0]);
+      var changedAt = null;
+      /* what a closed section tells about itself */
+      function preview(id, shown) {
+        var n = { values: Object.keys(dev.R).length, attrs: Object.keys(dev.A).length, internals: Object.keys(dev.I).length }[id], last = "";
+        if (id === "attrs" && !shown) return Object.keys(dev.A).sort(byName).join(", ");
+        if (n !== undefined) return n;
+        if (id === "help") return typeName(dev);
+        if (id === "cmds") return Object.keys(dev.sets).length + " set" + (getNames().length ? ", " + getNames().length + " get" : "");
+        if (shown) return "";
+        if (id === "def") return String(dev.I.DEF || "").replace(/\s+/g, " ").slice(0, 200);
+        if (id === "events") { Object.keys(dev.R).forEach(function (k) { if (String(dev.R[k].t || "") > last) last = dev.R[k].t; }); return last ? t("lastAt", { t: devEvents.length ? devEvents[0].time.slice(0, 5) : timeOf(last) }) : ""; }
+        if (id === "changes") return changedAt ? t("lastAt", { t: changedAt }) : "";
+        return "";
+      }
+      function timeOf(ts) { var d = new Date(); return String(ts).slice(0, 10) === d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") ? ts.slice(11, 16) : ts.slice(8, 10) + "." + ts.slice(5, 7) + ". " + ts.slice(11, 16); }
+      /* the search looks into every section, also into closed ones */
+      function hitsIn(id) {
+        if (id === "values") return readingNames().length;
+        if (id === "attrs") return Object.keys(dev.A).filter(function (a) { return finds(a) || finds(dev.A[a]) || finds(docs ? docs.short(a) : ATTR_HELP[LANG][a] || ""); }).length;
+        if (id === "internals") return internalNames().length;
+        if (id === "cmds") return Object.keys(dev.sets).filter(function (c) { return finds(c) || finds(cmdHelp(c).short); }).length + getNames().filter(finds).length;
+        if (id === "def") return finds(rawDef) ? 1 : 0;
+        return 0;
+      }
       function secHtml(x) {
-        var n = x[0] === "values" ? Object.keys(dev.R).length : x[0] === "attrs" ? Object.keys(dev.A).length : x[0] === "internals" ? Object.keys(dev.I).length : x[0] === "help" ? esc(typeName(dev)) : "";
-        if (x[0] === "values" && !n) return "";
-        if (x[0] === "history" && !(historyLines && historyLines.length)) return "";
-        return '<button class="fhth-sech" data-dact="sec" data-sec="' + x[0] + '" aria-expanded="' + !!open[x[0]] + '">' + ic(x[1]) + "<h2>" + esc(t(x[2])) + '</h2><span class="sum">' + n + "</span>" + ic(open[x[0]] ? "chevron-up" : "chevron-down", "sm") + "</button>" +
-          (open[x[0]] ? '<div class="fhth-secbody">' + secBody(x[0]) + "</div>" : "");
+        var id = x[0], hits = find ? hitsIn(id) : 0, shown = find ? hits > 0 : isOpenSec(id);
+        if (find && !hits) return "";
+        if (id === "values" && !Object.keys(dev.R).length) return "";
+        if (id === "cmds" && !Object.keys(dev.sets).length && !getNames().length) return "";
+        if (id === "history" && !(historyLines && historyLines.length)) return "";
+        return '<button class="fhth-sech" data-dact="sec" data-sec="' + id + '" aria-expanded="' + shown + '">' + ic(x[1]) + "<h2>" + esc(t(x[2])) + '</h2><span class="sum">' + esc(find && id !== "def" ? hits : preview(id, shown)) + "</span>" + ic(shown ? "chevron-up" : "chevron-down", "sm") + "</button>" +
+          (shown ? '<div class="fhth-secbody">' + (id === "cmds" ? "" : secBody(id)) + "</div>" : "");
       }
       // header, page of the module (e.g. the plot of an SVG), control, then the
       // sections with "today" and "used in" beside them
-      box.innerHTML = '<div class="fhth-devhead"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
-        '<div class="fhth-ctlslot"></div><section class="fhth-g fhth-why" hidden></section><div class="fhth-devcols"><div class="fhth-secs">' + SECS.map(function (x) { return '<section class="fhth-g" data-secbox="' + x[0] + '"></section>'; }).join("") + '</div><div class="fhth-devside"></div></div>';
+      box.classList.add("fhth-devpage");
+      box.innerHTML = '<div class="fhth-devhead"></div><div class="fhth-tabs fhth-subtabs"></div>' + (modContent ? '<div class="fhth-card fhth-modpage"></div>' : "") +
+        '<div class="fhth-devcols" data-part="use"><div><div class="fhth-ctlslot"></div><section class="fhth-g fhth-main24" hidden></section><section class="fhth-g fhth-why" hidden></section></div><div class="fhth-devside"></div></div>' +
+        '<div data-part="settings"></div><div data-part="tech"><div class="fhth-techtools"><label class="fhth-input">' + ic("search", "sm") + '<input type="search" data-dact="techfind" placeholder="' + esc(t("techFind")) + '" aria-label="' + esc(t("techFind")) + '"></label><button class="fhth-btn" data-dact="unfold"></button></div><div class="fhth-secs">' + SECS.map(function (x) { return '<section class="fhth-g" data-secbox="' + x[0] + '"></section>'; }).join("") + "</div></div>";
       if (modContent) {
         var modCard = q(".fhth-modpage", box);
         if (Plots.is(dev)) {
@@ -4900,22 +5116,41 @@
         modCard.appendChild(modContent);
         Plots.mount(modCard);
         // fhempy devices often bring only hidden help and scripts, others fill their part later: no card while it is empty
-        var fill = function () { modCard.classList.toggle("empty", modContent.getBoundingClientRect().height < 6); };
+        var fill = function () {
+          if (!modCard.offsetParent) return; // another part of the page is shown
+          var empty = modContent.getBoundingClientRect().height < 6;
+          modCard.classList.toggle("empty", empty);
+          if (!empty) learnPage(false);
+        };
+        // a page that stays empty is none: remembered, the next visit begins right
+        var learnPage = function (none) {
+          if (S.flags[pageKey] !== (none ? 0 : 1)) { S.flags[pageKey] = none ? 0 : 1; House.save(); }
+          if (blank === none) return;
+          blank = none;
+          drawParts();
+        };
+        setTimeout(function () { if (S.visit === visit && modCard.classList.contains("empty") && box.getAttribute("data-view") === "use") learnPage(true); }, 3000);
         if (window.ResizeObserver) new window.ResizeObserver(fill).observe(modContent);
         requestAnimationFrame(fill);
       }
       function drawHead() { redrawInto(q(".fhth-devhead", box), headHtml()); }
       // the command line keeps what was typed
-      function drawControl() {
-        var slot = q(".fhth-ctlslot", box), form = q(".fhth-cmdform", slot), typed = form && q(".val, .fhth-range", form), keep = typed && slot.contains(document.activeElement) && document.activeElement.closest(".fhth-cmdform");
+      function drawCmdsIn(slot, html) {
+        var form = q(".fhth-cmdform", slot), typed = form && q(".val, .fhth-range", form), keep = typed && slot.contains(document.activeElement) && document.activeElement.closest(".fhth-cmdform");
         if (keep) form.setAttribute("data-keep", "1");
-        redrawInto(slot, controlHtml());
+        redrawInto(slot, html);
         if (keep) form.removeAttribute("data-keep");
       }
+      function drawControl() { if (view() === "use") drawCmdsIn(q(".fhth-ctlslot", box), controlHtml()); }
+      function drawCmds() {
+        var slot = q('[data-secbox="cmds"] > .fhth-secbody', box);
+        if (slot) drawCmdsIn(slot, commandsHtml()); else drawControl();
+      }
+      function drawAnyCmds() { drawControl(); if (view() === "tech") drawCmds(); }
       function pickCmd(c) {
         cmdSel = c;
         if (document.activeElement && document.activeElement.closest(".fhth-cmdform")) document.activeElement.blur();
-        drawControl();
+        drawAnyCmds();
         var v = c && window.innerWidth > 820 && q(".fhth-cmdform .val", box);
         if (v) v.focus();
       }
@@ -4925,11 +5160,31 @@
         q(".fhth-devcols", box).classList.toggle("single", !side);
       }
       function drawLeft() { drawControl(); drawSide2(); }
+      // the main values: their last 24 hours and what else the device measures
+      var hist24 = "";
+      function drawMain() {
+        var at24 = q(".fhth-main24", box), list = mainReadings(dev), vals = [];
+        if (hasPage() || view() !== "use" || Plots.is(dev)) { at24.hidden = true; return; }
+        if (/^(sensor|thermostat|generic|contact|motion|presence)$/.test(dev.kind) || S.simple) vals = sensorsOf(dev).map(function (r) { return [r[0], r[2]]; }).concat(dev.R.batteryPercent ? [["batteryPercent", "%"]] : []).filter(function (r, i, a) { return dev.R[r[0]] && a.findIndex(function (o) { return o[0] === r[0]; }) === i; }).slice(0, 6);
+        at24.hidden = !list.length && !vals.length;
+        if (at24.hidden) return;
+        if (!at24.firstChild) at24.innerHTML = "<header>" + ic("chart-line") + "<h2>" + esc(t("values")) + '</h2></header><div class="vals"></div><div class="hist"></div>';
+        redrawInto(q(".vals", at24), vals.map(function (r) {
+          var v = plainValue(dev.R[r[0]].v);
+          return '<div class="fhth-row" data-key="' + esc(r[0]) + '"><span class="n">' + esc(t("readNames")[r[0]] || (r[0] === "batteryPercent" ? t("readNames").battery : r[1] === "W" ? t("readNames").power : r[0])) + '</span><span class="s">' + esc(/^-?[\d.]+$/.test(v) ? fmtNum(num(v), 1) + " " + r[1] : v) + "</span></div>";
+        }).join(""));
+        var want = list.join();
+        q("h2", at24).textContent = t(vals.length ? "readingsNow" : "last24");
+        if (want === hist24) return;
+        hist24 = want;
+        q(".hist", at24).innerHTML = want ? Plots.hist(dev, list, true) : "";
+        Plots.mount(at24);
+      }
       // the last change and its cause, earlier ones on a tap
       var whyOpen = false, whyState = stateText(dev);
       function drawWhy() {
         var at = q(".fhth-why", box), list = Why.known(dev), many = !!list && list.length > 1;
-        at.hidden = !Why.asks(dev) || !!list && !list.length;
+        at.hidden = view() !== "use" || !Why.asks(dev) || !!list && !list.length;
         if (at.hidden) return;
         redrawInto(at, "<header>" + ic("circle-help") + "<h2>" + esc(t("why")) + "</h2></header>" + (list ? (whyOpen ? list : list.slice(0, 1)).map(function (x) { return Why.row(x, true); }).join("") : '<div class="fhth-whyrow wait"></div>') +
           (many ? '<button class="fhth-allcmds" data-dact="why" aria-expanded="' + whyOpen + '">' + esc(t(whyOpen ? "whyLess" : "whyMore")) + ic(whyOpen ? "chevron-up" : "chevron-down", "sm") + "</button>" : ""));
@@ -4937,34 +5192,121 @@
       function loadWhy() { if (S.visit === visit && Why.asks(dev)) Why.load(dev).then(function () { if (S.visit === visit) drawWhy(); }, function () { return null; }); }
       // the cause is stored a moment after the change
       var whyLater = debounce(loadWhy, 1200);
-      function drawSec(id) { var at = q('[data-secbox="' + id + '"]', box); at.innerHTML = secHtml(SECS.filter(function (x) { return x[0] === id; })[0]); at.hidden = !at.firstChild; at.classList.toggle("closed", !open[id]); if (id === "values") Plots.mount(at); if (id === "changes") drawChanges(at); }
+      function drawSec(id) {
+        if (view() !== "tech") return;
+        var at = q('[data-secbox="' + id + '"]', box);
+        at.innerHTML = secHtml(SECS.filter(function (x) { return x[0] === id; })[0]);
+        at.hidden = !at.firstChild;
+        var body = q(".fhth-secbody", at);
+        at.classList.toggle("closed", !body);
+        if (id === "cmds" && body) body.innerHTML = commandsHtml();
+        if (id === "values") Plots.mount(at);
+        if (id === "changes") drawChanges(at);
+      }
       var edits = null;
-      function drawChanges(at) { edits = open.changes && !S.early ? Edits.list(q(".fhth-chgs", at), name, function () { reloadDev(); }) : null; }
-      function drawSecs() { SECS.forEach(function (x) { drawSec(x[0]); }); }
+      function drawChanges(at) { var node = q(".fhth-chgs", at); edits = node && !S.early ? Edits.list(node, name, function () { reloadDev(); }) : null; }
+      function allOpen() { return SECS.every(function (x) { return isOpenSec(x[0]) || !q('[data-secbox="' + x[0] + '"]', box).firstChild; }); }
+      function drawUnfold() { var b = q("[data-dact=unfold]", box); b.textContent = t((allOpen() ? "foldAll" : "unfoldAll").replace("All", phoneQuery.matches ? "Short" : "All")); b.hidden = !!find; }
+      function drawSecs() { if (view() !== "tech") return; SECS.forEach(function (x) { drawSec(x[0]); }); drawUnfold(); }
       function drawReadings() {
-        var at = q(".fhth-rtable", box), f = q("[data-dact=rfilter]", box);
+        if (view() === "use") { drawMain(); return; }
+        var at = q(".fhth-rtable", box);
         if (!at) return;
-        redrawInto(at, readingsTable(f ? f.value.toLowerCase() : ""));
+        redrawInto(at, readingsTable());
         Plots.mount(at);
       }
       function drawAttrs() { drawSec("attrs"); }
-      function drawRaw() { if (open.def) drawSec("def"); }
-      // the help is read from FHEM when a section needs it
-      function loadDocs() {
-        if (docs || !(open.attrs || open.help || Object.keys(dev.sets).length)) return;
-        docsWhy = "";
-        Help.of(dev).then(function (d) { docs = d; }, function () { docsWhy = t("helpFailed"); }).then(function () {
-          if (S.visit !== visit) return;
-          drawControl();
-          if (open.attrs) drawAttrs();
-          if (open.help) drawSec("help");
+      function drawRaw() { drawSec("def"); }
+      /* a link to one row: its section opens, what the user chose stays */
+      function showRow() {
+        if (!at || view() !== "tech") return;
+        var id = { r: "values", a: "attrs", i: "internals" }[at.split(":")[0]] || at, open1 = at.indexOf(":") > 0;
+        if (!SECS.some(function (x) { return x[0] === id; })) return;
+        forced[id] = true;
+        if (id === "values") allRows = true;
+        // new values draw the rows again meanwhile
+        marked = open1 ? at : "";
+        setTimeout(function () { marked = ""; }, 3500);
+        drawSec(id);
+        var row = open1 ? qa("[data-k]", box).filter(function (n) { return n.getAttribute("data-k") === at; })[0] : q('[data-secbox="' + id + '"]', box);
+        at = "";
+        if (!row) return;
+        setTimeout(function () { row.scrollIntoView({ block: open1 ? "center" : "start" }); }, 60);
+      }
+      /* the part of the page the address asks for */
+      function drawParts() {
+        var v = view(), was = box.getAttribute("data-view"), tabs = q(".fhth-subtabs", box);
+        box.setAttribute("data-view", v);
+        box.classList.toggle("nouse", noUse());
+        tabs.hidden = v === "use";
+        tabs.innerHTML = v === "use" ? "" : [["settings", "tabSet"], ["tech", "tabTech"]].map(function (x) { return '<button class="' + (v === x[0] ? "on" : "") + '" data-dact="view" data-v="' + x[0] + '" aria-pressed="' + (v === x[0]) + '">' + esc(t(x[1])) + "</button>"; }).join("");
+        // on the phone the arrow of the bar goes back to the usage first
+        qa(".fhth-phx .fhth-up", app).forEach(function (b) {
+          if (!b.hasAttribute("data-room")) b.setAttribute("data-room", b.getAttribute("href"));
+          b.setAttribute("href", v !== "use" && !noUse() ? detailUrl(name) : b.getAttribute("data-room"));
+        });
+        // and the bar has room for one of both
+        qa(".fhth-phx .fhth-gear", app).forEach(function (b) { b.classList.toggle("fhth-keep-hidden", v !== "use"); });
+        qa(".fhth-phx [data-dact=menu]", app).forEach(function (b) { b.classList.toggle("fhth-keep-hidden", v === "use"); });
+        drawHead(); drawLeft(); drawMain(); drawWhy(); drawSecs();
+        if (v === "settings") drawSettings();
+        if (v === "tech") {
+          loadGets();
+          if (changedAt === null && !S.early) { changedAt = ""; Edits.last(name).then(function (when) { changedAt = when; if (when && S.visit === visit && !isOpenSec("changes")) drawSec("changes"); }, function () { return null; }); }
+          showRow();
+        }
+        if (was && was !== v) loadDocs();
+      }
+      function drawSettings() {
+        var at = q('[data-part="settings"]', box);
+        if (view() !== "settings" || S.early) return;
+        partFile("fresh_ui_options.js", OPTIONS_HASH, "freshUiOptions").then(function (page) {
+          if (S.visit !== visit || view() !== "settings") return;
+          page(at, { dev: dev, docs: docs, docsWhy: docsWhy, lang: LANG, t: t, esc: esc, ic: ic, q: q, qa: qa, specs: attrSpecs(dev), icon: devIcon(dev), techUrl: techUrl(name),
+            rooms: Object.keys(S.byRoom).filter(function (r) { return r !== "Unsorted" && r !== "hidden"; }).sort(byName),
+            groups: S.list ? S.list.map(function (d) { return d.A.group || ""; }).filter(function (g, i, a) { return g && a.indexOf(g) === i; }).sort(byName) : [],
+            daily: Mode.daily(dev), setDaily: function (on) { Mode.choose(dev, on).then(drawSettings); }, save: saveOption,
+            edit: function (a) { attrDialog(dev, a, reloadDev); } });
+        }, function () { at.innerHTML = '<div class="fhth-empty">' + esc(t("error")) + "</div>"; });
+      }
+      function saveOption(a, value, quiet) {
+        var old = dev.A[a] === undefined ? "" : String(dev.A[a]);
+        if (value === old) return Promise.resolve();
+        return run(value === "" ? "deleteattr " + name + " " + a : "attr " + name + " " + a + " " + fhemArg(value)).then(function (out) {
+          return reloadDev().then(function () { if (!out && !quiet) toast(t("saved"), false, function () { saveOption(a, old, true); }); });
         });
       }
-      drawHead(); drawLeft(); drawWhy(); drawSecs();
+      // the help is read from FHEM when a section needs it
+      var docsBusy = false;
+      function loadDocs() {
+        if (docs || docsBusy || S.simple) return;
+        docsBusy = true;
+        docsWhy = "";
+        Help.of(dev).then(function (d) { docs = d; }, function () { docsWhy = t("helpFailed"); }).then(function () {
+          docsBusy = false;
+          if (S.visit !== visit) return;
+          drawAnyCmds();
+          if (isOpenSec("attrs")) drawAttrs();
+          drawSec("help");
+          drawSettings();
+        });
+      }
+      drawParts();
       if (S.early) return null;
+      /* another part of this page. test: can it be shown without loading? */
+      S.onSub = function (to, test) {
+        var bare = !content && S.flags[typeKey(dev)] === "own" && !blank;
+        if (test) return S.simple ? !to && !bare : !!to || !bare;
+        at = S.at;
+        find = "";
+        q("[data-dact=techfind]", box).value = "";
+        drawParts();
+        if (!S.sub && !content && !S.looked[name]) look(dev);
+        return true;
+      };
       own.then(loadWhy, function () { return null; });
       // the long help texts last, they keep FHEM busy while the curves wait
-      var rest = function () { setTimeout(function () { if (S.visit === visit) loadDocs(); }, open.attrs || open.help ? 0 : 500); };
+      var rest = function () { setTimeout(function () { if (S.visit === visit) loadDocs(); }, view() === "use" ? 500 : 0); };
       own.then(rest, rest);
       History.load(dev).then(function () { if (S.visit === visit) drawReadings(); });
       var loadRaw = function () { cmd("list -r " + name).then(function (text) { rawDef = cleanRaw(text); drawRaw(); }, function () { return null; }); };
@@ -4987,17 +5329,16 @@
         drawHead();
         drawControl();
         if (stateText(dev) !== whyState) { whyState = stateText(dev); whyLater(); }
-        if (open.values) {
-          drawReadings();
-        }
+        drawReadings();
+        if (view() === "tech") drawCmds();
       });
       S.eventListeners.push(function (ev) {
         if (ev.name !== name) return;
         devEvents.unshift(ev);
-        if (open.events) drawSec("events");
+        if (!find) drawSec("events");
       });
       box.addEventListener("input", function (e) {
-        if (e.target.matches("[data-dact=rfilter]")) drawReadings();
+        if (e.target.matches("[data-dact=techfind]")) { find = e.target.value.trim().toLowerCase(); drawSecs(); }
         if (e.target.matches(".fhth-cmdform .fhth-range")) q("output", e.target.parentNode).textContent = fmtNum(num(e.target.value), 1);
       });
       bindRanges(box, function (r) { setCommand(dev, r.getAttribute("data-set") + " " + r.value); });
@@ -5010,7 +5351,7 @@
       // the module looks at a change a moment later
       var editsLater = debounce(function () { if (S.visit === visit && edits) edits.load(); }, 2500);
       function reloadDev() {
-        return loadDevices(name).then(function () { drawHead(); drawLeft(); drawSecs(); loadRaw(); editsLater(); }, function (e) { toast(whyText(e), true); });
+        return loadDevices(name).then(function () { drawParts(); loadRaw(); editsLater(); }, function (e) { toast(whyText(e), true); });
       }
       // right click or long press on a reading
       S.onHold = function (row, x, y) {
@@ -5078,7 +5419,7 @@
         else if (act === "quick") {
           var qc = a.getAttribute("data-cmd"), qw = qc.split(" ")[0];
           if (qc.indexOf(" ") > 0 || direct(qw) || !dev.sets[qw]) setCommand(dev, qc);
-          else { cmdOpen = true; pickCmd(qw); }
+          else go(techUrl(name, "cmds"));
         }
         else if (act === "open") {
           if (e.target.closest(".fhth-rich a, .fhth-rich button, .fhth-rich input, .fhth-rich select, .fhth-rich [onclick]")) return; // the value's own
@@ -5101,25 +5442,35 @@
         }
         else if (act === "direct") runCommand(a.getAttribute("data-cmd"));
         else if (act === "cmdsel") pickCmd(cmdSel === a.getAttribute("data-cmd") ? "" : a.getAttribute("data-cmd"));
-        else if (act === "cmdinfo") { cmdInfo = cmdInfo === a.getAttribute("data-cmd") ? "" : a.getAttribute("data-cmd"); drawControl(); }
+        else if (act === "cmdinfo") { cmdInfo = cmdInfo === a.getAttribute("data-cmd") ? "" : a.getAttribute("data-cmd"); drawAnyCmds(); }
+        else if (act === "ask") askDevice(a.getAttribute("data-cmd"));
+        else if (act === "view") go(a.getAttribute("data-v") === "tech" ? techUrl(name) : setupUrl(name), true);
+        else if (act === "allrows") { allRows = true; drawReadings(); }
+        else if (act === "unfold") {
+          var all = !allOpen();
+          SECS.forEach(function (x) { keepOpen(x[0], all); });
+          keepOpen("rows", all);
+          if (!all) allRows = false;
+          drawSecs();
+          loadDocs();
+        }
         else if (act === "run") {
           var cf = a.closest(".fhth-cmdform"), val = q(".val", cf), given = val ? val.value.trim() : "";
           if (val && val.type === "color") given = given.replace("#", "");
-          runCommand(cf.getAttribute("data-cmd") + (given ? " " + given : ""));
+          var full = cf.getAttribute("data-cmd") + (given ? " " + given : "");
+          if (full.charAt(0) === "?") askDevice(full.slice(1)); else runCommand(full);
         }
-        else if (act === "allcmds") { cmdOpen = !cmdOpen; drawControl(); }
         else if (act === "sec") {
           var sn = a.getAttribute("data-sec");
-          open[sn] = !open[sn];
-          try { localStorage.setItem("fhthDevOpen", JSON.stringify(open)); } catch (e3) { /* full */ }
+          if (find) return;
+          keepOpen(sn, !isOpenSec(sn));
           drawSec(sn);
+          drawUnfold();
           loadDocs();
         }
         else if (act === "help") {
-          open.help = true;
-          drawSec("help");
+          go(techUrl(name, "help"));
           loadDocs();
-          q('[data-secbox="help"]', box).scrollIntoView({ behavior: "smooth", block: "start" });
         }
         else if (act === "doc") {
           var part = q('[data-doc="' + a.getAttribute("data-to") + '"]', box);
@@ -5147,7 +5498,7 @@
         content.classList.add("fhth-keep-hidden");
         app.appendChild(content);
       }
-      return function (light) { drawHead(); drawControl(); if (!light) drawSecs(); rest(); };
+      return function (light) { if (light) { drawHead(); drawControl(); } else drawParts(); rest(); };
     }
   }
   function sliderLabel(s) {
@@ -5696,6 +6047,7 @@
     popMenu(anchor, [
       { icon: "pencil", label: t("rename"), fn: function () { renameDialog(dev); } },
       { icon: "copy", label: t("copy"), fn: function () { copyDialog(dev); } },
+      { icon: Mode.daily(dev) ? "eye-off" : "eye", label: t(Mode.daily(dev) ? "userHide" : "setUser"), fn: function () { var on = !Mode.daily(dev); Mode.choose(dev, on).then(function () { if (Mode.daily(dev) === on) toast(t(on ? "userShown" : "userHidden", { d: dev.alias })); }); } },
       { icon: "refresh-cw", label: t("refresh"), fn: function () { S.onPageClick({ target: el("button", { "data-dact": "refresh" }), own: true }); } },
       { icon: "activity", label: t("eventMonitor"), href: fhemUrl("#fresh-log/" + encodeURIComponent(dev.name)) },
       { icon: "palette", label: t("selectIcon"), href: fhemUrl("?cmd=" + encodeURIComponent("style iconFor " + dev.name) + "&fresh_ui=off") },
@@ -5771,18 +6123,26 @@
   }
   function openPalette(prefill) {
     if (q(".fhth-palette")) return;
-    var o = overlay('<div class="fhth-palette"><div class="fhth-palin">' + ic("search", "lg") + '<input type="text" autocomplete="off" spellcheck="false" placeholder="' + esc(t("search")) + '"><span class="hint">' + esc(t("tipCmd")) + "</span></div>" +
+    var o = overlay('<div class="fhth-palette"><div class="fhth-palin">' + ic("search", "lg") + '<input type="text" autocomplete="off" spellcheck="false" placeholder="' + esc(t(S.simple ? "searchTab" : "search")) + '"><span class="hint">' + (S.simple ? "" : esc(t("tipCmd"))) + "</span></div>" +
       '<div class="fhth-pallist"></div><div class="fhth-palout fhth-keep-hidden"></div>' +
       '<div class="fhth-palfoot"><span><span class="fhth-kbd">↑</span><span class="fhth-kbd">↓</span>' + esc(t("keySelect")) + '</span><span><span class="fhth-kbd">↵</span>' + esc(t("keyOpen")) +
-      '</span><span><span class="fhth-kbd">Tab</span>' + esc(t("keyTab")) + '</span><span><span class="fhth-kbd">&gt;</span>' + esc(t("keyCmd")) + '</span><span style="margin-left:auto"><span class="fhth-kbd">Esc</span>' + esc(t("keyClose")) + "</span></div></div>");
+      '</span>' + (S.simple ? "" : '<span><span class="fhth-kbd">Tab</span>' + esc(t("keyTab")) + '</span><span><span class="fhth-kbd">&gt;</span>' + esc(t("keyCmd")) + "</span>") + '<span style="margin-left:auto"><span class="fhth-kbd">Esc</span>' + esc(t("keyClose")) + "</span></div></div>");
     var input = q("input", o.el), list = q(".fhth-pallist", o.el), out = q(".fhth-palout", o.el);
     var items = [], sel = 0, seq = 0, many = [];
     function recent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch (e) { return []; } }
     function remember(it) {
       if (it.kind === "complete") return;
       var r = recent().filter(function (x) { return !(x.title === it.title && x.kind === it.kind); });
-      r.unshift({ kind: it.kind, title: it.title, sub: it.sub, go: it.go, device: it.device, icon: it.icon });
+      r.unshift({ kind: it.kind, title: it.title, sub: it.sub, go: it.go, device: it.device, reading: it.reading, icon: it.icon });
       try { localStorage.setItem(RECENT_KEY, JSON.stringify(r.slice(0, 8))); } catch (e) { /* full */ }
+    }
+    // the user mode finds devices, rooms and pages, no commands
+    function everyday(list) {
+      if (!S.simple) return list;
+      return list.filter(function (it) {
+        if (it.kind === "device") return !S.devices[it.device] || Mode.sees(S.devices[it.device]);
+        return it.kind === "room" && !isTechnical(it.title) && (!S.byRoom[it.title] || devsOf(it.title).length > 0);
+      });
     }
     function draw(query) {
       if (!items.length) { list.innerHTML = '<div class="fhth-empty">' + esc(query ? t("none") : t("tips")) + "</div>"; return; }
@@ -5825,8 +6185,8 @@
       });
     }
     function show(text, query, res) {
-      items = S.list ? withStates(res) : res.slice();
-      if (text.charAt(0) === ">" && !items.some(function (x) { return x.kind === "command"; })) items.unshift({ kind: "command", title: query, sub: t("run"), go: { cmd: query } });
+      items = everyday(S.list ? withStates(res) : res.slice());
+      if (!S.simple && text.charAt(0) === ">" && !items.some(function (x) { return x.kind === "command"; })) items.unshift({ kind: "command", title: query, sub: t("run"), go: { cmd: query } });
       sel = 0; draw(query);
     }
     function ask(text) {
@@ -5850,11 +6210,11 @@
     function search() {
       var text = input.value;
       var query = text.charAt(0) === ">" ? text.slice(1).replace(/^\s+/, "") : text;
-      many = text.charAt(0) === ">" ? [] : Bulk.find(query);
+      many = S.simple || text.charAt(0) === ">" ? [] : Bulk.find(query);
       if (!query.trim()) {
         ++seq;
         wanted = null;
-        items = recent().map(function (r) { r.recent = true; return r; });
+        items = everyday(recent()).map(function (r) { r.recent = true; return r; });
         sel = 0; draw(""); return;
       }
       if (answers[text]) { ++seq; wanted = null; show(text, query, answers[text]); return; }
@@ -5872,6 +6232,7 @@
       remember(it);
       if (aim.url) {
         var u = aim.url;
+        if (it.kind === "reading" && it.device && it.reading) u = techUrl(it.device, "r:" + it.reading);
         o.close();
         go(/^https?:/.test(u) ? u : u.charAt(0) === "?" || u.charAt(0) === "#" ? fhemUrl(u) : u.charAt(0) === "/" && u.indexOf(root) !== 0 ? root + u : u);
         return;
@@ -5899,12 +6260,13 @@
       log.addEventListener("click", function (e) { var u = e.target.closest("[data-fix]"); if (u) edit.write(u.getAttribute("data-fix")); });
     }
     function tooLong() {
+      if (S.simple) return "";
       var v = input.value.replace(/^>\s*/, "");
       return (input.value.charAt(0) === ">" || /^\s*(\{|"|(set|setreading|attr|deleteattr|deletereading|define|defmod|modify|delete|rename|copy|trigger|sleep|get)\s)/i.test(v)) && input.scrollWidth > input.clientWidth + 2 ? v : "";
     }
     input.addEventListener("paste", function (e) {
       var text = e.clipboardData ? e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n").replace(/^\s*\n|\s+$/g, "") : "";
-      if (text.indexOf("\n") < 0) return;
+      if (S.simple || text.indexOf("\n") < 0) return;
       e.preventDefault();
       widen((input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd)).replace(/^>\s*/, ""));
     });
@@ -5917,7 +6279,7 @@
         e.preventDefault();
         var it = items[sel];
         if (it && it.go && it.go.fill !== undefined) choose(it);
-        else if (it && it.device) { input.value = ">set " + it.device + " "; search(); }
+        else if (it && it.device && !S.simple) { input.value = ">set " + it.device + " "; search(); }
       }
     });
     list.addEventListener("click", function (e) {
@@ -6137,7 +6499,7 @@
   /* the rooms the start page is about: without one real room all of them */
   function startRooms() {
     var home = homeRooms();
-    return home.length ? home : S.rooms.filter(function (r) { return !pageOf(r.name); });
+    return home.length ? home : S.rooms.filter(function (r) { return !pageOf(r.name) && (!S.simple || !isTechnical(r.name) && devsOf(r.name).length > 0); });
   }
   // warm rooms count, the garden does not
   function warmRooms(rooms) { return rooms.filter(function (r) { return roomIcon(r.name) !== "trees"; }); }
@@ -6324,13 +6686,13 @@
   }
   function recentHtml() {
     var word = { on: t("isOn"), off: t("isOff"), open: t("open"), closed: t("closed") };
-    return S.recent.filter(function (r) { return S.devices[r.n]; }).slice(0, 8).map(function (r) {
+    return S.recent.filter(function (r) { return S.devices[r.n] && Mode.sees(S.devices[r.n]); }).slice(0, 8).map(function (r) {
       var d = S.devices[r.n], at = new Date(r.t), age = (Date.now() - r.t) / 1000;
       var when = age < 60 ? t("justNow") : age < 43200 ? String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") : t("agoShort", { t: durText(age) });
       return '<a class="fhth-row" data-key="' + esc(r.n + r.t) + '" href="' + esc(detailUrl(r.n)) + '">' + devIcon(d) + '<span class="n">' + esc(d.alias + " " + (word[r.s] || trState(r.s))) + '</span><span class="s">' + esc(when + (r.me ? " · " + t("byYou") : "")) + "</span></a>";
     }).join("");
   }
-  function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(Boolean); }
+  function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(function (d) { return d && Mode.sees(d); }); }
   /* sort the favourites: hold a finger on one and pull it to its place, with
      the mouse just pull. Right click, or a finger that holds and goes up again,
      offers "Sort": a list with handles, also for the arrow keys. */
@@ -6361,7 +6723,7 @@
     };
     var letGo = function () { clearTimeout(timer); press = null; };
     var menu = function (row, x, y) {
-      if (on || rows().length < 2) return;
+      if (on || S.simple || rows().length < 2) return;
       var at = { top: y, bottom: y, right: x + 160 };
       popMenu({ getBoundingClientRect: function () { return at; } }, [{ icon: "grip-vertical", label: t("favSort"), fn: function () { on = true; redraw(); var grip = q(".fhth-sortgrip", box); if (grip) grip.focus({ preventScroll: true }); } }]);
     };
@@ -6555,6 +6917,7 @@
       var col = cols.findIndex(function (c) { return c.indexOf(id) >= 0; });
       if (col < 0) return;
       var list = cols[col], i = list.indexOf(id), other = 1 - col;
+      if (S.simple) return;
       var add = function (icon, label, to, next) { items.push({ icon: icon, label: t(label), fn: function () { Groups.place(id, to, next, redraw); redraw(); find(id).scrollIntoView({ block: "nearest" }); } }); };
       if (i > 0) add("arrow-up", "moveUp", col, list[i - 1]);
       if (i < list.length - 1) add("arrow-down", "moveDown", col, list[i + 2]);
@@ -6718,7 +7081,7 @@
       if (!often || !often.length) often = Used.top(12);
       if (!home.length && S.rooms.length > pageRooms().length) {
         home = startRooms();
-        if (!hidden()) hint = '<div class="fhth-empty fhth-roomhint">' + ic("info", "sm") + " <span>" + esc(t(organizer ? "organizerHint" : "allRoomsHint")) + "</span>" +
+        if (!hidden() && !S.simple) hint = '<div class="fhth-empty fhth-roomhint">' + ic("info", "sm") + " <span>" + esc(t(organizer ? "organizerHint" : "allRoomsHint")) + "</span>" +
           ' <button class="fhth-btn" data-st="organizer">' + esc(t(organizer ? "openOrganizer" : "installOrganizer")) + "</button>" +
           '<button class="fhth-iconbtn" data-st="hidehint" title="' + esc(t("hideHint")) + '" aria-label="' + esc(t("hideHint")) + '">' + ic("x", "sm") + "</button></div>";
       }
@@ -6796,12 +7159,14 @@
   function renderMorePhone() {
     S.view = "more";
     var box = mount({ crumbs: crumbs({ icon: "settings", items: [esc(t("more"))] }), phoneTitle: t("more"), tab: "more" });
+    var modeRow = '<div class="fhth-moderow"><span class="fhth-lbl">' + esc(t("mode")) + "</span>" + Mode.html() + "</div>";
     var link = function (href, icon, label, on, extra) { return '<a class="fhth-ctlrow" href="' + esc(href) + '"' + (extra || "") + ' style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
-    var links = function () { return link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
-      pageLinks(pageList(false), link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations"))); };
-    box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
+    var themeRow = function () { return '<button class="fhth-ctlrow" data-act="cycletheme" style="width:100%;justify-content:flex-start;gap:12px">' + ic("sun-moon") + '<span class="fhth-lbl">' + esc(t("look")) + '</span><span class="sp"></span><span class="faint" data-lookname>' + esc(t(S.inst.theme)) + "</span></button>"; };
+    var links = function () { return link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + (S.simple ? pageLinks(pageList(false), link) + themeRow() : link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
+      pageLinks(pageList(false), link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations")))); };
+    box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + (S.simple ? "" : link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
       '<button class="fhth-ctlrow" data-act="add" style="width:100%;justify-content:flex-start;gap:12px">' + ic("plus") + '<span class="fhth-lbl">' + esc(t("addDevice")) + "</span></button>" +
-      link(location.pathname + "?fresh_ui=off", "monitor", t("classic")) + "</div>";
+      link(location.pathname + "?fresh_ui=off", "monitor", t("classic"))) + "</div>" + modeRow;
     S.redraw = function () { q(".fhth-morelinks", box).innerHTML = links(); };
     S.listeners.push(S.redraw);
     watchSave();
@@ -7515,6 +7880,8 @@
         Object.keys(ACCENT_COLORS).map(function (c) { return '<button class="fhth-sw' + (inst.accent === c ? " on" : "") + '" data-accent="' + c + '" title="' + c + '" style="background:' + ACCENT_COLORS[c] + '"></button>'; }).join("") +
         '<label class="fhth-sw own' + (ACCENT_COLORS[inst.accent] ? "" : " on") + '" title="' + esc(t("ownColour")) + '"' + (ACCENT_COLORS[inst.accent] ? "" : ' style="background:' + accentHex(inst.accent) + '"') + ">" + ic("palette", "sm") + '<input type="color" data-s="colour" aria-label="' + esc(t("ownColour")) + '" value="' + accentHex(inst.accent) + '"></label></div></div>' +
         '<div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("density")) + "<small>" + esc(t("densityHint")) + '</small></div><div class="fhth-segm"><button class="' + (inst.density === "comfortable" ? "on" : "") + '" data-density="comfortable">' + esc(t("comfortable")) + '</button><button class="' + (inst.density === "compact" ? "on" : "") + '" data-density="compact">' + esc(t("compact")) + "</button></div></div></div></div>" +
+        '<div class="fhth-card fhth-setsec"><h2>' + esc(t("modeTitle")) + '</h2><div class="desc">' + esc(t("modeDesc")) + '</div><div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("modeStart")) + "<small>" + esc(t("modeStartHint")) + '</small></div><div class="fhth-segm">' +
+        [["user", "modeUser"], ["pro", "modePro"]].map(function (x) { return '<button class="' + (inst.mode === x[0] ? "on" : "") + '" data-startmode="' + x[0] + '">' + esc(t(x[1])) + "</button>"; }).join("") + "</div></div></div>" +
         '<div class="fhth-card fhth-setsec"><h2>' + esc(t("navigation")) + '</h2><div class="desc">' + esc(t("navDesc")) + '</div><div class="fhth-optrow"><div class="fhth-lbl">' + esc(t("startPage")) + '</div><label class="fhth-input" style="flex:none;min-width:200px">' + ic("house", "sm") +
         '<select class="fhth-field" data-s="start" style="border:0!important;background:transparent!important;padding:7px 0!important"><option value="">' + esc(t("overview")) + "</option>" + order.map(function (r) { return '<option value="' + esc(r) + '"' + (a.defaultRoom === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select></label></div>" +
         '<div class="fhth-roomlist" style="margin-top:6px">' + order.concat(hidden.filter(function (h) { return order.indexOf(h) < 0; })).map(function (r) {
@@ -7546,6 +7913,11 @@
       var b;
       if ((b = e.target.closest("[data-theme]"))) { save(editing, { theme: b.getAttribute("data-theme") }); draw(); }
       else if ((b = e.target.closest("[data-accent]"))) { save(editing, { accent: b.getAttribute("data-accent") }); draw(); }
+      else if ((b = e.target.closest("[data-startmode]"))) {
+        // this browser keeps what it shows, also if it never chose
+        if (editing === S.web) Mode.keep();
+        save(editing, { mode: b.getAttribute("data-startmode") }); draw();
+      }
       else if ((b = e.target.closest("[data-density]"))) { save(editing, { density: b.getAttribute("data-density") }); draw(); }
       else if ((b = e.target.closest("[data-s=enabled]"))) {
         var off = b.classList.contains("on");
@@ -7651,11 +8023,11 @@
     }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "/") { e.preventDefault(); e.stopImmediatePropagation(); openPalette(); return; }
-    if (e.key === ">") { e.preventDefault(); e.stopImmediatePropagation(); openPalette(">"); return; }
+    if (e.key === ">" && !S.simple) { e.preventDefault(); e.stopImmediatePropagation(); openPalette(">"); return; }
     if (e.key === "g") { gPressed = Date.now(); return; }
     if (Date.now() - gPressed < 1200) {
       if (e.key === "r") go(fhemUrl("#fresh-rooms"));
-      if (e.key === "l") go(fhemUrl("#fresh-log"));
+      if (e.key === "l" && !S.simple) go(fhemUrl("#fresh-log"));
       if (e.key === "s") go(fhemUrl("#fresh-start"));
       gPressed = 0;
     }
@@ -7671,7 +8043,8 @@
       { icon: viewMode() === "rows" ? "layout-grid" : "menu", label: t(viewMode() === "rows" ? "viewCards" : "viewRows"), fn: function () { setViewMode(viewMode() === "rows" ? "cards" : "rows"); show(0); } },
       { icon: "pencil", label: t("arrange"), fn: function () { if (S.arrange) S.arrange(); } },
       { icon: "checklist", label: t("bulk"), fn: function () { Bulk.start(S.room); } }
-    ]);
+    ].slice(0, S.simple ? 1 : 3));
+    else if (act === "mode") Mode.set(a.getAttribute("data-mode"));
     else if (act === "add") addDialog();
     else if (act === "save") saveDialog();
     else if (act === "morerooms") { var m = q(".fhth-more-rooms", app); if (m) m.classList.toggle("open"); }
@@ -7681,6 +8054,7 @@
       S.inst.theme = next;
       CFG.instances[S.web] = Object.assign({}, S.inst);
       applyLook(S.inst);
+      qa("[data-lookname]", app).forEach(function (n) { n.textContent = t(next); });
       toast(t("look") + ": " + t(next));
       setModule("settings", { instance: S.web, theme: next });
     }
@@ -7695,7 +8069,7 @@
     S.watch = [];
     S.timers.forEach(clearInterval);
     S.timers = [];
-    S.redraw = S.onPageClick = S.arrange = S.drag = null;
+    S.redraw = S.onSub = S.onPageClick = S.arrange = S.drag = null;
     routeTo(content);
     if (S.early) return;
     listen(S.view === "log" ? ".*" : homeFilter());
@@ -7705,6 +8079,11 @@
     var hash = location.hash.replace(/^#/, "");
     var page = hash.indexOf("fresh-") === 0 ? hash.slice(6).split("/")[0] : "";
     var pages = { start: renderStart, favorites: renderFavorites, rooms: renderRoomsPhone, more: renderMorePhone, log: renderLog, settings: renderSettings, automations: renderAutomations, charts: renderCharts, changes: renderChanges };
+    if (S.simple && (/^(log|settings|automations|charts|changes)$/.test(page) || !hash && S.room === "all" && !S.detail && !S.cmd)) {
+      try { history.replaceState(history.state, "", fhemUrl("#fresh-start")); } catch (e) { /* none */ }
+      renderStart();
+      return;
+    }
     if (pages[page]) { pages[page](); return; }
     if (page === "list" && LISTS[hash.split("/")[1]]) { renderList(hash.split("/")[1]); return; }
     if (S.cmd || otherPage() && content) { renderClassic(content); return; }
@@ -7760,6 +8139,7 @@
     S.web = body.getAttribute("data-webName") || "";
     S.csrf = body.getAttribute("fwcsrf") || "";
     S.inst = Object.assign({}, DEFAULTS, CFG.instances[S.web] || {});
+    Mode.apply();
     try { localStorage.setItem(CACHE_KEY, JSON.stringify({ name: S.web })); } catch (e) { /* full */ }
     var content = q("#content");
     if (!S.inst.enabled || !content && !q("#menu")) {
@@ -7775,6 +8155,7 @@
     if (phoneQuery.addEventListener) phoneQuery.addEventListener("change", function () { if (app) { adoptTools(); drawSide(); } });
     S.room = urlParams.get("room") || (content && content.getAttribute("room")) || "";
     S.detail = urlParams.get("detail") || "";
+    readView(urlParams);
     S.cmd = urlParams.get("cmd") || "";
     // a command in the url (e.g. after a set link) shows the room/device it came from
     if (S.cmd && /^(set|setreading|attr|deleteattr|setstate)\s/.test(S.cmd) && (S.room || S.detail)) S.cmd = "";

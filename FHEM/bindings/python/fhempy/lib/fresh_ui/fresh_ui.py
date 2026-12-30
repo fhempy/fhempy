@@ -45,13 +45,18 @@ ACCENTS = ("blue", "violet", "teal", "green", "orange", "pink")
 # any other accent colour as #rrggbb
 COLOUR_RE = re.compile(r"#[0-9a-f]{6}")
 DENSITIES = ("comfortable", "compact")
+# what a browser shows until somebody switches it: "user" only what is used every
+# day, "pro" everything
+MODES = ("pro", "user")
 DEFAULTS = {
     "enabled": True,
     "theme": "auto",
     "accent": "blue",
     "density": "comfortable",
+    "mode": "pro",
 }
 MAX_FAVORITES = 60
+NAME_NEEDED = "Please give the name of a device"
 INVALID_DATA = "invalid data"
 # lists of devices in the settings: favourites, module pages at the top,
 # devices whose problem is not reported until it was over once, sensors whose
@@ -69,7 +74,9 @@ SENSOR_RE = re.compile(r"[A-Za-z0-9._]{1,64}:[A-Za-z0-9_./-]{1,64}")
 # groups of the start page in the two columns of a wide screen, a phone shows
 # them below each other
 START_GROUPS = (("often", "needs", "rooms"), ("favorites", "recent"))
-DEVICE_LISTS = ("favorites", "pages", *IGNORE_LISTS.values())
+# devices the user mode shows or hides against its own rules
+USER_LISTS = {"show": "user_show", "hide": "user_hide"}
+DEVICE_LISTS = ("favorites", "pages", *IGNORE_LISTS.values(), *USER_LISTS.values())
 # readings which tell whether a device is reachable
 REACH_READINGS = ("state", "Activity", "availability", "reachable")
 BATTERY_TEXTS = ("battery", "batteryState")
@@ -139,6 +146,7 @@ def clean_instance(values, old=None):
         ("theme", THEMES),
         ("accent", ACCENTS),
         ("density", DENSITIES),
+        ("mode", MODES),
     ):
         if values.get(key) in allowed:
             result[key] = values[key]
@@ -413,6 +421,16 @@ class fresh_ui(generic.FhemModule):
                     "help": "Moves the page of a module (timeline, automations, "
                     "heating control) to the top or back to System.",
                 },
+                "usermode": {
+                    "args": ["device", "what"],
+                    "params": {
+                        "what": {"default": "auto", "optional": True},
+                    },
+                    "help": "Shows or hides a device in the user mode: show, hide "
+                    "or auto (default: DOIF, notify, logs and gateways are "
+                    "hidden, except favourites and automations with something to "
+                    "press, e.g. webCmd).",
+                },
                 "ignore": {
                     "args": ["device", "what"],
                     "params": {"what": {"default": "unreachable", "optional": True}},
@@ -611,11 +629,29 @@ class fresh_ui(generic.FhemModule):
     async def set_page(self, hash, params):
         return await self.toggle("pages", params)
 
+    async def set_usermode(self, hash, params):
+        """an exception from the rules of the user mode"""
+        name = str(params.get("device", ""))
+        what = str(params.get("what") or "auto")
+        if not NAME_RE.match(name):
+            return NAME_NEEDED
+        if what != "auto" and what not in USER_LISTS:
+            return f"Please choose one of {', '.join(USER_LISTS)}, auto"
+        if what != "auto":
+            names = self._settings[USER_LISTS[what]]
+            if name not in names and len(names) >= MAX_FAVORITES:
+                return f"Not more than {MAX_FAVORITES} devices"
+        for key, listed in USER_LISTS.items():
+            names = [n for n in self._settings[listed] if n != name]
+            self._settings[listed] = names + ([name] if key == what else [])
+        await self.save_settings()
+        return ""
+
     async def toggle(self, key, params):
         """puts a device on a list of the settings or takes it off"""
         name = str(params.get("device", ""))
         if not NAME_RE.match(name):
-            return "Please give the name of a device"
+            return NAME_NEEDED
         names = self._settings[key]
         if name in names:
             names.remove(name)
@@ -652,7 +688,7 @@ class fresh_ui(generic.FhemModule):
         name = str(params.get("device", ""))
         what = str(params.get("what") or "unreachable")
         if not NAME_RE.match(name):
-            return "Please give the name of a device"
+            return NAME_NEEDED
         if what not in IGNORE_LISTS:
             return f"Please choose one of {', '.join(IGNORE_LISTS)}"
         names = self._settings[IGNORE_LISTS[what]]

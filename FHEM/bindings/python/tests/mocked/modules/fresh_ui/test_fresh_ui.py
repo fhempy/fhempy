@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import hashlib
 import json
@@ -57,7 +58,11 @@ def test_clean_instance():
         "theme": "dark",
         "accent": "pink",
         "density": "comfortable",
+        "mode": "pro",
     }
+    # what a browser starts with
+    assert theme.clean_instance({"mode": "user"})["mode"] == "user"
+    assert theme.clean_instance({"mode": "admin"})["mode"] == "pro"
     # an accent colour of one's own
     assert theme.clean_instance({"accent": "#12ab9f"})["accent"] == "#12ab9f"
     for bad in ("#12ab9", "red;}", "#12ab9f;", "#12ab9f\n", 5, None):
@@ -113,6 +118,7 @@ WWW = Path(__file__).resolve().parents[7] / "www" / "fhempy"
         ("CSS_HASH", "fresh_ui.css"),
         ("CODE_HASH", "fresh_ui_code.js"),
         ("ICONS_HASH", "fresh_ui_icons.js"),
+        ("OPTIONS_HASH", "fresh_ui_options.js"),
     ],
 )
 def test_script_knows_hash_of_its_files(name, file):
@@ -121,6 +127,62 @@ def test_script_knows_hash_of_its_files(name, file):
     digest = hashlib.sha256((WWW / file).read_bytes()).hexdigest()[:10]
     script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
     assert re.search(rf'var {name} = "([0-9a-f]{{10}})"', script).group(1) == digest
+
+
+def _module_attributes():
+    """module -> attribute -> default as text, as far as the code names it"""
+    found = {}
+    for path in Path(theme.__file__).parents[1].glob("*/*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        names = {
+            getattr(target, "id", getattr(target, "attr", "")): node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign)
+            for target in node.targets
+        }
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Dict):
+                continue
+            for key, config in zip(node.keys, node.values):
+                if not isinstance(key, ast.Constant) or not isinstance(
+                    config, ast.Dict
+                ):
+                    continue
+                for option, value in zip(config.keys, config.values):
+                    if getattr(option, "value", None) != "default":
+                        continue
+                    if isinstance(value, ast.Name):
+                        value = names.get(value.id, value)
+                    default = getattr(value, "value", None)
+                    if isinstance(default, bool):
+                        default = int(default)
+                    found.setdefault(path.parent.name, {}).setdefault(
+                        key.value, set()
+                    ).add(str(default))
+    return found
+
+
+def test_settings_in_plain_words():
+    """names of the options in both languages, defaults like in the modules"""
+    script = (WWW / "fresh_ui_options.js").read_text(encoding="utf-8")
+    labels = script.split("var LABELS =", 1)[1].split("var DEFAULTS", 1)[0]
+    rows = [
+        line.split("|")
+        for line in re.findall(r'"([^"]+)\\n"|"([^"]+)";', labels)
+        for line in line
+        if line
+    ]
+    assert len(rows) > 200
+    names = [row[0] for row in rows]
+    assert len(names) == len(set(names))
+    assert all(len(row) in range(3, 7) and row[1] and row[2] for row in rows)
+    attributes = _module_attributes()
+    known = {name for options in attributes.values() for name in options}
+    assert set(names) <= known
+    defaults = script.split("var DEFAULTS = ", 1)[1].split("};", 1)[0] + "}"
+    for module, options in json.loads(defaults).items():
+        for name, value in options.items():
+            assert value in attributes[module][name], (module, name)
 
 
 DRAW = """
@@ -412,6 +474,32 @@ async def test_settings_and_favorites(mocker):
     await module.set_favorite(hash, {"device": "a"})
     await module.set_favorite(hash, {"device": "a"})
     assert module._settings["favorites"] == []
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
+async def test_devices_of_the_user_mode(mocker):
+    module, hash, fake = await define(mocker)
+    assert published(fake)["user_show"] == published(fake)["user_hide"] == []
+    assert await module.set_usermode(hash, {"device": "rule", "what": "show"}) == ""
+    assert await module.set_usermode(hash, {"device": "lamp", "what": "hide"}) == ""
+    assert published(fake)["user_show"] == ["rule"]
+    assert published(fake)["user_hide"] == ["lamp"]
+    # a device is in one list only, auto takes it out of both
+    await module.set_usermode(hash, {"device": "rule", "what": "hide"})
+    assert published(fake)["user_show"] == []
+    assert published(fake)["user_hide"] == ["lamp", "rule"]
+    await module.set_usermode(hash, {"device": "rule"})
+    assert published(fake)["user_hide"] == ["lamp"]
+    await module.handle_global("global", "state", "RENAMED lamp light")
+    assert module._settings["user_hide"] == ["light"]
+    await module.handle_global("global", "state", "DELETED light")
+    assert module._settings["user_hide"] == []
+    assert await module.set_usermode(hash, {"device": "a;b", "what": "hide"}) != ""
+    assert await module.set_usermode(hash, {"device": "a", "what": "x"}) != ""
+    for i in range(theme.MAX_FAVORITES):
+        await module.set_usermode(hash, {"device": f"d{i}", "what": "hide"})
+    assert await module.set_usermode(hash, {"device": "more", "what": "hide"}) != ""
     await module.Undefine(hash)
 
 
