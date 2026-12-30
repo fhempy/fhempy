@@ -117,7 +117,6 @@ async def manager(mocker, monkeypatch, tmp_path):
             break
     yield device
     await device.Undefine(HASH)
-    fhem.event_listeners.clear()
 
 
 def clock_module(clock):
