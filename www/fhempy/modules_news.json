@@ -1,14 +1,237 @@
 [
  {
-  "id": "fresh_ui",
-  "version": "2.39.3",
-  "date": "2026-12-28",
+  "id": "device_pages",
+  "version": "3.0.0",
+  "date": "2026-12-31",
   "changes": [
-   "Move the groups of the start page by dragging"
+   "Web pages of devices inside FHEM"
+  ],
+  "added": {
+   "version": "3.0.0",
+   "date": "2026-12-31"
+  },
+  "new": true
+ },
+ {
+  "id": "energy_manager",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Run devices with solar surplus or cheap power"
+  ],
+  "added": {
+   "version": "3.0.0",
+   "date": "2026-12-31"
+  },
+  "new": true
+ },
+ {
+  "id": "xiaomi_camera",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Cameras of the Xiaomi Home app with live video"
+  ],
+  "added": {
+   "version": "3.0.0",
+   "date": "2026-12-31"
+  },
+  "new": true
+ },
+ {
+  "id": "fresh_ui",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Move the groups of the rooms by dragging",
+   "Separate everyday use from settings, user and pro mode",
+   "Unsaved changes are shown at the top of every page",
+   "Groups stay open while they are moved with the mouse"
   ],
   "added": {
    "version": "2.34.0",
    "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
+  "id": "googlecast",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Playing leaves no connections and controllers behind"
+  ],
+  "added": {
+   "version": "0.1.137",
+   "date": "2021-10-12"
+  },
+  "new": false
+ },
+ {
+  "id": "gree_climate",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Update greeclimate to 4.4.0"
+  ],
+  "added": {
+   "version": "0.1.301",
+   "date": "2022-05-01"
+  },
+  "new": false
+ },
+ {
+  "id": "matter_bridge",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Deleted device doesn't stay in memory"
+  ],
+  "added": {
+   "version": "2.1.0",
+   "date": "2026-10-16"
+  },
+  "new": false
+ },
+ {
+  "id": "remote_access",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Stricter password check of FHEMWEB"
+  ],
+  "added": {
+   "version": "2.7.0",
+   "date": "2026-10-23"
+  },
+  "new": false
+ },
+ {
+  "id": "spotify",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Update spotipy to 2.26.1"
+  ],
+  "new": false
+ },
+ {
+  "id": "tibber",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Update pyTibber to 0.41.0",
+   "Use the new pyTibber live stream and price API"
+  ],
+  "added": {
+   "version": "0.1.691",
+   "date": "2023-12-25"
+  },
+  "new": false
+ },
+ {
+  "id": "timeline",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Move databases of older versions into the current format"
+  ],
+  "added": {
+   "version": "2.11.0",
+   "date": "2026-10-27"
+  },
+  "new": false
+ },
+ {
+  "id": "wireguard",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Update zxing-cpp to 3.2.3"
+  ],
+  "added": {
+   "version": "2.22.0",
+   "date": "2026-11-19"
+  },
+  "new": false
+ },
+ {
+  "id": "autodiscovery",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Show the found devices right on the page",
+   "Suggest integrations of Home Assistant for found devices"
+  ],
+  "added": {
+   "version": "2.10.1",
+   "date": "2026-10-25"
+  },
+  "new": false
+ },
+ {
+  "id": "home_organizer",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Assign many devices to rooms at once"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
+  "id": "netzburgenland_smartmeter",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Normal bar chart in the Fresh UI"
+  ],
+  "added": {
+   "version": "2.33.0",
+   "date": "2026-12-17"
+  },
+  "new": false
+ },
+ {
+  "id": "system_monitor",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Show which module needs the memory of fhempy"
+  ],
+  "added": {
+   "version": "2.38.0",
+   "date": "2026-12-24"
+  },
+  "new": false
+ },
+ {
+  "id": "habits",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Keep much less in memory",
+   "Pairs of readings don't grow without limit"
+  ],
+  "added": {
+   "version": "2.25.0",
+   "date": "2026-11-29"
+  },
+  "new": false
+ },
+ {
+  "id": "search",
+  "version": "3.0.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Old device lists don't stay in memory"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
   },
   "new": false
  },
@@ -23,19 +246,6 @@
   "added": {
    "version": "2.27.0",
    "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "system_monitor",
-  "version": "2.39.2",
-  "date": "2026-12-27",
-  "changes": [
-   "Show model, CPU, memory and operating system"
-  ],
-  "added": {
-   "version": "2.38.0",
-   "date": "2026-12-24"
   },
   "new": false
  },
@@ -108,36 +318,6 @@
   "new": false
  },
  {
-  "id": "search",
-  "version": "2.39.1",
-  "date": "2026-12-26",
-  "changes": [
-   "Search answers every key right away",
-   "Search works again after a request without an answer"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
-  },
-  "new": false
- },
- {
-  "id": "timeline",
-  "version": "2.39.1",
-  "date": "2026-12-26",
-  "changes": [
-   "New events appear without reloading the page",
-   "Search the whole story",
-   "Summary of what happened when you come home",
-   "Duration of entries which go on after midnight"
-  ],
-  "added": {
-   "version": "2.11.0",
-   "date": "2026-10-27"
-  },
-  "new": false
- },
- {
   "id": "warema",
   "version": "2.39.1",
   "date": "2026-12-26",
@@ -165,33 +345,6 @@
   "added": {
    "version": "0.1.272",
    "date": "2022-04-10"
-  },
-  "new": false
- },
- {
-  "id": "tibber",
-  "version": "2.39.1",
-  "date": "2026-12-26",
-  "changes": [
-   "Right cheapest times, set cheapest_window, fewer events"
-  ],
-  "added": {
-   "version": "0.1.691",
-   "date": "2023-12-25"
-  },
-  "new": false
- },
- {
-  "id": "habits",
-  "version": "2.39.1",
-  "date": "2026-12-26",
-  "changes": [
-   "95 % less writes to the SD card or USB stick",
-   "Learning no longer blocks fhempy"
-  ],
-  "added": {
-   "version": "2.25.0",
-   "date": "2026-11-29"
   },
   "new": false
  },
@@ -305,19 +458,6 @@
   "new": false
  },
  {
-  "id": "googlecast",
-  "version": "2.37.1",
-  "date": "2026-12-24",
-  "changes": [
-   "One shared cast discovery, speakers polled every 5 minutes"
-  ],
-  "added": {
-   "version": "0.1.137",
-   "date": "2021-10-12"
-  },
-  "new": false
- },
- {
   "id": "nespresso_ble",
   "version": "2.37.1",
   "date": "2026-12-24",
@@ -366,145 +506,6 @@
   "added": {
    "version": "0.1.38",
    "date": "2021-01-28"
-  },
-  "new": false
- },
- {
-  "id": "esphome_device",
-  "version": "2.36.0",
-  "date": "2026-12-22",
-  "changes": [
-   "ESPHome devices directly in FHEM without MQTT"
-  ],
-  "added": {
-   "version": "2.36.0",
-   "date": "2026-12-22"
-  },
-  "new": true
- },
- {
-  "id": "oralb",
-  "version": "2.35.2",
-  "date": "2026-12-22",
-  "changes": [
-   "No empty last session, versions don't alternate, modes keep off",
-   "Sessions_today counts sessions fhempy didn't receive",
-   "Settings stuck while the brush shows state 9, report weak signal"
-  ],
-  "added": {
-   "version": "2.35.0",
-   "date": "2026-12-21"
-  },
-  "new": false
- },
- {
-  "id": "ble_monitor",
-  "version": "2.35.1",
-  "date": "2026-12-21",
-  "changes": [
-   "Update janus to 2.1.1"
-  ],
-  "added": {
-   "version": "0.1.272",
-   "date": "2022-04-10"
-  },
-  "new": false
- },
- {
-  "id": "esphome_ble_proxy",
-  "version": "2.35.1",
-  "date": "2026-12-21",
-  "changes": [
-   "Update Bluetooth stack (habluetooth 10, bleak 3.1)"
-  ],
-  "new": false
- },
- {
-  "id": "gree_climate",
-  "version": "2.35.1",
-  "date": "2026-12-21",
-  "changes": [
-   "Update greeclimate to 4.3.7"
-  ],
-  "added": {
-   "version": "0.1.301",
-   "date": "2022-05-01"
-  },
-  "new": false
- },
- {
-  "id": "object_detection",
-  "version": "2.35.1",
-  "date": "2026-12-21",
-  "changes": [
-   "Update ai-edge-litert to 2.5.0"
-  ],
-  "new": false
- },
- {
-  "id": "prusalink",
-  "version": "2.35.1",
-  "date": "2026-12-21",
-  "changes": [
-   "Update httpx to 0.29.0",
-   "Update manifest/lock for httpx-0.29.0"
-  ],
-  "added": {
-   "version": "0.1.686",
-   "date": "2023-12-16"
-  },
-  "new": false
- },
- {
-  "id": "volvo",
-  "version": "2.35.1",
-  "date": "2026-12-21",
-  "changes": [
-   "Update volvocarsapi to 0.7.0"
-  ],
-  "added": {
-   "version": "0.1.607",
-   "date": "2023-02-25"
-  },
-  "new": false
- },
- {
-  "id": "matter",
-  "version": "2.35.1",
-  "date": "2026-12-21",
-  "changes": [
-   "ResetEnergy sets the energy reading to 0"
-  ],
-  "added": {
-   "version": "2.0.0",
-   "date": "2026-10-16"
-  },
-  "new": false
- },
- {
-  "id": "openwrt",
-  "version": "2.34.0",
-  "date": "2026-12-19",
-  "changes": [
-   "Move traffic rules and show them as a table",
-   "Parallel state saves no longer fail"
-  ],
-  "added": {
-   "version": "2.32.0",
-   "date": "2026-12-16"
-  },
-  "new": false
- },
- {
-  "id": "netzburgenland_smartmeter",
-  "version": "2.33.2",
-  "date": "2026-12-18",
-  "changes": [
-   "Energy chart with day/week/month/year views"
-  ],
-  "added": {
-   "version": "2.33.0",
-   "date": "2026-12-17"
   },
   "new": false
  }

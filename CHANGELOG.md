@@ -2,6 +2,204 @@
 
 <!-- version list -->
 
+## v3.0.0 (2026-12-31)
+
+### Bug Fixes
+
+- **core**: Don't log every SSH command ([#1587](https://github.com/fhempy/fhempy/pull/1587),
+  [`a899d25`](https://github.com/fhempy/fhempy/commit/a899d2544595de71e7e02f2929608e3786bbe1da))
+
+- **core**: Stop updates and package installs before the memory runs out
+  ([#1578](https://github.com/fhempy/fhempy/pull/1578),
+  [`c3f439f`](https://github.com/fhempy/fhempy/commit/c3f439f50aeb3f53e2bb2490e20d091a126e314d))
+
+- **fresh_ui**: Groups stay open while they are moved with the mouse
+  ([#1572](https://github.com/fhempy/fhempy/pull/1572),
+  [`8f602a7`](https://github.com/fhempy/fhempy/commit/8f602a774ae5fca0108834507d08b712243ab6b7))
+
+- **fresh_ui**: Own icon in the attribute icon is shown
+  ([#1567](https://github.com/fhempy/fhempy/pull/1567),
+  [`de21f09`](https://github.com/fhempy/fhempy/commit/de21f0979bd03f7493a2cec1e827ddc88c01c27c))
+
+- **fresh_ui**: Room and group in the settings open the attribute dialog
+  ([#1582](https://github.com/fhempy/fhempy/pull/1582),
+  [`76e0923`](https://github.com/fhempy/fhempy/commit/76e09237e4242dbfe0f9d02aa0dfe0bd6c70f2c1))
+
+- **googlecast**: Playing leaves no connections and controllers behind
+  ([#1562](https://github.com/fhempy/fhempy/pull/1562),
+  [`b734c2d`](https://github.com/fhempy/fhempy/commit/b734c2da5c2a02512460eb4186d51732660ec20e))
+
+- **gree_climate**: Update greeclimate to 4.4.0
+  ([#1546](https://github.com/fhempy/fhempy/pull/1546),
+  [`73f361c`](https://github.com/fhempy/fhempy/commit/73f361c867ac189787a404ba759004b4544253fb))
+
+- **ha_integration**: Close downloads outside of the event loop
+  ([#1583](https://github.com/fhempy/fhempy/pull/1583),
+  [`293b0c5`](https://github.com/fhempy/fhempy/commit/293b0c5e3904f7313a0597a11a468703ea7ac5e2))
+
+- **ha_integration**: Find UPnP devices in the network again at every start
+  ([#1588](https://github.com/fhempy/fhempy/pull/1588),
+  [`a39bd93`](https://github.com/fhempy/fhempy/commit/a39bd9315e61161160be9e314d508a2effbc1844))
+
+- **ha_integration**: Install the libraries some integrations take for granted
+  ([#1586](https://github.com/fhempy/fhempy/pull/1586),
+  [`b28fd73`](https://github.com/fhempy/fhempy/commit/b28fd73f6cb1dfcc435b0e30ff7ff031349599e0))
+
+- **ha_integration**: Roborock login without a country, show why a setup failed
+  ([#1589](https://github.com/fhempy/fhempy/pull/1589),
+  [`36eb7bb`](https://github.com/fhempy/fhempy/commit/36eb7bb5cf863e599284c8f30609d996b10d6a5b))
+
+- **ha_integration**: Setup dialogs no longer get stuck at "Next"
+  ([#1585](https://github.com/fhempy/fhempy/pull/1585),
+  [`9cc0007`](https://github.com/fhempy/fhempy/commit/9cc0007aea5a3b4e788d06de25f58da0ff929942))
+
+- **ha_integration**: Start without an integration which has cameras
+  ([#1554](https://github.com/fhempy/fhempy/pull/1554),
+  [`d98e8cb`](https://github.com/fhempy/fhempy/commit/d98e8cb36b5ee5c3b63b9138d6dffdca0423a95f))
+
+- **installer**: Keep a small Raspberry Pi reachable during the installation
+  ([#1577](https://github.com/fhempy/fhempy/pull/1577),
+  [`36ec2d8`](https://github.com/fhempy/fhempy/commit/36ec2d88d5f9057580113c95aaf75b09521a7a24))
+
+- **matter_bridge**: Deleted device doesn't stay in memory
+  ([#1563](https://github.com/fhempy/fhempy/pull/1563),
+  [`fecf8fa`](https://github.com/fhempy/fhempy/commit/fecf8faf26ba819b8d379e15a19a4e9e8e7d4a92))
+
+- **remote_access**: Stricter password check of FHEMWEB
+  ([#1579](https://github.com/fhempy/fhempy/pull/1579),
+  [`04f5b37`](https://github.com/fhempy/fhempy/commit/04f5b37103f43ec9d54a3701d41ab5e23edb27cb))
+
+- **spotify**: Update spotipy to 2.26.1 ([#1547](https://github.com/fhempy/fhempy/pull/1547),
+  [`5df3f2e`](https://github.com/fhempy/fhempy/commit/5df3f2e0dc74506ef645bbdac44a495e8301a9ec))
+
+- **tibber**: Update pyTibber to 0.41.0 ([#1549](https://github.com/fhempy/fhempy/pull/1549),
+  [`6d6404d`](https://github.com/fhempy/fhempy/commit/6d6404db4f70a394b2181b859847f69a7c23b10e))
+
+- **tibber**: Update pyTibber to 0.41.0 ([#1548](https://github.com/fhempy/fhempy/pull/1548),
+  [`5e6c69f`](https://github.com/fhempy/fhempy/commit/5e6c69f71105e1775f27a5490f51cc21dffb1634))
+
+- **tibber**: Use the new pyTibber live stream and price API
+  ([#1549](https://github.com/fhempy/fhempy/pull/1549),
+  [`6d6404d`](https://github.com/fhempy/fhempy/commit/6d6404db4f70a394b2181b859847f69a7c23b10e))
+
+- **timeline**: Move databases of older versions into the current format
+  ([#1571](https://github.com/fhempy/fhempy/pull/1571),
+  [`35b6721`](https://github.com/fhempy/fhempy/commit/35b6721ed0e7b5ec6b9d61d3b30871b873e59fbf))
+
+- **wireguard**: Update zxing-cpp to 3.2.3 ([#1545](https://github.com/fhempy/fhempy/pull/1545),
+  [`2e17c02`](https://github.com/fhempy/fhempy/commit/2e17c02aaaebdb9f4c02e08fa2e000e6df3da2a3))
+
+### Build System
+
+- **deps**: Update markdown2 to 2.5.6 ([#1462](https://github.com/fhempy/fhempy/pull/1462),
+  [`cb0916e`](https://github.com/fhempy/fhempy/commit/cb0916eea1aa3ec6f3512093a9c846533e26ef9d))
+
+- **deps**: Update zeroconf to 0.154.1 ([#1461](https://github.com/fhempy/fhempy/pull/1461),
+  [`7c34fa2`](https://github.com/fhempy/fhempy/commit/7c34fa2fdd62f70a6d7819e1c75a4779194db990))
+
+### Features
+
+- **autodiscovery**: Show the found devices right on the page
+  ([#1584](https://github.com/fhempy/fhempy/pull/1584),
+  [`197c026`](https://github.com/fhempy/fhempy/commit/197c026a98c9cfc8d9f50741ddf69cf6e9a79ac7))
+
+- **autodiscovery**: Suggest integrations of Home Assistant for found devices
+  ([#1554](https://github.com/fhempy/fhempy/pull/1554),
+  [`d98e8cb`](https://github.com/fhempy/fhempy/commit/d98e8cb36b5ee5c3b63b9138d6dffdca0423a95f))
+
+- **device_pages**: Web pages of devices inside FHEM
+  ([#1575](https://github.com/fhempy/fhempy/pull/1575),
+  [`064be84`](https://github.com/fhempy/fhempy/commit/064be844c59cd5fff4a1adb7bfb017a6ed07d5d2))
+
+- **energy_manager**: Run devices with solar surplus or cheap power
+  ([#1568](https://github.com/fhempy/fhempy/pull/1568),
+  [`8bab9aa`](https://github.com/fhempy/fhempy/commit/8bab9aa82367ff5be8bd7e3041af5e8e632cce5e))
+
+- **fresh_ui**: Move the groups of the rooms by dragging
+  ([#1573](https://github.com/fhempy/fhempy/pull/1573),
+  [`2f5489f`](https://github.com/fhempy/fhempy/commit/2f5489fa03e927ee1289fda43584dbbce7812e37))
+
+- **fresh_ui**: Separate everyday use from settings, user and pro mode
+  ([#1570](https://github.com/fhempy/fhempy/pull/1570),
+  [`a0543c8`](https://github.com/fhempy/fhempy/commit/a0543c83e9c0227cad40bad3ebd0e14d35d819d3))
+
+- **fresh_ui**: Unsaved changes are shown at the top of every page
+  ([#1569](https://github.com/fhempy/fhempy/pull/1569),
+  [`72eadf5`](https://github.com/fhempy/fhempy/commit/72eadf5a4ba5f475d4582ce83773d5b9f74001b1))
+
+- **ha_integration**: Add integrations for HACS with their GitHub link
+  ([#1566](https://github.com/fhempy/fhempy/pull/1566),
+  [`b7b08e1`](https://github.com/fhempy/fhempy/commit/b7b08e1709385dbd1731a40f5f0c524ba4e5ee51))
+
+- **ha_integration**: Cameras with detection, control and pictures
+  ([#1550](https://github.com/fhempy/fhempy/pull/1550),
+  [`dcc1d2b`](https://github.com/fhempy/fhempy/commit/dcc1d2b19f6bd2c11d302e399a893096e2859c6f))
+
+- **ha_integration**: Live video, sound and talking for cameras
+  ([#1551](https://github.com/fhempy/fhempy/pull/1551),
+  [`9957745`](https://github.com/fhempy/fhempy/commit/9957745db96a48d65b0f67d4909892cc1d9197b4))
+
+- **ha_integration**: Run Home Assistant integrations in FHEM
+  ([#1544](https://github.com/fhempy/fhempy/pull/1544),
+  [`cf44fec`](https://github.com/fhempy/fhempy/commit/cf44fecd79e8e7a1a3091352bb3956d26ae881e9))
+
+- **ha_integration**: Watch the recordings of cameras
+  ([#1553](https://github.com/fhempy/fhempy/pull/1553),
+  [`e9f6ae8`](https://github.com/fhempy/fhempy/commit/e9f6ae89cf595fd15ad1cf839fce7bd74660829f))
+
+- **home_organizer**: Assign many devices to rooms at once
+  ([#1574](https://github.com/fhempy/fhempy/pull/1574),
+  [`d0bbb4f`](https://github.com/fhempy/fhempy/commit/d0bbb4f543b719a0b4e52dbd75a6149a8aa06ab1))
+
+- **installer**: Install FHEM and fhempy with one line in the terminal
+  ([#1564](https://github.com/fhempy/fhempy/pull/1564),
+  [`3647459`](https://github.com/fhempy/fhempy/commit/364745952ddbaaba4308dd0cfd72867e48e2128c))
+
+- **installer**: Show tested integrations with a ribbon
+  ([#1581](https://github.com/fhempy/fhempy/pull/1581),
+  [`2e94413`](https://github.com/fhempy/fhempy/commit/2e94413a7b48bf6306a4b698065df872499859e2))
+
+- **netzburgenland_smartmeter**: Normal bar chart in the Fresh UI
+  ([#1576](https://github.com/fhempy/fhempy/pull/1576),
+  [`cd1dd14`](https://github.com/fhempy/fhempy/commit/cd1dd147c70404de429f55e40ab5045f59650070))
+
+- **system_monitor**: Show which module needs the memory of fhempy
+  ([#1557](https://github.com/fhempy/fhempy/pull/1557),
+  [`fb21b96`](https://github.com/fhempy/fhempy/commit/fb21b967f51677a926f66869ee4e2742558daec4))
+
+- **xiaomi_camera**: Cameras of the Xiaomi Home app with live video
+  ([#1552](https://github.com/fhempy/fhempy/pull/1552),
+  [`d27e2ca`](https://github.com/fhempy/fhempy/commit/d27e2caa6a999423a5c669216a99fa9aa3a99840))
+
+### Performance Improvements
+
+- **core**: Fewer memory areas for threads, less memory left in gaps
+  ([#1558](https://github.com/fhempy/fhempy/pull/1558),
+  [`d687240`](https://github.com/fhempy/fhempy/commit/d687240acd175b910d5a275c263bddd9f2d6e40e))
+
+- **core**: Last event values and log texts don't stay in memory
+  ([#1560](https://github.com/fhempy/fhempy/pull/1560),
+  [`324e695`](https://github.com/fhempy/fhempy/commit/324e695fda7c16f8b85b1c51d2616017a8bec068))
+
+- **core**: Write less often to the SD card ([#1580](https://github.com/fhempy/fhempy/pull/1580),
+  [`cee228c`](https://github.com/fhempy/fhempy/commit/cee228cb37442b8b14a6235f654dbd500ce18fda))
+
+- **ha_integration**: Less memory and CPU for the Home Assistant integrations
+  ([#1555](https://github.com/fhempy/fhempy/pull/1555),
+  [`8a65ca1`](https://github.com/fhempy/fhempy/commit/8a65ca1ab27b201b19a0484b6581f71d62b91e4f))
+
+- **habits**: Keep much less in memory ([#1556](https://github.com/fhempy/fhempy/pull/1556),
+  [`fb6688e`](https://github.com/fhempy/fhempy/commit/fb6688e5e793866cc7e6ed00cd75437e9d67c53e))
+
+- **habits**: Pairs of readings don't grow without limit
+  ([#1561](https://github.com/fhempy/fhempy/pull/1561),
+  [`d262cc7`](https://github.com/fhempy/fhempy/commit/d262cc7846538e426bed4462197fb5ac60aa26c3))
+
+- **search**: Old device lists don't stay in memory
+  ([#1559](https://github.com/fhempy/fhempy/pull/1559),
+  [`1506088`](https://github.com/fhempy/fhempy/commit/15060887cf53126197c0ea9936d4f96080d77c8e))
+
+
 ## v2.39.3 (2026-12-28)
 
 ### Bug Fixes
