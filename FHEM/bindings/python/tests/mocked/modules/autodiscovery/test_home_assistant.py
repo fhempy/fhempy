@@ -86,7 +86,7 @@ class Fhem:
                 if "ha_integration" not in definition
                 and v.strip("'\"") in definition.lower()
             )
-        if "my @d = grep" in cmd:
+        if "my @d = sort" in cmd:
             return next(
                 (n for n, d in self.devices.items() if d == "ha_integration wled"), ""
             )
@@ -377,6 +377,7 @@ def test_perl_code():
     defs = """
     $main::defs{hub} = {FHEMPYTYPE => 'ha_integration', DEF => 'ha_integration wled'};
     $main::defs{device} = {FHEMPYTYPE => 'ha_integration', DEF => 'ha_integration wled a1'};
+    $main::defs{hue_lamp} = {FHEMPYTYPE => 'ha_integration', DEF => 'ha_integration hue b2'};
     $main::defs{lamp} = {TYPE => 'HTTPMOD', DEF => 'http://10.0.0.5:80/x 60'};
     $main::defs{other} = {TYPE => 'HTTPMOD', DEF => 'http://10.0.0.55/x 60'};
     $main::defs{ping} = {TYPE => 'PRESENCE', DEF => 'lan-ping 10.0.0.6'};
@@ -392,5 +393,6 @@ def test_perl_code():
         return result.stdout
 
     assert run(module.hub_cmd("wled")) == "hub"
-    assert run(module.hub_cmd("hue")) == ""
+    assert run(module.hub_cmd("hue")) == "hue_lamp"
+    assert run(module.hub_cmd("tado")) == ""
     assert run(module.users_cmd(["10.0.0.5", "10.0.0.6"])) == "10.0.0.5 lamp"

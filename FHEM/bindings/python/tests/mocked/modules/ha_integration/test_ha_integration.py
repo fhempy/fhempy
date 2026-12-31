@@ -350,36 +350,6 @@ async def test_device_is_created_once(hub, mocker):
     assert len(mock_fhem.command_define) == count
 
 
-def rooms(name):
-    """the rooms it was moved to"""
-    start = f"{name} room "
-    return [c[len(start) :] for c in mock_fhem.command_attr if c.startswith(start)]
-
-
-@pytest.fixture
-def moving(rig, monkeypatch, mocker):
-    """CommandAttr changes the attribute and tells it the module, like FHEM"""
-    monkeypatch.setattr(module, "MOVE_DELAY", 0.01)
-    monkeypatch.setattr(module, "SHOW_OUTAGE", 0.3)
-
-    async def command_attr(hash, definition):
-        mock_fhem.command_attr.append(definition)
-        name, attr, value = definition.split(" ", 2)
-        mock_fhem.attributes[name][attr] = value
-        hub = module._hubs.get("wled")
-        if attr == "room" and hub and hub.name == name:
-            await hub.module.Attr(hash, ["set", name, attr, value], {})
-
-    mocker.patch("fhempy.lib.fhem.CommandAttr", command_attr)
-
-
-# answer of FHEM: devices left, in a room chosen by the user, integration deleted
-OTHERS = [
-    ("none", False, True),
-    ("shelf2", False, False),
-    ("", False, False),  # FHEM didn't answer
-    ("none", True, False),
-]
 CONNECTED = {"id": "1", "title": "WLED", "state": "loaded", "reason": None}
 
 
@@ -387,101 +357,163 @@ async def entries(proc, **changes):
     await proc.on_event({"event": "entries", "entries": [{**CONNECTED, **changes}]})
 
 
-@pytest.mark.asyncio
-async def test_rooms_show_the_integration_only_if_needed(moving, rig, hub):
-    device, hash, proc = hub
-    mock_fhem.attributes["ha_wled"]["room"] = "Attic"
-    await entries(proc)
-    await asyncio.sleep(0.1)
-    mock_fhem.command_attr.clear()  # room fhempy of a new device
-    await asyncio.sleep(0.05)
-    assert rooms("ha_wled") == []  # it has no device
-    shelf, shelf_hash = await rig.define("shelf", "wled", "abc")
-    await until(lambda: rooms("ha_wled") == ["hidden"])
-    # a short outage, the integration tries it again and again
-    for state in ("setup_retry", "setup_in_progress", "setup_retry", "loaded"):
-        await entries(proc, state=state)
-        await asyncio.sleep(0.05)
-    assert rooms("ha_wled") == ["hidden"]
-    await entries(proc, state="setup_retry")
-    await until(lambda: rooms("ha_wled") == ["hidden", "Attic"])
-    await entries(proc)
-    await until(lambda: rooms("ha_wled")[2:] == ["hidden"])
-    await proc.on_event({"event": "reauth", "flows": ["1"]})
-    await until(lambda: rooms("ha_wled")[3:] == ["Attic"])
-    await proc.on_event({"event": "reauth", "flows": []})
-    await until(lambda: rooms("ha_wled")[4:] == ["hidden"])
-    # defmod of its device is no reason
-    await shelf.Undefine(shelf_hash)
-    shelf, shelf_hash = await rig.define("shelf", "wled", "abc")
-    await asyncio.sleep(0.05)
-    assert len(rooms("ha_wled")) == 5
-    await shelf.Undefine(shelf_hash)
-    await until(lambda: rooms("ha_wled")[5:] == ["Attic"])
-
-
-@pytest.mark.asyncio
-async def test_user_decides_about_the_room_of_the_integration(moving, rig, hub):
-    device, hash, proc = hub
-    await rig.define("shelf", "wled", "abc")
-    await entries(proc)
-    await until(lambda: rooms("ha_wled")[-1:] == ["hidden"])
-    await until(lambda: device.part._hidden)
-    await fhem.CommandAttr(hash, "ha_wled room Technik")
-    count = len(rooms("ha_wled"))
-    for state in ("setup_error", "loaded"):
-        await entries(proc, state=state)
-        await asyncio.sleep(0.4)
-    assert len(rooms("ha_wled")) == count
-    # also after a restart
-    await device.Undefine(hash)
-    device, hash = await rig.define("ha_wled", "wled")
-    count = len(rooms("ha_wled"))
-    await until(lambda: len(FakeProcess.instances) == 2)
-    await entries(FakeProcess.instances[1])
-    await asyncio.sleep(0.1)
-    assert len(rooms("ha_wled")) == count
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("others, keep, deleted", OTHERS)
-async def test_integration_is_deleted_with_its_last_device(
-    moving, rig, hub, mocker, others, keep, deleted
-):
-    device, hash, proc = hub
-    mocker.patch.object(module, "REMOVE_DELAY", 0.1)
-    commands = []
+@pytest.fixture
+def alone(rig, monkeypatch, mocker):
+    """FHEM deletes devices, the setup is left quickly. Returns the deleted ones"""
+    for name in ("PAGE_CLOSED", "CHECK_PAGE", "STOP_DELAY"):
+        monkeypatch.setattr(module, name, 0.05)
+    monkeypatch.setattr(module, "REMOVE_DELAY", 0.3)
+    rig.left = "none"
+    deleted = []
 
     async def send(hash, cmd, fields=None):
-        commands.append(cmd)
-        return others if "devspec2array" in cmd else ""
+        if "devspec2array" in cmd:
+            return rig.left
+        if name := re.search(r"CommandDelete\(undef, [\"'](\w+)[\"']\)", cmd):
+            deleted.append(name[1])
+            for device, device_hash in rig.parts:
+                if device_hash["NAME"] == name[1]:
+                    await device.Undefine(device_hash)
+                    await module.ha_integration.Delete(device_hash)
+        return ""
 
     mocker.patch.object(fhem, "sendCommandHash", send)
-    shelf, shelf_hash = await rig.define("shelf", "wled", "abc")
+    return deleted
+
+
+@pytest_asyncio.fixture
+async def lamp(alone, rig, hub):
+    """only the device is left"""
+    _, _, proc = hub
     await entries(proc)
-    await until(lambda: device.part._hidden)
-    if keep:
-        await fhem.CommandAttr(hash, "ha_wled room Technik")
-    moves = len(rooms("ha_wled"))
-    await shelf.Undefine(shelf_hash)
-    await module.ha_integration.Delete(shelf_hash)
-    await asyncio.sleep(0.05)
-    assert len(rooms("ha_wled")) == moves  # it doesn't appear for a moment
-    await asyncio.sleep(0.2)
-    assert any("CommandDelete" in c for c in commands) == deleted
+    await proc.light()
+    device, hash = await rig.define("shelf", "wled", "abc")
+    await until(lambda: alone == ["ha_wled"])
+    yield device, hash, proc
+    running = module._hubs.get("wled")
+    if running:
+        await running.stop()
 
 
 @pytest.mark.asyncio
-async def test_integration_hidden_by_the_user_stays_hidden(moving, rig, hub):
-    _, _, proc = hub
-    await rig.define("shelf", "wled", "abc")
-    mock_fhem.attributes["ha_wled"]["room"] = "hidden"
-    count = len(rooms("ha_wled"))
+async def test_only_the_devices_stay_in_fhem(alone, rig, hub):
+    device, _, proc = hub
     await entries(proc)
-    await asyncio.sleep(0.05)
-    await proc.on_event({"event": "reauth", "flows": ["1"]})
-    await asyncio.sleep(0.05)
-    assert len(rooms("ha_wled")) == count
+    await proc.light()
+    await asyncio.sleep(0.2)
+    assert alone == []  # it has no device yet
+    # somebody looks at its page
+    for _ in range(10):
+        await device.get_status(None, {})
+        if _ == 1:
+            await rig.define("shelf", "wled", "abc")
+        await asyncio.sleep(0.02)
+    assert alone == []
+    await until(lambda: alone == ["ha_wled"])
+    # the integration goes on
+    assert not proc.stopped.is_set()
+    readings = mock_fhem.readings["shelf"]
+    await until(lambda: readings.get("integration") == "connected")
+    await proc.state("light.shelf", "off", LIGHT_ON)
+    await until(lambda: readings["state"] == "off")
+    await module._hubs["wled"].stop()
+
+
+@pytest.mark.asyncio
+async def test_integration_on_the_page_of_its_device(lamp, rig):
+    device, hash, proc = lamp
+    assert "fhempyHaDevice" in device.part.page()
+    status = json.loads(await answer_text(device.get_integration, {}))
+    assert status["state"] == "connected"
+    assert status["devices"][0]["device"] == "shelf"
+    # another account
+    proc.answers["flow_init"] = {"type": "form", "fields": [], "flow_id": "f"}
+    data = base64.urlsafe_b64encode(b'{"action": "start", "rid": "1"}').decode()
+    assert await device.get_integration_apply(hash, {"data": data.rstrip("=")}) == ""
+    dialog = json.loads(await answer_text(device.get_reply, {"rid": "1"}))
+    assert dialog["dialog"]["flow_id"] == "f"
+    # a new login is needed
+    await proc.on_event({"event": "reauth", "flows": ["r"]})
+    readings = mock_fhem.readings["shelf"]
+    await until(lambda: readings["integration"] == "login required")
+
+
+async def answer_text(get, params):
+    async with asyncio.timeout(5):
+        while json.loads(text := await get(None, params)).get("pending"):
+            await asyncio.sleep(0.01)
+    return text
+
+
+@pytest.mark.asyncio
+async def test_integration_without_fhem_device_after_a_restart(lamp, rig, alone):
+    device, hash, proc = lamp
+    await device.Undefine(hash)
+    await until(proc.stopped.is_set)
+    assert "wled" not in module._hubs
+    device, hash = await rig.define("shelf", "wled", "abc")
+    await until(lambda: len(FakeProcess.instances) == 2)
+    # set up again in the installer: the same integration
+    face, _ = await rig.define("again", "wled")
+    assert face.part is module._hubs["wled"]
+    await until(lambda: alone == ["ha_wled", "again"])
+    assert not FakeProcess.instances[1].stopped.is_set()
+    # defmod
+    await device.Undefine(hash)
+    await rig.define("shelf", "wled", "abc")
+    await asyncio.sleep(0.2)
+    assert not FakeProcess.instances[1].stopped.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("left, gone", [("none", True), ("other", False), ("", False)])
+async def test_integration_goes_with_its_last_device(lamp, rig, tmp_path, left, gone):
+    device, hash, proc = lamp
+    folder = tmp_path / ".fhempy" / "ha" / "wled"
+    assert folder.exists()
+    rig.left = left  # e.g. a disabled device, "": FHEM didn't answer
+    await device.Undefine(hash)
+    await module.ha_integration.Delete(hash)
+    await asyncio.sleep(0.6)
+    assert folder.exists() != gone
+    assert proc.stopped.is_set()
+
+
+@pytest.mark.asyncio
+async def test_undo_of_a_deletion_keeps_the_login(lamp, rig, tmp_path):
+    device, hash, _ = lamp
+    await device.Undefine(hash)
+    await module.ha_integration.Delete(hash)
+    await asyncio.sleep(0.1)
+    await rig.define("shelf", "wled", "abc")
+    await asyncio.sleep(0.5)
+    assert (tmp_path / ".fhempy" / "ha" / "wled").exists()
+    assert "wled" in module._hubs
+
+
+@pytest.mark.asyncio
+async def test_set_up_again_on_the_page_of_a_device(alone, rig):
+    """the user deleted the integration, its device stayed"""
+    device, hash = await rig.define("shelf", "wled", "abc")
+    await asyncio.sleep(0.1)
+    assert json.loads(await device.get_integration(hash, {}))["state"] == "removed"
+    data = base64.urlsafe_b64encode(b'{"action": "begin", "rid": "1"}').decode()
+    await device.get_integration_apply(hash, {"data": data.rstrip("=")})
+    await until(lambda: FakeProcess.instances)
+    await module._hubs["wled"].stop()
+
+
+@pytest.mark.asyncio
+async def test_hidden_by_the_last_version(rig, tmp_path):
+    folder = tmp_path / ".fhempy" / "ha" / "wled"
+    folder.mkdir(parents=True)
+    (folder / "devices.json").write_text(
+        '{"names": {}, "created": [], "room": "Attic", "keep_room": false}'
+    )
+    mock_fhem.attributes["ha_wled"] = {"room": "hidden", "group": "WLED"}
+    device, hash = await rig.define("ha_wled", "wled")
+    assert "ha_wled room Attic" in mock_fhem.command_attr
+    await device.Undefine(hash)
 
 
 @pytest.mark.asyncio
@@ -493,7 +525,7 @@ async def test_readings_and_set_commands_of_a_device(rig, hub):
     await until(lambda: "signal_strength" in readings)
     assert readings["state"] == "on"
     assert readings["connection"] == "online"
-    assert 'href="?detail=ha_wled"' in device.part.page()
+    assert "fhempyHaDevice" in device.part.page()
 
     assert await device.set_command(hash, {"cmd": "pct", "value": "40"}) == ""
     cmd, params = proc.requests[-1]

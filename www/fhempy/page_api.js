@@ -1,7 +1,7 @@
 /* Commands of the fhempy pages (home_organizer, device_replace): get with a
-   JSON answer, and changes with "set <device> apply <data>". */
+   JSON answer, and changes with "set <device> apply <data>" or the command given. */
 /* global $, FW_cmd, FW_root */
-function fhempyPageApi(device) {
+function fhempyPageApi(device, applyCmd) {
   "use strict";
   var NO_ANSWER = {
     DE: "FHEM oder fhempy ist gerade beschäftigt und hat nicht geantwortet. Bitte die Seite in einer Minute neu laden.",
@@ -48,7 +48,7 @@ function fhempyPageApi(device) {
     var rid = Math.random().toString(36).slice(2);
     var reply = "get " + device + " reply " + rid;
     data.rid = rid;
-    send("set " + device + " apply " + b64(data), function (answer) {
+    send((applyCmd || "set " + device + " apply") + " " + b64(data), function (answer) {
       var parsed = parse(answer);
       if (parsed) {
         send(reply, function () { /* drop the stored copy */ });

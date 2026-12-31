@@ -684,7 +684,7 @@
     $("#fhempyModules .fmBack").click(function (e) { e.preventDefault(); renderMain(); });
     $("#fhempyModules input").keydown(function (e) { if (e.which == 13) setup(m); });
     buttons([
-      m.once && devs.length ? { text: t("open", { n: devs[0] }), click: function () { openDevice(devs[0]); } }
+      m.once && devs.length ? { text: t("open", { n: devs[0] }), click: function () { openDevice(devs[0], "&ha_open=1"); } }
         : { text: action, "class": "fmSetupBtn", click: function () { setup(m); } },
       { text: t("backBtn"), click: renderMain }
     ]);
@@ -828,8 +828,8 @@
   }
 
   function loadDefined(cb) {
-    /* "ha_integration wled" and "ha_integration wled <owner>/<name>" become ha_integration/wled, without the devices of it ("ha_integration wled <key>") */
-    var cmd = '{join(",", map {$_.":".(InternalVal($_,"DEF","") =~ m/^(ha_integration) (\\w+)(?: \\S+\\/\\S+)?$/ ? "$1/$2" : InternalVal($_,"FHEMPYTYPE",""))} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")."|".' +
+    /* "ha_integration wled" and its devices ("ha_integration wled <key>") become ha_integration/wled: mostly only the devices are left, their page has the setup dialog, too */
+    var cmd = '{join(",", map {$_.":".(InternalVal($_,"DEF","") =~ m/^(ha_integration) (\\w+)(?: \\S+)?$/ ? "$1/$2" : InternalVal($_,"FHEMPYTYPE",""))} devspec2array("TYPE=fhempy"))."|".join(",", devspec2array(".*"))."|".AttrVal("global","language","EN")."|".' +
       'join(",", map {join(":", $_, InternalVal($_,"localBinding",0) ? 1 : 0, DevIo_IsOpen($defs{$_}) ? 1 : 0, AttrVal($_,"alias","") =~ tr/,:|/ /r)} devspec2array("TYPE=BindingsIo:FILTER=BindingType=fhempy"))}';
     FW_cmd(FW_root + "?cmd=" + encodeURIComponent(cmd) + "&XHR=1", function (r) {
       var parts = (r || "").replace(/[\r\n]+$/, "").split("|");

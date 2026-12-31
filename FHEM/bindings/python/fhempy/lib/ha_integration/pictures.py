@@ -41,6 +41,9 @@ class Pictures(DevicePictures):
     def _camera(self):
         return next((e for e in self._entities() if e.domain == "camera"), None)
 
+    def get_config(self):
+        return {**self.device.get_config(), **super().get_config()}
+
     # --- which pictures there are ---------------------------------------------------
 
     def _entities(self):
