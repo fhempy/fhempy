@@ -330,13 +330,15 @@ class Proxy:
             return await self._http(request, session, page, prefix, path)
         except (aiohttp.ClientError, OSError) as err:
             self.logger.debug(f"{page['url']} failed: {type(err).__name__} {err}")
-            text = TEXTS[self.language]
-            title = f"{page['name']} {text['off']}"
-            answer = self.message(502, title, None, session.look)
-            if request.method == "GET":
-                # it may still start, e.g. right after the installation
-                answer.headers["Refresh"] = str(RETRY)
-            return answer
+            return self._offline(request, session, page)
+
+    def _offline(self, request, session, page):
+        title = f"{page['name']} {TEXTS[self.language]['off']}"
+        answer = self.message(502, title, None, session.look)
+        if request.method == "GET":
+            # it may still start, e.g. right after the installation
+            answer.headers["Refresh"] = str(RETRY)
+        return answer
 
     def message(self, status, title, text, look=None):
         """text None: with a button to try it again"""

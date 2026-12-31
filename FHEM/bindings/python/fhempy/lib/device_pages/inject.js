@@ -398,23 +398,24 @@ function (cfg) {
   dress();
   // the title and the elements of the page tell which one it is
   document.addEventListener("DOMContentLoaded", dress);
-  window.addEventListener("message", function (event) {
-    if (event.source !== window.parent || !event.data || !event.data.fhempyLook) return;
-    event.stopImmediatePropagation();
+  function relook(event) {
     var before = look && look.dark;
-    look = event.data.fhempyLook;
+    look = event.data;
     dress();
     if (before === look.dark) return;
     lists.forEach(function (tell) { tell(); });
     // ESPHome asks for dark mode only once, when it starts
     var esphome = document.querySelector("esphome-app");
     if (esphome && typeof esphome._initDarkMode === "function") esphome._initDarkMode();
-  });
+  }
 
   // the viewer in FHEM knows that the page is there
   if (window.parent !== window) {
     window.addEventListener("DOMContentLoaded", function () {
-      window.parent.postMessage({ fhempyPage: "loaded", path: pageUrl().slice(site.origin.length) }, "*");
+      // it tells new colours of Fresh UI on this channel
+      var channel = new MessageChannel();
+      channel.port1.onmessage = relook;
+      window.parent.postMessage({ fhempyPage: "loaded", path: pageUrl().slice(site.origin.length) }, "*", [channel.port2]);
     });
   }
 }

@@ -15,7 +15,7 @@ function fhempyDevicePage(device, id, host, on) {
       "This takes unusually long. Some pages don't work inside FHEM, at home you can open them directly."]
   };
   var api = fhempyPageApi(device), html = document.documentElement;
-  var prefix = "", ended = false, slow = 0, sent = "", told = false;
+  var prefix = "", ended = false, slow = 0, sent = "", told = false, port = null;
   var wait = document.createElement("div"), frame = document.createElement("iframe");
 
   function t(key) { return TEXTS[key][api.lang === "DE" ? 0 : 1]; }
@@ -34,10 +34,14 @@ function fhempyDevicePage(device, id, host, on) {
     paint(now);
     if (!prefix) return;
     fetch(prefix + "/__fhempy/look", { method: "POST", body: text }).catch(function () { /* offline */ });
-    frame.contentWindow.postMessage({ fhempyLook: now }, "*");
+    if (port) port.postMessage(now);
   }
-  function paint(now) { frame.style.colorScheme = now ? now.dark ? "dark" : "light" : ""; }
-  function b64(text) { return btoa(unescape(encodeURIComponent(text))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""); }
+  function paint(now) {
+    if (now) frame.style.colorScheme = now.dark ? "dark" : "light";
+    else frame.style.colorScheme = "";
+  }
+  // names and colours of CSS are ASCII, btoa fails with anything else
+  function b64(text) { return btoa(text.replace(/[^\x20-\x7e]/g, "")).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""); }
   function start() {
     var now = look();
     sent = JSON.stringify(now);
@@ -64,11 +68,15 @@ function fhempyDevicePage(device, id, host, on) {
     fetch(prefix + "/__fhempy/ping").then(function (answer) { if (answer.status === 404 && !ended) start(); }, function () { /* offline */ });
   }
   function onMessage(event) {
-    if (event.source !== frame.contentWindow || !event.data) return;
+    // the sandbox gives the page the origin "null"
+    if (event.origin !== "null" || event.source !== frame.contentWindow || !event.data) return;
     var path = String(event.data.path || "");
     if (!path.startsWith("/")) return;
     if (event.data.fhempyPage === "loaded") {
       on.path = path;
+      // only this page gets the look, not one the frame shows later
+      port = event.ports[0];
+      if (port && sent !== "null") port.postMessage(JSON.parse(sent));
       loaded();
     } else if (event.data.fhempyPage === "lost" && prefix) {
       // the page left its address, see tunnel.py

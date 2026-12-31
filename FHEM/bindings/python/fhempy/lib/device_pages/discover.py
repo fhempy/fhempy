@@ -112,9 +112,8 @@ def is_home_address(host):
     return ip.is_private and not (ip.is_loopback or ip.is_link_local)
 
 
-def known_devices(rows):
-    """{host: device} and the set of (scheme or None, host, port or None) from
-    the answer of devices_cmd"""
+def _per_device(rows):
+    """{name: device with "at": {weight: [(scheme, host, port)]}}"""
     per_device = {}
     for name, alias, room, weight, address, module in rows:
         scheme, _, rest = address.rpartition("://")
@@ -129,9 +128,15 @@ def known_devices(rows):
         entry["at"].setdefault(int(weight), []).append(
             (scheme or None, host, int(port) if port else None)
         )
+    return per_device
+
+
+def known_devices(rows):
+    """{host: device} and the set of (scheme or None, host, port or None) from
+    the answer of devices_cmd"""
     hosts = {}
     addresses = set()
-    for name, entry in per_device.items():
+    for name, entry in _per_device(rows).items():
         device = {
             "name": name,
             **{k: entry[k] for k in ("alias", "room", "module", "path")},
@@ -170,6 +175,24 @@ def module_pages(devices, addresses):
         for at, device in devices.items()
         if module_of(device)
     ]
+
+
+def add_device(page, devices, names):
+    """name and FHEM device of a page which was found"""
+    host = store.host_of(page["url"])
+    device = devices.get((host, store.urlsplit(page["url"]).port)) or {}
+    if not device and page["first"]:
+        # the main page of a computer is the one of the device in FHEM
+        device = devices.get((host, None)) or {}
+    module = module_of(device)
+    page["name"] = MODULE_NAMES.get(module) or page_name(
+        page["title"], names[host], host
+    )
+    for field, key in (("device", "name"), ("alias", "alias"), ("room", "room")):
+        page[field] = device.get(key, "")
+    page["module"] = module
+    if module:
+        page["path"] = device["path"]
 
 
 def own_addresses():
@@ -392,22 +415,7 @@ class Search:
         for host in {store.host_of(p["url"]) for p in pages}:
             names[host] = await utils.run_blocking(partial(hostname_of, host))
         for page in pages:
-            host = store.host_of(page["url"])
-            port = store.urlsplit(page["url"]).port
-            device = devices.get((host, port)) or {}
-            if not device and page["first"]:
-                # the main page of a computer is the one of the device in FHEM
-                device = devices.get((host, None)) or {}
-            module = module_of(device)
-            page["name"] = MODULE_NAMES.get(module) or page_name(
-                page["title"], names[host], host
-            )
-            page["device"] = device.get("name", "")
-            page["alias"] = device.get("alias", "")
-            page["room"] = device.get("room", "")
-            page["module"] = module
-            if module:
-                page["path"] = device["path"]
+            add_device(page, devices, names)
         return pages
 
     async def read_pages(self, targets):
