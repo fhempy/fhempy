@@ -260,6 +260,11 @@ async def test_setup_dialog(hub, mocker):
         return json.loads(await device.get_reply(hash, {"rid": "r"}))
 
     assert await apply({"action": "start"}) == {"dialog": form}
+    await apply({"action": "start", "entry": "1", "reconfigure": True})
+    change = {"entry_id": "1", "source": "reconfigure"}
+    assert proc.requests[-1] == ("flow_init", change)
+    await apply({"action": "start", "entry": "1"})
+    assert proc.requests[-1] == ("flow_init", {"entry_id": "1"})
     proc.answers["flow_step"] = process.RequestError("no answer")
     answer = await apply({"action": "step", "flow": "f1", "data": {"host": "x"}})
     assert answer == {"error": "no answer"}

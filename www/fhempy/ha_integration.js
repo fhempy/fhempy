@@ -26,6 +26,7 @@ function fhempyHaCss() {
     "#fhempyHa .hi-b.p{background:var(--md-primary,#2F6DB0);border-color:var(--md-primary,#2F6DB0);color:var(--md-on-primary,#fff)}" +
     ".hi-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--md-outline-variant,#EEF0F3);flex-wrap:wrap}.hi-row:first-of-type{border-top:0}.hi-row .g{flex:1;min-width:150px}.hi-row small{display:block;color:var(--md-on-surface-variant,#69717D)}" +
     ".hi-msg{background:#FDE8E6;color:#8C1D13;border-radius:10px;padding:10px 12px;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}.hi-row:last-child{padding-bottom:0}" +
+    ".hi-acts{display:flex;flex-wrap:wrap;gap:8px}#fhempyHa .hi-acts .hi-b{margin:0}" +
     // in the Fresh UI the page already stands in a card
     "html.fhth #fhempyHa{background:none;padding:0;margin:0;max-width:none}html.fhth .hi-card{background:var(--md-low)}html.fhth-dark .hi-state.ok{background:#1E3B28;color:#9BD8AE}" +
     "html.fhth-dark .hi-msg,html.fhth-dark .hi-state.bad{background:#5C1D18;color:#F9DEDC}" +
@@ -134,6 +135,7 @@ function fhempyHa(device) {
     more: ["Weiteres Konto oder Gerät hinzufügen", "Add another account or device"],
     login: ["Neu anmelden", "Log in again"],
     options: ["Einstellungen", "Settings"],
+    reconfigure: ["Angaben ändern", "Change details"],
     remove: ["Entfernen", "Remove"],
     removeAsk: ["Wirklich entfernen?", "Really remove?"],
     reload: ["Erneut versuchen", "Try again"],
@@ -378,12 +380,14 @@ function fhempyHa(device) {
 
   // --- page -------------------------------------------------------------------
   function entryHtml(e) {
-    var ok = e.state === "loaded";
+    // also without a connection: its address or password may have changed
+    var ok = e.state === "loaded", change = e.reconfigure && !/progress/.test(e.state);
     return '<div class="hi-row"><div class="g"><b>' + esc(e.title) + "</b><small>" +
-      esc(ok ? pick(TEXTS.states.connected) : e.reason || pick(TEXTS.states[/progress|not_loaded/.test(e.state) ? "connecting" : "disconnected"])) + "</small></div>" +
+      esc(ok ? pick(TEXTS.states.connected) : e.reason || pick(TEXTS.states[/progress|not_loaded/.test(e.state) ? "connecting" : "disconnected"])) + '</small></div><div class="hi-acts">' +
       (ok ? "" : '<button type="button" class="hi-b" data-do="reload" data-id="' + esc(e.id) + '">' + t("reload") + "</button>") +
       (e.options && ok ? '<button type="button" class="hi-b" data-do="options" data-id="' + esc(e.id) + '">' + t("options") + "</button>" : "") +
-      '<button type="button" class="hi-b" data-do="remove" data-id="' + esc(e.id) + '">' + t("remove") + "</button></div>";
+      (change ? '<button type="button" class="hi-b" data-do="reconfigure" data-id="' + esc(e.id) + '">' + t("reconfigure") + "</button>" : "") +
+      '<button type="button" class="hi-b" data-do="remove" data-id="' + esc(e.id) + '">' + t("remove") + "</button></div></div>";
   }
   function deviceHtml(d) {
     var name = d.device ? '<a href="' + FW_root + "?detail=" + encodeURIComponent(d.device) + '">' + esc(d.name) + "</a>" : esc(d.name);
@@ -497,6 +501,7 @@ function fhempyHa(device) {
     if (what === "start") send({ action: "start" });
     else if (what === "found") send({ action: "start", found: id });
     else if (what === "options") send({ action: "start", entry: id });
+    else if (what === "reconfigure") send({ action: "start", entry: id, reconfigure: true });
     else if (what === "login") send({ action: "step", flow: data.reauth[0], data: null });
     else if (what === "menu") send({ action: "step", flow: dialog.flow_id, data: { next_step_id: dialog.menu[el.attr("data-i")][0] } });
     else if (what === "cancel") { send({ action: "cancel", flow: dialog.flow_id }); dialog = null; }

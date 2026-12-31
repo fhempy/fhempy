@@ -123,6 +123,30 @@ def test_login_required_is_an_event():
     assert sent[-1]["flows"] == []
 
 
+@pytest.mark.asyncio
+async def test_details_of_an_entry_can_be_changed(mocker):
+    flow, options = mocker.AsyncMock(), mocker.AsyncMock()
+    # the page was closed during an earlier dialog, a login is still needed
+    earlier = [
+        {"flow_id": "old", "context": {"source": "reconfigure"}},
+        {"flow_id": "login", "context": {"source": "reauth"}},
+    ]
+    flow.async_progress_by_handler = lambda domain: earlier
+    host, _ = new_host(flow)
+    abort = mocker.patch.object(host, "do_flow_abort")
+    host.hass.config_entries.options = options
+    dialog = mocker.patch.object(host, "_dialog")
+    await host.do_flow_init("1", "reconfigure")
+    flow.async_init.assert_awaited_once_with(
+        "wled", context={"source": "reconfigure", "entry_id": "1"}
+    )
+    abort.assert_awaited_once_with("old")
+    dialog.assert_called_once_with(flow.async_init.return_value, False)
+    await host.do_flow_init("1")
+    options.async_init.assert_awaited_once_with("1")
+    dialog.assert_called_with(options.async_init.return_value, True)
+
+
 def test_page_shows_why_an_entry_failed():
     host, sent = new_host()
 
@@ -133,6 +157,7 @@ def test_page_shows_why_an_entry_failed():
             state=SimpleNamespace(value=state),
             reason=reason,
             supports_options=False,
+            supports_reconfigure=True,
         )
 
     entries = [

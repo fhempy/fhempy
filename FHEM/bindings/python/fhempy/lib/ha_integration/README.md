@@ -14,6 +14,8 @@ define WLED fhempy ha_integration wled
 
 As soon as there is a device, the integration itself moves to the room `hidden`, so the rooms only show the real devices. The link *Integration* on the page of each device opens it, e.g. to add or remove an account. It comes back to its room if it has no device, if it needs you (e.g. a new login), or if it has not worked for 15 minutes. To see it always, give the hidden integration a room: `attr WLED room Technik`. It stays there until you set `room hidden` again.
 
+The page of the integration has a button *Change details* for each account or device, if the integration offers it (about 200 do). It opens the setup dialog again with what you entered, e.g. to give it a new address or password. This also works while the device can't be reached. The devices, their names and settings in FHEM stay as they are. *Settings* are the other options of the integration.
+
 If you delete the last device of an integration, the integration is deleted too after a minute, with its login. It isn't if you gave it a room as described above.
 
 About 680 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:

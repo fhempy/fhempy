@@ -257,6 +257,7 @@ class Host:
                         "state": entry.state.value,
                         "reason": entry.reason or self._failure(entry),
                         "options": entry.supports_options,
+                        "reconfigure": entry.supports_reconfigure,
                     }
                     for entry in self.entries()
                 ],
@@ -451,16 +452,23 @@ class Host:
 
     async def do_flow_init(self, entry_id=None, source=None, data=None):
         """New account/device or, with entry_id, the options of an existing one.
+        source "reconfigure": what was entered when the entry was set up.
         source, data: a device autodiscovery found"""
         _step_errors.set([])
-        if entry_id:
+        options = bool(entry_id) and source != "reconfigure"
+        if source == "reconfigure":
+            await self._forget_dialogs()
+            result = await self.hass.config_entries.flow.async_init(
+                self.domain, context={"source": source, "entry_id": entry_id}
+            )
+        elif entry_id:
             result = await self.hass.config_entries.options.async_init(entry_id)
         elif source:
             await self._forget_dialogs()
             result = await self._found_flow(source, data)
         else:
             result = await self._start_flow()
-        return self._dialog(result, bool(entry_id))
+        return self._dialog(result, options)
 
     async def do_discovered(self, source, data):
         """Why a found device can't be set up, usually because the integration has it.

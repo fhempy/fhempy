@@ -869,6 +869,8 @@ class Hub:
                 process.host.bluetooth.refresh_names()
             choice = found.chosen.get(self.domain, {}).get(data.get("found"))
             params = {"entry_id": data.get("entry")}
+            if data.get("reconfigure"):
+                params["source"] = "reconfigure"
             if choice is not None:
                 params = {"source": choice["source"], "data": choice["data"]}
             dialog = await self.request("flow_init", **params)
