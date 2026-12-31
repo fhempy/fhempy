@@ -245,7 +245,7 @@ def test_define_arguments(args, ok):
 
 
 @pytest.mark.asyncio
-async def test_setup_dialog(hub):
+async def test_setup_dialog(hub, mocker):
     device, hash, proc = hub
     readings = mock_fhem.readings["ha_wled"]
     await until(lambda: readings.get("state") == "setup required")
@@ -264,6 +264,11 @@ async def test_setup_dialog(hub):
     answer = await apply({"action": "step", "flow": "f1", "data": {"host": "x"}})
     assert answer == {"error": "no answer"}
     assert proc.requests[-1] == ("flow_step", {"flow_id": "f1", "data": {"host": "x"}})
+    failed = {**form, "errors": {"base": "check your logs"}, "cause": "code 3006"}
+    proc.answers["flow_step"] = failed
+    log = mocker.spy(device.part.logger, "error")
+    assert await apply({"action": "step", "flow": "f1"}) == {"dialog": failed}
+    log.assert_called_once_with("Setup of WLED failed: code 3006")
     code = {"name": "QR", "type": "qr_code", "data": "login"}
     proc.answers["flow_step"] = {**form, "fields": [code]}
     answer = await apply({"action": "step", "flow": "f1", "data": {}})
@@ -1015,3 +1020,12 @@ def test_commands_follow_the_attributes_and_the_state():
     assert device.main is entity
     device.remove("light.a")
     assert device.commands() == {}
+
+
+def test_country_of_the_time_zone(tmp_path):
+    table = tmp_path / "zone.tab"
+    table.write_text("#code\nAT\t+4813+01620\tEurope/Vienna\nCA\t+1\tA/B\tEast\n")
+    assert module.country_of("Europe/Vienna", table) == "AT"
+    assert module.country_of("A/B", table) == "CA"
+    assert module.country_of("UTC", table) is None
+    assert module.country_of("UTC", tmp_path / "missing") is None

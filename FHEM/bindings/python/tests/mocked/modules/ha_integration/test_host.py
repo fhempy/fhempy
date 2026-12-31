@@ -5,6 +5,7 @@ import datetime
 import functools
 import importlib.util
 import json
+import logging
 import os
 import sys
 from collections import namedtuple
@@ -144,3 +145,86 @@ def test_ssl_contexts_are_created_when_they_are_needed(tmp_path, monkeypatch):
     assert helper.context("a") is helper.context("a")
     assert helper.created == ["a"]
     del sys.modules["helper_ssl"]
+
+
+@pytest.mark.asyncio
+async def test_dialog_shows_what_the_integration_logged(monkeypatch):
+    """Its own text is often only "unknown error, check your logs" """
+    logger = logging.getLogger("test_step_errors")
+    logger.propagate = False
+    logger.addHandler(ha_host.StepErrors(logging.ERROR))
+    answers = iter(["form", "form", "abort", "create_entry", "ok"])
+
+    async def configure(flow_id, data):
+        kind = next(answers)
+        if kind != "ok":
+            logger.warning("not important")
+            try:
+                raise ValueError("refused\nby https://a.b/login?token=secret now")
+            except ValueError:
+                logger.exception("Unexpected exception")
+        return {"type": "form" if kind == "ok" else kind, "flow_id": flow_id}
+
+    def dialog(result, *args):
+        errors = {"base": "unknown"} if result["type"] == "form" else None
+        return {"type": result["type"], "errors": errors}
+
+    monkeypatch.setitem(sys.modules, "ha_forms", SimpleNamespace(dialog=dialog))
+    flow = SimpleNamespace(InvalidData=KeyError, UnknownFlow=LookupError)
+    monkeypatch.setitem(sys.modules, "homeassistant", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "homeassistant.data_entry_flow", flow)
+    host, _ = new_host(SimpleNamespace(async_configure=configure))
+    causes = [(await host.do_flow_step("1")).get("cause") for _ in range(5)]
+    cause = "refused by https://a.b/login now"
+    # not when it worked, and nothing is left of an earlier step
+    assert causes == [cause, cause, cause, None, None]
+
+
+def test_error_without_an_exception():
+    record = logging.makeLogRecord({"msg": "Code %s", "args": (3006,)})
+    assert ha_host.error_text(record) == "Code 3006"
+    record.exc_info = (TimeoutError, TimeoutError(), None)
+    assert ha_host.error_text(record) == "TimeoutError"
+
+
+@pytest.mark.parametrize(
+    "account, home, expected",
+    [
+        (("AT", None), "DE", ("AT", "43")),
+        ((None, "43"), "DE", ("AT", "43")),
+        # several countries have this code
+        ((None, "1"), "CA", ("CA", "1")),
+        ((None, 1), "AT", ("CA", 1)),
+        ((None, None), "AT", ("AT", "43")),
+        ((None, None), None, (None, None)),
+        ((None, "999"), "AT", (None, "999")),
+        (("KR", "82"), "AT", ("KR", "82")),
+    ],
+)
+@pytest.mark.asyncio
+async def test_roborock_account_without_a_country(monkeypatch, account, home, expected):
+    class Client:
+        async def _get_iot_login_info(self):
+            return SimpleNamespace(country=account[0], country_code=account[1])
+
+    fixes = load("library_fixes")
+    web_api = SimpleNamespace(RoborockApiClient=Client)
+    monkeypatch.setitem(sys.modules, "roborock", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "roborock.web_api", web_api)
+    hass = SimpleNamespace(config=SimpleNamespace(country=home))
+    fixes.apply("roborock", hass)
+    patched = Client._get_iot_login_info
+    # started again
+    fixes.apply("roborock", hass)
+    assert Client._get_iot_login_info is patched
+    info = await Client()._get_iot_login_info()
+    assert (info.country, info.country_code) == expected
+
+
+def test_library_which_changed(monkeypatch, caplog):
+    fixes = load("library_fixes")
+    fixes.apply("wled", None)
+    monkeypatch.setitem(sys.modules, "roborock", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "roborock.web_api", SimpleNamespace())
+    fixes.apply("roborock", None)
+    assert "roborock was not corrected" in caplog.text
