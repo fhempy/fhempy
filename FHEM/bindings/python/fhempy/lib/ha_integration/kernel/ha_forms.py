@@ -295,6 +295,27 @@ class _OptionTexts:
         return self._texts.get(*path, **kwargs)
 
 
+def _form(result, texts, hass, schema_errors):
+    schema = result.get("data_schema")
+    items = (
+        []
+        if schema is None
+        else probatio.to_field_list(schema, custom_serializer=cv.custom_serializer)
+    )
+    placeholders = result.get("description_placeholders") or {}
+    errors = {
+        name: texts.get(
+            "config", "error", str(error), placeholders=placeholders, default=error
+        )
+        for name, error in (result.get("errors") or {}).items()
+    }
+    return {
+        "fields": [field(texts, item, result["step_id"], hass) for item in items],
+        "errors": {**errors, **(schema_errors or {})},
+        "last": result.get("last_step"),
+    }
+
+
 def dialog(result, texts, hass, options=False, schema_errors=None):
     """FlowResult -> JSON for the browser"""
     if options:
@@ -309,21 +330,7 @@ def dialog(result, texts, hass, options=False, schema_errors=None):
         )
         answer["description"] = _description(texts, "config", step, placeholders)
     if kind is FlowResultType.FORM:
-        schema = result.get("data_schema")
-        items = (
-            []
-            if schema is None
-            else probatio.to_field_list(schema, custom_serializer=cv.custom_serializer)
-        )
-        answer["fields"] = [field(texts, item, step, hass) for item in items]
-        answer["errors"] = {
-            name: texts.get(
-                "config", "error", str(error), placeholders=placeholders, default=error
-            )
-            for name, error in (result.get("errors") or {}).items()
-        }
-        answer["errors"].update(schema_errors or {})
-        answer["last"] = result.get("last_step")
+        answer.update(_form(result, texts, hass, schema_errors))
     elif kind is FlowResultType.MENU:
         menu = result["menu_options"]
         if not isinstance(menu, dict):

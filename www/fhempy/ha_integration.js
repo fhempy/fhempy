@@ -49,6 +49,49 @@ function fhempyHaDone() {
   "use strict";
   fhempyHaParams = {};
 }
+function fhempyHaLines(text) {
+  "use strict";
+  return String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+}
+function fhempyHaLabelOf(f, value) {
+  "use strict";
+  var o = f.options.find(function (x) { return String(x[0]) === String(value); });
+  return o ? o[1] : value;
+}
+// {hours: 1, minutes: 30} <-> 01:30:00
+function fhempyHaDurationText(d) {
+  "use strict";
+  if (!d || typeof d !== "object") return d || "";
+  var total = ((Number(d.days) || 0) * 24 + (Number(d.hours) || 0)) * 3600 + (Number(d.minutes) || 0) * 60 + (Number(d.seconds) || 0);
+  var left = Math.abs(total), days = d.days ? Math.floor(left / 86400) : 0;
+  left -= days * 86400;
+  return (total < 0 ? "-" : "") + (days ? days + " " : "") + [left / 3600, left / 60 % 60, left % 60].map(function (n) { return String(Math.floor(n)).padStart(2, "0"); }).join(":");
+}
+function fhempyHaDurationOf(text) {
+  "use strict";
+  var m = /^\s*(-?)(?:(\d+)\s+)?(\d+):(\d{1,2})(?::(\d{1,2}))?\s*$/.exec(text), res = {};
+  if (!m) return null;
+  ["days", "hours", "minutes", "seconds"].forEach(function (k, i) {
+    if (k !== "days" || m[2]) res[k] = (m[1] ? -1 : 1) * Number(m[i + 2] || 0) || 0;
+  });
+  return res;
+}
+// names of the fields the integration insists on and nobody can fill in here
+function fhempyHaBlockedBy(fields) {
+  "use strict";
+  return fields.reduce(function (res, f) {
+    if (f.type === "section") return res.concat(fhempyHaBlockedBy(f.fields));
+    return f.type === "unsupported" && f.required && f["default"] === undefined ? res.concat(f.label) : res;
+  }, []);
+}
+// the form is painted again: what was typed stays
+function fhempyHaKeepTyped(fields, before) {
+  "use strict";
+  fields.forEach(function (f) {
+    if (f.type === "section") fhempyHaKeepTyped(f.fields, before[f.name] || {});
+    else if (before[f.name] !== undefined) f["default"] = before[f.name];
+  });
+}
 function fhempyHa(device) {
   "use strict";
   // key: [German, English]
@@ -162,19 +205,12 @@ function fhempyHa(device) {
     var here = (kind === "region" ? /-([A-Z]{2})\b/ : /^([a-z]{2,3})/).exec(navigator.language || "");
     if (f["default"] === undefined && here && f.options.some(function (o) { return o[0] === here[1]; })) f["default"] = here[1];
   }
-  function lines(text) {
-    return String(text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
-  }
-  function labelOf(f, value) {
-    var o = f.options.find(function (x) { return String(x[0]) === String(value); });
-    return o ? o[1] : value;
-  }
   function selectHtml(f, attrs) {
     var d = f["default"], chosen = [].concat(d === undefined ? [] : d).map(String);
     // own values are possible, too
     if (f.custom && !f.multiple) {
       var list = "hi-list-" + f.name;
-      return "<input" + attrs + ' type="text" autocomplete="off" list="' + esc(list) + '" value="' + esc(d === undefined ? "" : labelOf(f, d)) + '"><datalist id="' + esc(list) + '">' +
+      return "<input" + attrs + ' type="text" autocomplete="off" list="' + esc(list) + '" value="' + esc(d === undefined ? "" : fhempyHaLabelOf(f, d)) + '"><datalist id="' + esc(list) + '">' +
         f.options.map(function (o) { return '<option value="' + esc(o[1]) + '"></option>'; }).join("") + "</datalist>";
     }
     var opts = !f.multiple && !(f.required && d !== undefined) ? '<option value=""></option>' : "";
@@ -194,22 +230,6 @@ function fhempyHa(device) {
         (i ? "" : ' id="hi-' + esc(path) + '"') + ' data-name="' + esc(path + "/" + k) + '" value="' + esc(value) + '"></label>';
     }).join("") + "</div>";
   }
-  // {hours: 1, minutes: 30} <-> 01:30:00
-  function durationText(d) {
-    if (!d || typeof d !== "object") return d || "";
-    var total = ((Number(d.days) || 0) * 24 + (Number(d.hours) || 0)) * 3600 + (Number(d.minutes) || 0) * 60 + (Number(d.seconds) || 0);
-    var left = Math.abs(total), days = d.days ? Math.floor(left / 86400) : 0;
-    left -= days * 86400;
-    return (total < 0 ? "-" : "") + (days ? days + " " : "") + [left / 3600, left / 60 % 60, left % 60].map(function (n) { return String(Math.floor(n)).padStart(2, "0"); }).join(":");
-  }
-  function durationOf(text) {
-    var m = /^\s*(-?)(?:(\d+)\s+)?(\d+):(\d{1,2})(?::(\d{1,2}))?\s*$/.exec(text), res = {};
-    if (!m) return null;
-    ["days", "hours", "minutes", "seconds"].forEach(function (k, i) {
-      if (k !== "days" || m[2]) res[k] = (m[1] ? -1 : 1) * Number(m[i + 2] || 0) || 0;
-    });
-    return res;
-  }
   function input(f, path) {
     if (f.codes) codeNames(f);
     // nothing to choose
@@ -218,7 +238,7 @@ function fhempyHa(device) {
     var attrs = ' id="hi-' + esc(path) + '" data-name="' + esc(path) + '"';
     if (f.type === "select") return selectHtml(f, attrs);
     if (f.type === "location") return locationHtml(f, path);
-    if (f.type === "duration") return '<input type="text" autocomplete="off"' + attrs + ' value="' + esc(durationText(d)) + '"><small>' + t(f.days ? "durationDays" : "duration") + "</small>";
+    if (f.type === "duration") return '<input type="text" autocomplete="off"' + attrs + ' value="' + esc(fhempyHaDurationText(d)) + '"><small>' + t(f.days ? "durationDays" : "duration") + "</small>";
     if (f.type === "qr_code") return '<img class="hi-qr" src="' + esc(f.image) + '" alt="QR code">';
     if (f.type === "number") {
       return '<input type="number"' + attrs + ["min", "max", "step"].map(function (k) {
@@ -247,13 +267,6 @@ function fhempyHa(device) {
     }
     return '<div class="hi-f"><label for="hi-' + esc(path) + '">' + esc(f.label) + "</label>" + input(f, path) + help + "</div>";
   }
-  // names of the fields the integration insists on and nobody can fill in here
-  function blockedBy(fields) {
-    return fields.reduce(function (res, f) {
-      if (f.type === "section") return res.concat(blockedBy(f.fields));
-      return f.type === "unsupported" && f.required && f["default"] === undefined ? res.concat(f.label) : res;
-    }, []);
-  }
   // errors which belong to no visible field, they must not get lost
   function otherErrors() {
     var errors = dialog.errors || {}, known = {};
@@ -265,6 +278,13 @@ function fhempyHa(device) {
   function byName(name, attr) {
     return root.find("[" + attr + "]").filter(function () { return $(this).attr(attr) === name; });
   }
+  function choiceOf(f, path, v) {
+    if (f.multiple) return (v || []).map(function (i) { return f.options[i][0]; }).concat(fhempyHaLines(byName(path, "data-more").val()));
+    if (!v) return undefined;
+    if (!f.custom) return f.options[v][0];
+    var known = f.options.find(function (o) { return o[1] === v; });
+    return known ? known[0] : v;
+  }
   // What was typed: undefined for nothing, an Error with the text for the user
   function valueOf(f, path) {
     var el = byName(path, "data-name"), v = el.val(), check = el[0] && el[0].validity;
@@ -272,15 +292,10 @@ function fhempyHa(device) {
     if (f.type === "constant") return f.value;
     if (f.type === "unsupported") return f["default"];
     if (f.type === "boolean") return el.prop("checked");
-    if (f.type === "select" && f.multiple) return (v || []).map(function (i) { return f.options[i][0]; }).concat(lines(byName(path, "data-more").val()));
-    if (f.type === "text" && f.multiple) return lines(v).length ? lines(v) : undefined;
+    if (f.type === "select") return choiceOf(f, path, v);
+    if (f.type === "text" && f.multiple) return fhempyHaLines(v).length ? fhempyHaLines(v) : undefined;
     if (v === "" || v === null || v === undefined) return undefined;
-    if (f.type === "select" && f.custom) {
-      var known = f.options.find(function (o) { return o[1] === v; });
-      return known ? known[0] : v;
-    }
-    if (f.type === "select") return f.options[v][0];
-    if (f.type === "duration") return durationOf(v) || new Error(fhempyHaFill(t("badDuration"), t(f.days ? "durationDays" : "duration")));
+    if (f.type === "duration") return fhempyHaDurationOf(v) || new Error(fhempyHaFill(t("badDuration"), t(f.days ? "durationDays" : "duration")));
     return f.type === "number" ? Number(v) : v;
   }
   function complain(path, text) {
@@ -321,23 +336,19 @@ function fhempyHa(device) {
     });
     return missing ? null : res;
   }
-  // the form is painted again: what was typed stays
-  function keepTyped(fields, before) {
-    fields.forEach(function (f) {
-      if (f.type === "section") keepTyped(f.fields, before[f.name] || {});
-      else if (before[f.name] !== undefined) f["default"] = before[f.name];
-    });
+  function formHtml() {
+    var blocked = fhempyHaBlockedBy(dialog.fields), messages = otherErrors().map(md);
+    if (blocked.length) messages.push(esc(fhempyHaFill(t("blocked"), blocked.join(", "))));
+    var next = '<button type="submit" class="hi-b p">' + (dialog.fields.length ? t("next") : "OK") + "</button>";
+    return messages.map(function (m) { return '<div class="hi-msg">' + m + "</div>"; }).join("") +
+      dialog.fields.map(function (f) { return fieldHtml(f, ""); }).join("") + (blocked.length ? "" : next);
   }
   function dialogHtml() {
     var buttons = '<button type="button" class="hi-b" data-do="cancel">' + t("cancel") + "</button>";
     var close = '<button type="button" class="hi-b p" data-do="close">' + t("close") + "</button>";
     var body = (dialog.title ? "<h3>" + esc(dialog.title) + "</h3>" : "") + (dialog.description ? "<p>" + md(dialog.description) + "</p>" : "");
     if (dialog.type === "form") {
-      var blocked = blockedBy(dialog.fields);
-      body += otherErrors().map(function (e) { return '<div class="hi-msg">' + md(e) + "</div>"; }).join("");
-      if (blocked.length) body += '<div class="hi-msg">' + esc(fhempyHaFill(t("blocked"), blocked.join(", "))) + "</div>";
-      body += dialog.fields.map(function (f) { return fieldHtml(f, ""); }).join("");
-      body += (blocked.length ? "" : '<button type="submit" class="hi-b p">' + (dialog.fields.length ? t("next") : "OK") + "</button>") + buttons;
+      body += formHtml() + buttons;
     } else if (dialog.type === "menu") {
       body += dialog.menu.map(function (m, i) { return '<p><button type="button" class="hi-b" data-do="menu" data-i="' + i + '">' + esc(m[1]) + "</button></p>"; }).join("") + buttons;
     } else if (dialog.type === "progress") {
@@ -421,7 +432,7 @@ function fhempyHa(device) {
       if (answer.error) error = answer.error;
       else if (!["remove", "reload", "update"].includes(request.action)) dialog = answer.dialog || null;
       // the same step again because of an error
-      if (typed && dialog && dialog.type === "form" && dialog.step === step) keepTyped(dialog.fields, typed);
+      if (typed && dialog && dialog.type === "form" && dialog.step === step) fhempyHaKeepTyped(dialog.fields, typed);
       typed = null;
       load();
     });
