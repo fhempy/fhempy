@@ -11,6 +11,18 @@ from .engine import STATUS_CHECKING, Engine
 
 USAGE = "Usage: define fhempy_discovery fhempy autodiscovery"
 MAX_PARAMS = 6
+# "warning" of the Material Symbols by Google, Apache License 2.0
+WARNING_ICON = (
+    '<svg viewBox="0 -960 960 960" width="20" height="20" aria-hidden="true" '
+    'style="fill:currentColor;vertical-align:-4px;margin-right:6px"><path d="'
+    "M92-120q-9 0-15.5-4T66-135q-4-7-4.5-14.5T66-165l388-670q5-8 11.5-11.5T"
+    "480-850q8 0 14.5 3.5T506-835l388 670q5 8 4.5 15.5T894-135q-4 7-10.5 11"
+    "t-15.5 4H92Zm52-60h672L480-760 144-180Zm361.5-65.5Q514-254 514-267t-8."
+    "5-21.5Q497-297 484-297t-21.5 8.5Q454-280 454-267t8.5 21.5Q471-237 484-"
+    "237t21.5-8.5Zm0-111Q514-365 514-378v-164q0-13-8.5-21.5T484-572q-13 0-2"
+    "1.5 8.5T454-542v164q0 13 8.5 21.5T484-348q13 0 21.5-8.5ZM480-470Z"
+    '"/></svg>'
+)
 ZIGBEE_PAIRING_SET = {
     "args": ["mode"],
     "options": "on,off",
@@ -55,6 +67,7 @@ class autodiscovery(generic.FhemModule):
         # set commands, zigbeePairing only while a Zigbee2MQTT is running
         self._set_config = {}
         self._zigbee_running = None
+        self._language = "EN"
 
     @staticmethod
     def validate_define(args, argsh):
@@ -183,6 +196,7 @@ class autodiscovery(generic.FhemModule):
             }
         )
         await self.set_icon("rc_SEARCH")
+        await self.update_language()
         self.engine = Engine.get_instance(self.logger)
         self._zigbee_running = None
         await self.engine.add_frontend(self)
@@ -347,9 +361,9 @@ class autodiscovery(generic.FhemModule):
         if not warning:
             return ""
         box = (
-            '<div style="margin:0 0 12px;padding:10px 14px;border-radius:10px;'
-            'border:1px solid #e0a000;background:rgba(224,160,0,0.12)">'
-            f"<b>&#9888; {html.escape(warning)}</b>"
+            '<div style="margin:0 0 16px;padding:12px 14px;border-radius:16px;'
+            'background:rgba(224,160,0,0.16)">'
+            f"<b>{WARNING_ICON}{html.escape(warning)}</b>"
         )
         from ..core import ble_scanner
 
@@ -374,8 +388,10 @@ class autodiscovery(generic.FhemModule):
             'font-size:12px">'
             f"{html.escape(command)}</textarea>"
             f'<a href="#" onclick="{html.escape(copy)}" style="display:inline-block;'
-            "margin-top:6px;padding:3px 12px;border-radius:12px;background:#4B8BBE;"
-            'color:#fff;text-decoration:none">Copy command</a></div>'
+            "margin-top:6px;padding:8px 16px;border-radius:18px;"
+            'background:var(--md-primary,#2F6FB3);text-decoration:none">'
+            '<span style="color:var(--md-on-primary,#fff);font-weight:600">'
+            "Copy command</span></a></div>"
         )
 
     def popup_javascript(self, function, *args):
@@ -624,45 +640,25 @@ class autodiscovery(generic.FhemModule):
     # FHEM FUNCTION
     async def FW_detailFn(self, hash, args, argsh):
         detail = await super().FW_detailFn(hash, args, argsh)
-        button = (
-            '<a href="#" onclick="{js};return false;" style="display:inline-block;'
-            "margin:0 10px 10px 0;padding:4px 14px;border-radius:14px;"
-            'background:#4B8BBE;text-decoration:none;white-space:nowrap">'
-            '<span style="color:#fff;font-weight:600">{text}</span></a>'
-        )
-        count = len(self.engine.open_candidates()) if self.engine else 0
-        buttons = [
-            (self.popup_javascript("list"), f"&#128269; Found devices ({count})"),
-            (self.popup_javascript("residents"), "&#127968; Add resident"),
-            (self.popup_javascript("tag"), "&#127991; Add Bluetooth tag"),
-        ]
-        ret = "".join(
-            button.format(js=html.escape(js), text=text) for js, text in buttons
-        )
-        # the notification center links here to open the list right away
-        found = (
-            '<script>if(location.hash=="#found"){'
-            + self.popup_javascript("list")
-            + "}</script>"
-        )
-        return (
-            self.ble_warning_html()
-            + self.zigbee_html()
-            + f'<div id="fhempyDiscoveryButtons">{ret}</div>'
-            + found
-            + str(detail)
-        )
+        # without the engine (Define not finished) there is nothing to show
+        page = ""
+        if self.engine:
+            page = self.page_html()
+            # FHEM waits for this page and answers nothing meanwhile: a changed
+            # language counts from the next visit
+            self.create_async_task(self.update_language())
+        return self.ble_warning_html() + page + str(detail)
 
-    def zigbee_html(self):
-        """Pairing of Zigbee2MQTT, only while one is running. The browser
-        draws it in its language."""
-        if self.engine is None or not self.engine.mqtt.zigbee_status()["running"]:
-            return ""
+    async def update_language(self):
+        self._language = await fhem.AttrVal("global", "language", "EN")
+
+    def page_html(self):
+        """Found devices, Zigbee pairing, residents and tags, drawn by the
+        browser in the language of FHEM"""
+        script = self.popup_javascript("page", "#fhempyDiscoveryPage", self._language)
         return (
-            '<div class="fhempyDiscovery"><div id="fhempyZigbee" '
-            'class="fdZigbee" style="display:none"></div></div><script>'
-            + self.popup_javascript("zigbee", "#fhempyZigbee")
-            + "</script>"
+            '<div id="fhempyDiscoveryPage" class="fhempyDiscovery fdPage"></div>'
+            f"<script>{script}</script>"
         )
 
 
