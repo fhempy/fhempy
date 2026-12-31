@@ -9,6 +9,9 @@ import importlib.metadata
 import logging
 import os
 import re
+import shutil
+import signal
+import subprocess
 import sys
 import time
 from subprocess import PIPE, Popen
@@ -135,6 +138,179 @@ def install_command(package, upgrade, no_cache_dir, use_uv, reinstall=None):
     return cmd
 
 
+MB = 1024 * 1024
+# below this much available memory the installation is announced as slow
+LOW_MEMORY = 200 * MB
+# memory of one compiler job
+MEMORY_PER_JOB = 1024 * MB
+# seconds with (almost) no memory left until the installation is stopped
+OUT_OF_MEMORY_SECONDS = 3
+# seconds of permanent swapping until the installation is stopped. A Raspberry
+# Pi reading everything back from the SD card no longer answers to SSH.
+SWAPPING_SECONDS = 20
+# pages per second read back from swap which count as permanent swapping
+SWAPPING_PAGES = 500
+
+
+class OutOfMemory(Exception):
+    """The installation was stopped before the system ran out of memory."""
+
+
+def read_proc(path, names):
+    """Return {name: number} of e.g. /proc/meminfo, unknown values are missing."""
+    values = {}
+    try:
+        with open(path) as file:
+            for line in file:
+                fields = line.replace(":", " ").split()
+                if len(fields) > 1 and fields[0] in names:
+                    values[fields[0]] = int(fields[1])
+    except (OSError, ValueError):
+        pass
+    return values
+
+
+def memory():
+    """Return (total, available) memory in bytes, None if unknown."""
+    info = read_proc("/proc/meminfo", ("MemTotal", "MemAvailable"))
+    if len(info) < 2:
+        return None
+    return info["MemTotal"] * 1024, info["MemAvailable"] * 1024
+
+
+def swapped_in():
+    """Return the number of pages read back from swap since boot."""
+    return read_proc("/proc/vmstat", ("pswpin",)).get("pswpin", 0)
+
+
+class MemoryGuard:
+    """Tells when an installation has to stop to keep the system reachable.
+
+    The time between two checks counts, not their number: on a system which
+    hangs already the checks are late, too.
+    """
+
+    def __init__(self):
+        self.last = time.monotonic()
+        self.pages = swapped_in()
+        self.empty = 0
+        self.swapping = 0
+
+    def exhausted(self):
+        now = time.monotonic()
+        seconds = max(now - self.last, 0.001)
+        self.last = now
+        pages = swapped_in()
+        rate = (pages - self.pages) / seconds
+        self.pages = pages
+        mem = memory()
+        if mem is None:
+            return False
+        total, available = mem
+        # 46 MB with 1 GB, never more than 64 MB
+        floor = min(64 * MB, max(32 * MB, total // 20))
+        self.empty = self.empty + seconds if available < floor else 0
+        # swapping in while there is memory left is normal
+        swapping = rate >= SWAPPING_PAGES and available < total * 0.15
+        self.swapping = self.swapping + seconds if swapping else 0
+        return self.empty >= OUT_OF_MEMORY_SECONDS or self.swapping >= SWAPPING_SECONDS
+
+
+def gentle_environ(env):
+    """Limit parallel compilers and downloads of env if there is little memory.
+
+    Values the user set are kept. fhempy does the same for the packages of its
+    modules (core/low_priority.py), which isn't installed yet here.
+    """
+    mem = memory()
+    cpus = os.cpu_count() or 1
+    if mem is None or mem[0] // MEMORY_PER_JOB >= cpus:
+        return env
+    jobs = str(max(1, mem[0] // MEMORY_PER_JOB))
+    for name in (
+        "CMAKE_BUILD_PARALLEL_LEVEL",
+        "UV_CONCURRENT_BUILDS",
+        "CARGO_BUILD_JOBS",
+    ):
+        env.setdefault(name, jobs)
+    env.setdefault("UV_CONCURRENT_DOWNLOADS", "2")
+    env.setdefault("UV_CONCURRENT_INSTALLS", "1")
+    if "-j" not in env.get("MAKEFLAGS", ""):
+        env["MAKEFLAGS"] = (env.get("MAKEFLAGS", "") + " -j" + jobs).strip()
+    return env
+
+
+def write_proc(path, value):
+    try:
+        with open(path, "w") as file:
+            file.write(value)
+    except OSError:
+        pass
+
+
+def be_gentle():
+    """Runs in the installation process before the installer is started."""
+    os.setsid()
+    os.nice(19)
+    # the scheduler shares the CPU between sessions first (autogroup), nice
+    # alone only counts within this session
+    write_proc("/proc/self/autogroup", "19")
+    # if memory runs out the kernel ends the installation, not SSH or FHEM
+    write_proc("/proc/self/oom_score_adj", "1000")
+
+
+def idle_io(args):
+    """args with idle IO priority, unchanged if that doesn't work here."""
+    ionice = shutil.which("ionice")
+    if ionice:
+        # -t: start the program even if the kernel refuses the priority
+        prefix = [ionice, "-t", "-c", "3"]
+        try:
+            if subprocess.call([*prefix, "true"], stderr=subprocess.DEVNULL) == 0:
+                return prefix + args
+        except OSError:
+            pass
+    return args
+
+
+def run_gently(args, env):
+    """Run an installer with the lowest priority, return (returncode, stderr).
+
+    Raises OutOfMemory if it was stopped to keep the system reachable.
+    """
+    if not sys.platform.startswith("linux"):
+        result = subprocess.run(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env)
+        return result.returncode, result.stderr
+    process = Popen(
+        idle_io(args),
+        stdin=PIPE,
+        stdout=PIPE,
+        stderr=PIPE,
+        env=gentle_environ(env),
+        preexec_fn=be_gentle,
+    )
+    guard = MemoryGuard()
+    # FHEM stops only this process: end the installation, too (see finally)
+    old_handler = signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    try:
+        while True:
+            try:
+                _, stderr = process.communicate(timeout=1)
+                if process.returncode == -signal.SIGKILL:
+                    # the kernel was faster
+                    raise OutOfMemory()
+                return process.returncode, stderr
+            except subprocess.TimeoutExpired:
+                if guard.exhausted():
+                    raise OutOfMemory() from None
+    finally:
+        if process.returncode is None:
+            # with all compilers it started
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+        signal.signal(signal.SIGTERM, old_handler)
+
+
 def install_package(
     package,
     upgrade=True,
@@ -167,10 +343,9 @@ def install_package(
             args += ["--constraint", constraints]
         if find_links is not None:
             args += ["--find-links", find_links]
-        process = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env)
-        _, stderr = process.communicate()
-        error = stderr.decode("utf-8").strip()
-        if process.returncode == 0:
+        returncode, stderr = run_gently(args, env)
+        error = stderr.decode("utf-8", errors="replace").strip()
+        if returncode == 0:
             log.info("Successfully installed " + package)
             return True
         if args[0] == sys.executable:
@@ -288,6 +463,31 @@ def load_fhempy():
     return fpb
 
 
+def report_installation(log):
+    """Report the installation of fhempy, warn if there is little memory."""
+    mem = memory()
+    if mem is None or mem[1] >= LOW_MEMORY:
+        report_install_step("3/4 installing fhempy")
+        return
+    free = mem[1] // MB
+    log.warning(
+        "Only %d MB memory available, the installation can take long. It's "
+        "stopped if the memory runs out.",
+        free,
+    )
+    report_install_step(
+        f"3/4 installing fhempy (only {free} MB memory available, can take long)"
+    )
+
+
+def exit_out_of_memory():
+    exit_failed(
+        "failed: stopped, not enough memory. Stop other programs or restart "
+        "the computer, then try again",
+        "Installation stopped before the system ran out of memory, exit now...",
+    )
+
+
 def exit_failed(step, message):
     report_install_step(step)
     logging.getLogger(__name__).error(message)
@@ -296,6 +496,13 @@ def exit_failed(step, message):
 
 
 def main():
+    try:
+        load_or_install()
+    except OutOfMemory:
+        exit_out_of_memory()
+
+
+def load_or_install():
     log = logging.getLogger(__name__)
     kwargs = pip_kwargs(None)
     installed = False
@@ -319,7 +526,7 @@ def main():
                     "failed: loading fhempy failed, see fhempy log",
                     "Failed to load fhempy, exit now...",
                 )
-        report_install_step("3/4 installing fhempy")
+        report_installation(log)
         if install_package("fhempy>=0.1.462", **kwargs) is False:
             exit_failed(
                 "failed: installing fhempy failed, see fhempy log",

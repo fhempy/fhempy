@@ -77,6 +77,17 @@ On a new installation fhempy also creates `fhempy_start`, the [getting started](
 
 The line runs [install_fhempy.pl](../install_fhempy.pl): it downloads the fhempy FHEM modules once, loads them and defines `fhempy_local`. Running it again is harmless, e.g. after a failed try. If nothing happens at all, FHEM couldn't download the script from GitHub.
 
+## Small Raspberry Pi: stay reachable during the installation
+The installation of fhempy, on this computer and on a peer, runs with the lowest CPU and disk priority. With less than 1 GB of memory per CPU core it also builds and downloads less at the same time. If less than 200 MB of memory are available, the state says so.
+
+If the memory still runs out or the system does nothing but swap, the installation is stopped before SSH and FHEM no longer answer. The state then shows `failed: stopped, not enough memory`. Stop other programs or restart the computer, then try again with `set TYPE=fhempyServer restart`.
+
+This lowers the risk, it can't rule out a hang. For a Raspberry Pi you can't reach in person, schedule a restart before the installation and cancel it when everything runs:
+```
+sudo shutdown -r +60
+sudo shutdown -c
+```
+
 ## FHEM update and fhempy update
 The two are independent. FHEM `update` updates FHEM, `set fhempy_local update` updates fhempy together with its FHEM modules.
 
