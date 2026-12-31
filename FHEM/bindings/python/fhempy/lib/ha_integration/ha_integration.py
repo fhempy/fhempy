@@ -149,7 +149,7 @@ async def _start_alone(domain, only_known=True):
         return
     if only_known and not data.get("alone"):
         return
-    await Hub(logger, domain, data.get("repo")).start(data)
+    Hub(logger, domain, data.get("repo")).start(data)
 
 
 def is_device(args):
@@ -353,7 +353,7 @@ class Hub:
     def name(self):
         return self.module.hash["NAME"]
 
-    async def start(self, data):
+    def start(self, data):
         _hubs[self.domain] = self
         self._data.update(data)
         self.module.create_async_task(self._run, restart=True)
@@ -403,7 +403,7 @@ class Hub:
             )
             if module.undefined:
                 return None
-            await self.start(data)
+            self.start(data)
         elif not module.undefined:
             await self._show(self.phase)
         await self._leave_hidden_room()
@@ -422,12 +422,12 @@ class Hub:
 
     async def _leave_face(self, module):
         """Only the devices stay in FHEM as soon as there is one"""
-        while not (
-            _has_devices(self.domain)
-            and time.monotonic() - self._seen > PAGE_CLOSED
-            and await fhem.init_done(module.hash) == 1
-        ):
+        while True:
             await asyncio.sleep(CHECK_PAGE)
+            closed = time.monotonic() - self._seen > PAGE_CLOSED
+            if closed and _has_devices(self.domain):
+                if await fhem.init_done(module.hash) == 1:
+                    break
         # Undefine cancels the tasks of the FHEM device
         self.module.create_async_task(self._delete_face(module))
 
@@ -684,9 +684,9 @@ class Hub:
 
     async def _tell_login(self, required):
         if required:
-            hash = self._login_told = {**self.module.hash}
+            self._login_told = {**self.module.hash}
             await notify.publish(
-                hash,
+                self._login_told,
                 "login",
                 {
                     "DE": f"{self.title}: bitte neu anmelden",
