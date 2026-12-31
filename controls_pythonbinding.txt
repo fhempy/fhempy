@@ -1,7 +1,7 @@
 UPD 2026-12-31_18:29:58 70411 FHEM/10_BindingsIo.pm
 UPD 2022-08-12_18:31:17 4663 FHEM/10_PythonBinding.pm
 UPD 2022-08-12_18:30:57 3253 FHEM/10_PythonModule.pm
-UPD 2026-12-27_07:34:39 42307 FHEM/10_fhempy.pm
+UPD 2026-12-31_21:42:11 43968 FHEM/10_fhempy.pm
 UPD 2026-11-04_18:37:09 10248 FHEM/10_fhempyServer.pm
 UPD 2026-12-31_10:55:05 8877 FHEM/bindings/python/bin/fhempy
 UPD 2026-12-31_10:55:05 18310 FHEM/bindings/python/bin/start_fhempy.py
@@ -24,7 +24,7 @@ UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png
 UPD 2026-10-22_23:42:33 2360 www/fhempy/esphome.png
 UPD 2026-12-31_21:17:32 141013 www/fhempy/fresh_ui.css
-UPD 2026-12-31_21:17:32 675938 www/fhempy/fresh_ui.js
+UPD 2026-12-31_21:42:11 676414 www/fhempy/fresh_ui.js
 UPD 2026-12-22_06:58:06 34672 www/fhempy/fresh_ui.woff2
 UPD 2026-12-27_20:14:33 31904 www/fhempy/fresh_ui_code.js
 UPD 2026-12-23_09:07:32 158203 www/fhempy/fresh_ui_icons.js
@@ -37,7 +37,7 @@ UPD 2026-10-22_23:42:33 2831 www/fhempy/goodwe.png
 UPD 2026-10-22_23:42:33 3813 www/fhempy/googlecast.png
 UPD 2026-10-22_23:42:33 3888 www/fhempy/gree_climate.png
 UPD 2026-12-28_21:15:37 36843 www/fhempy/ha_catalog.json
-UPD 2026-12-31_15:59:12 33022 www/fhempy/ha_integration.js
+UPD 2026-12-31_21:43:19 33648 www/fhempy/ha_integration.js
 UPD 2026-12-28_22:11:24 25479 www/fhempy/ha_pictures.js
 UPD 2026-12-30_21:43:08 70833 www/fhempy/home_organizer.js
 UPD 2026-12-08_18:55:36 3269 www/fhempy/home_organizer_menu.js
