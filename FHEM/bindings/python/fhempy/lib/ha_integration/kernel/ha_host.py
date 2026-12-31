@@ -31,6 +31,9 @@ BLUETOOTH_MIN_SEARCH = 10
 BLUETOOTH_MAX_SEARCH = 30
 MAX_LINE = 16 * 1024 * 1024
 IMAGE_TIMEOUT = 20
+# a setup dialog, the others are for the options of an entry or its parts (subentries)
+CONFIG = ("config",)
+ENDS = ("create_entry", "abort")
 # Errors the integration logged during the current step of a setup dialog. The
 # dialog itself often only says "unknown error, see the log".
 _step_errors = contextvars.ContextVar("step_errors", default=None)
@@ -258,11 +261,38 @@ class Host:
                         "reason": entry.reason or self._failure(entry),
                         "options": entry.supports_options,
                         "reconfigure": entry.supports_reconfigure,
+                        **self._parts(entry),
                     }
                     for entry in self.entries()
                 ],
             }
         )
+
+    def _parts(self, entry):
+        """What belongs to an account, e.g. the places of a weather service, and
+        what can be added to it"""
+
+        def text(kind, *path, default):
+            return self.texts.get("config_subentries", kind, *path, default=default)
+
+        kinds = entry.supported_subentry_types
+        return {
+            "parts": [
+                {
+                    "id": part.subentry_id,
+                    "title": part.title,
+                    "kind": text(part.subentry_type, "entry_type", default=""),
+                    "reconfigure": kinds.get(part.subentry_type, {}).get(
+                        "supports_reconfigure", False
+                    ),
+                }
+                for part in entry.subentries.values()
+            ],
+            "add": [
+                [kind, text(kind, "initiate_flow", "user", default=kind)]
+                for kind in kinds
+            ],
+        }
 
     def _failure(self, entry):
         """Home Assistant only writes unexpected errors into its log"""
@@ -427,15 +457,19 @@ class Host:
 
     # --- setup dialogs ------------------------------------------------------------
 
-    def _manager(self, options):
+    def _manager(self, base):
         entries = self.hass.config_entries
-        return entries.options if options else entries.flow
+        managers = {"options": "options", "config_subentries": "subentries"}
+        return getattr(entries, managers.get(base[0], "flow"))
 
-    def _dialog(self, result, options, schema_errors=None):
+    def _dialog(self, result, base, schema_errors=None):
+        """base: what the dialog is for, it is also the place of its texts"""
         from ha_forms import dialog
 
-        self._flows[result["flow_id"]] = (result, options)
-        answer = dialog(result, self.texts, self.hass, options, schema_errors)
+        self._flows[result["flow_id"]] = (result, base)
+        answer = dialog(result, self.texts, self.hass, base, schema_errors)
+        if answer["type"] == "create_entry" and base == CONFIG:
+            answer["entry"] = result["result"].entry_id
         logged = _step_errors.get()
         if logged and (answer.get("errors") or answer["type"] == "abort"):
             answer["cause"] = logged[-1]
@@ -443,32 +477,50 @@ class Host:
 
     def on_flow_progress(self, flow_id):
         """A dialog which waits for something (e.g. a login) goes on"""
-        _, options = self._flows.get(flow_id, (None, False))
-        self.create_task(self._continue_flow(flow_id, options))
+        self.create_task(self._continue_flow(flow_id))
 
-    async def _continue_flow(self, flow_id, options):
-        result = await self.do_flow_step(flow_id, None, options)
+    async def _continue_flow(self, flow_id):
+        result = await self.do_flow_step(flow_id)
         self.send({"event": "flow", "dialog": result})
+
+    async def do_part_init(self, entry_id, kind=None, part_id=None):
+        """Adds something to an account or, with part_id, changes it"""
+        _step_errors.set([])
+        entries = self.hass.config_entries
+        context = {"source": "user"}
+        if part_id:
+            kind = entries.async_get_entry(entry_id).subentries[part_id].subentry_type
+            context = {"source": "reconfigure", "subentry_id": part_id}
+        result = await entries.subentries.async_init((entry_id, kind), context=context)
+        return self._dialog(result, ("config_subentries", kind))
+
+    def _try_again(self, entry_id):
+        """The integration only notices a new part while it runs. It may have failed
+        because there was none."""
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if entry and entry.state.value in ("setup_error", "setup_retry"):
+            self.hass.config_entries.async_schedule_reload(entry_id)
 
     async def do_flow_init(self, entry_id=None, source=None, data=None):
         """New account/device or, with entry_id, the options of an existing one.
         source "reconfigure": what was entered when the entry was set up.
         source, data: a device autodiscovery found"""
         _step_errors.set([])
-        options = bool(entry_id) and source != "reconfigure"
+        base = CONFIG
         if source == "reconfigure":
             await self._forget_dialogs()
             result = await self.hass.config_entries.flow.async_init(
                 self.domain, context={"source": source, "entry_id": entry_id}
             )
         elif entry_id:
+            base = ("options",)
             result = await self.hass.config_entries.options.async_init(entry_id)
         elif source:
             await self._forget_dialogs()
             result = await self._found_flow(source, data)
         else:
             result = await self._start_flow()
-        return self._dialog(result, options)
+        return self._dialog(result, base)
 
     async def do_discovered(self, source, data):
         """Why a found device can't be set up, usually because the integration has it.
@@ -519,14 +571,13 @@ class Host:
                 return result
             await asyncio.sleep(2)
 
-    async def do_flow_step(self, flow_id, data=None, options=None):
+    async def do_flow_step(self, flow_id, data=None):
         from homeassistant.data_entry_flow import InvalidData, UnknownFlow
 
         _step_errors.set([])
-        last, known_options = self._flows.get(flow_id, (None, False))
-        options = known_options if options is None else options
+        last, base = self._flows.get(flow_id, (None, CONFIG))
         try:
-            result = await self._manager(options).async_configure(flow_id, data)
+            result = await self._manager(base).async_configure(flow_id, data)
         except InvalidData as err:
             errors = {
                 str(name): "\n".join(map(str, found))
@@ -534,18 +585,20 @@ class Host:
                 else str(found)
                 for name, found in err.schema_errors.items()
             }
-            return self._dialog(last, options, errors)
+            return self._dialog(last, base, errors)
         except UnknownFlow:
             self._flows.pop(flow_id, None)
             return {"type": "abort", "reason": "expired", "description": ""}
-        return self._dialog(result, options)
+        if base[0] == "config_subentries" and result["type"] in ENDS:
+            self._try_again(result["handler"][0])
+        return self._dialog(result, base)
 
     async def do_flow_abort(self, flow_id):
         from homeassistant.data_entry_flow import UnknownFlow
 
-        _, options = self._flows.pop(flow_id, (None, False))
+        _, base = self._flows.pop(flow_id, (None, CONFIG))
         try:
-            self._manager(options).async_abort(flow_id)
+            self._manager(base).async_abort(flow_id)
         except UnknownFlow:
             pass
 
@@ -679,8 +732,13 @@ class Host:
         services = self.hass.services.async_services_for_domain(self.domain)
         return sorted(services)
 
-    async def do_remove(self, entry_id):
-        await self.hass.config_entries.async_remove(entry_id)
+    async def do_remove(self, entry_id, part_id=None):
+        """An account, or only a part of it"""
+        entries = self.hass.config_entries
+        if part_id:
+            entries.async_remove_subentry(entries.async_get_entry(entry_id), part_id)
+        else:
+            await entries.async_remove(entry_id)
         self.send_entries()
 
     async def do_reload(self, entry_id):

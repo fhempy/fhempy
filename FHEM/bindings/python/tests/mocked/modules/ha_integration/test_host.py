@@ -133,18 +133,62 @@ async def test_details_of_an_entry_can_be_changed(mocker):
     ]
     flow.async_progress_by_handler = lambda domain: earlier
     host, _ = new_host(flow)
-    abort = mocker.patch.object(host, "do_flow_abort")
     host.hass.config_entries.options = options
+    abort = mocker.patch.object(host, "do_flow_abort")
     dialog = mocker.patch.object(host, "_dialog")
     await host.do_flow_init("1", "reconfigure")
     flow.async_init.assert_awaited_once_with(
         "wled", context={"source": "reconfigure", "entry_id": "1"}
     )
     abort.assert_awaited_once_with("old")
-    dialog.assert_called_once_with(flow.async_init.return_value, False)
+    dialog.assert_called_once_with(flow.async_init.return_value, ("config",))
     await host.do_flow_init("1")
     options.async_init.assert_awaited_once_with("1")
-    dialog.assert_called_with(options.async_init.return_value, True)
+    dialog.assert_called_with(options.async_init.return_value, ("options",))
+
+
+@pytest.mark.asyncio
+async def test_parts_of_an_account(mocker):
+    host, _ = new_host()
+    entries = host.hass.config_entries
+    part = SimpleNamespace(subentry_id="p1", subentry_type="place", title="Garden")
+    entry = SimpleNamespace(
+        subentries={"p1": part},
+        supported_subentry_types={"place": {"supports_reconfigure": True}, "x": {}},
+    )
+    texts = {
+        ("place", "entry_type"): "Place",
+        ("place", "initiate_flow", "user"): "Add",
+    }
+    host.texts = SimpleNamespace(
+        get=lambda _, *path, default: texts.get(path) or default
+    )
+    assert host._parts(entry) == {
+        "parts": [
+            {"id": "p1", "title": "Garden", "kind": "Place", "reconfigure": True}
+        ],
+        "add": [["place", "Add"], ["x", "x"]],
+    }
+    entries.async_get_entry = lambda entry_id: entry
+    entries.subentries = mocker.AsyncMock()
+    entries.async_remove_subentry = mocker.Mock()
+    entries.async_entries = lambda domain: []
+    dialog = mocker.patch.object(host, "_dialog")
+    init = entries.subentries.async_init
+    await host.do_part_init("1", "place")
+    init.assert_awaited_with(("1", "place"), context={"source": "user"})
+    await host.do_part_init("1", part_id="p1")
+    change = {"source": "reconfigure", "subentry_id": "p1"}
+    init.assert_awaited_with(("1", "place"), context=change)
+    dialog.assert_called_with(init.return_value, ("config_subentries", "place"))
+    assert host._manager(("config_subentries", "place")) is entries.subentries
+    entries.async_schedule_reload = mocker.Mock()
+    for state in ("loaded", "setup_error"):
+        entry.state = SimpleNamespace(value=state)
+        host._try_again("1")
+    entries.async_schedule_reload.assert_called_once_with("1")
+    await host.do_remove("1", "p1")
+    entries.async_remove_subentry.assert_called_once_with(entry, "p1")
 
 
 def test_page_shows_why_an_entry_failed():
@@ -158,6 +202,8 @@ def test_page_shows_why_an_entry_failed():
             reason=reason,
             supports_options=False,
             supports_reconfigure=True,
+            supported_subentry_types={},
+            subentries={},
         )
 
     entries = [
@@ -218,7 +264,9 @@ async def test_dialog_shows_what_the_integration_logged(monkeypatch):
                 raise ValueError("refused\nby https://a.b/login?token=secret now")
             except ValueError:
                 logger.exception("Unexpected exception")
-        return {"type": "form" if kind == "ok" else kind, "flow_id": flow_id}
+        entry = SimpleNamespace(entry_id="1")
+        kind = "form" if kind == "ok" else kind
+        return {"type": kind, "flow_id": flow_id, "result": entry}
 
     def dialog(result, *args):
         errors = {"base": "unknown"} if result["type"] == "form" else None

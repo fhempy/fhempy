@@ -270,7 +270,8 @@ def run_logged(tmp_path, mocker, monkeypatch, script, **limits):
     log = child_process.OutputLog(str(tmp_path / "dev.log"), mocker.Mock())
     writes = []
     original = log._write
-    log._write = lambda data: (writes.append(data), original(data))
+    # noted when it is in the file
+    log._write = lambda data: (original(data), writes.append(data))
     proc = child_process.start(["sh", "-c", script], output_log=log)
     return log, proc, writes
 

@@ -126,7 +126,8 @@ def test_placeholders_in_all_texts(forms, hass):
     }
     step = {"step": {"user": texts}, "error": {"bad": "{app} refused"}}
     source = forms.Texts("missing", "en")
-    source._data = [{"config": step, "options": step}]
+    place = {"config_subentries": {"place": step}}
+    source._data = [{"config": step, "options": step, **place}]
     result = {
         "type": "form",
         "flow_id": "1",
@@ -135,8 +136,8 @@ def test_placeholders_in_all_texts(forms, hass):
         "description_placeholders": {"app": "Cooking"},
         "errors": {"base": "bad"},
     }
-    for options in (False, True):
-        dialog = forms.dialog(result, source, hass, options)
+    for base in (("config",), ("options",), ("config_subentries", "place")):
+        dialog = forms.dialog(result, source, hass, base)
         assert dialog["title"] == "Set up Cooking"
         assert dialog["description"] == "For Cooking"
         assert dialog["errors"] == {"base": "Cooking refused"}

@@ -862,19 +862,32 @@ class Hub:
             result = {"error": utils.describe_exception(err)}
         keep_reply(self._replies, rid, dumps(result))
 
+    async def _start_dialog(self, data):
+        """Set up, or change what is set up already"""
+        if installer.uses_bluetooth(self.domain):
+            process.host.bluetooth.refresh_names()
+        choice = found.chosen.get(self.domain, {}).get(data.get("found"))
+        params = {"entry_id": data.get("entry")}
+        if data.get("reconfigure"):
+            params["source"] = "reconfigure"
+        if choice is not None:
+            params = {"source": choice["source"], "data": choice["data"]}
+        dialog = await self.request("flow_init", **params)
+        self._choice = data.get("found")
+        await self._show_dialog(dialog)
+
     async def _do(self, data):
         action = data.get("action")
         if action == "start":
-            if installer.uses_bluetooth(self.domain):
-                process.host.bluetooth.refresh_names()
-            choice = found.chosen.get(self.domain, {}).get(data.get("found"))
-            params = {"entry_id": data.get("entry")}
-            if data.get("reconfigure"):
-                params["source"] = "reconfigure"
-            if choice is not None:
-                params = {"source": choice["source"], "data": choice["data"]}
-            dialog = await self.request("flow_init", **params)
-            self._choice = data.get("found")
+            await self._start_dialog(data)
+        elif action == "part":
+            # something which belongs to an account, e.g. another place
+            dialog = await self.request(
+                "part_init",
+                entry_id=data["entry"],
+                kind=data.get("kind"),
+                part_id=data.get("part"),
+            )
             await self._show_dialog(dialog)
         elif action == "step":
             await self._show_dialog(
@@ -890,7 +903,8 @@ class Hub:
                 raise process.RequestError(error)
             return {}
         elif action in ("remove", "reload"):
-            await self.request(action, entry_id=data["entry"])
+            params = {"part_id": data["part"]} if data.get("part") else {}
+            await self.request(action, entry_id=data["entry"], **params)
             return {}
         else:
             raise process.RequestError(f"unknown action {action}")

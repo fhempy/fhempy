@@ -282,16 +282,16 @@ def field(texts, item, step, hass, section=None):
 
 class _DialogTexts:
     """The texts of one dialog. All of them may contain its placeholders, and those
-    of an options dialog are below "options" instead of "config"."""
+    of e.g. an options dialog are below "options" instead of "config"."""
 
-    def __init__(self, texts, options, placeholders):
+    def __init__(self, texts, base, placeholders):
         self._texts = texts
-        self._options = options
+        self._base = base
         self._placeholders = placeholders
 
     def get(self, *path, default=""):
-        if self._options and path[0] == "config":
-            path = ("options", *path[1:])
+        if path[0] == "config":
+            path = (*self._base, *path[1:])
         return self._texts.get(*path, placeholders=self._placeholders, default=default)
 
 
@@ -313,9 +313,9 @@ def _form(result, texts, hass, schema_errors):
     }
 
 
-def dialog(result, texts, hass, options=False, schema_errors=None):
-    """FlowResult -> JSON for the browser"""
-    texts = _DialogTexts(texts, options, result.get("description_placeholders"))
+def dialog(result, texts, hass, base=("config",), schema_errors=None):
+    """FlowResult -> JSON for the browser. base: where its texts are"""
+    texts = _DialogTexts(texts, base, result.get("description_placeholders"))
     kind = result["type"]
     step = result.get("step_id") or ""
     answer = {"type": str(kind), "flow_id": result.get("flow_id"), "step": step}

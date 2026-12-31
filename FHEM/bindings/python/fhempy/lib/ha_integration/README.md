@@ -16,6 +16,8 @@ As soon as there is a device, the integration itself moves to the room `hidden`,
 
 The page of the integration has a button *Change details* for each account or device, if the integration offers it (about 200 do). It opens the setup dialog again with what you entered, e.g. to give it a new address or password. This also works while the device can't be reached. The devices, their names and settings in FHEM stay as they are. *Settings* are the other options of the integration.
 
+Some accounts consist of parts, e.g. the places of a weather service, the roofs of a solar forecast or the repositories of GitHub. The page of the integration lists them below the account, with buttons to add, change and remove them. 23 integrations have parts, e.g. `waqi`, `forecast_solar`, `google_weather`, `tomorrowio`, `github`, `nextdns`, `portainer` and `steam_online`.
+
 If you delete the last device of an integration, the integration is deleted too after a minute, with its login. It isn't if you gave it a room as described above.
 
 About 680 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
