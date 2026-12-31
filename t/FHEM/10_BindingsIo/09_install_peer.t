@@ -78,9 +78,9 @@ require $module unless defined &BindingsIo_Set;
         return eval $icon;
     };
     $hash->{READINGS}{state}{VAL} = 'Installing fhempy: 3/4 installing fhempy';
-    like($render->(), qr/kreis-gelb.*3\/4 installing fhempy/, 'devStateIcon shows the installation step');
+    like($render->(), qr/fhpy-st"><svg class="fhpy-i fhpy-spin.*3\/4 installing fhempy/, 'devStateIcon shows the installation step');
     $hash->{READINGS}{state}{VAL} = 'Installing fhempy failed: no internet';
-    like($render->(), qr/kreis-rot.*no internet/, 'devStateIcon shows a failed installation in red');
+    like($render->(), qr/fhpy-st fhpy-bad">.*no internet/, 'devStateIcon shows a failed installation in red');
 }
 
 done_testing();

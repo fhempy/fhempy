@@ -21,7 +21,7 @@ InternalTimer(time()+0.5, sub {
 		is (AttrVal($deviceName, q[room], q[]), q[fhempy], q[room]);
 		is (AttrVal($deviceName, q[icon], q[]), q[file_json-ld2], q[icon]);
 		is (AttrVal($deviceName, q[group], q[]), q[fhempy], q[group]);
-		like (AttrVal($deviceName, q[devStateIcon], q[]), qr/attr_ver/, q[devStateIcon]);
+		like (AttrVal($deviceName, q[devStateIcon], q[]), qr/BindingsIo_stateHtml/, q[devStateIcon]);
 	};
 
 	subtest 'changed and deleted attributes are kept by defmod' => sub {
