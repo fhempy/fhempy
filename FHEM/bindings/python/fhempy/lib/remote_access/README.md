@@ -55,6 +55,9 @@ get an own https address of the remote access, `https://fhem.<tailnet>.ts.net:84
 the same password, the phone is logged in already. The remote FHEMWEB shows these addresses
 in the weblinks, the reading `web_pages` lists them.
 
+More than two pages, or pages without a weblink: [device_pages](../device_pages/README.md) opens
+all of them inside FHEM through the normal address of the remote access.
+
 ## Commands and attributes
 
 - `set remote restart`: start again (checks FHEMWEB and the password, copies the look of

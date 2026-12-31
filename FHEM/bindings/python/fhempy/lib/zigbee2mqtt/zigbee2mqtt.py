@@ -15,7 +15,7 @@ from git import Repo
 from fhempy.lib.generic import FhemModule
 
 from .. import fhem, utils
-from ..core import child_process, notify, pending_restore
+from ..core import child_process, notify, pending_restore, web_ui
 from ..core.shell_env import interactive_shell_env
 
 # homeassistant: Zigbee2MQTT announces its devices, autodiscovery offers them
@@ -133,6 +133,27 @@ def write_default_config(conf_file):
     with open(conf_file, "w") as file:
         file.write(config)
     return True
+
+
+def read_frontend(conf_file):
+    """port, path and state of the web page in configuration.yaml"""
+    found = {"enabled": True, "port": 8080, "path": "/"}
+    try:
+        with open(conf_file, encoding="utf-8") as file:
+            text = file.read()
+    except (OSError, UnicodeDecodeError):
+        return found
+    block = re.search(r"^frontend:[^\n]*\n((?:[ \t#][^\n]*\n|\n)*)", text + "\n", re.M)
+    values = dict(
+        re.findall(r"^\s+(\w+):\s*['\"]?([^'\"\s#]+)", block[1] if block else "", re.M)
+    )
+    off = re.search(r"^frontend:\s*false\b", text, re.M)
+    found["enabled"] = not off and values.get("enabled", "true").lower() != "false"
+    if values.get("port", "").isdigit():
+        found["port"] = int(values["port"])
+    if values.get("base_url", "").startswith("/"):
+        found["path"] = values["base_url"].rstrip("/") + "/"
+    return found
 
 
 class zigbee2mqtt(FhemModule):
@@ -429,7 +450,7 @@ class zigbee2mqtt(FhemModule):
                         "Keep existing zigbee2mqtt configuration " + z2m_conf_file
                     )
 
-                await self.create_weblink()
+                await self.show_page(True)
                 await fhem.readingsSingleUpdate(
                     self.hash, "installation", "successful", 1
                 )
@@ -532,6 +553,7 @@ class zigbee2mqtt(FhemModule):
             )
             self._restart_backoff.started()
             await fhem.readingsSingleUpdate(self.hash, "state", "running", 1)
+            self.create_async_task(self.show_page(False))
             if self.check_process_task is None:
                 self.check_process_task = self.create_async_task(self.check_process())
             if self._update_check_task is None or self._update_check_task.done():
@@ -588,6 +610,23 @@ class zigbee2mqtt(FhemModule):
         self.logger.error("Failed to stop zigbee2mqtt process")
         await fhem.readingsSingleUpdate(self.hash, "state", "failed to stop", 1)
         return False
+
+    async def show_page(self, installed):
+        """the frontend in the menu of Fresh UI, without Fresh UI as weblink"""
+        path = os.path.join(os.getcwd(), ".fhempy/zigbee2mqtt/data/configuration.yaml")
+        frontend = await utils.run_blocking(functools.partial(read_frontend, path))
+        if not frontend["enabled"]:
+            return
+        weblink = await web_ui.show(
+            self.hash,
+            frontend["port"],
+            frontend["path"],
+            "z2m_frontend",
+            "Zigbee2MQTT",
+            weblink_port=8080,
+        )
+        if weblink and installed:
+            await self.create_weblink()
 
     async def create_weblink(self):
         ip_list = [

@@ -134,3 +134,17 @@ async def test_dashboard_not_running(mocker):
     device._attr_port_dashboard = "1"
     assert await device.check_firmware()
     await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wanted", [True, False])
+async def test_page_or_weblink(mocker, wanted):
+    from fhempy.lib.esphome import esphome as module
+
+    device = module.esphome(logging.getLogger(__name__))
+    device.hash = {"NAME": "esp"}
+    device._attr_port_dashboard = 6052
+    mocker.patch.object(module.web_ui, "show", return_value=wanted)
+    create = mocker.patch.object(device, "create_weblink", mocker.AsyncMock())
+    await device.show_page()
+    assert create.await_count == int(wanted)
