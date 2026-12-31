@@ -99,18 +99,33 @@ require $module unless defined &BindingsIo_Set;
     is(ReadingsVal('binding', 'update_status', ''), 'starting', 'update shows its start at once');
     is(ReadingsVal('binding', 'version', ''), '2.1.4', 'version reading keeps the version');
     my $icon = BindingsIo_defaultDevStateIcon();
-    $icon =~ s/;;/;/g;
     my $render = sub {
-        local *FW_makeImage = sub { "<img $_[0]>" };
         my $name = 'binding';
-        return eval $icon;
+        my $html = eval $icon;
+        # without the styles, they name every class
+        $html =~ s/<style>.*?<\/style>//;
+        return $html;
     };
-    like($render->(), qr/fhempy_spin.*refresh\@orange.*starting/, 'devStateIcon spins while updating');
+    like($render->(), qr/^<div.*starting.*fhpy-spin.*<\/div>$/, 'devStateIcon spins while updating');
     BindingsIo_processCommand($hash, {msgtype => 'version', version => '2.1.5'});
     like(ReadingsVal('binding', 'update_status', ''), qr/^finished/, 'reconnect ends the update status');
+    readingsSingleUpdate($hash, 'state', 'connected', 0);
     my $idle = $render->();
-    like($idle, qr/<a> 2\.1\.5 <\/a>/, 'devStateIcon shows the version');
-    unlike($idle, qr/fhempy_spin/, 'devStateIcon stops spinning');
+    like($idle, qr/fhpy-dot.*<span>2\.1\.5<\/span>/, 'devStateIcon shows the version');
+    unlike($idle, qr/fhpy-spin/, 'devStateIcon stops spinning');
+    unlike($idle, qr/fhempyModules/, 'no modules button on a peer');
+    readingsSingleUpdate($hash, 'version_available', '2.1.<6>', 0);
+    like($render->(), qr/set binding update&XHR=1".*<span>2\.1\.&lt;6&gt;<\/span>/, 'update button names the new version');
+    readingsSingleUpdate($hash, 'version_available', '2.1.5', 0);
+    {
+        local $hash->{localBinding} = 1;
+        like($render->(), qr/fhempyModules\(\)/, 'local fhempy shows the modules button');
+    }
+    readingsSingleUpdate($hash, 'state', 'disconnected', 0);
+    like($render->(), qr/fhpy-bad.*disconnected/, 'lost connection is an error');
+    unlike($render->(), qr/set binding/, 'no commands without connection');
+    readingsSingleUpdate($hash, 'state', 'Installing fhempy...', 0);
+    like($render->(), qr/fhpy-spin.*Installing fhempy/, 'devStateIcon shows the installation');
 }
 
 done_testing();

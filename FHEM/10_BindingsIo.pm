@@ -148,7 +148,6 @@ my $write_timeout = 15;
 # this time, a peer which doesn't exit keeps working.
 my $stopping_max = 300;
 
-my $BindingsIo_devStateIconVersion = "1.6.1";
 # default devStateIcon 1.3.0 of fhempy 2.x, set before the default was remembered
 my $BindingsIo_legacyDevStateIconChecksum = "574c39f1d7ab6776eeab79bb53d6e853";
 
@@ -284,44 +283,130 @@ sub BindingsIo_Define {
 
 sub
 BindingsIo_defaultDevStateIcon() {
-  my $devstate_cmd = '{
-    my $attr_ver = "'.$BindingsIo_devStateIconVersion.'";
-    my $state = ReadingsVal($name, "state", "");
-    if ($state =~ m/^Installing/) {
-      my $img = ($state =~ m/failed/) ? "10px-kreis-rot" : "10px-kreis-gelb";
-      return "<div><a>".FW_makeImage($img, "installing")."</a><a> ".$state." </a></div>";
-    }
-    my $status_img = "10px-kreis-gruen";
-    my $status_txt = "connected";
-    my $ver = ReadingsVal($name, "version", "-");
-    my $ver_available = ReadingsVal($name, "version_available", $ver);
-    my $update_status = ReadingsVal($name, "update_status", "");
-    my $refresh_img = "refresh";
-    my $refresh_txt = "Update fhempy";
-    my $status_line = "";
-    if ($ver_available ne $ver) {
-      $refresh_img = "refresh\@orange";
-      $refresh_txt = "Version ".$ver_available." available for update";
-    }
-    if (ReadingsVal($name, "state", "disconnected") eq "disconnected") {
-      $status_img = "10px-kreis-rot";
-      $status_txt = "disconnected";
-    }
-    my $refresh_icon = FW_makeImage($refresh_img, $refresh_txt);
-    if ($update_status =~ /^(starting|installing)/) {
-      $refresh_icon = "<style>\@keyframes fhempy_spin{to{transform:rotate(360deg)}}</style><span style=\"display:inline-block;animation:fhempy_spin 1.5s linear infinite\">".FW_makeImage("refresh\@orange", $update_status)."</span>";
-      $status_line = "<a> ".$update_status." </a>";
-    }
-    my $update_icon = "<a  href=\"/fhem?cmd.dummy=set $name update&XHR=1\" title=\"Start ".$ver_available." update\">".$refresh_icon."</a>";
-    my $restart_icon = "<a  href=\"/fhem?cmd.dummy=set $name restart&XHR=1\" title=\"Restart fhempy\">".FW_makeImage("control_reboot")."</a>";
-    my $modules_button = "";
-    if (InternalVal($name, "localBinding", 0)) {
-      $modules_button = "<a href=\"#\" onclick=\"jQuery.getScript(FW_root+&quot;/fhempy/modules.js&quot;,function(){fhempyModules()});return false;\" title=\"Install fhempy modules: Matter, Zigbee2MQTT, Tuya, weather, cars...\" style=\"display:inline-block;margin-left:10px;padding:2px 12px;border-radius:12px;background:#4B8BBE;text-decoration:none;white-space:nowrap\"><span style=\"color:#fff;font-weight:600\">&#43; Install modules</span></a>";
-    }
-    "<div><a>".FW_makeImage($status_img, $status_txt)."</a><a> ".$ver." </a>".$update_icon.$restart_icon.$modules_button.$status_line."</div>"
-  }';
-  $devstate_cmd =~ tr/\n//d;
-  return $devstate_cmd;
+  return '{ BindingsIo_stateHtml($name) }';
+}
+
+# Material Symbols (rounded), Apache License 2.0
+my %BindingsIo_icons = (
+  update  => "M469-327q-5-2-10-7L308-485q-9-9.27-8.5-21.64.5-12.36 9.11-21.36 9.39-9 21.89-9t21.5 9l98 99v-341q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v341l99-99q8.8-9 20.9-8.5 12.1.5 21.49 9.5 8.61 9 8.61 21.5t-9 21.5L501-334q-5 5-10.13 7-5.14 2-11 2-5.87 0-10.87-2ZM220-160q-24 0-42-18t-18-42v-113q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v113h520v-113q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v113q0 24-18 42t-42 18H220Z",
+  restart => "M418-126q-111-21-184.5-109T160-439q0-71 30-134t85-107q8-6 19-5.5t19 8.5q10 10 9 23t-13 23q-42 35-65.5 85.5T220-439q0 94 58 163.5T425-186q11 2 18.5 11t7.5 20q0 14-10 22.5t-23 6.5Zm126 0q-13 2-23-6.5T511-155q0-11 7.5-20t18.5-11q90-20 147-89.5T741-439q0-109-75.5-184.5T481-699h-20l39 39q8 8 8 21t-8 21q-9 9-22 9t-21-9l-91-90q-5-5-7-10t-2-11q0-6 2-11t7-10l91-91q8-8 21-8t22 8q8 9 8 22t-8 21l-39 39h20q134 0 227 93.5T801-439q0 116-73 204T544-126Z",
+  add     => "M450-450H230q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h220v-220q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v220h220q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H510v220q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-220Z",
+  error   => "M503.5-289.48q9.5-9.48 9.5-23.5t-9.48-23.52q-9.48-9.5-23.5-9.5t-23.52 9.48q-9.5 9.48-9.5 23.5t9.48 23.52q9.48 9.5 23.5 9.5t23.52-9.48Zm1-152.15q8.5-8.62 8.5-21.37v-193q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v193q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63ZM480.27-80q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z",
+);
+
+# Buttons in the style of Material Design 3. Fresh UI sets the colours (--md-*)
+# and the font size, the values behind them are for the classic look.
+# f18 colours links with !important and gives them a stroke, so the colours
+# are set on the span inside of the link.
+my $BindingsIo_css = <<'CSS';
+.fhpy{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:2px;vertical-align:middle;line-height:20px;font-size:var(--fs-m,14px);white-space:nowrap}
+.fhpy .fhpy-st{display:inline-flex;align-items:center;gap:8px;margin-right:4px;white-space:normal}
+.fhpy .fhpy-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ok,#1f8a4c)}
+.fhpy .fhpy-st.fhpy-bad{padding:4px 12px 4px 8px;border-radius:8px;font-weight:500;background:var(--md-error-container,#ffdad6);color:var(--md-on-error-container,#93000a)}
+.fhpy a.fhpy-b{display:inline-flex;margin:0;font-size:var(--fs-m,14px);height:auto;border-radius:16px;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fhpy a.fhpy-b>span{position:relative;font-size:var(--fs-m,14px);display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;min-width:32px;height:32px;border-radius:16px;font-weight:500;stroke:none;color:var(--md-on-surface-variant,currentColor)}
+.fhpy a.fhpy-b>span:after{content:"";position:absolute;inset:-6px -2px}
+.fhpy a.fhpy-b>span:before{content:"";position:absolute;inset:0;border-radius:inherit;background:currentColor;opacity:0;transition:opacity .15s}
+.fhpy a.fhpy-b:hover>span:before{opacity:.08}
+.fhpy a.fhpy-b:active>span:before{opacity:.14}
+.fhpy a.fhpy-b:focus-visible{outline:2px solid var(--md-primary,#415f91);outline-offset:2px}
+.fhpy a.fhpy-t>span,.fhpy a.fhpy-f>span{padding:0 12px 0 8px}
+.fhpy a.fhpy-t>span{background:var(--md-secondary-container,#d6e3ff);color:var(--md-on-secondary-container,#284777)}
+.fhpy a.fhpy-f{margin-left:4px}
+.fhpy a.fhpy-f>span{background:var(--md-primary,#415f91);color:var(--md-on-primary,#fff)}
+.fhpy .fhpy-i{display:block;flex:none;width:20px;height:20px;margin:0}
+.fhpy .fhpy-f .fhpy-i,.fhpy .fhpy-t .fhpy-i{width:18px;height:18px}
+.fhpy .fhpy-spin{fill:none;animation:fhpySpin 1.2s linear infinite}
+@keyframes fhpySpin{to{transform:rotate(360deg)}}
+.fhpy .fhpy-short,.fhth .fhth-dsi .fhpy-long{display:none}
+.fhth .fhth-dsi .fhpy-short{display:inline}
+@media (max-width:760px){.fhpy .fhpy-long{display:none}.fhpy .fhpy-short{display:inline}}
+CSS
+$BindingsIo_css =~ s/\n//g;
+
+sub
+BindingsIo_icon($) {
+  my ($icon) = @_;
+  return "<svg class=\"fhpy-i fhpy-spin\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\">"
+    ."<circle cx=\"12\" cy=\"12\" r=\"9\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-dasharray=\"40 57\"/></svg>"
+    if ($icon eq "spin");
+  return "<svg class=\"fhpy-i\" viewBox=\"0 -960 960 960\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"$BindingsIo_icons{$icon}\"/></svg>";
+}
+
+sub
+BindingsIo_escapeHtml($) {
+  my ($text) = @_;
+  my %entity = ("&" => "&amp;", "<" => "&lt;", ">" => "&gt;", "\"" => "&quot;");
+  $text =~ s/([&<>"])/$entity{$1}/g;
+  return $text;
+}
+
+# the text in the language of FHEM
+sub
+BindingsIo_text($$) {
+  my ($en, $de) = @_;
+  return AttrVal("global", "language", "EN") eq "DE" ? $de : $en;
+}
+
+# class: "" icon only, "fhpy-t" tonal, "fhpy-f" filled
+sub
+BindingsIo_button($$$$$) {
+  my ($class, $icon, $label, $title, $link) = @_;
+  $title = BindingsIo_escapeHtml($title);
+  return "<a class=\"fhpy-b $class\" $link title=\"$title\" aria-label=\"$title\"><span>".BindingsIo_icon($icon).$label."</span></a>";
+}
+
+# a narrow page and the lists of Fresh UI only show the short label
+sub
+BindingsIo_modulesButton() {
+  return BindingsIo_button("fhpy-f", "add",
+    "<span class=\"fhpy-long\">".BindingsIo_text("Install modules", "Module installieren")."</span>"
+      ."<span class=\"fhpy-short\">".BindingsIo_text("Modules", "Module")."</span>",
+    BindingsIo_text("Install fhempy modules: Matter, Zigbee2MQTT, Tuya, weather, cars...",
+      "fhempy-Module installieren: Matter, Zigbee2MQTT, Tuya, Wetter, Autos..."),
+    "href=\"#\" onclick=\"jQuery.getScript(FW_root+'/fhempy/modules.js',function(){fhempyModules()});return false;\"");
+}
+
+# the state of the device in FHEMWEB, called by the default devStateIcon
+sub
+BindingsIo_stateHtml($) {
+  my ($name) = @_;
+  my $state = ReadingsVal($name, "state", "disconnected");
+  my $html = "<div class=\"fhpy\"><style>$BindingsIo_css</style>";
+
+  if ($state =~ m/^Installing/) {
+    my $failed = ($state =~ m/failed/);
+    return $html."<span class=\"fhpy-st".($failed ? " fhpy-bad" : "")."\">".BindingsIo_icon($failed ? "error" : "spin")
+      ."<span>".BindingsIo_escapeHtml($state)."</span></span></div>";
+  }
+
+  my $ver = ReadingsVal($name, "version", "-");
+  my $available = ReadingsVal($name, "version_available", $ver);
+  my $status = ReadingsVal($name, "update_status", "");
+  my $updating = ($status =~ m/^(starting|installing)/);
+  my $new = (!$updating && $available ne $ver);
+  my $command = "href=\"".($main::FW_ME || "/fhem")."?cmd.dummy=set $name";
+
+  if ($updating) {
+    $html .= "<span class=\"fhpy-st\">".BindingsIo_escapeHtml($status)."</span>";
+  } elsif ($state eq "disconnected") {
+    $html .= "<span class=\"fhpy-st fhpy-bad\">".BindingsIo_icon("error")."<span>".BindingsIo_text("disconnected", "nicht verbunden")."</span></span>";
+  } else {
+    $html .= "<span class=\"fhpy-st\" title=\"".BindingsIo_text("connected", "verbunden")."\"><span class=\"fhpy-dot\"></span>"
+      ."<span>".BindingsIo_escapeHtml($ver)."</span></span>";
+  }
+
+  # both commands need the connection
+  if ($updating || $state ne "disconnected") {
+    my $title = $updating ? $status
+      : $new ? BindingsIo_text("Start update to $available", "Update auf $available starten")
+      : BindingsIo_text("Update fhempy", "fhempy aktualisieren");
+    $html .= BindingsIo_button($new ? "fhpy-t" : "", $updating ? "spin" : "update",
+      $new ? "<span>".BindingsIo_escapeHtml($available)."</span>" : "", $title, "$command update&XHR=1\"");
+    $html .= BindingsIo_button("", "restart", "", BindingsIo_text("Restart fhempy", "fhempy neu starten"), "$command restart&XHR=1\"");
+  }
+  $html .= BindingsIo_modulesButton() if (InternalVal($name, "localBinding", 0));
+  return $html."</div>";
 }
 
 # "Add integration to my Home Assistant" buttons of web pages lead to
@@ -357,11 +442,7 @@ sub
 BindingsIo_detailFn($$$$) {
   my ($FW_wname, $d, $room, $pageHash) = @_;
   return undef if ($pageHash || !InternalVal($d, "localBinding", 0));
-  return "<div id=\"fhempyModulesButton\" style=\"margin:0 0 10px 0\">"
-    ."<a href=\"#\" onclick=\"jQuery.getScript(FW_root+'/fhempy/modules.js',function(){fhempyModules()});return false;\""
-    ." title=\"Install fhempy modules: Matter, Zigbee2MQTT, Tuya, weather, cars...\""
-    ." style=\"display:inline-block;padding:4px 14px;border-radius:14px;background:#4B8BBE;text-decoration:none;white-space:nowrap\">"
-    ."<span style=\"color:#fff;font-weight:600\">&#43; Install modules</span></a></div>"
+  return "<div id=\"fhempyModulesButton\" style=\"margin:0 0 10px 0\"><div class=\"fhpy\"><style>$BindingsIo_css</style>".BindingsIo_modulesButton()."</div></div>"
     # from BindingsIo_haButton, only once: not again after a reload
     ."<script type=\"text/javascript\">(function(){var u=new URL(location.href),d=u.searchParams.get('fhempy_ha');"
     ."if(d===null)return;u.searchParams.delete('fhempy_ha');history.replaceState(history.state,'',u.href);"
@@ -1642,7 +1723,7 @@ sub BindingsIo_readWebsocketMessage {
       Older versions are never offered in the dropdown, but can be requested explicitly at
       the command line.<br>
       The reading <code>update_status</code> reports progress and installation errors.
-      While the update runs, the update icon of the default devStateIcon spins.<br>
+      While the update runs, the default devStateIcon shows the progress.<br>
       fhempy restarts after a successful installation.<br>
       fhempy installs the FHEM modules (10_BindingsIo.pm, 10_fhempy.pm, ...) of the new version
       and reloads them in FHEM, FHEM update and shutdown restart are not needed.
