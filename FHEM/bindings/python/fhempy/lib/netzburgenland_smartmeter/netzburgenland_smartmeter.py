@@ -4,12 +4,19 @@ month, last month, year, meter reading and the highest quarter hour power
 of the month, for consumption and (with a PV system) feed-in.
 """
 
+import asyncio
+import functools
+import json
+import os
 from datetime import date, datetime, timedelta
 
 import aiohttp
 
-from .. import fhem, generic
-from . import api, chart
+from .. import fhem, generic, utils
+from ..core.chart import STEPS, chart_box
+from ..core.page_answers import PageAnswers
+from . import api, chart, history
+from .store import Store
 
 DEFAULT_INTERVAL = 3600
 MIN_INTERVAL = 900
@@ -17,6 +24,34 @@ MIN_INTERVAL = 900
 CHART_DAYS = 7
 # years in the year view
 YEARS = 3
+# shown instead of the chart
+ERRORS = {
+    "login": {
+        "de": "Anmeldung bei Netz Burgenland fehlgeschlagen",
+        "en": "Login at Netz Burgenland failed",
+    },
+    "portal": {
+        "de": "Das Portal von Netz Burgenland antwortet gerade nicht",
+        "en": "The portal of Netz Burgenland doesn't answer at the moment",
+    },
+}
+SERIES = [
+    {
+        "id": "consumption",
+        "name": {"de": "Verbrauch", "en": "Consumption"},
+        "unit": "kWh",
+        "power": "kW",
+        "color": "blue",
+    },
+    {
+        "id": "feedin",
+        "name": {"de": "Einspeisung", "en": "Feed-in"},
+        "unit": "kWh",
+        "power": "kW",
+        "color": "orange",
+        "down": True,
+    },
+]
 
 
 class netzburgenland_smartmeter(generic.FhemModule):
@@ -31,6 +66,11 @@ class netzburgenland_smartmeter(generic.FhemModule):
         self._quarters = {}
         self._daily = {}
         self._monthly = {}
+        self._store = None
+        self._answers = PageAnswers(self)
+        # one login at a time: update and older values of the chart
+        self._portal_lock = asyncio.Lock()
+        self._portal_down = False
 
     # FHEM FUNCTION
     async def Define(self, hash, args, argsh):
@@ -46,6 +86,7 @@ class netzburgenland_smartmeter(generic.FhemModule):
         self._client = None
         self._points = []
         self._login_error = None
+        self._store = Store(self.path_of(hash["NAME"]))
 
         await self.set_attr_config(
             {
@@ -76,7 +117,20 @@ class netzburgenland_smartmeter(generic.FhemModule):
                     "help": (
                         "Quarter hour values (kWh) of a day, YYYY-MM-DD, default today."
                     ),
-                }
+                },
+                "history": {
+                    "args": ["series", "from", "to", "step"],
+                    "params": {
+                        "series": {"options": "consumption,feedin"},
+                        "from": {"format": "int"},
+                        "to": {"format": "int"},
+                        "step": {"options": ",".join(STEPS)},
+                    },
+                    "help": (
+                        "Values (kWh) between two times (Unix seconds) as JSON, "
+                        "for the chart. Older ones are loaded from the portal."
+                    ),
+                },
             }
         )
         await self.set_icon("measure_power_meter")
@@ -91,6 +145,25 @@ class netzburgenland_smartmeter(generic.FhemModule):
         if self._session is not None:
             session, self._session = self._session, None
             await session.close()
+        if self._store is not None:
+            await utils.run_blocking(functools.partial(self._store.close))
+
+    # FHEM FUNCTION
+    @classmethod
+    async def Delete(cls, hash):
+        def remove():
+            try:
+                os.remove(cls.path_of(hash["NAME"]))
+            except FileNotFoundError:
+                pass
+
+        await utils.run_blocking(functools.partial(remove))
+
+    @staticmethod
+    def path_of(name):
+        return os.path.join(
+            os.getcwd(), ".fhempy", "netzburgenland_smartmeter", f"{name}.db"
+        )
 
     async def _set_commands(self):
         await self.set_set_config(
@@ -140,22 +213,28 @@ class netzburgenland_smartmeter(generic.FhemModule):
 
     async def update(self):
         try:
-            await self._update()
+            async with self._portal_lock:
+                await self._update()
         except api.LoginError as exc:
-            self._login_error = str(exc)
-            await fhem.readingsSingleUpdate(
-                self.hash, "state", f"login failed: {exc}", 1
-            )
-            self.logger.error(
-                f"Login failed: {exc}. Check username and password, "
-                f"then: set {self.hash['NAME']} update"
-            )
+            await self._login_failed(exc)
 
-    async def _update(self):
+    async def _login_failed(self, exc):
+        self._login_error = str(exc)
+        await fhem.readingsSingleUpdate(self.hash, "state", f"login failed: {exc}", 1)
+        self.logger.error(
+            f"Login failed: {exc}. Check username and password, "
+            f"then: set {self.hash['NAME']} update"
+        )
+
+    async def _connect(self):
         client = self._get_client()
         if not client.logged_in or not self._points:
             await client.login()
             await self._update_points(client.metering_points())
+        return client
+
+    async def _update(self):
+        client = await self._connect()
         point = self._selected_point()
         if point is None:
             await fhem.readingsSingleUpdate(
@@ -172,6 +251,30 @@ class netzburgenland_smartmeter(generic.FhemModule):
             results[flow] = result
         self._quarters, self._daily, self._monthly = quarters, daily, monthly
         await self._write_readings(point, results)
+        await utils.run_blocking(
+            functools.partial(self._save, point["id"], quarters, daily, monthly)
+        )
+
+    def _save(self, point_id, quarters, daily, monthly):
+        for step, flows, starts in (
+            ("quarter", quarters, self._quarter_starts),
+            ("day", daily, self._day_starts),
+            ("month", monthly, self._month_starts),
+        ):
+            for flow, values in flows.items():
+                self._store.save(point_id, flow, step, starts(values))
+
+    @staticmethod
+    def _quarter_starts(values):
+        return {int(s.timestamp()): v for s, v, _ in values if v is not None}
+
+    @staticmethod
+    def _day_starts(values):
+        return {history.stamp(day): v for day, v in values.items()}
+
+    @staticmethod
+    def _month_starts(values):
+        return {history.stamp(date(*month, 1)): v for month, v in values.items()}
 
     async def _update_points(self, points):
         changed = [p["id"] for p in points] != [p["id"] for p in self._points]
@@ -253,12 +356,19 @@ class netzburgenland_smartmeter(generic.FhemModule):
             return {}
         return monthly
 
+    @staticmethod
+    def _polled_from(step, today):
+        """first day the regular update loads"""
+        if step == "quarter":
+            return today - timedelta(days=CHART_DAYS - 1)
+        if step == "month":
+            return date(today.year - YEARS + 1, 1, 1)
+        # days of the last 12 months (week and month view, readings)
+        return date(today.year - 1, today.month, 1)
+
     async def _load_flow(self, client, point, info, now):
         today = now.date()
-        # days of the last 12 months (week and month view, readings)
-        first = today.replace(day=1)
-        for _ in range(12):
-            first = (first - timedelta(days=1)).replace(day=1)
+        first = self._polled_from("day", today)
         daily, latest_readings = await self._load_daily(
             client,
             point,
@@ -273,7 +383,7 @@ class netzburgenland_smartmeter(generic.FhemModule):
                 point,
                 info["q15"],
                 info["type"],
-                api.local_midnight(today - timedelta(days=CHART_DAYS - 1)),
+                api.local_midnight(self._polled_from("quarter", today)),
                 now,
                 "original",
             )
@@ -292,10 +402,158 @@ class netzburgenland_smartmeter(generic.FhemModule):
             client,
             point,
             info,
-            api.local_midnight(date(today.year - YEARS + 1, 1, 1)),
+            api.local_midnight(self._polled_from("month", today)),
             api.local_midnight(today + timedelta(days=1)),
         )
         return result, quarter, daily, monthly
+
+    # --- older values for the chart ---
+
+    async def _point_id(self):
+        point = self._selected_point() if self._points else None
+        if point is not None:
+            return point["id"]
+        # not logged in yet, the stored values are there already
+        wanted = str(self._attr_metering_point or "").strip()
+        return wanted or await fhem.ReadingsVal(
+            self.hash["NAME"], "metering_point", ""
+        )
+
+    def _missing(self, point_id, flow, step, start, end):
+        """periods of the chart the portal has to be asked for"""
+        now = datetime.now(api.TZ)
+        result = []
+        for first, after in history.periods(
+            step, start, end, self._polled_from(step, now.date())
+        ):
+            begin = history.stamp(first)
+            loaded = self._store.loaded(point_id, flow, step, begin)
+            if history.is_settled(loaded, after, now.timestamp()):
+                continue
+            if step == "quarter" and history.is_complete(
+                self._store.values(point_id, flow, step, begin, history.stamp(after)),
+                first,
+                after,
+            ):
+                continue
+            result.append((first, after))
+        return result
+
+    async def _load_period(self, point_id, flow, step, first, after):
+        client = await self._connect()
+        point = next((p for p in self._points if p["id"] == point_id), None)
+        info = point["flows"].get(flow) if point else None
+        if info is None:
+            return
+        today = datetime.now(api.TZ).date()
+        start = api.local_midnight(first)
+        end = api.local_midnight(min(after, today + timedelta(days=1)))
+        values = {}
+        if step == "quarter" and info["q15"]:
+            values = self._quarter_starts(
+                await client.values(
+                    point, info["q15"], info["type"], start, end, "original"
+                )
+            )
+        elif step == "month":
+            values = self._month_starts(
+                await self._load_monthly(client, point, info, start, end)
+            )
+        store = functools.partial(self._store.save, point_id, flow)
+        if step == "day" or (step == "month" and not values):
+            # months the portal doesn't deliver are the sum of their days
+            daily, _ = await self._load_daily(client, point, info, start, end)
+            days = self._day_starts(daily)
+            if step == "day":
+                values = days
+            else:
+                await utils.run_blocking(functools.partial(store, "day", days))
+        await utils.run_blocking(
+            functools.partial(
+                store,
+                step,
+                values,
+                history.stamp(first),
+                datetime.now(api.TZ).timestamp(),
+            )
+        )
+
+    async def _load_missing(self, *wanted):
+        """error text, "" if everything is there"""
+        find = functools.partial(self._missing, *wanted)
+        if not await utils.run_blocking(find):
+            return ""
+        if self._login_error is not None:
+            return self._text("login")
+        try:
+            async with self._portal_lock:
+                # another chart may have loaded it meanwhile
+                for first, after in await utils.run_blocking(find):
+                    await self._load_period(*wanted[:3], first, after)
+        except api.LoginError as exc:
+            await self._login_failed(exc)
+            return self._text("login")
+        except (api.NetzBurgenlandError, asyncio.TimeoutError) as exc:
+            message = utils.describe_exception(exc)
+            # once, not for every day somebody looks at
+            log = self.logger.debug if self._portal_down else self.logger.warning
+            log(f"Failed to load older values: {message}")
+            self._portal_down = True
+            return self._text("portal")
+        self._portal_down = False
+        return ""
+
+    def _text(self, key):
+        return ERRORS[key]["de" if self._lang == "de" else "en"]
+
+    async def _first_update(self):
+        """waits for the first update of a new device, there is nothing to
+        show before"""
+        point_id = await self._point_id()
+        if point_id and await utils.run_blocking(
+            functools.partial(self._store.last, point_id, "consumption", "quarter")
+        ):
+            return
+        if self._portal_lock.locked():
+            await self._portal_lock.acquire()
+            self._portal_lock.release()
+
+    async def _history(self, flow, step, start, end):
+        await self._first_update()
+        point_id = await self._point_id()
+        if not point_id:
+            return {"values": [], "last": None}
+        error = await self._load_missing(point_id, flow, step, start, end)
+        result = await utils.run_blocking(
+            functools.partial(
+                history.answer, self._store, point_id, flow, step, start, end
+            )
+        )
+        if error:
+            result["error"] = error
+        return result
+
+    async def get_history(self, hash, params):
+        flow, step = params.get("series"), params.get("step")
+        try:
+            start, end = int(params["from"]), int(params["to"])
+            # raises for years no date has
+            history.day_of(start), history.day_of(end)
+        except (KeyError, ValueError, OverflowError, OSError):
+            start = end = 0
+        if (
+            flow not in api.FLOWS
+            or step not in STEPS
+            or not 0 < end - start <= history.MAX_VALUES * history.SECONDS[step]
+        ):
+            return json.dumps(
+                {"error": "Use consumption or feedin, two times and " + "|".join(STEPS)}
+            )
+
+        async def build():
+            return json.dumps(await self._history(flow, step, start, end))
+
+        return await self._answers.get(f"history {flow} {step} {start} {end}", build)
 
     async def _write_readings(self, point, results):
         await fhem.readingsBeginUpdate(self.hash)
@@ -362,7 +620,8 @@ class netzburgenland_smartmeter(generic.FhemModule):
         detail = await super().FW_detailFn(hash, args, argsh)
         if not hasattr(self, "hash"):
             return detail
-        return self.chart_html() + str(detail or "")
+        box = chart_box(self.hash["NAME"], SERIES, self.chart_html())
+        return box + str(detail or "")
 
     def chart_html(self):
         today = datetime.now(api.TZ).date()
@@ -375,7 +634,27 @@ class netzburgenland_smartmeter(generic.FhemModule):
             monthly=self._monthly,
         )
 
-    def get_quarter_hours(self, hash, params):
+    async def _stored_day(self, day):
+        """{flow: {slot: kWh}} of a day before the last week, None: not there
+        yet, FHEM doesn't wait for the portal"""
+        start, end = history.stamp(day), history.stamp(day + timedelta(days=1))
+        quarters = {}
+        for flow in api.FLOWS:
+            answer = json.loads(
+                await self.get_history(
+                    self.hash,
+                    {"series": flow, "from": start, "to": end, "step": "quarter"},
+                )
+            )
+            if "pending" in answer:
+                return None
+            quarters[flow] = [
+                (datetime.fromtimestamp(begin, api.TZ), value, None)
+                for begin, _, value in answer.get("values", ())
+            ]
+        return chart.days_of(quarters).get(day, {})
+
+    async def get_quarter_hours(self, hash, params):
         wanted = str(params.get("date") or "").strip()
         day = datetime.now(api.TZ).date()
         if wanted:
@@ -384,6 +663,10 @@ class netzburgenland_smartmeter(generic.FhemModule):
             except ValueError:
                 return "Usage: get <name> quarter_hours [YYYY-MM-DD]"
         values = chart.days_of(self._quarters).get(day)
+        if not values:
+            values = await self._stored_day(day)
+        if values is None:
+            return "Loading the values from the portal, ask again in a moment"
         if not values:
             return f"No quarter hour values for {day.isoformat()}"
         flows = [f for f in ("consumption", "feedin") if f in values]

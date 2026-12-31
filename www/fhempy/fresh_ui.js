@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "a4f8f8861b"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "407f1e47c4";
+  var CSS_HASH = "0b35713a27";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -382,7 +382,7 @@
       allDetails: "Alle Details", closeIt: "Schließen", histNow: "Bis jetzt", last24: "Letzte 24 Stunden", oftenUsed: "Oft benutzt",
       plotDay: "Tag", plotWeek: "Woche", plotMonth: "Monat", plotYear: "Jahr", plotNow: "Jetzt", plotThisWeek: "Diese Woche", plotThisMonth: "Dieser Monat", plotThisYear: "Dieses Jahr", yesterday: "Gestern", plotLastWeek: "Letzte Woche", plotWeeks: "Wochen",
       defType: "Der Typ ({t}) steht fest, FHEM kann ihn nicht ändern. Für einen anderen Typ: dieses Gerät umbenennen und unter dem alten Namen ein neues anlegen.", bigOpen: "Groß anzeigen", bigBack: "Zoom zurücksetzen", bigHintTouch: "Zwei Finger zoomen, ein Finger liest Werte ab", bigHintMouse: "Bereich aufziehen oder Mausrad zum Zoomen", cmp: "Vergleichen", cmpFind: "Gerät oder Reading suchen", cmpSame: "Passt dazu", cmpAll: "Alle", cmpNone: "Für {r} gibt es in diesem Zeitraum keine Werte", cmpNoHit: "Kein passendes Reading mit Verlauf", cmpDrop: "Entfernen", cmpMax: "Mehr als {n} Kurven werden unübersichtlich",
-      plotPrev: "Früher", plotNext: "Später", plotNone: "Keine Daten in diesem Zeitraum", plotRange: "Kleinster und größter Wert", offlineShort: "FHEM antwortet nicht",
+      plotPrev: "Früher", plotNext: "Später", plotNone: "Keine Daten in diesem Zeitraum", barsUntil: "Werte bis {t}", barsLoading: "Ältere Werte werden geladen …", plotRange: "Kleinster und größter Wert", offlineShort: "FHEM antwortet nicht",
       noCharts: "Keine Diagramme (SVG) gefunden.", connectedPill: "verbunden", disconnectedPill: "getrennt",
       shortcutsList: [["Strg K", "Befehlsleiste öffnen"], ["/", "Befehlsleiste öffnen"], [">", "FHEM-Befehl in der Befehlsleiste"],
         ["Tab", "Befehl vervollständigen"], ["Esc", "schließen"], ["g dann r", "Räume"], ["g dann l", "Ereignisse & Log"]],
@@ -496,7 +496,7 @@
       allDetails: "All details", closeIt: "Close", histNow: "Until now", last24: "Last 24 hours", oftenUsed: "Used often",
       plotDay: "Day", plotWeek: "Week", plotMonth: "Month", plotYear: "Year", plotNow: "Now", plotThisWeek: "This week", plotThisMonth: "This month", plotThisYear: "This year", yesterday: "Yesterday", plotLastWeek: "Last week", plotWeeks: "weeks",
       defType: "The type ({t}) is fixed, FHEM cannot change it. For another type, rename this device and create a new one with the old name.", bigOpen: "Show large", bigBack: "Reset the zoom", bigHintTouch: "Two fingers zoom, one finger reads values", bigHintMouse: "Drag over a range or use the wheel to zoom", cmp: "Compare", cmpFind: "Search a device or reading", cmpSame: "Fits", cmpAll: "All", cmpNone: "There are no values of {r} in this period", cmpNoHit: "No matching reading with a history", cmpDrop: "Remove", cmpMax: "More than {n} curves are hard to read",
-      plotPrev: "Earlier", plotNext: "Later", plotNone: "No data in this period", plotRange: "Lowest and highest value", offlineShort: "FHEM does not answer",
+      plotPrev: "Earlier", plotNext: "Later", plotNone: "No data in this period", barsUntil: "Values until {t}", barsLoading: "Loading older values …", plotRange: "Lowest and highest value", offlineShort: "FHEM does not answer",
       noCharts: "No charts (SVG) found.", connectedPill: "connected", disconnectedPill: "disconnected",
       shortcutsList: [["Ctrl K", "Open the command bar"], ["/", "Open the command bar"], [">", "FHEM command in the command bar"],
         ["Tab", "Complete a command"], ["Esc", "Close"], ["g then r", "Rooms"], ["g then l", "Events & log"]],
@@ -3032,7 +3032,7 @@
       if (fields.some(function (f) { return f.label; })) { top += 16; total += 16; }
       var X = function (x) { return left + (x - p.x) / p.w * W; };
       var svg = node("svg", { "class": "fhth-chart", width: width, height: total, viewBox: "0 0 " + width + " " + total, style: "width:" + width + "px;height:" + total + "px", role: "img", tabindex: "0", "aria-label": card.getAttribute("data-title") || "" });
-      var xt = p.tmul ? timeTicks(p.t0, p.t0 + p.w / p.tmul, W).map(function (k) { return { x: p.x + (k.t - p.t0) * p.tmul, text: k.text }; }) : p.xticks, y0 = top, dots = [];
+      var xt = p.step && p.step !== "quarter" ? Bars.ticks(p.step, p.t0, p.t0 + p.w / p.tmul, W).map(function (k) { return { x: p.x + (k.t - p.t0) * p.tmul, text: k.text, mid: true }; }) : p.tmul ? timeTicks(p.t0, p.t0 + p.w / p.tmul, W).map(function (k) { return { x: p.x + (k.t - p.t0) * p.tmul, text: k.text }; }) : p.xticks, y0 = top, dots = [];
       fields.forEach(function (f, i) {
         var h = H[i], y1 = y0, base = y0 + h, Y = function (y) { return y1 + (y - p.y) / p.h * h; }, box = node("clipPath", { id: id + i }, svg);
         node("rect", { x: left, y: y0 - 2, width: W + 2, height: h + 4 }, box);
@@ -3046,8 +3046,10 @@
           last = y;
           node("text", { x: left - 7, y: y + 4, "class": "tick", "text-anchor": "end" }, svg, !f.own && LANG === "DE" && /^-?\d+\.\d+$/.test(k.text) ? k.text.replace(".", ",") : k.text);
         });
-        xt.forEach(function (k) { var x = X(k.x); if (x > left + 1 && x < left + W) node("line", { x1: x, x2: x, y1: y0, y2: base, "class": "grid v" }, svg); });
-        node("line", { x1: left, x2: left + W, y1: base, y2: base, "class": "base" }, svg);
+        xt.forEach(function (k) { var x = X(k.x); if (!k.mid && x > left + 1 && x < left + W) node("line", { x1: x, x2: x, y1: y0, y2: base, "class": "grid v" }, svg); });
+        // bars in both directions stand on zero
+        var ground = f.ground === undefined ? base : Y(f.ground);
+        node("line", { x1: left, x2: left + W, y1: ground, y2: ground, "class": "base" }, svg);
         var move = function (d) { return d.replace(/(-?\d+(?:\.\d+)?)[ ,]+(-?\d+(?:\.\d+)?)/g, function (m, x, y) { return X(+x).toFixed(1) + "," + Y(+y).toFixed(1); }); };
         var names = f.words && f.ticks;
         f.series.forEach(function (s) {
@@ -3080,9 +3082,11 @@
         y0 = base + gap;
       });
       var bottom = y0 - gap;
-      xt.forEach(function (k) { var x = X(k.x); if (x < left - 1 || x > left + W + 1) return; node("text", { x: Math.max(left, x), y: bottom + 17, "class": "tick", "text-anchor": x < left + 14 ? "start" : x > left + W - 16 ? "end" : "middle" }, svg, k.text); });
+      xt.forEach(function (k) { var x = X(k.x); if (x < left - 1 || x > left + W + 1) return; node("text", { x: k.mid ? Math.min(x, width - 16) : Math.max(left, x), y: bottom + 17, "class": "tick", "text-anchor": k.mid ? "middle" : x < left + 14 ? "start" : x > left + W - 16 ? "end" : "middle" }, svg, k.text); });
       var cross = node("line", { "class": "cross", x1: -9, x2: -9, y1: top, y2: bottom }, svg), tip = el("div", { "class": "fhth-ptip" }), xs = [], cur = -1, hideAt = 0;
-      dots.forEach(function (d) { d.s.pts.forEach(function (v) { if (v[0] >= p.x - 1 && v[0] <= p.x + p.w + 1) xs.push(v[0]); }); });
+      // a bar of measured values has an end (5th), it is pointed at in its middle
+      var midOf = function (v) { return v[5] === undefined ? v[0] : (v[0] + v[5]) / 2; };
+      dots.forEach(function (d) { d.s.pts.forEach(function (v) { var x = midOf(v); if (x >= p.x - 1 && x <= p.x + p.w + 1) xs.push(x); }); });
       xs = xs.sort(function (a, b) { return a - b; }).filter(function (v, i, a) { return !i || v !== a[i - 1]; });
       // the big chart on the phone: the values stand in the legend, nothing covers the curves
       var above = card.fhthFill && (width < 600 || window.innerHeight < 500), legend = q(".fhth-legend", card);
@@ -3094,15 +3098,15 @@
         var x = xs[i], px = X(x);
         cross.setAttribute("x1", px); cross.setAttribute("x2", px);
         tip.textContent = "";
-        tip.appendChild(el("b", {})).textContent = p.tmul ? when(p.t0 + (x - p.x) / p.tmul, true) : fmtNum(p.x0 + (x - p.x) / (p.xmul || 1), 2);
+        tip.appendChild(el("b", {})).textContent = p.timeOf ? p.timeOf(p.t0 + (x - p.x) / p.tmul) : p.tmul ? when(p.t0 + (x - p.x) / p.tmul, true) : fmtNum(p.x0 + (x - p.x) / (p.xmul || 1), 2);
         dots.forEach(function (d) {
           // the value that counted at this moment
           var l = d.s.pts, a = 0, z = l.length - 1;
           while (a < z) { var m = (a + z + 1) >> 1; if (l[m][0] <= x) a = m; else z = m - 1; }
-          var v = l.length && (l[a][0] <= x + 1) ? l[a] : null;
-          d.n.setAttribute("cx", v ? X(d.s.step ? x : v[0]) : -9); d.n.setAttribute("cy", v ? d.s.Y(v[1]) : -9);
+          var v = l.length && (l[a][0] <= x + 1) && !(l[a][5] <= x) ? l[a] : null;
+          d.n.setAttribute("cx", v ? X(d.s.step ? x : midOf(v)) : -9); d.n.setAttribute("cy", v ? d.s.Y(v[1]) : -9);
           if (!v) { if (above) tell(d.s.id, "–"); return; }
-          var text = show(v.length > 2 ? v[2] : valueOf(d.s, v[1]), d.s) + (d.s.unit && !d.s.words ? " " + d.s.unit : "");
+          var text = d.s.tell ? d.s.tell(v[2]) : show(v.length > 2 ? v[2] : valueOf(d.s, v[1]), d.s) + (d.s.unit && !d.s.words ? " " + d.s.unit : "");
           if (above) { tell(d.s.id, text); return; }
           var row = tip.appendChild(el("div", {}));
           row.appendChild(el("i", { "class": "c-" + d.s.color }));
@@ -3141,7 +3145,7 @@
       host.appendChild(svg);
       host.appendChild(tip);
       legend.innerHTML = p.series.map(function (s) {
-        var f = function (v) { return v === null || v === undefined || v === "" ? "" : s.words ? s.words(+v) : fmtNum(+v, 2); }, now = f(s.info.last), lo = f(s.info.min), hi = f(s.info.max);
+        var f = function (v) { return v === null || v === undefined || v === "" ? "" : s.words ? s.words(+v) : fmtNum(+v, 2); }, now = s.total || f(s.info.last), lo = f(s.info.min), hi = f(s.info.max);
         return '<button type="button" data-series="' + esc(s.id) + '" aria-pressed="' + !off[s.id] + '" class="' + (off[s.id] ? "off" : "") + '"><i class="c-' + s.color + (s.bar || s.fill ? " box" : s.dot ? " dot" : "") + '"></i>' + esc(s.name) + (now || above ? ' <b data-now="' + esc(now) + '">' + esc(now) + "</b>" : "") +
           (lo && hi && !s.words && lo !== hi ? ' <small title="' + esc(t("plotRange")) + '">' + esc(lo) + " – " + esc(hi) + "</small>" : "") + "</button>" +
           (s.drop ? '<button type="button" class="drop" data-drop="' + esc(s.id) + '" title="' + esc(t("cmpDrop")) + '" aria-label="' + esc(t("cmpDrop") + ": " + s.name) + '">' + ic("x", "sm") + "</button>" : "");
@@ -3151,7 +3155,11 @@
     function draw(card) {
       var dev = plotted(card), hit = cache[card.fhthUrl];
       if (!dev || !hit) return;
-      if (hit.hist) { if (hit.series.length) paint(card, hit); else note(card, t("plotNone")); return; }
+      if (hit.hist) {
+        if (hit.step) q(".fhth-plotsub", card).textContent = hit.until ? t("barsUntil", { t: hit.until }) : "";
+        if (hit.series.length) paint(card, hit); else note(card, hit.error || t("plotNone"));
+        return;
+      }
       if (hit.img) { q(".fhth-plotbox", card).innerHTML = '<img alt="" src="' + esc(card.fhthUrl) + '">'; return; }
       if (hit.error !== undefined) { note(card, hit.error || t("plotNone")); return; }
       var named = String(hit.title).trim();
@@ -3168,6 +3176,7 @@
     function load(card, force) {
       var dev = plotted(card);
       if (!dev) return;
+      if (card.fhthBars) { loadBars(card, dev, force); return; }
       var hist = card.getAttribute("data-hist");
       // the snapshot of an older version does not know where the values come from
       if (!hist && dev.I.LOGDEVICE === undefined && !card.fhthAsked) { card.fhthAsked = true; loadDevices(dev.name).then(function () { load(card, force); }, function () { note(card, t("offlineShort")); }); return; }
@@ -3176,8 +3185,12 @@
       card.fhthUrl = url;
       if (cache[url]) draw(card);
       if (cache[url] && !force && Date.now() - cache[url].time < 60000) { card.classList.remove("busy"); return; }
+      fill(card, url, hist ? History.plot(dev, hist.split(","), Date.now() / 1000 + (shift - 1) * span, Date.now() / 1000 + shift * span) : fetchPlot(url));
+    }
+    /* draws the answer as soon as it is there, if it is still wanted */
+    function fill(card, url, answer) {
       card.classList.add("busy");
-      (hist ? History.plot(dev, hist.split(","), Date.now() / 1000 + (shift - 1) * span, Date.now() / 1000 + shift * span) : fetchPlot(url)).then(function (p) {
+      return answer.then(function (p) {
         p.time = Date.now();
         var keys = Object.keys(cache);
         if (keys.length > 60) keys.sort(function (a, b) { return cache[a].time - cache[b].time; }).slice(0, 20).forEach(function (k) { delete cache[k]; });
@@ -3186,6 +3199,52 @@
         card.classList.remove("busy");
         if (card.isConnected) draw(card);
       }, function () { card.classList.remove("busy"); if (!cache[url]) note(card, t("offlineShort")); });
+    }
+    function loadBars(card, dev, force) {
+      var st = card.fhthSt, win = Bars.span(st), url = "bars:" + dev.name + ":" + win.join(":");
+      card.fhthUrl = url;
+      if (cache[url]) draw(card);
+      if (cache[url] && !cache[url].error && !force && Date.now() - cache[url].time < 60000) { card.classList.remove("busy"); return; }
+      // the portal of a meter takes its time for older values
+      var slow = setTimeout(function () { if (card.fhthUrl === url && !cache[url]) note(card, t("barsLoading")); }, 1500);
+      fill(card, url, History.plotAll(Bars.items(dev, card.fhthBars), win[0], win[1]).then(function (p) {
+        clearTimeout(slow);
+        // the first look goes to the newest values: today often has none yet
+        if (st.first && !p.series.length && p.last && p.last <= win[0]) { st.first = false; st.off = Bars.offset(st.zoom, p.last - 1); card.fhthNav(); load(card); }
+        if (p.last) st.first = false;
+        return p;
+      }, function (e) { clearTimeout(slow); throw e; }));
+    }
+    /* the chart of a module which answers for its measured values itself, see
+       core/chart.py: instead of the one it brings for the classic styles */
+    function barsBox(dev, cfg) {
+      var box = el("div", { "class": "fhth-bars" }, '<div class="fhth-plotbar own"></div><div class="fhth-plotcard hist" data-keep="1" data-plot="' + esc(dev.name) + '" data-title="' + esc(dev.alias) + '"><div class="phead"><span class="fhth-plotsub"></span></div>' + expandHtml() + '<div class="fhth-legend"></div><div class="fhth-plotbox"></div></div>');
+      var card = q(".fhth-plotcard", box), st = card.fhthSt = Bars.state[dev.name] || (Bars.state[dev.name] = { zoom: "day", off: 0, first: true });
+      card.fhthBars = cfg;
+      card.fhthNav = function () {
+        q(".fhth-plotbar", box).innerHTML = '<span class="fhth-segm">' + Bars.zooms.map(function (z) { return '<button type="button" data-czoom="' + z[0] + '" class="' + (st.zoom === z[0] ? "on" : "") + '">' + esc(t(z[1])) + "</button>"; }).join("") + '</span><span class="nav"><button type="button" class="fhth-iconbtn" data-coff="-1" aria-label="' + esc(t("plotPrev")) + '">' + ic("chevron-left", "sm") +
+          '</button><button type="button" class="now" data-coff="0">' + esc(Bars.label(st)) + '</button><button type="button" class="fhth-iconbtn" data-coff="1" aria-label="' + esc(t("plotNext")) + '"' + (st.off >= 0 ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span>";
+      };
+      box.addEventListener("click", function (e) {
+        var z = e.target.closest("[data-czoom]"), o = e.target.closest("[data-coff]"), by = o && +o.getAttribute("data-coff");
+        if (!z && !o) return;
+        e.preventDefault(); e.stopPropagation();
+        if (z) { st.zoom = z.getAttribute("data-czoom"); st.off = 0; } else st.off = by ? Math.min(0, st.off + by) : 0;
+        st.first = false;
+        card.fhthNav();
+        load(card);
+      });
+      card.fhthNav();
+      return box;
+    }
+    /* puts them in place of the classic ones, true if there are any */
+    function barsIn(dev, node) {
+      qa(".fhempy-chart[data-chart]", node).forEach(function (n) {
+        var cfg;
+        try { cfg = JSON.parse(n.getAttribute("data-chart")); } catch (e) { return; }
+        if (cfg.device === dev.name && Array.isArray(cfg.series)) n.replaceWith(barsBox(dev, cfg));
+      });
+      return !!q(".fhth-bars", node);
     }
     function rangeText(st) {
       var d = new Date(), o = st.off, de = LANG === "DE", loc = de ? "de" : undefined;
@@ -3254,13 +3313,13 @@
       if (!z && !o) return;
       e.preventDefault();
       if (z) { state.zoom = z.getAttribute("data-pzoom"); state.off = 0; } else { var by = +o.getAttribute("data-poff"); state.off = by ? Math.min(0, state.off + by) : 0; }
-      qa(".fhth-plotbar", app).forEach(function (b) { b.outerHTML = barHtml(b.classList.contains("hist")); });
+      qa(".fhth-plotbar:not(.own)", app).forEach(function (b) { b.outerHTML = barHtml(b.classList.contains("hist")); });
       again();
     });
     // the newest values, only while somebody looks at them
     setInterval(function () { if (!document.hidden && !state.off && app && q("[data-plot]", app)) again(true); }, 300000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden && !state.off && app) again(); });
-    return { is: isPlot, hist: histHtml, card: cardHtml, bar: barHtml, mount: mountAll, read: read, paint: paint, note: note, when: when, two: two, fetch: function (dev, st) { return fetchPlot(urlOf(dev, st)); }, part: part, range: rangeText, zooms: ZOOMS, colors: ORDER, state: state };
+    return { is: isPlot, bars: barsIn, hist: histHtml, card: cardHtml, bar: barHtml, mount: mountAll, read: read, paint: paint, note: note, when: when, two: two, fetch: function (dev, st) { return fetchPlot(urlOf(dev, st)); }, part: part, range: rangeText, zooms: ZOOMS, colors: ORDER, state: state };
   })();
 
   /* ---------- changes of definitions and attributes ----------
@@ -3586,10 +3645,13 @@
        they are added to. */
     function plotAll(items, from, to, frame) {
       var devs = items.map(function (x) { return x.dev; }).filter(function (d, i, a) { return a.indexOf(d) === i; });
-      return Promise.all(devs.map(load)).then(function () { return Promise.all(items.map(function (x) { return valuesOf(x, from, to); })); }).then(function (res) {
+      var plain = devs.filter(function (d) { return items.some(function (x) { return x.dev === d && !x.bars; }); });
+      return Promise.all(plain.map(load)).then(function () { return Promise.all(items.map(function (x) { return x.bars ? Bars.values(x, from, to) : valuesOf(x, from, to); })); }).then(function (res) {
         frame = frame || { x: 0, y: 0, w: 2400, h: 1000 };
         var H = frame.h, base = frame.y + H, p = { hist: true, x: frame.x, y: frame.y, w: frame.w, h: H, t0: from, tmul: frame.w / (to - from), series: [], fields: [], xticks: [], title: "" }, groups = [];
+        Bars.plot(p, items, res, from, to);
         items.forEach(function (item, i) {
+          if (item.bars) return;
           var list = res[i], now = item.dev.R[item.reading], bool = !!now && !numeric(now.v);
           // the last value before this time still counts at its start
           var before = list.filter(function (x) { return x.t < from; }).pop();
@@ -3661,7 +3723,124 @@
         return loadLogs().then(function () { return known ? "set " + name + " removeRegexpPart " + dev.name + ":" + part : "delete " + name; });
       });
     }
-    return { timeline: timeline, load: load, has: has, missing: missing, record: record, forget: function () { logs = asking = null; }, plot: plot, plotAll: plotAll, likely: likely, logs: loadLogs, numeric: numeric };
+    return { timeline: timeline, load: load, has: has, missing: missing, record: record, forget: function () { logs = asking = null; }, plot: plot, plotAll: plotAll, scale: scale, likely: likely, logs: loadLogs, numeric: numeric };
+  })();
+
+  /* ---------- measured values of a module as bars ----------
+     Some values arrive hours after they were measured, e.g. of a smart meter.
+     The module answers for them itself (get <device> history <series> <from>
+     <to> <step>, core/chart.py): every value has the start and the end of its
+     time. Days, weeks, months and years are those of the calendar. */
+  var Bars = (function () {
+    var DAY = 86400, ZOOMS = [["day", "plotDay"], ["week", "plotWeek"], ["month", "plotMonth"], ["year", "plotYear"]], cache = {}, state = {};
+    function loc() { return LANG === "DE" ? "de" : undefined; }
+    function startOf(zoom, date, by) {
+      var y = date.getFullYear(), m = date.getMonth(), d = date.getDate();
+      return zoom === "day" ? new Date(y, m, d + by) : zoom === "week" ? new Date(y, m, d - (date.getDay() + 6) % 7 + 7 * by) : zoom === "month" ? new Date(y, m + by, 1) : new Date(y + by, 0, 1);
+    }
+    function span(st) { return [0, 1].map(function (n) { return startOf(st.zoom, new Date(), st.off + n).getTime() / 1000; }); }
+    /* how many periods back a time is */
+    function offset(zoom, sec) {
+      var o = 0;
+      while (o > -5000 && startOf(zoom, new Date(), o).getTime() / 1000 > sec) o--;
+      return o;
+    }
+    function label(st) {
+      if (st.zoom !== "week" || st.off > -2) return Plots.range(st);
+      var w = span(st);
+      return Plots.when(w[0]) + " – " + Plots.when(w[1] - DAY / 2);
+    }
+    function stepOf(from, to) { return to - from <= 3.1 * DAY ? "quarter" : to - from <= 100 * DAY ? "day" : "month"; }
+    function ends(step, sec) { var d = new Date(sec * 1000); return (step === "day" ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) : new Date(d.getFullYear(), d.getMonth() + 1, 1)).getTime() / 1000; }
+    /* names of the days and months, in the middle of their place */
+    function ticks(step, from, to, width) {
+      var d = new Date(from * 1000), at = startOf(step, d, 0).getTime() / 1000, list = [];
+      while (at < to && list.length < 2000) { var end = ends(step, at), mid = (at + end) / 2; if (mid >= from && mid <= to) list.push({ t: mid, at: at }); at = end; }
+      var wide = step === "day" && list.length <= 10 && width / list.length > 34, years = step === "month" && list.length > 14, each = Math.max(1, Math.ceil(list.length * (years ? 58 : wide ? 34 : step === "day" ? 46 : 32) / width));
+      return list.filter(function (x, i) { return i % each === 0; }).map(function (x) {
+        var day = new Date(x.at * 1000);
+        return { t: x.t, text: step === "month" ? day.toLocaleDateString(loc(), years ? { month: "short", year: "2-digit" } : { month: "short" }) : wide ? day.toLocaleDateString(loc(), { weekday: "short" }) + (width / list.length > 78 ? " " + Plots.when(x.at) : " " + day.getDate() + (LANG === "DE" ? "." : "")) : Plots.when(x.at) };
+      });
+    }
+    function clock(sec) { var d = new Date(sec * 1000); return Plots.two(d.getHours()) + ":" + Plots.two(d.getMinutes()); }
+    function nameOf(step, bar) {
+      var d = new Date(bar[0] * 1000);
+      if (step === "month") return d.toLocaleDateString(loc(), { month: "long", year: "numeric" });
+      if (step === "day") return d.toLocaleDateString(loc(), { weekday: "short", day: "numeric", month: "long" });
+      return Plots.when(bar[0], true) + " – " + clock(bar[1]);
+    }
+    function items(dev, cfg) {
+      return cfg.series.map(function (s) { return { dev: dev, reading: "", bars: s, id: "bars:" + s.id, title: typeof s.name === "string" ? s.name : (s.name || {})[LANG === "DE" ? "de" : "en"] || s.id, color: Plots.colors.indexOf(s.color) < 0 ? "" : s.color, unit: s.unit, group: s.unit }; }).map(function (x) { x.name = x.title; return x; });
+    }
+    /* pending: the module loads them, e.g. from a portal */
+    function ask(question, wait, until) {
+      return cmd(question, 30000).then(function (text) {
+        var a = null;
+        try { a = JSON.parse(text); } catch (e) { if (String(text).trim()) throw new Error(text); }
+        if (a && !a.pending) return a;
+        if (Date.now() > until) throw new Error("no answer");
+        return new Promise(function (next) { setTimeout(next, wait); }).then(function () { return ask(question, Math.min(3000, wait * 1.5), until); });
+      });
+    }
+    /* {step, values: [[start, end, value]], last, error} */
+    function values(item, from, to) {
+      var step = stepOf(from, to), a = startOf(step === "month" ? "month" : "day", new Date(from * 1000), 0).getTime() / 1000, z = ends(step === "month" ? "month" : "day", to - 1);
+      var key = [item.dev.name, item.bars.id, step, a, z].join(" "), hit = cache[key];
+      if (hit && Date.now() - hit.at < 60000) return hit.answer;
+      var keys = Object.keys(cache);
+      if (keys.length > 60) keys.slice(0, 30).forEach(function (k) { delete cache[k]; });
+      delete cache[key];
+      var answer = ask("get " + item.dev.name + " history " + item.bars.id + " " + a + " " + z + " " + step, 400, Date.now() + 120000).then(function (r) {
+        if (r.error) delete cache[key];
+        return { step: step, values: r.values || [], last: r.last, error: r.error };
+      });
+      answer.catch(function () { delete cache[key]; });
+      cache[key] = { at: Date.now(), answer: answer };
+      return answer;
+    }
+    function number(v) { return fmtNum(v, v < 10 ? 2 : v < 1000 ? 1 : 0); }
+    /* adds the bars to a plot, all of one unit in one field */
+    function plot(p, items, res, from, to) {
+      var fields = [], all = {}, X = function (sec) { return p.x + (sec - from) * p.tmul; };
+      items.forEach(function (item, i) {
+        if (!item.bars) return;
+        var r = res[i], power = r.step === "quarter" && item.bars.power, unit = power || item.bars.unit || "", sum = 0;
+        p.step = r.step;
+        p.last = Math.max(p.last || 0, r.last || 0) || null;
+        p.error = p.error || r.error;
+        var bars = r.values.filter(function (v) { return v[1] > from && v[0] < to; }).map(function (v) {
+          sum += v[2];
+          all[v[0]] = v;
+          return { a: v[0], z: v[1], v: v[2], show: power ? v[2] * 3600 / (v[1] - v[0]) : v[2] };
+        });
+        if (!bars.length) return;
+        var f = fields.filter(function (x) { return x.unit === unit; })[0];
+        if (!f) fields.push(f = { unit: unit, of: [], lo: 0, hi: 0 });
+        bars.forEach(function (b) { b.at = item.bars.down ? -b.show : b.show; f.lo = Math.min(f.lo, b.at); f.hi = Math.max(f.hi, b.at); });
+        f.of.push({ item: item, bars: bars, sum: sum, power: power });
+      });
+      fields.forEach(function (g) {
+        var sc = History.scale(g.lo, g.hi || (g.lo ? 0 : 1)), base = p.y + p.h, mul = p.h / (sc.max - sc.min), Y = function (v) { return base - (v - sc.min) * mul; };
+        var f = { min: sc.min, mul: mul, yh: base, log: false, own: true, ground: base + sc.min * mul, ticks: [], label: g.unit, series: [] };
+        for (var v = sc.min; v <= sc.max + 1e-9; v += sc.step) f.ticks.push({ y: Y(v), text: fmtNum(Math.abs(v) < 1e-9 ? 0 : Math.abs(v), sc.step < 1 ? Math.ceil(-Math.log(sc.step) / Math.LN10 - 1e-9) : 0) });
+        g.of.forEach(function (o) {
+          var unit = o.item.bars.unit || "", s = { id: o.item.id, name: o.item.name, color: o.item.color, bar: true, unit: g.unit, info: {}, total: number(o.sum) + " " + unit, min: sc.min, mul: mul, yh: base, log: false, marks: [], pts: [] };
+          s.tell = function (b) { return number(b.show) + " " + g.unit + (o.power ? " (" + number(b.v) + " " + unit + ")" : ""); };
+          o.bars.forEach(function (b) {
+            s.marks.push({ bar: { x: X(b.a), w: X(b.z) - X(b.a), y: Y(b.at) } });
+            s.pts.push([X(b.a), Y(b.at), b, undefined, undefined, X(b.z)]);
+          });
+          f.series.push(s); p.series.push(s);
+        });
+        p.fields.push(f);
+      });
+      if (!p.step) return;
+      var known = Object.keys(all).map(function (k) { return all[k]; });
+      p.timeOf = function (sec) { var hit = known.filter(function (b) { return b[0] <= sec && sec < b[1]; })[0]; return hit ? nameOf(p.step, hit) : Plots.when(sec, true); };
+      // how far the newest values go
+      if (p.last > from && p.last < to) p.until = to - from < 1.1 * DAY && new Date((p.last - 1) * 1000).toDateString() === new Date().toDateString() ? clock(p.last) : Plots.when(p.last - 1) + (clock(p.last) === "00:00" ? "" : " " + clock(p.last));
+    }
+    return { zooms: ZOOMS, state: state, span: span, offset: offset, label: label, ticks: ticks, items: items, values: values, plot: plot };
   })();
 
   /* ---------- big chart ----------
@@ -3691,10 +3870,11 @@
       return { dev: dev, reading: reading, id: added ? dev.name + ":" + reading : reading, unit: unit, group: unit || "r:" + reading, added: added };
     }
     function open(card) {
-      var dev = plotted(card), hist = card.getAttribute("data-hist"), key = dev && dev.name + (hist ? ":" + hist : "");
+      var dev = plotted(card), bars = card.fhthBars, hist = bars ? "bars" : card.getAttribute("data-hist"), key = dev && dev.name + (hist ? ":" + hist : "");
       if (!dev || q(".fhth-bigchart", app)) return;
-      var st = card.hasAttribute("data-fixed") ? { zoom: "day", off: 0 } : { zoom: Plots.state.zoom, off: Plots.state.off };
-      var items = hist ? hist.split(",").filter(function (r) { return dev.R[r]; }).map(function (r) { return itemOf(dev, r, false); }) : [];
+      var st = bars ? { zoom: card.fhthSt.zoom, off: card.fhthSt.off } : card.hasAttribute("data-fixed") ? { zoom: "day", off: 0 } : { zoom: Plots.state.zoom, off: Plots.state.off };
+      var zooms = bars ? Bars.zooms : Plots.zooms.filter(function (z) { return !hist || SPAN[z[0]]; }), least = bars ? 2 * HOUR : MIN, most = bars ? 4 * 366 * 24 * HOUR : MAX;
+      var items = bars ? Bars.items(dev, bars) : hist ? hist.split(",").filter(function (r) { return dev.R[r]; }).map(function (r) { return itemOf(dev, r, false); }) : [];
       // plot: what FHEM drew; shown: what is painted now; win: its time; home: the time before the first zoom
       var plot = null, shown = null, win = null, home = null, turn = 0, frame = 0, wait = 0, touch = !mouse();
       var o = overlay('<div class="fhth-bigchart fhth-plotcard" role="dialog" aria-modal="true" aria-label="' + esc(dev.alias) + '"><header><h2>' + esc(dev.alias) + '</h2><button type="button" class="fhth-btn cmp">' + ic("plus", "sm") + "<span>" + esc(t("cmp")) + '</span></button><button type="button" class="fhth-iconbtn" data-close aria-label="' + esc(t("closeIt")) + '">' + ic("x", "sm") +
@@ -3704,7 +3884,7 @@
       big.fhthFill = true;
       var span = function () { return win[1] - win[0]; };
       var now = function () { return Date.now() / 1000; };
-      function standard() { var to = now() + st.off * SPAN[st.zoom] * HOUR; return [to - SPAN[st.zoom] * HOUR, to]; }
+      function standard() { if (bars) return Bars.span(st); var to = now() + st.off * SPAN[st.zoom] * HOUR; return [to - SPAN[st.zoom] * HOUR, to]; }
       function spanText(a, b) {
         var A = new Date(a * 1000), B = new Date(b * 1000), clock = function (d) { return Plots.two(d.getHours()) + ":" + Plots.two(d.getMinutes()); };
         if (b - a > 4 * 24 * HOUR) return Plots.when(a) + " – " + Plots.when(b);
@@ -3712,9 +3892,9 @@
       }
       function drawBar() {
         var atEnd = hist ? win && win[1] >= now() - 90 : !st.off && !home;
-        bar.innerHTML = '<span class="fhth-segm">' + Plots.zooms.filter(function (z) { return !hist || SPAN[z[0]]; }).map(function (z) { return '<button type="button" data-bzoom="' + z[0] + '" class="' + (!home && st.zoom === z[0] ? "on" : "") + '">' + esc(z[1].indexOf("plot") ? z[1] : t(z[1])) + "</button>"; }).join("") + '</span><span class="nav">' +
+        bar.innerHTML = '<span class="fhth-segm">' + zooms.map(function (z) { return '<button type="button" data-bzoom="' + z[0] + '" class="' + (!home && st.zoom === z[0] ? "on" : "") + '">' + esc(z[1].indexOf("plot") ? z[1] : t(z[1])) + "</button>"; }).join("") + '</span><span class="nav">' +
           (home ? '<button type="button" class="fhth-iconbtn" data-bhome title="' + esc(t("bigBack")) + '" aria-label="' + esc(t("bigBack")) + '">' + ic("rotate-ccw", "sm") + "</button>" : "") +
-          '<button type="button" class="fhth-iconbtn" data-bstep="-1" aria-label="' + esc(t("plotPrev")) + '">' + ic("chevron-left", "sm") + '</button><button type="button" class="now" data-bnow>' + esc(win && (hist || home) ? spanText(win[0], win[1]) : Plots.range(st)) + '</button><button type="button" class="fhth-iconbtn" data-bstep="1" aria-label="' + esc(t("plotNext")) + '"' + (atEnd ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span>";
+          '<button type="button" class="fhth-iconbtn" data-bstep="-1" aria-label="' + esc(t("plotPrev")) + '">' + ic("chevron-left", "sm") + '</button><button type="button" class="now" data-bnow>' + esc(bars && !home ? Bars.label(st) : win && (hist || home) ? spanText(win[0], win[1]) : Plots.range(st)) + '</button><button type="button" class="fhth-iconbtn" data-bstep="1" aria-label="' + esc(t("plotNext")) + '"' + (atEnd ? " disabled" : "") + ">" + ic("chevron-right", "sm") + "</button></span>";
         q(".cmp", big).hidden = !hist && !(plot && plot.tmul);
         big.classList.toggle("zoomed", !!home);
       }
@@ -3722,12 +3902,12 @@
         frame = 0;
         if (!o.el.isConnected || !shown) return;
         var p = shown.tmul && win ? Plots.part(shown, win[0], win[1]) : shown;
-        if (p.series.some(function (s) { return s.pts.length; })) Plots.paint(big, p); else Plots.note(big, t("plotNone"));
+        if (p.series.some(function (s) { return s.pts.length; })) Plots.paint(big, p); else Plots.note(big, p.error || t("plotNone"));
       }
       function paintSoon() { if (!frame) frame = requestAnimationFrame(paintNow); }
       function named() {
         var one = items.every(function (x) { return x.dev === dev; }) && (hist || !items.length);
-        items.forEach(function (x) { x.name = one ? readingName(x.reading) : x.dev.alias + " · " + readingName(x.reading); });
+        items.forEach(function (x) { var what = x.title || readingName(x.reading); x.name = one ? what : x.dev.alias + " · " + what; });
       }
       // a curve keeps its colour as long as it is shown
       function colored() {
@@ -3767,7 +3947,7 @@
       function reset() { home = null; if (hist) { win = standard(); settle(); } else loadPlot(); }
       /* the borders of what can be shown */
       function look(a, b) {
-        var lo = hist ? -Infinity : plot.t0, hi = hist ? now() : plot.t0 + plot.w / plot.tmul, len = Math.max(MIN, Math.min(hist ? MAX : hi - lo, b - a));
+        var lo = hist ? -Infinity : plot.t0, hi = bars ? Bars.span({ zoom: st.zoom, off: 0 })[1] : hist ? now() : plot.t0 + plot.w / plot.tmul, len = Math.max(least, Math.min(hist ? most : hi - lo, b - a));
         if (b - a !== len) { var mid = (a + b) / 2; a = mid - len / 2; }
         a = Math.max(lo, Math.min(hi - len, a));
         if (!home) home = win;
@@ -3778,7 +3958,7 @@
       }
       function step(by) {
         if (!hist && !home) { st.off = Math.min(0, st.off + by); loadPlot(); return; }
-        if (hist && !home) { st.off = by > 0 && win[1] + span() > now() ? 0 : st.off + by; win = standard(); settle(); return; }
+        if (hist && !home) { st.off = bars ? Math.min(0, st.off + by) : by > 0 && win[1] + span() > now() ? 0 : st.off + by; win = standard(); settle(); return; }
         look(win[0] + by * span(), win[1] + by * span());
         settle();
       }
@@ -3808,7 +3988,7 @@
           var two = list();
           if (pinch && two.length === 2) {
             var len = pinch.span * pinch.dist / Math.max(30, Math.abs(two[0].x - two[1].x)), d = big.fhthDraw, rel = ((two[0].x + two[1].x) / 2 - left - d.left) / d.width;
-            len = Math.max(MIN, Math.min(hist ? MAX : plot.w / plot.tmul, len));
+            len = Math.max(least, Math.min(hist ? most : plot.w / plot.tmul, len));
             look(pinch.a - rel * len, pinch.a + (1 - rel) * len);
           } else if (!pinch) big.fhthDraw.point(e);
         } else if (drag) {
@@ -5301,6 +5481,7 @@
           modCard.classList.add("plot");
         }
         modCard.appendChild(modContent);
+        if (Plots.bars(dev, modContent)) modCard.classList.add("bars");
         Plots.mount(modCard);
         // fhempy devices often bring only hidden help and scripts, others fill their part later: no card while it is empty
         var fill = function () {
