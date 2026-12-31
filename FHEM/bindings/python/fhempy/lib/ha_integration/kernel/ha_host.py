@@ -501,10 +501,6 @@ class Host:
         if entry and entry.state.value in ("setup_error", "setup_retry"):
             self.hass.config_entries.async_schedule_reload(entry_id)
 
-    async def do_part_remove(self, entry_id, part_id):
-        entries = self.hass.config_entries
-        entries.async_remove_subentry(entries.async_get_entry(entry_id), part_id)
-
     async def do_flow_init(self, entry_id=None, source=None, data=None):
         """New account/device or, with entry_id, the options of an existing one.
         source "reconfigure": what was entered when the entry was set up.
@@ -736,8 +732,13 @@ class Host:
         services = self.hass.services.async_services_for_domain(self.domain)
         return sorted(services)
 
-    async def do_remove(self, entry_id):
-        await self.hass.config_entries.async_remove(entry_id)
+    async def do_remove(self, entry_id, part_id=None):
+        """An account, or only a part of it"""
+        entries = self.hass.config_entries
+        if part_id:
+            entries.async_remove_subentry(entries.async_get_entry(entry_id), part_id)
+        else:
+            await entries.async_remove(entry_id)
         self.send_entries()
 
     async def do_reload(self, entry_id):

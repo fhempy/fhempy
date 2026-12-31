@@ -270,8 +270,8 @@ async def test_setup_dialog(hub, mocker):
     assert answer == {"dialog": form}
     add = {"entry_id": "1", "kind": "place", "part_id": None}
     assert proc.requests[-1] == ("part_init", add)
-    assert await apply({"action": "removePart", "entry": "1", "part": "p"}) == {}
-    assert proc.requests[-1] == ("part_remove", {"entry_id": "1", "part_id": "p"})
+    assert await apply({"action": "remove", "entry": "1", "part": "p"}) == {}
+    assert proc.requests[-1] == ("remove", {"entry_id": "1", "part_id": "p"})
     proc.answers["flow_step"] = process.RequestError("no answer")
     answer = await apply({"action": "step", "flow": "f1", "data": {"host": "x"}})
     assert answer == {"error": "no answer"}

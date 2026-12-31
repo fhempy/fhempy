@@ -356,6 +356,13 @@ function fhempyHa(device) {
     return messages.map(function (m) { return '<div class="hi-msg">' + m + "</div>"; }).join("") +
       dialog.fields.map(function (f) { return fieldHtml(f, ""); }).join("") + (blocked.length ? "" : next);
   }
+  // some accounts have no devices until something is added
+  function createdHtml(close) {
+    var made = data.entries.find(function (e) { return e.id === dialog.entry; });
+    var more = made && !made.parts.length ? addHtml(made, " p") : "", head = "<h3>" + esc(dialog.title || data.title) + "</h3><p>";
+    if (!more) return head + t("done") + "</p>" + close;
+    return head + t("doneAdd") + "</p>" + more + close.replace(" p\"", "\"");
+  }
   function dialogHtml() {
     var buttons = '<button type="button" class="hi-b" data-do="cancel">' + t("cancel") + "</button>";
     var close = '<button type="button" class="hi-b p" data-do="close">' + t("close") + "</button>";
@@ -369,8 +376,7 @@ function fhempyHa(device) {
     } else if (dialog.type === "external") {
       body += "<p>" + t("external") + "</p>" + buttons;
     } else if (dialog.type === "create_entry") {
-      var made = data.entries.find(function (e) { return e.id === dialog.entry; }), more = made && !made.parts.length ? addHtml(made, " p") : "";
-      body = "<h3>" + esc(dialog.title || data.title) + "</h3><p>" + t(more ? "doneAdd" : "done") + "</p>" + more + (more ? close.replace(" p\"", "\"") : close);
+      body = createdHtml(close);
     } else {
       if (TEXTS.reasons[dialog.reason]) body = "<p>" + pick(TEXTS.reasons[dialog.reason]) + "</p>";
       if (dialog.cause) body += '<div class="hi-msg">' + causeHtml() + "</div>";
@@ -391,7 +397,7 @@ function fhempyHa(device) {
     var ids = '" data-id="' + esc(e.id) + '" data-part="' + esc(part.id) + '">';
     return '<div class="hi-row hi-part"><div class="g">' + esc(part.title) + "<small>" + esc(part.kind) + '</small></div><div class="hi-acts">' +
       (part.reconfigure ? '<button type="button" class="hi-b" data-do="part' + ids + t("reconfigure") + "</button>" : "") +
-      '<button type="button" class="hi-b" data-do="removePart' + ids + t("remove") + "</button></div></div>";
+      '<button type="button" class="hi-b" data-do="remove' + ids + t("remove") + "</button></div></div>";
   }
   function partsHtml(e) {
     var add = /progress/.test(e.state) ? "" : addHtml(e);
@@ -468,7 +474,7 @@ function fhempyHa(device) {
       busy = searching = false;
       var step = dialog && dialog.step;
       if (answer.error) error = answer.error;
-      else if (!["remove", "removePart", "reload", "update"].includes(request.action)) dialog = answer.dialog || null;
+      else if (!["remove", "reload", "update"].includes(request.action)) dialog = answer.dialog || null;
       // the same step again because of an error
       if (typed && dialog && dialog.type === "form" && dialog.step === step) fhempyHaKeepTyped(dialog.fields, typed);
       typed = null;
@@ -521,7 +527,7 @@ function fhempyHa(device) {
   });
   // the second click removes it
   function remove(el, id) {
-    if (el.data("sure")) send({ action: el.attr("data-do"), entry: id, part: el.attr("data-part") });
+    if (el.data("sure")) send({ action: "remove", entry: id, part: el.attr("data-part") });
     else el.data("sure", true).text(t("removeAsk"));
   }
   var ACTIONS = {
@@ -537,8 +543,7 @@ function fhempyHa(device) {
     close: function () { dialog = null; load(); },
     update: function () { send({ action: "update" }); },
     reload: function (el, id) { send({ action: "reload", entry: id }); },
-    remove: remove,
-    removePart: remove
+    remove: remove
   };
   root.on("click", "[data-do]", function () {
     var el = $(this);

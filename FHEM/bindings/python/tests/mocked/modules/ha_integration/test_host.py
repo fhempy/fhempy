@@ -172,6 +172,7 @@ async def test_parts_of_an_account(mocker):
     entries.async_get_entry = lambda entry_id: entry
     entries.subentries = mocker.AsyncMock()
     entries.async_remove_subentry = mocker.Mock()
+    entries.async_entries = lambda domain: []
     dialog = mocker.patch.object(host, "_dialog")
     init = entries.subentries.async_init
     await host.do_part_init("1", "place")
@@ -186,7 +187,7 @@ async def test_parts_of_an_account(mocker):
         entry.state = SimpleNamespace(value=state)
         host._try_again("1")
     entries.async_schedule_reload.assert_called_once_with("1")
-    await host.do_part_remove("1", "p1")
+    await host.do_remove("1", "p1")
     entries.async_remove_subentry.assert_called_once_with(entry, "p1")
 
 
