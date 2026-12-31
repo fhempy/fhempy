@@ -37,7 +37,7 @@ UPD 2026-10-22_23:42:33 2831 www/fhempy/goodwe.png
 UPD 2026-10-22_23:42:33 3813 www/fhempy/googlecast.png
 UPD 2026-10-22_23:42:33 3888 www/fhempy/gree_climate.png
 UPD 2026-12-28_21:15:37 36843 www/fhempy/ha_catalog.json
-UPD 2026-12-31_15:37:18 32692 www/fhempy/ha_integration.js
+UPD 2026-12-31_15:52:20 32695 www/fhempy/ha_integration.js
 UPD 2026-12-28_22:11:24 25479 www/fhempy/ha_pictures.js
 UPD 2026-12-30_21:43:08 70833 www/fhempy/home_organizer.js
 UPD 2026-12-08_18:55:36 3269 www/fhempy/home_organizer_menu.js
