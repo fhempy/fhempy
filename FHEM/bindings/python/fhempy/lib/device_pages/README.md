@@ -13,9 +13,19 @@ define geraeteseiten fhempy device_pages
 1. Define the device. The pages are searched right away, this takes a few seconds up to a minute.
 2. Open the device page of `geraeteseiten` and tap a page.
 
+With [Fresh UI](../fresh_ui/README.md) the pages are in the menu and open inside of it, see below.
+
 That's all. On top are the pages which belong to devices in FHEM, with the name they have there, below everything else that was found at home. A page which is missing is added with its address (*Own address*). With ⋮ you rename or hide a page.
 
 FHEM searches again once a day. If a device gets a new address, its page keeps name and login.
+
+## In the menu of Fresh UI
+
+[ESPHome](../esphome/README.md) and [Zigbee2MQTT](../zigbee2mqtt/README.md) installed with fhempy appear in the menu of Fresh UI by themselves, right after their installation. You don't even have to define `device_pages`, that is done as well. If these modules were installed before, define `device_pages` once.
+
+Every other page is put into the menu with ⋮ and *Show in menu*, or taken out of it. ESPHome and Zigbee2MQTT are only shown in the view for professionals, pages you add to the menu yourself are always there.
+
+ESPHome and Zigbee2MQTT take over the colours of Fresh UI, light and dark too. If you choose a theme in Zigbee2MQTT or a light or dark mode in ESPHome itself, this one stays. All other pages look as usual.
 
 ## Away from home
 
@@ -52,6 +62,7 @@ Such pages can still be opened directly with the symbol on the top right, at hom
 | `set <name> search` | search now |
 | `set <name> add <url> [name]` | add a page, e.g. `192.168.1.20` or `https://nas:5001` |
 | `set <name> remove <url>` | remove a page and what is stored for it |
+| `set <name> known` | take over the pages of ESPHome and Zigbee2MQTT now, these modules do that by themselves |
 | `get <name> pages` | all pages as JSON |
 
 ## Attributes
@@ -65,6 +76,7 @@ Such pages can still be opened directly with the symbol on the top right, at hom
 
 - `state`: `searching` or the number of pages
 - `pages`: number of pages
+- `menu_pages`: pages in the menu of Fresh UI as JSON
 
 ## How it works
 

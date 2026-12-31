@@ -24,6 +24,13 @@ Wait a few minutes for the installation to finish. There are some readings which
 
 The reading "installation" is going to be set to "successful" when finished.
 
+### Web page
+
+With [Fresh UI](../fresh_ui/README.md), *Zigbee2MQTT* appears in the menu as soon as the
+installation is finished. The page opens inside FHEM, away from home too
+([device_pages](../device_pages/README.md)). Without Fresh UI a weblink is created.
+Port and path are taken from `frontend` in `configuration.yaml`.
+
 ### Configuration
 
 A new installation gets a `FHEM-ROOT-DIRECTORY/.fhempy/zigbee2mqtt/data/configuration.yaml`

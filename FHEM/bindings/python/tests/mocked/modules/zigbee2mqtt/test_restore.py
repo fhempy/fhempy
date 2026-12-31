@@ -161,3 +161,46 @@ async def test_install_writes_default_configuration(mocker, tmp_path, monkeypatc
 
     conf = (tmp_path / ".fhempy/zigbee2mqtt/data/configuration.yaml").read_text()
     assert "base_topic: zigbee2mqtt" in conf
+
+
+@pytest.mark.parametrize(
+    "text,port,path,enabled",
+    [
+        ("", 8080, "/", True),
+        ("frontend:\n  enabled: true\n", 8080, "/", True),
+        (
+            "mqtt:\n  port: 1\nfrontend:\n  # page\n  port: 8099\n"
+            "  base_url: '/z2m'\nserial:\n  port: /dev/ttyUSB0\n",
+            8099,
+            "/z2m/",
+            True,
+        ),
+        ("frontend:\n  enabled: false\n", 8080, "/", False),
+        ("frontend: true\nserial:\n  port: 9\n", 8080, "/", True),
+        ("frontend: false\n", 8080, "/", False),
+    ],
+)
+def test_read_frontend(tmp_path, text, port, path, enabled):
+    from fhempy.lib.zigbee2mqtt import zigbee2mqtt as z2m_module
+
+    conf = tmp_path / "configuration.yaml"
+    conf.write_text(text)
+    wanted = {"enabled": enabled, "port": port, "path": path}
+    assert z2m_module.read_frontend(conf) == wanted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "shown,installed", [(True, True), (False, True), (False, False)]
+)
+async def test_page_or_weblink(mocker, tmp_path, monkeypatch, shown, installed):
+    monkeypatch.chdir(tmp_path)
+    device, _ = await create_device(mocker)
+    from fhempy.lib.zigbee2mqtt import zigbee2mqtt as z2m_module
+
+    show = mocker.patch.object(z2m_module.web_ui, "show", return_value=shown)
+    mocker.patch("fhempy.lib.fhem.checkIfDeviceExists", return_value=False)
+    weblink = mocker.patch.object(device, "create_weblink", mocker.AsyncMock())
+    await device.show_page(installed)
+    show.assert_awaited_once_with(device.hash, 8080, "/", create=installed)
+    assert weblink.await_count == int(installed and not shown)

@@ -27,6 +27,7 @@ from . import discover, proxy, store, tunnel
 FIRST_SEARCH = 30
 SEARCH_INTERVAL = 24 * 3600
 SAVE_DELAY = 3
+MENU_FIELDS = ("id", "name", "module", "device")
 # pages which were found and are gone for so long are removed
 FORGET_AFTER = 30 * 24 * 3600
 
@@ -78,6 +79,10 @@ class device_pages(generic.FhemModule):
         await self.set_set_config(
             {
                 "search": {"help": "Search for web pages now."},
+                "known": {
+                    "help": "Take over the pages of ESPHome and Zigbee2MQTT "
+                    "(used by these modules).",
+                },
                 "add": {
                     "args": ["url", "name"],
                     "params": {"name": {"optional": True, "default": ""}},
@@ -97,7 +102,8 @@ class device_pages(generic.FhemModule):
             {
                 "pages": {"args": [], "help": "All web pages as JSON."},
                 "open": {
-                    "args": ["id"],
+                    "args": ["id", "look"],
+                    "params": {"look": {"optional": True, "default": ""}},
                     "help": "Secret address of a page in FHEMWEB (used by the page).",
                 },
                 "page": {"args": [], "help": "The page (used by FHEMWEB)."},
@@ -197,10 +203,15 @@ class device_pages(generic.FhemModule):
 
     async def update_state(self):
         shown = [p for p in self.pages.values() if not p.get("hidden")]
-        state = "searching" if self._searching else f"{len(shown)} pages"
+        state = f"{len(shown)} page{'' if len(shown) == 1 else 's'}"
+        if self._searching:
+            state = "searching"
         await fhem.readingsBeginUpdate(self.hash)
         await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
         await fhem.readingsBulkUpdateIfChanged(self.hash, "pages", len(shown))
+        # Fresh UI puts these pages into its menu
+        menu = [{k: p[k] for k in MENU_FIELDS} for p in self.view() if p["menu"]]
+        await fhem.readingsBulkUpdateIfChanged(self.hash, "menu_pages", dumps(menu))
         await fhem.readingsEndUpdate(self.hash, 1)
 
     # --- search -------------------------------------------------------------
@@ -224,6 +235,7 @@ class device_pages(generic.FhemModule):
             search = discover.Search(
                 self.hash, self.logger, self._attr_search_network != "off"
             )
+            self.merge(await search.known(), complete=False)
             self.merge(await search.run())
             self._last_error = ""
         except Exception as err:
@@ -235,7 +247,8 @@ class device_pages(generic.FhemModule):
         await self.save()
         await self.update_state()
 
-    def merge(self, found):
+    def merge(self, found, complete=True):
+        """complete: pages which are not in found don't answer"""
         now = time.time()
         for new in found:
             key = store.page_id(new["url"])
@@ -244,10 +257,12 @@ class device_pages(generic.FhemModule):
                 self.pages[key] = old = {"url": new["url"], "path": new["path"]}
             elif not old.get("own"):
                 old["path"] = new["path"]
-            for field in ("name", "device", "alias", "room"):
+            for field in ("name", "device", "alias", "room", "module"):
                 old[field] = new[field]
             old["seen"] = now
             old["online"] = True
+        if not complete:
+            return
         urls = {new["url"] for new in found}
         missing = {k: p for k, p in self.pages.items() if p["url"] not in urls}
         for key, page in missing.items():
@@ -277,6 +292,12 @@ class device_pages(generic.FhemModule):
 
     def set_search(self, hash, params):
         self.start_search()
+
+    async def set_known(self, hash, params):
+        search = discover.Search(self.hash, self.logger)
+        self.merge(await search.known(), complete=False)
+        await self.save()
+        await self.update_state()
 
     async def set_add(self, hash, params):
         try:
@@ -345,10 +366,7 @@ class device_pages(generic.FhemModule):
         return [
             {
                 "id": key,
-                "name": p.get("title")
-                or p.get("alias")
-                or p.get("device")
-                or p["name"],
+                "name": page_title(p),
                 "about": p["name"],
                 "url": p["url"] + p.get("path", "/"),
                 "device": p.get("device", ""),
@@ -356,6 +374,8 @@ class device_pages(generic.FhemModule):
                 "hidden": bool(p.get("hidden")),
                 "own": bool(p.get("own")),
                 "login": bool(p.get("login")),
+                "module": p.get("module", ""),
+                "menu": not p.get("hidden") and p.get("menu", bool(p.get("module"))),
             }
             for key, p in self.pages.items()
         ]
@@ -380,8 +400,15 @@ class device_pages(generic.FhemModule):
         page = self.pages.get(params.get("id", ""))
         if page is None:
             return dumps({"error": "This page doesn't exist any more"})
+        look = params.get("look") and decode(params["look"])
         return dumps(
-            {"prefix": self.proxy.open(params["id"]), "path": page.get("path", "/")}
+            {
+                "prefix": self.proxy.open(params["id"], look),
+                "path": page.get("path", "/"),
+                "url": page["url"] + page.get("path", "/"),
+                "name": page_title(page),
+                "lang": self.proxy.language,
+            }
         )
 
     async def set_apply(self, hash, params):
@@ -423,6 +450,8 @@ class device_pages(generic.FhemModule):
             self.proxy.close_page(key)
         elif action == "rename":
             page["title"] = str(data.get("name", "")).strip()[:80]
+        elif action == "menu":
+            page["menu"] = bool(data.get("menu"))
         elif action == "hide":
             page["hidden"] = bool(data.get("hidden"))
         else:
@@ -436,6 +465,11 @@ class device_pages(generic.FhemModule):
         if rid not in self._replies:
             return dumps({"pending": True})
         return self._replies.pop(rid)
+
+
+def page_title(page):
+    device = "" if page.get("module") else page.get("device")
+    return page.get("title") or page.get("alias") or device or page["name"]
 
 
 def data_path(name):

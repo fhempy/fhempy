@@ -2,6 +2,109 @@
    a tap opens it inside FHEM. The page runs isolated in a frame, FHEMWEB passes
    it on, so it works away from home too. */
 /* global fhempyPageApi, FW_cmd, FW_root, $ */
+/* One page in its frame inside of host, used by the list and by Fresh UI.
+   on.info(page): name and address, on.path: start there instead of its start
+   page, on.path is kept up to date. */
+function fhempyDevicePage(device, id, host, on) {
+  "use strict";
+  // ping of an open page (ms), its session ends after 30 minutes without one
+  var PING = 5 * 60000, SLOW = 20000;
+  var TEXTS = {
+    loading: ["Lädt …", "Loading …"],
+    slow: ["Das dauert ungewöhnlich lange. Manche Seiten laufen nicht in FHEM, zu Hause kannst du sie direkt öffnen.",
+      "This takes unusually long. Some pages don't work inside FHEM, at home you can open them directly."]
+  };
+  var api = fhempyPageApi(device), html = document.documentElement;
+  var prefix = "", ended = false, slow = 0, sent = "", told = false;
+  var wait = document.createElement("div"), frame = document.createElement("iframe");
+
+  function t(key) { return TEXTS[key][api.lang === "DE" ? 0 : 1]; }
+  // the colours of Fresh UI, null in the classic look
+  function look() {
+    if (!html.classList.contains("fhth")) return null;
+    var css = getComputedStyle(html), colors = {}, names = { ground: "--bg", surface: "--surface", raised: "--surface-3", text: "--text", muted: "--muted", line: "--border",
+      accent: "--accent", onaccent: "--on-accent", error: "--md-error", onerror: "--md-on-error", ok: "--ok" };
+    Object.keys(names).forEach(function (key) { colors[key] = css.getPropertyValue(names[key]).trim(); });
+    return { dark: html.classList.contains("fhth-dark"), colors: colors };
+  }
+  function relook() {
+    var now = look(), text = JSON.stringify(now);
+    if (!now || text === sent) return;
+    sent = text;
+    paint(now);
+    if (!prefix) return;
+    fetch(prefix + "/__fhempy/look", { method: "POST", body: text }).catch(function () { /* offline */ });
+    frame.contentWindow.postMessage({ fhempyLook: now }, "*");
+  }
+  function paint(now) { frame.style.colorScheme = now ? now.dark ? "dark" : "light" : ""; }
+  function b64(text) { return btoa(unescape(encodeURIComponent(text))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""); }
+  function start() {
+    var now = look();
+    sent = JSON.stringify(now);
+    paint(now);
+    clearTimeout(slow);
+    slow = setTimeout(function () { wait.textContent = t("slow"); }, SLOW);
+    api.call("get " + device + " open " + id + (now ? " " + b64(sent) : ""), function (res) {
+      if (ended) return;
+      if (res.lang) api.lang = res.lang;
+      if (res.error) { clearTimeout(slow); wait.textContent = res.error; host.appendChild(wait); return; }
+      if (!told && on.info) on.info(res);
+      told = true;
+      prefix = res.prefix;
+      frame.src = prefix + (on.path || res.path);
+    });
+  }
+  function loaded() {
+    clearTimeout(slow);
+    wait.remove();
+  }
+  // fhempy was restarted or the computer slept: the session is gone
+  function ping() {
+    if (!prefix) return;
+    fetch(prefix + "/__fhempy/ping").then(function (answer) { if (answer.status === 404 && !ended) start(); }, function () { /* offline */ });
+  }
+  function onMessage(event) {
+    if (event.source !== frame.contentWindow || !event.data) return;
+    var path = String(event.data.path || "");
+    if (!path.startsWith("/")) return;
+    if (event.data.fhempyPage === "loaded") {
+      on.path = path;
+      loaded();
+    } else if (event.data.fhempyPage === "lost" && prefix) {
+      // the page left its address, see tunnel.py
+      frame.src = prefix + path;
+    }
+  }
+  function end() {
+    ended = true;
+    clearTimeout(slow);
+    clearInterval(timer);
+    watch.disconnect();
+    window.removeEventListener("message", onMessage);
+    window.removeEventListener("focus", ping);
+    frame.remove();
+    wait.remove();
+  }
+
+  wait.className = "dp-wait";
+  wait.setAttribute("role", "status");
+  wait.textContent = t("loading");
+  frame.className = "dp-frame";
+  // without allow-same-origin: the page can't reach FHEM
+  frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads");
+  frame.setAttribute("allow", "fullscreen; clipboard-write");
+  frame.addEventListener("load", function () { if (prefix) loaded(); });
+  host.append(frame, wait);
+  window.addEventListener("message", onMessage);
+  window.addEventListener("focus", ping);
+  // Fresh UI shows another page: this one ends. It also tells a new look.
+  var watch = new MutationObserver(function () { if (host.isConnected) relook(); else end(); });
+  watch.observe(html, { attributes: true, attributeFilter: ["class", "style"] });
+  if (document.getElementById("fhth")) watch.observe(document.getElementById("fhth"), { childList: true, subtree: true });
+  var timer = setInterval(ping, PING);
+  start();
+  return { reload: start, end: end };
+}
 function fhempyDevicePages(device) {
   "use strict";
   // every text as [German, English]
@@ -34,12 +137,11 @@ function fhempyDevicePages(device) {
     forgotten: ["Vergessen. Die Seite startet beim nächsten Öffnen frisch.", "Forgotten. The page starts fresh the next time."],
     close: ["Schließen", "Close"],
     loading: ["Lädt …", "Loading …"],
-    slow: ["Das dauert ungewöhnlich lange. Manche Seiten laufen nicht in FHEM, zu Hause kannst du sie direkt öffnen.",
-      "This takes unusually long. Some pages don't work inside FHEM, at home you can open them directly."],
+    menuOn: ["Im Menü zeigen", "Show in the menu"],
+    menuOff: ["Aus dem Menü nehmen", "Remove from the menu"],
     problem: ["Die letzte Suche ist fehlgeschlagen:", "The last search failed:"]
   };
-  // ping of an open page (ms), its session ends after 30 minutes without one
-  var PING = 5 * 60000, SLOW = 20000, POLL = 3000;
+  var POLL = 3000, fresh = document.documentElement.classList.contains("fhth");
   var api = fhempyPageApi(device), root = $("#fhempyDevicePages");
   var pages = [], filter = "", searching = false, problem = "", view = null, showHidden = false;
 
@@ -125,7 +227,7 @@ function fhempyDevicePages(device) {
     root.find("[data-search]").prop("disabled", searching);
   }
   function draw() {
-    root.toggleClass("dp-fresh", !!document.querySelector(".fhth-modpage"));
+    root.toggleClass("dp-fresh", fresh);
     root.html("<h2>" + esc(t("title")) + "</h2><p>" + esc(t("intro")) + "</p>" +
       '<div class="dp-bar"><input class="dp-in" type="search" data-filter="1" placeholder="' + esc(t("filter")) + '" aria-label="' + esc(t("filter")) + '">' +
       '<button type="button" class="dp-b" data-search="1">' + esc(t("search")) + "</button></div>" +
@@ -166,6 +268,7 @@ function fhempyDevicePages(device) {
     var box = $('<div class="dp-sheet" role="dialog" aria-modal="true"><form><b style="font-size:18px">' + esc(p.name) + "</b><small>" + esc(p.url) +
       '</small><label>' + esc(t("name")) + '<input class="dp-in" name="name" value="' + esc(p.name) + '"></label>' +
       '<button class="dp-b p">' + esc(t("save")) + "</button>" +
+      (fresh && !p.hidden ? '<button type="button" class="dp-b" data-do="menu">' + esc(t(p.menu ? "menuOff" : "menuOn")) + "</button>" : "") +
       '<button type="button" class="dp-b" data-do="hide">' + esc(t(p.hidden ? "show" : "hide")) + "</button>" +
       '<button type="button" class="dp-b" data-do="forget">' + esc(t("forget")) + "</button>" +
       (p.own ? '<button type="button" class="dp-b" data-do="remove">' + esc(t("remove")) + "</button>" : "") +
@@ -182,6 +285,7 @@ function fhempyDevicePages(device) {
       var what = $(this).data("do");
       if (what === "close") close();
       else if (what === "hide") change({ action: "hide", id: p.id, hidden: !p.hidden }, close);
+      else if (what === "menu") change({ action: "menu", id: p.id, menu: !p.menu }, close);
       else if (what === "remove") change({ action: "remove", id: p.id }, close);
       else change({ action: "forget", id: p.id }, function () { box.find("[data-do=forget]").text(t("forgotten")).prop("disabled", true); box.find("[data-do=close]").trigger("focus"); });
     });
@@ -189,50 +293,21 @@ function fhempyDevicePages(device) {
 
   // --- opened page ----------------------------------------------------------
   function icon(path) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>'; }
-  function open(p, path) {
+  function open(p) {
     close();
     var box = $('<div class="dp-view" role="dialog" aria-modal="true" aria-label="' + esc(p.name) + '"><div class="dp-head">' +
       '<button type="button" data-do="back" aria-label="' + esc(t("back")) + '">' + icon("M15 5l-7 7 7 7") + "</button><b>" + esc(p.name) + "</b>" +
       '<button type="button" data-do="reload" title="' + esc(t("reload")) + '" aria-label="' + esc(t("reload")) + '">' + icon("M20 11a8 8 0 1 0-2 6M20 5v6h-6") + "</button>" +
-      '<a href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(t("direct")) + '" aria-label="' + esc(t("direct")) + '">' + icon("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6") + "</a>" +
-      '</div><div class="dp-wait" role="status">' + esc(t("loading")) + "</div></div>").appendTo("body");
-    var frame = document.createElement("iframe");
-    frame.className = "dp-frame";
-    frame.title = p.name;
-    // without allow-same-origin: the page can't reach FHEM
-    frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads");
-    frame.setAttribute("allow", "fullscreen; clipboard-write");
-    view = { id: p.id, box: box, frame: frame, prefix: "", path: path || "" };
-    view.slow = setTimeout(function () { box.find(".dp-wait").text(t("slow")); }, SLOW);
-    frame.addEventListener("load", function () { if (view?.frame === frame && view.prefix) loaded(); });
-    box[0].appendChild(frame);
+      '<a href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(t("direct")) + '" aria-label="' + esc(t("direct")) + '">' + icon("M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5") + "</a>" +
+      "</div></div>").appendTo("body");
+    var page = fhempyDevicePage(device, p.id, box[0], {});
+    view = { id: p.id, box: box, page: page };
     box.find("[data-do=back]").on("click", leave).trigger("focus");
-    box.find("[data-do=reload]").on("click", start);
-    view.ping = setInterval(ping, PING);
-    start();
-  }
-  function loaded() {
-    clearTimeout(view.slow);
-    view.box.find(".dp-wait").remove();
-  }
-  function start() {
-    var mine = view;
-    api.call("get " + device + " open " + mine.id, function (res) {
-      if (view !== mine) return;
-      if (res.error) { view.box.find(".dp-wait").text(res.error); return; }
-      view.prefix = res.prefix;
-      view.frame.src = res.prefix + (view.path || res.path);
-    });
-  }
-  // fhempy was restarted or the computer slept: the session is gone
-  function ping() {
-    if (!view?.prefix) return;
-    fetch(view.prefix + "/__fhempy/ping").then(function (answer) { if (answer.status === 404 && view) start(); }, function () { /* offline */ });
+    box.find("[data-do=reload]").on("click", page.reload);
   }
   function close() {
     if (!view) return;
-    clearTimeout(view.slow);
-    clearInterval(view.ping);
+    view.page.end();
     view.box.remove();
     view = null;
   }
@@ -240,18 +315,6 @@ function fhempyDevicePages(device) {
   function leave() {
     history.replaceState(null, "", location.pathname + location.search);
     close();
-  }
-  function onMessage(event) {
-    if (!view || event.source !== view.frame.contentWindow || !event.data) return;
-    var path = String(event.data.path || "");
-    if (!path.startsWith("/")) return;
-    if (event.data.fhempyPage === "loaded") {
-      view.path = path;
-      loaded();
-    } else if (event.data.fhempyPage === "lost" && view.prefix) {
-      // the page left its address, see tunnel.py
-      view.frame.src = view.prefix + path;
-    }
   }
   // #page=<id> in the address: back closes the page, reload opens it again
   function wanted() { return (/[#&]page=([0-9a-f]+)/.exec(location.hash) || [])[1]; }
@@ -265,7 +328,13 @@ function fhempyDevicePages(device) {
   css();
   root.html('<p class="dp-note">' + esc(t("loading")) + "</p>");
   root.on("click", "[data-open]", function () {
-    history.pushState(null, "", "#page=" + $(this).data("open"));
+    var id = $(this).data("open");
+    if (fresh) {
+      // the menu stays, Fresh UI follows its own links without a new page
+      $("<a>").attr("href", FW_root + "#fresh-web/" + device + "/" + id).appendTo(root)[0].click();
+      return;
+    }
+    history.pushState(null, "", "#page=" + id);
     follow();
   });
   root.on("click", "[data-more]", function () { settings(find(String($(this).data("more")))); });
@@ -283,8 +352,6 @@ function fhempyDevicePages(device) {
     change({ action: "add", url: url }, function () { input.val(""); });
   });
   // the page of the classic look is drawn once, Fresh UI draws it again
-  $(window).off(".fhempyDevicePages").on("popstate.fhempyDevicePages", follow)
-    .on("focus.fhempyDevicePages", ping)
-    .on("message.fhempyDevicePages", function (e) { onMessage(e.originalEvent); });
+  $(window).off(".fhempyDevicePages").on("popstate.fhempyDevicePages", follow);
   load(function () { if (wanted()) follow(); });
 }

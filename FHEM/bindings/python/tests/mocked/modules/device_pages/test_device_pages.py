@@ -349,6 +349,42 @@ async def test_device_is_off(changes):
             async with client.get(base + "/") as answer:
                 assert answer.status == 502
                 assert "Lamp can&#x27;t be reached" in await answer.text()
+                # right after an installation the page still starts
+                assert answer.headers["Refresh"] == str(proxy.RETRY)
+            async with client.post(base + "/", data="x") as answer:
+                assert answer.status == 502 and "Refresh" not in answer.headers
+        finally:
+            await prox.stop()
+
+
+@pytest.mark.asyncio
+async def test_look_of_fresh_ui(changes):
+    colors = dict.fromkeys(
+        ("ground", "text", "surface", "line", "accent", "onaccent"), "#112233"
+    )
+    look = {"dark": True, "colors": {**colors, "ok": "red}</style>", "x y": "#fff"}}
+    assert proxy.clean_look(look) == {"dark": True, "colors": colors}
+    for wrong in (None, "", [], {}, {"colors": 1}):
+        assert proxy.clean_look(wrong) is None
+    async with Device() as device, aiohttp.ClientSession() as client:
+        prox, _ = await start(device, changes)
+        base = f"http://127.0.0.1:{prox.port}" + prox.open("p1", look)
+        try:
+            async with client.get(base + "/") as answer:
+                assert '"look": {"dark": true' in await answer.text()
+            look["dark"] = False
+            async with client.post(
+                base + "/__fhempy/look", data=json.dumps(look)
+            ) as answer:
+                assert answer.status == 204
+            html = {"Accept": "text/html"}
+            async with client.get(base + "/secret", headers=html) as answer:
+                text = await answer.text()
+                assert "color-scheme:light" in text and "background:#112233" in text
+            async with client.post(base + "/__fhempy/look", data="{") as answer:
+                assert answer.status == 204
+            async with client.get(base + "/") as answer:
+                assert '"look": null' in await answer.text()
         finally:
             await prox.stop()
 
@@ -358,12 +394,13 @@ async def test_device_is_off(changes):
 
 def test_known_devices():
     rows = [
-        ["lamp", "Lamp", "Kitchen", 2, "http://192.168.1.5"],
-        ["lamp_state", "", "", 1, "192.168.1.5"],
-        ["esp", "ESPHome", "", 3, "http://192.168.1.2:6052"],
-        ["weather", "", "", 2, "https://api.example.com"],
-        ["me", "", "", 2, "127.0.0.1:1234"],
-        *[["router", "", "", 1, f"192.168.1.{i}"] for i in range(20, 30)],
+        ["lamp", "Lamp", "Kitchen", 2, "http://192.168.1.5", ""],
+        ["lamp_state", "", "", 1, "192.168.1.5", ""],
+        ["esp", "ESPHome", "", 3, "http://192.168.1.2:6052", ""],
+        ["z2m", "", "", 4, "http://192.168.1.2:8080/z2m/", "zigbee2mqtt"],
+        ["weather", "", "", 2, "https://api.example.com", ""],
+        ["me", "", "", 2, "127.0.0.1:1234", ""],
+        *[["router", "", "", 1, f"192.168.1.{i}", ""] for i in range(20, 30)],
     ]
     devices, addresses = discover.known_devices(rows)
     assert devices[("192.168.1.5", None)]["name"] == "lamp"
@@ -372,7 +409,20 @@ def test_known_devices():
         ("http", "192.168.1.5", None),
         (None, "192.168.1.5", None),
         ("http", "192.168.1.2", 6052),
+        ("http", "192.168.1.2", 8080),
     }
+    # only the page a module told, not every address of a fhempy device
+    assert discover.module_pages(devices, addresses) == [
+        {
+            "url": "http://192.168.1.2:8080",
+            "path": "/z2m/",
+            "name": "Zigbee2MQTT",
+            "device": "z2m",
+            "alias": "",
+            "room": "",
+            "module": "zigbee2mqtt",
+        }
+    ]
 
 
 def test_refresh():
@@ -460,9 +510,11 @@ async def test_module(mocker, tmp_path, monkeypatch):
             "device": "lamp",
             "alias": "Lamp",
             "room": "Kitchen",
+            "module": "",
         }
     ]
     mocker.patch.object(discover.Search, "run", return_value=found)
+    known = mocker.patch.object(discover.Search, "known", return_value=[])
 
     def command(data):
         text = base64.urlsafe_b64encode(json.dumps(data).encode()).decode()
@@ -498,6 +550,26 @@ async def test_module(mocker, tmp_path, monkeypatch):
     await apply(action="hide", id=page["id"], hidden=True)
     await dev.start_search()
     assert dev.view()[0]["hidden"] and dev.view()[0]["name"] == "Desk"
+
+    # the page of a fhempy module comes into the menu, others only if wanted
+    def menu():
+        return [p["name"] for p in json.loads(mock_fhem.readings["dp"]["menu_pages"])]
+
+    assert menu() == []
+    esphome = {**found[0], "url": "http://192.168.1.2:6052", "name": "ESPHome"}
+    esphome.update(device="esp", alias="", module="esphome")
+    known.return_value = [esphome]
+    await dev.set_known(hash, {})
+    assert menu() == ["ESPHome"]
+    # the others are not offline because of that
+    assert dev.pages[page["id"]]["online"]
+    await apply(action="hide", id=page["id"], hidden=False)
+    await apply(action="menu", id=page["id"], menu=True)
+    assert menu() == ["Desk", "ESPHome"]
+    (own,) = [p["id"] for p in dev.view() if p["module"]]
+    await apply(action="menu", id=own, menu=False)
+    await dev.set_known(hash, {})
+    assert menu() == ["Desk"]
 
     # nobody else may read the file, the password is encrypted
     path = tmp_path / ".fhempy" / "device_pages" / "dp.json"

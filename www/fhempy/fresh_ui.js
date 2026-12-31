@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "a4f8f8861b"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "407f1e47c4";
+  var CSS_HASH = "bf1b6a2979";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -203,6 +203,8 @@
   }, 4000);
 
   var ICONS = {
+    "globe": "M323-111.5Q250-143 196-197t-85-127.5Q80-398 80-482t31-156.5Q142-711 196-765t127-84.5Q396-880 480-880t157 30.5Q710-819 764-765t85 126.5Q880-566 880-482t-31 157.5Q818-251 764-197t-127 85.5Q564-80 480-80t-157-31.5ZM480-138q35-36 58.5-82.5T577-331H384q14 60 37.5 108t58.5 85Zm-85-12q-25-38-43-82t-30-99H172q38 71 88 111.5T395-150Zm171-1q72-23 129.5-69T788-331H639q-13 54-30.5 98T566-151ZM152-391h159q-3-27-3.5-48.5T307-482q0-25 1-44.5t4-43.5H152q-7 24-9.5 43t-2.5 45q0 26 2.5 46.5T152-391Zm221 0h215q4-31 5-50.5t1-40.5q0-20-1-38.5t-5-49.5H373q-4 31-5 49.5t-1 38.5q0 21 1 40.5t5 50.5Zm275 0h160q7-24 9.5-44.5T820-482q0-26-2.5-45t-9.5-43H649q3 35 4 53.5t1 34.5q0 22-1.5 41.5T648-391Zm-10-239h150q-33-69-90.5-115T565-810q25 37 42.5 80T638-630Zm-254 0h194q-11-53-37-102.5T480-820q-32 27-54 71t-42 119Zm-212 0h151q11-54 28-96.5t43-82.5q-75 19-131 64t-91 115Z",
+    "zigbee": "M153-73q-33-33-33-81t33.25-81q33.25-33 80.75-33 14 0 24.5 2.5T280-258l85-106q-19-23-29-52.5t-5-61.5l-121-41q-15 25-39.5 39T114-466q-47.5 0-80.75-33.25T0-580q0-47.5 33.25-80.75T114-694q47.5 0 80.75 33.25T228-580v4l122 42q18-32 43.5-49t56.5-24v-129q-39-11-61.5-43T366-846q0-47.5 33-80.75T480-960q48 0 81 33.25T594-846q0 35-23 67t-61 43v129q31 7 57 24t44 49l121-42v-4q0-47.5 33.25-80.75T846-694q47.5 0 80.75 33T960-580q0 48-33.25 81T846-466q-32 0-57-14t-39-39l-121 41q5 32-4.5 61.5T595-364l85 106q11-5 21.5-7.5t24.06-2.5Q774-268 807-235t33 81q0 48-33 81t-81 33q-48 0-81-33.25T612-154q0-20 5.5-36t15.5-31l-85-106q-32.13 17-68.56 17Q443-310 411-327l-84 107q10 15 15.5 30.5T348-154q0 47.5-33 80.75T234-40q-48 0-81-33Zm-38.96-453q22.96 0 38.46-15.54 15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5Q91-634 75.5-618.46 60-602.93 60-579.96 60-557 75.54-541.5q15.53 15.5 38.5 15.5ZM272.5-115.54q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54Zm246-692q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54ZM480.5-370q37.5 0 63.5-26.5t26-64q0-37.5-26.1-63.5T480-550q-37 0-63.5 26.1T390-460q0 37 26.5 63.5t64 26.5Zm284 254.46q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54Zm120-426q15.5-15.53 15.5-38.5 0-22.96-15.54-38.46-15.53-15.5-38.5-15.5-22.96 0-38.46 15.54-15.5 15.53-15.5 38.5 0 22.96 15.54 38.46 15.53 15.5 38.5 15.5 22.96 0 38.46-15.54ZM480-846ZM114-580Zm366 120Zm366-120ZM234-154Zm492 0Z",
     "corner-down-right": "M535-163q0-12 9-21l141-141H260q-24.75 0-42.37-17.63Q200-360.25 200-385v-385q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v385h426L546-525q-9-9-9-21.5t8.61-21.5q9.39-9 21.39-9.5t21 8.5l191 191q5 5 7 10.13 2 5.14 2 11 0 5.87-2 10.87-2 5-7 10L587-142q-9.07 9-21.53 9-12.47 0-21.47-9-9-9-9-21Z",
     "arrow-right": "M686-450H190q-13 0-21.5-8.5T160-480q0-13 8.5-21.5T190-510h496L459-737q-9-9-9-21t9-21q9-9 21-9t21 9l278 278q5 5 7 10t2 11q0 6-2 11t-7 10L501-181q-9 9-21 9t-21-9q-9-9-9-21t9-21l227-227Z",
     "checklist": "m222-299 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-235q-9 9-21 9t-21-9L101-335q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm0-320 158-158q9-9 21-8.5t21.39 9.5q8.61 9 8.61 21t-9 21L243-555q-9 9-21 9t-21-9L101-655q-9-9-9-21t9-21q9-9 21-8.5t21 8.5l79 78Zm328 329q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Zm0-320q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h300q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H550Z",
@@ -321,7 +323,7 @@
       kinds: { light: "Licht", dimmer: "Dimmer", blind: "Rollo", thermostat: "Thermostat", "switch": "Schalter", outlet: "Steckdose", contact: "Tür- oder Fensterkontakt", window: "Fensterkontakt", sensor: "Sensor", lock: "Schloss", speaker: "Lautsprecher", media: "Medien", motion: "Bewegungsmelder", presence: "Anwesenheit", fan: "Lüfter" },
       readNames: { temperature: "Temperatur", "measured-temp": "Temperatur", humidity: "Luftfeuchte", co2: "CO₂", power: "Leistung", luminance: "Helligkeit", illuminance: "Helligkeit", energy: "Energie", pressure: "Luftdruck", battery: "Batterie" },
       home: "Zuhause", devices: "Geräte", device: "Gerät", searchTab: "Suche", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
-      favorites: "Favoriten", rooms: "Räume", system: "System", allDevices: "Alle Geräte", automations: "Automationen",
+      favorites: "Favoriten", rooms: "Räume", system: "System", allDevices: "Alle Geräte", webPages: "Geräteseiten", webDirect: "Direkt öffnen (nur zu Hause)", automations: "Automationen",
       events: "Ereignisse & Log", charts: "Diagramme", settings: "Einstellungen", more: "Mehr", log: "Log",
       pageUp: "Nach oben verschieben", pageDown: "Nach unten zu System", pageHold: "Lange drücken zum Verschieben",
       addDevice: "Gerät hinzufügen", save: "Änderungen speichern", copied: "Kopiert", copyFailed: "Kopieren nicht möglich, bitte markieren und Strg+C drücken", moreRooms: "Weitere", pages: "Seiten",
@@ -435,7 +437,7 @@
       kinds: { light: "Light", dimmer: "Dimmer", blind: "Blind", thermostat: "Thermostat", "switch": "Switch", outlet: "Outlet", contact: "Door or window contact", window: "Window contact", sensor: "Sensor", lock: "Lock", speaker: "Speaker", media: "Media", motion: "Motion sensor", presence: "Presence", fan: "Fan" },
       readNames: { temperature: "Temperature", "measured-temp": "Temperature", humidity: "Humidity", co2: "CO₂", power: "Power", luminance: "Brightness", illuminance: "Brightness", energy: "Energy", pressure: "Air pressure", battery: "Battery" },
       home: "Home", devices: "devices", device: "Device", searchTab: "Search", search: "Search, command …", start: "Start", overview: "Overview",
-      favorites: "Favorites", rooms: "Rooms", system: "System", allDevices: "All devices", automations: "Automations",
+      favorites: "Favorites", rooms: "Rooms", system: "System", allDevices: "All devices", webPages: "Device pages", webDirect: "Open directly (only at home)", automations: "Automations",
       events: "Events & log", charts: "Charts", settings: "Settings", more: "More", log: "Log",
       pageUp: "Move to the top", pageDown: "Move down to System", pageHold: "Press and hold to move",
       addDevice: "Add device", save: "Save changes", copied: "Copied", copyFailed: "Copying is not possible, please select the text and press Ctrl+C", moreRooms: "More", pages: "Pages",
@@ -909,6 +911,7 @@
   /* the readings behind the quick commands: is the switch on? */
   function webReadings(A) { return String(A.webCmd || "").split(":").map(function (c) { return c.trim().split(" ")[0]; }).filter(function (k) { return k && LEAN_R.indexOf(k) < 0; }); }
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
+  LEAN_R.push("menu_pages"); // of device_pages: web pages in the menu
   LEAN_R.push("room_groups"); // of the fresh_ui device: order of the groups in the rooms
   keepReading(S.tiles.inside);
   keepReading(S.tiles.outside);
@@ -1415,6 +1418,7 @@
         else {
           dev.R[reading] = { v: String(d[1]), t: ts };
           problemsOver(dev);
+          if (reading === "menu_pages") drawMenu();
         }
       } else {
         dev.I.STATE = d[1];
@@ -1446,7 +1450,7 @@
     var covered = {};
     rooms.forEach(function (r) { (S.byRoom[r.name] || []).forEach(function (n) { covered[n] = 1; }); });
     var shown = [S.tiles.inside, S.tiles.outside].map(function (x) { return String(x || "").split(":")[0]; });
-    S.favorites.concat(shown, S.detail ? [S.detail] : [], S.watch).forEach(function (n) { if (S.devices[n] && !covered[n]) parts.push(n); });
+    S.favorites.concat(shown, S.detail ? [S.detail] : [], S.watch, webDevs().map(function (d) { return d.name; })).forEach(function (n) { if (S.devices[n] && !covered[n]) parts.push(n); });
     return parts.join(",") || ".*";
   }
   function listen(filter) {
@@ -1665,6 +1669,24 @@
     return pageRooms().some(function (r) { return pageOf(r.name).fhempy === "doif_editor"; }) &&
       !(S.list || []).some(function (d) { return AUTO_TYPES[d.type] && !EDITOR_TYPES[d.type]; });
   }
+  /* web pages of devices (fhempy device_pages): the list and the pages which
+     stand in the menu, Zigbee2MQTT and ESPHome do so after their installation */
+  var WEB_ICONS = { zigbee2mqtt: "zigbee", esphome: "cpu" };
+  function webUrl(dev, id) { return fhemUrl("#fresh-web/" + dev + (id ? "/" + id : "")); }
+  function webDevs() { return (S.list || []).filter(function (d) { return d.fhempy === "device_pages"; }); }
+  function webPages(d) {
+    var list;
+    try { list = JSON.parse((d.R.menu_pages || { v: "[]" }).v); } catch (e) { list = []; }
+    // the page of a deleted device goes at once, those of technical modules are not for the user mode
+    return list.filter(function (p) { return !p.module || S.devices[p.device] && !S.simple; });
+  }
+  function webLinks(link) {
+    return webDevs().map(function (d) {
+      var on = S.view === "web" && S.webPage.dev === d.name;
+      return webPages(d).map(function (p) { return link(webUrl(d.name, p.id), WEB_ICONS[p.module] || "globe", p.name, on && S.webPage.id === p.id, ""); }).join("") +
+        link(webUrl(d.name), "globe", t("webPages"), on && !S.webPage.id, "");
+    }).join("");
+  }
   function movePage(name) {
     var flip = function () {
       var i = S.pages.indexOf(name);
@@ -1802,9 +1824,9 @@
       (tech.length ? '<button class="fhth-nav" data-act="morerooms">' + ic(anyTechActive ? "chevron-down" : "chevron-right") + ' <span class="t">' + esc(t("moreRooms")) + '</span><span class="cnt">' + tech.length + "</span></button>" +
         '<div class="fhth-more-rooms' + (anyTechActive ? " open" : "") + '">' +
         tech.map(function (r) { return navLink(roomUrl(r.name), "layers", r.label, roomActive(r), roomCount(r.name)); }).join("") + "</div>" : "") +
-      (S.simple ? pageLinks(pageList(false), pageNav) : '<div class="fhth-navlabel">' + esc(t("system")) + "</div>" +
+      (S.simple ? pageLinks(pageList(false), pageNav) + webLinks(pageNav) : '<div class="fhth-navlabel">' + esc(t("system")) + "</div>" +
       navLink(fhemUrl("?room=all"), "layout-grid", t("allDevices"), S.view === "all", total) +
-      pageLinks(pageList(false), pageNav) +
+      pageLinks(pageList(false), pageNav) + webLinks(pageNav) +
       (hasEditor() ? "" : navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount())) +
       navLink(fhemUrl("#fresh-log"), "activity", t("events"), S.view === "log") +
       navLink(fhemUrl("#fresh-charts"), "chart-line", t("charts"), S.view === "charts") +
@@ -1884,6 +1906,11 @@
     watchSave();
     Net.draw();
     return q(".fhth-main > .fhth-content", app);
+  }
+  function drawMenu() {
+    if (!app) return;
+    drawSide();
+    if (S.view === "more" && S.redraw) S.redraw();
   }
   function drawSide() {
     var side = q(".fhth-side", app);
@@ -4470,6 +4497,51 @@
       page.appendChild(node);
       window.jQuery(window).trigger("resize"); // it may have measured itself in the hidden page
     } else startPage(dev, page, function (e) { page.innerHTML = '<div class="fhth-empty">' + esc(whyText(e)) + "</div>"; });
+  }
+  /* a web page of a device below the bar of Fresh UI, or the list of them */
+  function renderWeb(dev, id) {
+    var d = S.devices[dev], up = webUrl(dev);
+    S.view = "web";
+    S.webPage = { dev: dev, id: id };
+    var open = id && q(".fhth-webframe", app || document);
+    // drawn again: the page stays as it is, a frame that moves would load again
+    if (open && open.getAttribute("data-key") === dev + "/" + id) { drawSide(); return; }
+    if (!d) { renderStart(); return; }
+    var page = id && webPages(d).filter(function (p) { return p.id === id; })[0], label = page ? page.name : t("webPages");
+    var tool = function (icon, act, text, extra) { return '<button class="fhth-iconbtn" data-web="' + act + '" title="' + esc(text) + '" aria-label="' + esc(text) + '"' + (extra || "") + ">" + ic(icon, "sm") + "</button>"; };
+    var tools = id ? '<span class="fhth-webtools">' + tool("refresh-cw", "reload", t("refresh")) + tool("external-link", "direct", t("webDirect")) + "</span>" : "";
+    var icon = page && WEB_ICONS[page.module] || "globe";
+    var box = mount({ wide: true, tab: "more", title: label, phoneTitle: label, phoneExtra: Net.html() + '<span class="sp"></span>' + tools,
+      crumbs: crumbs({ icon: icon, items: (id ? ['<a href="' + esc(up) + '">' + esc(t("webPages")) + "</a>"] : []).concat('<span data-weblabel>' + esc(id && !page ? "…" : label) + "</span>") }) + tools });
+    if (S.early) return;
+    var failed = function (e) { box.innerHTML = '<div class="fhth-empty">' + esc(whyText(e)) + "</div>"; };
+    if (!id) {
+      box.appendChild(el("div", { "class": "fhth-page fhth-card fhth-modpage" }));
+      startPage(d, box.firstChild, failed);
+      return;
+    }
+    box.classList.add("web");
+    var frame = el("div", { "class": "fhth-webframe", "data-key": dev + "/" + id });
+    box.appendChild(frame);
+    var visit = S.visit;
+    webScripts().then(function () {
+      if (!frame.isConnected || visit !== S.visit && S.view !== "web") return;
+      var viewer = window.fhempyDevicePage(dev, id, frame, { info: function (p) {
+        qa("[data-weblabel]", app).forEach(function (n) { n.textContent = p.name; });
+        q(".fhth-phtop .ttl", app).textContent = p.name;
+        document.title = p.name + " · FHEM";
+        frame.fhthUrl = p.url;
+      } });
+      qa("[data-web]", app).forEach(function (b) {
+        b.addEventListener("click", function () { if (b.getAttribute("data-web") === "reload") viewer.reload(); else window.open(frame.fhthUrl, "_blank", "noopener"); });
+      });
+    }, failed);
+  }
+  function webScripts() {
+    if (typeof window.fhempyDevicePage === "function") return Promise.resolve();
+    return ["page_api.js", "device_pages.js"].reduce(function (before, file) {
+      return before.then(function () { return new Promise(function (resolve, reject) { window.jQuery.getScript(root + "/fhempy/" + file, resolve).fail(function () { reject(noAnswer("offline")); }); }); });
+    }, Promise.resolve());
   }
   /* what a module page put over the page (its editor and dialogs) */
   function closePage() {
@@ -7382,8 +7454,8 @@
     var modeRow = '<div class="fhth-moderow"><span class="fhth-lbl">' + esc(t("mode")) + "</span>" + Mode.html() + "</div>";
     var link = function (href, icon, label, on, extra) { return '<a class="fhth-ctlrow" href="' + esc(href) + '"' + (extra || "") + ' style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
     var themeRow = function () { return '<button class="fhth-ctlrow" data-act="cycletheme" style="width:100%;justify-content:flex-start;gap:12px">' + ic("sun-moon") + '<span class="fhth-lbl">' + esc(t("look")) + '</span><span class="sp"></span><span class="faint" data-lookname>' + esc(t(S.inst.theme)) + "</span></button>"; };
-    var links = function () { return link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + (S.simple ? pageLinks(pageList(false), link) + themeRow() : link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
-      pageLinks(pageList(false), link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations")))); };
+    var links = function () { return link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + (S.simple ? pageLinks(pageList(false), link) + webLinks(link) + themeRow() : link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
+      pageLinks(pageList(false), link) + webLinks(link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations")))); };
     box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + (S.simple ? "" : link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
       '<button class="fhth-ctlrow" data-act="add" style="width:100%;justify-content:flex-start;gap:12px">' + ic("plus") + '<span class="fhth-lbl">' + esc(t("addDevice")) + "</span></button>" +
       link(location.pathname + "?fresh_ui=off", "monitor", t("classic"))) + "</div>" + modeRow;
@@ -8305,6 +8377,7 @@
       return;
     }
     if (pages[page]) { pages[page](); return; }
+    if (page === "web") { renderWeb(hash.split("/")[1], hash.split("/")[2] || ""); return; }
     if (page === "list" && LISTS[hash.split("/")[1]]) { renderList(hash.split("/")[1]); return; }
     if (S.cmd || otherPage() && content) { renderClassic(content); return; }
     if (S.detail) { S.view = "device"; renderDevice(content); return; }

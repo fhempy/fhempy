@@ -334,6 +334,83 @@ function (cfg) {
     });
   }
 
+  // --- look of Fresh UI ----------------------------------------------------
+  // light or dark as in FHEM for all pages, its colours for the ones which are
+  // made of CSS variables: Zigbee2MQTT and ESPHome Device Builder
+  var THEMES = {
+    // a theme the user chose in Zigbee2MQTT stays (data-theme)
+    zigbee2mqtt: [":root:not([data-theme])", {
+      "--color-base-100": "surface", "--color-base-200": "ground", "--color-base-300": "line", "--color-base-content": "text",
+      "--color-primary": "accent", "--color-primary-content": "onaccent", "--color-secondary": "accent", "--color-secondary-content": "onaccent",
+      "--color-accent": "accent", "--color-accent-content": "onaccent", "--color-neutral": "raised", "--color-neutral-content": "text",
+      "--color-error": "error", "--color-error-content": "onerror", "--color-success": "ok"
+    }, "--radius-box:1rem;--radius-field:.75rem;--radius-selector:1rem;--depth:0;--noise:0"],
+    esphome: [null, {
+      "--primary-color": "accent", "--text-primary-color": "onaccent", "--error-color": "error", "--success-color": "ok",
+      "--wa-color-surface-default": "ground", "--wa-color-surface-raised": "surface", "--wa-color-surface-lowered": "raised", "--wa-color-surface-border": "line",
+      "--wa-color-text-normal": "text", "--wa-color-text-quiet": "muted", "--wa-color-focus": "accent"
+    }, "--wa-border-radius-scale:1.4"]
+  };
+  var look = cfg.look, lists = [], style = null;
+  function lookCss() {
+    var kind = document.querySelector("esphome-app") ? "esphome" : /^zigbee2mqtt/i.test(document.title) ? "zigbee2mqtt" : "", theme = THEMES[kind];
+    var css = ":root{color-scheme:" + (look.dark ? "dark" : "light") + "}";
+    if (!theme) return css;
+    // ESPHome can be set to light or dark on its own, then it keeps its colours
+    var where = theme[0] || (look.dark ? "html.wa-dark,html.wa-dark body" : "html:not(.wa-dark),html:not(.wa-dark) body");
+    return css + where + "{" + Object.keys(theme[1]).map(function (name) {
+      var value = look.colors[theme[1][name]];
+      return value ? name + ":" + value + "!important;" : "";
+    }).join("") + theme[2] + "}" + (kind === "zigbee2mqtt" ? "body{background:" + look.colors.ground + "}" : "") + "body{font-family:'Roboto Flex',Roboto,system-ui,sans-serif}";
+  }
+  function dress() {
+    if (!look || !document.head) return;
+    if (!style) style = document.createElement("style");
+    style.textContent = lookCss();
+    document.head.appendChild(style);
+  }
+  var nativeMatch = window.matchMedia;
+  function scheme(query) { return /^\s*\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)\s*$/.exec(query); }
+  window.matchMedia = function (query) {
+    var wanted = scheme(query), list = nativeMatch.call(window, query);
+    if (!wanted) return list;
+    // the setting of FHEM instead of the one of the computer
+    var fires = new EventTarget(), own = {
+      media: list.media, onchange: null,
+      addListener: function (fn) { fires.addEventListener("change", fn); },
+      removeListener: function (fn) { fires.removeEventListener("change", fn); },
+      addEventListener: function (type, fn, options) { fires.addEventListener(type, fn, options); },
+      removeEventListener: function (type, fn, options) { fires.removeEventListener(type, fn, options); },
+      dispatchEvent: function (event) { return fires.dispatchEvent(event); }
+    };
+    Object.defineProperty(own, "matches", { get: function () { return look ? look.dark === (wanted[1] === "dark") : list.matches; } });
+    function tell() {
+      var event = new Event("change");
+      event.matches = own.matches;
+      event.media = own.media;
+      if (typeof own.onchange === "function") own.onchange(event);
+      fires.dispatchEvent(event);
+    }
+    lists.push(tell);
+    list.addEventListener("change", function () { if (!look) tell(); });
+    return own;
+  };
+  dress();
+  // the title and the elements of the page tell which one it is
+  document.addEventListener("DOMContentLoaded", dress);
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent || !event.data || !event.data.fhempyLook) return;
+    event.stopImmediatePropagation();
+    var before = look && look.dark;
+    look = event.data.fhempyLook;
+    dress();
+    if (before === look.dark) return;
+    lists.forEach(function (tell) { tell(); });
+    // ESPHome asks for dark mode only once, when it starts
+    var esphome = document.querySelector("esphome-app");
+    if (esphome && typeof esphome._initDarkMode === "function") esphome._initDarkMode();
+  });
+
   // the viewer in FHEM knows that the page is there
   if (window.parent !== window) {
     window.addEventListener("DOMContentLoaded", function () {

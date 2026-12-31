@@ -134,3 +134,28 @@ async def test_dashboard_not_running(mocker):
     device._attr_port_dashboard = "1"
     assert await device.check_firmware()
     await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "first,weblink,shown,links",
+    [
+        (True, False, True, 0),
+        (True, False, False, 1),
+        # an older installation keeps its weblink, nothing is defined unasked
+        (True, True, False, 0),
+        (False, False, False, 0),
+    ],
+)
+async def test_page_or_weblink(mocker, first, weblink, shown, links):
+    from fhempy.lib.esphome import esphome as module
+
+    device = module.esphome(logging.getLogger(__name__))
+    device.hash = {"NAME": "esp"}
+    device._attr_port_dashboard = 6052
+    mocker.patch("fhempy.lib.fhem.checkIfDeviceExists", return_value=weblink)
+    show = mocker.patch.object(module.web_ui, "show", return_value=shown)
+    create = mocker.patch.object(device, "create_weblink", mocker.AsyncMock())
+    await device.show_page(first)
+    show.assert_awaited_once_with(device.hash, 6052, create=bool(first and not weblink))
+    assert create.await_count == links

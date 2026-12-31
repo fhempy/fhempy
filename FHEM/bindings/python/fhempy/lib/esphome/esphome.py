@@ -7,7 +7,7 @@ import sys
 from fhempy.lib.generic import FhemModule
 
 from .. import fhem
-from ..core import child_process, notify
+from ..core import child_process, notify, web_ui
 from . import firmware
 
 # the Device Builder learns the firmware versions of the devices via mDNS
@@ -57,9 +57,9 @@ class esphome(FhemModule):
 
         await self.start_process()
 
-        if await fhem.init_done(hash) == 1:
-            # create weblinks on first define
-            self.create_async_task(self.create_weblink())
+        # first define: its page comes into FHEM right away
+        first = await fhem.init_done(hash) == 1
+        self.create_async_task(self.show_page(first))
 
     async def start_process(self):
         # ESPHome 2026.9 removed the built-in dashboard, it is now provided by
@@ -112,12 +112,16 @@ class esphome(FhemModule):
             self.logger.error("Failed to stop esphome process")
             await fhem.readingsSingleUpdate(self.hash, "state", "failed to stop", 1)
 
-    async def create_weblink(self):
-        if await fhem.checkIfDeviceExists(
+    async def show_page(self, first):
+        weblink = await fhem.checkIfDeviceExists(
             self.hash, "TYPE", "weblink", "NAME", "esphome_dashboard"
-        ):
-            return
+        )
+        create = bool(first and not weblink)
+        shown = await web_ui.show(self.hash, self._attr_port_dashboard, create=create)
+        if create and not shown:
+            await self.create_weblink()
 
+    async def create_weblink(self):
         hostname = socket.gethostname()
         # name resolution can take seconds (DNS timeout), not in the loop
         local_ip = await asyncio.to_thread(socket.gethostbyname, hostname)

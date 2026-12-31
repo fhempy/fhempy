@@ -6,6 +6,8 @@ This module installs and starts the ESPHome Device Builder (the ESPHome dashboar
 ```
 define esp_home fhempy esphome
 ```
+With [Fresh UI](../fresh_ui/README.md), *ESPHome* appears in the menu right away and opens inside FHEM, away from home too ([device_pages](../device_pages/README.md)). Without Fresh UI a weblink is created.
+
 ## Devices in FHEM
 [esphome_device](../esphome_device/README.md) brings the devices into FHEM without MQTT. Autodiscovery finds them and takes the encryption key from the YAML files of this module.
 

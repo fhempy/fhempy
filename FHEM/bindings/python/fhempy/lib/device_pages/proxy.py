@@ -13,6 +13,7 @@ import asyncio
 import functools
 import html
 import json
+import re
 import secrets
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -33,6 +34,8 @@ SECURITY = {
 }
 # a session ends without a request for this time (s) and at the latest after
 # SESSION_MAX, the open page asks for a new one
+# seconds until a page which does not answer is tried again
+RETRY = 5
 SESSION_IDLE = 30 * 60
 SESSION_MAX = 24 * 3600
 MAX_SESSIONS = 200
@@ -111,6 +114,8 @@ RESPONSE_DROP = {
 }
 RESPONSE_DROP_PREFIX = ("access-control-", "cross-origin-", "x-accel-")
 HTML = "text/html"
+_NAME = re.compile(r"[a-z]{1,20}")
+_COLOR = re.compile(r"[#\w(),.% /-]{1,120}")
 SCRIPT_TYPES = ("javascript", "ecmascript")
 # nosniff: the browser refuses scripts and styles with a wrong type, small web
 # servers often send none
@@ -153,18 +158,35 @@ _STYLE = (
 )
 
 
-def _document(title, body):
+def _look_style(look):
+    """the colours of Fresh UI for the pages of this module"""
+    colors = (look or {}).get("colors", {})
+    if not {"ground", "text", "surface", "line", "accent", "onaccent"} <= set(colors):
+        return ""
+    c = colors
+    return (
+        f":root{{color-scheme:{'dark' if look['dark'] else 'light'}}}"
+        f"body{{background:{c['ground']};color:{c['text']}}}"
+        f"main{{background:{c['surface']}}}"
+        f"input{{background:{c['ground']};color:inherit;border-color:{c['line']}}}"
+        f"button{{background:{c['accent']};color:{c['onaccent']}}}"
+    )
+
+
+def _document(title, body, look=None):
     return (
         "<!DOCTYPE html><html><head><meta charset=utf-8>"
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{html.escape(title)}</title><style>{_STYLE}</style></head>"
+        f"<title>{html.escape(title)}</title><style>{_STYLE}{_look_style(look)}</style></head>"
         f"<body><main><h1>{html.escape(title)}</h1>{body}</main></body></html>"
     )
 
 
 class Session:
-    def __init__(self, page):
+    def __init__(self, page, look=None):
         self.page = page
+        # colours of Fresh UI, None: the page keeps its own
+        self.look = look
         self.created = time.monotonic()
         self.used = self.created
         # open web sockets and streams keep it alive
@@ -224,14 +246,14 @@ class Proxy:
 
     # --- sessions ------------------------------------------------------------
 
-    def open(self, page_id):
+    def open(self, page_id, look=None):
         """path of FHEMWEB for a new session of the page"""
         now = time.monotonic()
         self.sessions = {t: s for t, s in self.sessions.items() if s.alive(now)}
         while len(self.sessions) >= MAX_SESSIONS:
             del self.sessions[min(self.sessions, key=lambda t: self.sessions[t].used)]
         token = secrets.token_urlsafe(32)
-        self.sessions[token] = Session(page_id)
+        self.sessions[token] = Session(page_id, clean_look(look))
         return f"{PATH}/{self.name}/{token}"
 
     def close_page(self, page_id):
@@ -297,7 +319,7 @@ class Proxy:
         path = "/" + parts[4]
         prefix = "/".join(parts[:4])
         if path.startswith("/__fhempy/"):
-            return await self._own(request, session.page, page, prefix, path[10:])
+            return await self._own(request, session, page, prefix, path[10:])
         if request.query_string:
             path += "?" + request.rel_url.raw_query_string
         import aiohttp
@@ -309,9 +331,14 @@ class Proxy:
         except (aiohttp.ClientError, OSError) as err:
             self.logger.debug(f"{page['url']} failed: {type(err).__name__} {err}")
             text = TEXTS[self.language]
-            return self.message(502, f"{page['name']} {text['off']}", None)
+            title = f"{page['name']} {text['off']}"
+            answer = self.message(502, title, None, session.look)
+            if request.method == "GET":
+                # it may still start, e.g. right after the installation
+                answer.headers["Refresh"] = str(RETRY)
+            return answer
 
-    def message(self, status, title, text):
+    def message(self, status, title, text, look=None):
         """text None: with a button to try it again"""
         from aiohttp import web
 
@@ -325,14 +352,14 @@ class Proxy:
             body = f"<p>{html.escape(text)}</p>"
         return web.Response(
             status=status,
-            text=_document(title, body),
+            text=_document(title, body, look),
             content_type=HTML,
             headers={**SECURITY, "Cache-Control": "no-store"},
         )
 
     # --- cookies, storage and login of a page ----------------------------------
 
-    async def _own(self, request, page_id, page, prefix, what):
+    async def _own(self, request, session, page, prefix, what):
         from aiohttp import web
 
         done = web.Response(status=204, headers=SECURITY)
@@ -351,21 +378,22 @@ class Proxy:
                 self.changed()
             return done
         if what == "storage":
-            try:
-                data = json.loads(text)
-            except ValueError:
-                data = None
+            data = _json(text)
             if not isinstance(data, dict) or len(text) > store.MAX_STORAGE:
                 return web.Response(status=400, headers=SECURITY)
             page["storage"] = {str(k): str(v) for k, v in data.items()}
             self.changed()
             return done
+        if what == "look":
+            # for the next page, the open one gets it from the viewer
+            session.look = clean_look(_json(text))
+            return done
         if what == "login":
             form = {k: v[0] for k, v in parse_qs(text, True).items()}
-            return await self._login(page_id, page, prefix, form)
+            return await self._login(session, page, prefix, form)
         return web.Response(status=404, headers=SECURITY)
 
-    async def _login(self, page_id, page, prefix, form):
+    async def _login(self, session, page, prefix, form):
         from aiohttp import web
 
         path = form.get("path", "/")
@@ -374,9 +402,9 @@ class Proxy:
         login = {"user": form.get("user", ""), "password": form.get("password", "")}
         kind = await self.check_login(page["url"] + path, login)
         if kind is None:
-            return self.login_form(page, prefix, path, wrong=True)
+            return self.login_form(session, page, prefix, path, wrong=True)
         page["login"] = {**login, "kind": kind}
-        self.forget_login(page_id)
+        self.forget_login(session.page)
         self.changed()
         # quoted by aiohttp, a location with control characters is refused
         return web.Response(status=303, headers={**SECURITY, "Location": prefix + path})
@@ -401,7 +429,7 @@ class Proxy:
             async with answer:
                 return answer.status
 
-    def login_form(self, page, prefix, path, wrong=False):
+    def login_form(self, session, page, prefix, path, wrong=False):
         text = TEXTS[self.language]
         error = f'<p class="e">{text["wrong"]}</p>' if wrong else ""
         answer = self.message(200, page["name"], "")
@@ -415,6 +443,7 @@ class Proxy:
             f'<input name="password" type="password" autocomplete="off" '
             f'placeholder="{text["password"]}" aria-label="{text["password"]}">'
             f"<button>{text['login']}</button></form>",
+            session.look,
         )
         return answer
 
@@ -499,10 +528,11 @@ class Proxy:
                     allow_redirects=False,
                     middlewares=self._middlewares(session, page),
                 )
+        page["online"] = True
         async with result:
             self._store_cookies(page, path, result)
             if result.status == 401 and document and _asks_login(result):
-                return self.login_form(page, prefix, path)
+                return self.login_form(session, page, prefix, path)
             return await self._answer(request, session, page, prefix, path, result)
 
     def _store_cookies(self, page, path, result):
@@ -585,6 +615,7 @@ class Proxy:
                     "page": session.page,
                     "cookies": store.Cookies(page.get("cookies")).valid(script=True),
                     "storage": page.get("storage") or {},
+                    "look": session.look,
                 }
             )
             return functools.partial(
@@ -666,6 +697,25 @@ class Proxy:
             await upstream.close()
             await client.close()
         return client
+
+
+def clean_look(look):
+    """{"dark", "colors": {name: CSS colour}} of the viewer or None"""
+    if not isinstance(look, dict) or not isinstance(look.get("colors"), dict):
+        return None
+    colors = {
+        str(k): str(v)
+        for k, v in list(look["colors"].items())[:40]
+        if _NAME.fullmatch(str(k)) and _COLOR.fullmatch(str(v))
+    }
+    return {"dark": bool(look.get("dark")), "colors": colors}
+
+
+def _json(text):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
 
 
 def _asks_login(result):

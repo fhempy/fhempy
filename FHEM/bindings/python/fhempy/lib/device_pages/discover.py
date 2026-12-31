@@ -39,6 +39,7 @@ MORE_PORTS = (
 HTTPS_PORTS = (443, 5001, 8006, 8443, 10000)
 # networks of containers and tunnels, there are no devices
 SKIP_ADAPTERS = ("docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt")
+MODULE_NAMES = {"esphome": "ESPHome", "zigbee2mqtt": "Zigbee2MQTT"}
 MAX_PREFIX = 24
 CONNECT_TIMEOUT = 1
 PARALLEL = 100
@@ -60,8 +61,9 @@ _NO_NAME = re.compile(
     re.I,
 )
 
-# [device, alias, room, weight, address]: weight 3 link of a weblink, 2
-# definition or internal, 1 reading
+# [device, alias, room, weight, address, fhempy module]: weight 4 page of a
+# fhempy module (core/web_ui.py), 3 link of a weblink, 2 definition or internal,
+# 1 reading
 _DEVICES = r"""
 my (@r, %ports);
 foreach my $n (sort { ($defs{$a}{NR} // 0) <=> ($defs{$b}{NR} // 0) } keys %defs) {
@@ -76,6 +78,10 @@ foreach my $n (sort { ($defs{$a}{NR} // 0) <=> ($defs{$b}{NR} // 0) } keys %defs
   }
   my $rd = $h->{READINGS} || {};
   foreach my $k (keys %$rd) {
+    if ($k eq 'web_ui' && $h->{FHEMPYTYPE}) {
+      push @r, [$n, AttrVal($n, 'alias', ''), AttrVal($n, 'room', ''), 4, $rd->{$k}{VAL}, $h->{FHEMPYTYPE}] if (($rd->{$k}{VAL} // '') =~ m{^https?://[\w.\-]+:\d+/\S*$});
+      next;
+    }
     push @v, [1, $rd->{$k}{VAL}] if ($k =~ /(^|_|\b)(ip|ip_?addr(ess)?|host|url|web_?ui|config_?url)$/i || $k =~ /IPAddress/);
   }
   my %seen;
@@ -83,7 +89,7 @@ foreach my $n (sort { ($defs{$a}{NR} // 0) <=> ($defs{$b}{NR} // 0) } keys %defs
     my ($w, $v) = @$e;
     next if (!defined($v) || length($v) > 2000);
     while ($v =~ m{((?:https?://[\w.\-]+|(?<![\w.])(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2,3}(?![\w.]))(?::\d{1,5})?)}g) {
-      push @r, [$n, AttrVal($n, 'alias', ''), AttrVal($n, 'room', ''), $w, $1] if (!$seen{"$w $1"}++);
+      push @r, [$n, AttrVal($n, 'alias', ''), AttrVal($n, 'room', ''), $w, $1, $h->{FHEMPYTYPE} // ''] if (!$seen{"$w $1"}++);
     }
   }
 }
@@ -110,19 +116,26 @@ def known_devices(rows):
     """{host: device} and the set of (scheme or None, host, port or None) from
     the answer of devices_cmd"""
     per_device = {}
-    for name, alias, room, weight, address in rows:
+    for name, alias, room, weight, address, module in rows:
         scheme, _, rest = address.rpartition("://")
+        rest, _, path = rest.partition("/")
         host, _, port = rest.partition(":")
         if not is_home_address(host) or (port and int(port) > 65535):
             continue
-        entry = per_device.setdefault(name, {"alias": alias, "room": room, "at": {}})
+        entry = per_device.setdefault(
+            name, {"alias": alias, "room": room, "module": module, "at": {}}
+        )
+        entry["path"] = "/" + path
         entry["at"].setdefault(int(weight), []).append(
             (scheme or None, host, int(port) if port else None)
         )
     hosts = {}
     addresses = set()
     for name, entry in per_device.items():
-        device = {"name": name, "alias": entry["alias"], "room": entry["room"]}
+        device = {
+            "name": name,
+            **{k: entry[k] for k in ("alias", "room", "module", "path")},
+        }
         for weight, found in entry["at"].items():
             # a router or a presence module knows the addresses of others
             if weight < 3 and len({host for _, host, _ in found}) > MAX_ADDRESSES:
@@ -130,10 +143,33 @@ def known_devices(rows):
             addresses.update(found)
             for _, host, port in found:
                 # a weblink may lead to one port of a computer with many
-                key = (host, port) if weight == 3 else (host, None)
+                key = (host, port) if weight >= 3 else (host, None)
                 if key not in hosts or weight > hosts[key]["weight"]:
                     hosts[key] = {"weight": weight, **device}
     return hosts, addresses
+
+
+def module_of(device):
+    """fhempy module whose own page this is"""
+    return device.get("module", "") if device.get("weight") == 4 else ""
+
+
+def module_pages(devices, addresses):
+    """pages fhempy modules tell the address of, also while they still start"""
+    schemes = {(host, port): scheme for scheme, host, port in addresses if scheme}
+    return [
+        {
+            "url": store.split_url(f"{schemes.get(at, 'http')}://{at[0]}:{at[1]}")[0],
+            "path": device["path"],
+            "name": MODULE_NAMES.get(device["module"], device["module"]),
+            "device": device["name"],
+            "alias": device["alias"],
+            "room": device["room"],
+            "module": device["module"],
+        }
+        for at, device in devices.items()
+        if module_of(device)
+    ]
 
 
 def own_addresses():
@@ -323,6 +359,11 @@ class Search:
         except (TypeError, ValueError, KeyError) as err:
             raise RuntimeError("FHEM did not answer") from err
 
+    async def known(self):
+        """pages of fhempy modules"""
+        (devices, addresses), _ = await self.ask_fhem()
+        return module_pages(devices, addresses)
+
     async def run(self):
         """list of pages {"url", "path", "title", "name", "device", "alias",
         "room"}"""
@@ -357,10 +398,16 @@ class Search:
             if not device and page["first"]:
                 # the main page of a computer is the one of the device in FHEM
                 device = devices.get((host, None)) or {}
-            page["name"] = page_name(page["title"], names[host], host)
+            module = module_of(device)
+            page["name"] = MODULE_NAMES.get(module) or page_name(
+                page["title"], names[host], host
+            )
             page["device"] = device.get("name", "")
             page["alias"] = device.get("alias", "")
             page["room"] = device.get("room", "")
+            page["module"] = module
+            if module:
+                page["path"] = device["path"]
         return pages
 
     async def read_pages(self, targets):
