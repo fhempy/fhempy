@@ -2715,6 +2715,8 @@
     var next = node.cloneNode(false);
     next.innerHTML = htmlText;
     morph(node, next);
+    // a live value drew the old number next to the slider under the finger
+    if (S.drag && node.contains(S.drag)) dragText(S.drag);
     placeDsi(node);
   }
 
@@ -2876,6 +2878,17 @@
     }
     return { bind: bind };
   })();
+  /* the number beside a slider is the one the finger is on */
+  function dragText(r) {
+    var row = r.closest(".fhth-row, .fhth-dev"), s = row && q(".s, .state", row), head = r.closest(".fhth-ctl"), b = head && q(".fhth-ctlhead b", head);
+    if (s && !r.hasAttribute("data-plain")) s.textContent = rangeText(r);
+    if (b) b.textContent = rangeText(r);
+  }
+  /* back where it started a slider reports no change: the finger is gone all the same */
+  function dragEnds() {
+    var r = S.drag;
+    if (r) setTimeout(function () { if (S.drag === r) S.drag = null; }, 50);
+  }
   /* sliders: while the finger is down nothing redraws them */
   function bindRanges(container, done) {
     container.addEventListener("input", function (e) {
@@ -2883,9 +2896,7 @@
       if (!r.matches || !r.matches(".fhth-range")) return;
       S.drag = r;
       r.style.setProperty("--p", ((r.value - r.min) / (r.max - r.min) * 100) + "%");
-      var row = r.closest(".fhth-row, .fhth-dev"), s = row && q(".s, .state", row), head = r.closest(".fhth-ctl"), b = head && q(".fhth-ctlhead b", head);
-      if (s && !r.hasAttribute("data-plain")) s.textContent = rangeText(r);
-      if (b) b.textContent = rangeText(r);
+      dragText(r);
     });
     container.addEventListener("change", function (e) {
       if (!e.target.matches(".fhth-range")) return;
@@ -8675,6 +8686,7 @@
     bindHold();
     bindExpect();
     Bubble.bind();
+    ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach(function (n) { document.addEventListener(n, dragEnds, { passive: true }); });
     // the f18 colour sheet (links, svg fill with !important) would override the theme
     var muteF18 = function () { qa("style#f18_css").forEach(function (st) { st.media = "not all"; }); };
     muteF18();
