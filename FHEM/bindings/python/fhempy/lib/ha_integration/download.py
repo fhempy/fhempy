@@ -33,15 +33,23 @@ async def download(session, url, path, max_size=None):
     """Returns the SHA256 of the file"""
     digest = hashlib.sha256()
     size = 0
+
+    def save(chunk):
+        digest.update(chunk)
+        f.write(chunk)
+
     async with session.get(url) as resp:
         resp.raise_for_status()
-        with await utils.run_blocking(functools.partial(open, path, "wb")) as f:
+        f = await utils.run_blocking(functools.partial(open, path, "wb"))
+        try:
             async for chunk in resp.content.iter_chunked(1 << 20):
                 size += len(chunk)
                 if max_size and size > max_size:
                     raise InstallError(f"{url} is too big")
-                digest.update(chunk)
-                await utils.run_blocking(functools.partial(f.write, chunk))
+                await utils.run_blocking(functools.partial(save, chunk))
+        finally:
+            # writes the rest, takes long on a busy SD card
+            await utils.run_blocking(functools.partial(f.close))
     return digest.hexdigest()
 
 
