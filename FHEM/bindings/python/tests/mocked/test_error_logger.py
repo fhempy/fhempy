@@ -256,6 +256,35 @@ def test_workers_get_the_repeated_log_filter(mocker):
     exit_.assert_called_once()
 
 
+@pytest.mark.parametrize("process", ["main", "worker"])
+def test_ssh_commands_are_not_logged(mocker, caplog, process):
+    """asyncssh logs every command it runs on INFO, openwrt polls with a long
+    script"""
+    from fhempy.lib import fhem_pythonbinding
+
+    ssh_logger = logging.getLogger("asyncssh")
+    old_level = ssh_logger.level
+    ssh_logger.setLevel(logging.NOTSET)
+    caplog.set_level(logging.INFO)
+    mocker.patch.object(utils, "install_repeated_log_filter")
+    mocker.patch.object(fhem_pythonbinding.os, "_exit")
+    try:
+        if process == "main":
+            mocker.patch.object(fhem_pythonbinding, "async_main", mocker.AsyncMock())
+            fhem_pythonbinding.run()
+        else:
+            mocker.patch.object(
+                fhem_pythonbinding, "async_worker_main", mocker.AsyncMock()
+            )
+            fhem_pythonbinding.run_worker("/tmp/none.sock", "testgroup")
+        ssh_logger.info("  Command: cat /proc/uptime")
+        ssh_logger.warning("a real problem")
+    finally:
+        ssh_logger.setLevel(old_level)
+    ssh_messages = [r.getMessage() for r in caplog.records if r.name == "asyncssh"]
+    assert ssh_messages == ["a real problem"]
+
+
 def test_retry_delay_backs_off_from_poll_interval(monkeypatch):
     monkeypatch.setattr(utils._jitter, "uniform", lambda a, b: 1.0)
     errors = utils.ErrorLogger(logging.getLogger("errlog_retry"))
