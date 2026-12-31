@@ -19,10 +19,15 @@ import time
 from .. import fhem, generic, utils
 from ..core import fhemweb, notify
 from ..fhem_modules import UPDATE_HINT
-from . import away, classify, search, story, why
+from . import away, classify, running, search, story, why
 from .store import CARRY_DAYS, Store, day_of, day_start
 
-FLUSH_INTERVAL = 60
+# every write costs the SD card about 80 kB, no matter how few events it has
+# (whole pages, journal of the file system): collect them for this long (s) ...
+FLUSH_INTERVAL = 300
+# ... or until there are this many
+FLUSH_EVENTS = 5000
+LOOP_INTERVAL = 60
 READINGS_INTERVAL = 60
 # the reading last_story tells open pages about new events, at most once in
 # this time (s)
@@ -189,6 +194,8 @@ class timeline(generic.FhemModule):
         self.infos = {}
         self._pending = []
         self._pending_actions = []
+        # time of the last write (monotonic)
+        self.flushed = time.monotonic()
         self._hourly = {}
         self._hidden = collections.Counter()
         self._recent = {}
@@ -365,6 +372,7 @@ class timeline(generic.FhemModule):
     # FHEM FUNCTION
     async def Undefine(self, hash):
         self._stopping = True
+        running.remove(self)
         fhem.unregister_recorder_listener(self.hash["NAME"], self.handle_events)
         try:
             await fhem.set_command_recorder(self.hash, False)
@@ -421,6 +429,7 @@ class timeline(generic.FhemModule):
         if not await self.start_recorder():
             return
         await fhem.readingsSingleUpdate(self.hash, "state", "recording", 1)
+        running.add(self)
         self.create_async_task(self.flush_loop, restart=True)
         self.create_async_task(self.cleanup_loop, restart=True)
         self.create_async_task(self.migrate())
@@ -713,6 +722,7 @@ class timeline(generic.FhemModule):
 
     async def flush(self):
         async with self._flush_lock:
+            self.flushed = time.monotonic()
             if (
                 not self._pending
                 and not self._hourly
@@ -735,11 +745,18 @@ class timeline(generic.FhemModule):
                 self.logger.exception("Failed to write the timeline database")
             self.invalidate(changed_since(events, hourly, hidden, actions))
 
+    def flush_due(self):
+        return (
+            time.monotonic() - self.flushed >= FLUSH_INTERVAL
+            or len(self._pending) >= FLUSH_EVENTS
+        )
+
     async def flush_loop(self):
         last_readings = 0
         while not self._stopping:
-            await asyncio.sleep(FLUSH_INTERVAL)
-            await self.flush()
+            await asyncio.sleep(LOOP_INTERVAL)
+            if self.flush_due():
+                await self.flush()
             if self.store.merge_due():
                 await self.merge()
             if time.time() - last_readings >= READINGS_INTERVAL:

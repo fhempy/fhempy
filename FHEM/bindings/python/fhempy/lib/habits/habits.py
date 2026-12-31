@@ -21,7 +21,7 @@ import time
 from .. import fhem, generic, utils
 from ..core import memory, notify
 from ..fhem_modules import UPDATE_HINT
-from ..timeline import classify
+from ..timeline import classify, running
 from . import importer
 from . import miner as miner_mod
 from .miner import Miner
@@ -29,7 +29,8 @@ from .model import importance, probability
 from .store import Store
 
 # new values of the time series are written to the database this often
-FLUSH_INTERVAL = 60
+# every write costs the SD card about 70 kB, no matter how few values it has
+FLUSH_INTERVAL = 300
 # the learned rules (up to some MB), not too often on SD cards
 SAVE_INTERVAL = 6 * 3600
 # suggestions listed in the notification
@@ -801,6 +802,7 @@ class habits(generic.FhemModule):
         """timeline databases, FileLog files and DbLog devices of FHEM"""
         timeline = glob.glob(os.path.join(os.getcwd(), ".fhempy", "timeline", "*.db"))
         if timeline:
+            await running.flush()
             # the timeline module stores all events of FHEM, FileLog and
             # DbLog only a part of them (and big DbLog queries make FHEM wait)
             return timeline, [], []

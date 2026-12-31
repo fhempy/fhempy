@@ -110,7 +110,7 @@ your own notify. The text is German or English (attribute `language` of `global`
 
 Everything is stored in `.fhempy/timeline/<device name>.db` (SQLite) in the FHEM directory, no database server or
 DbLog needed. The story and the daily curves are kept for 2 years (`keep_days`), hidden events for 14 days
-(`keep_details_days`). To protect the SD card or USB stick, writes are collected for 60 seconds and only appended to the
+(`keep_details_days`). To protect the SD card or USB stick, writes are collected for 5 minutes (a power failure loses at most these) and only appended to the
 end; every 6 hours they are sorted into the tables. Opening the timeline, a device history or stopping fhempy writes the
 collected events right away.
 

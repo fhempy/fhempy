@@ -12,6 +12,7 @@ import functools
 import hashlib
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -21,6 +22,17 @@ import time
 from . import low_priority as low_prio
 
 PR_SET_PDEATHSIG = 1
+
+# output of a program is written after this long (s) ...
+LOG_DELAY = 300
+# ... or this many bytes, problems right away
+LOG_BUFFER = 256 * 1024
+# the start is written line by line, somebody may be watching it (s)
+LOG_START = 120
+# (not the keys of JSON values like "error": null)
+_PROBLEM = re.compile(
+    rb"(?<![\"'])\b(error|warn|warning|fatal|traceback)\b(?![\"'])", re.IGNORECASE
+)
 
 
 @functools.cache
@@ -89,7 +101,9 @@ class OutputLog:
 
     With capture=True stdout and stderr of the process are written to a
     rotating log file instead of the fhempy log (which FHEM reads line by
-    line). With capture=False the process writes path itself.
+    line). The output is collected for some minutes: each write of one line
+    costs the SD card a whole block and the journal of the file system. With
+    capture=False the process writes path itself.
     If the process exits with an error (not stopped by stop()), the last
     lines of the file are written to the fhempy log."""
 
@@ -141,26 +155,67 @@ class OutputLog:
                 os.replace(src, f"{self.path}.{i + 1}")
         os.replace(self.path, self.path + ".1")
 
-    def _copy(self, proc):
+    def _write(self, data):
+        """appends data to the log file, which is rotated if it gets too big"""
         f = self._open()
         try:
-            for line in iter(proc.stdout.readline, b""):
+            for line in data.splitlines(keepends=True):
                 if f is None:
-                    continue
-                try:
-                    f.write(line)
-                    f.flush()
-                    if f.tell() > self.max_bytes:
-                        f.close()
-                        f = None
-                        self._rotate()
-                        f = self._open()
-                except OSError:
-                    # e.g. disk full, keep reading so the process doesn't block
-                    pass
+                    return
+                f.write(line)
+                if f.tell() > self.max_bytes:
+                    f.close()
+                    f = None
+                    self._rotate()
+                    f = self._open()
+        except OSError:
+            # e.g. disk full, keep reading so the process doesn't block
+            pass
         finally:
+            self._close(f)
+
+    @staticmethod
+    def _close(f):
+        try:
             if f is not None:
                 f.close()
+        except OSError:
+            # the rest of the lines didn't fit on the disk
+            pass
+
+    @staticmethod
+    def _due(data, size, started, due):
+        """when the collected output has to be written, data is the new part"""
+        now = time.monotonic()
+        if now - started < LOG_START or size >= LOG_BUFFER or _PROBLEM.search(data):
+            return now
+        return now + LOG_DELAY if due is None else due
+
+    def _copy(self, proc):
+        fd = proc.stdout.fileno()
+        # select.select only works with file numbers below 1024
+        poll = select.poll()
+        poll.register(fd, select.POLLIN)
+        started = time.monotonic()
+        buffer = bytearray()
+        # when the buffer has to be written
+        due = None
+        try:
+            while True:
+                wait = None if due is None else max(0, due - time.monotonic()) * 1000
+                if poll.poll(wait):
+                    data = os.read(fd, 65536)
+                    if not data:
+                        break
+                    buffer += data
+                    due = self._due(data, len(buffer), started, due)
+                if due is not None and time.monotonic() >= due:
+                    self._write(bytes(buffer))
+                    buffer.clear()
+                    due = None
+        finally:
+            if buffer:
+                self._write(bytes(buffer))
             proc.stdout.close()
 
     def _run(self, proc):

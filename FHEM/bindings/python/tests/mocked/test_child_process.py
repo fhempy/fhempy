@@ -260,3 +260,50 @@ def test_number_of_another_process_is_not_killed(tmp_path, monkeypatch):
         other.kill()
         new.wait()
         other.wait()
+
+
+def run_logged(tmp_path, mocker, monkeypatch, script, **limits):
+    """a program after its start phase; returns (log, proc, writes)"""
+    monkeypatch.setattr(child_process, "LOG_START", 0)
+    for name, value in limits.items():
+        monkeypatch.setattr(child_process, name, value)
+    log = child_process.OutputLog(str(tmp_path / "dev.log"), mocker.Mock())
+    writes = []
+    original = log._write
+    log._write = lambda data: (writes.append(data), original(data))
+    proc = child_process.start(["sh", "-c", script], output_log=log)
+    return log, proc, writes
+
+
+def test_output_is_collected_until_the_program_ends(tmp_path, mocker, monkeypatch):
+    script = "for i in 1 2 3; do echo info $i; sleep 0.1; done"
+    _, _, writes = run_logged(tmp_path, mocker, monkeypatch, script)
+    assert wait_for(lambda: writes)
+    time.sleep(0.2)
+    assert writes == [b"info 1\ninfo 2\ninfo 3\n"]
+
+
+def test_collected_output_is_written_after_the_delay(tmp_path, mocker, monkeypatch):
+    """also when the program is quiet afterwards"""
+    _, proc, writes = run_logged(
+        tmp_path, mocker, monkeypatch, "echo info; exec sleep 30", LOG_DELAY=0.3
+    )
+    try:
+        assert wait_for(lambda: writes)
+        assert (tmp_path / "dev.log").read_text() == "info\n"
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_problems_are_written_right_away(tmp_path, mocker, monkeypatch):
+    script = (
+        "echo '{\"error\": null}'; sleep 0.3; echo error: no adapter; exec sleep 30"
+    )
+    _, proc, writes = run_logged(tmp_path, mocker, monkeypatch, script)
+    try:
+        assert wait_for(lambda: writes)
+        assert writes == [b'{"error": null}\nerror: no adapter\n']
+    finally:
+        proc.kill()
+        proc.wait()
