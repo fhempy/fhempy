@@ -12,6 +12,10 @@ define WLED fhempy ha_integration wled
 
 [Autodiscovery](../autodiscovery/README.md) suggests the integration for many devices it finds in the network. Its setup dialog opens on the page of the device. The devices of the integration appear in FHEM by themselves.
 
+As soon as there is a device, the integration itself moves to the room `hidden`, so the rooms only show the real devices. The link *Integration* on the page of each device opens it, e.g. to add or remove an account. It comes back to its room if it has no device, if it needs you (e.g. a new login), or if it has not worked for 15 minutes. To see it always, give the hidden integration a room: `attr WLED room Technik`. It stays there until you set `room hidden` again.
+
+If you delete the last device of an integration, the integration is deleted too after a minute, with its login. It isn't if you gave it a room as described above.
+
 About 680 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
 
 * The login needs a service only Home Assistant has (OAuth with an application of Home Assistant), e.g. Netatmo.
@@ -113,7 +117,7 @@ The installer shows the logos of [Home Assistant's collection](https://github.co
 | device | `save_picture` | Only cameras and images: stores the current picture |
 | device | | Depends on what the device can do at the moment, e.g. `on`, `off`, `pct`, `rgb`, `desired-temp`, `start`, `return_to_base` |
 
-A deleted device doesn't come back by itself. Deleting the device of the integration removes its login, the last one also the libraries.
+A deleted device doesn't come back by itself. Deleting the integration (or its last device) removes its login, the last integration also the libraries. The devices stay if you delete the integration first: they work again when you add it again.
 
 ## Readings of the devices
 
