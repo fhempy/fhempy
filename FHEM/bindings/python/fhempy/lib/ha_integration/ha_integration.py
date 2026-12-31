@@ -876,6 +876,20 @@ class Hub:
             dialog = await self.request("flow_init", **params)
             self._choice = data.get("found")
             await self._show_dialog(dialog)
+        elif action == "part":
+            # something which belongs to an account, e.g. another place
+            dialog = await self.request(
+                "part_init",
+                entry_id=data["entry"],
+                kind=data.get("kind"),
+                part_id=data.get("part"),
+            )
+            await self._show_dialog(dialog)
+        elif action == "removePart":
+            await self.request(
+                "part_remove", entry_id=data["entry"], part_id=data["part"]
+            )
+            return {}
         elif action == "step":
             await self._show_dialog(
                 await self.request(

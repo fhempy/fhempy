@@ -26,7 +26,7 @@ function fhempyHaCss() {
     "#fhempyHa .hi-b.p{background:var(--md-primary,#2F6DB0);border-color:var(--md-primary,#2F6DB0);color:var(--md-on-primary,#fff)}" +
     ".hi-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--md-outline-variant,#EEF0F3);flex-wrap:wrap}.hi-row:first-of-type{border-top:0}.hi-row .g{flex:1;min-width:150px}.hi-row small{display:block;color:var(--md-on-surface-variant,#69717D)}" +
     ".hi-msg{background:#FDE8E6;color:#8C1D13;border-radius:10px;padding:10px 12px;margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere}.hi-row:last-child{padding-bottom:0}" +
-    ".hi-acts{display:flex;flex-wrap:wrap;gap:8px}#fhempyHa .hi-acts .hi-b{margin:0}" +
+    ".hi-row.hi-part{margin-left:14px;border-top:0;padding-top:2px}.hi-acts{display:flex;flex-wrap:wrap;gap:8px}#fhempyHa .hi-acts .hi-b{margin:0}" +
     // in the Fresh UI the page already stands in a card
     "html.fhth #fhempyHa{background:none;padding:0;margin:0;max-width:none}html.fhth .hi-card{background:var(--md-low)}html.fhth-dark .hi-state.ok{background:#1E3B28;color:#9BD8AE}" +
     "html.fhth-dark .hi-msg,html.fhth-dark .hi-state.bad{background:#5C1D18;color:#F9DEDC}" +
@@ -143,6 +143,7 @@ function fhempyHa(device) {
     cancel: ["Abbrechen", "Cancel"],
     close: ["Schließen", "Close"],
     done: ["Fertig eingerichtet. Die Geräte erscheinen gleich hier und in FHEM.", "All set. The devices appear here and in FHEM in a moment."],
+    doneAdd: ["Fertig eingerichtet. Als Nächstes kannst du hier etwas hinzufügen:", "All set. Next, you can add something here:"],
     // Home Assistant has no text of the integration for these
     reasons: {
       reauth_successful: ["Die Anmeldung war erfolgreich.", "The login was successful."],
@@ -368,7 +369,8 @@ function fhempyHa(device) {
     } else if (dialog.type === "external") {
       body += "<p>" + t("external") + "</p>" + buttons;
     } else if (dialog.type === "create_entry") {
-      body = "<h3>" + esc(dialog.title) + "</h3><p>" + t("done") + "</p>" + close;
+      var made = data.entries.find(function (e) { return e.id === dialog.entry; }), more = made && !made.parts.length ? addHtml(made, " p") : "";
+      body = "<h3>" + esc(dialog.title || data.title) + "</h3><p>" + t(more ? "doneAdd" : "done") + "</p>" + more + (more ? close.replace(" p\"", "\"") : close);
     } else {
       if (TEXTS.reasons[dialog.reason]) body = "<p>" + pick(TEXTS.reasons[dialog.reason]) + "</p>";
       if (dialog.cause) body += '<div class="hi-msg">' + causeHtml() + "</div>";
@@ -379,15 +381,32 @@ function fhempyHa(device) {
   }
 
   // --- page -------------------------------------------------------------------
+  // e.g. "Add place", the integration has the texts
+  function addHtml(e, cls) {
+    return e.add.map(function (a) {
+      return '<button type="button" class="hi-b' + (cls || "") + '" data-do="add" data-kind="' + esc(a[0]) + '" data-id="' + esc(e.id) + '">' + esc(a[1]) + "</button>";
+    }).join("");
+  }
+  function partHtml(e, part) {
+    var ids = '" data-id="' + esc(e.id) + '" data-part="' + esc(part.id) + '">';
+    return '<div class="hi-row hi-part"><div class="g">' + esc(part.title) + "<small>" + esc(part.kind) + '</small></div><div class="hi-acts">' +
+      (part.reconfigure ? '<button type="button" class="hi-b" data-do="part' + ids + t("reconfigure") + "</button>" : "") +
+      '<button type="button" class="hi-b" data-do="removePart' + ids + t("remove") + "</button></div></div>";
+  }
+  function partsHtml(e) {
+    var add = /progress/.test(e.state) ? "" : addHtml(e);
+    return e.parts.map(function (part) { return partHtml(e, part); }).join("") +
+      (add ? '<div class="hi-row hi-part"><div class="hi-acts">' + add + "</div></div>" : "");
+  }
   function entryHtml(e) {
     // also without a connection: its address or password may have changed
     var ok = e.state === "loaded", change = e.reconfigure && !/progress/.test(e.state);
-    return '<div class="hi-row"><div class="g"><b>' + esc(e.title) + "</b><small>" +
+    return '<div class="hi-row"><div class="g"><b>' + esc(e.title || data.title) + "</b><small>" +
       esc(ok ? pick(TEXTS.states.connected) : e.reason || pick(TEXTS.states[/progress|not_loaded/.test(e.state) ? "connecting" : "disconnected"])) + '</small></div><div class="hi-acts">' +
       (ok ? "" : '<button type="button" class="hi-b" data-do="reload" data-id="' + esc(e.id) + '">' + t("reload") + "</button>") +
       (e.options && ok ? '<button type="button" class="hi-b" data-do="options" data-id="' + esc(e.id) + '">' + t("options") + "</button>" : "") +
       (change ? '<button type="button" class="hi-b" data-do="reconfigure" data-id="' + esc(e.id) + '">' + t("reconfigure") + "</button>" : "") +
-      '<button type="button" class="hi-b" data-do="remove" data-id="' + esc(e.id) + '">' + t("remove") + "</button></div></div>";
+      '<button type="button" class="hi-b" data-do="remove" data-id="' + esc(e.id) + '">' + t("remove") + "</button></div></div>" + partsHtml(e);
   }
   function deviceHtml(d) {
     var name = d.device ? '<a href="' + FW_root + "?detail=" + encodeURIComponent(d.device) + '">' + esc(d.name) + "</a>" : esc(d.name);
@@ -445,7 +464,7 @@ function fhempyHa(device) {
       busy = searching = false;
       var step = dialog && dialog.step;
       if (answer.error) error = answer.error;
-      else if (!["remove", "reload", "update"].includes(request.action)) dialog = answer.dialog || null;
+      else if (!["remove", "removePart", "reload", "update"].includes(request.action)) dialog = answer.dialog || null;
       // the same step again because of an error
       if (typed && dialog && dialog.type === "form" && dialog.step === step) fhempyHaKeepTyped(dialog.fields, typed);
       typed = null;
@@ -502,14 +521,16 @@ function fhempyHa(device) {
     else if (what === "found") send({ action: "start", found: id });
     else if (what === "options") send({ action: "start", entry: id });
     else if (what === "reconfigure") send({ action: "start", entry: id, reconfigure: true });
+    else if (what === "add") send({ action: "part", entry: id, kind: el.attr("data-kind") });
+    else if (what === "part") send({ action: "part", entry: id, part: el.attr("data-part") });
     else if (what === "login") send({ action: "step", flow: data.reauth[0], data: null });
     else if (what === "menu") send({ action: "step", flow: dialog.flow_id, data: { next_step_id: dialog.menu[el.attr("data-i")][0] } });
     else if (what === "cancel") { send({ action: "cancel", flow: dialog.flow_id }); dialog = null; }
     else if (what === "close") { dialog = null; load(); }
     else if (what === "update") send({ action: "update" });
     else if (what === "reload") send({ action: "reload", entry: id });
-    else if (what === "remove") {
-      if (el.data("sure")) send({ action: "remove", entry: id });
+    else if (what === "remove" || what === "removePart") {
+      if (el.data("sure")) send({ action: what, entry: id, part: el.attr("data-part") });
       else el.data("sure", true).text(t("removeAsk"));
     }
   });
