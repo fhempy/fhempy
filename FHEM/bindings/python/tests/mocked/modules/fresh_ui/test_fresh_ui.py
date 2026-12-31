@@ -961,3 +961,52 @@ def test_unsaved_changes_are_shown_at_the_top():
     for bar in ("topbar", "phoneTop"):
         body = script.split(f"function {bar}(")[1].split("\n  }")[0]
         assert "saveButton(" in body
+
+
+@pytest.mark.parametrize(
+    "moves,end,heard",
+    [
+        # up or down: the page scrolls, the slider keeps its value
+        ([[1, -20]], "pointercancel", []),
+        ([[1, -20]], "pointerup", []),
+        # first a bit sideways, then up
+        ([[20, -3], [22, -60]], "pointerup", []),
+        # a tap and a move sideways set the value
+        ([], "pointerup", ["input", "change"]),
+        ([[20, 2], [60, 5]], "pointerup", ["input", "change"]),
+    ],
+)
+def test_scrolling_does_not_move_a_slider(moves, end, heard):
+    """the browser sets a slider as soon as a finger touches it"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("no node")
+    script = (WWW / "fresh_ui.js").read_text(encoding="utf-8")
+    swipe = re.search(
+        r"^  var Swipe = \(function.*?^  \}\)\(\);$", script, re.MULTILINE | re.DOTALL
+    ).group(0)
+    code = """
+    const on = {}, heard = [], S = {}, r = { value: "30", matches: () => true,
+      style: { getPropertyValue: () => "30%", setProperty() {} },
+      dispatchEvent(e) { heard.push(e.type); } };
+    const document = { addEventListener: (n, fn) => { on[n] = fn; } };
+    class Event { constructor(type) { this.type = type; } }
+    const finger = (type, x, y) => on[type]({ type, target: r, pointerId: 1,
+      pointerType: "touch", isPrimary: true, clientX: x, clientY: y });
+    const browser = (type, value) => { let stopped = false; r.value = value;
+      on[type]({ type, target: r, isTrusted: true,
+        stopImmediatePropagation() { stopped = true; } });
+      if (!stopped) heard.push(type); };
+    """
+    code += (
+        f"{swipe}\nSwipe.bind(); finger('pointerdown', 0, 0); browser('input', '70');"
+        f"const moves = {json.dumps(moves)};"
+        "moves.forEach(([x, y]) => finger('pointermove', x, y));"
+        "if (moves.length) browser('input', '80');"
+        f"finger('{end}', 0, 0); if (moves.length) browser('change', r.value);"
+        "setTimeout(() => console.log(JSON.stringify([r.value, heard])), 20);"
+    )
+    result = subprocess.run([node, "-e", code], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    value = "30" if not heard else "80" if moves else "70"
+    assert json.loads(result.stdout) == [value, heard]

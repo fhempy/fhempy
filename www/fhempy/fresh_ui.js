@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "a170b096c3"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "0012ad2eef";
+  var CSS_HASH = "37185a69f2";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -2881,6 +2881,64 @@
     var r = S.drag;
     if (r) setTimeout(function () { if (S.drag === r) S.drag = null; }, 50);
   }
+  /* A browser moves a slider as soon as a finger touches it, also when that
+     finger only wants to scroll the page. So a touch counts when it moves
+     sideways or was a tap: until then, and when the page scrolls, the slider
+     goes back to its value and nobody hears of the change. */
+  var Swipe = (function () {
+    var g = null, scrolled = 0;
+    function back() {
+      g.r.value = g.value;
+      g.r.style.setProperty("--p", g.p);
+    }
+    function start(e) {
+      var r = e.target;
+      if (g && e.pointerType === "touch" && !e.isPrimary) return;
+      g = null;
+      if (e.pointerType !== "touch" || !r.matches || !r.matches(".fhth-range")) return;
+      // a finger that stops a page which still rolls is no tap
+      g = { r: r, id: e.pointerId, x: e.clientX, y: e.clientY, value: r.value, p: r.style.getPropertyValue("--p"), mode: "wait", tap: Date.now() - scrolled > 150 ? null : false };
+      S.drag = r;
+    }
+    function move(e) {
+      if (!g || g.id !== e.pointerId || g.mode === "scroll" || g.sure) return;
+      var dx = Math.abs(e.clientX - g.x), dy = Math.abs(e.clientY - g.y);
+      if (g.mode === "wait") { if (Math.max(dx, dy) >= 8) g.mode = dx > dy ? "slide" : "scroll"; }
+      else if (dx >= 40) g.sure = true;
+      // a bit sideways and then up or down: that was meant for the page as well
+      else if (dy >= 40) { g.mode = "scroll"; back(); }
+    }
+    function end(e) {
+      var own = g;
+      if (!g || g.id !== e.pointerId) return;
+      if (e.type === "pointercancel") { g.mode = "scroll"; back(); }
+      if (g.mode === "wait" && g.tap) {
+        setTimeout(function () {
+          if (g !== own) return;
+          g = null;
+          own.r.value = own.tap;
+          ["input", "change"].forEach(function (n) { own.r.dispatchEvent(new Event(n, { bubbles: true })); });
+        }, 0);
+      } else setTimeout(function () { if (g === own) g = null; }, 300); // the browser still reports its change
+    }
+    function hear(e) {
+      if (!g || e.target !== g.r || !e.isTrusted || g.mode === "slide") return;
+      e.stopImmediatePropagation();
+      if (g.mode === "wait" && g.tap !== false && g.r.value !== g.value) g.tap = g.r.value;
+      back();
+    }
+    function bind() {
+      var on = function (n, fn) { document.addEventListener(n, fn, { capture: true, passive: true }); };
+      on("pointerdown", start);
+      on("pointermove", move);
+      on("pointerup", end);
+      on("pointercancel", end);
+      on("input", hear);
+      on("change", hear);
+      on("scroll", function () { scrolled = Date.now(); });
+    }
+    return { bind: bind };
+  })();
   /* sliders: while the finger is down nothing redraws them. The value beside
      them stays the one that is set, the new one stands above the handle */
   function bindRanges(container, done) {
@@ -8677,6 +8735,7 @@
     bindSwipe();
     bindHold();
     bindExpect();
+    Swipe.bind();
     Bubble.bind();
     ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach(function (n) { document.addEventListener(n, dragEnds, { passive: true }); });
     // the f18 colour sheet (links, svg fill with !important) would override the theme
