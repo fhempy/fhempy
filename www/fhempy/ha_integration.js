@@ -379,11 +379,15 @@ function fhempyHa(device) {
   }
 
   // --- page -------------------------------------------------------------------
+  function entryState(e) {
+    if (e.state === "loaded") return pick(TEXTS.states.connected);
+    return e.reason || pick(TEXTS.states[/progress|not_loaded/.test(e.state) ? "connecting" : "disconnected"]);
+  }
   function entryHtml(e) {
     // also without a connection: its address or password may have changed
     var ok = e.state === "loaded", change = e.reconfigure && !/progress/.test(e.state);
     return '<div class="hi-row"><div class="g"><b>' + esc(e.title) + "</b><small>" +
-      esc(ok ? pick(TEXTS.states.connected) : e.reason || pick(TEXTS.states[/progress|not_loaded/.test(e.state) ? "connecting" : "disconnected"])) + '</small></div><div class="hi-acts">' +
+      esc(entryState(e)) + '</small></div><div class="hi-acts">' +
       (ok ? "" : '<button type="button" class="hi-b" data-do="reload" data-id="' + esc(e.id) + '">' + t("reload") + "</button>") +
       (e.options && ok ? '<button type="button" class="hi-b" data-do="options" data-id="' + esc(e.id) + '">' + t("options") + "</button>" : "") +
       (change ? '<button type="button" class="hi-b" data-do="reconfigure" data-id="' + esc(e.id) + '">' + t("reconfigure") + "</button>" : "") +
