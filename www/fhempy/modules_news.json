@@ -1,5 +1,19 @@
 [
  {
+  "id": "fresh_ui",
+  "version": "3.0.1",
+  "date": "2026-12-31",
+  "changes": [
+   "Scrolling over a slider no longer moves it",
+   "Show the set value beside a slider while it is moved"
+  ],
+  "added": {
+   "version": "2.34.0",
+   "date": "2026-12-19"
+  },
+  "new": false
+ },
+ {
   "id": "device_pages",
   "version": "3.0.0",
   "date": "2026-12-31",
@@ -37,22 +51,6 @@
    "date": "2026-12-31"
   },
   "new": true
- },
- {
-  "id": "fresh_ui",
-  "version": "3.0.0",
-  "date": "2026-12-31",
-  "changes": [
-   "Move the groups of the rooms by dragging",
-   "Separate everyday use from settings, user and pro mode",
-   "Unsaved changes are shown at the top of every page",
-   "Groups stay open while they are moved with the mouse"
-  ],
-  "added": {
-   "version": "2.34.0",
-   "date": "2026-12-19"
-  },
-  "new": false
  },
  {
   "id": "googlecast",

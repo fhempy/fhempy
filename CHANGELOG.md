@@ -2,6 +2,41 @@
 
 <!-- version list -->
 
+## v3.0.1 (2026-12-31)
+
+### Bug Fixes
+
+- **core**: Page of a new device appears without a reload
+  ([#1594](https://github.com/fhempy/fhempy/pull/1594),
+  [`c865570`](https://github.com/fhempy/fhempy/commit/c86557015df3dfabd2dfbb7c0ee079dc438934c8))
+
+- **fresh_ui**: Scrolling over a slider no longer moves it
+  ([#1593](https://github.com/fhempy/fhempy/pull/1593),
+  [`a389244`](https://github.com/fhempy/fhempy/commit/a389244f4aa3ec14592a17ce5fa5d003bc896e6d))
+
+- **fresh_ui**: Show the set value beside a slider while it is moved
+  ([#1592](https://github.com/fhempy/fhempy/pull/1592),
+  [`226203e`](https://github.com/fhempy/fhempy/commit/226203e33e16603b32c85d4d062e8b244865fe19))
+
+- **ha_integration**: Show only the devices in the rooms, not the integration too
+  ([#1591](https://github.com/fhempy/fhempy/pull/1591),
+  [`bd22a4a`](https://github.com/fhempy/fhempy/commit/bd22a4a72de6040c070b417a60f1046ca101676c))
+
+### Features
+
+- **bindingsio**: State and buttons in the style of Material Design 3
+  ([#1590](https://github.com/fhempy/fhempy/pull/1590),
+  [`2b83578`](https://github.com/fhempy/fhempy/commit/2b8357853b60203f253d31f4260140fc7e8ed68e))
+
+- **ha_integration**: Change the details of an account or device
+  ([#1596](https://github.com/fhempy/fhempy/pull/1596),
+  [`6801a2e`](https://github.com/fhempy/fhempy/commit/6801a2e22e74e33c13e4dc3155be407dd1155b14))
+
+- **ha_integration**: Parts of an account, e.g. places, can be added
+  ([#1597](https://github.com/fhempy/fhempy/pull/1597),
+  [`4bb8e88`](https://github.com/fhempy/fhempy/commit/4bb8e88f2cb14d5e0b2b087c85dfd841efa4bed9))
+
+
 ## v3.0.0 (2026-12-31)
 
 ### Bug Fixes
