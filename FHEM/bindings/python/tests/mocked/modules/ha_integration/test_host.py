@@ -122,6 +122,36 @@ def test_login_required_is_an_event():
     assert sent[-1]["flows"] == []
 
 
+def test_page_shows_why_an_entry_failed():
+    host, sent = new_host()
+
+    def entry(entry_id, state, reason=None):
+        return SimpleNamespace(
+            entry_id=entry_id,
+            title="Moon",
+            state=SimpleNamespace(value=state),
+            reason=reason,
+            supports_options=False,
+        )
+
+    entries = [
+        entry("1", "setup_error"),
+        entry("2", "setup_error"),
+        entry("3", "setup_retry", "timeout"),
+        entry("4", "loaded"),
+    ]
+    host.hass.config_entries.async_entries = lambda domain: entries
+    host.hass.config_entries.failures = {"1": "No module named 'astral'"}
+    host.send_entries()
+    reasons = [e["reason"] for e in sent.pop()["entries"]]
+    assert reasons == [
+        "No module named 'astral'",
+        "error in the integration, see the log file",
+        "timeout",
+        None,
+    ]
+
+
 def test_ssl_contexts_are_created_when_they_are_needed(tmp_path, monkeypatch):
     (tmp_path / "helper_ssl.py").write_text(
         "from functools import cache\n"

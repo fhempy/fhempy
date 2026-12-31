@@ -231,13 +231,20 @@ class Host:
                         "id": entry.entry_id,
                         "title": entry.title,
                         "state": entry.state.value,
-                        "reason": entry.reason,
+                        "reason": entry.reason or self._failure(entry),
                         "options": entry.supports_options,
                     }
                     for entry in self.entries()
                 ],
             }
         )
+
+    def _failure(self, entry):
+        """Home Assistant only writes unexpected errors into its log"""
+        if entry.state.value != "setup_error":
+            return None
+        failure = self.hass.config_entries.failures.get(entry.entry_id)
+        return failure or "error in the integration, see the log file"
 
     def _on_flow(self, change, flow_id):
         """A dialog which the user didn't start began or ended"""
@@ -826,9 +833,19 @@ def config_entries_of(hass):
     class Entries(ConfigEntries):
         """Leaves out what FHEM can't show, e.g. calendars"""
 
+        def __init__(self, *args):
+            super().__init__(*args)
+            # why the entities of an entry (id) could not be loaded
+            self.failures = {}
+
         async def async_forward_entry_setups(self, entry, platforms):
             platforms = [p for p in platforms if has_platform(str(p))]
-            await super().async_forward_entry_setups(entry, platforms)
+            self.failures.pop(entry.entry_id, None)
+            try:
+                await super().async_forward_entry_setups(entry, platforms)
+            except Exception as err:
+                self.failures[entry.entry_id] = str(err) or type(err).__name__
+                raise
 
         async def async_unload_platforms(self, entry, platforms):
             platforms = [p for p in platforms if has_platform(str(p))]
