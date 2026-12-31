@@ -508,7 +508,7 @@ class Hub:
             return
         plan = "show"
         if self.phase == "connected":
-            if any(domain == self.domain for domain, _ in _devices):
+            if any(key[0] == self.domain for key in _devices):
                 plan = "hide"
         elif self.phase not in NEEDS_USER:
             plan = "outage"
