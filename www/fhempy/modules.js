@@ -29,7 +29,7 @@
       title: "Install fhempy modules", loading: "Loading modules...",
       loadError: "The module list could not be loaded: ", all: "All", news: "New & updated", ha: "Home Assistant",
       haHint: "{n} integrations of Home Assistant which can run directly in FHEM, without Home Assistant.",
-      haTested: "Tested with fhempy", haUntested: "Not tested with fhempy yet",
+      haTested: "Tested with fhempy", haRibbon: "Tested", haUntested: "Not tested with fhempy yet",
       haDesc: "Runs the integration of Home Assistant directly in FHEM, its setup opens afterwards. Not an official product of Home Assistant.",
       haUntestedDesc: "Nobody has tested this integration with fhempy yet. You can delete the device at any time.",
       haBlocked: "Only possible in Home Assistant", haOther: "This button belongs to a function only Home Assistant has.",
@@ -83,7 +83,7 @@
       title: "fhempy-Module installieren", loading: "Module werden geladen...",
       loadError: "Die Modulliste konnte nicht geladen werden: ", all: "Alle", news: "Neu & aktualisiert", ha: "Home Assistant",
       haHint: "{n} Integrationen von Home Assistant, die direkt in FHEM laufen können, ohne Home Assistant.",
-      haTested: "Mit fhempy getestet", haUntested: "Noch nicht mit fhempy getestet",
+      haTested: "Mit fhempy getestet", haRibbon: "Getestet", haUntested: "Noch nicht mit fhempy getestet",
       haDesc: "Die Integration von Home Assistant läuft direkt in FHEM, danach öffnet sich ihre Einrichtung. Kein offizielles Angebot von Home Assistant.",
       haUntestedDesc: "Diese Integration hat noch niemand mit fhempy getestet. Du kannst das Gerät jederzeit wieder löschen.",
       haBlocked: "Nur in Home Assistant möglich", haOther: "Dieser Button gehört zu einer Funktion, die es nur in Home Assistant gibt.",
@@ -203,6 +203,12 @@
       "#fhempyModules .fmLogo.fmBig{width:64px;height:64px;border-radius:14px;font-size:36px}" +
       "#fhempyModules .fmLogo.fmBig img{width:50px;height:50px}" +
       "#fhempyModules .fmBadge{position:absolute;right:-6px;bottom:-5px;background:#4B8BBE;color:#fff;border-radius:50%;width:18px;height:18px;font-size:var(--fs-s,11px);line-height:18px;text-align:center;border:2px solid #fff}" +
+      /* ribbon around the upper left corner of a logo, its ends are folded behind it */
+      "#fhempyModules .fmRibbon{position:absolute;left:-5px;top:-5px;width:46px;height:46px;overflow:hidden;pointer-events:none}" +
+      "#fhempyModules .fmRibbon:before,#fhempyModules .fmRibbon:after{content:'';position:absolute;width:5px;height:5px;background:#1f6b2c}" +
+      "#fhempyModules .fmRibbon:before{right:4px;top:0}#fhempyModules .fmRibbon:after{left:0;bottom:4px}" +
+      "#fhempyModules .fmRibbon b{position:absolute;z-index:1;left:-23px;top:10px;width:76px;transform:rotate(-45deg);background:#2e7d3c;color:#fff;font-size:8px;font-weight:700;line-height:12px;text-align:center;white-space:nowrap}" +
+      "#fhempyModules .fmBig .fmRibbon{transform:scale(1.4);transform-origin:5px 5px}" +
       "#fhempyModules .fmTitle{font-weight:600}" +
       "#fhempyModules .fmDesc{font-size:var(--fs-s,12px);opacity:0.75;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}" +
       "#fhempyModules .fmDone{font-size:var(--fs-s,12px);color:#3fa34d;font-weight:600;margin-top:3px}" +
@@ -256,7 +262,8 @@
   function logo(m, big) {
     var inner = m.repo && m.ha ? ghLogo(m) : m.ha ? haLogo(m.ha) : m.logo ? '<img src="' + base + m.logo + '" alt="">' : (m.icon || "🧩");
     var badge = m.badge ? '<span class="fmBadge">' + m.badge + "</span>" : "";
-    return '<span class="fmLogo' + (big ? " fmBig" : "") + '">' + inner + badge + "</span>";
+    var ribbon = m.tested ? '<span class="fmRibbon" role="img" aria-label="' + esc(t("haTested")) + '"><b>' + esc(t("haRibbon")) + "</b></span>" : "";
+    return '<span class="fmLogo' + (big ? " fmBig" : "") + '"' + (m.tested ? ' title="' + esc(t("haTested")) + '"' : "") + ">" + inner + badge + ribbon + "</span>";
   }
 
   function devicesOf(id) {
@@ -351,9 +358,10 @@
 
   function haTiles(list) {
     return '<div class="fmGrid">' + list.map(function (i) {
-      var text = i[3] ? T[lang].haWhy[i[3]] : t(i[2] ? "haTested" : "haUntested");
-      return '<div class="fmTile' + (i[3] ? " fmOff" : "") + '" data-ha="' + i[0] + '">' + logo({ ha: i[0] }) + '<div style="min-width:0"><div class="fmTitle">' +
-        esc(i[1]) + '</div><div class="fmDesc">' + esc(text) + "</div>" + doneLine(devicesOf(haId(i[0]))) + "</div></div>";
+      /* the ribbon on the logo tells that an integration is tested */
+      var text = i[3] ? T[lang].haWhy[i[3]] : i[2] ? "" : t("haUntested");
+      return '<div class="fmTile' + (i[3] ? " fmOff" : "") + '" data-ha="' + i[0] + '">' + logo({ ha: i[0], tested: i[2] && !i[3] }) + '<div style="min-width:0' + (text ? "" : ";align-self:center") + '"><div class="fmTitle">' +
+        esc(i[1]) + "</div>" + (text ? '<div class="fmDesc">' + esc(text) + "</div>" : "") + doneLine(devicesOf(haId(i[0]))) + "</div></div>";
     }).join("") + "</div>";
   }
 
@@ -381,7 +389,7 @@
     var i = haList.filter(function (x) { return x[0] == domain; })[0];
     if (!i || i[3]) return null;
     return {
-      id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), ha: domain, peer: false, once: true,
+      id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), ha: domain, tested: i[2], peer: false, once: true,
       name: haName(i[1], domain),
       docs: "https://www.home-assistant.io/integrations/" + domain + "/"
     };
