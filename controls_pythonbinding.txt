@@ -10,6 +10,7 @@ UPD 2026-10-22_23:42:33 4444 www/fhempy/ble_monitor.png
 UPD 2026-10-22_23:42:33 452 www/fhempy/bluetooth.svg
 UPD 2026-10-22_23:42:33 7897 www/fhempy/bmw.png
 UPD 2026-12-27_08:08:03 14879 www/fhempy/bose_soundtouch.js
+UPD 2026-12-31_10:27:32 22065 www/fhempy/device_pages.js
 UPD 2026-12-26_21:27:12 22990 www/fhempy/device_replace.js
 UPD 2026-10-22_23:42:33 4236 www/fhempy/discover_upnp.png
 UPD 2026-12-29_07:30:27 45360 www/fhempy/discovery.js
@@ -22,8 +23,8 @@ UPD 2026-12-30_19:33:30 53433 www/fhempy/energy_manager.js
 UPD 2026-10-22_23:42:33 4649 www/fhempy/eq3bt.png
 UPD 2026-10-22_23:42:33 4728 www/fhempy/erelax_vaillant.png
 UPD 2026-10-22_23:42:33 2360 www/fhempy/esphome.png
-UPD 2026-12-31_09:55:52 139596 www/fhempy/fresh_ui.css
-UPD 2026-12-31_09:55:52 665428 www/fhempy/fresh_ui.js
+UPD 2026-12-31_10:27:32 140794 www/fhempy/fresh_ui.css
+UPD 2026-12-31_10:27:32 672770 www/fhempy/fresh_ui.js
 UPD 2026-12-22_06:58:06 34672 www/fhempy/fresh_ui.woff2
 UPD 2026-12-27_20:14:33 31904 www/fhempy/fresh_ui_code.js
 UPD 2026-12-23_09:07:32 158203 www/fhempy/fresh_ui_icons.js
@@ -52,7 +53,7 @@ UPD 2026-10-22_23:42:33 1882 www/fhempy/mcp_server.png
 UPD 2026-10-22_23:42:33 1869 www/fhempy/meross.png
 UPD 2026-10-22_23:42:33 3849 www/fhempy/miio.png
 UPD 2026-12-30_19:33:30 50309 www/fhempy/modules.js
-UPD 2026-12-30_19:33:30 41764 www/fhempy/modules.json
+UPD 2026-12-31_10:27:32 42050 www/fhempy/modules.json
 UPD 2026-12-28_09:28:42 9520 www/fhempy/modules_news.json
 UPD 2026-10-22_23:42:33 6803 www/fhempy/mqtt_ha_discovery.png
 UPD 2026-10-22_23:42:33 3910 www/fhempy/nefit.png
