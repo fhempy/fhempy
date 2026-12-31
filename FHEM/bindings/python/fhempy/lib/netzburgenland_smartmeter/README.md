@@ -12,15 +12,13 @@ All metering points (Zählpunkte) of the account are found on their own. The fir
 Netz Burgenland publishes the values with a delay: a day is complete on the next day, quarter hours usually a few hours later. The values are loaded once an hour (`attr interval`, at least 900 seconds).
 
 ## Chart
-The device page shows a bar chart with consumption upwards and feed-in downwards. Switch between the views at the top right:
+The device page shows a bar chart with consumption upwards and feed-in downwards.
 
-- **Day**: quarter hours in kW, today and the 6 days before
-- **Week** and **Month**: days in kWh, the last 12 weeks / 13 months
-- **Year**: months in kWh, this year and the 2 years before
+In the **Fresh UI** it is the normal chart: switch between day (quarter hours in kW), week and month (days in kWh) and year (months in kWh), go back as far as you like. A tap opens it on the whole screen, there you can zoom and compare it with readings of other devices, e.g. the outdoor temperature.
 
-The arrows go to the previous/next period, hover over a bar for the exact value. Today's values appear as soon as Netz Burgenland publishes them (usually a few hours later).
+The bars stand at the time of the measurement, not at the time fhempy loaded them. Values older than the regular update (quarter hours: 7 days, days: about 12 months, months: 3 years) are loaded from the portal when you look at them. How far back they go depends on Netz Burgenland. All values are kept in `.fhempy/netzburgenland_smartmeter/<device>.db`, so they are there right away the next time. The file is removed when you delete the device.
 
-`get strom quarter_hours [YYYY-MM-DD]` returns the values of a day (default today) as text.
+The other FHEMWEB styles show a simpler chart with the same views: the last 7 days, 12 weeks, 13 months and 3 years.
 
 ## Readings
 All energy values in kWh, power in kW. With a PV system the same readings exist for the feed-in with the prefix `feedin_`.
@@ -41,7 +39,8 @@ All energy values in kWh, power in kW. With a PV system the same readings exist 
 `state` shows the consumption (and feed-in) of yesterday, or `login failed: ...`. After a failed login fhempy doesn't try again on its own, so the account isn't locked. Fix the password (`defmod`) or run `set strom update`.
 
 ## Get
-- `quarter_hours [YYYY-MM-DD]`: quarter hour values (kWh) of a day.
+- `quarter_hours [YYYY-MM-DD]`: quarter hour values (kWh) of a day (default today) as text. An older day is loaded from the portal first, ask again after a moment then.
+- `history <consumption|feedin> <from> <to> <quarter|day|month>`: values (kWh) between two times (Unix seconds) as JSON, used by the chart. `{"pending": true}` means they are being loaded, ask again.
 
 ## Set
 - `update`: load the values now.

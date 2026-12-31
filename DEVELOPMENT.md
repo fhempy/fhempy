@@ -186,6 +186,21 @@ code only with `fhem.perlString()` for values. A new operation needs an entry
 in `%BindingsIo_ops` (10_BindingsIo.pm), a Perl fallback in `fhem.py` and a
 test in `t/FHEM/10_BindingsIo/14_operations.t`.
 
+## Bar charts of measured values
+
+Values which arrive long after they were measured (smart meter portals, statistics) don't
+fit into FileLog or the timeline, both store the time of the event. A module can answer for
+them itself, the Fresh UI then draws them with its normal chart as bars, with day, week,
+month and year, zoom and comparison:
+
+- Put `chart_box(name, series, classic_html)` of `lib/core/chart.py` in front of the detail
+  page (`FW_detailFn`). `classic_html` is what the other FHEMWEB styles show.
+- Add a `get history <series> <from> <to> <quarter|day|month>`. It answers with JSON, see
+  the comment in `chart.py`. Use `PageAnswers` when the values have to be loaded first, FHEM
+  must not wait for them.
+
+`netzburgenland_smartmeter` is an example.
+
 ## Reconnects and devices which keep retrying
 
 All modules poll and reconnect the same way. Don't write your own loop, let the core run it:
