@@ -398,11 +398,15 @@ function fhempyHa(device) {
     return e.parts.map(function (part) { return partHtml(e, part); }).join("") +
       (add ? '<div class="hi-row hi-part"><div class="hi-acts">' + add + "</div></div>" : "");
   }
+  function entryState(e) {
+    if (e.state === "loaded") return pick(TEXTS.states.connected);
+    return e.reason || pick(TEXTS.states[/progress|not_loaded/.test(e.state) ? "connecting" : "disconnected"]);
+  }
   function entryHtml(e) {
     // also without a connection: its address or password may have changed
     var ok = e.state === "loaded", change = e.reconfigure && !/progress/.test(e.state);
     return '<div class="hi-row"><div class="g"><b>' + esc(e.title || data.title) + "</b><small>" +
-      esc(ok ? pick(TEXTS.states.connected) : e.reason || pick(TEXTS.states[/progress|not_loaded/.test(e.state) ? "connecting" : "disconnected"])) + '</small></div><div class="hi-acts">' +
+      esc(entryState(e)) + '</small></div><div class="hi-acts">' +
       (ok ? "" : '<button type="button" class="hi-b" data-do="reload" data-id="' + esc(e.id) + '">' + t("reload") + "</button>") +
       (e.options && ok ? '<button type="button" class="hi-b" data-do="options" data-id="' + esc(e.id) + '">' + t("options") + "</button>" : "") +
       (change ? '<button type="button" class="hi-b" data-do="reconfigure" data-id="' + esc(e.id) + '">' + t("reconfigure") + "</button>" : "") +
@@ -515,24 +519,30 @@ function fhempyHa(device) {
     root.find("form").removeAttr("data-flow");
     send({ action: "step", flow: dialog.flow_id, data: v });
   });
+  // the second click removes it
+  function remove(el, id) {
+    if (el.data("sure")) send({ action: el.attr("data-do"), entry: id, part: el.attr("data-part") });
+    else el.data("sure", true).text(t("removeAsk"));
+  }
+  var ACTIONS = {
+    start: function () { send({ action: "start" }); },
+    found: function (el, id) { send({ action: "start", found: id }); },
+    options: function (el, id) { send({ action: "start", entry: id }); },
+    reconfigure: function (el, id) { send({ action: "start", entry: id, reconfigure: true }); },
+    add: function (el, id) { send({ action: "part", entry: id, kind: el.attr("data-kind") }); },
+    part: function (el, id) { send({ action: "part", entry: id, part: el.attr("data-part") }); },
+    login: function () { send({ action: "step", flow: data.reauth[0], data: null }); },
+    menu: function (el) { send({ action: "step", flow: dialog.flow_id, data: { next_step_id: dialog.menu[el.attr("data-i")][0] } }); },
+    cancel: function () { send({ action: "cancel", flow: dialog.flow_id }); dialog = null; },
+    close: function () { dialog = null; load(); },
+    update: function () { send({ action: "update" }); },
+    reload: function (el, id) { send({ action: "reload", entry: id }); },
+    remove: remove,
+    removePart: remove
+  };
   root.on("click", "[data-do]", function () {
-    var el = $(this), what = el.attr("data-do"), id = el.attr("data-id");
-    if (what === "start") send({ action: "start" });
-    else if (what === "found") send({ action: "start", found: id });
-    else if (what === "options") send({ action: "start", entry: id });
-    else if (what === "reconfigure") send({ action: "start", entry: id, reconfigure: true });
-    else if (what === "add") send({ action: "part", entry: id, kind: el.attr("data-kind") });
-    else if (what === "part") send({ action: "part", entry: id, part: el.attr("data-part") });
-    else if (what === "login") send({ action: "step", flow: data.reauth[0], data: null });
-    else if (what === "menu") send({ action: "step", flow: dialog.flow_id, data: { next_step_id: dialog.menu[el.attr("data-i")][0] } });
-    else if (what === "cancel") { send({ action: "cancel", flow: dialog.flow_id }); dialog = null; }
-    else if (what === "close") { dialog = null; load(); }
-    else if (what === "update") send({ action: "update" });
-    else if (what === "reload") send({ action: "reload", entry: id });
-    else if (what === "remove" || what === "removePart") {
-      if (el.data("sure")) send({ action: what, entry: id, part: el.attr("data-part") });
-      else el.data("sure", true).text(t("removeAsk"));
-    }
+    var el = $(this);
+    ACTIONS[el.attr("data-do")](el, el.attr("data-id"));
   });
   fhempyHaCss();
   load();
