@@ -20,6 +20,7 @@ def remove(timeline):
 
 async def flush():
     """writes the events which the timelines still keep in memory"""
-    for timeline in list(_running):
+    # a copy: timelines may start or stop during the flush
+    for timeline in _running.copy():
         if time.monotonic() - timeline.flushed >= MAX_AGE:
             await timeline.flush()

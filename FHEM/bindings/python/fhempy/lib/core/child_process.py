@@ -183,6 +183,14 @@ class OutputLog:
             # the rest of the lines didn't fit on the disk
             pass
 
+    @staticmethod
+    def _due(data, size, started, due):
+        """when the collected output has to be written, data is the new part"""
+        now = time.monotonic()
+        if now - started < LOG_START or size >= LOG_BUFFER or _PROBLEM.search(data):
+            return now
+        return now + LOG_DELAY if due is None else due
+
     def _copy(self, proc):
         fd = proc.stdout.fileno()
         # select.select only works with file numbers below 1024
@@ -200,14 +208,8 @@ class OutputLog:
                     if not data:
                         break
                     buffer += data
-                    now = time.monotonic()
-                    if now - started < LOG_START or _PROBLEM.search(data):
-                        due = now
-                    elif due is None:
-                        due = now + LOG_DELAY
-                if due is not None and (
-                    time.monotonic() >= due or len(buffer) >= LOG_BUFFER
-                ):
+                    due = self._due(data, len(buffer), started, due)
+                if due is not None and time.monotonic() >= due:
                     self._write(bytes(buffer))
                     buffer.clear()
                     due = None
