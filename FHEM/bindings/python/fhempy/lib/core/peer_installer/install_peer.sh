@@ -82,10 +82,11 @@ gentle() {
 
 # fail_install <exit code> <what failed>
 fail_install() {
-  if [[ "$1" == 75 ]]; then
+  local code=$1 what=$2
+  if [[ "$code" == 75 ]]; then
     fail "stopped, not enough memory. Stop other programs or restart the computer, then try again"
   fi
-  fail "$2 failed, see output above"
+  fail "$what failed, see output above"
 }
 
 # everything runs in main, so that commands can't read the rest of the
