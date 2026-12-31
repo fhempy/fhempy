@@ -1211,7 +1211,42 @@ fhempy_detailFn($$$)
   my $hash = $defs{$d};
   # without this the attribute list only shows .*
   fhempy_setBaseAttrList($hash) if ($init_done && ($hash->{".AttrList"} // ".*") eq ".*");
-  return IOWrite($hash, $hash, "FW_detailFn", [$FW_wname, $d, $room, $pageHash], {});
+  my $page = IOWrite($hash, $hash, "FW_detailFn", [$FW_wname, $d, $room, $pageHash], {});
+  my $io = $hash->{IODev};
+  return $page if (($page // "") ne "" || !$io || !DevIo_IsOpen($io));
+  return fhempy_detailLater($d);
+}
+
+# fhempy didn't answer in time, e.g. because it still installs the module of a
+# new device. Every fhempy device has a page: it is loaded as soon as possible,
+# with longer and longer pauses because FHEM waits for each answer.
+sub
+fhempy_detailLater($)
+{
+  my ($name) = @_;
+  $name =~ s/[^A-Za-z0-9._]//g;
+  my $id = "fhempyPage_".($name =~ s/\./-/gr);
+  my ($wait, $failed) = AttrVal("global", "language", "EN") eq "DE" ?
+    ("Die Seite wird vorbereitet &hellip;", "fhempy antwortet gerade nicht. Bitte die Seite sp&auml;ter neu laden.") :
+    ("The page is being prepared &hellip;", "fhempy doesn't answer at the moment. Please reload the page later.");
+  return "<div id=\"$id\" class=\"fhempyPageLater\">$wait</div><script>(function(){".
+         "var pauses=[1,2,4,8,15,15,15,15,15],box=function(){return jQuery(\"#$id\")};".
+         "function next(){setTimeout(ask,pauses.shift()*1000)}".
+         "function ask(){if(!box().length)return;".
+         "FW_cmd(FW_root+\"?cmd=\"+encodeURIComponent('{fhempy_detailAgain(\"$name\")}')+\"&XHR=1\",function(r){".
+         "if(String(r||\"\").trim())box().removeClass(\"fhempyPageLater\").html(r);".
+         "else if(pauses.length)next();".
+         "else box().removeClass(\"fhempyPageLater\").html(\"$failed\")})}".
+         "next()})()</script>";
+}
+
+sub
+fhempy_detailAgain($)
+{
+  my ($name) = @_;
+  my $hash = $defs{$name};
+  return "" if (!$hash || $hash->{TYPE} ne "fhempy");
+  return IOWrite($hash, $hash, "FW_detailFn", [$FW_wname, $name, undef, undef], {}) // "";
 }
 
 # In a room of its own (e.g. Timeline, Automations) the page is shown on the
