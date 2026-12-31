@@ -40,6 +40,21 @@ python_version_num() {
   "$1" -c 'import sys; print(sys.version_info[0] * 100 + sys.version_info[1])' 2>/dev/null
 }
 
+# runs a program of the installation with the lowest priority, so that a small Raspberry Pi
+# stays reachable. If memory runs out the kernel ends it first, not SSH or FHEM.
+gentle() {
+  (
+    { echo 1000 >/proc/self/oom_score_adj; } 2>/dev/null
+    if command -v nice >/dev/null 2>&1; then
+      set -- nice -n 19 "$@"
+    fi
+    if ionice -t -c 3 true >/dev/null 2>&1; then
+      set -- ionice -t -c 3 "$@"
+    fi
+    exec "$@"
+  )
+}
+
 # sets UV to the uv binary, installs uv to $UV_DIR if it's missing
 find_or_install_uv() {
   UV=""
@@ -65,8 +80,8 @@ find_or_install_uv() {
   fi
   if [ ! -x "$UV_DIR/uv" ]; then
     # fallback: install uv from PyPI into a small helper venv
-    python3 -m venv "$FHEMPY_DIR/uv_venv" >/dev/null 2>&1 \
-      && "$FHEMPY_DIR/uv_venv/bin/python" -m pip install --quiet uv >/dev/null 2>&1 \
+    gentle python3 -m venv "$FHEMPY_DIR/uv_venv" >/dev/null 2>&1 \
+      && gentle "$FHEMPY_DIR/uv_venv/bin/python" -m pip install --quiet uv >/dev/null 2>&1 \
       && ln -sf "$PWD/$FHEMPY_DIR/uv_venv/bin/uv" "$UV_DIR/uv"
   fi
   if [ -x "$UV_DIR/uv" ]; then
@@ -90,11 +105,11 @@ create_venv() {
       && [ "$system_version" -le "$MAX_PYTHON_VERSION_NUM" ]; then
       echo "fhempy-install: 2/4 creating Python environment"
       echo -n "Creating fhempy virtual environment with uv..."
-      "$UV" venv --quiet --seed --python "$(command -v python3)" "$FHEMPY_VENV" && echo "OK" && return 0
+      gentle "$UV" venv --quiet --seed --python "$(command -v python3)" "$FHEMPY_VENV" && echo "OK" && return 0
     else
       echo "fhempy-install: 2/4 installing Python $UV_PYTHON_VERSION"
       echo -n "Creating fhempy virtual environment with uv and Python $UV_PYTHON_VERSION (this might take a while)..."
-      "$UV" venv --quiet --seed --python "$UV_PYTHON_VERSION" "$FHEMPY_VENV" && echo "OK" && return 0
+      gentle "$UV" venv --quiet --seed --python "$UV_PYTHON_VERSION" "$FHEMPY_VENV" && echo "OK" && return 0
     fi
     echo "FAILED, trying system Python"
     rm -rf "$FHEMPY_VENV"
@@ -102,7 +117,7 @@ create_venv() {
 
   echo "fhempy-install: 2/4 creating Python environment"
   echo -n "Creating fhempy virtual environment..."
-  if ! python3 -m venv "$FHEMPY_VENV"; then
+  if ! gentle python3 -m venv "$FHEMPY_VENV"; then
     echo "FAILED"
     echo "Please make sure that python3-venv package is installed"
     echo "sudo apt install python3-venv"

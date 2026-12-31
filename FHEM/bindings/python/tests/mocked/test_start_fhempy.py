@@ -227,3 +227,129 @@ def test_damaged_distributions_of_this_python_are_found(start, monkeypatch, tmp_
     monkeypatch.setattr(start, "is_virtual_env", lambda: False)
     damaged = start.damaged_distributions()
     assert list(damaged) == ["fakepkg==1.2.3"]
+
+
+@pytest.fixture
+def real_time(start, monkeypatch):
+    # the guard measures seconds
+    clock = [0.0]
+    monkeypatch.setattr(start.time, "monotonic", lambda: clock[0])
+    return clock
+
+
+def set_memory(start, monkeypatch, total, available):
+    monkeypatch.setattr(
+        start, "memory", lambda: (total * start.MB, available * start.MB)
+    )
+
+
+def test_guard_stops_without_memory(start, monkeypatch, real_time):
+    set_memory(start, monkeypatch, 920, 40)
+    monkeypatch.setattr(start, "swapped_in", lambda: 0)
+    guard = start.MemoryGuard()
+    results = []
+    for _ in range(3):
+        real_time[0] += 1
+        results.append(guard.exhausted())
+    assert results == [False, False, True]
+
+
+def test_guard_ignores_a_short_peak(start, monkeypatch, real_time):
+    monkeypatch.setattr(start, "swapped_in", lambda: 0)
+    guard = start.MemoryGuard()
+    for available in (40, 40, 100, 40, 40):
+        set_memory(start, monkeypatch, 920, available)
+        real_time[0] += 1
+        assert guard.exhausted() is False
+
+
+@pytest.mark.parametrize("available,stopped", [(100, True), (400, False)])
+def test_guard_stops_permanent_swapping(
+    start, monkeypatch, real_time, available, stopped
+):
+    set_memory(start, monkeypatch, 920, available)
+    monkeypatch.setattr(start, "swapped_in", lambda: int(real_time[0] * 1000))
+    guard = start.MemoryGuard()
+    for _ in range(19):
+        real_time[0] += 1
+        assert guard.exhausted() is False
+    real_time[0] += 1
+    assert guard.exhausted() is stopped
+
+
+def test_guard_without_proc(start, monkeypatch, real_time):
+    monkeypatch.setattr(start, "memory", lambda: None)
+    guard = start.MemoryGuard()
+    real_time[0] += 100
+    assert guard.exhausted() is False
+
+
+def test_gentle_environ_with_little_memory(start, monkeypatch):
+    set_memory(start, monkeypatch, 920, 500)
+    monkeypatch.setattr(start.os, "cpu_count", lambda: 4)
+    env = start.gentle_environ({"CARGO_BUILD_JOBS": "3"})
+    assert env["CARGO_BUILD_JOBS"] == "3"
+    assert env["UV_CONCURRENT_BUILDS"] == "1"
+    assert env["MAKEFLAGS"] == "-j1"
+    set_memory(start, monkeypatch, 8192, 4000)
+    assert start.gentle_environ({}) == {}
+
+
+linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux only")
+
+
+@linux
+def test_run_gently_priorities_and_error_output(start):
+    code = (
+        "import os, sys; "
+        "sys.stderr.write(f\"{os.nice(0)} {open('/proc/self/oom_score_adj').read()}\");"
+        "sys.exit(3)"
+    )
+    returncode, stderr = start.run_gently([sys.executable, "-c", code], {})
+    assert returncode == 3
+    assert stderr.split() == [b"19", b"1000"]
+
+
+@linux
+def test_run_gently_stops_the_installer_with_its_children(start, monkeypatch, tmp_path):
+    pid_file = tmp_path / "pid"
+    monkeypatch.setattr(start.MemoryGuard, "exhausted", lambda self: pid_file.exists())
+    with pytest.raises(start.OutOfMemory):
+        start.run_gently(
+            ["sh", "-c", f"sleep 60 & echo $! > {pid_file}; wait"], dict(os.environ)
+        )
+    # killed, a zombie until init collects it
+    try:
+        state = Path(f"/proc/{int(pid_file.read_text())}/stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return
+    assert state.rsplit(")", 1)[1].split()[0] in "ZX"
+
+
+@linux
+def test_run_gently_killed_by_the_kernel(start):
+    with pytest.raises(start.OutOfMemory):
+        start.run_gently(["sh", "-c", "kill -9 $$"], dict(os.environ))
+
+
+def test_out_of_memory_does_not_try_pip(start, monkeypatch, capsys):
+    calls = []
+
+    def run_gently(args, env):
+        calls.append(args)
+        raise start.OutOfMemory()
+
+    def missing():
+        raise ModuleNotFoundError("No module named 'fhempy'", name="fhempy")
+
+    monkeypatch.setenv("FHEMPY_UV", "/uv")
+    monkeypatch.setattr(start, "is_virtual_env", lambda: True)
+    monkeypatch.setattr(start, "run_gently", run_gently)
+    monkeypatch.setattr(start, "load_fhempy", missing)
+    set_memory(start, monkeypatch, 920, 150)
+    with pytest.raises(SystemExit):
+        start.main()
+    assert len(calls) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("fhempy-install: 3/4 installing fhempy (only 150 MB")
+    assert out[-1].startswith("fhempy-install: failed: stopped, not enough memory")
