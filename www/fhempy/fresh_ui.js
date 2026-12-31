@@ -5336,7 +5336,11 @@
       }
       /* does the module draw a page of its own, does the device have anything to
          use? Without it its page begins with the technical part. */
-      var pageKey = "p:" + typeKey(dev), blank = S.flags[pageKey] === 0;
+      var pageKey = "p:" + typeKey(dev), blank = S.flags[pageKey] === 0 && !pageComes();
+      // the page is still loaded: its script or fhempy fills the empty element
+      function pageComes() {
+        return Boolean(modContent) && qa("div[id]", modContent).some(function (n) { return n.classList.contains("fhempyPageLater") || !n.firstChild; });
+      }
       function hasPage() { return !blank && (content ? !!modContent : S.flags[typeKey(dev)] === "own"); }
       function noUse() {
         if (S.simple || dev.fhempy && hasPage()) return false;
@@ -5637,7 +5641,12 @@
           blank = none;
           drawParts();
         };
-        setTimeout(function () { if (S.visit === visit && modCard.classList.contains("empty") && box.getAttribute("data-view") === "use") learnPage(true); }, 3000);
+        var rounds = 0, judge = function () {
+          if (S.visit !== visit || !modCard.classList.contains("empty") || box.getAttribute("data-view") !== "use") return;
+          // a slow system needs longer than this
+          if (pageComes() && ++rounds < 40) setTimeout(judge, 3000); else learnPage(true);
+        };
+        setTimeout(judge, 3000);
         if (window.ResizeObserver) new window.ResizeObserver(fill).observe(modContent);
         requestAnimationFrame(fill);
       }
