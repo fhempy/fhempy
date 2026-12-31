@@ -5341,9 +5341,16 @@
       function pageComes() {
         return Boolean(modContent) && qa("div[id]", modContent).some(function (n) { return n.classList.contains("fhempyPageLater") || !n.firstChild; });
       }
-      function hasPage() { return !blank && (content ? !!modContent : S.flags[typeKey(dev)] === "own"); }
+      /* an integration of Home Assistant only tells its state on the pages of its
+         devices: values, commands and curves are shown as without a page */
+      var asideKey = "a:" + name;
+      if (content) {
+        if (modContent && q("#fhempyHaDevice", modContent) && !q("#fhempyHaPictures", modContent)) S.flags[asideKey] = 1; else delete S.flags[asideKey];
+        House.save();
+      }
+      function hasPage() { return !blank && !S.flags[asideKey] && (content ? !!modContent : S.flags[typeKey(dev)] === "own"); }
       function noUse() {
-        if (S.simple || dev.fhempy && hasPage()) return false;
+        if (S.simple || S.flags[asideKey] || dev.fhempy && hasPage()) return false;
         if (auto ? !Mode.handy(dev) : Mode.behind(dev)) return true;
         return !hasPage() && !SHEET_KINDS.test(dev.kind) && !sensorsOf(dev).length && !(dev.hasSets && !dev.full) && !controlHtml();
       }
@@ -5625,6 +5632,7 @@
           modCard.classList.add("plot");
         }
         modCard.appendChild(modContent);
+        if (S.flags[asideKey]) box.insertBefore(modCard, q('[data-part="settings"]', box));
         if (Plots.bars(dev, modContent)) modCard.classList.add("bars");
         Plots.mount(modCard);
         // fhempy devices often bring only hidden help and scripts, others fill their part later: no card while it is empty
