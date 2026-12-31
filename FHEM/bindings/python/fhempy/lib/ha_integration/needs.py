@@ -19,7 +19,7 @@ import zipfile
 COMPONENTS = "homeassistant.components"
 KERNEL = pathlib.Path(__file__).resolve().parent / "kernel"
 # parts of the kernel which use the original files and libraries
-EXTENDED = {"bluetooth"}
+EXTENDED = {"bluetooth", "ssdp"}
 # can't be added by the user, but others use the original files
 USED = {"camera", "ffmpeg", "web_rtc", "zone"}
 # Part of Home Assistant an integration depends on -> why it can't run. The

@@ -624,13 +624,16 @@ def test_catalog():
     assert len(catalog) > 900
     tested = [domain for domain, info in catalog.items() if info.get("tested")]
     assert "wled" in tested
-    parts = {"bluetooth", "camera", "ffmpeg", "web_rtc", "zone"}
+    parts = {"bluetooth", "camera", "ffmpeg", "ssdp", "web_rtc", "zone"}
     assert all(installer.is_offered(domain) for domain in tested)
     for info in catalog.values():
         assert info["title"]
         assert set(info.get("needs", ())) <= {*catalog, *parts}
     assert installer.uses_bluetooth("bthome")
     assert not installer.uses_bluetooth("wled")
+    # they wait until their device was found in the network
+    for domain in ("braviatv", "dlna_dmr", "samsungtv", "sonos", "upnp"):
+        assert "ssdp" in installer.info(domain)["needs"]
     assert all(map(installer.is_offered, ("reolink", "onvif", "generic")))
 
 
