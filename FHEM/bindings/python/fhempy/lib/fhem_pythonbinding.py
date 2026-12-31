@@ -1361,6 +1361,8 @@ def run_worker(socket_path, group):
     logging.getLogger("asyncio").setLevel(logging.WARNING)
     logging.getLogger("websockets.server").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # asyncssh logs every command on INFO, openwrt runs a long script each poll
+    logging.getLogger("asyncssh").setLevel(logging.WARNING)
     # like the main process: reconnect loops of libraries don't flood the log
     utils.install_repeated_log_filter()
     loop = asyncio.new_event_loop()
@@ -1493,6 +1495,8 @@ def run():
     logging.getLogger("asyncio").setLevel(logging.WARNING)
     # httpx logs every request on INFO, polling modules (e.g. prusalink) flood the log
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # asyncssh logs every command on INFO, openwrt runs a long script each poll
+    logging.getLogger("asyncssh").setLevel(logging.WARNING)
     # the same message over and over (e.g. reconnect loops) is logged rarely
     utils.install_repeated_log_filter()
     # Python 3.14+ doesn't create an event loop in get_event_loop() anymore
