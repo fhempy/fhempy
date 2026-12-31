@@ -136,7 +136,7 @@ function fhempyHa(device) {
     options: ["Einstellungen", "Settings"],
     remove: ["Entfernen", "Remove"],
     removeAsk: ["Wirklich entfernen?", "Really remove?"],
-    reload: ["Neu verbinden", "Reconnect"],
+    reload: ["Erneut versuchen", "Try again"],
     next: ["Weiter", "Next"],
     cancel: ["Abbrechen", "Cancel"],
     close: ["Schließen", "Close"],

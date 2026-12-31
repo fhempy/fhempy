@@ -705,6 +705,35 @@ def test_only_the_needed_files_are_extracted(tmp_path):
     assert installer._installed_info(target)["domains"] == ["hue", "light", "wled"]
 
 
+@pytest.mark.asyncio
+async def test_libraries_added_by_an_update_of_fhempy(tmp_path, monkeypatch):
+    """The integration was installed before fhempy knew that they are needed"""
+    monkeypatch.chdir(tmp_path)
+    reqs = [f"{name}==1" for name in installer.BASE_PACKAGES]
+    wheel = tmp_path / installer._wheel_path()
+    wheel.parent.mkdir(parents=True)
+    with zipfile.ZipFile(wheel, "w") as archive:
+        metadata = "".join(f"Requires-Dist: {req}\n" for req in reqs)
+        archive.writestr("homeassistant-1.dist-info/METADATA", metadata)
+        archive.writestr("homeassistant/components/moon/manifest.json", "{}")
+
+    async def progress(phase):
+        pass
+
+    assert await installer._install_src("moon", progress) == reqs
+    path = tmp_path / installer.src_dir() / "installed.json"
+    info = json.loads(path.read_text())
+    info["pins"].remove("astral==1")
+    path.write_text(json.dumps(info))
+    assert await installer._install_src("moon", progress) == reqs
+    assert "astral==1" in installer._requirements("moon", reqs)
+
+
+def test_libraries_the_manifest_does_not_mention():
+    parts = {"bluetooth", "camera"}
+    assert all(map(installer.is_offered, set(installer.PART_PACKAGES) - parts))
+
+
 # --- the shared process ---------------------------------------------------------------
 
 # answers like kernel/ha_host.py, "crash" ends it

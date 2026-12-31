@@ -48,6 +48,8 @@ BASE_PACKAGES = (
     "aiohttp",
     "aiozoneinfo",
     "annotatedyaml",
+    # the sun, also day or night of the weather
+    "astral",
     "async-interrupt",
     "atomicwrites-homeassistant",
     "attrs",
@@ -69,10 +71,36 @@ BASE_PACKAGES = (
     "ulid-transform",
     "yarl",
 )
-# Home Assistant installs them always, here only with the part which uses them
+# A complete Home Assistant always has them, here they only come with the part or
+# integration which uses them: its manifest or library doesn't mention them.
 PART_PACKAGES = {
+    "acmeda": ("async-timeout",),
+    "airnow": ("python-dateutil",),
+    "airtouch4": ("numpy",),
+    "apcupsd": ("python-dateutil",),
     "bluetooth": ("home-assistant-bluetooth", "lru-dict"),
+    "bryant_evolution": ("aiofiles",),
     "camera": ("pillow", "webrtc-models"),
+    "centriconnect": ("async-timeout", "backoff"),
+    "directv": ("async-timeout",),
+    "hisense_aehw4a1": ("ifaddr",),
+    "motioneye": ("jinja2",),
+    "mutesync": ("async-timeout",),
+    "osoenergy": ("numpy",),
+    "progettihwsw": ("async-timeout",),
+    "prosegur": ("aiofiles",),
+    "ps4": ("async-timeout",),
+    "sensoterra": ("pyjwt",),
+    "snoo": ("pyjwt",),
+    "squeezebox": ("lru-dict",),
+    "srp_energy": ("python-dateutil",),
+    "switchbee": ("async-timeout",),
+    "syncthing": ("deprecated",),
+    "tami4": ("audioop-lts", "standard-aifc"),
+    "tautulli": ("async-timeout",),
+    "tuya": ("cryptography",),
+    "uhoo": ("aiodns",),
+    "weatherkit": ("async-timeout",),
 }
 # the kernel has its own small versions, they need numpy and system libraries
 REPLACED_PACKAGES = {"av", "pyturbojpeg"}
@@ -281,7 +309,9 @@ async def _install_src(domain, progress):
     for name in {domain, *filter(is_offered, installed)}:
         domains |= _with_needs(name)
     info = await utils.run_blocking(functools.partial(_installed_info, src_dir()))
-    if domains <= set(info.get("domains", ())):
+    # an update of fhempy may need further libraries
+    known = {_package_name(pin) for pin in info.get("pins", ())}
+    if domains <= set(info.get("domains", ())) and known >= set(BASE_PACKAGES):
         return info["pins"]
     await _provide_wheel(progress)
     try:
