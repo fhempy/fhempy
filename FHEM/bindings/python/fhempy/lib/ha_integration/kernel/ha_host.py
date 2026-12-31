@@ -403,7 +403,7 @@ class Host:
         from ha_forms import dialog
 
         self._flows[result["flow_id"]] = (result, options)
-        return dialog(result, self.texts, options, schema_errors)
+        return dialog(result, self.texts, self.hass, options, schema_errors)
 
     def on_flow_progress(self, flow_id):
         """A dialog which waits for something (e.g. a login) goes on"""
@@ -483,7 +483,12 @@ class Host:
         try:
             result = await self._manager(options).async_configure(flow_id, data)
         except InvalidData as err:
-            errors = {str(k): str(v) for k, v in err.schema_errors.items()}
+            errors = {
+                str(name): "\n".join(map(str, found))
+                if isinstance(found, list)
+                else str(found)
+                for name, found in err.schema_errors.items()
+            }
             return self._dialog(last, options, errors)
         except UnknownFlow:
             self._flows.pop(flow_id, None)

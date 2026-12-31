@@ -57,6 +57,15 @@ _sources = {}
 _uninstall_lock = asyncio.Lock()
 
 
+def qr_image(text):
+    """QR code of a setup dialog, e.g. for a login with an app"""
+    import segno
+
+    return segno.make(text, micro=False, error="m").png_data_uri(
+        scale=5, border=4, dark="#000", light="#fff"
+    )
+
+
 async def _uninstall(domain):
     async with _uninstall_lock:
         running = await process.host.forget(domain)
@@ -501,9 +510,14 @@ class Hub:
 
     async def _on_flow(self, event):
         """a step which waited for something is done"""
-        self._show_dialog(event["dialog"])
+        await self._show_dialog(event["dialog"])
 
-    def _show_dialog(self, dialog):
+    async def _show_dialog(self, dialog):
+        for field in (dialog or {}).get("fields") or ():
+            if field["type"] == "qr_code":
+                field["image"] = await utils.run_blocking(
+                    functools.partial(qr_image, field["data"])
+                )
         self._dialog = dialog
         kind = (dialog or {}).get("type")
         if kind == "create_entry" or found.is_known((dialog or {}).get("reason")):
@@ -714,15 +728,15 @@ class Hub:
                 params = {"source": choice["source"], "data": choice["data"]}
             dialog = await self.request("flow_init", **params)
             self._choice = data.get("found")
-            self._show_dialog(dialog)
+            await self._show_dialog(dialog)
         elif action == "step":
-            self._show_dialog(
+            await self._show_dialog(
                 await self.request(
                     "flow_step", flow_id=data["flow"], data=data.get("data")
                 )
             )
         elif action == "cancel":
-            self._show_dialog(None)
+            await self._show_dialog(None)
             await self.request("flow_abort", flow_id=data["flow"])
         elif action == "update":
             if error := self.update():

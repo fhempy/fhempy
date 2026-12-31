@@ -264,6 +264,10 @@ async def test_setup_dialog(hub):
     answer = await apply({"action": "step", "flow": "f1", "data": {"host": "x"}})
     assert answer == {"error": "no answer"}
     assert proc.requests[-1] == ("flow_step", {"flow_id": "f1", "data": {"host": "x"}})
+    code = {"name": "QR", "type": "qr_code", "data": "login"}
+    proc.answers["flow_step"] = {**form, "fields": [code]}
+    answer = await apply({"action": "step", "flow": "f1", "data": {}})
+    assert answer["dialog"]["fields"][0]["image"].startswith("data:image/png")
     entry = {"id": "1", "title": "Regal", "state": "loaded", "reason": None}
     await proc.on_event({"event": "entries", "entries": [entry]})
     assert readings["state"] == "connected"
