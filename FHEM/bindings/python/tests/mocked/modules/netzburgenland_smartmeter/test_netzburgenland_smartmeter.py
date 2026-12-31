@@ -1,6 +1,9 @@
+import asyncio
+import html
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlunsplit
 
 import pytest
@@ -41,14 +44,21 @@ def local_midnight_utc(day):
     return api.local_midnight(day).astimezone(timezone.utc)
 
 
+def begin_of_month(year, month):
+    return local_midnight_utc(date(year, month, 1))
+
+
 class FakePortal:
     def __init__(self):
         self.password = PASSWORD
         self.logins = 0
+        self.tries = 0
         self.expire_next = False
         self.calls = []
         self.must_change = False
         self.no_monthly = False
+        self.nothing = False
+        self.down = False
 
     def app(self):
         from aiohttp import web
@@ -62,6 +72,7 @@ class FakePortal:
     async def login(self, request):
         from aiohttp import web
 
+        self.tries += 1
         body = await request.json()
         assert body["usernameOrEMail"] == USERNAME
         if body["password"] != self.password:
@@ -101,6 +112,8 @@ class FakePortal:
         from aiohttp import web
 
         self._check_auth(request)
+        if self.down:
+            return web.json_response({}, status=503)
         q = request.query
         self.calls.append((q["meteringPointIdentifier"], q["valueIdentifier"],
                            q["timeParameter"]))
@@ -108,6 +121,8 @@ class FakePortal:
         start = datetime.fromisoformat(q["from"].replace("Z", "+00:00"))
         end = datetime.fromisoformat(q["to"].replace("Z", "+00:00"))
         vid = q["valueIdentifier"]
+        if self.nothing:
+            return web.json_response([{"valueIdentifier": vid, "data": []}])
         feed = ":2.8." in vid
         data = []
         if q["timeParameter"] == "monthly":
@@ -118,7 +133,7 @@ class FakePortal:
             local = start.astimezone(api.TZ)
             year, month = local.year, local.month
             value = {"1.8.1*H24": 250.0, "1.8.2*H24": 50.0, "2.8.1*H24": 100.0}
-            while (year, month) <= (2026, 12):
+            while begin_of_month(year, month) < end and (year, month) <= (2026, 12):
                 begin = api.local_midnight(datetime(year, month, 1)).astimezone(
                     timezone.utc
                 )
@@ -130,7 +145,7 @@ class FakePortal:
 
             day = start.astimezone(api.TZ).date()
             last = (NOW.astimezone(api.TZ) - timedelta(days=1)).date()
-            while day <= last:
+            while day <= last and local_midnight_utc(day) < end:
                 begin = local_midnight_utc(day)
                 if vid.endswith("1.8.1*H24"):
                     value, reading = 8.0, 40000 + day.toordinal() % 1000
@@ -184,7 +199,9 @@ DEVICES = []
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def clean_attributes():
+async def clean_attributes(tmp_path, monkeypatch):
+    # the values are stored below the working directory
+    monkeypatch.chdir(tmp_path)
     yield
     while DEVICES:
         await DEVICES.pop().Undefine(None)
@@ -352,15 +369,24 @@ async def test_chart_views_and_get(mocker, portal):
     assert "Verbrauch Jänner 2026: 300 kWh" in page
     assert "Verbrauch Dezember 2026: 300 kWh" in page
     assert "Einspeisung Februar 2025: 100 kWh" in page
-    text = device.get_quarter_hours(device.hash, {"date": ""})
+    text = await device.get_quarter_hours(device.hash, {"date": ""})
     lines = text.splitlines()
     assert lines[0] == "time  consumption  feedin"
     assert lines[1] == "00:00  0.25  0.1"
     assert lines[-1] == "19:15  0.25  0.1"
-    assert "No quarter hour values" in device.get_quarter_hours(
-        device.hash, {"date": "2020-01-01"}
+    # an older day comes from the portal
+    text = await ready(
+        lambda: device.get_quarter_hours(device.hash, {"date": "2026-10-01"}),
+        "Loading",
     )
-    assert "Usage" in device.get_quarter_hours(device.hash, {"date": "17.12."})
+    assert text.splitlines()[-1] == "23:45  0.25  0.1"
+    portal.nothing = True
+    text = await ready(
+        lambda: device.get_quarter_hours(device.hash, {"date": "2020-01-01"}),
+        "Loading",
+    )
+    assert "No quarter hour values" in text
+    assert "Usage" in await device.get_quarter_hours(device.hash, {"date": "17.12."})
 
 
 @pytest.mark.asyncio
@@ -383,3 +409,156 @@ def test_chart_axis_without_feedin():
     assert chart._nice_max(0.7) == 0.8
     svg = chart.day_svg({"consumption": {0: 0.5, 95: 1.0}}, "en")
     assert "4 kW" in svg and "Consumption 23:45-24:00" in svg
+
+
+async def ready(ask, pending='{"pending": true}'):
+    """asks again until the answer is there, like the page"""
+    for _ in range(100):
+        text = await ask()
+        if not text.startswith(pending):
+            return text
+        await asyncio.sleep(0.05)
+    raise AssertionError("no answer")
+
+
+def stamp(*day):
+    return int(local_midnight_utc(date(*day)).timestamp())
+
+
+async def history(device, series, start, end, step):
+    params = {"series": series, "from": start, "to": end, "step": step}
+    return json.loads(await ready(lambda: device.get_history(device.hash, params)))
+
+
+@pytest.mark.asyncio
+async def test_history_of_the_last_days_needs_no_portal(mocker, portal):
+    device, _ = await define(mocker)
+    await device.update()
+    portal.calls.clear()
+    today = stamp(2026, 12, 17)
+    answer = await history(device, "consumption", today, today + 86400, "quarter")
+    # time of the measurement, not of the update
+    assert answer["values"][0] == [today, today + 900, 0.25]
+    assert len(answer["values"]) == 78
+    assert answer["last"] == today + 78 * 900
+    assert "error" not in answer
+    week = await history(
+        device, "feedin", stamp(2026, 12, 14), stamp(2026, 12, 21), "day"
+    )
+    # today is the sum of its quarter hours
+    assert [v[2] for v in week["values"]] == [5.0, 5.0, 5.0, 7.8]
+    year = await history(
+        device, "consumption", stamp(2026, 1, 1), stamp(2027, 1, 1), "month"
+    )
+    assert len(year["values"]) == 12
+    assert year["values"][1] == [stamp(2026, 2, 1), stamp(2026, 3, 1), 300.0]
+    assert portal.calls == []
+
+
+@pytest.mark.asyncio
+async def test_history_loads_older_values_once(mocker, portal):
+    device, _ = await define(mocker)
+    await device.update()
+    portal.calls.clear()
+    # the day with 25 hours
+    day, after = stamp(2026, 10, 25), stamp(2026, 10, 26)
+    answer = await history(device, "consumption", day, after, "quarter")
+    assert len(answer["values"]) == 100
+    assert portal.calls == [(MP_HOUSE, "1-0:1.8.0*H15", "original")]
+    # the whole week was loaded, also there after a restart
+    await device.Undefine(device.hash)
+    device, _ = await define(mocker, attrs={"metering_point": MP_HOUSE})
+    before = stamp(2026, 10, 19)
+    answer = await history(device, "consumption", before, before + 86400, "quarter")
+    assert len(answer["values"]) == 96
+    assert len(portal.calls) == 1
+    old = await history(
+        device, "consumption", stamp(2023, 1, 1), stamp(2024, 1, 1), "month"
+    )
+    assert [v[2] for v in old["values"]] == [300.0] * 12
+
+
+@pytest.mark.asyncio
+async def test_history_months_from_days(mocker, portal):
+    portal.no_monthly = True
+    device, _ = await define(mocker)
+    await device.update()
+    old = await history(
+        device, "consumption", stamp(2023, 1, 1), stamp(2024, 1, 1), "month"
+    )
+    assert [v[2] for v in old["values"]][:2] == [310.0, 280.0]
+
+
+@pytest.mark.asyncio
+async def test_history_portal_down_keeps_stored_values(mocker, portal):
+    device, _ = await define(mocker)
+    await device.update()
+    portal.down = True
+    start = stamp(2026, 12, 10)
+    answer = await history(
+        device, "consumption", start, stamp(2026, 12, 12), "quarter"
+    )
+    assert "antwortet gerade nicht" in answer["error"]
+    # only the 11th is part of the regular update
+    assert len(answer["values"]) == 96
+    # asked again as soon as the portal is back
+    portal.down = False
+    answer = await history(
+        device, "consumption", start, stamp(2026, 12, 12), "quarter"
+    )
+    assert "error" not in answer and len(answer["values"]) == 192
+
+
+@pytest.mark.asyncio
+async def test_history_wrong_password_is_not_tried_again(mocker, portal):
+    portal.password = "other"
+    device, _ = await define(mocker, attrs={"metering_point": MP_HOUSE})
+    day = stamp(2026, 10, 1)
+    for _ in range(2):
+        answer = await history(device, "consumption", day, day + 86400, "quarter")
+        assert answer["error"] == "Anmeldung bei Netz Burgenland fehlgeschlagen"
+    assert portal.tries == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "series, start, end, step",
+    [
+        ("gas", 0, 86400, "day"),
+        ("feedin", 0, 86400, "hour"),
+        ("feedin", 86400, 0, "day"),
+        ("feedin", 0, 10**15, "day"),
+        ("feedin", 1700000000, 1790000000, "quarter"),
+    ],
+)
+async def test_history_wrong_question(mocker, portal, series, start, end, step):
+    device, _ = await define(mocker)
+    assert "error" in await history(device, series, start, end, step)
+
+
+@pytest.mark.asyncio
+async def test_chart_of_the_fresh_ui_and_delete(mocker, portal):
+    device, _ = await define(mocker)
+    await device.update()
+    page = await device.FW_detailFn(device.hash, ["WEB", NAME, "", {}], {})
+    config = json.loads(html.unescape(page.split('data-chart="')[1].split('"')[0]))
+    assert config["device"] == NAME
+    assert [s["id"] for s in config["series"]] == ["consumption", "feedin"]
+    # the classic styles keep their chart
+    assert 'class="nbsm"' in page
+    path = Path(device.path_of(NAME))
+    assert path.exists()
+    await device.Undefine(device.hash)
+    await device.Delete({"NAME": NAME})
+    assert not path.exists()
+
+
+@pytest.mark.asyncio
+async def test_history_waits_for_the_first_update(mocker, portal):
+    device, _ = await define(mocker)
+    update = asyncio.create_task(device.update())
+    await asyncio.sleep(0)
+    day = stamp(2026, 12, 16)
+    answer = await history(device, "consumption", day, day + 86400, "quarter")
+    assert len(answer["values"]) == 96
+    await update
