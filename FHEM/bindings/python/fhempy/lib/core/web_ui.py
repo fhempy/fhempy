@@ -6,6 +6,7 @@ weblink, it is replaced.
 """
 
 import functools
+from urllib.parse import urlunsplit
 
 import ifaddr
 
@@ -69,7 +70,7 @@ async def show(hash, port, path, weblink, room, weblink_port=None):
         hash, pages_cmd(first, weblink_port or port, weblink, room, hosts)
     )
     await fhem.readingsSingleUpdateIfChanged(
-        hash, READING, f"http://{host}:{port}{path}", 1
+        hash, READING, urlunsplit(("http", f"{host}:{port}", path, "", "")), 1
     )
     names = str(answer or "").split()
     for name in names:
