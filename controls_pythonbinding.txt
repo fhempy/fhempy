@@ -52,7 +52,7 @@ UPD 2026-12-23_23:17:58 13352 www/fhempy/matter_bridge.js
 UPD 2026-10-22_23:42:33 1882 www/fhempy/mcp_server.png
 UPD 2026-10-22_23:42:33 1869 www/fhempy/meross.png
 UPD 2026-10-22_23:42:33 3849 www/fhempy/miio.png
-UPD 2026-12-30_19:33:30 50309 www/fhempy/modules.js
+UPD 2026-12-31_15:04:33 51234 www/fhempy/modules.js
 UPD 2026-12-31_10:27:32 42050 www/fhempy/modules.json
 UPD 2026-12-28_09:28:42 9520 www/fhempy/modules_news.json
 UPD 2026-10-22_23:42:33 6803 www/fhempy/mqtt_ha_discovery.png
