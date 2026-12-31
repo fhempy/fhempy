@@ -398,6 +398,12 @@
     }
     function edit(a, label) { return '<button type="button" class="fhth-btn sm" data-optedit="' + esc(a) + '" aria-label="' + esc(label + ": " + t("edit")) + '">' + o.ic("pencil", "sm") + " " + esc(t(now(a) ? "edit" : "setAdd")) + "</button>"; }
 
+    /* rooms and groups: the value opens the same dialog as in the list of attributes */
+    function places(a, label) {
+      var names = now(a).split(",").map(function (x) { return x.trim(); }).filter(Boolean).join(", ");
+      return '<span class="fhth-optval"><button type="button" class="fhth-field fhth-optpick" data-optedit="' + a + '" aria-haspopup="dialog" aria-label="' + esc(label + ": " + (names || t("setAdd"))) + '"><span' + (names ? "" : ' class="faint"') + ">" + esc(names || t("setAdd")) + "</span>" + o.ic("pencil", "sm") + "</button></span>";
+    }
+
     /* one option of the module */
     function option(a) {
       var help = o.docs ? plain(o.docs.full(a)) : "", known = labels()[a], spec = String(o.specs[a] || "");
@@ -424,12 +430,12 @@
 
     // what somebody types right now stays
     var active = document.activeElement, typing = node.contains(active) && active.matches("input[data-opt]") && active.value !== active.defaultValue ? { a: active.getAttribute("data-opt"), v: active.value } : null;
-    var kinds = t("kinds"), kindList = Object.keys(kinds).map(function (k) { return [k, kinds[k]]; }), list = function (id, items) { return '<datalist id="' + id + '">' + items.map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist>"; };
+    var kinds = t("kinds"), kindList = Object.keys(kinds).map(function (k) { return [k, kinds[k]]; });
     var own = Object.keys(o.specs).filter(function (a) { return !ELSEWHERE.test(a) && (dev.fhempy ? o.docs && o.docs.own(a) : false); });
     var html = '<div class="fhth-card fhth-setsec"><h2>' + esc(t("setLook")) + "</h2>" +
       row(t("setName"), "", field("alias", "text", t("setName"), 'placeholder="' + esc(dev.name) + '"'), true) +
-      row(t("setRoom"), "", field("room", "text", t("setRoom"), 'list="fhthRooms"') + list("fhthRooms", o.rooms), true) +
-      row(t("setGroup"), "", field("group", "text", t("setGroup"), 'list="fhthGroups"') + list("fhthGroups", o.groups), true) +
+      row(t("setRoom"), "", places("room", t("setRoom")), true) +
+      row(t("setGroup"), "", places("group", t("setGroup")), true) +
       row(t("setIcon"), "", '<button type="button" class="fhth-btn sm" data-optedit="icon">' + o.icon + " " + esc(t("edit")) + "</button>") +
       (o.specs.genericDeviceType !== undefined ? row(t("setKind"), t("setKindHint"), choice("genericDeviceType", t("setKind"), kindList, t("setAuto"))) : "") +
       row(t("setNote"), "", field("comment", "text", t("setNote")), true) +

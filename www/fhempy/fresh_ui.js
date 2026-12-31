@@ -27,9 +27,9 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
-  var OPTIONS_HASH = "a4f8f8861b"; // and for fresh_ui_options.js
+  var OPTIONS_HASH = "a170b096c3"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "a01c76ef24";
+  var CSS_HASH = "0012ad2eef";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -5703,8 +5703,6 @@
         partFile("fresh_ui_options.js", OPTIONS_HASH, "freshUiOptions").then(function (page) {
           if (S.visit !== visit || view() !== "settings") return;
           page(at, { dev: dev, docs: docs, docsWhy: docsWhy, lang: LANG, t: t, esc: esc, ic: ic, q: q, qa: qa, specs: attrSpecs(dev), icon: devIcon(dev), techUrl: techUrl(name),
-            rooms: Object.keys(S.byRoom).filter(function (r) { return r !== "Unsorted" && r !== "hidden"; }).sort(byName),
-            groups: S.list ? S.list.map(function (d) { return d.A.group || ""; }).filter(function (g, i, a) { return g && a.indexOf(g) === i; }).sort(byName) : [],
             daily: Mode.daily(dev), setDaily: function (on) { Mode.choose(dev, on).then(drawSettings); }, save: saveOption,
             edit: function (a) { attrDialog(dev, a, reloadDev); } });
         }, function () { at.innerHTML = '<div class="fhth-empty">' + esc(t("error")) + "</div>"; });
@@ -6379,9 +6377,11 @@
     function save() {
       var old = dev.A[attr], name = attr, lines = ch.long || ATTR_LINES.test(attr) || String(old).indexOf("\n") >= 0;
       var value = ed ? ed.result(lines) : field().value.trim(), btn = q("[type=submit]", dlg);
-      if (!value) { say(t("attrEmpty")); return; }
+      // without a room or group: the attribute goes
+      var none = !value && old !== undefined && /^(room|group)$/.test(name);
+      if (!value && !none) { say(t("attrEmpty")); return; }
       btn.disabled = true;
-      store(value).then(function (out) {
+      store(none ? undefined : value).then(function (out) {
         // FHEM is asked again: saved is only what it really has now
         return Promise.resolve(after()).then(function () {
           if (String(dev.A[name] === undefined ? "" : dev.A[name]).trim() !== value) {
