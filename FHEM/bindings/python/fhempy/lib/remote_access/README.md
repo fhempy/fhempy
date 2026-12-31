@@ -42,6 +42,8 @@ password of `WEB`) lists the FHEMWEB of the remote access (`WEB<device name>`, e
 Before the address is switched on, the module checks that FHEMWEB refuses requests without
 password. If it doesn't, the remote access stays off.
 
+The module sets the attribute `closeConn` at the FHEMWEB of the remote access. Leave it as it is.
+
 - `set remote password <your password>`: your own password, at least 10 characters
 - `set remote new_password`: new random password
 - `attr remote username <name>`: other user name

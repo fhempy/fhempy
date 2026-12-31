@@ -163,6 +163,9 @@ class FakeFhemweb:
     def __init__(self):
         self.credentials = None
         self.protected = True
+        # False: closeConn isn't set, a login counts for the connection
+        self.every_request = True
+        self.logged_in = set()
         self.runner = None
         self.port = None
 
@@ -172,9 +175,12 @@ class FakeFhemweb:
     async def handle(self, request):
         if not self.protected:
             return web.Response(text="FHEM")
+        if not self.every_request and request.transport in self.logged_in:
+            return web.Response(text="FHEM")
         header = request.headers.get("Authorization", "")
         if header.startswith("Basic ") and self.credentials:
             if header[6:] == self.token():
+                self.logged_in.add(request.transport)
                 return web.Response(text="FHEM")
         if self.credentials and f"AuthToken={self.token()}" in request.headers.get(
             "Cookie", ""
@@ -336,6 +342,27 @@ async def test_no_funnel_without_password(module):
 
     # fixed by the user, set restart starts again
     module.fhemweb.protected = True
+    await module.set_restart(module.hash, {})
+    await wait_for(lambda: state() == f"online: https://{DNS}")
+
+
+@pytest.mark.asyncio
+async def test_password_for_every_request(module):
+    module.fhemweb.every_request = False
+    # Funnel is still on from the previous fhempy
+    os.makedirs(tailscale.state_directory(), exist_ok=True)
+    module.ts.start_daemon("1.90.0")
+    module.fake_ts.update(
+        backend="Running", funnel_enabled=True, target="http://127.0.0.1:1"
+    )
+    await define(module)
+    await wait_for(lambda: (state() or "").startswith("error"))
+    assert "closeConn 1" in state()
+    assert module.fake_ts.load()["target"] is None
+    setup = next(c for c in module.fake.commands if "FHEMWEB $p" in c)
+    assert '"$web closeConn 1"' in setup
+
+    module.fhemweb.every_request = True
     await module.set_restart(module.hash, {})
     await wait_for(lambda: state() == f"online: https://{DNS}")
 

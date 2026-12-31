@@ -349,6 +349,12 @@ class remote_access(generic.FhemModule):
             " return 'error: FHEMWEB could not be created: ' . $err"
             " if (!defined($defs{$web}));"
             ' CommandAttr(undef, "$web comment $comment");'
+            # the login is checked for every request, also on connections
+            # which are open already
+            " if (!AttrVal($web, 'closeConn', 0)) {"
+            ' CommandAttr(undef, "$web closeConn 1");'
+            " foreach my $c (values %defs) { delete($c->{Authenticated})"
+            " if (($c->{SNAME} // '') eq $web && $c->{TYPE} eq 'FHEMWEB'); } }"
             # same look as the FHEMWEB in the home network
             " my ($src) = grep { $_ ne $web && defined($defs{$_}) && $defs{$_}{TYPE} eq 'FHEMWEB' }"
             " ('WEB', devspec2array('TYPE=FHEMWEB:FILTER=TEMPORARY!=1'));"
@@ -413,19 +419,32 @@ class remote_access(generic.FhemModule):
         url = self.fhemweb_url() + "/fhem"
         timeout = aiohttp.ClientTimeout(total=15)
         try:
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            # requests the way Tailscale sends them, without cookies
+            async with aiohttp.ClientSession(
+                timeout=timeout,
+                connector=aiohttp.TCPConnector(limit=1),
+                cookie_jar=aiohttp.DummyCookieJar(),
+            ) as session:
                 async with session.get(url, allow_redirects=False) as resp:
                     without = resp.status
                 login = f"{self._attr_username}:{self.password}".encode()
                 auth = {"Authorization": "Basic " + base64.b64encode(login).decode()}
                 async with session.get(url, headers=auth) as resp:
                     with_password = resp.status
+                    await resp.read()
+                async with session.get(url, allow_redirects=False) as resp:
+                    after_login = resp.status
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             raise TemporaryError(f"FHEMWEB {url} is not reachable: {err}") from err
         if without != 401:
             raise RuntimeError(
                 f"{self.web_name} doesn't ask for a password, remote access "
                 f"stays off. Check {self.allowed_name}."
+            )
+        if after_login != 401:
+            raise RuntimeError(
+                f"{self.web_name} doesn't ask for a password every time, "
+                f"remote access stays off. Set attr {self.web_name} closeConn 1."
             )
         if with_password != 200:
             self.logger.warning(
@@ -489,7 +508,14 @@ class remote_access(generic.FhemModule):
         )
         await self.update_status("preparing FHEMWEB with password")
         await self.setup_fhemweb()
-        await self.check_password_protection()
+        try:
+            await self.check_password_protection()
+        except TemporaryError:
+            raise
+        except RuntimeError:
+            # it may still be on from the previous fhempy
+            await self.ts.stop_funnel()
+            raise
 
     async def wait_for_retry(self, err):
         self._wakeup.clear()
