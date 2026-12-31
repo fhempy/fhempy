@@ -23,6 +23,7 @@ import time
 
 from .. import fhem, generic, utils
 from ..core import catalog, fhemweb, notify
+from ..timeline import running
 from . import evaluate, index, lint, parser, pause, rooms, values
 from .history import History
 
@@ -546,6 +547,11 @@ class doif_editor(generic.FhemModule):
             cmd = f"delete $data{{FWEXT}}{{{key}}}; 'ok'"
         await fhem.sendCommandHash(self.hash, cmd)
 
+    async def read_history(self, func, *args):
+        """a function of history.py, with the events of the last minutes"""
+        await running.flush()
+        return await self.blocking(func, *args)
+
     async def find_history(self):
         cmd = (
             "join(',', grep { ($defs{$_}{FHEMPYTYPE} // '') eq 'timeline' }"
@@ -880,7 +886,7 @@ class doif_editor(generic.FhemModule):
         if histories and self._history is not None:
             for key in histories:
                 try:
-                    history_values[key] = await self.blocking(
+                    history_values[key] = await self.read_history(
                         self._history.aggregate, *key
                     )
                 except Exception:
@@ -1205,7 +1211,7 @@ class doif_editor(generic.FhemModule):
             return {}
         now = time.time()
         try:
-            rows = await self.blocking(
+            rows = await self.read_history(
                 self._history.events,
                 [(d, "state") for d in devices],
                 now - 7 * 86400,
@@ -1319,7 +1325,7 @@ class doif_editor(generic.FhemModule):
         if self._history is not None:
             for reading in list(info.get("readings", {}))[:40]:
                 try:
-                    recent[reading] = await self.blocking(
+                    recent[reading] = await self.read_history(
                         self._history.recent_values, device, reading
                     )
                 except Exception:
@@ -1500,8 +1506,8 @@ class doif_editor(generic.FhemModule):
         pairs = {(name if d == "$SELF" else d, r) for d, r in triggers | checks}
         pairs = {p for p in pairs if not p[0].startswith("@")}
         try:
-            events = await self.blocking(self._history.events, pairs, start, end)
-            initial = await self.blocking(self._history.values_before, pairs, start)
+            events = await self.read_history(self._history.events, pairs, start, end)
+            initial = await self.read_history(self._history.values_before, pairs, start)
         except Exception as exc:
             return dumps({"error": utils.describe_exception(exc)})
         do_always = (model.get("attrs", {}) or {}).get("do") == "always"
@@ -1640,7 +1646,7 @@ class doif_editor(generic.FhemModule):
                 (name, "cmd") for name, rule in idx.rules.items() if rule.type == "DOIF"
             ]
             try:
-                rows = await self.blocking(
+                rows = await self.read_history(
                     self._history.events, pairs, start, now.timestamp()
                 )
             except Exception:
@@ -1672,7 +1678,7 @@ class doif_editor(generic.FhemModule):
         changes = []
         if self._history is not None:
             try:
-                rows = await self.blocking(
+                rows = await self.read_history(
                     self._history.events,
                     [(device, "state")],
                     time.time() - 86400,
@@ -1706,7 +1712,7 @@ class doif_editor(generic.FhemModule):
             # executions of the writing DOIFs stored by the timeline
             pairs = [(n, "cmd") for n in idx.reverse_writes.get(device, ())]
             try:
-                rows = await self.blocking(
+                rows = await self.read_history(
                     self._history.events,
                     pairs,
                     changes[-1][0] - 5,

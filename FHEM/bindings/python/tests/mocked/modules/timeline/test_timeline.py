@@ -12,7 +12,8 @@ import pytest
 from tests.utils import mock_fhem
 
 from fhempy.lib import fhem
-from fhempy.lib.timeline import away, classify, search, story, why
+from fhempy.lib.timeline import away, classify, running, search, story, why
+from fhempy.lib.timeline import timeline as timeline_module
 from fhempy.lib.timeline.store import (
     MERGE_SECONDS,
     Store,
@@ -1899,3 +1900,26 @@ def test_summary_alarm_first_and_short():
     assert title == "30 Stunden weg: Sensor 9 Rauch 1× und mehr"
     assert text.startswith("Sensor 9 Rauch, ")
     assert text.endswith(" · 3 weitere. Sonst ruhig.")
+
+
+@pytest.mark.asyncio
+async def test_events_are_collected_but_other_modules_see_them(mocker):
+    module = timeline(logger)
+    module.flush = mocker.AsyncMock()
+    assert not module.flush_due()
+    module._pending = [None] * timeline_module.FLUSH_EVENTS
+    assert module.flush_due()
+    module._pending = [None]
+    running.add(module)
+    try:
+        # e.g. doif_editor computes values every minute
+        await running.flush()
+        module.flush.assert_not_awaited()
+        module.flushed -= running.MAX_AGE
+        assert not module.flush_due()
+        await running.flush()
+        module.flush.assert_awaited_once()
+        module.flushed -= timeline_module.FLUSH_INTERVAL
+        assert module.flush_due()
+    finally:
+        running.remove(module)
