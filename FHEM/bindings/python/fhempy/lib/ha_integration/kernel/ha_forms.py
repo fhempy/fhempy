@@ -252,6 +252,7 @@ def field(texts, item, step, hass, section=None):
             "name": name,
             "type": "section",
             "label": texts.get(*base, "sections", name, "name", default=name),
+            "help": texts.get(*base, "sections", name, "description"),
             "expanded": bool(item.get("expanded")),
             "fields": [field(texts, sub, step, hass, name) for sub in item["schema"]],
         }
@@ -279,20 +280,19 @@ def field(texts, item, step, hass, section=None):
     return result
 
 
-def _description(texts, key, step, placeholders):
-    return texts.get(key, "step", step, "description", placeholders=placeholders)
+class _DialogTexts:
+    """The texts of one dialog. All of them may contain its placeholders, and those
+    of an options dialog are below "options" instead of "config"."""
 
-
-class _OptionTexts:
-    """The texts of an options dialog are below "options" instead of "config"."""
-
-    def __init__(self, texts):
+    def __init__(self, texts, options, placeholders):
         self._texts = texts
+        self._options = options
+        self._placeholders = placeholders
 
-    def get(self, *path, **kwargs):
-        if path[0] == "config":
+    def get(self, *path, default=""):
+        if self._options and path[0] == "config":
             path = ("options", *path[1:])
-        return self._texts.get(*path, **kwargs)
+        return self._texts.get(*path, placeholders=self._placeholders, default=default)
 
 
 def _form(result, texts, hass, schema_errors):
@@ -302,11 +302,8 @@ def _form(result, texts, hass, schema_errors):
         if schema is None
         else probatio.to_field_list(schema, custom_serializer=cv.custom_serializer)
     )
-    placeholders = result.get("description_placeholders") or {}
     errors = {
-        name: texts.get(
-            "config", "error", str(error), placeholders=placeholders, default=error
-        )
+        name: texts.get("config", "error", str(error), default=error)
         for name, error in (result.get("errors") or {}).items()
     }
     return {
@@ -318,17 +315,13 @@ def _form(result, texts, hass, schema_errors):
 
 def dialog(result, texts, hass, options=False, schema_errors=None):
     """FlowResult -> JSON for the browser"""
-    if options:
-        texts = _OptionTexts(texts)
+    texts = _DialogTexts(texts, options, result.get("description_placeholders"))
     kind = result["type"]
     step = result.get("step_id") or ""
-    placeholders = result.get("description_placeholders") or {}
     answer = {"type": str(kind), "flow_id": result.get("flow_id"), "step": step}
     if step:
-        answer["title"] = texts.get(
-            "config", "step", step, "title", placeholders=placeholders
-        )
-        answer["description"] = _description(texts, "config", step, placeholders)
+        answer["title"] = texts.get("config", "step", step, "title")
+        answer["description"] = texts.get("config", "step", step, "description")
     if kind is FlowResultType.FORM:
         answer.update(_form(result, texts, hass, schema_errors))
     elif kind is FlowResultType.MENU:
@@ -344,7 +337,6 @@ def dialog(result, texts, hass, options=False, schema_errors=None):
             "config",
             "progress",
             result.get("progress_action") or "",
-            placeholders=placeholders,
             default=answer.get("description", ""),
         )
     elif kind is FlowResultType.EXTERNAL_STEP:
@@ -352,9 +344,7 @@ def dialog(result, texts, hass, options=False, schema_errors=None):
     elif kind is FlowResultType.ABORT:
         reason = result["reason"]
         answer["reason"] = reason
-        answer["description"] = texts.get(
-            "config", "abort", reason, placeholders=placeholders, default=reason
-        )
+        answer["description"] = texts.get("config", "abort", reason, default=reason)
     elif kind is FlowResultType.CREATE_ENTRY:
         answer["title"] = result.get("title")
     return answer

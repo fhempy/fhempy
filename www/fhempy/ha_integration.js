@@ -202,8 +202,9 @@ function fhempyHa(device) {
     });
     f.options.sort(function (a, b) { return a[1].localeCompare(b[1], lang); });
     // most likely the country or language the browser is set to
-    var here = (kind === "region" ? /-([A-Z]{2})\b/ : /^([a-z]{2,3})/).exec(navigator.language || "");
-    if (f["default"] === undefined && here && f.options.some(function (o) { return o[0] === here[1]; })) f["default"] = here[1];
+    var own = navigator.language || "", here = kind === "region" ? [own.slice(-2)] : [own, own.slice(0, 2)];
+    here = here.find(function (code) { return f.options.some(function (o) { return o[0] === code; }); });
+    if (f["default"] === undefined && here) f["default"] = here;
   }
   function selectHtml(f, attrs) {
     var d = f["default"], chosen = [].concat(d === undefined ? [] : d).map(String);
@@ -258,7 +259,7 @@ function fhempyHa(device) {
     if (f.type === "constant") return "";
     if (f.type === "section") {
       return "<details" + (f.expanded || hasError(f) ? " open" : "") + "><summary>" + esc(f.label) + "</summary>" +
-        (err ? '<small class="hi-err">' + md(err) + "</small>" : "") +
+        (f.help ? "<p>" + md(f.help) + "</p>" : "") + (err ? '<small class="hi-err">' + md(err) + "</small>" : "") +
         f.fields.map(function (sub) { return fieldHtml(sub, path + "/"); }).join("") + "</details>";
     }
     var help = (f.help ? "<small>" + md(f.help) + "</small>" : "") + (err ? '<small class="hi-err">' + md(err) + "</small>" : "");
@@ -285,18 +286,23 @@ function fhempyHa(device) {
     var known = f.options.find(function (o) { return o[1] === v; });
     return known ? known[0] : v;
   }
+  function numberOf(el) {
+    var check = el.validity;
+    if (check.badInput || check.rangeUnderflow || check.rangeOverflow) return new Error(el.validationMessage);
+    return el.value === "" ? undefined : Number(el.value);
+  }
   // What was typed: undefined for nothing, an Error with the text for the user
   function valueOf(f, path) {
-    var el = byName(path, "data-name"), v = el.val(), check = el[0] && el[0].validity;
-    if (check && (check.badInput || check.rangeUnderflow || check.rangeOverflow)) return new Error(el[0].validationMessage);
     if (f.type === "constant") return f.value;
     if (f.type === "unsupported") return f["default"];
+    var el = byName(path, "data-name"), v = el.val();
     if (f.type === "boolean") return el.prop("checked");
     if (f.type === "select") return choiceOf(f, path, v);
-    if (f.type === "text" && f.multiple) return fhempyHaLines(v).length ? fhempyHaLines(v) : undefined;
-    if (v === "" || v === null || v === undefined) return undefined;
-    if (f.type === "duration") return fhempyHaDurationOf(v) || new Error(fhempyHaFill(t("badDuration"), t(f.days ? "durationDays" : "duration")));
-    return f.type === "number" ? Number(v) : v;
+    if (f.type === "number") return numberOf(el[0]);
+    if (f.type === "text" && f.multiple) v = fhempyHaLines(v);
+    if (!v.length) return undefined;
+    if (f.type !== "duration") return v;
+    return fhempyHaDurationOf(v) || new Error(fhempyHaFill(t("badDuration"), t(f.days ? "durationDays" : "duration")));
   }
   function complain(path, text) {
     var el = byName(path, "data-name");

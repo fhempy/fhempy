@@ -115,3 +115,30 @@ def test_other_selectors(forms, hass):
     assert options["options"] == [["a", "a"], ["b", "b"]]
     # the page says that the setup can't go on
     assert field(forms, hass, "media", required=True)["type"] == "unsupported"
+
+
+def test_placeholders_in_all_texts(forms, hass):
+    texts = {
+        "title": "Set up {app}",
+        "description": "For {app}",
+        "data": {"x": "Language of {app}"},
+        "data_description": {"x": "The {app} content"},
+    }
+    step = {"step": {"user": texts}, "error": {"bad": "{app} refused"}}
+    source = forms.Texts("missing", "en")
+    source._data = [{"config": step, "options": step}]
+    result = {
+        "type": "form",
+        "flow_id": "1",
+        "step_id": "user",
+        "data_schema": [{"name": "x", "selector": {"text": None}}],
+        "description_placeholders": {"app": "Cooking"},
+        "errors": {"base": "bad"},
+    }
+    for options in (False, True):
+        dialog = forms.dialog(result, source, hass, options)
+        assert dialog["title"] == "Set up Cooking"
+        assert dialog["description"] == "For Cooking"
+        assert dialog["errors"] == {"base": "Cooking refused"}
+        (x,) = dialog["fields"]
+        assert (x["label"], x["help"]) == ("Language of Cooking", "The Cooking content")
