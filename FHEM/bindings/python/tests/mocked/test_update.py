@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fhempy.lib import fhem, fhem_pythonbinding, pkg_installer, updates
+from fhempy.lib.core import low_priority
 
 
 def distribution(version, **fields):
@@ -241,18 +242,13 @@ def test_uv_to_pip_fallback_preserves_exact_version(monkeypatch):
     monkeypatch.setattr(pkg_installer, "find_uv", lambda: "/test/uv")
     monkeypatch.setattr(pkg_installer, "uv_index_args", lambda: [])
     monkeypatch.setattr(pkg_installer, "is_virtual_env", lambda: False)
-    # nice/ionice prefix of low priority installs
-    monkeypatch.setattr(pkg_installer.low_priority, "_prefix", lambda: ())
+    monkeypatch.setattr(pkg_installer, "pip_available", lambda: True)
 
-    class Process:
-        def __init__(self, args, **kwargs):
-            calls.append(args)
-            self.returncode = 1 if args[0] == "/test/uv" else 0
+    def run(args, env):
+        calls.append(args)
+        return (1 if args[0] == "/test/uv" else 0), b"", b"test installer result"
 
-        def communicate(self):
-            return b"", b"test installer result"
-
-    monkeypatch.setattr(pkg_installer, "Popen", Process)
+    monkeypatch.setattr(low_priority, "run", run)
     assert pkg_installer.install_package("fhempy==2.1.5")
     assert len(calls) == 2
     assert all("fhempy==2.1.5" in args for args in calls)
@@ -350,3 +346,20 @@ async def test_new_version_in_notification_center(binding, monkeypatch):
         assert notify.pending()["fhempy_local:update"] is None
     finally:
         notify.unregister(listener)
+
+
+@pytest.mark.asyncio
+async def test_update_with_little_memory(binding, monkeypatch):
+    pb, _ = binding
+    monkeypatch.setattr(pkg_installer, "OUT_OF_MEMORY", {"fhempy"})
+    monkeypatch.setattr(low_priority, "available_memory", lambda: 90 * 1024 * 1024)
+    pkg_installer.force_update_package.return_value = False
+    await command(pb, "update")
+    states = [
+        call.args[2]
+        for call in fhem.readingsSingleUpdate.await_args_list
+        if call.args[1] == "update_status"
+    ]
+    assert states[0].startswith("installing fhempy (only 90 MB memory available")
+    assert states[-1].startswith("failed: stopped, not enough memory")
+    pb.restart.assert_not_awaited()

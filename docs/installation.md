@@ -80,6 +80,8 @@ The line runs [install_fhempy.pl](../install_fhempy.pl): it downloads the fhempy
 ## FHEM update and fhempy update
 The two are independent. FHEM `update` updates FHEM, `set fhempy_local update` updates fhempy together with its FHEM modules.
 
+Updates of fhempy and the packages of modules are installed with the lowest priority. If the memory runs out while they are downloaded or built, the installation is stopped, so that a small Raspberry Pi stays reachable. After a stopped update the installed version keeps running and the reading `update_status` shows the reason. Packages of a module are tried again after the next restart of fhempy.
+
 Older installations added fhempy as an update source of FHEM, there FHEM `update` also downloads the newest FHEM modules of fhempy (never fhempy itself). `update list` shows whether you have it, remove it with:
 ```
 update delete https://raw.githubusercontent.com/fhempy/fhempy/master/controls_pythonbinding.txt

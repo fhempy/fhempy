@@ -29,6 +29,7 @@ from . import (
 from .autodiscovery import first_start
 from .getting_started import first_start as start_checklist
 from .core import (
+    low_priority,
     loop_watchdog,
     memory,
     startup_gate,
@@ -1049,8 +1050,9 @@ class fhempy:
         try:
             # e.g. update_guard remembers which devices report values
             await update_hooks.before_update(package)
+            note = await asyncio.to_thread(low_priority.low_memory_note)
             await fhem.readingsSingleUpdate(
-                hash, "update_status", f"installing {package}", 1
+                hash, "update_status", f"installing {package}{note}", 1
             )
             logger.info("Start update: %s", package)
             try:
@@ -1059,11 +1061,11 @@ class fhempy:
                 logger.exception("Failed to install %s", package)
                 installed = False
             if not installed:
+                reason = "installation failed; see fhempy log"
+                if package in pkg_installer.OUT_OF_MEMORY:
+                    reason = low_priority.OUT_OF_MEMORY_HINT
                 await fhem.readingsSingleUpdate(
-                    hash,
-                    "update_status",
-                    "failed: installation failed; see fhempy log",
-                    1,
+                    hash, "update_status", f"failed: {reason}", 1
                 )
                 return
             await fhem.readingsSingleUpdate(

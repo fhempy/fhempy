@@ -1,6 +1,8 @@
+import asyncio
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -91,3 +93,146 @@ def test_child_process_low_priority(tmp_path, monkeypatch):
     )
     out, _ = proc.communicate(timeout=30)
     assert out.split() == ["19", "1"]
+
+
+@pytest.fixture
+def system(monkeypatch):
+    """Memory in MB, pages read back from swap and the clock of the guard"""
+    values = {"total": 920, "available": 500, "pages": 0, "now": 0.0}
+    monkeypatch.setattr(
+        low_priority, "total_memory", lambda: values["total"] * low_priority.MB
+    )
+    monkeypatch.setattr(
+        low_priority, "available_memory", lambda: values["available"] * low_priority.MB
+    )
+    monkeypatch.setattr(low_priority, "_swapped_in", lambda: values["pages"])
+    return values
+
+
+@pytest.fixture
+def clock(system, monkeypatch):
+    fake_time = SimpleNamespace(monotonic=lambda: system["now"])
+    monkeypatch.setattr(low_priority, "time", fake_time)
+    return system
+
+
+def after(guard, clock, seconds, pages=0):
+    clock["now"] += seconds
+    clock["pages"] += pages
+    return guard.exhausted()
+
+
+def test_guard_without_memory(clock):
+    clock["available"] = 40
+    guard = low_priority.MemoryGuard()
+    assert [after(guard, clock, 1) for _ in range(3)] == [False, False, True]
+
+
+def test_guard_ignores_a_short_peak(clock):
+    guard = low_priority.MemoryGuard()
+    for available in (40, 40, 100, 40, 40):
+        clock["available"] = available
+        assert after(guard, clock, 1) is False
+
+
+@pytest.mark.parametrize("available,stopped", [(100, True), (400, False)])
+def test_guard_permanent_swapping(clock, available, stopped):
+    clock["available"] = available
+    guard = low_priority.MemoryGuard()
+    assert not any(after(guard, clock, 1, 1000) for _ in range(19))
+    assert after(guard, clock, 1, 1000) is stopped
+
+
+def test_low_memory_note(system):
+    assert low_priority.low_memory_note() == ""
+    system["available"] = 150
+    assert "only 150 MB memory" in low_priority.low_memory_note()
+
+
+linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux only")
+
+
+def shell(script):
+    return ["sh", "-c", script]
+
+
+@linux
+def test_run_priorities_and_output():
+    returncode, stdout, stderr = low_priority.run(
+        shell(
+            "nice; cat /proc/self/oom_score_adj;"
+            "echo 'Resolved 2 packages in 1ms' >&2; echo broken >&2; exit 3"
+        )
+    )
+    assert returncode == 3
+    assert stdout.split() == [b"19", b"1000"]
+    # the progress isn't part of the error
+    assert stderr == b"broken\n"
+
+
+@linux
+@pytest.mark.parametrize(
+    "output,stopped",
+    [
+        ("", True),
+        ("Resolved 2 packages in 1ms\nDownloading aiohttp (1.6MiB)", True),
+        ("Resolved 2 packages in 1ms\n   Building multidict==6.1.0", True),
+        # everything cached: the files are replaced right away
+        ("Resolved 2 packages in 1ms", False),
+        ("Resolved 2 packages in 1ms\n   Building a==1\nPrepared 1 package", False),
+        ("Installing collected packages: aiohttp\nBuilding x", False),
+    ],
+)
+def test_only_stopped_while_no_files_are_replaced(monkeypatch, output, stopped):
+    monkeypatch.setattr(low_priority.MemoryGuard, "exhausted", lambda self: True)
+    script = shell(f"echo '{output}'; sleep 2 & wait; cat /proc/$$/oom_score_adj")
+    if stopped:
+        with pytest.raises(low_priority.OutOfMemory):
+            low_priority.run(script)
+    else:
+        returncode, stdout, _ = low_priority.run(script)
+        assert returncode == 0
+        # the kernel doesn't choose it first now
+        assert stdout.split()[-1] == b"0"
+
+
+@linux
+def test_run_stops_children_and_timeout(tmp_path):
+    pid_file = tmp_path / "pid"
+    with pytest.raises(subprocess.TimeoutExpired):
+        low_priority.run(shell(f"sleep 60 & echo $! >{pid_file}; wait"), timeout=1)
+    assert not running(int(pid_file.read_text()))
+
+
+def running(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] not in "ZX"
+    except OSError:
+        return False
+
+
+@linux
+def test_killed_by_the_kernel():
+    with pytest.raises(low_priority.OutOfMemory):
+        low_priority.run(shell("kill -9 $$"))
+
+
+@linux
+@pytest.mark.asyncio
+async def test_run_async_stops_with_the_task(tmp_path):
+    pid_file = tmp_path / "pid"
+    task = asyncio.create_task(
+        low_priority.run_async(shell(f"echo $$ >{pid_file}; exec sleep 60"))
+    )
+    while not pid_file.exists() or not pid_file.read_text():
+        await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    pid = int(pid_file.read_text())
+    for _ in range(60):
+        if not running(pid):
+            break
+        await asyncio.sleep(0.1)
+    assert not running(pid)
