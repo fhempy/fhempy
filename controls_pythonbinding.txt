@@ -3,8 +3,8 @@ UPD 2022-08-12_18:31:17 4663 FHEM/10_PythonBinding.pm
 UPD 2022-08-12_18:30:57 3253 FHEM/10_PythonModule.pm
 UPD 2026-12-27_07:34:39 42307 FHEM/10_fhempy.pm
 UPD 2026-11-04_18:37:09 10248 FHEM/10_fhempyServer.pm
-UPD 2026-11-28_19:01:07 8406 FHEM/bindings/python/bin/fhempy
-UPD 2026-12-14_18:56:46 11564 FHEM/bindings/python/bin/start_fhempy.py
+UPD 2026-12-31_10:55:05 8877 FHEM/bindings/python/bin/fhempy
+UPD 2026-12-31_10:55:05 18310 FHEM/bindings/python/bin/start_fhempy.py
 UPD 2026-10-22_23:42:33 3137 www/fhempy/alphaesscloud.png
 UPD 2026-10-22_23:42:33 4444 www/fhempy/ble_monitor.png
 UPD 2026-10-22_23:42:33 452 www/fhempy/bluetooth.svg
