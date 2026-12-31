@@ -415,6 +415,11 @@ class Hub:
         settings["time_zone"] = await utils.run_blocking(
             functools.partial(local_time_zone)
         )
+        country = await utils.run_blocking(
+            functools.partial(country_of, settings["time_zone"])
+        )
+        if country:
+            settings["country"] = country
         return settings
 
     async def _show(self, phase):
@@ -519,6 +524,8 @@ class Hub:
                     functools.partial(qr_image, field["data"])
                 )
         self._dialog = dialog
+        if cause := (dialog or {}).get("cause"):
+            self.logger.error(f"Setup of {self.title} failed: {cause}")
         kind = (dialog or {}).get("type")
         if kind == "create_entry" or found.is_known((dialog or {}).get("reason")):
             found.done(self.domain, self._choice)
@@ -968,3 +975,13 @@ def local_time_zone():
             return f.read().strip() or "UTC"
     except OSError:
         return "UTC"
+
+
+def country_of(time_zone, path="/usr/share/zoneinfo/zone.tab"):
+    """e.g. AT for Europe/Vienna, FHEM has no setting for it"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [line.split() for line in f if not line.startswith("#")]
+    except OSError:
+        return None
+    return next((r[0] for r in rows if len(r) > 2 and r[2] == time_zone), None)

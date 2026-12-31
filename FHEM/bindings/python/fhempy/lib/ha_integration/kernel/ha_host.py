@@ -9,6 +9,7 @@ log file.
 import argparse
 import asyncio
 import base64
+import contextvars
 import functools
 import glob
 import hashlib
@@ -17,6 +18,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import sys
@@ -29,6 +31,26 @@ BLUETOOTH_MIN_SEARCH = 10
 BLUETOOTH_MAX_SEARCH = 30
 MAX_LINE = 16 * 1024 * 1024
 IMAGE_TIMEOUT = 20
+# Errors the integration logged during the current step of a setup dialog. The
+# dialog itself often only says "unknown error, see the log".
+_step_errors = contextvars.ContextVar("step_errors", default=None)
+
+
+class StepErrors(logging.Handler):
+    """Collects them, each step (task) has its own list"""
+
+    def emit(self, record):
+        errors = _step_errors.get()
+        if errors is not None:
+            errors.append(error_text(record))
+
+
+def error_text(record):
+    """One line, without the parameters of addresses: they may contain logins"""
+    err = record.exc_info[1] if record.exc_info else None
+    text = record.getMessage() if err is None else str(err) or type(err).__name__
+    text = re.sub(r"(https?://[^\s?'\"]+)\?[^\s'\"]*", r"\1", text)
+    return " ".join(text.split())[:500]
 
 
 def _json_default(value):
@@ -154,6 +176,7 @@ class Host:
     # --- start and stop -----------------------------------------------------
 
     async def start(self):
+        import library_fixes
         from ha_forms import Texts
         from homeassistant import loader
         from homeassistant.config_entries import ConfigEntryState
@@ -176,6 +199,7 @@ class Host:
             self._class_texts[domain] = await hass.async_add_executor_job(
                 class_texts, str(component.file_path), self.language
             )
+        await hass.async_add_executor_job(library_fixes.apply, self.domain, hass)
         ok = await async_setup_component(hass, self.domain, {})
         # started again: Home Assistant sets up its entries only the first time
         for entry in self.entries():
@@ -410,7 +434,11 @@ class Host:
         from ha_forms import dialog
 
         self._flows[result["flow_id"]] = (result, options)
-        return dialog(result, self.texts, self.hass, options, schema_errors)
+        answer = dialog(result, self.texts, self.hass, options, schema_errors)
+        logged = _step_errors.get()
+        if logged and (answer.get("errors") or answer["type"] == "abort"):
+            answer["cause"] = logged[-1]
+        return answer
 
     def on_flow_progress(self, flow_id):
         """A dialog which waits for something (e.g. a login) goes on"""
@@ -424,6 +452,7 @@ class Host:
     async def do_flow_init(self, entry_id=None, source=None, data=None):
         """New account/device or, with entry_id, the options of an existing one.
         source, data: a device autodiscovery found"""
+        _step_errors.set([])
         if entry_id:
             result = await self.hass.config_entries.options.async_init(entry_id)
         elif source:
@@ -485,6 +514,7 @@ class Host:
     async def do_flow_step(self, flow_id, data=None, options=None):
         from homeassistant.data_entry_flow import InvalidData, UnknownFlow
 
+        _step_errors.set([])
         last, known_options = self._flows.get(flow_id, (None, False))
         options = known_options if options is None else options
         try:
@@ -916,6 +946,7 @@ async def main(args):
         level=args.loglevel.upper(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    logging.getLogger().addHandler(StepErrors(logging.ERROR))
     channel = Channel()
     hass = await create_hass(args.config, json.loads(args.settings))
     kernel = Kernel(hass, channel)

@@ -153,6 +153,7 @@ function fhempyHa(device) {
       busy: ["Ein anderes Programm verwendet den Bluetooth-Adapter.", "Another program uses the Bluetooth adapter."],
       failed: ["Der Bluetooth-Empfang funktioniert gerade nicht, siehe Logdatei von fhempy.", "Receiving via Bluetooth doesn't work at the moment, see the log file of fhempy."]
     },
+    cause: ["Genauer Grund: {x}", "Exact reason: {x}"],
     wait: ["Bitte warten …", "Please wait …"],
     external: ["Diese Anmeldung läuft über Home Assistant und wird von fhempy noch nicht unterstützt.", "This login runs via Home Assistant, fhempy doesn't support it yet."],
     unsupported: ["Dieses Feld wird noch nicht unterstützt", "This field is not supported yet"],
@@ -342,9 +343,12 @@ function fhempyHa(device) {
     });
     return missing ? null : res;
   }
+  // what the integration wrote into its log about the error
+  function causeHtml() { return esc(fhempyHaFill(t("cause"), dialog.cause)); }
   function formHtml() {
     var blocked = fhempyHaBlockedBy(dialog.fields), messages = otherErrors().map(md);
     if (blocked.length) messages.push(esc(fhempyHaFill(t("blocked"), blocked.join(", "))));
+    if (dialog.cause) messages.push(causeHtml());
     var next = '<button type="submit" class="hi-b p">' + (dialog.fields.length ? t("next") : "OK") + "</button>";
     return messages.map(function (m) { return '<div class="hi-msg">' + m + "</div>"; }).join("") +
       dialog.fields.map(function (f) { return fieldHtml(f, ""); }).join("") + (blocked.length ? "" : next);
@@ -365,6 +369,7 @@ function fhempyHa(device) {
       body = "<h3>" + esc(dialog.title) + "</h3><p>" + t("done") + "</p>" + close;
     } else {
       if (TEXTS.reasons[dialog.reason]) body = "<p>" + pick(TEXTS.reasons[dialog.reason]) + "</p>";
+      if (dialog.cause) body += '<div class="hi-msg">' + causeHtml() + "</div>";
       body += close;
     }
     // novalidate: the browser says nothing about a field it can't show
