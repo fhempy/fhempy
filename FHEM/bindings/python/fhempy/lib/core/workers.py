@@ -21,7 +21,6 @@ import itertools
 import logging
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -426,10 +425,10 @@ async def _run_command(args, env):
     if note:
         logger.warning(f"Installing packages of a fhempy worker{note}")
     try:
-        returncode, _, stderr = await low_priority.run_async(
-            args, low_priority.environ(env), INSTALL_TIMEOUT
+        returncode, _, stderr = await asyncio.wait_for(
+            low_priority.run_async(args, low_priority.environ(env)), INSTALL_TIMEOUT
         )
-    except subprocess.TimeoutExpired:
+    except asyncio.TimeoutError:
         raise RuntimeError(f"{args[0]} {args[1]} took too long") from None
     except low_priority.OutOfMemory as err:
         raise RuntimeError(f"Installation {err}") from None

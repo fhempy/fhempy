@@ -319,45 +319,38 @@ class _Installation:
         )
 
 
-def run(args, env=None, timeout=None, cancelled=None):
+def run(args, env=None, cancelled=None):
     """Run uv or pip with the lowest priority, returns (returncode, stdout, stderr).
 
-    Raises OutOfMemory if it was stopped to keep the system reachable and
-    subprocess.TimeoutExpired after timeout seconds. Setting the
-    threading.Event cancelled stops it, too. Blocks, see run_async."""
+    Raises OutOfMemory if it was stopped to keep the system reachable. Setting
+    the threading.Event cancelled stops it, too. Blocks, see run_async."""
     installation = _Installation(args, env)
     process = installation.process
     guard = MemoryGuard()
-    end = None if timeout is None else time.monotonic() + timeout
+    cancelled = cancelled or threading.Event()
     try:
-        while True:
+        while process.returncode is None and not cancelled.is_set():
             try:
                 process.wait(1)
-                break
             except subprocess.TimeoutExpired:
                 if guard.exhausted() and installation.stop_if_harmless():
                     raise OutOfMemory() from None
-                if end is not None and time.monotonic() >= end:
-                    raise subprocess.TimeoutExpired(args, timeout) from None
-                if cancelled is not None and cancelled.is_set():
-                    break
     finally:
         if process.returncode is None:
             installation.kill()
             process.wait()
-    if process.returncode == -signal.SIGKILL and not (
-        cancelled is not None and cancelled.is_set()
-    ):
+    if process.returncode == -signal.SIGKILL and not cancelled.is_set():
         # the kernel was faster
         raise OutOfMemory()
     return installation.result()
 
 
-async def run_async(args, env=None, timeout=None):
-    """run() in a thread, the program is stopped if the task is cancelled"""
+async def run_async(args, env=None):
+    """run() in a thread, the program is stopped if the task is cancelled (e.g.
+    by asyncio.wait_for)"""
     cancelled = threading.Event()
     try:
-        return await asyncio.to_thread(run, args, env, timeout, cancelled)
+        return await asyncio.to_thread(run, args, env, cancelled)
     except asyncio.CancelledError:
         cancelled.set()
         raise

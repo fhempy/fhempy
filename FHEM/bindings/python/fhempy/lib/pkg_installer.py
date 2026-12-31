@@ -772,6 +772,36 @@ def dependencies_satisfied(name, dist=_UNSET):
     return True
 
 
+def _run_installers(package, args, pip_command, env):
+    """Returns None if package is installed, otherwise the error"""
+    returncode, _, stderr = low_priority.run(args, env)
+    if returncode != 0 and (pip := pip_command()):
+        logger.warning(
+            "Unable to install package %s with uv, trying pip: %s",
+            package,
+            stderr.decode("utf-8", errors="replace").strip(),
+        )
+        returncode, _, stderr = low_priority.run(pip, env)
+    if returncode == 0:
+        return None
+    return stderr.decode("utf-8", errors="replace").strip()
+
+
+def _report_failure(package, error):
+    if any(marker in error for marker in BUILD_FAILED_MARKERS):
+        _BUILD_FAILED.add(package)
+        remember_build_result(package, failed=True)
+    logger.error("Unable to install package %s: %s", package, error)
+    hint = system_packages_hint(package)
+    if hint and package not in OUT_OF_MEMORY:
+        logger.error(
+            "%s is built from source and needs system packages, "
+            "install them with 'sudo apt install %s' and restart fhempy",
+            package,
+            hint,
+        )
+
+
 def install_package(
     package: str,
     upgrade: bool = True,
@@ -806,44 +836,24 @@ def install_package(
     note = low_priority.low_memory_note()
     if note:
         logger.warning("Installing %s%s", package, note)
+
+    def pip_command():
+        """None if there is no other way to install it"""
+        if target or args[0] == sys.executable or not pip_available():
+            return None
+        pip = install_args(
+            package, upgrade, constraints, find_links, no_cache_dir, use_uv=False
+        )
+        return pip + pip_index_args(env) if is_virtual_env() else pip
+
     try:
-        returncode, _, stderr = low_priority.run(args, env)
-        if (
-            returncode != 0
-            and not target
-            and args[0] != sys.executable
-            and pip_available()
-        ):
-            logger.warning(
-                "Unable to install package %s with uv, trying pip: %s",
-                package,
-                stderr.decode("utf-8", errors="replace").strip(),
-            )
-            args = install_args(
-                package, upgrade, constraints, find_links, no_cache_dir, use_uv=False
-            )
-            if is_virtual_env():
-                args += pip_index_args(env)
-            returncode, _, stderr = low_priority.run(args, env)
+        error = _run_installers(package, args, pip_command, env)
     except low_priority.OutOfMemory as err:
         # not tried with pip, it needs even more memory than uv
         OUT_OF_MEMORY.add(package)
-        logger.error("Installation of %s %s", package, err)
-        return False
-    if returncode != 0:
-        error = stderr.decode("utf-8", errors="replace").lstrip().strip()
-        if any(marker in error for marker in BUILD_FAILED_MARKERS):
-            _BUILD_FAILED.add(package)
-            remember_build_result(package, failed=True)
-        logger.error("Unable to install package %s: %s", package, error)
-        hint = system_packages_hint(package)
-        if hint:
-            logger.error(
-                "%s is built from source and needs system packages, "
-                "install them with 'sudo apt install %s' and restart fhempy",
-                package,
-                hint,
-            )
+        error = str(err)
+    if error is not None:
+        _report_failure(package, error)
         return False
 
     invalidate_dependency_cache()

@@ -197,11 +197,22 @@ def test_only_stopped_while_no_files_are_replaced(monkeypatch, output, stopped):
 
 
 @linux
-def test_run_stops_children_and_timeout(tmp_path):
+@pytest.mark.asyncio
+async def test_timeout_stops_the_children(tmp_path):
     pid_file = tmp_path / "pid"
-    with pytest.raises(subprocess.TimeoutExpired):
-        low_priority.run(shell(f"sleep 60 & echo $! >{pid_file}; wait"), timeout=1)
-    assert not running(int(pid_file.read_text()))
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(
+            low_priority.run_async(shell(f"sleep 60 & echo $! >{pid_file}; wait")), 1
+        )
+    await stopped(int(pid_file.read_text()))
+
+
+async def stopped(pid):
+    for _ in range(60):
+        if not running(pid):
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError("still running")
 
 
 def running(pid):
@@ -230,9 +241,4 @@ async def test_run_async_stops_with_the_task(tmp_path):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    pid = int(pid_file.read_text())
-    for _ in range(60):
-        if not running(pid):
-            break
-        await asyncio.sleep(0.1)
-    assert not running(pid)
+    await stopped(int(pid_file.read_text()))

@@ -21,7 +21,6 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import zipfile
 
@@ -378,10 +377,10 @@ def _remove_files(domain):
 async def _run(args):
     """Returns what the command prints"""
     try:
-        returncode, stdout, stderr = await low_priority.run_async(
-            args, low_priority.environ(None), INSTALL_TIMEOUT
+        returncode, stdout, stderr = await asyncio.wait_for(
+            low_priority.run_async(args, low_priority.environ(None)), INSTALL_TIMEOUT
         )
-    except subprocess.TimeoutExpired:
+    except asyncio.TimeoutError:
         raise InstallError(f"uv {args[1]} took too long") from None
     except low_priority.OutOfMemory as err:
         raise InstallError(f"Installation {err}") from None
