@@ -29,6 +29,8 @@ The reading "installation" is going to be set to "successful" when finished.
 With [Fresh UI](../fresh_ui/README.md), *Zigbee2MQTT* appears in the menu as soon as the
 installation is finished. The page opens inside FHEM, away from home too
 ([device_pages](../device_pages/README.md)). Without Fresh UI a weblink is created.
+An older weblink `z2m_frontend` is replaced by it at the first start after the update,
+unless you changed it.
 Port and path are taken from `frontend` in `configuration.yaml`.
 
 ### Configuration

@@ -617,14 +617,15 @@ class zigbee2mqtt(FhemModule):
         frontend = await utils.run_blocking(functools.partial(read_frontend, path))
         if not frontend["enabled"]:
             return
-        weblink = installed and await fhem.checkIfDeviceExists(
-            self.hash, "TYPE", "weblink", "NAME", "z2m_frontend"
+        weblink = await web_ui.show(
+            self.hash,
+            frontend["port"],
+            frontend["path"],
+            "z2m_frontend",
+            "Zigbee2MQTT",
+            weblink_port=8080,
         )
-        create = bool(installed and not weblink)
-        shown = await web_ui.show(
-            self.hash, frontend["port"], frontend["path"], create=create
-        )
-        if create and not shown:
+        if weblink and installed:
             await self.create_weblink()
 
     async def create_weblink(self):

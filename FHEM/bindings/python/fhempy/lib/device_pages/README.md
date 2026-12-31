@@ -21,7 +21,7 @@ FHEM searches again once a day. If a device gets a new address, its page keeps n
 
 ## In the menu of Fresh UI
 
-[ESPHome](../esphome/README.md) and [Zigbee2MQTT](../zigbee2mqtt/README.md) installed with fhempy appear in the menu of Fresh UI by themselves, right after their installation. You don't even have to define `device_pages`, that is done as well. If these modules were installed before, define `device_pages` once.
+[ESPHome](../esphome/README.md) and [Zigbee2MQTT](../zigbee2mqtt/README.md) installed with fhempy appear in the menu of Fresh UI by themselves, right after their installation. You don't even have to define `device_pages`, that is done as well. Existing installations are switched over at the first start after the update: the pages come into the menu, and the weblinks these modules created before (`esphome_dashboard`, `z2m_frontend`) are removed. A weblink you changed, e.g. its room or address, stays. If you delete `device_pages`, it isn't created again.
 
 Every other page is put into the menu with ⋮ and *Show in menu*, or taken out of it. ESPHome and Zigbee2MQTT are only shown in the view for professionals, pages you add to the menu yourself are always there.
 
