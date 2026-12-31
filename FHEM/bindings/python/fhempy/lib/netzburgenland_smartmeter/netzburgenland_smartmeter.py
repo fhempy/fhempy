@@ -515,8 +515,8 @@ class netzburgenland_smartmeter(generic.FhemModule):
         ):
             return
         if self._portal_lock.locked():
-            async with self._portal_lock:
-                pass
+            await self._portal_lock.acquire()
+            self._portal_lock.release()
 
     async def _history(self, flow, step, start, end):
         await self._first_update()
