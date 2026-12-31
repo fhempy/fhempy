@@ -301,10 +301,15 @@ async def _provide_wheel(progress):
         await _download_wheel()
 
 
-async def _download_wheel():
-    await utils.run_blocking(functools.partial(os.makedirs, base_dir(), exist_ok=True))
-    fd, tmp = tempfile.mkstemp(dir=base_dir(), suffix=".whl")
+def _new_wheel_file():
+    os.makedirs(base_dir(), exist_ok=True)
+    fd, path = tempfile.mkstemp(dir=base_dir(), suffix=".whl")
     os.close(fd)
+    return path
+
+
+async def _download_wheel():
+    tmp = await utils.run_blocking(functools.partial(_new_wheel_file))
     try:
         async with new_session() as session:
             if await download(session, WHEEL_URL, tmp) != WHEEL_SHA256:
