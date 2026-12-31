@@ -506,14 +506,12 @@ class Hub:
         has none or needs attention"""
         if self.module.undefined:
             return
-        if self.phase in NEEDS_USER:
-            plan = "show"
-        elif self.phase != "connected":
+        plan = "show"
+        if self.phase == "connected":
+            if any(domain == self.domain for domain, _ in _devices):
+                plan = "hide"
+        elif self.phase not in NEEDS_USER:
             plan = "outage"
-        elif any(domain == self.domain for domain, _ in _devices):
-            plan = "hide"
-        else:
-            plan = "show"
         if plan == self._plan:
             return
         self._plan = plan
