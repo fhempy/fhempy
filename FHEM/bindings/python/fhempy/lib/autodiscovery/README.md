@@ -10,12 +10,13 @@ define fhempy_discovery fhempy autodiscovery
 
 ## What happens
 
-- Found devices are listed on the detail page of `fhempy_discovery` (button
-  *Found devices*) and in the setup window after the installation.
+- Found devices are listed right on the detail page of `fhempy_discovery` and in the
+  setup window after the installation. *Search now* starts a search at once.
 - A device that shows up while FHEM is running opens a popup in every open FHEMWEB
   page: *Create*, *Ignore* or *Later*. Each device pops up only once, also with several
   fhempy instances (peers).
 - Nothing is created automatically, you always decide.
+- While the detail page is open, new devices show up there instead of a popup.
 - Devices which already exist in FHEM aren't offered. The list *Found devices* shows
   them collapsed below the new devices (*Already in FHEM*, with a link to the device),
   ignored devices as well (*Ignored*, button *Offer again*). A search field filters

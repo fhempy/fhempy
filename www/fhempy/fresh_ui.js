@@ -3477,16 +3477,23 @@
      of a device say what switched it and what started that. */
   var Why = (function () {
     var known = {};
-    // a sensor changes all the time by itself, nobody asks why
-    function asks(dev) { return !!History.timeline() && (Object.keys(dev.sets).length > 0 || /^(contact|lock|presence|motion)$/.test(dev.kind)); }
+    // a sensor changes all the time by itself, nobody asks why. The same goes for
+    // the number of found devices
+    function asks(dev) { return !!History.timeline() && dev.fhempy !== "autodiscovery" && (Object.keys(dev.sets).length > 0 || /^(contact|lock|presence|motion)$/.test(dev.kind)); }
     function load(dev) {
       var tl = History.timeline();
       if (!tl) return Promise.resolve([]);
       return cmd("get " + tl.name + " why " + dev.name + " json", 10000).then(function (text) {
         var a = null;
         try { a = JSON.parse(text); } catch (e) { /* unknown device or an old version */ }
-        return known[dev.name] = a && a.changes || [];
+        return known[dev.name] = a && a.changes && !outdated(dev, a.changes[0]) ? a.changes : [];
       });
+    }
+    /* The timeline hides values that change all the time. The last change it
+       tells is then an old one and explains nothing about the state shown. */
+    function outdated(dev, x) {
+      var now = dev.R.state;
+      return !!x && !!now && x.reading === "state" && String(now.v).indexOf(x.value) !== 0 && Date.now() / 1000 - x.ts - ago(now.t) > 60;
     }
     function link(name, text, linked) { return linked && S.devices[name] ? '<a href="' + esc(detailUrl(name)) + '">' + esc(text) + "</a>" : esc(text); }
     function insert(key, name, html) { return esc(t(key)).replace("{" + name + "}", function () { return html; }); }

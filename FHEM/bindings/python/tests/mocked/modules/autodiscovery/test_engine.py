@@ -960,3 +960,24 @@ async def test_first_frontend_gets_state_right_away(mocker):
     await eng.add_frontend(second)
     assert start.await_count == 1
     assert second.changes == 1
+
+
+@pytest.mark.asyncio
+async def test_detail_page_shows_devices_and_never_waits_for_fhem(mocker):
+    """FHEM answers nothing while it waits for the detail page"""
+    from fhempy.lib.autodiscovery.autodiscovery import autodiscovery
+
+    device = autodiscovery(logging.getLogger(__name__))
+    device.hash = {"NAME": "fhempy_discovery", "FHEMPYTYPE": "autodiscovery"}
+    device.engine = mocker.MagicMock()
+    device.engine.ble_scanner = None
+    device._language = "DE"
+    mocker.patch.object(device, "create_async_task", lambda c: c.close())
+    mocker.patch("fhempy.lib.fhem.AttrVal", lambda *args: asyncio.Event().wait())
+    page = await asyncio.wait_for(
+        device.FW_detailFn(device.hash, ["WEB", "fhempy_discovery", "", {}], {}), 2
+    )
+    assert 'id="fhempyDiscoveryPage"' in page
+    assert (
+        'fhempyDiscovery.page("fhempy_discovery","#fhempyDiscoveryPage","DE")' in page
+    )
