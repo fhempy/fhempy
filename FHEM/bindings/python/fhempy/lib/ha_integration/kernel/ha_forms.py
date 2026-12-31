@@ -1,5 +1,6 @@
 """Setup dialogs (config flows) of integrations as plain JSON for the browser."""
 
+import importlib
 import json
 import os
 import re
@@ -65,39 +66,159 @@ def _options(texts, options, translation_key=None):
     return result
 
 
-def _from_selector(texts, kind, config):
-    config = config or {}
-    if kind == "select":
-        return {
-            "type": "select",
-            "options": _options(
-                texts, config.get("options", []), config.get("translation_key")
-            ),
-            "multiple": bool(config.get("multiple")),
-            "custom": bool(config.get("custom_value")),
-        }
-    if kind == "country":
-        from homeassistant.generated.countries import COUNTRIES
+def _select(texts, config, _):
+    options = _options(texts, config.get("options", []), config.get("translation_key"))
+    if config.get("sort"):
+        options.sort(key=lambda option: option[1].lower())
+    return {
+        "type": "select",
+        "options": options,
+        "multiple": bool(config.get("multiple")),
+        "custom": bool(config.get("custom_value")),
+    }
 
-        countries = config.get("countries") or sorted(COUNTRIES)
-        # the page shows the names of the codes
-        return {
-            "type": "select",
-            "options": _options(texts, countries),
-            "countries": True,
-        }
-    if kind == "number":
-        return {
-            "type": "number",
-            **{key: config[key] for key in ("min", "max", "step") if key in config},
-        }
-    if kind == "boolean":
-        return {"type": "boolean"}
-    if kind in TEXT_SELECTORS:
-        if config.get("type") == "password":
-            return {"type": "password"}
-        return {"type": "text", "multiline": bool(config.get("multiline"))}
-    return {"type": "unsupported", "selector": kind}
+
+def _country(texts, config, _):
+    from homeassistant.generated.countries import COUNTRIES
+
+    # the page shows the names of the codes
+    return {
+        "type": "select",
+        "options": _options(texts, config.get("countries") or sorted(COUNTRIES)),
+        "codes": "region",
+    }
+
+
+def _language(texts, config, _):
+    from homeassistant.generated.languages import LANGUAGES
+
+    return {
+        "type": "select",
+        "options": _options(texts, config.get("languages") or sorted(LANGUAGES)),
+        "codes": "language",
+    }
+
+
+def _number(_, config, __):
+    return {
+        "type": "number",
+        **{key: config[key] for key in ("min", "max", "step") if key in config},
+    }
+
+
+def _text(_, config, __):
+    if config.get("type") == "password":
+        return {"type": "password"}
+    # several texts: one per line
+    multiple = bool(config.get("multiple"))
+    return {
+        "type": "text",
+        "multiline": multiple or bool(config.get("multiline")),
+        "multiple": multiple,
+    }
+
+
+def _location(_, config, hass):
+    result = {"type": "location", "radius": bool(config.get("radius"))}
+    home = hass.config
+    # both are 0 if FHEM doesn't know where the house is
+    if home.latitude or home.longitude:
+        result["default"] = {"latitude": home.latitude, "longitude": home.longitude}
+    return result
+
+
+def _duration(_, config, __):
+    return {"type": "duration", "days": bool(config.get("enable_day"))}
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _fits(hass, state, condition):
+    """Does an entity meet the filter of a dialog"""
+    from homeassistant.helpers import entity_registry
+
+    domains = _as_list(condition.get("domain"))
+    classes = _as_list(condition.get("device_class"))
+    integration = condition.get("integration")
+    if domains and state.domain not in domains:
+        return False
+    if classes and state.attributes.get("device_class") not in classes:
+        return False
+    if integration:
+        entry = entity_registry.async_get(hass).async_get(state.entity_id)
+        return entry is not None and entry.platform == integration
+    return True
+
+
+def _entity(_, config, hass):
+    """The entities of all integrations which run in fhempy"""
+    include = config.get("include_entities")
+    exclude = config.get("exclude_entities") or ()
+    conditions = _as_list(config.get("filter")) or [{}]
+    options = [
+        [state.entity_id, f"{state.name} ({state.entity_id})"]
+        for state in hass.states.async_all()
+        if (not include or state.entity_id in include)
+        and state.entity_id not in exclude
+        and _fits(hass, state, config)
+        and any(_fits(hass, state, condition) for condition in conditions)
+    ]
+    return {
+        "type": "select",
+        "options": sorted(options, key=lambda option: option[1].lower()),
+        "multiple": bool(config.get("multiple")),
+    }
+
+
+def _config_entry(_, config, hass):
+    entries = hass.config_entries.async_entries(config.get("integration"))
+    return {
+        "type": "select",
+        "options": [[entry.entry_id, entry.title] for entry in entries],
+    }
+
+
+def _device_class(_, config, __):
+    from homeassistant.helpers.selector import DeviceClassSelector
+
+    domain = config["domain"]
+    component = importlib.import_module(f"homeassistant.components.{domain}")
+    classes = getattr(component, DeviceClassSelector.SUPPORTED_PLATFORMS[domain])
+    return {
+        "type": "select",
+        "options": [
+            [item.value, item.value.replace("_", " ").capitalize()] for item in classes
+        ],
+        "multiple": bool(config.get("multiple")),
+    }
+
+
+SELECTORS = {
+    "select": _select,
+    "country": _country,
+    "language": _language,
+    "number": _number,
+    "boolean": lambda *_: {"type": "boolean"},
+    "constant": lambda _, config, __: {"type": "constant", "value": config["value"]},
+    "location": _location,
+    "duration": _duration,
+    "entity": _entity,
+    "config_entry": _config_entry,
+    "device_class": _device_class,
+    # fhempy draws it, see ha_integration.py
+    "qr_code": lambda _, config, __: {"type": "qr_code", "data": config["data"]},
+    **dict.fromkeys(TEXT_SELECTORS, _text),
+}
+
+
+def _from_selector(texts, kind, config, hass):
+    if kind not in SELECTORS:
+        return {"type": "unsupported", "selector": kind}
+    return SELECTORS[kind](texts, config or {}, hass)
 
 
 def _from_type(texts, item):
@@ -122,7 +243,7 @@ def _from_type(texts, item):
     return {"type": "text"}
 
 
-def field(texts, item, step, section=None):
+def field(texts, item, step, hass, section=None):
     """One input of the dialog"""
     name = item["name"]
     base = ("config", "step", step) + (("sections", section) if section else ())
@@ -131,12 +252,13 @@ def field(texts, item, step, section=None):
             "name": name,
             "type": "section",
             "label": texts.get(*base, "sections", name, "name", default=name),
+            "help": texts.get(*base, "sections", name, "description"),
             "expanded": bool(item.get("expanded")),
-            "fields": [field(texts, sub, step, name) for sub in item["schema"]],
+            "fields": [field(texts, sub, step, hass, name) for sub in item["schema"]],
         }
     if "selector" in item:
         ((kind, config),) = item["selector"].items()
-        result = _from_selector(texts, kind, config)
+        result = _from_selector(texts, kind, config, hass)
     else:
         result = _from_type(texts, item)
     if result["type"] == "text" and SECRET_NAMES.search(name.lower()):
@@ -148,6 +270,9 @@ def field(texts, item, step, section=None):
         label=texts.get(*base, "data", name, default=label),
         help=texts.get(*base, "data_description", name),
     )
+    if result["type"] == "location" and not result["required"]:
+        # e.g. only the results near this place
+        result.pop("default", None)
     suggested = (item.get("description") or {}).get("suggested_value")
     default = suggested if suggested is not None else item.get("default")
     if default is not None:
@@ -155,51 +280,50 @@ def field(texts, item, step, section=None):
     return result
 
 
-def _description(texts, key, step, placeholders):
-    return texts.get(key, "step", step, "description", placeholders=placeholders)
+class _DialogTexts:
+    """The texts of one dialog. All of them may contain its placeholders, and those
+    of an options dialog are below "options" instead of "config"."""
 
-
-class _OptionTexts:
-    """The texts of an options dialog are below "options" instead of "config"."""
-
-    def __init__(self, texts):
+    def __init__(self, texts, options, placeholders):
         self._texts = texts
+        self._options = options
+        self._placeholders = placeholders
 
-    def get(self, *path, **kwargs):
-        if path[0] == "config":
+    def get(self, *path, default=""):
+        if self._options and path[0] == "config":
             path = ("options", *path[1:])
-        return self._texts.get(*path, **kwargs)
+        return self._texts.get(*path, placeholders=self._placeholders, default=default)
 
 
-def dialog(result, texts, options=False, schema_errors=None):
+def _form(result, texts, hass, schema_errors):
+    schema = result.get("data_schema")
+    items = (
+        []
+        if schema is None
+        else probatio.to_field_list(schema, custom_serializer=cv.custom_serializer)
+    )
+    errors = {
+        name: texts.get("config", "error", str(error), default=error)
+        for name, error in (result.get("errors") or {}).items()
+    }
+    return {
+        "fields": [field(texts, item, result["step_id"], hass) for item in items],
+        "errors": {**errors, **(schema_errors or {})},
+        "last": result.get("last_step"),
+    }
+
+
+def dialog(result, texts, hass, options=False, schema_errors=None):
     """FlowResult -> JSON for the browser"""
-    if options:
-        texts = _OptionTexts(texts)
+    texts = _DialogTexts(texts, options, result.get("description_placeholders"))
     kind = result["type"]
     step = result.get("step_id") or ""
-    placeholders = result.get("description_placeholders") or {}
     answer = {"type": str(kind), "flow_id": result.get("flow_id"), "step": step}
     if step:
-        answer["title"] = texts.get(
-            "config", "step", step, "title", placeholders=placeholders
-        )
-        answer["description"] = _description(texts, "config", step, placeholders)
+        answer["title"] = texts.get("config", "step", step, "title")
+        answer["description"] = texts.get("config", "step", step, "description")
     if kind is FlowResultType.FORM:
-        schema = result.get("data_schema")
-        items = (
-            []
-            if schema is None
-            else probatio.to_field_list(schema, custom_serializer=cv.custom_serializer)
-        )
-        answer["fields"] = [field(texts, item, step) for item in items]
-        answer["errors"] = {
-            name: texts.get(
-                "config", "error", str(error), placeholders=placeholders, default=error
-            )
-            for name, error in (result.get("errors") or {}).items()
-        }
-        answer["errors"].update(schema_errors or {})
-        answer["last"] = result.get("last_step")
+        answer.update(_form(result, texts, hass, schema_errors))
     elif kind is FlowResultType.MENU:
         menu = result["menu_options"]
         if not isinstance(menu, dict):
@@ -213,7 +337,6 @@ def dialog(result, texts, options=False, schema_errors=None):
             "config",
             "progress",
             result.get("progress_action") or "",
-            placeholders=placeholders,
             default=answer.get("description", ""),
         )
     elif kind is FlowResultType.EXTERNAL_STEP:
@@ -221,9 +344,7 @@ def dialog(result, texts, options=False, schema_errors=None):
     elif kind is FlowResultType.ABORT:
         reason = result["reason"]
         answer["reason"] = reason
-        answer["description"] = texts.get(
-            "config", "abort", reason, placeholders=placeholders, default=reason
-        )
+        answer["description"] = texts.get("config", "abort", reason, default=reason)
     elif kind is FlowResultType.CREATE_ENTRY:
         answer["title"] = result.get("title")
     return answer
