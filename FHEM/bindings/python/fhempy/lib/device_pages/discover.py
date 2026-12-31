@@ -35,6 +35,8 @@ MORE_PORTS = (
     10000,  # Webmin
     32400,  # Plex
 )
+# usually with https
+HTTPS_PORTS = (443, 5001, 8006, 8443, 10000)
 # networks of containers and tunnels, there are no devices
 SKIP_ADAPTERS = ("docker", "br-", "veth", "virbr", "tailscale", "wg", "tun", "zt")
 MAX_PREFIX = 24
@@ -47,10 +49,8 @@ MAX_HEAD = 64 * 1024
 # connections of devices like a router, which lists the addresses of others
 MAX_ADDRESSES = 3
 _TITLE = re.compile(r"<title[^<>]*>(.*?)</title", re.I | re.S)
-_REFRESH = re.compile(
-    r"""<meta\s[^<>]*?http-equiv\s*=\s*["']?refresh[^<>]*?url\s*=\s*["']?([^"'<> ]+)""",
-    re.I,
-)
+_META = re.compile(r"<meta\s[^<>]*>", re.I)
+_REFRESH_URL = re.compile(r"""\burl\s*=\s*["']?([^"'<> ]+)""", re.I)
 _REALM = re.compile(r"""realm\s*=\s*"([^"]*)""", re.I)
 # titles which don't tell what it is
 _NO_NAME = re.compile(
@@ -122,21 +122,17 @@ def known_devices(rows):
     hosts = {}
     addresses = set()
     for name, entry in per_device.items():
+        device = {"name": name, "alias": entry["alias"], "room": entry["room"]}
         for weight, found in entry["at"].items():
             # a router or a presence module knows the addresses of others
             if weight < 3 and len({host for _, host, _ in found}) > MAX_ADDRESSES:
                 continue
-            for scheme, host, port in found:
-                addresses.add((scheme, host, port))
+            addresses.update(found)
+            for _, host, port in found:
                 # a weblink may lead to one port of a computer with many
                 key = (host, port) if weight == 3 else (host, None)
-                if weight > hosts.get(key, {"weight": 0})["weight"]:
-                    hosts[key] = {
-                        "weight": weight,
-                        "name": name,
-                        "alias": entry["alias"],
-                        "room": entry["room"],
-                    }
+                if key not in hosts or weight > hosts[key]["weight"]:
+                    hosts[key] = {"weight": weight, **device}
     return hosts, addresses
 
 
@@ -220,33 +216,51 @@ async def read_page(client, url):
                 headers={"Accept": "text/html,*/*;q=0.8"},
             ) as answer,
         ):
-            if "X-FHEM-csrfToken" in answer.headers:
-                return None
-            target = answer.headers.get("Location")
-            if answer.status not in (301, 302, 303, 307, 308) or not target:
-                kind = answer.headers.get("Content-Type", "")
-                if answer.status == 401 and "WWW-Authenticate" in answer.headers:
-                    realm = _REALM.search(answer.headers["WWW-Authenticate"])
-                    title = realm[1][:80] if realm else ""
-                    if "fhem" in title.lower():
-                        return None
-                    return {"url": origin, "path": first, "title": title}
-                body = await _read_start(answer.content)
-                if not _is_page(kind, body) or answer.status >= 500:
+            title, target = await _read_answer(answer)
+            if target is None:
+                if title is None:
                     return None
-                refresh = _REFRESH.search(body)
-                if not refresh:
-                    # 404 of a server without start page
-                    if answer.status >= 400 and answer.status not in (401, 403):
-                        return None
-                    return {"url": origin, "path": first, "title": _title(body)}
-                target = html.unescape(refresh[1])
+                return {"url": origin, "path": first, "title": title}
             joined = str(answer.url.join(type(answer.url)(target)))
-        new_origin, path = store.split_url(joined)
-        if store.host_of(new_origin) != host:
+        origin, path = store.split_url(joined)
+        if store.host_of(origin) != host:
             # a page which only sends to another computer
             return None
-        origin = new_origin
+    return None
+
+
+async def _read_answer(answer):
+    """title and target of a redirect, both None if it is no page for people"""
+    if "X-FHEM-csrfToken" in answer.headers:
+        return None, None
+    target = answer.headers.get("Location")
+    if answer.status in (301, 302, 303, 307, 308) and target:
+        return None, target
+    if answer.status == 401 and "WWW-Authenticate" in answer.headers:
+        realm = _REALM.search(answer.headers["WWW-Authenticate"])
+        title = realm[1][:80] if realm else ""
+        return (None if "fhem" in title.lower() else title), None
+    body = await _read_start(answer.content)
+    if answer.status >= 500 or not _is_page(
+        answer.headers.get("Content-Type", ""), body
+    ):
+        return None, None
+    target = _refresh(body)
+    if target:
+        return None, target
+    # 404 of a server without start page
+    if answer.status >= 400 and answer.status not in (401, 403):
+        return None, None
+    return _title(body), None
+
+
+def _refresh(body):
+    """target of <meta http-equiv="refresh" content="0; url=...">"""
+    for meta in _META.findall(body):
+        if "refresh" in meta.lower() and "http-equiv" in meta.lower():
+            target = _REFRESH_URL.search(meta)
+            if target:
+                return html.unescape(target[1])
     return None
 
 
@@ -363,33 +377,40 @@ class Search:
         ) as client:
 
             async def read(host, port, scheme):
-                secure = port in (443, 5001, 8006, 8443, 10000)
-                schemes = [scheme] if scheme else ["http", "https"]
-                if not scheme and secure:
-                    schemes.reverse()
-                for kind in schemes:
+                for kind in _schemes(port, scheme):
                     try:
                         async with limit:
                             page = await read_page(client, f"{kind}://{host}:{port}")
-                    except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
+                    except (aiohttp.ClientError, OSError, ValueError):
                         continue
                     if page:
                         return page
                 return None
 
             found = await asyncio.gather(*(read(*t) for t in targets))
-        pages = {}
-        titles = set()
-        for page in found:
-            if page is None:
-                continue
-            host = store.host_of(page["url"])
-            # the same page on http and https or on a second port
-            if page["url"] in pages or (
-                page["title"] and (host, page["title"]) in titles
-            ):
-                continue
-            titles.add((host, page["title"]))
-            page["first"] = not any(store.host_of(url) == host for url in pages)
-            pages[page["url"]] = page
-        return list(pages.values())
+        return _without_doubles(found)
+
+
+def _schemes(port, scheme):
+    """in the order to try them"""
+    if scheme:
+        return [scheme]
+    if port in HTTPS_PORTS:
+        return ["https", "http"]
+    return ["http", "https"]
+
+
+def _without_doubles(found):
+    """the same page on http and https or on a second port only once"""
+    pages = {}
+    titles = set()
+    for page in found:
+        if page is None or page["url"] in pages:
+            continue
+        host = store.host_of(page["url"])
+        if page["title"] and (host, page["title"]) in titles:
+            continue
+        titles.add((host, page["title"]))
+        page["first"] = not any(store.host_of(url) == host for url in pages)
+        pages[page["url"]] = page
+    return list(pages.values())

@@ -44,11 +44,11 @@ function fhempyDevicePages(device) {
   var pages = [], filter = "", searching = false, problem = "", view = null, showHidden = false;
 
   function t(key) { return TEXTS[key][api.lang === "DE" ? 0 : 1]; }
-  function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html().replace(/"/g, "&quot;"); }
-  function find(id) { return pages.filter(function (p) { return p.id === id; })[0]; }
+  function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html().replaceAll('"', "&quot;"); }
+  function find(id) { return pages.find(function (p) { return p.id === id; }); }
   function color(text) {
     var hue = 0;
-    for (var i = 0; i < text.length; i++) hue = (hue * 31 + text.charCodeAt(i)) % 360;
+    for (var i = 0; i < text.length; i++) hue = (hue * 31 + text.codePointAt(i)) % 360;
     return "hsl(" + hue + ",45%,38%)";
   }
 
@@ -104,11 +104,11 @@ function fhempyDevicePages(device) {
     if (!list.length) return "";
     return "<h3>" + esc(title) + '</h3><div class="dp-grid">' + list.map(tile).join("") + "</div>";
   }
-  function byName(a, b) { return (b.online - a.online) || a.name.localeCompare(b.name); }
+  function byName(a, b) { return (Number(b.online) - Number(a.online)) || a.name.localeCompare(b.name); }
   function drawList() {
     var words = filter.toLowerCase();
     var list = pages.filter(function (p) {
-      return !words || (p.name + " " + p.about + " " + p.url + " " + p.device).toLowerCase().indexOf(words) >= 0;
+      return !words || (p.name + " " + p.about + " " + p.url + " " + p.device).toLowerCase().includes(words);
     }).sort(byName);
     var shown = list.filter(function (p) { return !p.hidden; });
     var hidden = list.filter(function (p) { return p.hidden; });
@@ -204,7 +204,7 @@ function fhempyDevicePages(device) {
     frame.setAttribute("allow", "fullscreen; clipboard-write");
     view = { id: p.id, box: box, frame: frame, prefix: "", path: path || "" };
     view.slow = setTimeout(function () { box.find(".dp-wait").text(t("slow")); }, SLOW);
-    frame.addEventListener("load", function () { if (view && view.frame === frame && view.prefix) loaded(); });
+    frame.addEventListener("load", function () { if (view?.frame === frame && view.prefix) loaded(); });
     box[0].appendChild(frame);
     box.find("[data-do=back]").on("click", leave).trigger("focus");
     box.find("[data-do=reload]").on("click", start);
@@ -226,7 +226,7 @@ function fhempyDevicePages(device) {
   }
   // fhempy was restarted or the computer slept: the session is gone
   function ping() {
-    if (!view || !view.prefix) return;
+    if (!view?.prefix) return;
     fetch(view.prefix + "/__fhempy/ping").then(function (answer) { if (answer.status === 404 && view) start(); }, function () { /* offline */ });
   }
   function close() {
@@ -244,7 +244,7 @@ function fhempyDevicePages(device) {
   function onMessage(event) {
     if (!view || event.source !== view.frame.contentWindow || !event.data) return;
     var path = String(event.data.path || "");
-    if (path.charAt(0) !== "/") return;
+    if (!path.startsWith("/")) return;
     if (event.data.fhempyPage === "loaded") {
       view.path = path;
       loaded();
@@ -259,7 +259,7 @@ function fhempyDevicePages(device) {
     var id = wanted(), p = id && find(id);
     if (!document.contains(root[0])) { close(); return; }
     if (!p) close();
-    else if (!view || view.id !== id) open(p);
+    else if (view?.id !== id) open(p);
   }
 
   css();

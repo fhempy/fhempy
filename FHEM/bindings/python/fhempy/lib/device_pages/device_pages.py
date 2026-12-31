@@ -249,9 +249,8 @@ class device_pages(generic.FhemModule):
             old["seen"] = now
             old["online"] = True
         urls = {new["url"] for new in found}
-        for key, page in list(self.pages.items()):
-            if page["url"] in urls:
-                continue
+        missing = {k: p for k, p in self.pages.items() if p["url"] not in urls}
+        for key, page in missing.items():
             page["online"] = False
             if not page.get("own") and now - page.get("seen", 0) > FORGET_AFTER:
                 del self.pages[key]
@@ -276,7 +275,7 @@ class device_pages(generic.FhemModule):
 
     # --- commands -----------------------------------------------------------
 
-    async def set_search(self, hash, params):
+    def set_search(self, hash, params):
         self.start_search()
 
     async def set_add(self, hash, params):
@@ -287,11 +286,11 @@ class device_pages(generic.FhemModule):
 
     async def set_remove(self, hash, params):
         text = params["url"]
-        for key, page in list(self.pages.items()):
-            if text in (key, page["url"]):
-                await self.remove(key)
-                return None
-        return f"There is no page {text}"
+        found = [k for k, p in self.pages.items() if text in (k, p["url"])]
+        if not found:
+            return f"There is no page {text}"
+        await self.remove(found[0])
+        return None
 
     async def add(self, url, title=""):
         """id of the page, also if it was known"""
@@ -326,7 +325,7 @@ class device_pages(generic.FhemModule):
         try:
             async with aiohttp.ClientSession(connector=connector) as client:
                 page = await discover.read_page(client, origin + path)
-        except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
+        except (aiohttp.ClientError, OSError, ValueError):
             return ""
         host = store.host_of(origin)
         return discover.page_name(page["title"], "", host) if page else ""
@@ -432,7 +431,7 @@ class device_pages(generic.FhemModule):
         await self.update_state()
         return {}
 
-    async def get_reply(self, hash, params):
+    def get_reply(self, hash, params):
         rid = params.get("rid", "")
         if rid not in self._replies:
             return dumps({"pending": True})

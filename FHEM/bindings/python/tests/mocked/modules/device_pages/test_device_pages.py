@@ -375,6 +375,33 @@ def test_known_devices():
     }
 
 
+def test_refresh():
+    for meta in (
+        '<meta http-equiv="refresh" content="0; url=/a?b=1&amp;c=2">',
+        "<META content='0;URL=/a?b=1&c=2' HTTP-EQUIV=Refresh>",
+    ):
+        assert discover._refresh("<html>" + meta) == "/a?b=1&c=2"
+    assert discover._refresh('<meta name="x" content="refresh url=/a">') is None
+
+
+def test_double_pages():
+    pages = [
+        {"url": "http://10.0.0.1", "title": "NAS"},
+        None,
+        {"url": "https://10.0.0.1", "title": "NAS"},
+        {"url": "http://10.0.0.1:81", "title": ""},
+        {"url": "http://10.0.0.1:82", "title": ""},
+    ]
+    found = discover._without_doubles(pages)
+    assert [(p["url"][-2:], p["first"]) for p in found] == [
+        (".1", True),
+        ("81", False),
+        ("82", False),
+    ]
+    assert discover._schemes(8443, None) == ["https", "http"]
+    assert discover._schemes(80, "http") == ["http"]
+
+
 def test_names():
     assert discover.page_name("WLED", "wled-1", "10.0.0.1") == "WLED"
     assert discover.page_name("Login", "nas", "10.0.0.1") == "nas"

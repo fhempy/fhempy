@@ -110,6 +110,7 @@ RESPONSE_DROP = {
     "vary",
 }
 RESPONSE_DROP_PREFIX = ("access-control-", "cross-origin-", "x-accel-")
+HTML = "text/html"
 SCRIPT_TYPES = ("javascript", "ecmascript")
 # nosniff: the browser refuses scripts and styles with a wrong type, small web
 # servers often send none
@@ -253,9 +254,9 @@ class Proxy:
         except Exception:
             self.logger.exception("Failed to show a page")
             answer = self.message(500, "FHEM", "")
-        return await self._send(request, answer)
+        return self._send(request, answer)
 
-    async def _send(self, request, answer):
+    def _send(self, request, answer):
         if answer.prepared:
             return answer
         if request.headers.get("Origin") == "null":
@@ -305,7 +306,7 @@ class Proxy:
             if request.headers.get("Upgrade", "").lower() == "websocket":
                 return await self._websocket(request, session, page, path)
             return await self._http(request, session, page, prefix, path)
-        except (aiohttp.ClientError, TimeoutError, OSError) as err:
+        except (aiohttp.ClientError, OSError) as err:
             self.logger.debug(f"{page['url']} failed: {type(err).__name__} {err}")
             text = TEXTS[self.language]
             return self.message(502, f"{page['name']} {text['off']}", None)
@@ -325,7 +326,7 @@ class Proxy:
         return web.Response(
             status=status,
             text=_document(title, body),
-            content_type="text/html",
+            content_type=HTML,
             headers={**SECURITY, "Cache-Control": "no-store"},
         )
 
@@ -390,13 +391,15 @@ class Proxy:
             ("digest", {"middlewares": (digest,)}),
             ("basic", {"headers": {"Authorization": basic}}),
         ):
-            async with (
-                asyncio.timeout(ANSWER_TIMEOUT),
-                self._client.get(url, allow_redirects=False, **options) as answer,
-            ):
-                if answer.status != 401:
-                    return kind
+            if await self._status(url, options) != 401:
+                return kind
         return None
+
+    async def _status(self, url, options):
+        async with asyncio.timeout(ANSWER_TIMEOUT):
+            answer = await self._client.get(url, allow_redirects=False, **options)
+            async with answer:
+                return answer.status
 
     def login_form(self, page, prefix, path, wrong=False):
         text = TEXTS[self.language]
@@ -446,16 +449,17 @@ class Proxy:
         return headers
 
     def _middlewares(self, session, page):
+        """[] or the one for the Digest login"""
         login = page.get("login")
         if not login or login["kind"] != "digest":
-            return ()
+            return []
         import aiohttp
 
         if session.page not in self._digest:
             self._digest[session.page] = aiohttp.DigestAuthMiddleware(
                 login["user"], login["password"]
             )
-        return (self._digest[session.page],)
+        return [self._digest[session.page]]
 
     async def _body(self, request, headers):
         if not request.body_exists:
@@ -474,9 +478,7 @@ class Proxy:
             session.page, asyncio.Semaphore(REQUESTS_PER_PAGE)
         )
         headers = self._request_headers(request, page, path)
-        document = request.method == "GET" and "text/html" in request.headers.get(
-            "Accept", ""
-        )
+        document = request.method == "GET" and HTML in request.headers.get("Accept", "")
         if document:
             # the page contains cookies and storage, always a fresh one
             headers.popall("If-None-Match", None)
@@ -507,11 +509,13 @@ class Proxy:
         cookies = result.headers.getall("Set-Cookie", ())
         if cookies:
             jar = store.Cookies(page.setdefault("cookies", {}))
-            changed = [jar.set(c, path.partition("?")[0]) for c in cookies]
-            if any(changed):
+            before = dict(jar.data)
+            for cookie in cookies:
+                jar.set(cookie, path.partition("?")[0])
+            if jar.data != before:
                 self.changed()
 
-    def _location(self, page, prefix, path, result):
+    def _location(self, page, prefix, result):
         location = result.headers["Location"]
         try:
             target = urlsplit(str(result.url.join(type(result.url)(location))))
@@ -532,17 +536,8 @@ class Proxy:
     async def _answer(self, request, session, page, prefix, path, result):
         from aiohttp import web
 
-        kind = result.headers.get("Content-Type", "")
-        suffix = "." + path.partition("?")[0].rpartition("/")[2].rpartition(".")[2]
-        wanted = TYPES.get(suffix)
-        if wanted and not (
-            "css" in kind if suffix == ".css" else any(t in kind for t in SCRIPT_TYPES)
-        ):
-            # a page instead of a script: login or 404
-            kind = kind if "html" in kind else wanted
-        if not kind and (path.endswith("/") or suffix in (".html", ".htm")):
-            kind = "text/html"
-        is_html = "text/html" in kind or "xhtml" in kind
+        kind = _content_type(path.partition("?")[0], result)
+        is_html = HTML in kind or "xhtml" in kind
         headers = {
             k: v
             for k, v in result.headers.items()
@@ -557,7 +552,7 @@ class Proxy:
         elif "Cache-Control" not in headers:
             headers["Cache-Control"] = "private"
         if "Location" in result.headers:
-            headers["Location"] = self._location(page, prefix, path, result)
+            headers["Location"] = self._location(page, prefix, result)
         if kind:
             headers["Content-Type"] = kind
         change = self._change(session, page, prefix, kind, is_html)
@@ -610,7 +605,7 @@ class Proxy:
         encoded = "Content-Encoding" in result.headers
         if result.content_length is not None and not encoded:
             answer.content_length = result.content_length
-        await self._send(request, answer)
+        self._send(request, answer)
         await answer.prepare(request)
         session.open += 1
         try:
@@ -676,6 +671,20 @@ class Proxy:
 def _asks_login(result):
     kinds = " ".join(result.headers.getall("WWW-Authenticate", ())).lower()
     return "basic" in kinds or "digest" in kinds
+
+
+def _content_type(path, result):
+    """type of the content, small web servers send none or a wrong one"""
+    kind = result.headers.get("Content-Type", "")
+    suffix = "." + path.rpartition("/")[2].rpartition(".")[2]
+    if suffix in TYPES and "html" not in kind:
+        # html: a page instead of a script, login or 404
+        known = ("css",) if suffix == ".css" else SCRIPT_TYPES
+        if not any(k in kind for k in known):
+            kind = TYPES[suffix]
+    if not kind and (path.endswith("/") or suffix in (".html", ".htm")):
+        kind = HTML
+    return kind
 
 
 async def _read(content):

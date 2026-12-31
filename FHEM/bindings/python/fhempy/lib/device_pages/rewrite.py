@@ -29,7 +29,7 @@ _START = (
     re.compile(rb"<!doctype[^<>]*>", re.I),
 )
 # import x from "/x.js", import "/x.js", import("/x.js")
-_IMPORT = re.compile(rb"""(?<![\w$.])(from\s*["']|import\s*\(?\s*["'])/(?!/)""")
+_IMPORT = re.compile(rb"""(?<![\w$.])(from\s*["']|import\s*(?:\(\s*)?["'])/(?!/)""")
 # window.location = "/x" (a plain location = could be a variable of the script)
 _LOCATION_SET = re.compile(
     rb"(?<![\w$.])((?:window|document|self)\.location)\s*=(?![=>])"
@@ -68,9 +68,9 @@ def rewrite_css(body, prefix):
 
 
 def _site(origin):
-    """the address of the device in front of a path, optional"""
+    """the start of an absolute path, with or without the address of the device"""
     without_scheme = origin.partition(":")[2]
-    return b"(?:%s|%s)?" % (
+    return rb"(?:%s|%s)?/(?!/)" % (
         re.escape(origin.encode()),
         re.escape(without_scheme.encode()),
     )
@@ -85,10 +85,12 @@ def rewrite_html(body, prefix, origin, first=b""):
     parts = []
     end = 0
     for match in _SCRIPT.finditer(body):
-        parts.append(_rewrite_markup(body[end : match.start()], site, target))
-        parts.append(_rewrite_markup(match[1], site, target))
-        parts.append(rewrite_js(match[2], prefix))
-        parts.append(match[3])
+        parts += (
+            _rewrite_markup(body[end : match.start()], site, target),
+            _rewrite_markup(match[1], site, target),
+            rewrite_js(match[2], prefix),
+            match[3],
+        )
         end = match.end()
     parts.append(_rewrite_markup(body[end:], site, target))
     return _insert_first(b"".join(parts), first)
@@ -96,20 +98,18 @@ def rewrite_html(body, prefix, origin, first=b""):
 
 def _rewrite_markup(body, site, target):
     body = re.sub(
-        rb"(\s(?:" + _LINKS + rb")(?:\s*=\s*[\"']|=))" + site + rb"/(?!/)",
+        rb"(\s(?:" + _LINKS + rb")(?:\s*=\s*[\"']|=))" + site,
         target,
         body,
         flags=re.I,
     )
     body = re.sub(
-        rb"(<meta\s[^<>]*?content\s*=\s*[\"']?\s*\d+\s*[;,]\s*url\s*=\s*[\"']?)"
-        + site
-        + rb"/(?!/)",
+        rb"(<meta\s[^<>]*?content\s*=\s*[\"']?\s*\d+\s*[;,]\s*url\s*=\s*[\"']?)" + site,
         target,
         body,
         flags=re.I,
     )
-    item = re.compile(rb"((?:^|,)\s*)" + site + rb"/(?!/)")
+    item = re.compile(rb"((?:^|,)\s*)" + site)
     body = _SRCSET.sub(lambda m: m[1] + item.sub(target, m[2]), body)
     body = _HTML_CSS_URL.sub(target, body)
     # the address contains the session, it isn't told to other sites

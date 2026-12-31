@@ -64,21 +64,10 @@ class Cookies:
             "path": request_path.rpartition("/")[0] or "/",
             "until": None,
             "http": False,
+            **_cookie_options(options),
         }
-        max_age = None
-        for option in options:
-            key, _, text = option.strip().partition("=")
-            key, text = key.lower(), text.strip()
-            if key == "path" and text.startswith("/"):
-                cookie["path"] = text
-            elif key == "httponly":
-                cookie["http"] = not from_script
-            elif key == "max-age" and text.lstrip("-").isdigit():
-                max_age = int(text)
-            elif key == "expires":
-                cookie["until"] = _timestamp(text)
-        if max_age is not None:
-            cookie["until"] = time.time() + max_age
+        if from_script:
+            cookie["http"] = False
         old = self.data.get(name)
         if from_script and old and old["http"]:
             return False
@@ -102,6 +91,27 @@ class Cookies:
 
     def header(self, path):
         return "; ".join(f"{k}={v}" for k, v in self.valid(path).items())
+
+
+def _cookie_options(options):
+    """path, end and HttpOnly of a cookie"""
+    found = {}
+    max_age = None
+    for option in options:
+        key, _, text = option.strip().partition("=")
+        key, text = key.lower(), text.strip()
+        if key == "path" and text.startswith("/"):
+            found["path"] = text
+        elif key == "httponly":
+            found["http"] = True
+        elif key == "max-age" and text.lstrip("-").isdigit():
+            max_age = int(text)
+        elif key == "expires":
+            found["until"] = _timestamp(text)
+    if max_age is not None:
+        # it counts more than expires
+        found["until"] = time.time() + max_age
+    return found
 
 
 def _timestamp(text):
