@@ -8,6 +8,17 @@ from fhempy.lib import pkg_installer
 from fhempy.lib.core import low_priority
 
 
+def fake_popen(monkeypatch, popen):
+    """uv and pip don't run, popen says how they end"""
+
+    def run(args, env):
+        process = popen(low_priority.command(args), env=env)
+        stdout, stderr = process.communicate()
+        return process.returncode, stdout, stderr
+
+    monkeypatch.setattr(low_priority, "run", run)
+
+
 def fake_uv(tmp_path):
     uv = tmp_path / "uv"
     uv.write_text("#!/bin/sh\nexit 0\n")
@@ -125,7 +136,7 @@ def test_falls_back_to_pip_if_uv_fails(tmp_path, monkeypatch):
         def communicate(self):
             return b"", b"uv failed"
 
-    monkeypatch.setattr(pkg_installer, "Popen", FakePopen)
+    fake_popen(monkeypatch, FakePopen)
     monkeypatch.setattr(pkg_installer, "pip_available", lambda: True)
 
     assert pkg_installer.install_package("helloworld-pkg") is True
@@ -153,7 +164,7 @@ def test_no_pip_fallback_without_pip(tmp_path, monkeypatch, caplog):
         def communicate(self):
             return b"", b"no matching distribution"
 
-    monkeypatch.setattr(pkg_installer, "Popen", FakePopen)
+    fake_popen(monkeypatch, FakePopen)
 
     assert pkg_installer.install_package("helloworld-pkg") is False
     assert len(calls) == 1
@@ -188,7 +199,7 @@ def test_failed_build_is_not_retried_and_names_apt_packages(
         def communicate(self):
             return b"", b"x Failed to build `other-pkg==1.0`"
 
-    monkeypatch.setattr(pkg_installer, "Popen", FakeFailingPopen)
+    fake_popen(monkeypatch, FakeFailingPopen)
 
     asyncio.run(pkg_installer.check_and_install_dependencies("test_mod"))
 
@@ -229,7 +240,7 @@ def test_failed_build_is_not_repeated_after_restart(tmp_path, monkeypatch, caplo
         def communicate(self):
             return b"", b"x Failed to build `x`"
 
-    monkeypatch.setattr(pkg_installer, "Popen", FakeFailingPopen)
+    fake_popen(monkeypatch, FakeFailingPopen)
 
     def start_fhempy():
         # a new process: nothing in memory
@@ -405,7 +416,7 @@ def test_dependency_caching_and_invalidation(tmp_path, monkeypatch):
         def communicate(self):
             return b"", b""
 
-    monkeypatch.setattr(pkg_installer, "Popen", FakeSuccessfulPopen)
+    fake_popen(monkeypatch, FakeSuccessfulPopen)
     assert pkg_installer.install_package("some-cached-pkg") is True
     assert len(pkg_installer._VERIFIED_PACKAGES) == 0
     assert len(pkg_installer._VERIFIED_MODULES) == 0
@@ -508,7 +519,7 @@ def test_pygobject_build_failure_logs_hint_and_is_not_retried(
         def communicate(self):
             return b"", b"Dependency 'girepository-2.0' is required but not found."
 
-    monkeypatch.setattr(pkg_installer, "Popen", FakeFailingPopen)
+    fake_popen(monkeypatch, FakeFailingPopen)
 
     asyncio.run(pkg_installer.check_and_install_dependencies("test_mod"))
     asyncio.run(pkg_installer.check_and_install_dependencies("test_mod"))
@@ -668,9 +679,34 @@ def test_install_runs_with_low_priority(tmp_path, monkeypatch):
         def communicate(self):
             return b"", b""
 
-    monkeypatch.setattr(pkg_installer, "Popen", FakePopen)
+    fake_popen(monkeypatch, FakePopen)
 
     assert pkg_installer.install_package("helloworld-pkg") is True
     args, env = calls[0]
     assert args[:3] == ["nice", "-n", "19"]
     assert env["UV_CONCURRENT_BUILDS"] == "1"
+
+
+def test_out_of_memory_is_not_tried_again(tmp_path, monkeypatch, caplog):
+    """neither with pip nor for the next device of the module"""
+    monkeypatch.setenv("FHEMPY_UV", fake_uv(tmp_path))
+    monkeypatch.setattr(pkg_installer, "is_virtual_env", lambda: True)
+    monkeypatch.setattr(pkg_installer, "pip_available", lambda: True)
+    monkeypatch.setattr(pkg_installer, "is_installed", lambda req: False)
+    monkeypatch.setattr(pkg_installer, "OUT_OF_MEMORY", set())
+    monkeypatch.setattr(pkg_installer, "_FAILED_REQUIREMENTS", set())
+    monkeypatch.setitem(
+        pkg_installer._MANIFEST_CACHE, "test_mod", {"requirements": ["big-pkg==1"]}
+    )
+    calls = []
+
+    def run(args, env):
+        calls.append(args)
+        raise low_priority.OutOfMemory()
+
+    monkeypatch.setattr(low_priority, "run", run)
+    for _ in range(2):
+        asyncio.run(pkg_installer.check_and_install_dependencies("test_mod"))
+    assert len(calls) == 1
+    assert "stopped, not enough memory" in caplog.text
+    assert "after the next restart of fhempy" in caplog.text

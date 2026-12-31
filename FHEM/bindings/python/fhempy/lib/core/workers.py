@@ -421,20 +421,18 @@ def _uses_other_index(index_args, env):
 async def _run_command(args, env):
     # e.g. the environment of esphome on a small Raspberry Pi: low priority and
     # few compiler jobs, the system must stay reachable
-    command = await asyncio.to_thread(low_priority.command, args)
-    proc = await asyncio.create_subprocess_exec(
-        *command,
-        env=low_priority.environ(env),
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    note = await asyncio.to_thread(low_priority.low_memory_note)
+    if note:
+        logger.warning(f"Installing packages of a fhempy worker{note}")
     try:
-        _, stderr = await asyncio.wait_for(proc.communicate(), INSTALL_TIMEOUT)
+        returncode, _, stderr = await asyncio.wait_for(
+            low_priority.run_async(args, low_priority.environ(env)), INSTALL_TIMEOUT
+        )
     except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
-        raise RuntimeError(f"{args[0]} {args[1]} took too long")
-    if proc.returncode != 0:
+        raise RuntimeError(f"{args[0]} {args[1]} took too long") from None
+    except low_priority.OutOfMemory as err:
+        raise RuntimeError(f"Installation {err}") from None
+    if returncode != 0:
         raise RuntimeError(
             f"{' '.join(args[1:3])} failed: {stderr.decode('utf-8', 'replace')}"
         )

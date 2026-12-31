@@ -17,7 +17,7 @@ import tempfile
 import time
 from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
-from subprocess import PIPE, Popen, SubprocessError, run
+from subprocess import PIPE, SubprocessError, run
 from urllib.parse import urlparse
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -392,6 +392,8 @@ _FAILED_REQUIREMENTS = set()
 # packages whose build from source failed: the same build fails again, a retry
 # only costs minutes of CPU on a Raspberry Pi
 _BUILD_FAILED = set()
+# packages whose installation was stopped to keep the system reachable
+OUT_OF_MEMORY = set()
 BUILD_FAILED_MARKERS = ("Failed to build", "subprocess-exited-with-error")
 # a failed build is remembered across restarts of fhempy (they happen often
 # on an overloaded system), it's built again after this time, with another
@@ -666,11 +668,16 @@ async def check_and_install_dependencies(module):
                                     pool,
                                     functools.partial(install_package, req, **kwargs),
                                 )
-                            if ret or req in _BUILD_FAILED:
+                            if ret or req in _BUILD_FAILED or req in OUT_OF_MEMORY:
                                 break
                             inst_tries += 1
                         if not ret:
                             _FAILED_REQUIREMENTS.add(req)
+                            if req in OUT_OF_MEMORY:
+                                logger.error(
+                                    "%s is installed after the next restart of fhempy",
+                                    req,
+                                )
     except FileNotFoundError:
         pass
 
@@ -765,6 +772,36 @@ def dependencies_satisfied(name, dist=_UNSET):
     return True
 
 
+def _run_installers(package, args, pip_command, env):
+    """Returns None if package is installed, otherwise the error"""
+    returncode, _, stderr = low_priority.run(args, env)
+    if returncode != 0 and (pip := pip_command()):
+        logger.warning(
+            "Unable to install package %s with uv, trying pip: %s",
+            package,
+            stderr.decode("utf-8", errors="replace").strip(),
+        )
+        returncode, _, stderr = low_priority.run(pip, env)
+    if returncode == 0:
+        return None
+    return stderr.decode("utf-8", errors="replace").strip()
+
+
+def _report_failure(package, error):
+    if any(marker in error for marker in BUILD_FAILED_MARKERS):
+        _BUILD_FAILED.add(package)
+        remember_build_result(package, failed=True)
+    logger.error("Unable to install package %s: %s", package, error)
+    hint = system_packages_hint(package)
+    if hint and package not in OUT_OF_MEMORY:
+        logger.error(
+            "%s is built from source and needs system packages, "
+            "install them with 'sudo apt install %s' and restart fhempy",
+            package,
+            hint,
+        )
+
+
 def install_package(
     package: str,
     upgrade: bool = True,
@@ -795,44 +832,28 @@ def install_package(
     # building packages from source must not make a small Raspberry Pi swap
     # until it no longer answers
     env = low_priority.environ(env)
-    process = Popen(
-        low_priority.command(args), stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env
-    )
-    _, stderr = process.communicate()
-    if (
-        process.returncode != 0
-        and not target
-        and args[0] != sys.executable
-        and pip_available()
-    ):
-        logger.warning(
-            "Unable to install package %s with uv, trying pip: %s",
-            package,
-            stderr.decode("utf-8").lstrip().strip(),
-        )
-        args = install_args(
+    OUT_OF_MEMORY.discard(package)
+    note = low_priority.low_memory_note()
+    if note:
+        logger.warning("Installing %s%s", package, note)
+
+    def pip_command():
+        """None if there is no other way to install it"""
+        if target or args[0] == sys.executable or not pip_available():
+            return None
+        pip = install_args(
             package, upgrade, constraints, find_links, no_cache_dir, use_uv=False
         )
-        if is_virtual_env():
-            args += pip_index_args(env)
-        process = Popen(
-            low_priority.command(args), stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env
-        )
-        _, stderr = process.communicate()
-    if process.returncode != 0:
-        error = stderr.decode("utf-8", errors="replace").lstrip().strip()
-        if any(marker in error for marker in BUILD_FAILED_MARKERS):
-            _BUILD_FAILED.add(package)
-            remember_build_result(package, failed=True)
-        logger.error("Unable to install package %s: %s", package, error)
-        hint = system_packages_hint(package)
-        if hint:
-            logger.error(
-                "%s is built from source and needs system packages, "
-                "install them with 'sudo apt install %s' and restart fhempy",
-                package,
-                hint,
-            )
+        return pip + pip_index_args(env) if is_virtual_env() else pip
+
+    try:
+        error = _run_installers(package, args, pip_command, env)
+    except low_priority.OutOfMemory as err:
+        # not tried with pip, it needs even more memory than uv
+        OUT_OF_MEMORY.add(package)
+        error = str(err)
+    if error is not None:
+        _report_failure(package, error)
         return False
 
     invalidate_dependency_cache()

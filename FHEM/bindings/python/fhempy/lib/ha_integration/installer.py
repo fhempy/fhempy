@@ -376,21 +376,15 @@ def _remove_files(domain):
 
 async def _run(args):
     """Returns what the command prints"""
-    command = await asyncio.to_thread(low_priority.command, args)
-    proc = await asyncio.create_subprocess_exec(
-        *command,
-        env=low_priority.environ(None),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
     try:
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), INSTALL_TIMEOUT)
+        returncode, stdout, stderr = await asyncio.wait_for(
+            low_priority.run_async(args, low_priority.environ(None)), INSTALL_TIMEOUT
+        )
     except asyncio.TimeoutError:
         raise InstallError(f"uv {args[1]} took too long") from None
-    finally:
-        if proc.returncode is None:
-            proc.kill()
-    if proc.returncode != 0:
+    except low_priority.OutOfMemory as err:
+        raise InstallError(f"Installation {err}") from None
+    if returncode != 0:
         text = stderr.decode("utf-8", "replace").strip()[-2000:]
         if "No solution found" in text:
             raise NotPossible(text, "libraries", text)
