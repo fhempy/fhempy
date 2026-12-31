@@ -1,6 +1,7 @@
 import importlib.util
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -318,12 +319,19 @@ def test_run_gently_stops_the_installer_with_its_children(start, monkeypatch, tm
         start.run_gently(
             ["sh", "-c", f"sleep 60 & echo $! > {pid_file}; wait"], dict(os.environ)
         )
-    # killed, a zombie until init collects it
-    try:
-        state = Path(f"/proc/{int(pid_file.read_text())}/stat").read_text()
-    except (FileNotFoundError, ProcessLookupError):
-        return
-    assert state.rsplit(")", 1)[1].split()[0] in "ZX"
+    # killed, a zombie until init collects it. It runs with the lowest priority
+    # and needs a moment to die on a busy computer.
+    stat = Path(f"/proc/{int(pid_file.read_text())}/stat")
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            state = stat.read_text().rsplit(")", 1)[1].split()[0]
+        except (FileNotFoundError, ProcessLookupError):
+            return
+        if state in "ZX":
+            return
+        assert time.monotonic() < deadline, f"still running, state {state}"
+        time.sleep(0.05)
 
 
 @linux
