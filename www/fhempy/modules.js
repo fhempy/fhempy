@@ -203,6 +203,10 @@
       "#fhempyModules .fmLogo.fmBig{width:64px;height:64px;border-radius:14px;font-size:36px}" +
       "#fhempyModules .fmLogo.fmBig img{width:50px;height:50px}" +
       "#fhempyModules .fmBadge{position:absolute;right:-6px;bottom:-5px;background:#4B8BBE;color:#fff;border-radius:50%;width:18px;height:18px;font-size:var(--fs-s,11px);line-height:18px;text-align:center;border:2px solid #fff}" +
+      /* narrow ribbon across the upper left corner of a logo, cut off at its edge */
+      "#fhempyModules .fmRibbon{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}" +
+      "#fhempyModules .fmRibbon b{position:absolute;left:-19px;top:6px;width:60px;transform:rotate(-45deg);background:#dcefe0;color:#2b6b38;font-size:7px;font-weight:600;line-height:10px;letter-spacing:.2px;text-align:center;white-space:nowrap}" +
+      "#fhempyModules .fmBig .fmRibbon b{left:-20px;top:10px;width:76px;font-size:9px;line-height:13px}" +
       "#fhempyModules .fmTitle{font-weight:600}" +
       "#fhempyModules .fmDesc{font-size:var(--fs-s,12px);opacity:0.75;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}" +
       "#fhempyModules .fmDone{font-size:var(--fs-s,12px);color:#3fa34d;font-weight:600;margin-top:3px}" +
@@ -256,7 +260,8 @@
   function logo(m, big) {
     var inner = m.repo && m.ha ? ghLogo(m) : m.ha ? haLogo(m.ha) : m.logo ? '<img src="' + base + m.logo + '" alt="">' : (m.icon || "🧩");
     var badge = m.badge ? '<span class="fmBadge">' + m.badge + "</span>" : "";
-    return '<span class="fmLogo' + (big ? " fmBig" : "") + '">' + inner + badge + "</span>";
+    var ribbon = m.tested ? '<span class="fmRibbon" role="img" aria-label="' + esc(t("haTested")) + '"><b>Tested</b></span>' : "";
+    return '<span class="fmLogo' + (big ? " fmBig" : "") + '"' + (m.tested ? ' title="' + esc(t("haTested")) + '"' : "") + ">" + inner + badge + ribbon + "</span>";
   }
 
   function devicesOf(id) {
@@ -351,9 +356,10 @@
 
   function haTiles(list) {
     return '<div class="fmGrid">' + list.map(function (i) {
-      var text = i[3] ? T[lang].haWhy[i[3]] : t(i[2] ? "haTested" : "haUntested");
-      return '<div class="fmTile' + (i[3] ? " fmOff" : "") + '" data-ha="' + i[0] + '">' + logo({ ha: i[0] }) + '<div style="min-width:0"><div class="fmTitle">' +
-        esc(i[1]) + '</div><div class="fmDesc">' + esc(text) + "</div>" + doneLine(devicesOf(haId(i[0]))) + "</div></div>";
+      /* the ribbon on the logo tells that an integration is tested */
+      var text = i[3] ? T[lang].haWhy[i[3]] : i[2] ? "" : t("haUntested");
+      return '<div class="fmTile' + (i[3] ? " fmOff" : "") + '" data-ha="' + i[0] + '">' + logo({ ha: i[0], tested: i[2] && !i[3] }) + '<div style="min-width:0' + (text ? "" : ";align-self:center") + '"><div class="fmTitle">' +
+        esc(i[1]) + "</div>" + (text ? '<div class="fmDesc">' + esc(text) + "</div>" : "") + doneLine(devicesOf(haId(i[0]))) + "</div></div>";
     }).join("") + "</div>";
   }
 
@@ -381,7 +387,7 @@
     var i = haList.filter(function (x) { return x[0] == domain; })[0];
     if (!i || i[3]) return null;
     return {
-      id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), ha: domain, peer: false, once: true,
+      id: haId(domain), title: i[1], description: t("haDesc") + (i[2] ? "" : " " + t("haUntestedDesc")), ha: domain, tested: i[2], peer: false, once: true,
       name: haName(i[1], domain),
       docs: "https://www.home-assistant.io/integrations/" + domain + "/"
     };
