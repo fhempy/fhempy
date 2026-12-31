@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 103 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 104 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -141,6 +141,7 @@ Drag *WHEN*, *AND ONLY IF* and *THEN* blocks together or start from a recipe (li
 | What it does | How to start |
 |---|---|
 | **Remote access**: FHEM from anywhere at a fixed https address with password, no VPN app and no port forwarding | `define remote fhempy remote_access` · [README](FHEM/bindings/python/fhempy/lib/remote_access/README.md) |
+| **Device pages**: opens the web pages of WLED, printer, router, NAS... inside FHEM, at home and away. Finds them by itself, one access is enough for all | `define geraeteseiten fhempy device_pages` · [README](FHEM/bindings/python/fhempy/lib/device_pages/README.md) |
 | **Push notifications** to phones and tablets, no app and no account | `define push fhempy push` · [README](FHEM/bindings/python/fhempy/lib/push/README.md) |
 | **Tablet dashboard** for the wall, the couch and the front door, with doorbell camera | `define tablets fhempy dashboard` · [README](FHEM/bindings/python/fhempy/lib/dashboard/README.md) |
 | **Voice assistant**: ask or switch by voice or text with Gemini, Claude or Ollama, new automations are drafts until you say yes | `define assistant fhempy voice_assistant` · [README](FHEM/bindings/python/fhempy/lib/voice_assistant/README.md) |
@@ -272,12 +273,13 @@ Click a category to see its modules. Each module's README explains its options, 
 </details>
 
 <details>
-<summary><b>🧰 Information & tools</b> (36)</summary>
+<summary><b>🧰 Information & tools</b> (37)</summary>
 
 |Module | Description|
 |-------|------------|
 |[dashboard](FHEM/bindings/python/fhempy/lib/dashboard/README.md)|Modern dashboard for wall, couch and door tablets: set up on the tablet in a minute, doorbell with live video, talking and door opener|
 |[doif_editor](FHEM/bindings/python/fhempy/lib/doif_editor/README.md)|Automations: visual full page editor for DOIF with drag and drop, recipes and the overview of all automations|
+|[device_pages](FHEM/bindings/python/fhempy/lib/device_pages/README.md)|Web pages of your devices (WLED, printer, router, NAS, ESPHome, Zigbee2MQTT...) inside FHEM, at home and away: found automatically, isolated, login stored encrypted, no access per page needed|
 |[device_replace](FHEM/bindings/python/fhempy/lib/device_replace/README.md)|Replace a device: a new device (also from another manufacturer) takes over name, room, automations, plots and history of a broken one, values with other names are matched, undo with one click|
 |[doctor](FHEM/bindings/python/fhempy/lib/doctor/README.md)|Health check: empty batteries, quiet or unreachable devices, rule errors and FHEM log errors, grouped and explained in plain language with a fix button|
 |[ddnssde](FHEM/bindings/python/fhempy/lib/ddnssde/)|Dynamic DNS updater for the free ddnss.de service|

@@ -1,0 +1,16 @@
+{
+  "requirements": [],
+  "worker": {
+    "core": true
+  },
+  "installer": {
+    "title": "Device pages",
+    "description": "Open the web pages of WLED, printers, routers, NAS... inside FHEM, at home and away. Finds them by itself",
+    "category": "tools",
+    "order": 13,
+    "name": "geraeteseiten",
+    "single": true,
+    "peer": false,
+    "icon": "🌐"
+  }
+}

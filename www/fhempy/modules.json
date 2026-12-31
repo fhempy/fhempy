@@ -263,6 +263,16 @@
   "icon": "🔁"
  },
  {
+  "id": "device_pages",
+  "title": "Device pages",
+  "description": "Open the web pages of WLED, printers, routers, NAS... inside FHEM, at home and away. Finds them by itself",
+  "category": "tools",
+  "name": "geraeteseiten",
+  "single": true,
+  "peer": false,
+  "icon": "🌐"
+ },
+ {
   "id": "notifications",
   "title": "Notifications",
   "description": "Notification center in FHEMWEB: updates, problems and hints of all modules with a button, e.g. a new Zigbee2MQTT version with Update button",
