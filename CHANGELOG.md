@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v3.1.1 (2027-01-01)
+
+### Bug Fixes
+
+- **home_organizer**: Keep the list in place when the rooms open on a phone
+  ([#1608](https://github.com/fhempy/fhempy/pull/1608),
+  [`f007190`](https://github.com/fhempy/fhempy/commit/f0071903e462781a22e56fa061a8be9d037d0618))
+
+### Documentation
+
+- **docker**: Describe the first setup and updates with containers
+  ([#1611](https://github.com/fhempy/fhempy/pull/1611),
+  [`7feec56`](https://github.com/fhempy/fhempy/commit/7feec5624efe2bac292afcc6c84e10feb73cd6e8))
+
+### Features
+
+- **home_organizer**: Press and hold shows readings and attributes
+  ([#1610](https://github.com/fhempy/fhempy/pull/1610),
+  [`301232c`](https://github.com/fhempy/fhempy/commit/301232cd8351425b351672f6bfec4f1176f938a7))
+
+- **home_organizer**: Put devices which need no room into technical groups
+  ([#1609](https://github.com/fhempy/fhempy/pull/1609),
+  [`d7608d7`](https://github.com/fhempy/fhempy/commit/d7608d740ff0c95e747d794fc8e083d438b8f5fa))
+
+
 ## v3.1.0 (2027-01-01)
 
 ### Bug Fixes

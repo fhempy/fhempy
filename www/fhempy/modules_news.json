@@ -1,5 +1,20 @@
 [
  {
+  "id": "home_organizer",
+  "version": "3.1.1",
+  "date": "2027-01-01",
+  "changes": [
+   "Press and hold shows readings and attributes",
+   "Put devices which need no room into technical groups",
+   "Keep the list in place when the rooms open on a phone"
+  ],
+  "added": {
+   "version": "2.27.0",
+   "date": "2026-12-05"
+  },
+  "new": false
+ },
+ {
   "id": "radio",
   "version": "3.1.0",
   "date": "2027-01-01",
@@ -178,19 +193,6 @@
   "added": {
    "version": "2.10.1",
    "date": "2026-10-25"
-  },
-  "new": false
- },
- {
-  "id": "home_organizer",
-  "version": "3.0.0",
-  "date": "2026-12-31",
-  "changes": [
-   "Assign many devices to rooms at once"
-  ],
-  "added": {
-   "version": "2.27.0",
-   "date": "2026-12-05"
   },
   "new": false
  },
