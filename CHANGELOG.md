@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v3.0.2 (2027-01-01)
+
+### Bug Fixes
+
+- **bindingsio**: New default devStateIcon without a restart of FHEM
+  ([#1599](https://github.com/fhempy/fhempy/pull/1599),
+  [`d69a0db`](https://github.com/fhempy/fhempy/commit/d69a0db2e63bfe81afcba0665e0a64ae9930a3d3))
+
+### Features
+
+- **fresh_ui**: Main values of a device as tiles on its page
+  ([#1600](https://github.com/fhempy/fhempy/pull/1600),
+  [`d65e80f`](https://github.com/fhempy/fhempy/commit/d65e80f666d979fc479fd4b1f60fcd00c5582596))
+
+- **ha_integration**: Only the devices of an integration are in FHEM
+  ([#1598](https://github.com/fhempy/fhempy/pull/1598),
+  [`7d4dcc1`](https://github.com/fhempy/fhempy/commit/7d4dcc18bc05d58e17c8d4351f23ea1382cb7055))
+
+
 ## v3.0.1 (2026-12-31)
 
 ### Bug Fixes

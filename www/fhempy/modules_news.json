@@ -1,11 +1,10 @@
 [
  {
   "id": "fresh_ui",
-  "version": "3.0.1",
-  "date": "2026-12-31",
+  "version": "3.0.2",
+  "date": "2027-01-01",
   "changes": [
-   "Scrolling over a slider no longer moves it",
-   "Show the set value beside a slider while it is moved"
+   "Main values of a device as tiles on its page"
   ],
   "added": {
    "version": "2.34.0",
