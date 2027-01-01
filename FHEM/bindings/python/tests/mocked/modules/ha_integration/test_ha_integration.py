@@ -479,6 +479,27 @@ async def test_integration_goes_with_its_last_device(lamp, rig, tmp_path, left, 
     assert proc.stopped.is_set()
 
 
+def test_main_values():
+    """the page of the device shows neither settings nor diagnostics"""
+
+    class Entity:
+        def __init__(self, name, category=None, is_main=False, state="1"):
+            self.name, self.is_main, self.state = name, is_main, state
+            self.info = {"category": category}
+
+        def readings(self):
+            return {self.name: self.state} if self.state else {}
+
+    entities = [
+        Entity("light", is_main=True),
+        Entity("power"),
+        Entity("signal", "diagnostic"),
+        Entity("led", "config"),
+        Entity("gone", state=None),
+    ]
+    assert module.main_values(entities) == ["power"]
+
+
 @pytest.mark.asyncio
 async def test_undo_of_a_deletion_keeps_the_login(lamp, rig, tmp_path):
     device, hash, _ = lamp

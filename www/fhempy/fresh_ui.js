@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "a170b096c3"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "37185a69f2";
+  var CSS_HASH = "d191c9bd7b";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -318,7 +318,7 @@
     DE: {
       modeUser: "Nutzer", modePro: "Profi", mode: "Ansicht", modeTitle: "Nutzer und Profi", modeDesc: "Nutzer zeigt nur, was man im Alltag bedient. Profi zeigt alles. Umgeschaltet wird je Browser: am Handy unten unter „Mehr“, am Laptop unten in der Seitenleiste.", modeStart: "Neue Browser starten mit", modeStartHint: "Gilt, bis jemand in diesem Browser umschaltet",
       tabSet: "Einstellungen", tabTech: "Technik", toUse: "Zurück zur Nutzung", techFind: "In der Technik suchen", unfoldAll: "Alles aufklappen", foldAll: "Alles zuklappen", unfoldShort: "Aufklappen", foldShort: "Zuklappen", showAllN: "Alle {n} zeigen", lastAt: "zuletzt {t}", commandsSec: "Befehle", cmdGet: "Abfragen (get)",
-      userHide: "Im Nutzer-Modus ausblenden", userShown: "{d} ist im Nutzer-Modus zu sehen", userHidden: "{d} ist im Nutzer-Modus ausgeblendet", readingsNow: "Messwerte", readingsAll: "Readings",
+      userHide: "Im Nutzer-Modus ausblenden", userShown: "{d} ist im Nutzer-Modus zu sehen", userHidden: "{d} ist im Nutzer-Modus ausgeblendet", readingsNow: "Messwerte", pvShow: "Auf der Geräteseite zeigen", pvHide: "Auf der Geräteseite ausblenden", pvName: "Name auf der Geräteseite …", pvUp: "Weiter nach vorne", pvDown: "Weiter nach hinten", pvAuto: "Werte wieder automatisch wählen", pvShown: "„{r}“ steht auf der Geräteseite", pvHidden: "„{r}“ steht nicht mehr auf der Geräteseite", pvMax: "Mehr als 12 Werte passen nicht auf die Geräteseite", readingsAll: "Readings",
       setAdd: "Eintragen", setLook: "Anzeige", setName: "Name", setRoom: "Raum", setGroup: "Gruppe im Raum", setIcon: "Symbol", setKind: "Art des Geräts", setKindHint: "Bestimmt Symbol und Bedienung", setNote: "Notiz", setUser: "Im Nutzer-Modus zeigen", setUserHint: "Wird automatisch entschieden, hier änderst du es für dieses Gerät", setOff: "Deaktiviert", setOffHint: "Das Gerät bleibt gespeichert, macht aber nichts", setOptions: "Optionen", setDevice: "Gerät", setAuto: "Automatisch", setNone: "Keine", setKept: "Gesetzt", setTech: "Alle Attribute und Werte stehen unter Technik",
       kinds: { light: "Licht", dimmer: "Dimmer", blind: "Rollo", thermostat: "Thermostat", "switch": "Schalter", outlet: "Steckdose", contact: "Tür- oder Fensterkontakt", window: "Fensterkontakt", sensor: "Sensor", lock: "Schloss", speaker: "Lautsprecher", media: "Medien", motion: "Bewegungsmelder", presence: "Anwesenheit", fan: "Lüfter" },
       readNames: { temperature: "Temperatur", "measured-temp": "Temperatur", humidity: "Luftfeuchte", co2: "CO₂", power: "Leistung", luminance: "Helligkeit", illuminance: "Helligkeit", energy: "Energie", pressure: "Luftdruck", battery: "Batterie" },
@@ -432,7 +432,7 @@
     EN: {
       modeUser: "User", modePro: "Pro", mode: "View", modeTitle: "User and pro", modeDesc: "User shows only what is used every day. Pro shows everything. Every browser has its own choice: on the phone at the end of \"More\", on the desktop at the bottom of the sidebar.", modeStart: "New browsers start with", modeStartHint: "Until somebody switches this browser",
       tabSet: "Settings", tabTech: "Technical", toUse: "Back to the controls", techFind: "Search in technical", unfoldAll: "Unfold all", foldAll: "Fold all", unfoldShort: "Unfold", foldShort: "Fold", showAllN: "Show all {n}", lastAt: "last {t}", commandsSec: "Commands", cmdGet: "Queries (get)",
-      userHide: "Hide in user mode", userShown: "{d} is shown in user mode", userHidden: "{d} is hidden in user mode", readingsNow: "Values", readingsAll: "Readings",
+      userHide: "Hide in user mode", userShown: "{d} is shown in user mode", userHidden: "{d} is hidden in user mode", readingsNow: "Values", pvShow: "Show on the device page", pvHide: "Hide on the device page", pvName: "Name on the device page …", pvUp: "Move forward", pvDown: "Move back", pvAuto: "Choose the values automatically again", pvShown: "“{r}” is on the device page", pvHidden: "“{r}” is no longer on the device page", pvMax: "No more than 12 values fit on the device page", readingsAll: "Readings",
       setAdd: "Enter", setLook: "Display", setName: "Name", setRoom: "Room", setGroup: "Group in the room", setIcon: "Icon", setKind: "Kind of device", setKindHint: "Decides about icon and controls", setNote: "Note", setUser: "Show in user mode", setUserHint: "Decided automatically, change it here for this device", setOff: "Disabled", setOffHint: "The device is kept but does nothing", setOptions: "Options", setDevice: "Device", setAuto: "Automatic", setNone: "None", setKept: "Set", setTech: "All attributes and values are under Technical",
       kinds: { light: "Light", dimmer: "Dimmer", blind: "Blind", thermostat: "Thermostat", "switch": "Switch", outlet: "Outlet", contact: "Door or window contact", window: "Window contact", sensor: "Sensor", lock: "Lock", speaker: "Speaker", media: "Media", motion: "Motion sensor", presence: "Presence", fan: "Fan" },
       readNames: { temperature: "Temperature", "measured-temp": "Temperature", humidity: "Humidity", co2: "CO₂", power: "Power", luminance: "Brightness", illuminance: "Brightness", energy: "Energy", pressure: "Air pressure", battery: "Battery" },
@@ -912,7 +912,7 @@
   function webReadings(A) { return String(A.webCmd || "").split(":").map(function (c) { return c.trim().split(" ")[0]; }).filter(function (k) { return k && LEAN_R.indexOf(k) < 0; }); }
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
   LEAN_R.push("menu_pages"); // of device_pages: web pages in the menu
-  LEAN_R.push("room_groups"); // of the fresh_ui device: order of the groups in the rooms
+  LEAN_R.push("room_groups", "page_values"); // of the fresh_ui device: order of the groups in the rooms
   keepReading(S.tiles.inside);
   keepReading(S.tiles.outside);
   var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE", "currentlogfile"];
@@ -3949,16 +3949,6 @@
       if (list.length) all[key] = list; else delete all[key];
       try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* private mode */ }
     }
-    /* the unit in the value, else the usual one of such a reading */
-    function unitOf(reading, value) {
-      var m = String(value).match(/^\s*-?\d+(?:\.\d+)?\s*([^\s\d:.-]\S*)\s*$/);
-      if (m) return /^(C|°C|deg|celsius)$/i.test(m[1]) ? "°C" : m[1];
-      if (!History.numeric(value)) return "";
-      if (/temp(erature)?$|^current$|^desired|^temp|dewpoint/i.test(reading)) return "°C";
-      if (/humidity/i.test(reading)) return "%";
-      if (POWER_R.indexOf(reading) >= 0) return "W";
-      return (SENSOR_READINGS.filter(function (r) { return r[0] === reading; })[0] || [])[2] || "";
-    }
     function readingName(r) { return r === "state" ? t("state") : r; }
     function itemOf(dev, reading, added) {
       var unit = unitOf(reading, dev.R[reading].v);
@@ -4512,6 +4502,86 @@
       return x === y ? byName(a.title, b.title) : x - y;
     });
   }
+  /* the unit in the value, else the usual one of such a reading */
+  function unitOf(reading, value) {
+    var m = String(value).match(/^\s*-?\d+(?:\.\d+)?\s*([^\s\d:.-]\S*)\s*$/);
+    if (m) return /^(C|°C|deg|celsius)$/i.test(m[1]) ? "°C" : m[1];
+    if (!History.numeric(value)) return "";
+    if (/temp(erature)?$|^current$|^desired|^temp|dewpoint/i.test(reading)) return "°C";
+    if (/humidity/i.test(reading)) return "%";
+    if (POWER_R.indexOf(reading) >= 0) return "W";
+    return (SENSOR_READINGS.filter(function (r) { return r[0] === reading; })[0] || [])[2] || "";
+  }
+  /* the values on the page of a device: chosen by itself, or by hand in the
+     technical part. By hand: { device: [[reading, own name], ...] }, a reading of
+     the fresh_ui device, so it holds for all browsers. */
+  var PageValues = (function () {
+    var MAX = 12, AUTO = 6;
+    // about the device or its connection, nothing for everyday use
+    var TECHNICAL = /(^|[._-])(version|firmware|error|err|uuid|ids?|ip|mac|rssi|lqi|linkquality|host|url|serial|model|manufacturer|uptime|timestamp|time|date|last|next|config|connection|integration|protocol|activity|associat\w*|main_values|pictures)([._-]|$)|(version|error|rssi|address|timestamp)$|^(last|next|cur|IO)[A-Z_]/i;
+    function saved() { try { return JSON.parse(((S.devices[DEV] || { R: {} }).R.page_values || {}).v || "{}") || {}; } catch (e) { return {}; } }
+    function own(dev) { var all = saved(); return Object.prototype.hasOwnProperty.call(all, dev.name) && Array.isArray(all[dev.name]) ? all[dev.name] : null; }
+    /* phase_of_moon, outsideTemp: readable without a name of its own */
+    function nameOf(r) {
+      if (r === "batteryPercent") return t("readNames").battery;
+      var known = t("readNames")[r] || (POWER_R.indexOf(r) >= 0 ? t("readNames").power : "");
+      if (known) return known;
+      var s = r.replace(/[._-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim();
+      return s ? s.charAt(0).toUpperCase() + s.slice(1) : r;
+    }
+    function short(v) { var s = plainValue(v).trim(); return s && s.length <= 30 && !/^[[{]|^\d{4}-\d\d-\d\d|:\/\//.test(s); }
+    /* the module names its main values, else what is measured; only without
+       any of both short texts */
+    function auto(dev) {
+      var told = String((dev.R.main_values || {}).v || "").split(",").filter(function (r) { return dev.R[r]; });
+      var list = sensorsOf(dev).map(function (r) { return r[0]; }).concat(dev.R.batteryPercent ? ["batteryPercent"] : []);
+      if (told.length) list = told.concat(list);
+      else if (/^(sensor|generic)$/.test(dev.kind) && !AUTO_TYPES[dev.type]) {
+        var rest = Object.keys(dev.R).filter(function (r) { return r !== "state" && r.charAt(0) !== "." && !TECHNICAL.test(r) && short(dev.R[r].v); }).sort(byName);
+        list = list.concat(rest.filter(function (r) { return unitOf(r, dev.R[r].v); }));
+        if (!list.length) list = rest;
+      }
+      return list.filter(function (r, i) { return list.indexOf(r) === i && (r !== "temperature" || !hushed(dev, r)); }).slice(0, AUTO).map(function (r) { return [r, ""]; });
+    }
+    function of(dev) { return (own(dev) || auto(dev)).filter(function (x) { return dev.R[x[0]]; }); }
+    /* values: null chooses by itself again */
+    function store(dev, values) {
+      var all = saved(), old = S.devices[DEV] && S.devices[DEV].R.page_values;
+      if (values) all[dev.name] = values; else delete all[dev.name];
+      if (S.devices[DEV]) S.devices[DEV].R.page_values = { v: JSON.stringify(all), t: "" };
+      return setModule("pagevalues", { device: dev.name, values: values }).then(function (out) { out = String(out || "").trim(); if (out) throw new Error(out); return true; }).catch(function (e) {
+        if (S.devices[DEV]) S.devices[DEV].R.page_values = old;
+        toast(e.fhth ? whyText(e) : e.message, true);
+        return false;
+      });
+    }
+    return {
+      of: of, own: own, nameOf: nameOf,
+      html: function (dev) {
+        return of(dev).map(function (x) {
+          var r = x[0], v = plainValue(dev.R[r].v), unit = unitOf(r, v), n = /^\s*-?\d+(\.\d+)?(\s*[^\s\d:.-]\S*)?\s*$/.test(v), hist = History.has(dev, r);
+          return "<" + (hist ? 'button type="button" data-dact="pvhist"' : "div") + ' class="fhth-rtile" data-key="' + esc(r) + '" data-hold="' + esc(r) + '" data-r="' + esc(r) + '" title="' + esc(r) + '"><span class="n">' + esc(x[1] || nameOf(r)) + '</span><span class="v">' + esc(n ? fmtNum(num(v), 1) : trState(/^[a-z]+(_[a-z]+)+$/.test(v) ? v.replace(/_/g, " ") : v)) + (n && unit ? " <small>" + esc(unit) + "</small>" : "") + "</span></" + (hist ? "button" : "div") + ">";
+        }).join("");
+      },
+      /* what a long press on a reading offers */
+      items: function (dev, r, redraw) {
+        var list = of(dev).map(function (x) { return x.slice(); }), at = list.findIndex(function (x) { return x[0] === r; }), items = [];
+        var keep = function (values, said) { return store(dev, values).then(function (ok) { redraw(); if (ok && said) toast(said); }); };
+        var move = function (by) { var x = list.splice(at, 1)[0]; list.splice(at + by, 0, x); keep(list); };
+        if (at < 0) items.push({ icon: "eye", label: t("pvShow"), fn: function () { if (list.length >= MAX) toast(t("pvMax"), true); else keep(list.concat([[r, ""]]), t("pvShown", { r: r })); } });
+        else {
+          items.push({ icon: "pencil", label: t("pvName"), fn: function () {
+            formDialog(r, [{ name: "n", label: t("pvName").replace(" …", ""), value: list[at][1], placeholder: nameOf(r) }], t("ok"), function (v) { list[at][1] = v.n.trim(); keep(list); });
+          } });
+          if (at > 0) items.push({ icon: "chevron-up", label: t("pvUp"), fn: function () { move(-1); } });
+          if (at < list.length - 1) items.push({ icon: "chevron-down", label: t("pvDown"), fn: function () { move(1); } });
+          items.push({ icon: "eye-off", label: t("pvHide"), fn: function () { list.splice(at, 1); keep(list, t("pvHidden", { r: r })); } });
+        }
+        if (own(dev)) items.push({ icon: "sparkles", label: t("pvAuto"), fn: function () { keep(null); } });
+        return items;
+      }
+    };
+  })();
   /* own order of the groups in each room, moved by hand: { room: { "3": lanes,
      "2": lanes, "1": [groups] } }, one for each number of columns. Several
      columns: [above, column, column, ..., below], groups over the whole width
@@ -5352,7 +5422,7 @@
       function noUse() {
         if (S.simple || S.flags[asideKey] || dev.fhempy && hasPage()) return false;
         if (auto ? !Mode.handy(dev) : Mode.behind(dev)) return true;
-        return !hasPage() && !SHEET_KINDS.test(dev.kind) && !sensorsOf(dev).length && !(dev.hasSets && !dev.full) && !controlHtml();
+        return !hasPage() && !SHEET_KINDS.test(dev.kind) && !PageValues.of(dev).length && !(dev.hasSets && !dev.full) && !controlHtml();
       }
       function view() { return S.simple ? "use" : S.sub || (noUse() ? "tech" : "use"); }
       function headHtml() {
@@ -5688,18 +5758,18 @@
       // the main values: their last 24 hours and what else the device measures
       var hist24 = "";
       function drawMain() {
-        var at24 = q(".fhth-main24", box), list = mainReadings(dev), vals = [];
-        if (hasPage() || view() !== "use" || Plots.is(dev)) { at24.hidden = true; return; }
-        if (/^(sensor|thermostat|generic|contact|motion|presence)$/.test(dev.kind) || S.simple) vals = sensorsOf(dev).map(function (r) { return [r[0], r[2]]; }).concat(dev.R.batteryPercent ? [["batteryPercent", "%"]] : []).filter(function (r, i, a) { return dev.R[r[0]] && a.findIndex(function (o) { return o[0] === r[0]; }) === i; }).slice(0, 6);
-        at24.hidden = !list.length && !vals.length;
+        var at24 = q(".fhth-main24", box), list = mainReadings(dev), vals = "";
+        // a module with a page of its own shows its values there, only the chosen ones come besides
+        var mine = PageValues.own(dev), other = hasPage();
+        if (view() !== "use" || Plots.is(dev) || other && !mine) { at24.hidden = true; return; }
+        if (other) list = [];
+        if (mine || S.simple || /^(sensor|thermostat|generic|contact|motion|presence)$/.test(dev.kind)) vals = PageValues.html(dev);
+        at24.hidden = !list.length && !vals;
         if (at24.hidden) return;
-        if (!at24.firstChild) at24.innerHTML = "<header>" + ic("chart-line") + "<h2>" + esc(t("values")) + '</h2></header><div class="vals"></div><div class="hist"></div>';
-        redrawInto(q(".vals", at24), vals.map(function (r) {
-          var v = plainValue(dev.R[r[0]].v);
-          return '<div class="fhth-row" data-key="' + esc(r[0]) + '"><span class="n">' + esc(t("readNames")[r[0]] || (r[0] === "batteryPercent" ? t("readNames").battery : r[1] === "W" ? t("readNames").power : r[0])) + '</span><span class="s">' + esc(/^-?[\d.]+$/.test(v) ? fmtNum(num(v), 1) + " " + r[1] : v) + "</span></div>";
-        }).join(""));
+        if (!at24.firstChild) at24.innerHTML = "<header>" + ic("chart-line") + "<h2>" + esc(t("values")) + '</h2></header><div class="fhth-rtiles"></div><div class="hist"></div>';
+        redrawInto(q(".fhth-rtiles", at24), vals);
         var want = list.join();
-        q("h2", at24).textContent = t(vals.length ? "readingsNow" : "last24");
+        q("h2", at24).textContent = t(vals ? "readingsNow" : "last24");
         if (want === hist24) return;
         hist24 = want;
         q(".hist", at24).innerHTML = want ? Plots.hist(dev, list, true) : "";
@@ -5879,8 +5949,9 @@
       // right click or long press on a reading
       S.onHold = function (row, x, y) {
         var r = row.getAttribute("data-hold"), at = { getBoundingClientRect: function () { return { top: y, bottom: y, right: x + 260 }; } };
-        if (!dev.R[r]) return;
+        if (!dev.R[r] || S.simple) return;
         var how = Eocr.state(dev, r), items = [{ icon: "copy", label: t("readCopy"), fn: function () { copyText(String(dev.R[r].v)); } }];
+        items = items.concat(PageValues.items(dev, r, function () { if (S.visit === visit) drawMain(); }));
         if (/(^|\s)event-on-change-reading(:|\s|$)/.test(dev.attrsList)) items.push(how === "other" ? { icon: "zap", label: t("eocrEdit"), fn: function () { attrDialog(dev, "event-on-change-reading", reloadDev); } }
           : { icon: "zap", label: t(how === "on" ? "eocrOff" : "eocrOn"), fn: function () { switchEocr(r, how !== "on"); } });
         if (!isNaN(ownTemp(dev)) && (dev.kind === "thermostat" ? CUR_TEMP : ["temperature"]).filter(function (k) { return dev.R[k]; })[0] === r) {
@@ -5938,6 +6009,7 @@
         if (!a || !e.own && !app.contains(a)) return;
         var act = a.getAttribute("data-dact");
         if (act === "toggle") { setCommand(dev, isOn(dev) ? "off" : "on"); }
+        else if (act === "pvhist") openSheet(dev, a.getAttribute("data-r"));
         else if (act === "why") { whyOpen = !whyOpen; drawWhy(); }
         else if (act === "quick") {
           var qc = a.getAttribute("data-cmd"), qw = qc.split(" ")[0];

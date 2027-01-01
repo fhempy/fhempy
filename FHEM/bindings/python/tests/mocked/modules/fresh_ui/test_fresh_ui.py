@@ -595,6 +595,49 @@ async def test_groups_of_the_rooms(mocker):
     await module.Undefine(hash)
 
 
+@pytest.mark.asyncio
+async def test_values_on_the_page_of_a_device(mocker):
+    module, hash, _ = await define(mocker)
+
+    async def choose(device, values):
+        data = theme.encode({"device": device, "values": values})
+        return await module.set_pagevalues(hash, {"data": data})
+
+    def stored():
+        return json.loads(mock_fhem.readings["ui"]["page_values"])
+
+    assert await choose("sky", [["phase", " Mondphase "], ["pv.power", ""]]) == ""
+    assert stored() == {"sky": [["phase", "Mondphase"], ["pv.power", ""]]}
+    # each reading once, no broken ones, not too many
+    wrong = [["a", ""], ["a", "b"], ["a b", ""], ["x"], 5]
+    more = [[f"r{i}", ""] for i in range(theme.MAX_PAGE_VALUES)]
+    assert await choose("lamp", wrong + more) == ""
+    assert stored()["lamp"] == ([["a", ""]] + more)[: theme.MAX_PAGE_VALUES]
+    # nothing at all is a choice, too
+    assert await choose("lamp", []) == ""
+    assert stored()["lamp"] == []
+    await module.handle_global("global", "state", "RENAMED lamp light")
+    await module.handle_global("global", "state", "DELETED sky")
+    assert stored() == {"light": []}
+    # chosen by itself again
+    assert await choose("light", None) == ""
+    assert stored() == {}
+    for name, values in (("a;b", []), (5, []), ("lamp", "x")):
+        assert await choose(name, values) != ""
+    assert await module.set_pagevalues(hash, {"data": "a=b"}) != ""
+    mocker.patch.object(theme, "MAX_PAGE_DEVICES", 1)
+    assert await choose("lamp", []) == ""
+    assert await choose("more", []) != ""
+    assert await module.set_pagevalues(hash, {"data": "default"}) == ""
+    assert stored() == {}
+    await module.Undefine(hash)
+
+
+@pytest.mark.parametrize("broken", [None, [], {"d": 1}, {"a;b": []}, {"d": {"r": ""}}])
+def test_broken_page_values(broken):
+    assert theme.clean_page_values(broken) == {}
+
+
 @pytest.mark.parametrize("broken", [None, [], {"r": 1}, {"r": {"1": [1], "2": 3}}])
 def test_broken_rooms(broken):
     assert theme.clean_rooms(broken) == {}
