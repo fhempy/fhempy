@@ -480,7 +480,7 @@ function fhempyRooms(device) {
       ".ho-sug{display:grid;grid-template-columns:190px minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--c-line);align-items:start}#fhempyRooms .ho-sug>.ho-b{width:100%;height:46px;border-radius:10px;color:var(--c-ac)}#fhempyRooms .ho-sug>.ho-b:hover{background:var(--c-soft);color:var(--c-onsoft)}" +
       ".ho-ask{border-radius:12px;background:var(--c-card);border:1px solid var(--c-line);border-left:4px solid var(--on,#E09A1A);padding:10px 12px;margin-bottom:14px}.ho-ask>b{display:block;margin-bottom:4px}.ho-q{display:flex;align-items:center;gap:8px;padding:4px 0}#fhempyRooms .ho-ask .ho-link{padding-left:0}" +
       ".ho-side{position:sticky;top:12px;background:var(--c-card);border:1px solid var(--c-line);border-radius:16px;padding:12px;max-height:calc(100vh - 24px);overflow-y:auto}.ho-side.sel{border-color:var(--c-ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--c-ac) 20%,transparent)}" +
-      "html.fhth .ho-side{top:76px;max-height:calc(100vh - 92px)}" +
+      ".ho-ghost{display:none}html.fhth .ho-side{top:76px;max-height:calc(100vh - 92px)}" +
       ".ho-st{display:flex;align-items:center;gap:8px;min-height:30px;margin-bottom:8px;font-weight:600}.ho-st span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       ".ho-rooms{display:grid;grid-template-columns:1fr 1fr;gap:6px}#fhempyRooms .ho-room{display:flex;align-items:center;gap:6px;height:38px;min-width:0;padding:0 10px;border-radius:10px;border:1px solid var(--c-line);background:transparent;text-align:left}" +
       ".ho-room span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.ho-room i{font-style:normal;color:var(--c-mu);font-size:var(--fs-s,12px)}" +
@@ -495,9 +495,9 @@ function fhempyRooms(device) {
       ".ho-drag{position:absolute;top:-200px;left:0;background:var(--md-primary,#2F6FB3);color:var(--md-on-primary,#fff);border-radius:12px;padding:8px 14px;font:600 14px sans-serif}" +
       "@media (max-width:800px){#fhempyRooms{border-radius:0;padding:12px}.ho-cols{display:flex;flex-direction:column;align-items:stretch;gap:12px}.ho-grid,.ho-sug{grid-template-columns:minmax(0,1fr)}#fhempyRooms .ho-sug>.ho-b{height:38px}.ho-key{display:none}" +
       // nothing chosen: the rooms are one line above the list. Chosen: a sheet at the bottom
-      "html .ho-side,html.fhth .ho-side{order:-1;position:static;max-height:none;border:0;background:transparent;padding:0}.ho-side .ho-rooms{display:flex;overflow-x:auto;padding-bottom:4px}.ho-side .ho-room{flex:0 0 auto;max-width:200px}.ho-st{margin-bottom:4px}" +
+      "html .ho-side,html.fhth .ho-side{order:-1;position:static;max-height:none;border:0;background:transparent;padding:0}.ho-side .ho-rooms,.ho-ghost .ho-rooms{display:flex;overflow-x:auto;padding-bottom:4px}.ho-side .ho-room,.ho-ghost .ho-room{flex:0 0 auto;max-width:200px}.ho-st{margin-bottom:4px}" +
       "html .ho-side.sel,html.fhth .ho-side.sel{position:fixed;top:auto;left:0;right:0;bottom:0;z-index:36;max-height:50vh;background:var(--c-card);border-top:1px solid var(--c-line);border-radius:20px 20px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.22)}" +
-      ".ho-side.sel .ho-rooms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:5px}.ho-side.sel .ho-room{max-width:none}#fhempyRooms .ho-side.sel .ho-room{height:40px;padding:0 8px}.ho-side.sel .ho-room i{display:none}.ho-side.sel .ho-acts{grid-template-columns:1fr 1fr}#fhempyRooms,html.fhth #fhempyRooms{padding-bottom:calc(12px + var(--ho-rest,0px))}#fhempyRooms.picking,html.fhth #fhempyRooms.picking{padding-bottom:52vh}.picking .ho-cols{padding-top:calc(12px + var(--ho-line,0px))}" +
+      ".ho-side.sel .ho-rooms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:5px}.ho-side.sel .ho-room{max-width:none}#fhempyRooms .ho-side.sel .ho-room{height:40px;padding:0 8px}.ho-side.sel .ho-room i{display:none}.ho-side.sel .ho-acts{grid-template-columns:1fr 1fr}#fhempyRooms,html.fhth #fhempyRooms{padding-bottom:calc(12px + var(--ho-rest,0px))}#fhempyRooms.picking,html.fhth #fhempyRooms.picking{padding-bottom:52vh}.picking .ho-ghost{display:block;order:-1;opacity:.4}" +
       ".ho-toast{bottom:16px;width:max-content}html.fhth .ho-toast{bottom:calc(62px + env(safe-area-inset-bottom))}}" +
       "</style>");
   }
@@ -548,7 +548,7 @@ function fhempyRooms(device) {
 
   function frame() {
     root.html(sprite() + '<div class="ho-top"></div><div class="ho-cols"><div class="ho-main"><div class="ho-asks"></div><div class="ho-tools"><input type="search" class="ho-find" autocomplete="off"><div class="ho-tabs"></div></div>' +
-      '<div class="ho-list"></div></div><div class="ho-side"></div></div><details class="ho-tech"></details><div class="ho-toasts"></div>');
+      '<div class="ho-list"></div></div><div class="ho-side"></div><div class="ho-ghost" aria-hidden="true" inert></div></div><details class="ho-tech"></details><div class="ho-toasts"></div>');
     root.find(".ho-find").attr("placeholder", t("search")).attr("aria-label", t("search"));
   }
   function button(act, text, cls, attrs) {
@@ -681,8 +681,11 @@ function fhempyRooms(device) {
     if (n) h += '<div class="ho-key">' + esc(t("keys")) + "</div>";
     else if (data.unassigned.length) h += '<div class="ho-key">' + esc(t("help")) + "</div>";
     var box = root.find(".ho-side"), top = box.scrollTop(), across = box.find(".ho-rooms").scrollLeft();
-    // the sheet leaves the place of the line with the rooms empty
-    if (n && !box.hasClass("sel")) { root[0].style.setProperty("--ho-line", box.outerHeight() + "px"); setRest(0); }
+    if (n && !box.hasClass("sel")) {
+      // the line with the rooms becomes the sheet, a pale copy keeps its place
+      root.find(".ho-ghost").html(box.css("position") === "static" ? box.html() : "");
+      setRest(0);
+    }
     box.toggleClass("sel", n > 0).html(h).scrollTop(top).find(".ho-rooms").scrollLeft(across);
     root.toggleClass("picking", n > 0);
   }
