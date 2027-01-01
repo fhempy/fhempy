@@ -571,6 +571,9 @@ html.fhth.fhth-offline #fhth .fhth-content .s, html.fhth.fhth-offline #fhth .fht
 .fhth-sechead .sum em { font-style:normal; } .sum em.good { color:var(--ok-text); } .sum em.bad { color:var(--bad-text); font-weight:600; }
 .fhth-rows .fhth-grid { display:block; }
 .fhth-row { display:flex; align-items:center; gap:10px; min-height:37px; padding:3px 14px; font-size:var(--fs-m); cursor:pointer; position:relative; }
+.fhth-rtiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; padding:12px 14px; } .fhth-rtiles:empty { display:none; }
+.fhth-rtile { display:flex; flex-direction:column; gap:4px; min-width:0; padding:12px 14px; border:0; border-radius:14px; background:var(--surface-3); color:var(--text); font:inherit; text-align:left; } button.fhth-rtile { cursor:pointer; }
+.fhth-rtile .n { font-size:var(--fs-s); color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .fhth-rtile .v { font-size:var(--fs-xl); font-weight:500; overflow-wrap:anywhere; } .fhth-rtile .v small { font-size:var(--fs-s); color:var(--muted); font-weight:400; }
 .fhth-row:nth-child(even) { background:var(--surface); }
 .fhth-row:hover { background:var(--surface-3); }
 .fhth-rows .fhth-section > .fhth-grid:last-child > .fhth-row:last-child, .fhth-g > .fhth-row:last-child, .fhth-favs > .fhth-row:last-child { border-radius:0 0 13px 13px; }
@@ -1367,8 +1370,8 @@ html.fhth-simple .fhth-pro { display:none !important; }
 @keyframes fhthMark { 0%, 60% { background:var(--md-secondary-container); } }
 .fhth-websw { display:inline-flex; align-items:center; gap:10px; flex:none; color:var(--muted); font-size:var(--fs-m); }
 .fhth-main24 { margin-bottom:14px; }
-.fhth-main24 > .vals, .fhth-main24 > .hist { background:var(--surface); }
-.fhth-main24 > .vals .fhth-row { cursor:default; }
+.fhth-main24 > .fhth-rtiles, .fhth-main24 > .hist { background:var(--surface); }
+.fhth-main24 > :last-child, .fhth-rtiles:has(+ .hist:empty) { border-radius:0 0 13px 13px; }
 .fhth-main24 > .hist:not(:empty) { padding:8px 0; }
 .fhth-devpage [data-part=settings] { max-width:760px; }
 .fhth-optval { display:flex; align-items:center; gap:8px; min-width:0; }

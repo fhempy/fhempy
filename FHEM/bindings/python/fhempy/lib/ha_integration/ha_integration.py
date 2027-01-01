@@ -66,6 +66,10 @@ STOP_DELAY = 10
 # undo a deletion
 REMOVE_DELAY = 60
 
+# reading with the names of the readings Fresh UI shows on the page of the device
+MAIN_VALUES = "main_values"
+MAX_MAIN_VALUES = 12
+
 # integration -> Hub, autodiscovery uses them too
 _hubs = found.hubs
 # (integration, key) -> its FHEM device (Device)
@@ -150,6 +154,19 @@ async def _start_alone(domain, only_known=True):
     if only_known and not data.get("alone"):
         return
     Hub(logger, domain, data.get("repo")).start(data)
+
+
+def main_values(entities):
+    """Readings for everyday use: Home Assistant marks the settings and those
+    which are only good for finding errors with a category"""
+    names = [
+        entity.name
+        for entity in entities
+        if not entity.is_main
+        and entity.name in entity.readings()
+        and not entity.info.get("category")
+    ]
+    return names[:MAX_MAIN_VALUES]
 
 
 def is_device(args):
@@ -1125,6 +1142,8 @@ class Device:
             readings["connection"] = "online" if available else "offline"
             if device.main is None:
                 readings["state"] = readings["connection"]
+        if names := main_values(device.entities.values()):
+            readings[MAIN_VALUES] = ",".join(names)
         if names := self.pictures.pictures():
             readings[pictures.READING] = ",".join(names)
         return readings

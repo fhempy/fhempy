@@ -127,7 +127,7 @@ The commands of *setup* are only there until the first device exists. A deleted 
 
 ## Readings of the devices
 
-The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `integration` the state of the integration, e.g. `connected` or `login required`, `version` of an integration from GitHub is the installed release, `last_error` the error of the last command. Devices with pictures have their names in `pictures` and the newest stored one in `last_picture`.
+The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `integration` the state of the integration, e.g. `connected` or `login required`, `main_values` the readings for everyday use ([Fresh UI](../fresh_ui/README.md) shows them on the page of the device), `version` of an integration from GitHub is the installed release, `last_error` the error of the last command. Devices with pictures have their names in `pictures` and the newest stored one in `last_picture`.
 
 ## Attributes
 

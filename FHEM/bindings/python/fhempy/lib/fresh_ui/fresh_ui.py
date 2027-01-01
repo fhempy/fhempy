@@ -81,6 +81,12 @@ USER_LISTS = {"show": "user_show", "hide": "user_hide"}
 # above and one below them for groups over the whole width
 ROOM_GROUPS = "room_groups"
 ROOM_LANES = {"1": 1, "2": 4, "3": 5}
+# readings the pages of the devices show as tiles, chosen by the user:
+# {device: [[reading, own name or ""], ...]}, without an entry Fresh UI chooses
+PAGE_VALUES = "page_values"
+MAX_PAGE_VALUES = 12
+MAX_PAGE_DEVICES = 1000
+READING_RE = re.compile(r"[A-Za-z0-9._/-]{1,64}")
 MAX_ROOMS = 200
 MAX_ROOM_GROUPS = 100
 MAX_NAME = 200
@@ -229,6 +235,26 @@ def clean_room(layouts):
         if seen:
             result[count] = cleaned
     return result
+
+
+def clean_values(values):
+    """readings of one page with their own names, each reading once"""
+    result = {}
+    for value in values if isinstance(values, list) else ():
+        if not isinstance(value, list) or len(value) != 2:
+            continue
+        reading, name = str(value[0]), str(value[1] or "").strip()
+        if READING_RE.fullmatch(reading):
+            result.setdefault(reading, name[:MAX_NAME])
+    return [list(value) for value in result.items()][:MAX_PAGE_VALUES]
+
+
+def clean_page_values(data):
+    return {
+        device: clean_values(values)
+        for device, values in (data.items() if isinstance(data, dict) else ())
+        if NAME_RE.match(device) and isinstance(values, list)
+    }
 
 
 def clean_rooms(data):
@@ -410,6 +436,7 @@ class fresh_ui(generic.FhemModule):
     def __init__(self, logger):
         super().__init__(logger)
         self._settings = clean_settings({})
+        self._values = {}
         self._rooms = {}
         self._catalog = None
         self._catalog_time = 0
@@ -457,6 +484,11 @@ class fresh_ui(generic.FhemModule):
                     "args": ["data"],
                     "help": "Order of the groups of a room as base64url JSON (used "
                     "by the room page), default: all rooms as they were.",
+                },
+                "pagevalues": {
+                    "args": ["data"],
+                    "help": "Readings on the page of a device as base64url JSON "
+                    "(used by this page), default: chosen by itself on all pages.",
                 },
                 "page": {
                     "args": ["device"],
@@ -550,6 +582,7 @@ class fresh_ui(generic.FhemModule):
         await self.set_icon("rc_SETUP")
         self._settings = await self.load_settings()
         self._rooms = await self.load_rooms()
+        self._values = clean_page_values(await self._load_json(PAGE_VALUES))
         fhem.register_event_listener("global", self.handle_global)
         await self.watch_ignored()
         # over while fhempy was not running
@@ -584,9 +617,12 @@ class fresh_ui(generic.FhemModule):
             return clean_settings({})
 
     async def load_rooms(self):
-        raw = await fhem.ReadingsVal(self.hash["NAME"], ROOM_GROUPS, "")
+        return clean_rooms(await self._load_json(ROOM_GROUPS))
+
+    async def _load_json(self, reading):
+        raw = await fhem.ReadingsVal(self.hash["NAME"], reading, "")
         try:
-            return clean_rooms(json.loads(raw)) if raw else {}
+            return json.loads(raw) if raw else {}
         except (TypeError, ValueError):
             return {}
 
@@ -699,6 +735,45 @@ class fresh_ui(generic.FhemModule):
         # only ASCII, other pages get it with the event
         value = json.dumps(self._rooms, separators=(",", ":"))
         await fhem.readingsSingleUpdate(self.hash, ROOM_GROUPS, value, 1)
+        return ""
+
+    async def set_pagevalues(self, hash, params):
+        """readings on the page of a device, without values chosen by itself"""
+        text = str(params.get("data", ""))
+        if text == "default":
+            self._values = {}
+            return await self._save_values()
+        try:
+            data = decode(text)
+        except ValueError as exc:
+            return str(exc)
+        name = data.get("device") if isinstance(data, dict) else None
+        if not isinstance(name, str) or not NAME_RE.match(name):
+            return NAME_NEEDED
+        values = data.get("values")
+        if values is None:
+            self._values.pop(name, None)
+        elif not isinstance(values, list):
+            return INVALID_DATA
+        elif name in self._values or len(self._values) < MAX_PAGE_DEVICES:
+            self._values[name] = clean_values(values)
+        else:
+            return f"Not more than {MAX_PAGE_DEVICES} devices"
+        return await self._save_values()
+
+    async def _move_values(self, name, new_name=None):
+        """the device was renamed, without a new name deleted"""
+        values = self._values.pop(name, None)
+        if values is None:
+            return
+        if new_name:
+            self._values[new_name] = values
+        await self._save_values()
+
+    async def _save_values(self):
+        # only ASCII, other pages get it with the event
+        value = json.dumps(self._values, separators=(",", ":"))
+        await fhem.readingsSingleUpdate(self.hash, PAGE_VALUES, value, 1)
         return ""
 
     async def set_page(self, hash, params):
@@ -874,12 +949,14 @@ class fresh_ui(generic.FhemModule):
             self.schedule_rebuild()
             if action == "RENAMED" and first and second:
                 await self.renamed(first, second)
+                await self._move_values(first, second)
                 if self._changes is not None:
                     await utils.run_blocking(
                         functools.partial(self._changes.rename, first, second)
                     )
             elif action == "DELETED" and first:
                 await self.deleted(first)
+                await self._move_values(first)
             self.config_changed({second if action == "RENAMED" else first})
         elif action == "REREADCFG":
             self.config_changed({""})
