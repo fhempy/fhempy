@@ -761,6 +761,15 @@ class fresh_ui(generic.FhemModule):
             return f"Not more than {MAX_PAGE_DEVICES} devices"
         return await self._save_values()
 
+    async def _move_values(self, name, new_name=None):
+        """the device was renamed, without a new name deleted"""
+        values = self._values.pop(name, None)
+        if values is None:
+            return
+        if new_name:
+            self._values[new_name] = values
+        await self._save_values()
+
     async def _save_values(self):
         # only ASCII, other pages get it with the event
         value = json.dumps(self._values, separators=(",", ":"))
@@ -940,17 +949,14 @@ class fresh_ui(generic.FhemModule):
             self.schedule_rebuild()
             if action == "RENAMED" and first and second:
                 await self.renamed(first, second)
-                if first in self._values:
-                    self._values[second] = self._values.pop(first)
-                    await self._save_values()
+                await self._move_values(first, second)
                 if self._changes is not None:
                     await utils.run_blocking(
                         functools.partial(self._changes.rename, first, second)
                     )
             elif action == "DELETED" and first:
                 await self.deleted(first)
-                if self._values.pop(first, None) is not None:
-                    await self._save_values()
+                await self._move_values(first)
             self.config_changed({second if action == "RENAMED" else first})
         elif action == "REREADCFG":
             self.config_changed({""})
