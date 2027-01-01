@@ -39,7 +39,7 @@ UPD 2026-10-22_23:42:33 3888 www/fhempy/gree_climate.png
 UPD 2026-12-28_21:15:37 36843 www/fhempy/ha_catalog.json
 UPD 2027-01-01_00:12:24 37827 www/fhempy/ha_integration.js
 UPD 2026-12-28_22:11:24 25479 www/fhempy/ha_pictures.js
-UPD 2026-12-30_21:43:08 70833 www/fhempy/home_organizer.js
+UPD 2027-01-01_16:46:20 73286 www/fhempy/home_organizer.js
 UPD 2026-12-08_18:55:36 3269 www/fhempy/home_organizer_menu.js
 UPD 2026-10-22_23:42:33 5017 www/fhempy/homekit.png
 UPD 2026-12-27_20:14:33 17043 www/fhempy/house_ghost.js
