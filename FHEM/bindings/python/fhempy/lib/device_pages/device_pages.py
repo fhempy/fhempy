@@ -210,8 +210,10 @@ class device_pages(generic.FhemModule):
         await fhem.readingsBulkUpdateIfChanged(self.hash, "state", state)
         await fhem.readingsBulkUpdateIfChanged(self.hash, "pages", len(shown))
         # Fresh UI puts these pages into its menu
-        menu = [{k: p[k] for k in MENU_FIELDS} for p in self.view() if p["menu"]]
-        await fhem.readingsBulkUpdateIfChanged(self.hash, "menu_pages", dumps(menu))
+        view = [p for p in self.view() if not p["hidden"]]
+        for reading, field in (("menu_pages", "menu"), ("device_menu", "device")):
+            pages = [{k: p[k] for k in MENU_FIELDS} for p in view if p[field]]
+            await fhem.readingsBulkUpdateIfChanged(self.hash, reading, dumps(pages))
         await fhem.readingsEndUpdate(self.hash, 1)
 
     # --- search -------------------------------------------------------------

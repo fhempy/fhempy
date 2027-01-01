@@ -570,6 +570,9 @@ async def test_module(mocker, tmp_path, monkeypatch):
     await apply(action="menu", id=own, menu=False)
     await dev.set_known(hash, {})
     assert menu() == ["Desk"]
+    # the settings of a device find its page, in the menu or not
+    devices = json.loads(mock_fhem.readings["dp"]["device_menu"])
+    assert {"esp": own}.items() <= {p["device"]: p["id"] for p in devices}.items()
 
     # nobody else may read the file, the password is encrypted
     path = tmp_path / ".fhempy" / "device_pages" / "dp.json"

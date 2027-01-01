@@ -478,6 +478,26 @@ async def test_settings_and_favorites(mocker):
 
 
 @pytest.mark.asyncio
+async def test_devices_under_functions(mocker):
+    module, hash, fake = await define(mocker)
+    assert published(fake)["menu_show"] == published(fake)["menu_hide"] == []
+    assert await module.set_function(hash, {"device": "lamp", "what": "show"}) == ""
+    assert await module.set_function(hash, {"device": "radio", "what": "hide"}) == ""
+    assert published(fake)["menu_show"] == ["lamp"]
+    assert published(fake)["menu_hide"] == ["radio"]
+    # the user mode has its own lists
+    assert published(fake)["user_show"] == published(fake)["user_hide"] == []
+    await module.set_function(hash, {"device": "radio"})
+    assert published(fake)["menu_hide"] == []
+    await module.handle_global("global", "state", "RENAMED lamp light")
+    assert module._settings["menu_show"] == ["light"]
+    await module.handle_global("global", "state", "DELETED light")
+    assert module._settings["menu_show"] == []
+    assert await module.set_function(hash, {"device": "a", "what": "x"}) != ""
+    await module.Undefine(hash)
+
+
+@pytest.mark.asyncio
 async def test_devices_of_the_user_mode(mocker):
     module, hash, fake = await define(mocker)
     assert published(fake)["user_show"] == published(fake)["user_hide"] == []

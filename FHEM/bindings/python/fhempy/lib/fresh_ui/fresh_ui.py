@@ -76,6 +76,8 @@ SENSOR_RE = re.compile(r"[A-Za-z0-9._]{1,64}:[A-Za-z0-9_./-]{1,64}")
 START_GROUPS = (("often", "needs", "rooms"), ("favorites", "recent"))
 # devices the user mode shows or hides against its own rules
 USER_LISTS = {"show": "user_show", "hide": "user_hide"}
+# devices the user puts under Functions in the menu or takes off there
+MENU_LISTS = {"show": "menu_show", "hide": "menu_hide"}
 # order of the groups in the rooms, a reading of its own: too long for the url of
 # the script. Number of columns -> number of lists, several columns have one more
 # above and one below them for groups over the whole width
@@ -90,7 +92,13 @@ READING_RE = re.compile(r"[A-Za-z0-9._/-]{1,64}")
 MAX_ROOMS = 200
 MAX_ROOM_GROUPS = 100
 MAX_NAME = 200
-DEVICE_LISTS = ("favorites", "pages", *IGNORE_LISTS.values(), *USER_LISTS.values())
+DEVICE_LISTS = (
+    "favorites",
+    "pages",
+    *IGNORE_LISTS.values(),
+    *USER_LISTS.values(),
+    *MENU_LISTS.values(),
+)
 # readings which tell whether a device is reachable
 REACH_READINGS = ("state", "Activity", "availability", "reachable")
 BATTERY_TEXTS = ("battery", "batteryState")
@@ -493,7 +501,17 @@ class fresh_ui(generic.FhemModule):
                 "page": {
                     "args": ["device"],
                     "help": "Moves the page of a module (timeline, automations, "
-                    "heating control) to the top or back to System.",
+                    "heating control, radio) or another device under Functions "
+                    "to the top or back to Functions.",
+                },
+                "function": {
+                    "args": ["device", "what"],
+                    "params": {
+                        "what": {"default": "auto", "optional": True},
+                    },
+                    "help": "Shows a device under Functions in the menu or not: "
+                    "show, hide or auto (default: modules with a page of their "
+                    "own are shown).",
                 },
                 "usermode": {
                     "args": ["device", "what"],
@@ -781,17 +799,25 @@ class fresh_ui(generic.FhemModule):
 
     async def set_usermode(self, hash, params):
         """an exception from the rules of the user mode"""
+        return await self.choose(USER_LISTS, params)
+
+    async def set_function(self, hash, params):
+        """an exception from what stands under Functions by itself"""
+        return await self.choose(MENU_LISTS, params)
+
+    async def choose(self, lists, params):
+        """puts a device on one of two lists (show, hide) or on none (auto)"""
         name = str(params.get("device", ""))
         what = str(params.get("what") or "auto")
         if not NAME_RE.match(name):
             return NAME_NEEDED
-        if what != "auto" and what not in USER_LISTS:
-            return f"Please choose one of {', '.join(USER_LISTS)}, auto"
+        if what != "auto" and what not in lists:
+            return f"Please choose one of {', '.join(lists)}, auto"
         if what != "auto":
-            names = self._settings[USER_LISTS[what]]
+            names = self._settings[lists[what]]
             if name not in names and len(names) >= MAX_FAVORITES:
                 return f"Not more than {MAX_FAVORITES} devices"
-        for key, listed in USER_LISTS.items():
+        for key, listed in lists.items():
             names = [n for n in self._settings[listed] if n != name]
             self._settings[listed] = names + ([name] if key == what else [])
         await self.save_settings()

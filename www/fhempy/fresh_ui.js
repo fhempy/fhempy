@@ -27,7 +27,7 @@
   // new stylesheet gets a new url, the browser never mixes a new script with
   // an old cached stylesheet
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
-  var OPTIONS_HASH = "634f9b05f6"; // and for fresh_ui_options.js
+  var OPTIONS_HASH = "08c29a5f32"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
   var CSS_HASH = "42f3f2f5a5";
   var CFG = { instances: {}, favorites: [] };
@@ -41,6 +41,8 @@
   // exceptions from the rules of the user mode
   CFG.user_show = CFG.user_show || [];
   CFG.user_hide = CFG.user_hide || [];
+  CFG.menu_show = CFG.menu_show || [];
+  CFG.menu_hide = CFG.menu_hide || [];
   // the lists of devices behind "set <fresh_ui> ignore <device> <what>"
   var IGNORE = { unreachable: "ignored", open: "ignored_open", battery: "ignored_battery", temperature: "no_temp" };
 
@@ -320,7 +322,7 @@
       modeUser: "Nutzer", modePro: "Profi", mode: "Ansicht", modeTitle: "Nutzer und Profi", modeDesc: "Nutzer zeigt nur, was man im Alltag bedient. Profi zeigt alles. Umgeschaltet wird je Browser: am Handy unten unter „Mehr“, am Laptop unten in der Seitenleiste.", modeStart: "Neue Browser starten mit", modeStartHint: "Gilt, bis jemand in diesem Browser umschaltet",
       tabSet: "Einstellungen", tabTech: "Technik", toUse: "Zurück zur Nutzung", techFind: "In der Technik suchen", unfoldAll: "Alles aufklappen", foldAll: "Alles zuklappen", unfoldShort: "Aufklappen", foldShort: "Zuklappen", showAllN: "Alle {n} zeigen", lastAt: "zuletzt {t}", commandsSec: "Befehle", cmdGet: "Abfragen (get)",
       userHide: "Im Nutzer-Modus ausblenden", userShown: "{d} ist im Nutzer-Modus zu sehen", userHidden: "{d} ist im Nutzer-Modus ausgeblendet", readingsNow: "Messwerte", pvShow: "Auf der Geräteseite zeigen", pvHide: "Auf der Geräteseite ausblenden", pvName: "Name auf der Geräteseite …", pvUp: "Weiter nach vorne", pvDown: "Weiter nach hinten", pvAuto: "Werte wieder automatisch wählen", pvShown: "„{r}“ steht auf der Geräteseite", pvHidden: "„{r}“ steht nicht mehr auf der Geräteseite", pvMax: "Mehr als 12 Werte passen nicht auf die Geräteseite", readingsAll: "Readings",
-      setAdd: "Eintragen", setLook: "Anzeige", setName: "Name", setRoom: "Raum", setGroup: "Gruppe im Raum", setIcon: "Symbol", setKind: "Art des Geräts", setKindHint: "Bestimmt Symbol und Bedienung", setNote: "Notiz", setUser: "Im Nutzer-Modus zeigen", setUserHint: "Wird automatisch entschieden, hier änderst du es für dieses Gerät", setOff: "Deaktiviert", setOffHint: "Das Gerät bleibt gespeichert, macht aber nichts", setOptions: "Optionen", setDevice: "Gerät", setAuto: "Automatisch", setNone: "Keine", setKept: "Gesetzt", setTech: "Alle Attribute und Werte stehen unter Technik",
+      setAdd: "Eintragen", setLook: "Anzeige", setName: "Name", setRoom: "Raum", setGroup: "Gruppe im Raum", setIcon: "Symbol", setKind: "Art des Geräts", setKindHint: "Bestimmt Symbol und Bedienung", setNote: "Notiz", setUser: "Im Nutzer-Modus zeigen", setUserHint: "Wird automatisch entschieden, hier änderst du es für dieses Gerät", setFunction: "Unter Funktionen zeigen", setFunctionHint: "Eigener Eintrag im Menü, am Handy unter Mehr", menuOff: "Aus Funktionen entfernen", setOff: "Deaktiviert", setOffHint: "Das Gerät bleibt gespeichert, macht aber nichts", setOptions: "Optionen", setDevice: "Gerät", setAuto: "Automatisch", setNone: "Keine", setKept: "Gesetzt", setTech: "Alle Attribute und Werte stehen unter Technik",
       kinds: { light: "Licht", dimmer: "Dimmer", blind: "Rollo", thermostat: "Thermostat", "switch": "Schalter", outlet: "Steckdose", contact: "Tür- oder Fensterkontakt", window: "Fensterkontakt", sensor: "Sensor", lock: "Schloss", speaker: "Lautsprecher", media: "Medien", motion: "Bewegungsmelder", presence: "Anwesenheit", fan: "Lüfter" },
       readNames: { temperature: "Temperatur", "measured-temp": "Temperatur", humidity: "Luftfeuchte", co2: "CO₂", power: "Leistung", luminance: "Helligkeit", illuminance: "Helligkeit", energy: "Energie", pressure: "Luftdruck", battery: "Batterie" },
       home: "Zuhause", devices: "Geräte", device: "Gerät", searchTab: "Suche", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
@@ -434,7 +436,7 @@
       modeUser: "User", modePro: "Pro", mode: "View", modeTitle: "User and pro", modeDesc: "User shows only what is used every day. Pro shows everything. Every browser has its own choice: on the phone at the end of \"More\", on the desktop at the bottom of the sidebar.", modeStart: "New browsers start with", modeStartHint: "Until somebody switches this browser",
       tabSet: "Settings", tabTech: "Technical", toUse: "Back to the controls", techFind: "Search in technical", unfoldAll: "Unfold all", foldAll: "Fold all", unfoldShort: "Unfold", foldShort: "Fold", showAllN: "Show all {n}", lastAt: "last {t}", commandsSec: "Commands", cmdGet: "Queries (get)",
       userHide: "Hide in user mode", userShown: "{d} is shown in user mode", userHidden: "{d} is hidden in user mode", readingsNow: "Values", pvShow: "Show on the device page", pvHide: "Hide on the device page", pvName: "Name on the device page …", pvUp: "Move forward", pvDown: "Move back", pvAuto: "Choose the values automatically again", pvShown: "“{r}” is on the device page", pvHidden: "“{r}” is no longer on the device page", pvMax: "No more than 12 values fit on the device page", readingsAll: "Readings",
-      setAdd: "Enter", setLook: "Display", setName: "Name", setRoom: "Room", setGroup: "Group in the room", setIcon: "Icon", setKind: "Kind of device", setKindHint: "Decides about icon and controls", setNote: "Note", setUser: "Show in user mode", setUserHint: "Decided automatically, change it here for this device", setOff: "Disabled", setOffHint: "The device is kept but does nothing", setOptions: "Options", setDevice: "Device", setAuto: "Automatic", setNone: "None", setKept: "Set", setTech: "All attributes and values are under Technical",
+      setAdd: "Enter", setLook: "Display", setName: "Name", setRoom: "Room", setGroup: "Group in the room", setIcon: "Icon", setKind: "Kind of device", setKindHint: "Decides about icon and controls", setNote: "Note", setUser: "Show in user mode", setUserHint: "Decided automatically, change it here for this device", setFunction: "Show under Functions", setFunctionHint: "An entry of its own in the menu, on the phone under More", menuOff: "Remove from Functions", setOff: "Disabled", setOffHint: "The device is kept but does nothing", setOptions: "Options", setDevice: "Device", setAuto: "Automatic", setNone: "None", setKept: "Set", setTech: "All attributes and values are under Technical",
       kinds: { light: "Light", dimmer: "Dimmer", blind: "Blind", thermostat: "Thermostat", "switch": "Switch", outlet: "Outlet", contact: "Door or window contact", window: "Window contact", sensor: "Sensor", lock: "Lock", speaker: "Speaker", media: "Media", motion: "Motion sensor", presence: "Presence", fan: "Fan" },
       readNames: { temperature: "Temperature", "measured-temp": "Temperature", humidity: "Humidity", co2: "CO₂", power: "Power", luminance: "Brightness", illuminance: "Brightness", energy: "Energy", pressure: "Air pressure", battery: "Battery" },
       home: "Home", devices: "devices", device: "Device", searchTab: "Search", search: "Search, command …", start: "Start", overview: "Overview",
@@ -626,6 +628,7 @@
     });
   }
   function ic(name, cls) {
+    if (String(name)[0] === "<") return name; // drawn already: the icon of a device
     return '<svg class="i ' + (cls || "") + '" viewBox="0 -960 960 960" aria-hidden="true"><path d="' + (ICONS[name] || ICONS.box) + '"/></svg>';
   }
   function el(tag, attrs, inner) {
@@ -711,7 +714,7 @@
   /* ---------- FHEMWEB access ---------- */
   var S = {
     web: "", inst: Object.assign({}, DEFAULTS), csrf: "", rooms: [], technical: [], extraLinks: [],
-    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), groups: Object.assign({}, CFG.groups), quiet: {}, userShow: CFG.user_show.slice(), userHide: CFG.user_hide.slice(), simple: false, sub: "", at: "",
+    devices: {}, listeners: [], list: null, view: "", room: "", detail: "", favorites: CFG.favorites.slice(), pages: CFG.pages.slice(), tiles: Object.assign({}, CFG.tiles), groups: Object.assign({}, CFG.groups), quiet: {}, userShow: CFG.user_show.slice(), userHide: CFG.user_hide.slice(), menuShow: CFG.menu_show.slice(), menuHide: CFG.menu_hide.slice(), simple: false, sub: "", at: "",
     events: [], eventListeners: [], lastValues: {}, started: Date.now(),
     byRoom: {}, flags: {}, mine: {}, dirty: {}, facts: {}, embeds: {}, unfold: {}, recent: [], timers: [], watch: [], houseListeners: [], visit: 0, setsReady: false, looked: {}
   };
@@ -912,7 +915,7 @@
   /* the readings behind the quick commands: is the switch on? */
   function webReadings(A) { return String(A.webCmd || "").split(":").map(function (c) { return c.trim().split(" ")[0]; }).filter(function (k) { return k && LEAN_R.indexOf(k) < 0; }); }
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
-  LEAN_R.push("menu_pages"); // of device_pages: web pages in the menu
+  LEAN_R.push("menu_pages", "device_menu"); // of device_pages: web pages in the menu, those of devices
   LEAN_R.push("room_groups", "page_values"); // of the fresh_ui device: order of the groups in the rooms
   keepReading(S.tiles.inside);
   keepReading(S.tiles.outside);
@@ -1420,7 +1423,7 @@
         else {
           dev.R[reading] = { v: String(d[1]), t: ts };
           problemsOver(dev);
-          if (reading === "menu_pages") drawMenu();
+          if (reading === "menu_pages" || reading === "device_menu") drawMenu();
         }
       } else {
         dev.I.STATE = d[1];
@@ -1652,18 +1655,62 @@
     return d && d.type === "fhempy" && PAGES[d.fhempy] ? d : null;
   }
   function pageRooms() { return S.rooms.filter(function (r) { var d = pageOf(r.name); return d && Mode.sees(d); }); }
-  /* the pages stand under Functions, a long press moves them up to Start and
-     Favorites (reading .settings, so the same on phone and laptop) */
+  /* the web page of a device (device_pages) and the device of that page */
+  function webPageOf(d) {
+    var found = null;
+    webDevs().forEach(function (w) { jsonList(w, "device_menu").forEach(function (p) { if (!found && p.device === d.name) found = { dev: w, page: p }; }); });
+    return found;
+  }
+  function inWebMenu(web) { return jsonList(web.dev, "menu_pages").some(function (p) { return p.id === web.page.id; }); }
+  /* does the device stand under Functions? Pages of modules and web pages do by
+     themselves, the settings of every device change it */
+  function inMenu(d) {
+    if (S.menuShow.indexOf(d.name) >= 0) return true;
+    if (S.menuHide.indexOf(d.name) >= 0) return false;
+    var web = webPageOf(d);
+    return d.fhempy === "device_pages" || (web ? inWebMenu(web) : S.rooms.some(function (r) { return pageOf(r.name) === d; }));
+  }
+  function setInMenu(d, on) {
+    var old = [S.menuShow, S.menuHide], web = webPageOf(d), lists = web && web.dev.R.menu_pages;
+    var without = function (list) { return list.filter(function (n) { return n !== d.name; }); };
+    S.menuShow = without(S.menuShow); S.menuHide = without(S.menuHide);
+    var listed = S.menuShow.length + S.menuHide.length < old[0].length + old[1].length, auto = inMenu(d) === on;
+    // the web page knows itself whether it is in the menu (also "Show in the menu" there)
+    var change = web && !auto;
+    if (change) web.dev.R.menu_pages = { v: JSON.stringify(jsonList(web.dev, "menu_pages").filter(function (p) { return p.id !== web.page.id; }).concat(on ? [web.page] : [])), t: lists ? lists.t : "" };
+    else if (!auto) S[on ? "menuShow" : "menuHide"].push(d.name);
+    menuChanged();
+    var steps = [];
+    if (change) steps.push(cmd("set " + web.dev.name + " apply " + b64({ action: "menu", id: web.page.id, menu: on })).then(function (out) { return JSON.parse(out).error; }));
+    if (listed || !auto && !web) steps.push(setModule("function", d.name + " " + (auto || web ? "auto" : on ? "show" : "hide")));
+    return Promise.all(steps).then(function (out) {
+      var error = out.map(function (o) { return String(o || "").trim(); }).filter(Boolean)[0];
+      if (error) throw new Error(error);
+    }).catch(function (e) {
+      S.menuShow = old[0]; S.menuHide = old[1];
+      if (change) web.dev.R.menu_pages = lists;
+      menuChanged();
+      toast(e.fhth ? whyText(e) : e.message, true);
+    });
+  }
+  /* the pages and devices under Functions, a long press moves them up to Start
+     and Favorites (reading .settings, so the same on phone and laptop) */
   function pageList(up) {
-    var at = function (r) { return S.pages.indexOf(pageOf(r.name).name); };
-    var list = pageRooms().filter(function (r) { return up ? at(r) >= 0 : at(r) < 0; });
+    var at = function (x) { return S.pages.indexOf(x.dev); };
+    var list = pageRooms().filter(function (r) { return S.menuHide.indexOf(pageOf(r.name).name) < 0; }).map(function (r) {
+      var d = pageOf(r.name);
+      return { dev: d.name, room: r.name, href: roomUrl(r.name), icon: PAGES[d.fhempy], label: r.label, on: S.view === "room" && S.room === r.name };
+    });
+    S.menuShow.forEach(function (name) {
+      var d = S.devices[name], web = d && webPageOf(d);
+      if (!d || !Mode.sees(d) || d.fhempy === "device_pages" || web && inWebMenu(web) || list.some(function (x) { return x.dev === name; })) return;
+      list.push({ dev: name, href: web ? webUrl(web.dev.name, web.page.id) : detailUrl(name), icon: PAGES[d.fhempy] || devIcon(d), label: d.alias, on: web ? S.view === "web" && S.webPage.id === web.page.id : S.detail === name });
+    });
+    list = list.filter(function (x) { return up === at(x) >= 0; });
     return up ? list.sort(function (x, y) { return at(x) - at(y); }) : list;
   }
   function pageLinks(list, link) {
-    return list.map(function (r) {
-      var d = pageOf(r.name);
-      return link(roomUrl(r.name), PAGES[d.fhempy], r.label, S.view === "room" && S.room === r.name, ' data-page="' + esc(d.name) + '" title="' + esc(t("pageHold")) + '"');
-    }).join("");
+    return list.map(function (x) { return link(x.href, x.icon, x.label, x.on, ' data-page="' + esc(x.dev) + '" title="' + esc(t("pageHold")) + '"'); }).join("");
   }
   /* a second entry for the automations is only needed if there are types the
      editor doesn't list */
@@ -1675,33 +1722,35 @@
      stand in the menu, Zigbee2MQTT and ESPHome do so after their installation */
   var WEB_ICONS = { zigbee2mqtt: "zigbee", esphome: "cpu" };
   function webUrl(dev, id) { return fhemUrl("#fresh-web/" + dev + (id ? "/" + id : "")); }
+  function jsonList(d, reading) { try { return JSON.parse((d.R[reading] || { v: "[]" }).v); } catch (e) { return []; } }
   function webDevs() { return (S.list || []).filter(function (d) { return d.fhempy === "device_pages"; }); }
   function webPages(d) {
-    var list;
-    try { list = JSON.parse((d.R.menu_pages || { v: "[]" }).v); } catch (e) { list = []; }
     // the page of a deleted device goes at once, those of technical modules are not for the user mode
-    return list.filter(function (p) { return !p.module || S.devices[p.device] && !S.simple; });
+    return jsonList(d, "menu_pages").filter(function (p) { return S.menuHide.indexOf(p.device) < 0 && (!p.module || S.devices[p.device] && !S.simple); });
   }
   function webLinks(link) {
     return webDevs().map(function (d) {
       var on = S.view === "web" && S.webPage.dev === d.name;
       return webPages(d).map(function (p) { return link(webUrl(d.name, p.id), WEB_ICONS[p.module] || "globe", p.name, on && S.webPage.id === p.id, ""); }).join("") +
-        link(webUrl(d.name), "globe", t("webPages"), on && !S.webPage.id, "");
+        (inMenu(d) ? link(webUrl(d.name), "globe", t("webPages"), on && !S.webPage.id, "") : "");
     }).join("");
   }
-  /* what can be done besides the rooms: pages of modules and of devices */
+  /* what can be done besides the rooms: pages of modules, devices and web pages */
   function functionLinks(link) {
     return pageLinks(pageList(false), link) + webLinks(link) +
       (S.simple || hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", "", automationCount()));
+  }
+  function menuChanged() {
+    drawSide();
+    var chips = q(".fhth-before .fhth-roomscroll", app);
+    if (chips) chips.outerHTML = roomChips(S.room);
+    if (/^(rooms|more)$/.test(S.view) && S.redraw) S.redraw();
   }
   function movePage(name) {
     var flip = function () {
       var i = S.pages.indexOf(name);
       if (i >= 0) S.pages.splice(i, 1); else S.pages.push(name);
-      drawSide();
-      var chips = q(".fhth-before .fhth-roomscroll", app);
-      if (chips) chips.outerHTML = roomChips(S.room);
-      if (S.redraw) S.redraw();
+      menuChanged();
     };
     flip(); // right away, back again if FHEM says no
     setModule("page", name).then(function (out) {
@@ -1714,7 +1763,8 @@
   function pageMenu(anchor) {
     if (S.simple) return;
     var name = anchor.getAttribute("data-page"), up = S.pages.indexOf(name) >= 0;
-    popMenu(anchor, [{ icon: up ? "chevron-down" : "chevron-up", label: t(up ? "pageDown" : "pageUp"), fn: function () { movePage(name); } }]);
+    popMenu(anchor, [{ icon: up ? "chevron-down" : "chevron-up", label: t(up ? "pageDown" : "pageUp"), fn: function () { movePage(name); } },
+      { icon: "eye-off", label: t("menuOff"), fn: function () { if (S.devices[name]) setInMenu(S.devices[name], false); } }]);
   }
   /* event-on-change-reading for one reading. Once it is set, FHEM sends no events
      at all for readings that are in neither attribute: event-on-update-reading
@@ -4780,7 +4830,7 @@
     return viewSwitch() + (S.simple ? "" : '<button class="fhth-iconbtn" data-ract="bulk" title="' + esc(t("bulk")) + '" aria-label="' + esc(t("bulk")) + '">' + ic("checklist", "sm") + '</button><button class="fhth-iconbtn" data-ract="arrange" title="' + esc(t("arrange")) + '" aria-label="' + esc(t("arrange")) + '">' + ic("pencil", "sm") + "</button>");
   }
   function roomChips(room) {
-    var chips = pageList(true).concat(pageList(false).filter(function (r) { return r.name === room; }));
+    var chips = pageList(true).concat(pageList(false).filter(function (r) { return r.room === room; }));
     return '<div class="fhth-roomscroll">' + homeRooms().map(function (r) {
       return '<a class="fhth-chip' + (r.name === room ? " active" : "") + '" href="' + esc(roomUrl(r.name)) + '">' + ic(roomIcon(r.name), "sm") + " " + esc(r.label) + "</a>";
     }).join("") + pageLinks(chips, function (href, icon, label, on, extra) { return '<a class="fhth-chip' + (on ? " active" : "") + '" href="' + esc(href) + '"' + extra + ">" + ic(icon, "sm") + " " + esc(label) + "</a>"; }) + "</div>";
@@ -4836,9 +4886,11 @@
     // drawn again: the page stays as it is, a frame that moves would load again
     if (open && open.getAttribute("data-key") === dev + "/" + id) { drawSide(); return; }
     if (!d) { renderStart(); return; }
-    var page = id && webPages(d).filter(function (p) { return p.id === id; })[0], label = page ? page.name : t("webPages");
+    var page = id && webPages(d).concat(jsonList(d, "device_menu")).filter(function (p) { return p.id === id; })[0], label = page ? page.name : t("webPages");
     var tool = function (icon, act, text, extra) { return '<button class="fhth-iconbtn" data-web="' + act + '" title="' + esc(text) + '" aria-label="' + esc(text) + '"' + (extra || "") + ">" + ic(icon, "sm") + "</button>"; };
-    var tools = id ? '<span class="fhth-webtools">' + tool("refresh-cw", "reload", t("refresh")) + tool("external-link", "direct", t("webDirect")) + "</span>" : "";
+    var owner = page && S.devices[page.device];
+    var gear = owner ? '<a class="fhth-iconbtn fhth-pro" title="' + esc(t("settings")) + '" aria-label="' + esc(t("settings")) + '" href="' + esc(setupUrl(owner.name)) + '">' + ic("settings", "sm") + "</a>" : "";
+    var tools = id ? '<span class="fhth-webtools">' + gear + tool("refresh-cw", "reload", t("refresh")) + tool("external-link", "direct", t("webDirect")) + "</span>" : "";
     var icon = page && WEB_ICONS[page.module] || "globe";
     var box = mount({ wide: true, tab: "more", title: label, phoneTitle: label, phoneExtra: Net.html() + '<span class="sp"></span>' + tools,
       crumbs: crumbs({ icon: icon, items: (id ? ['<a href="' + esc(up) + '">' + esc(t("webPages")) + "</a>"] : []).concat('<span data-weblabel>' + esc(id && !page ? "…" : label) + "</span>") }) + tools });
@@ -5869,7 +5921,8 @@
         partFile("fresh_ui_options.js", OPTIONS_HASH, "freshUiOptions").then(function (page) {
           if (S.visit !== visit || view() !== "settings") return;
           page(at, { dev: dev, docs: docs, docsWhy: docsWhy, lang: LANG, t: t, esc: esc, ic: ic, q: q, qa: qa, specs: attrSpecs(dev), icon: devIcon(dev), techUrl: techUrl(name),
-            daily: Mode.daily(dev), setDaily: function (on) { Mode.choose(dev, on).then(drawSettings); }, save: saveOption,
+            daily: Mode.daily(dev), setDaily: function (on) { Mode.choose(dev, on).then(drawSettings); },
+            inMenu: inMenu(dev), setInMenu: function (on) { setInMenu(dev, on).then(drawSettings); }, save: saveOption,
             edit: function (a) { attrDialog(dev, a, reloadDev); } });
         }, function () { at.innerHTML = '<div class="fhth-empty">' + esc(t("error")) + "</div>"; });
       }

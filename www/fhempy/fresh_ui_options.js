@@ -441,7 +441,8 @@
       row(t("setIcon"), "", '<button type="button" class="fhth-btn sm" data-optedit="icon">' + o.icon + " " + esc(t("edit")) + "</button>") +
       (o.specs.genericDeviceType !== undefined ? row(t("setKind"), t("setKindHint"), choice("genericDeviceType", t("setKind"), kindList, t("setAuto"))) : "") +
       row(t("setNote"), "", field("comment", "text", t("setNote")), true) +
-      row(t("setUser"), t("setUserHint"), toggle(o.daily, "data-optdaily", t("setUser"))) + "</div>";
+      row(t("setUser"), t("setUserHint"), toggle(o.daily, "data-optdaily", t("setUser"))) +
+      row(t("setFunction"), t("setFunctionHint"), toggle(o.inMenu, "data-optmenu", t("setFunction"))) + "</div>";
     if (dev.fhempy && !o.docs && !o.docsWhy) html += '<div class="fhth-card fhth-setsec"><h2>' + esc(t("setOptions")) + '</h2><div class="fhth-whyrow wait"></div></div>';
     else if (own.length) html += '<div class="fhth-card fhth-setsec"><h2>' + esc(t("setOptions")) + "</h2>" + own.map(option).join("") + "</div>";
     html += '<div class="fhth-card fhth-setsec"><h2>' + esc(t("setDevice")) + "</h2>" +
@@ -463,11 +464,12 @@
     };
     node.onkeydown = function (e) { if (e.key === "Enter" && e.target.matches("input[data-opt]")) e.target.blur(); };
     node.onclick = function (e) {
-      var b = e.target.closest("[data-opttoggle], [data-optedit], [data-optdaily]");
+      var b = e.target.closest("[data-opttoggle], [data-optedit], [data-optdaily], [data-optmenu]");
       if (!b) return;
       if (b.hasAttribute("data-optedit")) { o.edit(b.getAttribute("data-optedit")); return; }
       b.classList.toggle("on"); // at once, the answer of FHEM draws it again
       if (b.hasAttribute("data-optdaily")) o.setDaily(b.classList.contains("on"));
+      else if (b.hasAttribute("data-optmenu")) o.setInMenu(b.classList.contains("on"));
       else o.save(b.getAttribute("data-opttoggle"), b.getAttribute("data-to"));
     };
   };
