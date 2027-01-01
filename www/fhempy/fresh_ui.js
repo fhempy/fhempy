@@ -6216,6 +6216,12 @@
     ov.addEventListener("mousedown", function (e) { if (e.target === ov) close(); });
     return { el: ov, close: close };
   }
+  // for module pages: a layer Escape, a tap beside it and the back button close
+  window.freshUiLayer = function (inner, onClose) {
+    var o = overlay(inner, onClose);
+    o.el.classList.add("sheet");
+    return { el: o.el, close: backCloses(o.el) };
+  };
   function confirmBox(text, okLabel, danger) {
     return new Promise(function (resolve) {
       var done = false;
