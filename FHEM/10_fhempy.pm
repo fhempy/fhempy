@@ -1259,7 +1259,8 @@ fhempy_summaryFn($$$$)
   my $hash = $defs{$d};
   my $type = $hash ? ($hash->{FHEMPYTYPE} // '') : '';
   return undef if (!$room || $room eq 'all' ||
-                   ($type ne 'timeline' && $type ne 'heating_control' && $type ne 'doif_editor'));
+                   ($type ne 'timeline' && $type ne 'heating_control' && $type ne 'doif_editor' &&
+                    $type ne 'radio'));
   foreach my $other (keys %defs) {
     next if ($other eq $d || $defs{$other}{TEMPORARY} || defined($defs{$other}{SNIPPET}));
     return undef if ((','.AttrVal($other, 'room', '').',') =~ /,\Q$room\E,/);
@@ -1268,12 +1269,13 @@ fhempy_summaryFn($$$$)
   $name =~ s/[^A-Za-z0-9._]//g;
   # heating control: its page (without readings and attributes) is loaded
   # from fhempy, the page draws itself
-  return "<div id=\"fhcRoom\"></div><script>".
+  # (FHEMWEB knows its csrfToken when the page is ready, not before)
+  return "<div id=\"fhcRoom\"></div><script>jQuery(function(){".
          "FW_cmd(FW_root+\"?cmd=\"+encodeURIComponent(\"get $name page\")+\"&XHR=1\",".
-         "function(r){jQuery(\"#fhcRoom\").html(r)})</script>"
+         "function(r){jQuery(\"#fhcRoom\").html(r)})})</script>"
     if ($type eq 'heating_control');
-  # Automations: the editor page (skeleton right away, then the editor)
-  # replaces the device row, like the timeline
+  # Automations and internet radio: the page replaces the device row, like
+  # the timeline
   return "<div id=\"fhempyRegelnRoom\"></div><script>(function(){".
          "var m=jQuery(\"#fhempyRegelnRoom\"),row=m.closest(\"tr\"),".
          "page=row.parents(\"table\").last(),".
@@ -1281,9 +1283,9 @@ fhempy_summaryFn($$$$)
          "row.hide();var b=row.closest(\"table.block\");".
          "if(b.length&&!b.find(\"tr:visible\").length)".
          "b.closest(\"tr\").hide().prev(\"tr.devTypeTr\").hide();".
-         "FW_cmd(FW_root+\"?cmd=\"+encodeURIComponent(\"get $name page\")+\"&XHR=1\",".
-         "function(r){c.html(r)})})()</script>"
-    if ($type eq 'doif_editor');
+         "jQuery(function(){FW_cmd(FW_root+\"?cmd=\"+encodeURIComponent(\"get $name page\")+\"&XHR=1\",".
+         "function(r){c.html(r)})})})()</script>"
+    if ($type eq 'doif_editor' || $type eq 'radio');
   return "<div id=\"fhempyTimelineRoom\"></div><script>".
          "jQuery.getScript(FW_root+\"/fhempy/timeline.js\",".
          "function(){fhempyTimelineRoom(\"$name\")})</script>";

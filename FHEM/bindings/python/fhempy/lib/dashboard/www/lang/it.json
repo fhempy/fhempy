@@ -37,7 +37,7 @@
 "tapHint":"Tocca l’icona per accendere, la tessera per i dettagli.","confirmTap":"Tocca ancora","noReaction":"«{name}» non ha reagito.","failed":"«{name}» non ha funzionato: {reason}","retry":"Riprova",
 "inputsHint":"Valori di questa automazione","inputSet":"Applica","inputRun":"Esegui",
 "fan":"Ventilatore","fanOff":"Spento","fanLow":"Basso","fanMedium":"Medio","fanHigh":"Alto","pullToFan":"Trascina per la velocità",
-"playing":"In riproduzione","paused":"In pausa","idle":"Pronto","nothingPlays":"Nessuna riproduzione","volume":"Volume","presets":"Preferiti","prevTrack":"Precedente","nextTrack":"Successivo","playPause":"Play o pausa",
+"playing":"In riproduzione","paused":"In pausa","idle":"Pronto","nothingPlays":"Nessuna riproduzione","volume":"Volume","playsOn":"Riproduce su","presets":"Preferiti","prevTrack":"Precedente","nextTrack":"Successivo","playPause":"Play o pausa",
 "pullToDim":"Trascina per regolare","pullToMove":"Trascina per muovere","up":"Su","down":"Giù","stop":"Stop","lock":"Chiudi","unlock":"Apri","today":"Oggi",
 "peopleTitle":"Chi è a casa?","peopleHome":"A casa","peopleAway":"Fuori","arrived":"arrivato {t}","left":"fuori da {t}","atTime":"{t}","yesterdayAt":"ieri {t}","dayAt":"{d}, {t}",
 "setTablet":"Questo tablet","setHome":"Tutta la casa · tutti i tablet","setNamePlace":"Nome, posto e stanza","setRooms":"Mostra e ordina stanze","setRoomsValue":"{n} di {m} mostrate","setKeepValue":"{n} dispositivi","setKeepNone":"nessuno","setArrangeValue":"Assegna dispositivi alle stanze",

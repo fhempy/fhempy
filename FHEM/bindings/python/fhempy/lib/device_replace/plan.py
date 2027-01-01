@@ -702,6 +702,7 @@ FHEMPY_LOGIC = {
     "search",
     "home_organizer",
     "notifications",
+    "radio",
     "voice_assistant",
     "getting_started",
     "autodiscovery",
