@@ -212,6 +212,9 @@ html.fhth .fhth-keep-hidden { display:none !important; }
 .fhth-ctlrow { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid var(--border); }
 .fhth-ctlrow:last-child { border-bottom:none; }
 .fhth-morelinks .fhth-ctlrow { border-bottom:1px solid var(--border); }
+#fhth .fhth-gall > .fhth-row { border-radius:var(--r) !important; }
+.fhth-morecard { padding:6px 18px; }
+.fhth-morecard .fhth-ctlrow:last-child { border-bottom:0; }
 .fhth-ctlrow.stack { display:block; }
 .fhth-lbl { font-size:var(--fs-m); font-weight:500; }
 .fhth-lbl small { display:block; color:var(--faint); font-weight:400; font-size:var(--fs-s); }
