@@ -304,6 +304,14 @@ class home_organizer(generic.FhemModule):
                     "calendar), it is not listed as device without room "
                     "anymore. Several devices: separated by commas.",
                 },
+                "group": {
+                    "args": ["device", "member", "group"],
+                    "params": {"member": {"options": "add,remove"}},
+                    "text": True,
+                    "help": "add: puts a device into a technical group, remove: "
+                    "takes it out. Its rooms of the home and its other groups "
+                    "stay. Several devices: separated by commas.",
+                },
                 "identify": {
                     "args": ["device"],
                     "help": "Lets a device show which one it is: with its own "
@@ -579,6 +587,24 @@ class home_organizer(generic.FhemModule):
             self.decisions[target] = classify.REAL
             self.classes[target] = {"kind": classify.REAL, "devices": []}
 
+    async def group(self, name, group, member, log=None):
+        """a device into a technical group or out of it, its rooms stay"""
+        if name not in self.infos:
+            raise ValueError(f"unknown device {name}")
+        target = classify.clean_room(group)
+        if target is None:
+            raise ValueError(f"invalid group {group}")
+        if self.classes.get(target, {}).get("kind") == classify.REAL:
+            raise ValueError(f"{target} is a room, not a technical group")
+        rooms = classify.rooms_of(self.infos[name])
+        if (target in rooms) != member:
+            value = classify.grouped(self.infos[name], target, member)
+            await self.set_room(name, value, log)
+        if member and target not in self.classes:
+            # a new group, otherwise it could be taken for a room of the home
+            self.decisions[target] = classify.TECHNICAL
+            self.classes[target] = {"kind": classify.TECHNICAL, "devices": []}
+
     async def rename(self, source, target, log=None):
         target = classify.clean_room(target)
         if target is None or source not in self.classes:
@@ -635,7 +661,7 @@ class home_organizer(generic.FhemModule):
         if kind == "rename":
             await self.rename(str(op.get("from", "")), str(op.get("to", "")), log)
             return []
-        if kind not in ("move", "needs_room"):
+        if kind not in ("move", "needs_room", "group"):
             return [f"unknown change {kind}"]
         names = op.get("devices")
         if not isinstance(names, list):
@@ -646,6 +672,9 @@ class home_organizer(generic.FhemModule):
             try:
                 if kind == "move":
                     await self.move(name, str(op.get("room", "")), log)
+                elif kind == "group":
+                    group = str(op.get("room", ""))
+                    await self.group(name, group, bool(op.get("member")), log)
                 else:
                     self.mark_needs_room(name, bool(op.get("needed")))
             except ValueError as exc:
@@ -731,6 +760,21 @@ class home_organizer(generic.FhemModule):
                 }
             ]
         )
+        return "\n".join(errors)
+
+    async def set_group(self, hash, params):
+        await self.update(notify=False)
+        errors = await self.run_ops(
+            [
+                {
+                    "op": "group",
+                    "devices": _names(params["device"]),
+                    "room": params["group"],
+                    "member": params["member"] == "add",
+                }
+            ]
+        )
+        await self.update()
         return "\n".join(errors)
 
     async def set_needs_room(self, hash, params):

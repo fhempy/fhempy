@@ -316,6 +316,25 @@ async def test_module(mocker, tmp_path, monkeypatch):
     assert "Lonely" in stored["no_room"]
     assert "Lonely" in [d["id"] for d in (await apply("r2"))["no_room"]]
 
+    # technical groups: added to the others, rooms of the home are refused
+    lonely = {"device": "Lonely", "member": "add", "group": "Car stuff"}
+    was = fake.devices["Lonely"].get("room") or ""
+    assert await module.set_group(hash, lonely) == ""
+    assert "Car stuff" in fake.devices["Lonely"]["room"].split(",")
+    assert module.decisions["Car stuff"] == "technical"
+    assert "Lonely" in [d["id"] for d in (await apply("g1"))["no_room"]]
+    assert "is a room" in await module.set_group(hash, {**lonely, "group": "Garten"})
+    assert "unknown" in await module.set_group(hash, {**lonely, "device": "nope"})
+    answer = await apply(
+        "g2",
+        {"op": "group", "devices": ["Lonely"], "room": "Car stuff", "member": False},
+    )
+    assert answer["errors"] == []
+    assert (fake.devices["Lonely"].get("room") or "") == was
+    await apply("g3", {"op": "undo", "rid": "g2"})
+    assert "Car stuff" in fake.devices["Lonely"]["room"]
+    await module.set_group(hash, {**lonely, "member": "remove"})
+
     # current values and identify
     values = json.loads(await module.get_values(hash, {}))["values"]
     assert values["ku_Decke"] == {"on": True} and "Rule1" not in values
@@ -332,7 +351,7 @@ async def test_module(mocker, tmp_path, monkeypatch):
     assert "unknown device" in await module.set_identify(hash, {"device": "nope"})
 
     # undo: the last changes one by one, then the one of the page by its name
-    for _ in range(3):
+    for _ in range(5):
         assert await module.set_undo(hash, {}) == ""
     assert fake.devices["Lonely"]["room"] == "Loft"
     fake.devices["Lonely"]["room"] = "Keller"

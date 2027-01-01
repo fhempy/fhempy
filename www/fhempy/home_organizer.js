@@ -33,6 +33,13 @@ function fhempyRooms(device) {
     rooms: ["Räume im Haus", "Rooms of the home"],
     chosen: ["{n} Geräte kommen nach …", "Put {n} devices into …"],
     chosen1: ["{d} kommt nach …", "Put {d} into …"],
+    chosenGroup: ["{n} Geräte in Gruppen …", "{n} devices into groups …"],
+    chosenGroup1: ["{d}: Gruppen", "{d}: groups"],
+    newGroup: ["Neue Gruppe", "New group"],
+    groupName: ["Name der Gruppe", "Name of the group"],
+    grouped: ["{d} → {r}", "{d} → {r}"],
+    ungrouped: ["{d} nicht mehr in {r}", "{d} no longer in {r}"],
+    isRoomAlready: ["{r} ist ein Raum, keine technische Gruppe", "{r} is a room, no technical group"],
     newRoom: ["Neuer Raum", "New room"],
     newName: ["Name des Raums", "Name of the room"],
     ok: ["OK", "OK"],
@@ -41,6 +48,7 @@ function fhempyRooms(device) {
     needsRoom: ["Braucht doch einen Raum", "Needs a room after all"],
     keys: ["Tastatur: Anfang des Raums tippen, dann Enter. Umschalt + Klick wählt einen Bereich.",
       "Keyboard: type the start of the room, then Enter. Shift + click selects a range."],
+    keysGroup: ["Tippen ordnet zu, nochmals tippen nimmt wieder heraus. Andere Gruppen bleiben.", "Tap to put in, tap again to take out. Other groups stay."],
     rename: ["Umbenennen", "Rename"],
     isGroup: ["Ist kein Raum", "Is no room"],
     remove: ["Leeren Raum entfernen", "Remove empty room"],
@@ -103,6 +111,7 @@ function fhempyRooms(device) {
     close: "M480-438 270-228q-9 9-21 9t-21-9q-9-9-9-21t9-21l210-210-210-210q-9-9-9-21t9-21q9-9 21-9t21 9l210 210 210-210q9-9 21-9t21 9q9 9 9 21t-9 21L522-480l210 210q9 9 9 21t-9 21q-9 9-21 9t-21-9L480-438Z",
     check: "m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z",
     undo: "M289-200q-13 0-21.5-8.5T259-230q0-13 8.5-21.5T289-260h280q70 0 120.5-46.5T740-422q0-69-50.5-115.5T569-584H274l93 93q9 9 9 21t-9 21q-9 9-21 9t-21-9L181-593q-5-5-7-10t-2-11q0-6 2-11t7-10l144-144q9-9 21-9t21 9q9 9 9 21t-9 21l-93 93h294q95 0 163.5 64T800-422q0 94-68.5 158T568-200H289Z",
+    remove: "M230-450q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h500q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H230Z",
     add: "M450-450H230q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h220v-220q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v220h220q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H510v220q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-220Z"
   };
   ICONS.dimmer = ICONS.light;
@@ -180,6 +189,18 @@ function fhempyRooms(device) {
       }
       moved.forEach(function (d) { target.push(d); });
       target.sort(byName);
+    } else if (op.op === "group") {
+      var target = data.technical.filter(function (g) { return g.name === op.room; })[0];
+      if (!target && op.member) {
+        target = { name: op.room, sure: true, reason: "user", count: 0, examples: [] };
+        data.technical.push(target);
+        data.technical.sort(byName);
+      }
+      allDevices().forEach(function (d) {
+        if (op.devices.indexOf(d.id) < 0 || !d.groups || (d.groups.indexOf(op.room) >= 0) === op.member) return;
+        d.groups = op.member ? d.groups.concat(op.room) : d.groups.filter(function (g) { return g !== op.room; });
+        target.count += op.member ? 1 : -1;
+      });
     } else if (op.op === "kind") {
       var room = roomOf(op.room), group = data.technical.filter(function (g) { return g.name === op.room; })[0];
       if (op.kind === "real") {
@@ -204,14 +225,15 @@ function fhempyRooms(device) {
     data.rooms.sort(byName);
   }
 
-  function run(ops, text) {
+  // keep: sets the selection which stays after the change
+  function run(ops, text, keep) {
     if (!ops.length) return;
     var entry = { ops: ops, before: clone(data) };
     ops.forEach(change);
     queue.push(entry);
     undo.push(entry);
     if (undo.length > 20) undo.shift();
-    finish(text);
+    finish(text, false, keep);
   }
   function takeBack() {
     var last = undo.pop();
@@ -222,8 +244,9 @@ function fhempyRooms(device) {
     else queue.push({ undo: last });
     finish(t("undone"), true);
   }
-  function finish(text, noUndo) {
+  function finish(text, noUndo, keep) {
     S.picked = {}; S.typed = ""; S.edit = ""; errors = []; fresh = null;
+    if (keep) keep();
     if (S.view === "room" && !roomOf(S.room)) S.view = "open";
     render();
     toast(text, noUndo);
@@ -406,6 +429,20 @@ function fhempyRooms(device) {
     if (!list.length) { clearPicked(); return; }
     run([{ op: "move", devices: list, room: room }], room ? t("moved", { d: named(list), r: room }) : t("movedOut", { d: named(list) }));
   }
+  // devices which need no room: into a technical group, out of it if all are in it
+  function groupMode() { return S.view === "none" && pickedIds().length > 0; }
+  function picksIn(group) {
+    return data.no_room.filter(function (d) { return S.picked[d.id] && d.groups.indexOf(group) >= 0; }).length;
+  }
+  function assignGroup(group) {
+    if (roomOf(group)) { toast(t("isRoomAlready", { r: group }), true); return; }
+    var list = pickedIds(), member = picksIn(group) < list.length;
+    var text = t(member ? "grouped" : "ungrouped", { d: named(list), r: group });
+    // the devices often get more than one group: they stay selected
+    var picked = S.picked, last = S.last;
+    run([{ op: "group", devices: list, room: group, member: member }], text, function () { S.picked = picked; S.last = last; });
+  }
+  function put(name) { if (groupMode()) assignGroup(name); else assign(name); }
   function clearPicked() {
     steady(function () {
       S.picked = {}; S.typed = ""; S.edit = "";
@@ -438,6 +475,8 @@ function fhempyRooms(device) {
       if (name === from) { ACTIONS.cancelName(); return; }
       S.room = name;
       run([{ op: "rename", from: from, to: name }], t("moved", { d: from, r: name }));
+    } else if (groupMode()) {
+      assignGroup(name);
     } else if (pickedIds().length) {
       assign(name);
     } else {
@@ -657,28 +696,30 @@ function fhempyRooms(device) {
   }
 
   function editor(value) {
-    return '<div class="ho-edit"><input type="text" class="ho-name" maxlength="40" value="' + esc(value) + '" placeholder="' + esc(t("newName")) + '" aria-label="' + esc(t("newName")) + '">' +
+    var label = groupMode() ? "groupName" : "newName";
+    return '<div class="ho-edit"><input type="text" class="ho-name" maxlength="40" value="' + esc(value) + '" placeholder="' + esc(t(label)) + '" aria-label="' + esc(t(label)) + '">' +
       button("saveName", esc(t("ok")), "ho-b p") + button("cancelName", icon("close"), "ho-b", ' aria-label="' + esc(t("cancel")) + '"') + "</div>";
   }
   function hits() {
     if (!S.typed) return [];
-    return data.rooms.filter(function (r) { return lower(r.name).indexOf(S.typed) === 0; });
+    return (groupMode() ? data.technical : data.rooms).filter(function (r) { return lower(r.name).indexOf(S.typed) === 0; });
   }
   function side() {
-    var picked = pickedIds(), n = picked.length, hit = hits();
+    var picked = pickedIds(), n = picked.length, hit = hits(), groups = groupMode();
     var inRoom = n && allDevices().some(function (d) { return S.picked[d.id] && d.inRooms; });
     var noRoom = n && data.no_room.some(function (d) { return S.picked[d.id]; });
-    var h = '<div class="ho-st"><span>' + esc(!n ? t("rooms") + " (" + data.rooms.length + ")" : n === 1 ? t("chosen1", { d: named(picked) }) : t("chosen", { n: n })) + "</span>" +
+    var h = '<div class="ho-st"><span>' + esc(!n ? t("rooms") + " (" + data.rooms.length + ")" : groups ? t(n === 1 ? "chosenGroup1" : "chosenGroup", { n: n, d: named(picked) }) : n === 1 ? t("chosen1", { d: named(picked) }) : t("chosen", { n: n })) + "</span>" +
       (n ? button("clear", icon("close"), "ho-x", ' title="' + esc(t("deselect")) + '" aria-label="' + esc(t("deselect")) + '"') : "") + "</div>";
-    h += '<div class="ho-rooms">' + data.rooms.map(function (r) {
-      var cls = "ho-room" + (S.view === "room" && S.room === r.name && !n ? " on" : "") + (S.typed ? (r === hit[0] ? " hit" : hit.indexOf(r) < 0 ? " dim" : "") : "");
-      return button("room", "<span>" + esc(r.name) + "</span><i>" + r.devices.length + "</i>", cls, attr("room", r.name) + ' title="' + esc(r.name) + '"');
+    h += '<div class="ho-rooms">' + (groups ? data.technical : data.rooms).map(function (r) {
+      var inside = groups ? picksIn(r.name) : 0;
+      var cls = "ho-room" + ((n ? inside === n : S.view === "room" && S.room === r.name) ? " on" : "") + (S.typed ? (r === hit[0] ? " hit" : hit.indexOf(r) < 0 ? " dim" : "") : "");
+      return button("room", (inside ? icon(inside === n ? "check" : "remove") : "") + "<span>" + esc(r.name) + "</span><i>" + (groups ? r.count : r.devices.length) + "</i>", cls, attr("room", r.name) + (groups ? ' aria-pressed="' + (inside === n ? "true" : inside ? "mixed" : "false") + '"' : "") + ' title="' + esc(r.name) + '"');
     }).join("") + "</div>";
     h += S.edit === "new" ? editor("") : "";
-    h += '<div class="ho-acts">' + (S.edit === "new" ? "" : button("new", icon("add") + esc(t("newRoom")))) +
+    h += '<div class="ho-acts">' + (S.edit === "new" ? "" : button("new", icon("add") + esc(t(groups ? "newGroup" : "newRoom")))) +
       (inRoom ? button("takeOut", esc(t("takeOut"))) : "") +
       (n ? button("needs", esc(t(noRoom ? "needsRoom" : "noRoom")), "ho-b", attr("needed", noRoom ? 1 : "")) : "") + "</div>";
-    if (n) h += '<div class="ho-key">' + esc(t("keys")) + "</div>";
+    if (n) h += '<div class="ho-key">' + esc(t(groups ? "keysGroup" : "keys")) + "</div>";
     else if (data.unassigned.length) h += '<div class="ho-key">' + esc(t("help")) + "</div>";
     var box = root.find(".ho-side"), top = box.scrollTop(), across = box.find(".ho-rooms").scrollLeft();
     if (n && !box.hasClass("sel")) {
@@ -821,7 +862,7 @@ function fhempyRooms(device) {
     view: function (b) { open(b.attr("data-view")); },
     filter: function (b) { S.kind = S.kind === b.attr("data-kind") ? "" : b.attr("data-kind"); S.last = ""; render(); },
     all: function () { root.find(".ho-list .ho-dev").each(function () { S.picked[$(this).attr("data-dev")] = true; }); picksChanged(); },
-    room: function (b) { if (pickedIds().length) assign(b.attr("data-room")); else open("room", b.attr("data-room")); },
+    room: function (b) { if (pickedIds().length) put(b.attr("data-room")); else open("room", b.attr("data-room")); },
     kind: function (b) {
       var room = b.attr("data-room"), kind = b.attr("data-kind");
       run([{ op: "kind", room: room, kind: kind }], room + ": " + t({ real: "isRoom", technical: "isGroup", auto: "remove" }[kind]));
@@ -851,7 +892,7 @@ function fhempyRooms(device) {
     else if (e.key === " " && $(e.target).is(".ho-dev[data-dev]")) pick($(e.target).attr("data-dev"), e.shiftKey);
     else if (!picking) used = false;
     else if (e.key === "Escape") { if (S.typed) { S.typed = ""; side(); } else clearPicked(); }
-    else if (e.key === "Enter" && hits().length) assign(hits()[0].name);
+    else if (e.key === "Enter" && hits().length) put(hits()[0].name);
     else if (e.key === "Backspace" && S.typed) { S.typed = S.typed.slice(0, -1); side(); }
     else if (e.key.length === 1 && e.key !== " ") {
       var before = S.typed;
@@ -893,7 +934,7 @@ function fhempyRooms(device) {
     });
     root.on("dragover", ".ho-room", function (e) { e.preventDefault(); $(this).addClass("over"); });
     root.on("dragleave", ".ho-room", function () { $(this).removeClass("over"); });
-    root.on("drop", ".ho-room", function (e) { e.preventDefault(); if (pickedIds().length) assign($(this).attr("data-room")); });
+    root.on("drop", ".ho-room", function (e) { e.preventDefault(); if (pickedIds().length) put($(this).attr("data-room")); });
     document.addEventListener("keydown", keys, true);
     // true: also the body, which Fresh UI scrolls
     document.addEventListener("scroll", dropRest, true);

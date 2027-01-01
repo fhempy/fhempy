@@ -468,6 +468,15 @@ def moved(info, classes, target):
     return ",".join(rooms)
 
 
+def grouped(info, group, member):
+    """attribute room with or without the technical group, all others stay"""
+    rooms = [r for r in rooms_of(info) if r != group]
+    if member:
+        # FHEM's marker for devices without room
+        rooms = [r for r in rooms if r != "Unsorted"] + [group]
+    return ",".join(rooms)
+
+
 def renamed(info, source, target):
     rooms = []
     for room in rooms_of(info):

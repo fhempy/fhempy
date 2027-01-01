@@ -23,9 +23,10 @@ The devices are gone from the list at once, FHEM saves in the background. **Undo
 - **Needs no room**: for a weather service or a car. The device is not listed as device without room anymore, it has its own list.
 - **Is this a room of the home?**: rooms fhempy isn't sure about, answer once with *Yes* or *No*.
 - **A room**: tap it while no device is selected to see its devices, move them, take them out, rename the room or say it is no room.
+- **Needs no room**: here the selected devices go into technical groups instead of rooms. Tap a group to put them in, tap it again to take them out, *New group* makes one. The other groups of a device stay.
 - **Technical groups**: folded at the bottom, with the reason why fhempy thinks so, *Is a room* if it is wrong.
 
-Moving a device only changes its room of the home: `Zigbee`, `MQTT2_DEVICE` and other groups stay in its `room` attribute, so nothing you built on them breaks. A device can't be moved into a technical group by mistake.
+Moving a device only changes its room of the home: `Zigbee`, `MQTT2_DEVICE` and other groups stay in its `room` attribute, so nothing you built on them breaks. A device can't be moved into a technical group by mistake, groups are only offered under *Needs no room*.
 
 ## How rooms are told apart
 
@@ -50,6 +51,7 @@ Everything happens on FHEM events (define, delete, rename, attr room/alias), not
 |---|---|
 | `set rooms move <device> [<room>]` | puts the device into a room of the home, its technical groups stay; without room: out of all rooms of the home. Several devices: `lamp1,lamp2` |
 | `set rooms needs_room <device> yes\|no` | `no`: the device belongs to no room and is not listed as device without room |
+| `set rooms group <device> add\|remove <group>` | puts the device into a technical group or takes it out, its rooms and other groups stay |
 | `set rooms identify <device>` | the device shows itself (see above), the command doesn't ask |
 | `set rooms undo` | takes back the last change |
 | `set rooms room_kind <room> real\|technical\|auto` | room of the home or technical group, `auto`: fhempy decides again |
