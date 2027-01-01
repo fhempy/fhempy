@@ -4207,13 +4207,13 @@
       Promise.all([readings(), History.logs()]).then(function (res) {
         var taken = {};
         have.forEach(function (x) { taken[x.dev.name + ":" + x.reading] = 1; });
-        all = res[0].filter(function (x) { var d = S.devices[x[0]]; return d && !isDisabled(d) && !taken[x[0] + ":" + x[1]] && x[1].charAt(0) !== "." && History.likely(d, x[1], x[2]); }).map(function (x) {
+        all = res[0].filter(function (x) { var d = S.devices[x[0]]; return d && !d.I.TEMPORARY && !isDisabled(d) && !taken[x[0] + ":" + x[1]] && x[1].charAt(0) !== "." && History.likely(d, x[1], x[2]); }).map(function (x) {
           var d = S.devices[x[0]], unit = unitOf(x[1], x[2]);
           return { dev: d, reading: x[1], v: x[2], unit: unit, fits: units.indexOf(unit || "r:" + x[1]) >= 0, text: [d.name, d.alias, d.room, x[1], readingName(x[1]), d.type].join(" ").toLowerCase() };
         });
         all.sort(function (a, b) { return byName(placeOf(a.dev), placeOf(b.dev)) || byName(a.dev.alias, b.dev.alias) || byName(a.reading, b.reading); });
         draw();
-      });
+      }).catch(function () { if (!gone) list.innerHTML = '<div class="fhth-empty">' + esc(t("offlineShort")) + "</div>"; });
       field.addEventListener("input", draw);
       if (window.innerWidth > 820) field.focus(); // no keyboard over the list on the phone
       dlg.addEventListener("click", function (e) {
