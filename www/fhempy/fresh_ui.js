@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "a170b096c3"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "d191c9bd7b";
+  var CSS_HASH = "0b3f8ae106";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -3110,6 +3110,10 @@
       if (!width) return;
       var off = card.fhthOff || (card.fhthOff = {}), fields = p.fields, small = fields.length > 1, id = "fhthp" + (++seq);
       var H = fields.map(function (f) { return f.words ? 54 : small ? 130 : width < 500 ? 170 : 200; }), gap = small ? (fields.some(function (f) { return f.label; }) ? 38 : 24) : 0, top = 10;
+      // on the phone the tooltip has its own place above the big chart, so it covers no curve
+      var lift = card.fhthFill && width < 600 ? 44 + 24 * p.series.filter(function (s) { return !off[s.id]; }).length : 0;
+      if (lift > host.clientHeight / 3) lift = 0;
+      top += lift;
       // the big chart fills its place
       if (card.fhthFill) {
         var room = host.clientHeight - top - 24 - gap * (fields.length - 1) - (fields.some(function (f) { return f.label; }) ? 16 : 0), wordy = H.filter(function (h, i) { return fields[i].words; }).length;
@@ -3172,15 +3176,13 @@
       });
       var bottom = y0 - gap;
       xt.forEach(function (k) { var x = X(k.x); if (x < left - 1 || x > left + W + 1) return; node("text", { x: k.mid ? Math.min(x, width - 16) : Math.max(left, x), y: bottom + 17, "class": "tick", "text-anchor": k.mid ? "middle" : x < left + 14 ? "start" : x > left + W - 16 ? "end" : "middle" }, svg, k.text); });
-      var cross = node("line", { "class": "cross", x1: -9, x2: -9, y1: top, y2: bottom }, svg), tip = el("div", { "class": "fhth-ptip" }), xs = [], cur = -1, hideAt = 0;
+      var cross = node("line", { "class": "cross", x1: -9, x2: -9, y1: lift || top, y2: bottom }, svg), tip = el("div", { "class": "fhth-ptip" }), xs = [], cur = -1, hideAt = 0;
       // a bar of measured values has an end (5th), it is pointed at in its middle
       var midOf = function (v) { return v[5] === undefined ? v[0] : (v[0] + v[5]) / 2; };
       dots.forEach(function (d) { d.s.pts.forEach(function (v) { var x = midOf(v); if (x >= p.x - 1 && x <= p.x + p.w + 1) xs.push(x); }); });
       xs = xs.sort(function (a, b) { return a - b; }).filter(function (v, i, a) { return !i || v !== a[i - 1]; });
-      // the big chart on the phone: the values stand in the legend, nothing covers the curves
-      var above = card.fhthFill && (width < 600 || window.innerHeight < 500), legend = q(".fhth-legend", card);
-      var tell = function (id, text) { var b = qa("[data-series]", legend).filter(function (n) { return n.getAttribute("data-series") === id; })[0]; b = b && q("b", b); if (b) b.textContent = text === null ? b.getAttribute("data-now") : text; };
-      var hide = function () { svg.classList.remove("hot"); tip.classList.remove("on"); cur = -1; if (above) dots.forEach(function (d) { tell(d.s.id, null); }); };
+      var legend = q(".fhth-legend", card);
+      var hide = function () { svg.classList.remove("hot"); tip.classList.remove("on"); cur = -1; };
       var focus = function (i) {
         if (i < 0 || i >= xs.length) return;
         cur = i;
@@ -3194,9 +3196,8 @@
           while (a < z) { var m = (a + z + 1) >> 1; if (l[m][0] <= x) a = m; else z = m - 1; }
           var v = l.length && (l[a][0] <= x + 1) && !(l[a][5] <= x) ? l[a] : null;
           d.n.setAttribute("cx", v ? X(d.s.step ? x : midOf(v)) : -9); d.n.setAttribute("cy", v ? d.s.Y(v[1]) : -9);
-          if (!v) { if (above) tell(d.s.id, "–"); return; }
+          if (!v) return;
           var text = d.s.tell ? d.s.tell(v[2]) : show(v.length > 2 ? v[2] : valueOf(d.s, v[1]), d.s) + (d.s.unit && !d.s.words ? " " + d.s.unit : "");
-          if (above) { tell(d.s.id, text); return; }
           var row = tip.appendChild(el("div", {}));
           row.appendChild(el("i", { "class": "c-" + d.s.color }));
           row.appendChild(el("strong", {})).textContent = text;
@@ -3204,8 +3205,9 @@
         });
         svg.classList.add("hot"); tip.classList.add("on");
         var tw = tip.offsetWidth;
-        if (above) tip.style.left = Math.max(0, Math.min(width - tw, px - tw / 2)) + "px";
-        else tip.style.left = Math.max(0, Math.min(width - tw, px > width / 2 ? px - tw - 12 : px + 12)) + "px";
+        // several plots below each other can be scrolled, the values stay in sight
+        tip.style.top = host.scrollTop + "px";
+        tip.style.left = Math.max(0, Math.min(width - tw, lift ? px - tw / 2 : px > width / 2 ? px - tw - 12 : px + 12)) + "px";
       };
       var point = function (e) {
         if (!xs.length) return;
@@ -3235,7 +3237,7 @@
       host.appendChild(tip);
       legend.innerHTML = p.series.map(function (s) {
         var f = function (v) { return v === null || v === undefined || v === "" ? "" : s.words ? s.words(+v) : fmtNum(+v, 2); }, now = s.total || f(s.info.last), lo = f(s.info.min), hi = f(s.info.max);
-        return '<button type="button" data-series="' + esc(s.id) + '" aria-pressed="' + !off[s.id] + '" class="' + (off[s.id] ? "off" : "") + '"><i class="c-' + s.color + (s.bar || s.fill ? " box" : s.dot ? " dot" : "") + '"></i>' + esc(s.name) + (now || above ? ' <b data-now="' + esc(now) + '">' + esc(now) + "</b>" : "") +
+        return '<button type="button" data-series="' + esc(s.id) + '" aria-pressed="' + !off[s.id] + '" class="' + (off[s.id] ? "off" : "") + '"><i class="c-' + s.color + (s.bar || s.fill ? " box" : s.dot ? " dot" : "") + '"></i>' + esc(s.name) + (now ? " <b>" + esc(now) + "</b>" : "") +
           (lo && hi && !s.words && lo !== hi ? ' <small title="' + esc(t("plotRange")) + '">' + esc(lo) + " – " + esc(hi) + "</small>" : "") + "</button>" +
           (s.drop ? '<button type="button" class="drop" data-drop="' + esc(s.id) + '" title="' + esc(t("cmpDrop")) + '" aria-label="' + esc(t("cmpDrop") + ": " + s.name) + '">' + ic("x", "sm") + "</button>" : "");
       }).join("");
