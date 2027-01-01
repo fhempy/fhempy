@@ -91,6 +91,14 @@ def test_best():
     far = directory.station(entry(4, "Lake FM", "US", "http://a.example/3"))
     assert directory.best([far, *stations], "lake", "AT")["name"] == "Hitradio Lake"
     assert directory.best([], "lake") is None
+    # whole words before a longer word which begins the same
+    longer = directory.station(
+        entry(5, "Radio Northern City", "AT", "http://a.example/4")
+    )
+    whole = directory.station(
+        entry(6, "FM Radio North | HQ", "AT", "http://a.example/5")
+    )
+    assert directory.best([longer, whole], "Radio North", "AT") == whole
 
 
 @pytest.mark.asyncio

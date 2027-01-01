@@ -91,10 +91,16 @@ def unique(stations):
     return list(found.values())
 
 
+def _words(text):
+    words = "".join(c if c.isalnum() else " " for c in str(text).casefold())
+    return f" {' '.join(words.split())} "
+
+
 def best(stations, name, country=""):
-    """the station somebody means with name: the same name before names which
-    begin with it, before names which contain it; then the own country, then
-    the order of the list (popularity)"""
+    """the station somebody means with name: the same name, then names with
+    these whole words ("Radio Wien": ORF Radio Wien, not Radio Wiener
+    Neustadt), then names which begin with it or contain it; then the own
+    country, then the order of the list (popularity)"""
     wanted = plain(name)
 
     def rank(item):
@@ -102,14 +108,16 @@ def best(stations, name, country=""):
         found = plain(entry["name"])
         if found == wanted:
             match = 0
-        elif found.startswith(wanted):
+        elif _words(name) in _words(entry["name"]):
             match = 1
+        elif found.startswith(wanted):
+            match = 2
         else:
-            match = 2 if wanted in found else 3
+            match = 3 if wanted in found else 4
         foreign = bool(country) and entry.get("country") != country
         # a station of the own country which contains the name is meant rather
         # than one far away which begins with it ("Ö3": Hitradio Ö3)
-        return (match == 3, match != 0 and foreign, match, foreign, index)
+        return (match == 4, match != 0 and foreign, match, foreign, index)
 
     if not stations or not wanted:
         return None
