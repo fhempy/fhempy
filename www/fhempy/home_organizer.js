@@ -407,8 +407,10 @@ function fhempyRooms(device) {
     run([{ op: "move", devices: list, room: room }], room ? t("moved", { d: named(list), r: room }) : t("movedOut", { d: named(list) }));
   }
   function clearPicked() {
-    S.picked = {}; S.typed = ""; S.edit = "";
-    if (fresh) receive(fresh); else render();
+    steady(function () {
+      S.picked = {}; S.typed = ""; S.edit = "";
+      if (fresh) receive(fresh); else render();
+    });
   }
   function open(view, room) {
     S.view = view; S.room = room || ""; S.kind = ""; S.find = ""; S.last = "";
@@ -417,7 +419,7 @@ function fhempyRooms(device) {
     loadValues();
     // the start of the list, when the page is scrolled further down
     var top = root[0].getBoundingClientRect().top;
-    if (top < 0) window.scrollBy(0, top - 8);
+    if (top < 0) scroller().scrollBy(0, top - 8);
   }
   function suggested() {
     return data.unassigned.filter(function (d) { return d.suggestion && !S.wrong[d.id]; });
@@ -495,7 +497,7 @@ function fhempyRooms(device) {
       // nothing chosen: the rooms are one line above the list. Chosen: a sheet at the bottom
       "html .ho-side,html.fhth .ho-side{order:-1;position:static;max-height:none;border:0;background:transparent;padding:0}.ho-side .ho-rooms{display:flex;overflow-x:auto;padding-bottom:4px}.ho-side .ho-room{flex:0 0 auto;max-width:200px}.ho-st{margin-bottom:4px}" +
       "html .ho-side.sel,html.fhth .ho-side.sel{position:fixed;top:auto;left:0;right:0;bottom:0;z-index:36;max-height:50vh;background:var(--c-card);border-top:1px solid var(--c-line);border-radius:20px 20px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.22)}" +
-      ".ho-side.sel .ho-rooms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:5px}.ho-side.sel .ho-room{max-width:none}#fhempyRooms .ho-side.sel .ho-room{height:40px;padding:0 8px}.ho-side.sel .ho-room i{display:none}.ho-side.sel .ho-acts{grid-template-columns:1fr 1fr}#fhempyRooms.picking{padding-bottom:52vh}" +
+      ".ho-side.sel .ho-rooms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;gap:5px}.ho-side.sel .ho-room{max-width:none}#fhempyRooms .ho-side.sel .ho-room{height:40px;padding:0 8px}.ho-side.sel .ho-room i{display:none}.ho-side.sel .ho-acts{grid-template-columns:1fr 1fr}#fhempyRooms,html.fhth #fhempyRooms{padding-bottom:calc(12px + var(--ho-rest,0px))}#fhempyRooms.picking,html.fhth #fhempyRooms.picking{padding-bottom:52vh}.picking .ho-cols{padding-top:calc(12px + var(--ho-line,0px))}" +
       ".ho-toast{bottom:16px;width:max-content}html.fhth .ho-toast{bottom:calc(62px + env(safe-area-inset-bottom))}}" +
       "</style>");
   }
@@ -679,6 +681,8 @@ function fhempyRooms(device) {
     if (n) h += '<div class="ho-key">' + esc(t("keys")) + "</div>";
     else if (data.unassigned.length) h += '<div class="ho-key">' + esc(t("help")) + "</div>";
     var box = root.find(".ho-side"), top = box.scrollTop(), across = box.find(".ho-rooms").scrollLeft();
+    // the sheet leaves the place of the line with the rooms empty
+    if (n && !box.hasClass("sel")) { root[0].style.setProperty("--ho-line", box.outerHeight() + "px"); setRest(0); }
     box.toggleClass("sel", n > 0).html(h).scrollTop(top).find(".ho-rooms").scrollLeft(across);
     root.toggleClass("picking", n > 0);
   }
@@ -710,12 +714,46 @@ function fhempyRooms(device) {
     });
     return found;
   }
+  // The list doesn't move when devices are chosen and the sheet with the rooms
+  // opens or closes (on a phone the line with the rooms is gone meanwhile)
+  function steady(change) {
+    var tiles = root.find(".ho-list .ho-dev").get(), inView = function (box) {
+      var at = box.getBoundingClientRect();
+      return at.top >= 0 && at.top < window.innerHeight;
+    };
+    var tile = tiles.filter(function (box) { return $(box).attr("data-dev") === S.last && inView(box); })[0] || tiles.filter(inView)[0];
+    var id = tile && $(tile).attr("data-dev"), top = tile && tile.getBoundingClientRect().top;
+    change();
+    var now = id && tileOf(id);
+    if (!now) return;
+    var moved = function () { return Math.round(now.getBoundingClientRect().top - top); };
+    if (moved()) scroller().scrollBy(0, moved());
+    // the end of the page came closer: it keeps the room the sheet had
+    if (moved() > 0) { setRest(rest + moved()); scroller().scrollBy(0, moved()); }
+  }
+  // Fresh UI scrolls the body on a phone, not the window
+  function scroller() {
+    var scrolls = function (box) { return /auto|scroll/.test(getComputedStyle(box).overflowY); };
+    // overflow of the body counts for the window unless html has its own
+    return scrolls(document.body) && getComputedStyle(document.documentElement).overflowY !== "visible" ? document.body : document.scrollingElement;
+  }
+  var rest = 0;
+  function setRest(px) {
+    rest = Math.max(0, px);
+    root[0].style.setProperty("--ho-rest", rest + "px");
+  }
+  // not needed any more as soon as the user scrolls up
+  function dropRest() {
+    if (!rest) return;
+    var page = scroller();
+    setRest(Math.min(rest, page.scrollTop + page.clientHeight - page.scrollHeight + rest));
+  }
   function render() {
     var scrolled = root[0].getBoundingClientRect().top < 0, keep = scrolled ? anchor() : null;
     head(); asks(); tabs(); list(); side(); groups();
     if (keep) {
       var now = tileOf(keep.id);
-      if (now && !$(now).closest(".ho-sug").length) window.scrollBy(0, now.getBoundingClientRect().top - keep.top);
+      if (now && !$(now).closest(".ho-sug").length) scroller().scrollBy(0, now.getBoundingClientRect().top - keep.top);
     }
   }
   function tileOf(id) {
@@ -723,6 +761,9 @@ function fhempyRooms(device) {
   }
   // only the marks change, the tiles stay the same elements (drag, focus)
   function picksChanged() {
+    steady(showPicks);
+  }
+  function showPicks() {
     if (!pickedIds().length && fresh) { receive(fresh); return; }
     root.find(".ho-list .ho-dev").each(function () {
       var on = !!S.picked[$(this).attr("data-dev")];
@@ -755,7 +796,7 @@ function fhempyRooms(device) {
     var box = tileOf(id), sheet = root.find(".ho-side.sel")[0];
     if (box && sheet && getComputedStyle(sheet).position === "fixed") {
       var hidden = box.getBoundingClientRect().bottom + 8 - sheet.getBoundingClientRect().top;
-      if (hidden > 0) window.scrollBy({ top: hidden, behavior: "smooth" });
+      if (hidden > 0) scroller().scrollBy({ top: hidden, behavior: "smooth" });
     }
   }
 
@@ -851,6 +892,8 @@ function fhempyRooms(device) {
     root.on("dragleave", ".ho-room", function () { $(this).removeClass("over"); });
     root.on("drop", ".ho-room", function (e) { e.preventDefault(); if (pickedIds().length) assign($(this).attr("data-room")); });
     document.addEventListener("keydown", keys, true);
+    // true: also the body, which Fresh UI scrolls
+    document.addEventListener("scroll", dropRest, true);
     document.addEventListener("freshUiDevices", function (e) { if (document.contains(root[0])) iconsChanged(e.detail); });
     $(document).off(".fhempyRooms").on("visibilitychange.fhempyRooms", function () { if (document.contains(root[0])) { loadValues(); askChanged(); } });
   }
