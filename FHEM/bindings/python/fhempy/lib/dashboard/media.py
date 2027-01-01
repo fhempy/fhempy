@@ -7,11 +7,12 @@ Pure functions, no FHEM access.
 """
 
 import hashlib
+import json
 import re
 
 from ..matter_bridge import devices as kinds
 
-MEDIA_FHEMPY_TYPES = ("googlecast", "dlna_dmr", "bose_soundtouch")
+MEDIA_FHEMPY_TYPES = ("googlecast", "dlna_dmr", "bose_soundtouch", "radio")
 # modules whose state "online" means: reachable, but switched off
 ONLINE_IS_OFF = ("BOSEST", "bose_soundtouch")
 MEDIA_TYPES = (
@@ -30,13 +31,14 @@ MEDIA_GENERIC_TYPES = ("media", "speaker", "audio", "mediaplayer")
 TITLE_READINGS = ("mediaTitle", "media_title", "track", "currentTitle", "title")
 ARTIST_READINGS = ("mediaArtist", "media_artist", "artist", "currentArtist")
 ALBUM_READINGS = ("mediaAlbum", "media_album", "album", "currentAlbum")
-STATION_READINGS = ("stationName", "contentItemItemName", "currentSender")
+STATION_READINGS = ("stationName", "contentItemItemName", "currentSender", "station")
 ART_READINGS = (
     "mediaImageUrl",
     "media_image_url",
     "art",
     "currentAlbumArtURL",
     "cover",
+    "logo",
 )
 PLAY_READINGS = ("playStatus", "transportState", "state")
 PRESETS = 6
@@ -49,6 +51,7 @@ READINGS = (
     + ART_READINGS
     + PRESET_READINGS
     + ("playStatus", "transportState", "artStatus", "channel", "volume", "mute")
+    + ("favorite", "speaker", "tile")
 )
 
 NEXT_SETS = ("next", "nextTrack", "next_track", "skip", "forward")
@@ -80,6 +83,37 @@ def is_media(info):
     sets = kinds.set_names(info.get("sets"))
     plays = "playpause" in sets or {"play", "pause"} <= sets
     return plays and bool(sets & set(NEXT_SETS))
+
+
+def _tile(info):
+    """{favorites: [{n, name, logo}], speakers: [{name, label}]} of the fhempy
+    internet radio, empty for other players"""
+    if info.get("FHEMPYTYPE") != "radio":
+        return {}
+    try:
+        data = json.loads(_reading(info, "tile") or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def preset_url(info, number):
+    """address of the logo of a preset"""
+    for entry in _tile(info).get("favorites", []):
+        if str(entry.get("n")) == str(number):
+            url = str(entry.get("logo") or "")
+            return url if _URL.match(url) else None
+    return (info.get("preset_art") or {}).get(str(number))
+
+
+def speakers(info):
+    """where the radio can play"""
+    chosen = str(_reading(info, "speaker") or "").split(",")
+    return [
+        {"name": e["name"], "label": e.get("label") or e["name"], "on": e["name"] in chosen}
+        for e in _tile(info).get("speakers", [])
+        if e.get("name")
+    ]
 
 
 def _words(info):
@@ -139,8 +173,8 @@ def image_kind(url):
 
 def logo_url(info):
     """logo of the station that plays: seen while it played, else the logo
-    learned for the preset"""
-    if _off(info):
+    learned for the preset. The cover of the radio is the logo itself"""
+    if _off(info) or info.get("FHEMPYTYPE") == "radio":
         return None
     logo = info.get("station_logo")
     if logo:
@@ -157,6 +191,8 @@ def art_key(url):
 
 
 def channel(info):
+    if info.get("FHEMPYTYPE") == "radio":
+        return int(kinds.number(_reading(info, "favorite")) or 0) or None
     number = kinds.number(_reading(info, "channel"))
     if number is None or not 1 <= number <= PRESETS:
         return None
@@ -166,6 +202,13 @@ def channel(info):
 def presets(info):
     """the presets 1-6 of the device (BOSEST channel_01..06), with the
     logo learned while the preset played (info['preset_art'])"""
+    favorites = _tile(info).get("favorites", [])
+    if favorites:
+        return [
+            {"n": e["n"], "name": e["name"]}
+            | ({"art": art_key(url)} if (url := preset_url(info, e["n"])) else {})
+            for e in favorites
+        ]
     sets = kinds.set_names(info.get("sets"))
     if "channel" not in sets:
         return []
@@ -204,6 +247,7 @@ def state(info):
         "volume": kinds.number(_reading(info, "volume")),
         "muted": str(_reading(info, "mute") or "").lower() in ("on", "1", "true"),
         "channel": channel(info),
+        "speakers": speakers(info) or None,
     }
     if result["logo"] == result["art"]:
         result["logo"] = None
@@ -243,8 +287,16 @@ def _volume_command(sets, value):
     return [f"volume {int(max(0, min(100, round(number))))}"]
 
 
+def _speaker_command(info, value):
+    names = [s["name"] for s in speakers(info)]
+    return [f"speaker {value}"] if value in names else []
+
+
 def _preset_command(info, sets, value):
     number = kinds.number(value)
+    if number is not None and info.get("FHEMPYTYPE") == "radio":
+        known = any(p["n"] == number for p in presets(info))
+        return [f"favorite {int(number)}"] if known else []
     if number is None or not 1 <= number <= PRESETS:
         return []
     n = int(number)
@@ -262,6 +314,8 @@ def command(info, action, value=None):
         action = "pause" if _playing(info) else "play"
     if action == "play" and _off(info) and "on" in sets:
         return ["on"]
+    if action == "speaker":
+        return _speaker_command(info, value)
     if action == "volume":
         return _volume_command(sets, value)
     if action == "preset":

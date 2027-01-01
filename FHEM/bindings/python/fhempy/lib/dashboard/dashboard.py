@@ -3141,7 +3141,7 @@ class dashboard(generic.FhemModule):
         if preset == "logo":
             return media.logo_url(info)
         if preset:
-            return (info.get("preset_art") or {}).get(str(preset)[:2])
+            return media.preset_url(info, str(preset)[:2])
         return media.art_url(info)
 
     async def fetch_image(self, url):

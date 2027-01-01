@@ -37,7 +37,7 @@
 "tapHint":"Touchez l’icône pour allumer, la tuile pour les détails.","confirmTap":"Toucher encore","noReaction":"« {name} » n’a pas réagi.","failed":"« {name} » n’a pas fonctionné : {reason}","retry":"Réessayer",
 "inputsHint":"Valeurs de cette automatisation","inputSet":"Appliquer","inputRun":"Lancer",
 "fan":"Ventilateur","fanOff":"Arrêt","fanLow":"Faible","fanMedium":"Moyen","fanHigh":"Fort","pullToFan":"Glisser pour la vitesse",
-"playing":"Lecture","paused":"En pause","idle":"Prêt","nothingPlays":"Rien en lecture","volume":"Volume","presets":"Favoris","prevTrack":"Précédent","nextTrack":"Suivant","playPause":"Lecture ou pause",
+"playing":"Lecture","paused":"En pause","idle":"Prêt","nothingPlays":"Rien en lecture","volume":"Volume","playsOn":"Lecture sur","presets":"Favoris","prevTrack":"Précédent","nextTrack":"Suivant","playPause":"Lecture ou pause",
 "pullToDim":"Glisser pour varier","pullToMove":"Glisser pour déplacer","up":"Haut","down":"Bas","stop":"Stop","lock":"Verrouiller","unlock":"Déverrouiller","today":"Aujourd’hui",
 "peopleTitle":"Qui est à la maison ?","peopleHome":"À la maison","peopleAway":"Absent","arrived":"arrivé à {t}","left":"absent depuis {t}","atTime":"{t}","yesterdayAt":"hier {t}","dayAt":"{d}, {t}",
 "setTablet":"Cette tablette","setHome":"Toute la maison · toutes les tablettes","setNamePlace":"Nom, emplacement et pièce","setRooms":"Afficher et trier les pièces","setRoomsValue":"{n} sur {m} affichées","setKeepValue":"{n} appareils","setKeepNone":"aucun","setArrangeValue":"Attribuer les appareils aux pièces",

@@ -26,6 +26,8 @@
     "exclude_devices|Nicht berücksichtigen|Leave out||Geräte, durch Komma getrennt|Devices, separated by commas\n" +
     "rooms|Räume|Rooms||Durch Komma getrennt, leer: alle|Separated by commas, empty: all\n" +
     "exclude|Nie schalten|Never switch||Lampen, durch Komma getrennt|Lamps, separated by commas\n" +
+    "country|Land|Country||Dessen Sender stehen vorne, zum Beispiel AT, DE oder CH. Leer: das Land deines Browsers|Its stations come first, for example AT, DE or CH. Empty: the country of your browser\n" +
+    "own_speakers|Weitere Lautsprecher|More speakers||Gerät:Befehl mit $URL, durch Komma getrennt|Device:command with $URL, separated by commas\n" +
     "speaker|Lautsprecher|Speaker||Leer: der erste gefundene|Empty: the first one found\n" +
     "round_minutes|Dauer einer Runde|Length of a round|min\n" +
     "outdoor_sensor|Außensensor|Outdoor sensor||Leer: das Wettergerät|Empty: the weather device\n" +

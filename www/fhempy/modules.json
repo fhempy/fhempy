@@ -1762,5 +1762,15 @@
     "placeholder": "1"
    }
   ]
+ },
+ {
+  "id": "radio",
+  "title": "Internet radio",
+  "description": "Thousands of radio stations on your speakers, phone or browser: search, favorites, sleep timer and a tile in the dashboard",
+  "category": "media",
+  "name": "Radio",
+  "single": true,
+  "peer": false,
+  "icon": "📻"
  }
 ]

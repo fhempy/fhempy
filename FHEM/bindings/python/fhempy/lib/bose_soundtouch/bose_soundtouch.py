@@ -694,7 +694,8 @@ class bose_soundtouch(generic.FhemModule):
                     "<b>play_radio &lt;station&gt;</b><br>Plays an internet radio "
                     "station: a station name (searched on radio-browser.info, e.g. "
                     "<code>set &lt;name&gt; play_radio Radio Wien</code>), a stream "
-                    "URL or a TuneIn id like s24896."
+                    "URL (optionally followed by the name to show) or a TuneIn id "
+                    "like s24896."
                 ),
             },
             "save_preset": {
@@ -1077,9 +1078,13 @@ class bose_soundtouch(generic.FhemModule):
         station = station.strip()
         if cloud.TUNEIN_ID.match(station):
             return cloud.tunein_item(station)
-        if station.startswith(HTTP_PREFIXES):
-            name = urlsplit(station).hostname or "Radio"
-            return cloud.stream_item(name, station)
+        words = station.split()
+        address = next((w for w in words if w.startswith(HTTP_PREFIXES)), None)
+        if address:
+            # FHEM moves an address with "=" behind the name of the station
+            name = " ".join(w for w in words if w != address)[:60]
+            name = name or urlsplit(address).hostname or "Radio"
+            return cloud.stream_item(name, address)
         url = "https://all.api.radio-browser.info/json/stations/search"
         query = {
             "name": station,

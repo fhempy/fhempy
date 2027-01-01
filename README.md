@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>A modern look, 104 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
+  <b>A modern look, 105 ready-to-use integrations, more than 680 from Home Assistant and smart helpers for <a href="https://fhem.de">FHEM</a>.<br>Installed with one line, no Python knowledge needed.</b>
 </p>
 
 <p align="center">
@@ -246,7 +246,7 @@ Click a category to see its modules. Each module's README explains its options, 
 </details>
 
 <details>
-<summary><b>🎵 Media</b> (6)</summary>
+<summary><b>🎵 Media</b> (7)</summary>
 
 |Module | Description|
 |-------|------------|
@@ -255,6 +255,7 @@ Click a category to see its modules. Each module's README explains its options, 
 |[googlecast](FHEM/bindings/python/fhempy/lib/googlecast/README.md)|Control Cast devices and stream Spotify|
 |[google_translate_tts](FHEM/bindings/python/fhempy/lib/google_translate_tts/README.md)|Online text to speech with Google Translate (no account) for Cast speakers, Bose SoundTouch and the voice assistant|
 |[piper](FHEM/bindings/python/fhempy/lib/piper/README.md)|Local text to speech without cloud: natural voices for Cast speakers, Bose SoundTouch and the voice assistant|
+|[radio](FHEM/bindings/python/fhempy/lib/radio/README.md)|Internet radio: thousands of stations on Cast, Bose, Sonos, DLNA and other speakers or in the browser, with favorites, sleep timer and dashboard tile|
 |[spotify](FHEM/bindings/python/fhempy/lib/spotify/README.md)|Control Spotify Connect and use FHEM as Spotify Connect player|
 
 </details>

@@ -37,7 +37,7 @@
 "tapHint":"Tik op het pictogram om te schakelen, op de tegel voor details.","confirmTap":"Nogmaals tikken","noReaction":"„{name}” reageerde niet.","failed":"„{name}” werkte niet: {reason}","retry":"Opnieuw proberen",
 "inputsHint":"Waarden van deze automatisering","inputSet":"Toepassen","inputRun":"Uitvoeren",
 "fan":"Ventilator","fanOff":"Uit","fanLow":"Laag","fanMedium":"Midden","fanHigh":"Hoog","pullToFan":"Sleep voor de snelheid",
-"playing":"Speelt","paused":"Gepauzeerd","idle":"Gereed","nothingPlays":"Er speelt niets","volume":"Volume","presets":"Favorieten","prevTrack":"Vorige","nextTrack":"Volgende","playPause":"Afspelen of pauzeren",
+"playing":"Speelt","paused":"Gepauzeerd","idle":"Gereed","nothingPlays":"Er speelt niets","volume":"Volume","playsOn":"Speelt op","presets":"Favorieten","prevTrack":"Vorige","nextTrack":"Volgende","playPause":"Afspelen of pauzeren",
 "pullToDim":"Sleep om te dimmen","pullToMove":"Sleep om te bewegen","up":"Omhoog","down":"Omlaag","stop":"Stop","lock":"Op slot","unlock":"Openen","today":"Vandaag",
 "peopleTitle":"Wie is er thuis?","peopleHome":"Thuis","peopleAway":"Weg","arrived":"gekomen {t}","left":"weg sinds {t}","atTime":"{t}","yesterdayAt":"gisteren {t}","dayAt":"{d}, {t}",
 "setTablet":"Deze tablet","setHome":"Hele huis · alle tablets","setNamePlace":"Naam, plek en kamer","setRooms":"Kamers tonen en sorteren","setRoomsValue":"{n} van {m} getoond","setKeepValue":"{n} apparaten","setKeepNone":"geen","setArrangeValue":"Apparaten aan kamers toewijzen",
