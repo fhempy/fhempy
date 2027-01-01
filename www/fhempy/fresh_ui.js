@@ -1389,6 +1389,7 @@
     return /^(open|opened|tilted|offen|gekippt|on|true|1)/i.test(v || w || stateOf(dev));
   }
   function roomIcon(name) {
+    if (isHomePage(name)) return PAGES[pageOf(name).fhempy];
     var n = String(name).toLowerCase();
     var map = [[/wohn|living|lounge/, "sofa"], [/küche|kueche|kitchen/, "cooking-pot"], [/schlaf|bed/, "bed-double"],
       [/bad|wc|bath|toilet/, "bath"], [/büro|buero|office|arbeit/, "briefcase"], [/garten|garden|terrass|balkon|außen|aussen|outdoor/, "trees"],
@@ -1651,7 +1652,10 @@
     var names = S.byRoom[room] || [], d = names.length === 1 && S.devices[names[0]];
     return d && d.type === "fhempy" && PAGES[d.fhempy] ? d : null;
   }
-  function pageRooms() { return S.rooms.filter(function (r) { var d = pageOf(r.name); return d && Mode.sees(d); }); }
+  /* the radio is a device of the home: its page stands among the rooms, only
+     the pages which look after FHEM stand under System */
+  function isHomePage(room) { var d = pageOf(room); return !!d && d.fhempy === "radio"; }
+  function pageRooms() { return S.rooms.filter(function (r) { var d = pageOf(r.name); return d && !isHomePage(r.name) && Mode.sees(d); }); }
   /* the pages stand under System, a long press moves them up to Start and
      Favorites (reading .settings, so the same on phone and laptop) */
   function pageList(up) {
@@ -2399,7 +2403,7 @@
   }
   function devsOf(room) { return (S.byRoom[room] || []).map(function (n) { return S.devices[n]; }).filter(function (d) { return d && Mode.sees(d); }); }
   function roomFacts(room) { return S.facts[room] || (S.facts[room] = factsOf(devsOf(room))); }
-  function homeRooms() { return S.rooms.filter(function (r) { return !isTechnical(r.name) && !pageOf(r.name) && (!S.simple || !S.list || devsOf(r.name).length > 0); }); }
+  function homeRooms() { return S.rooms.filter(function (r) { return (isHomePage(r.name) || !isTechnical(r.name) && !pageOf(r.name)) && (!S.simple || !S.list || devsOf(r.name).length > 0); }); }
   function techRooms() { return S.simple ? [] : S.rooms.filter(function (r) { return isTechnical(r.name) && !pageOf(r.name); }); }
   function homeDevs(rooms) {
     var seen = {}, out = [];
@@ -4811,7 +4815,7 @@
     // drawn again (new devices, new names): a page that runs stays as it is
     var same = app && qa(".fhth-page", app).filter(function (n) { return n.getAttribute("data-dev") === dev.name; })[0];
     var gear = '<a class="fhth-iconbtn fhth-pro" title="' + esc(t("settings")) + '" aria-label="' + esc(t("settings")) + '" href="' + esc(setupUrl(dev.name)) + '">' + ic("settings", "sm") + "</a>";
-    var box = mount({ wide: true, page: same, tab: S.pages.indexOf(dev.name) >= 0 ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }) + gear, phoneTitle: label, title: label, beforeContent: roomChips(S.room),
+    var box = mount({ wide: true, page: same, tab: isHomePage(S.room) || S.pages.indexOf(dev.name) >= 0 ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }) + gear, phoneTitle: label, title: label, beforeContent: roomChips(S.room),
       phoneExtra: Net.html() + '<span class="sp"></span>' + gear });
     var node = content && S.pageNode, page = same || el("div", { "class": "fhth-page", "data-dev": dev.name });
     box.appendChild(page);
@@ -4875,7 +4879,7 @@
     var room = S.room, visit = S.visit;
     var label = (S.rooms.filter(function (r) { return r.name === room; })[0] || {}).label || room;
     var asPage = pageOf(room);
-    if (asPage && S.early) { S.view = "page"; mount({ wide: true, page: true, tab: "more", crumbs: crumbs({ icon: PAGES[asPage.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(room) }); return; }
+    if (asPage && S.early) { S.view = "page"; mount({ wide: true, page: true, tab: isHomePage(room) ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[asPage.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(room) }); return; }
     if (asPage && (!content || S.pageNode)) { renderPage(asPage, label, content); return; }
     var rows = content ? classicRows(content) : {}, flag = roomFlag(room);
     var pageEnd = content ? pageEndParts(content) : { parts: {}, order: [], zoom: null };

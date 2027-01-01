@@ -75,38 +75,45 @@ def _first(names, sets):
     return next((name for name in names if name in sets), "")
 
 
+def _problem(readings, bose):
+    if gone(readings):
+        return "offline"
+    if bose and readings.get("cloud", "fhempy") != "fhempy":
+        return "setup"
+    return ""
+
+
+def _speaker(name, info, own):
+    """the device as Speaker, None if it can't play a stream"""
+    attrs = info.get("attrs") or {}
+    if str(attrs.get("disable") or "") == "1":
+        return None
+    sets = kinds.set_names(info.get("sets"))
+    play = own.get(name) or _play_command(info, sets)
+    if not play:
+        return None
+    bose = info.get("FHEMPYTYPE") == "bose_soundtouch"
+    readings = dict(info.get("readings") or {})
+    room = directory.clean(str(attrs.get("room") or "").split(",")[0])
+    return Speaker(
+        name=name,
+        label=directory.clean(attrs.get("alias") or name),
+        room="" if room in ("fhempy", "hidden") else room,
+        play=play,
+        stop=_first(STOP_BOSE if bose else STOP, sets),
+        volume=_first(VOLUME, sets),
+        tells_address=info.get("FHEMPYTYPE") == "googlecast",
+        readings=readings,
+        problem=_problem(readings, bose),
+    )
+
+
 def find(infos, own=None):
     """{name: Speaker} of all devices of the catalog which can play a stream"""
-    own = own or {}
-    found = {}
-    for name, info in infos.items():
-        attrs = info.get("attrs") or {}
-        if str(attrs.get("disable") or "") == "1":
-            continue
-        sets = kinds.set_names(info.get("sets"))
-        play = own.get(name) or _play_command(info, sets)
-        if not play:
-            continue
-        bose = info.get("FHEMPYTYPE") == "bose_soundtouch"
-        readings = dict(info.get("readings") or {})
-        speaker = Speaker(
-            name=name,
-            label=directory.clean(attrs.get("alias") or name),
-            room=directory.clean(str(attrs.get("room") or "").split(",")[0]),
-            play=play,
-            stop=_first(STOP_BOSE if bose else STOP, sets),
-            volume=_first(VOLUME, sets),
-            tells_address=info.get("FHEMPYTYPE") == "googlecast",
-            readings=readings,
-        )
-        if speaker.room in ("fhempy", "hidden"):
-            speaker.room = ""
-        if gone(readings):
-            speaker.problem = "offline"
-        elif bose and readings.get("cloud", "fhempy") != "fhempy":
-            speaker.problem = "setup"
-        found[name] = speaker
-    return dict(sorted(found.items(), key=lambda e: (e[1].label.casefold(), e[0])))
+    found = [_speaker(name, info, own or {}) for name, info in infos.items()]
+    usable = [s for s in found if s is not None]
+    usable.sort(key=lambda s: (s.label.casefold(), s.name))
+    return {s.name: s for s in usable}
 
 
 def gone(readings):

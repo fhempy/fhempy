@@ -50,6 +50,23 @@ CONNECTING = "connecting"
 PLAYING = "playing"
 
 
+# of the page (action of set apply)
+CHANGES = (
+    "play",
+    "heard",
+    "stop",
+    "step",
+    "loudness",
+    "speakers",
+    "sleep",
+    "add",
+    "remove",
+    "order",
+    "own",
+    "country",
+)
+
+
 class RadioError(Exception):
     """code: text of the page, the message itself is for FHEM"""
 
@@ -64,6 +81,11 @@ def option(name):
     return "_".join(name.replace(",", " ").replace(":", " ").split())
 
 
+def id_of(url):
+    """the same address is the same station"""
+    return "url-" + uuid.uuid5(uuid.NAMESPACE_URL, url).hex[:12]
+
+
 def valid_station(entry):
     """station of the page or the file, None if something is wrong with it"""
     if not isinstance(entry, dict):
@@ -76,7 +98,7 @@ def valid_station(entry):
     tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
     bitrate = entry.get("bitrate")
     return {
-        "id": str(entry.get("id") or "")[:40] or f"own-{uuid.uuid4().hex[:12]}",
+        "id": str(entry.get("id") or "")[:40] or id_of(url),
         "name": name,
         "url": url,
         "logo": logo if directory.valid_url(logo) else "",
@@ -486,29 +508,23 @@ class radio(generic.FhemModule):
         error = await fhem.run_command(self.hash, cmd)
         return directory.clean(error, 200) if error else ""
 
+    def _find_speaker(self, text):
+        """name of the device for a name or alias"""
+        if text in self.speakers:
+            return text
+        wanted = directory.plain(text)
+        for speaker in self.speakers.values():
+            names = (directory.plain(speaker.name), directory.plain(speaker.label))
+            if wanted in names:
+                return speaker.name
+        raise RadioError("unknown_speaker", f"No speaker {text}", text)
+
     def find_speaker_names(self, text):
-        """names of the devices for 'Bath,Living room' (name or alias)"""
-        result = []
-        for part in str(text).split(","):
-            wanted = directory.plain(part)
-            if not wanted:
-                continue
-            name = part.strip() if part.strip() in self.speakers else ""
-            for speaker in self.speakers.values():
-                if name:
-                    break
-                if wanted in (
-                    directory.plain(speaker.name),
-                    directory.plain(speaker.label),
-                ):
-                    name = speaker.name
-            if not name:
-                raise RadioError("unknown_speaker", f"No speaker {part.strip()}", part)
-            if name not in result:
-                result.append(name)
-        if not result:
+        """names of the devices for 'Bath,Living room'"""
+        parts = [p.strip() for p in str(text).split(",") if directory.plain(p)]
+        if not parts:
             raise RadioError("no_speaker", "No speaker given")
-        return result
+        return list(dict.fromkeys(self._find_speaker(p) for p in parts))
 
     async def wanted_speakers(self, text):
         try:
@@ -570,7 +586,7 @@ class radio(generic.FhemModule):
     async def _start_speakers(self, names, volume):
         """returns the last problem, speakers with one aren't active anymore"""
         problem = None
-        for name in list(names):
+        for name in names:
             speaker = self.speakers[name]
             if volume is not None and speaker.volume:
                 await self.command(name, f"{speaker.volume} {volume}")
@@ -712,7 +728,7 @@ class radio(generic.FhemModule):
             host = text.split("/")[2].split("@")[-1].split(":")[0]
             return valid_station(
                 {
-                    "id": "url-" + uuid.uuid5(uuid.NAMESPACE_URL, text).hex[:12],
+                    "id": id_of(text),
                     "url": text,
                     "name": host,
                 }
@@ -1105,44 +1121,54 @@ class radio(generic.FhemModule):
 
     async def change(self, data):
         """one change of the page"""
-        action = data.get("action")
-        if action == "play":
-            station = self._station_of_page(data) if data.get("id") else None
-            await self.play(station or await self.station_for(""))
-        elif action == "heard":
-            # played in the browser
-            station = self._station_of_page(data)
-            self._remember(station)
-            await self.save()
-            self.create_async_task(self.directory.clicked(station["id"]))
-        elif action == "stop":
-            await self.stop()
-        elif action == "step":
-            await self._step(1 if data.get("step") == 1 else -1)
-        elif action == "volume":
-            await self.change_volume(int(data.get("volume")))
-        elif action == "speakers":
-            names = [str(n) for n in data.get("names") or []]
-            await self.choose_speakers(names or self.selected)
-        elif action == "sleep":
-            await self.sleep_in(self.minutes_of(data.get("minutes")))
-        elif action == "add":
-            await self.add_favorite(self._station_of_page(data))
-        elif action == "remove":
-            await self.remove_favorite({"id": str(data.get("id"))})
-        elif action == "order":
-            order = {str(n): i for i, n in enumerate(data.get("ids") or [])}
-            self.favorites.sort(key=lambda s: order.get(s["id"], len(order)))
-            await self.favorites_changed()
-        elif action == "own":
-            await self._own_station(data)
-        elif action == "country":
-            self.country = directory.clean(data.get("country"), 2).upper()
-            await self.save()
-        else:
+        change = getattr(self, f"change_{data.get('action')}", None)
+        if data.get("action") not in CHANGES or change is None:
             raise ValueError("unknown action")
+        await change(data)
 
-    async def _own_station(self, data):
+    async def change_play(self, data):
+        station = self._station_of_page(data) if data.get("id") else None
+        await self.play(station or await self.station_for(""))
+
+    async def change_heard(self, data):
+        """played in the browser"""
+        station = self._station_of_page(data)
+        self._remember(station)
+        await self.save()
+        self.create_async_task(self.directory.clicked(station["id"]))
+
+    async def change_stop(self, data):
+        await self.stop()
+
+    async def change_step(self, data):
+        await self._step(1 if data.get("step") == 1 else -1)
+
+    async def change_loudness(self, data):
+        await self.change_volume(int(data.get("volume")))
+
+    async def change_speakers(self, data):
+        names = [str(n) for n in data.get("names") or []]
+        await self.choose_speakers(names or self.selected)
+
+    async def change_sleep(self, data):
+        await self.sleep_in(self.minutes_of(data.get("minutes")))
+
+    async def change_add(self, data):
+        await self.add_favorite(self._station_of_page(data))
+
+    async def change_remove(self, data):
+        await self.remove_favorite({"id": str(data.get("id"))})
+
+    async def change_order(self, data):
+        order = {str(n): i for i, n in enumerate(data.get("ids") or [])}
+        self.favorites.sort(key=lambda s: order.get(s["id"], len(order)))
+        await self.favorites_changed()
+
+    async def change_country(self, data):
+        self.country = directory.clean(data.get("country"), 2).upper()
+        await self.save()
+
+    async def change_own(self, data):
         station = valid_station(
             {k: data.get(k) for k in ("name", "url", "logo")} | {"id": ""}
         )
@@ -1150,7 +1176,7 @@ class radio(generic.FhemModule):
             raise RadioError("bad_url", "A name and an http(s) address are needed")
         await self.add_favorite(station)
 
-    async def get_reply(self, hash, params):
+    def get_reply(self, hash, params):
         rid = params.get("rid", "")
         if rid not in self._replies:
             return dumps({"pending": True})

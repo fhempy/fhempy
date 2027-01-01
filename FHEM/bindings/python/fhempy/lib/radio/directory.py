@@ -162,7 +162,7 @@ class Directory:
         if not self._servers:
             await self._find_servers()
         error = None
-        for server in list(self._servers[:3]):
+        for server in self._servers[:3]:
             try:
                 answer = await self._ask(server, path, params)
             except asyncio.CancelledError:

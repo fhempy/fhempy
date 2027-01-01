@@ -15,7 +15,6 @@ MAX_PLAYLIST = 64 * 1024
 # the first block can be empty
 BLOCKS = 2
 TITLE = re.compile(r"StreamTitle='(.*?)';(?:\s*Stream|\s*$|\0)", re.DOTALL)
-ADDRESS = re.compile(r"^(?:File\d+\s*=\s*)?(https?://\S+|[^#\[\s=]+\.\w+\S*)$", re.I)
 
 
 def split_title(text, station=""):
@@ -65,6 +64,18 @@ def is_playlist(url):
     return urlsplit(url).path.lower().endswith((".m3u", ".pls"))
 
 
+def _address(line):
+    """address in a line of a playlist (.pls: File1=...), empty if none"""
+    line = line.strip()
+    key, sep, value = line.partition("=")
+    if sep and key.strip().lower().startswith("file"):
+        line = value.strip()
+    if line.lower().startswith(("http://", "https://")):
+        return line
+    relative = "." in line and not line.startswith(("#", "[")) and "=" not in line
+    return line if relative else ""
+
+
 async def resolve(session, url):
     """the stream of a playlist address, other addresses stay as they are"""
     if not is_playlist(url):
@@ -79,9 +90,9 @@ async def resolve(session, url):
             if len(raw) > MAX_PLAYLIST:
                 break
     for line in raw.decode("utf-8", "replace").splitlines():
-        found = ADDRESS.match(line.strip())
+        found = _address(line)
         if found:
-            stream = urljoin(url, found.group(1))
+            stream = urljoin(url, found)
             if directory.valid_url(stream):
                 return stream
     return url

@@ -1,6 +1,23 @@
 /* Page of the internet radio (fhempy radio): what plays and where, favorites,
    search. Speakers are played by fhempy, "this device" by the browser itself. */
 /* global fhempyPageApi, $, FW_root, FW_widgets, MediaMetadata */
+var fhempyRadioText = {
+  fill: function (text, x) { return text.replace("{x}", function () { return x; }); },
+  initials: function (name) {
+    var words = name.replace(/[^\p{L}\p{N} ]+/gu, " ").trim().split(/\s+/);
+    return (words.length > 1 ? words[0].charAt(0) + words[1].charAt(0) : name.slice(0, 2)).toUpperCase();
+  },
+  // every station has its own color, also without a logo
+  hue: function (name) {
+    return Array.from(name).reduce(function (sum, c) { return (sum * 31 + c.codePointAt(0)) % 360; }, 0);
+  },
+  // base64url of UTF-8
+  encode: function (obj) {
+    var bytes = Array.from(new TextEncoder().encode(JSON.stringify(obj)), function (b) { return String.fromCodePoint(b); });
+    return btoa(bytes.join("")).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  },
+  bars: '<span class="ra-bars" aria-hidden="true"><i></i><i></i><i></i></span>'
+};
 function fhempyRadio(device) {
   "use strict";
   // every text as [German, English]
@@ -65,10 +82,10 @@ function fhempyRadio(device) {
   P.step = step;
 
   // --- small helpers ---
+  var fill = fhempyRadioText.fill, initials = fhempyRadioText.initials, hue = fhempyRadioText.hue, encode = fhempyRadioText.encode, BARS = fhempyRadioText.bars;
   function pick(entry) { return api.lang === "DE" ? entry[0] : entry[1]; }
   function t(key, sub) { var e = TEXTS[key]; return pick(sub === undefined ? e : e[sub]); }
-  function fill(text, x) { return text.replace("{x}", function () { return x; }); }
-  function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html().replace(/"/g, "&quot;"); }
+  function esc(v) { return $("<div>").text(v === undefined || v === null ? "" : String(v)).html().replaceAll('"', "&quot;"); }
   function icon(name) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + PATHS[name] + '"/></svg>'; }
   // private browsing may forbid localStorage
   function stored(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
@@ -79,23 +96,18 @@ function fhempyRadio(device) {
     return TEXTS.errors[problem.code] ? fill(t("errors", problem.code), problem.name || "") : problem.text;
   }
   function current() { return here() ? P.station || S.station : S.station; }
-  function stateNow() { return here() ? P.state : busy && busy !== "stop" ? "connecting" : S.state; }
+  function stateNow() { if (here()) return P.state;
+    return busy && busy !== "stop" ? "connecting" : S.state;
+  }
   function isFavorite(id) { return S.favorites.some(function (s) { return s.id === id; }); }
   function byId(id) {
-    return S.favorites.concat(S.recent, found ? found.list : [], S.station ? [S.station] : [], P.station ? [P.station] : []).filter(function (s) { return s.id === id; })[0];
+    return S.favorites.concat(S.recent, found ? found.list : [], S.station ? [S.station] : [], P.station ? [P.station] : []).find(function (s) { return s.id === id; });
   }
-  function initials(name) {
-    var words = name.replace(/[^\p{L}\p{N} ]+/gu, " ").trim().split(/\s+/);
-    return (words.length > 1 ? words[0].charAt(0) + words[1].charAt(0) : name.slice(0, 2)).toUpperCase();
-  }
-  // every station has its own color, also without a logo
-  function hue(name) { var h = 0; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360; return h; }
   function logo(s) {
     return '<span class="ra-logo" style="--h:' + hue(s.name) + '"><b>' + esc(initials(s.name)) + "</b>" + (s.logo ? '<img src="' + esc(s.logo) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") + "</span>";
   }
   function button(act, id, sign, label, cls) { return '<button type="button" class="ra-ib ' + (cls || "") + '" data-ra="' + act + '" data-id="' + esc(id) + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + icon(sign) + "</button>"; }
   function heart(s) { var on = isFavorite(s.id); return button(on ? "unlike" : "like", s.id, on ? "heart" : "heartline", t(on ? "unlike" : "like"), "ra-heart" + (on ? " on" : "")); }
-  function bars() { return '<span class="ra-bars" aria-hidden="true"><i></i><i></i><i></i></span>'; }
   function put(name, html) { if (parts[name] !== html) { parts[name] = html; root.find(".ra-" + name).html(html); } }
 
   // --- the player of the browser ---
@@ -128,7 +140,7 @@ function fhempyRadio(device) {
     // a stream goes on: after a pause of the system it starts again live
     audio.addEventListener("pause", function () { if (p.state === "playing" && !audio.ended) p.stop(); });
     function failed() {
-      var insecure = window.location.protocol === "https:" && /^http:/.test(p.station.url);
+      var insecure = window.location.protocol === "https:" && p.station.url.startsWith("http:");
       p.stop(); p.problem = { code: insecure ? "insecure" : "here" }; p.changed();
     }
     p = {
@@ -140,7 +152,7 @@ function fhempyRadio(device) {
         audio.src = window.location.protocol === "https:" ? station.url.replace(/^http:/, "https:") : station.url;
         set("connecting");
         var started = audio.play();
-        if (started) started.catch(function (e) { if (p.station === station && p.state !== "off" && e.name !== "AbortError") failed(); });
+        if (started !== undefined) started.catch(function (e) { if (p.station === station && p.state !== "off" && e.name !== "AbortError") failed(); });
         if (!watch) watch = setInterval(mini, 700);
       },
       stop: function () {
@@ -150,7 +162,10 @@ function fhempyRadio(device) {
         audio.pause(); audio.removeAttribute("src"); audio.load();
         clearInterval(watch); watch = null; mini();
       },
-      volume: function (v) { if (v !== undefined) audio.volume = v / 100; return Math.round(audio.volume * 100); },
+      volume: function (v) {
+        if (v !== undefined) audio.volume = v / 100;
+        return Math.round(audio.volume * 100);
+      },
       sleep: function (minutes) {
         clearTimeout(sleeper);
         p.sleepUntil = minutes ? Date.now() / 1000 + minutes * 60 : 0;
@@ -206,22 +221,33 @@ function fhempyRadio(device) {
   }
 
   // --- drawing ---
+  function emptyCard() {
+    return '<div class="ra-now" style="--h:210"><span class="ra-logo" style="--h:210"><b style="font-size:0">' + icon("speaker") + '</b></span><div class="ra-info"><div class="ra-name">' + esc(t("nothing")) + '</div><div class="ra-song">' + esc(t("nothingHelp")) + "</div></div>" + where() + "</div>";
+  }
+  var STATE_TEXTS = { playing: "live", connecting: "connecting", off: "stopped" };
+  function infoHtml(s, state) {
+    var song = here() ? P : S, title = "", artist = "", live = state === "playing";
+    if (state !== "off") { title = song.title; artist = song.artist; }
+    var below = artist || (title ? "" : s.tags.join(" · "));
+    return '<div class="ra-live' + (live ? " on" : "") + '">' + (live ? BARS : "") + esc(t(STATE_TEXTS[state])) + '</div><div class="ra-name">' + esc(s.name) + '</div><div class="ra-song">' + (title ? "<b>" + esc(title) + "</b>" : "") + esc(below) + "</div>";
+  }
+  function keysHtml(s, state) {
+    var on = state !== "off", main = on ? "stop" : "play", step = S.favorites.length > 1 || (S.favorites.length && !isFavorite(s.id)) ? "" : "none";
+    return '<div class="ra-keys">' + button("prev", "", "prev", t("prev"), step) + button(main, s.id, main, t(main), "ra-big" + (state === "connecting" ? " wait" : "")) + button("next", "", "next", t("next"), step) + heart(s) + "</div>";
+  }
+  function volumeHtml() {
+    var volume = here() ? P.volume() : S.volume;
+    if (!here() && !S.speakers.some(function (p) { return p.on && p.volume; })) return "";
+    return '<label class="ra-vol" title="' + esc(t("volume")) + '">' + icon("volume") + '<input type="range" min="0" max="100" value="' + (volume || 0) + '" aria-label="' + esc(t("volume")) + '"><output>' + (volume === null ? "–" : volume) + "</output></label>";
+  }
+  function stationCard(s, state) {
+    return '<div class="ra-now" style="--h:' + hue(s.name) + '">' + logo(s) + '<div class="ra-info">' + infoHtml(s, state) + (phone() ? '</div><div class="ra-ctl">' : "") + keysHtml(s, state) + '<div class="ra-line">' + volumeHtml() + (state === "off" ? "" : sleepSelect()) + "</div></div>" + where() + "</div>";
+  }
   function drawPlayer() {
-    var s = current(), state = stateNow(), on = state !== "off", song = here() ? P : S, h = "";
-    if (!s) {
-      h = '<div class="ra-now" style="--h:210"><span class="ra-logo" style="--h:210">' + '<b style="font-size:0">' + icon("speaker") + '</b></span><div class="ra-info"><div class="ra-name">' + esc(t("nothing")) + '</div><div class="ra-song">' + esc(t("nothingHelp")) + "</div></div>" + where() + "</div>";
-    } else {
-      var title = on ? song.title : "", artist = on ? song.artist : "", several = S.favorites.length > 1 || (S.favorites.length && !isFavorite(s.id));
-      var volume = here() ? P.volume() : S.volume, canVolume = here() || S.speakers.some(function (p) { return p.on && p.volume; });
-      h = '<div class="ra-now" style="--h:' + hue(s.name) + '">' + logo(s) + '<div class="ra-info"><div class="ra-live ' + (state === "playing" ? "on" : "") + '">' + (state === "playing" ? bars() : "") + esc(t(state === "playing" ? "live" : on ? "connecting" : "stopped")) + "</div>" +
-        '<div class="ra-name">' + esc(s.name) + '</div><div class="ra-song">' + (title ? "<b>" + esc(title) + "</b>" : "") + esc(artist || (title ? "" : s.tags.join(" · "))) + "</div>" + (phone() ? "</div><div class=\"ra-ctl\">" : "") +
-        '<div class="ra-keys">' + button("prev", "", "prev", t("prev"), several ? "" : "none") + button(on ? "stop" : "play", s.id, on ? "stop" : "play", t(on ? "stop" : "play"), "ra-big" + (state === "connecting" ? " wait" : "")) + button("next", "", "next", t("next"), several ? "" : "none") + heart(s) + "</div>" +
-        '<div class="ra-line">' + (canVolume ? '<label class="ra-vol" title="' + esc(t("volume")) + '">' + icon("volume") + '<input type="range" min="0" max="100" value="' + (volume || 0) + '" aria-label="' + esc(t("volume")) + '"><output>' + (volume === null ? "–" : volume) + "</output></label>" : "") + (on ? sleepSelect() : "") + "</div></div>" + where() + "</div>";
-    }
-    var text = message || errorText(here() ? P.problem : S.problem);
     // not under the finger
     if (root[0].querySelector(".ra-vol input:active")) return;
-    put("player", h + (text ? '<div class="ra-msg" role="alert">' + esc(text) + "</div>" : ""));
+    var s = current(), text = message || errorText(here() ? P.problem : S.problem);
+    put("player", (s ? stationCard(s, stateNow()) : emptyCard()) + (text ? '<div class="ra-msg" role="alert">' + esc(text) + "</div>" : ""));
     root.find(".ra-keys .none").prop("disabled", true);
   }
   function phone() { return window.matchMedia("(max-width:600px)").matches; }
@@ -245,12 +271,12 @@ function fhempyRadio(device) {
   function playsNow(s) { var c = current(); return Boolean(c) && c.id === s.id && stateNow() !== "off"; }
   function tile(s, index, arrange) {
     var on = playsNow(s);
-    return '<div class="ra-tile' + (on ? " on" : "") + '"><button type="button" class="ra-open" data-ra="tap" data-id="' + esc(s.id) + '" aria-label="' + esc(s.name) + '">' + logo(s) + '<span class="ra-label">' + esc(s.name) + "</span>" + (on ? bars() : "") + "</button>" +
+    return '<div class="ra-tile' + (on ? " on" : "") + '"><button type="button" class="ra-open" data-ra="tap" data-id="' + esc(s.id) + '" aria-label="' + esc(s.name) + '">' + logo(s) + '<span class="ra-label">' + esc(s.name) + "</span>" + (on ? BARS : "") + "</button>" +
       (arrange ? '<div class="ra-move">' + button("left", s.id, "left", t("left"), index ? "" : "none") + button("unlike", s.id, "close", t("unlike")) + button("right", s.id, "right", t("right"), index < S.favorites.length - 1 ? "" : "none") + "</div>" : "") + "</div>";
   }
   function row(s) {
     var on = playsNow(s), facts = [s.country && query.country !== s.country ? countryName(s.country) : "", s.tags.join(", "), s.bitrate ? s.bitrate + " kbit/s" : ""].filter(Boolean).join(" · ");
-    return '<div class="ra-st' + (on ? " on" : "") + '"><button type="button" class="ra-open" data-ra="tap" data-id="' + esc(s.id) + '">' + logo(s) + '<span><b class="ra-t">' + esc(s.name) + '</b><small class="ra-t">' + esc(facts || " ") + "</small></span>" + (on ? bars() : "") + "</button>" + heart(s) + "</div>";
+    return '<div class="ra-st' + (on ? " on" : "") + '"><button type="button" class="ra-open" data-ra="tap" data-id="' + esc(s.id) + '">' + logo(s) + '<span><b class="ra-t">' + esc(s.name) + '</b><small class="ra-t">' + esc(facts || " ") + "</small></span>" + (on ? BARS : "") + "</button>" + heart(s) + "</div>";
   }
   function drawLists() {
     var favorites = S.favorites;
@@ -258,13 +284,15 @@ function fhempyRadio(device) {
       (favorites.length ? '<div class="ra-grid">' + favorites.map(function (s, i) { return tile(s, i, sorting); }).join("") + "</div>" : '<p class="ra-m">' + esc(t("noFavorites")) + "</p>"));
     var others = S.recent.filter(function (s) { return !isFavorite(s.id); });
     put("recent", others.length ? '<div class="ra-h"><h3>' + esc(t("recent")) + '</h3></div><div class="ra-row">' + others.map(function (s) { return tile(s); }).join("") + "</div>" : "");
-    var h = "";
-    if (!found || (found.busy && !found.list.length)) h = '<p class="ra-m">' + esc(t("loading")) + "</p>";
-    else if (found.error) h = '<p class="ra-m">' + esc(found.error) + '</p><button type="button" class="ra-b" data-ra="again">' + esc(t("retry")) + "</button>";
-    else if (!found.list.length) h = '<p class="ra-m">' + esc(t("none")) + "</p>";
-    else h = (found.abroad ? '<p class="ra-m">' + esc(t("abroad")) + "</p>" : "") + '<div class="ra-list">' + found.list.map(row).join("") + "</div>" + (found.more ? '<div class="ra-foot"><button type="button" class="ra-b" data-ra="more">' + esc(t(found.busy ? "loading" : "more")) + "</button></div>" : "");
-    put("result", h);
+    put("result", resultHtml());
     root.find(".ra-move .none").prop("disabled", true);
+  }
+  function resultHtml() {
+    if (!found || (found.busy && !found.list.length)) return '<p class="ra-m">' + esc(t("loading")) + "</p>";
+    if (found.error) return '<p class="ra-m">' + esc(found.error) + '</p><button type="button" class="ra-b" data-ra="again">' + esc(t("retry")) + "</button>";
+    if (!found.list.length) return '<p class="ra-m">' + esc(t("none")) + "</p>";
+    var more = '<div class="ra-foot"><button type="button" class="ra-b" data-ra="more">' + esc(t(found.busy ? "loading" : "more")) + "</button></div>";
+    return (found.abroad ? '<p class="ra-m">' + esc(t("abroad")) + "</p>" : "") + '<div class="ra-list">' + found.list.map(row).join("") + "</div>" + (found.more ? more : "");
   }
   function countryName(code) {
     try { return new Intl.DisplayNames([api.lang === "DE" ? "de" : "en"], { type: "region" }).of(code); } catch (e) { return code; }
@@ -276,7 +304,7 @@ function fhempyRadio(device) {
   }
   function frame() {
     var codes = COUNTRIES.slice();
-    if (query.country && codes.indexOf(query.country) < 0) codes.push(query.country);
+    if (query.country && !codes.includes(query.country)) codes.push(query.country);
     codes = codes.map(function (c) { return [c, countryName(c)]; }).sort(function (a, b) { return a[1].localeCompare(b[1]); });
     parts = {};
     root.html('<div class="ra-player"></div><div class="ra-favorites"></div><div class="ra-recent"></div><div class="ra-h"><h3>' + esc(t("find")) + '</h3></div><div class="ra-bar"><div class="ra-field">' + icon("search") + '<input type="text" id="raSearch" autocomplete="off" enterkeyhint="search" placeholder="' + esc(t("search")) + '" aria-label="' + esc(t("search")) + '">' + button("clear", "", "close", t("clear")) + "</div>" +
@@ -294,7 +322,6 @@ function fhempyRadio(device) {
   }
 
   // --- talking to fhempy ---
-  function encode(obj) { return btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, "-").replace(/\//g, "_").replaceAll("=", ""); }
   function search(more, abroad) {
     abroad = abroad || (more && found.abroad);
     var list = more ? found.list : [], offset = more ? found.offset + found.size : 0;
@@ -306,7 +333,8 @@ function fhempyRadio(device) {
       if (!res.error && !res.stations.length && query.name && query.country && !abroad && !more) { search(false, true); return; }
       var known = {};
       list.forEach(function (s) { known[s.id] = true; });
-      found = { list: list.concat((res.stations || []).filter(function (s) { return !known[s.id]; })), offset: offset, size: res.size, more: res.more, abroad: abroad, error: list.length ? "" : errorText(res.error ? { code: res.code, text: res.error } : null) };
+      found = { list: list.concat((res.stations || []).filter(function (s) { return !known[s.id]; })), offset: offset, size: res.size, more: res.more, abroad: abroad, error: "" };
+      if (res.error && !list.length) found.error = errorText({ code: res.code, text: res.error });
       drawLists();
     });
   }
@@ -322,11 +350,15 @@ function fhempyRadio(device) {
     if (document.hidden || busy) return;
     api.call("get " + device + " status", function (res) {
       if (busy) return;
-      if (res.error) { if (!S) root.text(res.error); return; }
+      if (res.error) {
+        if (!S) root.text(res.error);
+        return;
+      }
       var first = !S;
       use(res);
       if (first) start();
-      drawPlayer(); drawLists();
+      drawPlayer();
+      drawLists();
     });
   }
   function start() {
@@ -356,7 +388,10 @@ function fhempyRadio(device) {
   function step(by) {
     if (!here()) { send({ action: "step", step: by }); return; }
     var ids = S.favorites.map(function (s) { return s.id; }), c = current(), i = c ? ids.indexOf(c.id) : -1;
-    if (ids.length) play(ids[i < 0 ? (by > 0 ? 0 : ids.length - 1) : (i + by + ids.length) % ids.length]);
+    if (!ids.length) return;
+    // another station plays: from the first or the last favorite
+    if (i < 0 && by < 0) i = 0;
+    play(ids[(i + by + ids.length) % ids.length]);
   }
   function stop() { if (here()) { P.stop(); drawLists(); } else send({ action: "stop" }); }
   function move(id, by) {
@@ -370,7 +405,7 @@ function fhempyRadio(device) {
     play: play, stop: stop, next: function () { step(1); }, prev: function () { step(-1); },
     tap: function (id) { var s = byId(id); if (s && playsNow(s)) stop(); else play(id); },
     like: function (id) { var s = byId(id); if (s) { S.favorites.push(s); drawLists(); send({ action: "add", id: id }); } },
-    unlike: function (id) { S.favorites = S.favorites.filter(function (s) { return s.id !== id; }); if (S.favorites.length < 2) sorting = false; drawLists(); send({ action: "remove", id: id }); },
+    unlike: function (id) { S.favorites = S.favorites.filter(function (s) { return s.id !== id; }); sorting = sorting && S.favorites.length > 1; drawLists(); send({ action: "remove", id: id }); },
     sort: function () { sorting = !sorting; drawLists(); }, left: function (id) { move(id, -1); }, right: function (id) { move(id, 1); },
     here: function () {
       if (here()) return;
@@ -384,10 +419,10 @@ function fhempyRadio(device) {
       var was = here(), moving = was && P.state !== "off" ? P.station : null, names = chosen();
       store(HERE_KEY, "0");
       if (was || !multiple()) names = [id];
-      else if (names.indexOf(id) < 0) names.push(id);
+      else if (!names.includes(id)) names.push(id);
       else if (names.length > 1) names.splice(names.indexOf(id), 1);
       if (moving) P.stop();
-      S.speakers.forEach(function (p) { p.on = names.indexOf(p.name) >= 0; });
+      S.speakers.forEach(function (p) { p.on = names.includes(p.name); });
       busy = "speakers"; message = ""; drawPlayer();
       api.apply({ action: "speakers", names: names }, function (res) {
         busy = "";
@@ -412,7 +447,10 @@ function fhempyRadio(device) {
   };
   root.addClass("fhempyRadioLook").off(".ra").on("click.ra", "[data-ra]", function () { ACTS[$(this).attr("data-ra")]($(this).attr("data-id")); });
   root.on("input.ra", ".ra-vol input", function () { $(this).next("output").text($(this).val()); if (here()) P.volume(Number($(this).val())); });
-  root.on("change.ra", ".ra-vol input", function () { var v = Number($(this).val()); $(this).trigger("blur"); if (here()) return; S.volume = v; send({ action: "volume", volume: v }); });
+  root.on("change.ra", ".ra-vol input", function () { var v = Number($(this).val()); $(this).trigger("blur");
+    if (here()) return;
+    S.volume = v;
+    send({ action: "loudness", volume: v }); });
   root.on("change.ra", ".ra-sleep select", function () {
     var v = Number($(this).val());
     if (here()) { P.sleep(v); drawPlayer(); } else send({ action: "sleep", minutes: v });
@@ -436,7 +474,7 @@ function fhempyRadio(device) {
   if (window.FW_widgets) {
     FW_widgets.fhempyRadio = {
       updateLine: function (d) {
-        if (!d || String(d[0]).indexOf(device + "-") !== 0 || /-ts$/.test(d[0])) return;
+        if (!d || !String(d[0]).startsWith(device + "-") || String(d[0]).endsWith("-ts")) return;
         clearTimeout(soon); soon = setTimeout(refresh, 250);
       }
     };

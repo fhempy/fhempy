@@ -452,7 +452,7 @@ async def test_page(home):
             module, hash, action="speakers", names=["sp_bath", "sp_living"]
         )
         assert [s["on"] for s in status["speakers"]] == [True, True]
-        status = await page(module, hash, action="volume", volume=33)
+        status = await page(module, hash, action="loudness", volume=33)
         assert status["volume"] == 33
         status = await page(module, hash, action="stop")
         assert status["state"] == "off"
