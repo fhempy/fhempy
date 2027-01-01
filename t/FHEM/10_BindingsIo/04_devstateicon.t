@@ -6,7 +6,7 @@ use Test2::Tools::Compare qw{is like unlike};
 our %defs;
 
 InternalTimer(time()+0.5, sub {
-	plan(7);
+	plan(8);
 
 	# devStateIcon is a FHEMWEB attribute
 	LoadModule(q[FHEMWEB]);
@@ -35,6 +35,19 @@ InternalTimer(time()+0.5, sub {
 		BindingsIo_upgradeDevStateIcon($hash);
 		like (AttrVal($deviceName, q[devStateIcon], q[]), qr/BindingsIo_stateHtml/, q[default upgraded]);
 		ok (BindingsIo_devStateIconChecksum(qq[{ my \$a = 1;;\n 2 }]) eq BindingsIo_devStateIconChecksum(q[{my $a = 1; 2}]), q[checksum ignores fhem.cfg escaping]);
+	};
+
+	subtest 'a reload of the module (update of fhempy) upgrades the default' => sub {
+		plan(3);
+		my $old = q[{ "<div>old default</div>" }];
+		CommandAttr(undef, qq[$deviceName devStateIcon $old]);
+		readingsSingleUpdate($hash, q[.devStateIconDefault], BindingsIo_devStateIconChecksum($old), 0);
+		RemoveInternalTimer(q[BindingsIo_reloaded]);
+		ok (!CommandReload(undef, q[10_BindingsIo]), q[module reloaded]);
+		my @timers = grep { ref($_) eq q[HASH] && ($_->{FN} // q[]) eq q[BindingsIo_upgradeAllDevStateIcons] } @main::intAtA;
+		is (scalar(@timers), 1, q[upgrade is scheduled]);
+		BindingsIo_upgradeAllDevStateIcons();
+		like (AttrVal($deviceName, q[devStateIcon], q[]), qr/BindingsIo_stateHtml/, q[default upgraded]);
 	};
 
 	subtest 'an edited devStateIcon with attr_ver is kept' => sub {

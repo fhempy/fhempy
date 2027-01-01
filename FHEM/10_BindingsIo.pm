@@ -148,8 +148,10 @@ my $write_timeout = 15;
 # this time, a peer which doesn't exit keeps working.
 my $stopping_max = 300;
 
-# default devStateIcon 1.3.0 of fhempy 2.x, set before the default was remembered
-my $BindingsIo_legacyDevStateIconChecksum = "574c39f1d7ab6776eeab79bb53d6e853";
+# earlier defaults, also upgraded if .devStateIconDefault is missing: 1.3.0 of
+# fhempy 2.x, set before the default was remembered, and 1.6.1 of fhempy 3.0.0
+my %BindingsIo_knownDevStateIcons = map { $_ => 1 }
+  ("574c39f1d7ab6776eeab79bb53d6e853", "24c01fb08357b280cc540c06bd38cc6e");
 
 sub BindingsIo_Initialize {
   my ($hash) = @_;
@@ -175,7 +177,18 @@ sub BindingsIo_Initialize {
   # attr <FHEMWEB> redirectTo fhempy_ha, see BindingsIo_haButton
   $main::data{FWEXT}{"/fhempy_ha"}{FUNC} = "BindingsIo_haButton";
 
+  # an update of fhempy reloads this file without a restart of FHEM, so there
+  # is no INITIALIZED for a new default devStateIcon
+  InternalTimer(gettimeofday(), "BindingsIo_upgradeAllDevStateIcons", "BindingsIo_reloaded", 0) if ($init_done);
+
   return ;
+}
+
+sub
+BindingsIo_upgradeAllDevStateIcons {
+  foreach my $name (devspec2array("TYPE=BindingsIo")) {
+    BindingsIo_upgradeDevStateIcon($defs{$name}) if ($defs{$name});
+  }
 }
 
 sub BindingsIo_Define {
@@ -478,7 +491,7 @@ BindingsIo_upgradeDevStateIcon($) {
   my $checksum = BindingsIo_devStateIconChecksum($val);
   return if ($checksum eq BindingsIo_devStateIconChecksum(BindingsIo_defaultDevStateIcon()));
   return if ($checksum ne ReadingsVal($hash->{NAME}, ".devStateIconDefault", "")
-    && $checksum ne $BindingsIo_legacyDevStateIconChecksum);
+    && !$BindingsIo_knownDevStateIcons{$checksum});
   BindingsIo_setDefaultDevStateIcon($hash);
 }
 
