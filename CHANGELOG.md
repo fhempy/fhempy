@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v3.0.3 (2027-01-01)
+
+### Bug Fixes
+
+- **fresh_ui**: Attribute icon is shown for dimmable lights too
+  ([#1601](https://github.com/fhempy/fhempy/pull/1601),
+  [`9e68e7d`](https://github.com/fhempy/fhempy/commit/9e68e7d5e9624867c1b10c49448d864f23fa8178))
+
+
 ## v3.0.2 (2027-01-01)
 
 ### Bug Fixes

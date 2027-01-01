@@ -1,10 +1,10 @@
 [
  {
   "id": "fresh_ui",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "date": "2027-01-01",
   "changes": [
-   "Main values of a device as tiles on its page"
+   "Attribute icon is shown for dimmable lights too"
   ],
   "added": {
    "version": "2.34.0",
