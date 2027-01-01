@@ -2209,10 +2209,11 @@
     try { if (localStorage.getItem(USED)) need(); } catch (e) { /* private window */ }
     return { watch: watch, html: html, own: own };
   })();
-  /* the icon of a device: the attribute icon counts where Fresh UI only knows
-     a general one, an own icon of the user for every device */
+  /* the icon of a device: the attribute icon counts. Only for contacts and
+     locks it has to be an own icon of the user, those of Fresh UI show if
+     they are open. */
   function devIcon(dev, cls) {
-    return (/^(switch|generic|sensor|embed|automation)$/.test(dev.kind) ? FhemIcons.html(dev.A.icon, cls) : FhemIcons.own(dev.A.icon, cls)) || ic(iconOf(dev), cls);
+    return (/^(contact|lock)$/.test(dev.kind) ? FhemIcons.own(dev.A.icon, cls) : FhemIcons.html(dev.A.icon, cls)) || ic(iconOf(dev), cls);
   }
   // for the room organizer: changes of all devices while its page is open
   window.freshUiLive = function (name) {
