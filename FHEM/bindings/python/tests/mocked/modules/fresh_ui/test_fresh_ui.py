@@ -616,6 +616,46 @@ async def test_groups_of_the_rooms(mocker):
 
 
 @pytest.mark.asyncio
+async def test_devices_in_the_groups_of_the_rooms(mocker):
+    module, hash, _ = await define(mocker)
+
+    async def arrange(room, devices):
+        data = theme.encode({"room": room, "devices": devices})
+        return await module.set_roomdevices(hash, {"data": data})
+
+    def stored():
+        return json.loads(mock_fhem.readings["ui"]["room_devices"])
+
+    assert await arrange("Küche", {"g:Licht": ["b", "a"], "k:sensor": ["c"]}) == ""
+    assert stored() == {"Küche": {"g:Licht": ["b", "a"], "k:sensor": ["c"]}}
+    assert mock_fhem.readings["ui"]["room_devices"].isascii()
+    # each device once, no broken names and groups
+    wrong = {"g:x": ["a", "a", "b;c", 5], "": ["a"], "g:y": "a", "g:z": []}
+    assert await arrange("Bad", wrong) == ""
+    assert stored()["Bad"] == {"g:x": ["a", "5"]}
+    await module.handle_global("global", "state", "RENAMED a lamp")
+    await module.handle_global("global", "state", "DELETED c")
+    assert stored() == {
+        "Küche": {"g:Licht": ["b", "lamp"]},
+        "Bad": {"g:x": ["lamp", "5"]},
+    }
+    assert await arrange("Bad", {}) == ""
+    assert list(stored()) == ["Küche"]
+    # the order of the groups is something else
+    assert "room_groups" not in mock_fhem.readings["ui"]
+    assert await arrange("", {"g:x": ["a"]}) != ""
+    assert await module.set_roomdevices(hash, {"data": "a=b"}) != ""
+    assert await module.set_roomdevices(hash, {"data": "default"}) == ""
+    assert stored() == {}
+    await module.Undefine(hash)
+
+
+@pytest.mark.parametrize("broken", [None, [], {"r": 1}, {"r": {"g": 1, "h": [";"]}}])
+def test_broken_devices_of_the_rooms(broken):
+    assert theme.clean_rooms(broken, theme.clean_room_devices) == {}
+
+
+@pytest.mark.asyncio
 async def test_values_on_the_page_of_a_device(mocker):
     module, hash, _ = await define(mocker)
 

@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "08c29a5f32"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "42f3f2f5a5";
+  var CSS_HASH = "975e699eed";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -377,7 +377,7 @@
       aliasLbl: "Anzeigename (alias)", fhemName: "FHEM-Name", confirmDelete: "{d} wirklich löschen?",
       deleted: "{d} wurde gelöscht.", favHint: "Mit dem Stern auf einer Geräteseite kommen Geräte hierher.",
       favSort: "Sortieren", favSortHint: "Am Griff an die gewünschte Stelle ziehen.", favMove: "{d} verschieben",
-      groupDrag: "Zum Verschieben ziehen", moveLeft: "Nach links", moveRight: "Nach rechts", groupsReset: "Ursprüngliche Anordnung",
+      groupDrag: "Zum Verschieben ziehen", moveLeft: "Nach links", moveRight: "Nach rechts", groupsReset: "Ursprüngliche Anordnung", devicesReset: "Ursprüngliche Reihenfolge", newTab: "In neuem Tab öffnen",
       tooOld: "fhempy {v} kennt das noch nicht. Bitte fhempy aktualisieren.",
       allRoomsHint: "Kein Raum ist als echter Raum erkannt, darum stehen hier alle Räume. Das Modul home_organizer trennt echte Räume von technischen.",
       organizerHint: "Der home_organizer führt noch keinen echten Raum, darum stehen hier alle Räume. Dort kannst du Räume als echte Räume markieren.",
@@ -491,7 +491,7 @@
       aliasLbl: "Display name (alias)", fhemName: "FHEM name", confirmDelete: "Really delete {d}?",
       deleted: "{d} was deleted.", favHint: "The star on a device page brings devices here.",
       favSort: "Sort", favSortHint: "Drag the handle to the place you want.", favMove: "Move {d}",
-      groupDrag: "Drag to move", moveLeft: "Move left", moveRight: "Move right", groupsReset: "Original arrangement",
+      groupDrag: "Drag to move", moveLeft: "Move left", moveRight: "Move right", groupsReset: "Original arrangement", devicesReset: "Original order", newTab: "Open in a new tab",
       tooOld: "fhempy {v} does not know this yet. Please update fhempy.",
       allRoomsHint: "No room is recognised as a real room, so all rooms are listed here. The home_organizer module separates real rooms from technical ones.",
       organizerHint: "The home_organizer lists no real room yet, so all rooms are listed here. Mark your real rooms there.",
@@ -916,7 +916,7 @@
   function webReadings(A) { return String(A.webCmd || "").split(":").map(function (c) { return c.trim().split(" ")[0]; }).filter(function (k) { return k && LEAN_R.indexOf(k) < 0; }); }
   function keepReading(sensor) { var k = String(sensor || "").split(":")[1]; if (k && /^[\w.\/-]+$/.test(k) && LEAN_R.indexOf(k) < 0) LEAN_R.push(k); }
   LEAN_R.push("menu_pages", "device_menu"); // of device_pages: web pages in the menu, those of devices
-  LEAN_R.push("room_groups", "page_values"); // of the fresh_ui device: order of the groups in the rooms
+  LEAN_R.push("room_groups", "room_devices", "page_values"); // of the fresh_ui device: order of the groups and devices in the rooms
   keepReading(S.tiles.inside);
   keepReading(S.tiles.outside);
   var LEAN_I = ["TYPE", "STATE", "FHEMPYTYPE", "TEMPORARY", "LOGDEVICE", "GPLOTFILE", "LOGFILE", "currentlogfile"];
@@ -4643,17 +4643,12 @@
       }
     };
   })();
-  /* own order of the groups in each room, moved by hand: { room: { "3": lanes,
-     "2": lanes, "1": [groups] } }, one for each number of columns. Several
-     columns: [above, column, column, ..., below], groups over the whole width
-     stand above or below. Without an order of its own a number of columns takes
-     the groups one after the other as in the one with more columns. */
-  var RoomGroups = (function () {
+  /* what the user ordered by hand in the rooms, { room: value } in a reading of
+     the fresh_ui device; `set <device> <setName>` stores it with the value as field */
+  function roomStore(name, setName, field) {
     var raw = "", all = {}, waiting = 0, saving = Promise.resolve();
-    var FROM = { 1: ["1", "3", "2"], 2: ["2", "3"], 3: ["3", "2"] };
-    var reading = function () { return (S.devices[DEV] || { R: {} }).R.room_groups; };
     var known = function () {
-      var now = reading(), v = now ? now.v : "";
+      var now = (S.devices[DEV] || { R: {} }).R[name], v = now ? now.v : "";
       if (waiting || v === raw) return all;
       raw = v;
       try { all = JSON.parse(v || "{}") || {}; } catch (e) { all = {}; }
@@ -4664,11 +4659,12 @@
       if (Object.keys(value).length) all[room] = value; else delete all[room];
       // also for the next page, drawn from the memory of the browser
       raw = JSON.stringify(all);
-      if (S.devices[DEV]) S.devices[DEV].R.room_groups = { v: raw, t: "" };
+      if (S.devices[DEV]) S.devices[DEV].R[name] = { v: raw, t: "" };
       House.save();
     };
     var store = function (room, value, redraw) {
-      var old = of(room);
+      var old = of(room), data = { room: room };
+      data[field] = value;
       waiting++;
       keep(room, value);
       var undo = function (why) {
@@ -4676,13 +4672,61 @@
         if (all[room] === value || !all[room]) { keep(room, old); redraw(); }
         toast(why, true);
       };
-      saving = saving.then(function () { return setModule("roomgroups", { room: room, groups: value }); }).then(function (out) {
+      saving = saving.then(function () { return setModule(setName, data); }).then(function (out) {
         waiting--;
         out = String(out || "").trim();
         if (out) undo(out);
       }, function (e) { waiting--; undo(whyText(e)); });
       return saving;
     };
+    return { of: of, store: store };
+  }
+  /* own order of the devices in the groups of a room: { room: { group: [names] } } */
+  var RoomDevices = (function () {
+    var rooms = roomStore("room_devices", "roomdevices", "devices"), of = rooms.of, store = rooms.store;
+    var own = function (room, key) { return Object.prototype.hasOwnProperty.call(of(room), key) ? of(room)[key] : null; };
+    /* devices that are not in the own order (new ones) come last */
+    var sorted = function (order, names) {
+      var at = {};
+      order.forEach(function (n, i) { at[n] = i + 1; });
+      return names.map(function (n, i) { return [at[n] || order.length + 1 + i, n]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; });
+    };
+    var without = function (room, keys, redraw) {
+      var value = Object.assign({}, of(room)), some = keys.filter(function (k) { return own(room, k); });
+      some.forEach(function (k) { delete value[k]; });
+      return some.length ? store(room, value, redraw) : Promise.resolve();
+    };
+    return {
+      has: function (room, key) { return !!own(room, key); },
+      /* the sections of a room with their devices in the own order */
+      sections: function (room, list) {
+        list.forEach(function (s) {
+          var order = own(room, s.key);
+          if (order) s.devs = sorted(order, s.devs.map(function (d) { return d.name; })).map(function (n) { return S.devices[n]; });
+        });
+        return list;
+      },
+      /* puts a device in front of another one, or behind prev at the end of what
+         is shown; names: all devices of the group in their order now */
+      place: function (room, key, names, name, next, prev, redraw) {
+        var order = (own(room, key) || []).filter(function (n) { return S.devices[n]; });
+        order = order.concat(names.filter(function (n) { return order.indexOf(n) < 0; })).filter(function (n) { return n !== name; });
+        order.splice(next ? order.indexOf(next) : order.indexOf(prev) + 1, 0, name);
+        var value = Object.assign({}, of(room));
+        value[key] = order;
+        store(room, value, redraw);
+      },
+      clear: without
+    };
+  })();
+  /* own order of the groups in each room, moved by hand: { room: { "3": lanes,
+     "2": lanes, "1": [groups] } }, one for each number of columns. Several
+     columns: [above, column, column, ..., below], groups over the whole width
+     stand above or below. Without an order of its own a number of columns takes
+     the groups one after the other as in the one with more columns. */
+  var RoomGroups = (function () {
+    var rooms = roomStore("room_groups", "roomgroups", "groups"), of = rooms.of, store = rooms.store;
+    var FROM = { 1: ["1", "3", "2"], 2: ["2", "3"], 3: ["3", "2"] };
     var has = function (room) { return Object.keys(of(room)).length > 0; };
     return {
       has: has,
@@ -5001,9 +5045,10 @@
       find.addEventListener("input", search);
       find.addEventListener("keydown", function (e) { if (e.key === "Escape" && find.value) { e.stopPropagation(); find.value = ""; search(); } });
     }
-    var mover = null, cols = 0;
+    var mover = null, sorter = null, cols = 0;
+    var sectionsNow = function () { return RoomDevices.sections(room, viewMode() === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder)); };
     var htmlNow = function () {
-      var view = viewMode(), arranging = box.classList.contains("arranging"), list = view === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder), lanes = null;
+      var view = viewMode(), arranging = box.classList.contains("arranging"), list = sectionsNow(), lanes = null;
       var html = function (part) { return part.map(function (s) { return sectionHtml(s, view, room, arranging || !!wanted.length); }).join(""); };
       if (RoomGroups.has(room)) {
         cols = columnCount(secBox);
@@ -5016,7 +5061,7 @@
       return html(lanes[0]) + '<div class="fhth-cols" data-key="|">' + lanes.slice(1, -1).map(function (lane) { return "<div>" + html(lane) + "</div>"; }).join("") + "</div>" + html(lanes[lanes.length - 1]);
     };
     var draw = function () {
-      if (mover && mover.busy()) return; // drawn when the group has landed
+      if (mover && mover.busy() || sorter && sorter.busy()) return; // drawn when the group or device has landed
       secBox.classList.toggle("fhth-rows", viewMode() === "rows");
       redrawInto(slot, scenesRow(devs));
       redrawInto(secBox, htmlNow());
@@ -5057,6 +5102,7 @@
     devs.forEach(function (d) { byName[d.name] = d; });
     arrangeRoom(box, secBox, room, byName, draw);
     mover = roomSorter(box, secBox, room, draw);
+    sorter = deviceSorter(box, secBox, room, sectionsNow, draw);
     // other columns in a smaller window
     var resized = function () {
       if (!box.isConnected) window.removeEventListener("resize", resized);
@@ -5072,7 +5118,7 @@
       }
       if (!b) return;
       var sec = b.closest(".fhth-section"), key = sec.getAttribute("data-key"), title = sec.getAttribute("data-title");
-      var s = (viewMode() === "rows" ? rowSections(devs, groupOrder) : sectionsOf(devs, groupOrder)).filter(function (x) { return x.key === key; })[0];
+      var s = sectionsNow().filter(function (x) { return x.key === key; })[0];
       if (!s) return;
       if (b.getAttribute("data-sact") === "fold") { var k = b.getAttribute("data-fold"); S.unfold[k] = !S.unfold[k]; draw(); }
       else if (b.getAttribute("data-sact") === "off") doSetAll(s.devs.filter(function (d) { return d.kind === "light" && isOn(d) && d.sets.off !== undefined; }), "off", label + " · " + t("lightsOff"));
@@ -5159,6 +5205,36 @@
       reset: function () { RoomGroups.reset(room, columnCount(secBox), draw); }
     });
   }
+  /* move the devices inside the groups of a room, see itemSorter */
+  function deviceSorter(box, secBox, room, sectionsNow, draw) {
+    var nameOf = function (n) { return n.getAttribute("data-dev"); };
+    var list = function (node) { return qa(":scope > [data-dev]", node.parentNode); };
+    var place = function (node, next, prev) {
+      var key = node.closest(".fhth-section").getAttribute("data-key"), s = sectionsNow().filter(function (x) { return x.key === key; })[0];
+      if (s) RoomDevices.place(room, key, s.devs.map(function (d) { return d.name; }), nameOf(node), next && nameOf(next), prev && nameOf(prev), draw);
+    };
+    return itemSorter(secBox, {
+      list: list, place: place, redraw: draw,
+      at: function (e) {
+        if (box.classList.contains("arranging") || box.classList.contains("sifting") || !e.target.closest) return null;
+        var node = e.target.closest(".fhth-grid > [data-dev]");
+        // charts and parts of other modules use the mouse themselves, their head moves them
+        return node && node.matches("[data-plot], .embed") && !e.target.closest(".phead, .fhth-dev.embed > .row") ? null : node;
+      },
+      menu: function (node, x, y) {
+        if (S.simple) return;
+        var all = list(node), i = all.indexOf(node), key = node.closest(".fhth-section").getAttribute("data-key"), dev = nameOf(node), items = [], at = { top: y, bottom: y, right: x + 160 };
+        var beside = all.some(function (n, k) { return k && n.offsetTop === all[k - 1].offsetTop; });
+        var add = function (icon, label, next, prev) { items.push({ icon: icon, label: t(label), fn: function () { place(node, next, prev); draw(); } }); };
+        if (i > 0) add(beside ? "arrow-left" : "arrow-up", beside ? "moveLeft" : "moveUp", all[i - 1]);
+        if (i < all.length - 1) add(beside ? "arrow-right" : "arrow-down", beside ? "moveRight" : "moveDown", all[i + 2], all[i + 1]);
+        if (RoomDevices.has(room, key)) items.push({ icon: "rotate-ccw", label: t("devicesReset"), fn: function () { RoomDevices.clear(room, [key], draw); draw(); } });
+        // this menu stands where the one of the browser was
+        items.push({ icon: "external-link", label: t("newTab"), fn: function () { window.open(detailUrl(dev), "_blank", "noopener"); } });
+        popMenu({ getBoundingClientRect: function () { return at; } }, items);
+      }
+    });
+  }
   /* ---------- arrange a room ----------
      Drag cards inside and between sections and drag whole sections, all in
      Fresh UI. Stored the FHEM way, so the classic view shows the same order:
@@ -5213,7 +5289,7 @@
           if (was[d] && was[d].indexOf("g:") === 0) rest = rest.filter(function (g) { return g !== was[d].slice(2); });
           cmds.push("attr " + d + " group " + fhemArg([s.title].concat(rest).join(",")));
         });
-        if (movedIn || wasOrder[s.key] !== s.devs.join(",")) s.devs.forEach(function (d, i) { cmds.push("attr " + d + " sortby " + String((i + 1) * 10).padStart(3, "0")); });
+        if (movedIn || wasOrder[s.key] !== s.devs.join(",") || RoomDevices.has(room, s.key) && orderChanged) s.devs.forEach(function (d, i) { cmds.push("attr " + d + " sortby " + String((i + 1) * 10).padStart(3, "0")); });
       });
       var column = Promise.resolve();
       var titles = after.map(function (s) { return s.title; });
@@ -5232,6 +5308,11 @@
       }
       return column.then(function () {
         if (!cmds.length) { toast(t("arrangeNothing")); setMode(false); return; }
+        // the order is in sortby now
+        var written = after.filter(function (s) { return s.devs.some(function (d) { return cmds.some(function (c) { return c.indexOf("attr " + d + " sortby ") === 0; }); }); }).map(function (s) { return s.key; });
+        return RoomDevices.clear(room, written, function () { return null; });
+      }).then(function () {
+        if (!cmds.length) return;
         return cmds.reduce(function (p, c) { return p.then(function () { return run(c, true); }); }, Promise.resolve()).then(function () {
           toast(t("arrangeSaved"));
           delete S.flags["r:" + room];
@@ -7360,14 +7441,161 @@
     }).join("");
   }
   function favDevs() { return S.favorites.map(function (n) { return S.devices[n]; }).filter(function (d) { return d && Mode.sees(d); }); }
+  /* drag a row or card to another place in its list: hold a finger on it and
+     pull, with the mouse just pull. Right click, or a finger that holds and goes
+     up again, offers a menu.
+     o: at      the item of an event, or nothing
+        list    all items of the list an item is in
+        place   puts an item in front of another one (without one: behind prev)
+        menu    the menu of an item
+        grip    selector of a handle that lifts at once
+        redraw  after the item has landed */
+  function itemSorter(box, o) {
+    var HOLD = 380, press = null, lift = null, held = false, timer = 0;
+    var letGo = function () { clearTimeout(timer); press = null; };
+    /* where all items are with the lifted one at this place, as the browser
+       lays them out: lists, and cards of any size side by side */
+    var slots = function (to) {
+      if (lift.slots[to]) return lift.slots[to];
+      var parent = lift.node.parentNode, order = lift.all.filter(function (n) { return n !== lift.node; }), list = getComputedStyle(parent).display === "block";
+      order.splice(to, 0, lift.node);
+      if (list) { parent.style.display = "flex"; parent.style.flexDirection = "column"; parent.style.gap = "0"; }
+      order.forEach(function (n, i) { n.style.order = i + 1; });
+      lift.slots[to] = lift.all.map(function (n) { return { x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight }; });
+      order.forEach(function (n) { n.style.order = ""; });
+      if (list) parent.style.display = parent.style.flexDirection = parent.style.gap = "";
+      return lift.slots[to];
+    };
+    var shift = function (n, x, y, more) { n.style.transform = x || y || more ? "translate(" + x + "px," + y + "px)" + (more || "") : ""; };
+    /* the others make room */
+    var settle = function (to) {
+      var was = slots(lift.from), now = slots(to);
+      lift.all.forEach(function (n, i) { if (n !== lift.node) shift(n, now[i].x - was[i].x, now[i].y - was[i].y); });
+    };
+    /* the lifted item follows the finger */
+    var follow = function () {
+      var was = slots(lift.from), me = was[lift.from], most = function (f) { return Math.max.apply(null, was.map(f)); };
+      var within = function (way, min, max) { return Math.max(min, Math.min(max, way)); };
+      var dx = within(lift.x - lift.x0, -most(function (s) { return -s.x; }) - me.x, most(function (s) { return s.x + s.w; }) - me.x - me.w);
+      var dy = within(lift.y - lift.y0 + pageY() - lift.page, -most(function (s) { return -s.y; }) - me.y, most(function (s) { return s.y + s.h; }) - me.y - me.h);
+      var cx = me.x + dx + me.w / 2, cy = me.y + dy + me.h / 2, old = lift.to;
+      var off = function (s) { return Math.hypot(Math.max(s.x - cx, 0, cx - s.x - s.w), Math.max(s.y - cy, 0, cy - s.y - s.h)); };
+      var way = function (to) { var s = slots(to)[lift.from]; return Math.hypot(s.x + s.w / 2 - cx, s.y + s.h / 2 - cy); };
+      // takes the place of the item it is over, as long as that brings it closer
+      for (var tries = lift.all.length; tries; tries--) {
+        var near = slots(lift.to).map(off), over = near.indexOf(Math.min.apply(null, near)), to = over - (over > lift.from ? 1 : 0);
+        if (near[over] === near[lift.from]) break;
+        if (to >= lift.to) to++;
+        if (way(to) > way(lift.to) - 1) break;
+        lift.to = to;
+      }
+      shift(lift.node, dx, dy, " scale(1.02)");
+      if (lift.to !== old) settle(lift.to);
+    };
+    var start = function () {
+      var node = press.node, all = node.isConnected ? o.list(node) : [];
+      clearTimeout(timer);
+      if (all.length < 2 || all.indexOf(node) < 0) { letGo(); return; }
+      held = S.moving = true;
+      node.parentNode.classList.add("lifting");
+      node.classList.add("lifted");
+      lift = { node: node, all: all, from: all.indexOf(node), to: all.indexOf(node), slots: {}, x0: press.x0, y0: press.y0, x: press.x, y: press.y, page: pageY(), touch: press.touch };
+      if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
+      follow();
+      // the page moves along at its edges, also while the finger rests
+      lift.scroll = setInterval(function () {
+        if (!lift || lift.done) return;
+        var step = !lift.moved ? 0 : lift.y < 90 ? -8 : lift.y > window.innerHeight - 110 ? 8 : 0, was = pageY();
+        if (step) pageTo(was + step);
+        if (pageY() !== was) follow();
+      }, 16);
+      S.timers.push(lift.scroll);
+    };
+    var drop = function (cancelled) {
+      var l = lift, node = l.node, still = l.touch && !l.moved;
+      if (l.done) return;
+      l.done = true;
+      clearInterval(l.scroll);
+      var to = cancelled ? l.from : l.to, others = l.all.filter(function (n) { return n !== node; }), was = slots(l.from)[l.from], now = slots(to)[l.from];
+      settle(to);
+      node.classList.add("landing");
+      shift(node, now.x - was.x, now.y - was.y);
+      if (to !== l.from) o.place(node, others[to], others[to - 1]);
+      setTimeout(function () {
+        lift = null;
+        S.moving = false;
+        node.parentNode.classList.remove("lifting");
+        node.classList.remove("lifted", "landing");
+        l.all.forEach(function (n) { n.style.transform = ""; });
+        if (box.isConnected) o.redraw(); // now in the new order, at the place where it looks to be
+      }, 150);
+      if (still && !cancelled) o.menu(node, l.x, l.y);
+    };
+    box.addEventListener("click", function (e) {
+      // the end of a drag is no tap on the device
+      if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+    box.addEventListener("pointerdown", function (e) {
+      if (lift || press && e.pointerId !== press.id) { if (!lift) letGo(); return; } // a second finger
+      held = false;
+      var node = !e.button && o.at(e), grip = o.grip && e.target.closest(o.grip), touch = e.pointerType !== "mouse";
+      letGo();
+      if (!node || !grip && e.target.closest("input, button, select, .c, .w, .fhth-dsi")) return;
+      press = { node: node, id: e.pointerId, x: e.clientX, x0: e.clientX, y: e.clientY, y0: e.clientY, touch: touch };
+      if (grip) { start(); return; }
+      if (touch) timer = setTimeout(start, HOLD);
+    });
+    box.addEventListener("pointermove", function (e) {
+      if (!press || e.pointerId !== press.id) return;
+      press.x = e.clientX;
+      press.y = e.clientY;
+      var far = Math.abs(e.clientX - press.x0) + Math.abs(e.clientY - press.y0);
+      if (!lift) {
+        if (press.touch) { if (far > 10) letGo(); return; } // scrolls the page
+        if (far > 5) start();
+      }
+      if (!lift || lift.done) return;
+      lift.x = e.clientX;
+      lift.y = e.clientY;
+      if (far > 8) lift.moved = true;
+      follow();
+    });
+    var end = function (cancelled) {
+      return function (e) {
+        if (!press || e.pointerId !== press.id) return;
+        if (lift) drop(cancelled);
+        letGo();
+      };
+    };
+    box.addEventListener("pointerup", end(false));
+    box.addEventListener("pointercancel", end(true));
+    // a lifted item moves, not the page; and no click follows
+    box.addEventListener("touchmove", function (e) { if (lift && e.cancelable) e.preventDefault(); }, { passive: false });
+    box.addEventListener("touchend", function (e) { if (held && e.cancelable) { e.preventDefault(); held = false; } }, { passive: false });
+    box.addEventListener("dragstart", function (e) { if (o.at(e)) e.preventDefault(); });
+    box.addEventListener("contextmenu", function (e) {
+      var node = o.at(e);
+      if (!node) return;
+      e.preventDefault();
+      if (press && press.touch || lift) return; // the finger is still down
+      var r = node.getBoundingClientRect();
+      o.menu(node, e.clientX || r.left + 40, e.clientY || r.bottom);
+    });
+    // Escape puts the item back
+    var escape = function (e) {
+      if (!box.isConnected) { document.removeEventListener("keydown", escape); return; }
+      if (e.key === "Escape" && lift) { drop(true); letGo(); }
+    };
+    document.addEventListener("keydown", escape);
+    return { busy: function () { return !!lift; } };
+  }
   /* sort the favourites: hold a finger on one and pull it to its place, with
      the mouse just pull. Right click, or a finger that holds and goes up again,
      offers "Sort": a list with handles, also for the arrow keys. */
   function favSorter(box, redraw) {
-    var HOLD = 380, on = false, press = null, lift = null, held = false, timer = 0, saving = Promise.resolve();
+    var on = false, saving = Promise.resolve();
     var rows = function () { return qa("[data-favs] > .fhth-row:not(.fhth-sorthint)", box); };
     var nameOf = function (row) { return row.getAttribute("data-fav") || row.getAttribute("data-dev"); };
-    var rowAt = function (e) { return e.target.closest && e.target.closest("[data-favs] > .fhth-row:not(.fhth-sorthint)"); };
     var save = function (old) {
       var wanted = S.favorites.join();
       if (wanted === old) return;
@@ -7388,126 +7616,24 @@
       S.favorites = list;
       save(old);
     };
-    var letGo = function () { clearTimeout(timer); press = null; };
     var menu = function (row, x, y) {
       if (on || S.simple || rows().length < 2) return;
       var at = { top: y, bottom: y, right: x + 160 };
       popMenu({ getBoundingClientRect: function () { return at; } }, [{ icon: "grip-vertical", label: t("favSort"), fn: function () { on = true; redraw(); var grip = q(".fhth-sortgrip", box); if (grip) grip.focus({ preventScroll: true }); } }]);
     };
-    /* the lifted row follows the finger, the others make room */
-    var follow = function () {
-      var me = lift.all[lift.from], first = lift.all[0], last = lift.all[lift.all.length - 1];
-      var dy = Math.max(first.top - me.top, Math.min(last.top + last.height - me.top - me.height, lift.y - lift.y0 + pageY() - lift.page));
-      var top = me.top + dy, bottom = top + me.height;
-      lift.to = lift.from;
-      me.row.style.transform = "translateY(" + dy + "px) scale(1.02)";
-      lift.all.forEach(function (o, i) {
-        var mid = o.top + o.height / 2, move = 0;
-        if (i < lift.from && top < mid) { move = me.space; lift.to--; }
-        if (i > lift.from && bottom > mid) { move = -me.space; lift.to++; }
-        if (o !== me) o.row.style.transform = move ? "translateY(" + move + "px)" : "";
-      });
-    };
-    var start = function () {
-      var row = press.row, all = rows(), page = pageY();
-      clearTimeout(timer);
-      if (all.length < 2 || all.indexOf(row) < 0) { letGo(); return; }
-      held = true;
-      lift = { y0: press.y0, y: press.y, id: press.id, page: page, touch: press.touch, from: all.indexOf(row), all: all.map(function (n) {
-        var r = n.getBoundingClientRect();
-        return { row: n, top: r.top + page, height: r.height, space: r.height + (parseFloat(getComputedStyle(n).marginBottom) || 0) };
-      }) };
-      row.parentNode.classList.add("lifting");
-      row.classList.add("lifted");
-      if (lift.touch) { if (navigator.vibrate) navigator.vibrate(15); } else try { box.setPointerCapture(press.id); } catch (x) { /* old browsers */ }
-      follow();
-      // the page moves along at its edges, also while the finger rests
-      lift.scroll = setInterval(function () {
-        if (!lift || lift.done) return;
-        var step = !lift.moved ? 0 : lift.y < 90 ? -8 : lift.y > window.innerHeight - 110 ? 8 : 0, was = pageY();
-        if (step) pageTo(was + step);
-        if (pageY() !== was) follow();
-      }, 16);
-      S.timers.push(lift.scroll);
-    };
-    var drop = function (cancelled) {
-      var l = lift, me = l.all[l.from], still = l.touch && !l.moved;
-      if (l.done) return;
-      l.done = true;
-      clearInterval(l.scroll);
-      if (cancelled) { l.to = l.from; }
-      var others = l.all.filter(function (o) { return o !== me; }), next = others[l.to], name = nameOf(me.row), way = 0;
-      l.all.forEach(function (o, i) {
-        if (i > l.from && i <= l.to) way += o.space;
-        if (i < l.from && i >= l.to) way -= o.space;
-        if (cancelled) o.row.style.transform = "";
-      });
-      me.row.classList.add("landing");
-      me.row.style.transform = "translateY(" + way + "px)";
-      if (l.to !== l.from) place(name, next && nameOf(next.row));
-      setTimeout(function () {
-        lift = null;
-        me.row.parentNode.classList.remove("lifting");
-        me.row.classList.remove("lifted", "landing");
-        l.all.forEach(function (o) { o.row.style.transform = ""; });
-        if (box.isConnected) redraw(); // now in the new order, at the place where it looks to be
-      }, 150);
-      if (still && !cancelled) menu(me.row, press ? press.x : 0, l.y);
-    };
     box.addEventListener("click", function (e) {
-      // the end of a drag is no tap on the device
-      if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (e.target.closest("[data-favsort]")) { on = false; redraw(); }
-      else if (on && rowAt(e)) e.preventDefault();
+      else if (on && e.target.closest("[data-favs] > .fhth-row")) e.preventDefault();
     }, true);
-    box.addEventListener("pointerdown", function (e) {
-      if (lift || press && e.pointerId !== press.id) { if (!lift) letGo(); return; } // a second finger
-      held = false;
-      var row = !e.button && rowAt(e), grip = e.target.closest(".fhth-sortgrip"), mouse = e.pointerType === "mouse";
-      letGo();
-      if (!row || !grip && e.target.closest("input, button, select, .c, .w, .fhth-dsi")) return;
-      press = { row: row, id: e.pointerId, x: e.clientX, y: e.clientY, y0: e.clientY, touch: !mouse };
-      if (grip) { start(); return; }
-      if (!mouse) timer = setTimeout(start, HOLD);
-    });
-    box.addEventListener("pointermove", function (e) {
-      if (!press || e.pointerId !== press.id) return;
-      press.y = e.clientY;
-      var far = Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y0);
-      if (!lift) {
-        if (press.touch) { if (far > 10) letGo(); return; } // scrolls the page
-        if (far > 5) start();
-      }
-      if (!lift || lift.done) return;
-      lift.y = e.clientY;
-      if (far > 8) lift.moved = true;
-      follow();
-    });
-    var end = function (cancelled) {
-      return function (e) {
-        if (!press || e.pointerId !== press.id) return;
-        if (lift) drop(cancelled);
-        letGo();
-      };
-    };
-    box.addEventListener("pointerup", end(false));
-    box.addEventListener("pointercancel", end(true));
-    // a lifted row moves, not the page; and no click follows
-    box.addEventListener("touchmove", function (e) { if (lift && e.cancelable) e.preventDefault(); }, { passive: false });
-    box.addEventListener("touchend", function (e) { if (held && e.cancelable) { e.preventDefault(); held = false; } }, { passive: false });
-    box.addEventListener("dragstart", function (e) { if (rowAt(e)) e.preventDefault(); });
-    box.addEventListener("contextmenu", function (e) {
-      var row = rowAt(e);
-      if (!row) return;
-      e.preventDefault();
-      if (press && press.touch || lift) return; // the finger is still down
-      var r = row.getBoundingClientRect();
-      menu(row, e.clientX || r.left + 40, e.clientY || r.bottom);
+    var sorter = itemSorter(box, {
+      list: rows, menu: menu, redraw: redraw, grip: ".fhth-sortgrip",
+      at: function (e) { return e.target.closest && e.target.closest("[data-favs] > .fhth-row:not(.fhth-sorthint)"); },
+      place: function (row, next) { place(nameOf(row), next && nameOf(next)); }
     });
     box.addEventListener("keydown", function (e) {
-      if (on && e.key === "Escape" && !lift) { on = false; redraw(); return; }
+      if (on && e.key === "Escape" && !sorter.busy()) { on = false; redraw(); return; }
       var grip = e.target.closest(".fhth-sortgrip"), step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
-      if (!grip || !step || lift) return;
+      if (!grip || !step || sorter.busy()) return;
       e.preventDefault();
       // only devices that are shown count, others stay where they are
       var names = rows().map(nameOf), name = nameOf(grip.closest(".fhth-sortrow")), i = names.indexOf(name);
@@ -7518,7 +7644,7 @@
     });
     return {
       // live values wait until the row has landed
-      busy: function () { return !!lift; },
+      busy: sorter.busy,
       button: function () { return on ? '<button class="fhth-btn sm" data-favsort>' + ic("check", "sm") + " " + esc(t("arrangeDone")) + "</button>" : ""; },
       html: function (favs) {
         if (!favs.length) return '<div class="fhth-empty">' + esc(t("favHint")) + "</div>";
