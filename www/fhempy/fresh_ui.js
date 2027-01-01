@@ -1598,7 +1598,7 @@
     var KEY = "fhthMode:" + location.port + root;
     // what works in the background: logs, connections, gateways
     var BEHIND = /^(Global|FHEMWEB|FileLog|DbLog|DbRep|logProxy|telnet|allowed|autocreate|eventTypes|BindingsIo|MQTT|MQTT2_SERVER|MQTT2_CLIENT|MQTT_GENERIC_BRIDGE|CUL|CUN|CUL_MAX|MAXLAN|STACKABLE_CC|STACKABLE|HMLAN|HMUARTLGW|HMinfo|HMCCU|ZWDongle|TCM|KNXIO|TUL|EIBD|FHEM2FHEM|RFXTRX|TRX|SIGNALduino|SIGNALESP|JeeLink|LaCrosseGateway|HUEBridge|FBAHA|FBAHAHTTP|tradfri|TradfriGateway|ModbusAttr|Modbus|apptime|Installer|statistics|average|cloneDummy|configDB|alexa|gassistant|siri|homebridge|msgConfig|RandomTimer|DOIFtools)$/;
-    var FHEMPY_BEHIND = /^(fresh_ui|search|doif_editor|doctor|autodiscovery|discover_ble|discover_mdns|discover_upnp|device_replace|getting_started|github_backup|github_restore|home_organizer|notifications|push|mcp_server|matter_bridge|remote_access|wireguard|wireguard_client|update_guard|system_update|system_monitor|ddnssde|esphome|esphome_ble_proxy|smlight_ble_proxy|ble_reset|ble_monitor|mqtt_ha_discovery|ha_integration|tuya_cloud|tuya_smartlife|xiaomi_tokens|zigbee2mqtt|websitetests|piper|google_translate_tts|habits|voice_assistant|dashboard)$/;
+    var FHEMPY_BEHIND = /^(fresh_ui|search|doif_editor|doctor|autodiscovery|discover_ble|discover_mdns|discover_upnp|device_replace|getting_started|github_backup|github_restore|home_organizer|notifications|push|mcp_server|matter_bridge|remote_access|wireguard|wireguard_client|update_guard|system_update|system_monitor|ddnssde|esphome|esphome_ble_proxy|smlight_ble_proxy|ble_reset|ble_monitor|mqtt_ha_discovery|tuya_cloud|tuya_smartlife|xiaomi_tokens|zigbee2mqtt|websitetests|piper|google_translate_tts|habits|voice_assistant|dashboard)$/;
     function read() { var m = null; try { m = localStorage.getItem(KEY); } catch (e) { /* private mode */ } return m || S.inst.mode; }
     function behind(d) { return BEHIND.test(d.type) || d.type === "fhempy" && FHEMPY_BEHIND.test(d.fhempy) || d.name === DEV; }
     /* a rule with something to press: quick commands, a state icon with a
@@ -5341,9 +5341,16 @@
       function pageComes() {
         return Boolean(modContent) && qa("div[id]", modContent).some(function (n) { return n.classList.contains("fhempyPageLater") || !n.firstChild; });
       }
-      function hasPage() { return !blank && (content ? !!modContent : S.flags[typeKey(dev)] === "own"); }
+      /* an integration of Home Assistant only tells its state on the pages of its
+         devices: values, commands and curves are shown as without a page */
+      var asideKey = "a:" + name;
+      if (content) {
+        if (modContent && q("#fhempyHaDevice", modContent) && !q("#fhempyHaPictures", modContent)) S.flags[asideKey] = 1; else delete S.flags[asideKey];
+        House.save();
+      }
+      function hasPage() { return !blank && !S.flags[asideKey] && (content ? !!modContent : S.flags[typeKey(dev)] === "own"); }
       function noUse() {
-        if (S.simple || dev.fhempy && hasPage()) return false;
+        if (S.simple || S.flags[asideKey] || dev.fhempy && hasPage()) return false;
         if (auto ? !Mode.handy(dev) : Mode.behind(dev)) return true;
         return !hasPage() && !SHEET_KINDS.test(dev.kind) && !sensorsOf(dev).length && !(dev.hasSets && !dev.full) && !controlHtml();
       }
@@ -5625,6 +5632,7 @@
           modCard.classList.add("plot");
         }
         modCard.appendChild(modContent);
+        if (S.flags[asideKey]) box.insertBefore(modCard, q('[data-part="settings"]', box));
         if (Plots.bars(dev, modContent)) modCard.classList.add("bars");
         Plots.mount(modCard);
         // fhempy devices often bring only hidden help and scripts, others fill their part later: no card while it is empty

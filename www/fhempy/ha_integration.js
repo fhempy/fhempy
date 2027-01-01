@@ -15,7 +15,7 @@ function fhempyHaCss() {
   $("head").append('<style id="fhempyHaCss">' +
     "#fhempyHa{font-family:var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);color:var(--md-on-surface,#1C2128);background:var(--md-low,#F4F5F7);border-radius:16px;padding:18px;margin:0 0 16px;max-width:720px;text-align:left;font-size:15px;line-height:1.45}" +
     "#fhempyHa *{box-sizing:border-box}#fhempyHa.busy{opacity:.6;pointer-events:none}" +
-    ".hi-head{display:flex;align-items:center;gap:10px;margin:0 0 14px}.hi-head h2{color:inherit;margin:0;font-size:22px;flex:1}" +
+    ".hi-head{display:flex;align-items:center;gap:10px;margin:0 0 14px}.hi-head:last-child,.hi-head:last-child .hi-b{margin:0!important}.hi-head h2{color:inherit;margin:0;font-size:22px;flex:1}" +
     ".hi-state{font-size:13px;border-radius:12px;padding:3px 10px;background:var(--md-high,#E8EBEF);color:var(--md-on-surface-variant,#3A424D)}.hi-state.ok{background:#E3F3E8;color:#1E6B36}.hi-state.bad{background:#FDE8E6;color:#8C1D13}" +
     ".hi-card{background:var(--md-surface,#fff);border:1px solid var(--md-outline-variant,#E3E6EB);border-radius:14px;padding:16px;margin:0 0 12px}.hi-card h3{color:inherit;margin:0 0 6px;font-size:17px}.hi-card p{margin:0 0 14px;color:var(--md-on-surface-variant,#4A525E)}" +
     ".hi-f{margin:0 0 14px}.hi-f label{display:block;font-weight:600;margin:0 0 4px}.hi-f small{display:block;color:var(--md-on-surface-variant,#69717D);margin:4px 0 0}.hi-f .hi-err{color:var(--md-error,#B3261E)}" +
@@ -93,7 +93,13 @@ function fhempyHaKeepTyped(fields, before) {
     else if (before[f.name] !== undefined) f["default"] = before[f.name];
   });
 }
-function fhempyHa(device) {
+// the integration on the page of one of its devices
+function fhempyHaDevice(device) {
+  "use strict";
+  $("#fhempyHaDevice").html('<div id="fhempyHa"></div>');
+  fhempyHa(device, true);
+}
+function fhempyHa(device, embedded) {
   "use strict";
   // key: [German, English]
   var TEXTS = {
@@ -109,7 +115,8 @@ function fhempyHa(device) {
       "partly connected": ["Teilweise verbunden", "Partly connected"],
       disconnected: ["Nicht verbunden", "Not connected"],
       "not possible": ["Kann in FHEM nicht laufen", "Can't run in FHEM"],
-      stopped: ["Gestoppt", "Stopped"]
+      stopped: ["Gestoppt", "Stopped"],
+      removed: ["Nicht eingerichtet", "Not set up"]
     },
     // why an integration from GitHub can't run, {x}: detail
     why: {
@@ -132,6 +139,10 @@ function fhempyHa(device) {
     newVersion: ["Version {x} ist verfügbar", "Version {x} is available"],
     update: ["Aktualisieren", "Update"],
     setup: ["Einrichten", "Set up"],
+    integration: ["Integration", "Integration"],
+    manage: ["Verwalten", "Manage"],
+    create: ["Anlegen", "Create"],
+    removed: ["Die Integration wurde gelöscht. Nach dem Einrichten funktionieren ihre Geräte wieder.", "The integration was deleted. Its devices work again after the setup."],
     more: ["Weiteres Konto oder Gerät hinzufügen", "Add another account or device"],
     login: ["Neu anmelden", "Log in again"],
     options: ["Einstellungen", "Settings"],
@@ -177,11 +188,13 @@ function fhempyHa(device) {
     creating: ["wird angelegt", "being created"],
     notInFhem: ["nicht in FHEM", "not in FHEM"]
   };
-  var api = fhempyPageApi(device);
+  var api = fhempyPageApi(device, embedded ? "get " + device + " integration_apply" : "");
   var root = $("#fhempyHa"), lang = api.lang, data = null, dialog = null, error = "", busy = false, timer = null, typed = null;
   // the user just chose this integration: the dialog opens by itself
   // ha_add: 1 or the id of a device autodiscovery found
   var autoStart = fhempyHaParam("ha_add"), searching = false;
+  // on the page of a device only one line, unless there is something to do
+  var opened = !embedded || autoStart !== null || fhempyHaParam("ha_open") !== null;
 
   function pick(entry) { return entry ? entry[lang === "DE" ? 0 : 1] : ""; }
   function t(key) { return pick(TEXTS[key]); }
@@ -420,12 +433,12 @@ function fhempyHa(device) {
   }
   function deviceHtml(d) {
     var name = d.device ? '<a href="' + FW_root + "?detail=" + encodeURIComponent(d.device) + '">' + esc(d.name) + "</a>" : esc(d.name);
-    return '<div class="hi-row"><div class="g"><b>' + name + "</b><small>" + esc(d.model || "") + "</small></div>" + (d.device ? "" : "<small>" + t("notInFhem") + "</small>") + "</div>";
+    return '<div class="hi-row"><div class="g"><b>' + name + "</b><small>" + esc(d.model || "") + "</small></div>" + (d.device ? "" : "<small>" + t("notInFhem") + '</small><button type="button" class="hi-b" data-do="create" data-id="' + esc(d.key) + '">' + t("create") + "</button>") + "</div>";
   }
   function foundHtml(f) {
     return '<div class="hi-row"><div class="g"><b>' + esc(f.title) + '</b></div><button type="button" class="hi-b p" data-do="found" data-id="' + esc(f.id) + '">' + t("setup") + "</button></div>";
   }
-  function isRunning() { return !/^(starting|downloading|installing|installation failed|not possible|stopped)$/.test(data.state); }
+  function isRunning() { return !/^(starting|downloading|installing|installation failed|not possible|stopped|removed)$/.test(data.state); }
   function problem() {
     var why = data.reason && pick(TEXTS.why[data.reason[0]]);
     if (!why) return data.problem;
@@ -446,8 +459,15 @@ function fhempyHa(device) {
   function render() {
     var state = data.state, cls = "";
     if (state === "connected") cls = " ok";
-    else if (/failed|disconnected|stopped|login|not possible/.test(state)) cls = " bad";
-    var html = '<div class="hi-head"><h2>' + esc(data.title) + '</h2><span class="hi-state' + cls + '">' + esc(pick(TEXTS.states[state]) || state) + "</span></div>";
+    else if (/failed|disconnected|stopped|login|not possible|removed/.test(state)) cls = " bad";
+    if (/failed|login|not possible|removed|setup required/.test(state)) opened = true;
+    var html = '<div class="hi-head"><h2>' + (embedded ? t("integration") + " " : "") + esc(data.title) + '</h2><span class="hi-state' + cls + '">' + esc(pick(TEXTS.states[state]) || state) + "</span>" +
+      (opened ? "" : '<button type="button" class="hi-b" data-do="manage">' + t("manage") + "</button>") + "</div>";
+    if (!opened) {
+      root.html(html);
+      return;
+    }
+    if (state === "removed") html += '<div class="hi-card"><p>' + t("removed") + '</p><button type="button" class="hi-b p" data-do="begin">' + t("setup") + "</button></div>";
     if (error || data.problem) html += '<div class="hi-msg">' + esc(error || problem()) + "</div>";
     if (data.bluetooth_problem) html += '<div class="hi-msg">' + esc(pick(TEXTS.bluetooth[data.bluetooth_problem])) + "</div>";
     if (searching) {
@@ -474,7 +494,7 @@ function fhempyHa(device) {
       busy = searching = false;
       var step = dialog && dialog.step;
       if (answer.error) error = answer.error;
-      else if (!["remove", "reload", "update"].includes(request.action)) dialog = answer.dialog || null;
+      else if (!["remove", "reload", "update", "create", "begin"].includes(request.action)) dialog = answer.dialog || null;
       // the same step again because of an error
       if (typed && dialog && dialog.type === "form" && dialog.step === step) fhempyHaKeepTyped(dialog.fields, typed);
       typed = null;
@@ -483,8 +503,9 @@ function fhempyHa(device) {
   }
   function load() {
     clearTimeout(timer);
-    api.call("get " + device + " status", function (answer) {
+    api.call("get " + device + (embedded ? " integration" : " status"), function (answer) {
       if (!root.closest("body").length) return;
+      if (answer.error && !embedded && data && goToDevice()) return;
       if (answer.error) {
         root.html('<div class="hi-msg">' + esc(answer.error) + "</div>");
       } else {
@@ -503,8 +524,14 @@ function fhempyHa(device) {
         var shown = root.find("form").attr("data-flow");
         if (!busy && !(dialog && dialog.type === "form" && shown === flowKey())) paint();
       }
-      timer = setTimeout(load, 3000);
+      timer = setTimeout(load, opened ? 3000 : 30000);
     });
+  }
+  // the FHEM device of the setup is deleted when there is a device
+  function goToDevice() {
+    var created = data.devices.filter(function (d) { return d.device; });
+    if (created.length) location.href = FW_root + "?detail=" + encodeURIComponent(created[0].device);
+    return created.length > 0;
   }
   function flowKey() { return dialog.flow_id + dialog.step; }
   function paint() {
@@ -540,7 +567,14 @@ function fhempyHa(device) {
     login: function () { send({ action: "step", flow: data.reauth[0], data: null }); },
     menu: function (el) { send({ action: "step", flow: dialog.flow_id, data: { next_step_id: dialog.menu[el.attr("data-i")][0] } }); },
     cancel: function () { send({ action: "cancel", flow: dialog.flow_id }); dialog = null; },
-    close: function () { dialog = null; load(); },
+    close: function () {
+      var isNew = dialog.type === "create_entry";
+      dialog = null;
+      if (embedded || !isNew || data.devices.length !== 1 || !goToDevice()) load();
+    },
+    manage: function () { opened = true; load(); },
+    begin: function () { autoStart = "1"; send({ action: "begin" }); },
+    create: function (el, id) { send({ action: "create", device: id }); },
     update: function () { send({ action: "update" }); },
     reload: function (el, id) { send({ action: "reload", entry: id }); },
     remove: remove

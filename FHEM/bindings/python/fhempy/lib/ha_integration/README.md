@@ -4,7 +4,7 @@ Runs integrations of Home Assistant directly in FHEM, without a Home Assistant i
 
 This is not an official product of Home Assistant. Integrations made for HACS can be added with their GitHub link, see [Integrations from GitHub](#integrations-from-github-hacs).
 
-*Install modules* of fhempy lists them in the category *Home Assistant*, the search finds them there as well. *Set up* creates one device for the integration, e.g.
+*Install modules* of fhempy lists them in the category *Home Assistant*, the search finds them there as well. *Set up* opens the setup dialog, on a device which is only there for the setup:
 
 ```
 define WLED fhempy ha_integration wled
@@ -12,13 +12,15 @@ define WLED fhempy ha_integration wled
 
 [Autodiscovery](../autodiscovery/README.md) suggests the integration for many devices it finds in the network. Its setup dialog opens on the page of the device. The devices of the integration appear in FHEM by themselves.
 
-As soon as there is a device, the integration itself moves to the room `hidden`, so the rooms only show the real devices. The link *Integration* on the page of each device opens it, e.g. to add or remove an account. It comes back to its room if it has no device, if it needs you (e.g. a new login), or if it has not worked for 15 minutes. To see it always, give the hidden integration a room: `attr WLED room Technik`. It stays there until you set `room hidden` again.
+As soon as there is a device, the device of the setup is deleted by itself, so FHEM only has the real devices. The integration goes on in the background. If the setup isn't finished or there is no device, it stays. FHEM shows unsaved changes afterwards: save the configuration.
 
-The page of the integration has a button *Change details* for each account or device, if the integration offers it (about 200 do). It opens the setup dialog again with what you entered, e.g. to give it a new address or password. This also works while the device can't be reached. The devices, their names and settings in FHEM stay as they are. *Settings* are the other options of the integration.
+The page of each device shows its integration and the state of it. *Manage* opens it, e.g. to add or remove an account or to change its settings. It opens by itself if it needs you, e.g. for a new login. The reading `integration` of each device has the state too. To add another account you can also use *Install modules* again.
 
-Some accounts consist of parts, e.g. the places of a weather service, the roofs of a solar forecast or the repositories of GitHub. The page of the integration lists them below the account, with buttons to add, change and remove them. 23 integrations have parts, e.g. `waqi`, `forecast_solar`, `google_weather`, `tomorrowio`, `github`, `nextdns`, `portainer` and `steam_online`.
+The integration has a button *Change details* there for each account or device, if the integration offers it (about 200 do). It opens the setup dialog again with what you entered, e.g. to give it a new address or password. This also works while the device can't be reached. The devices, their names and settings in FHEM stay as they are. *Settings* are the other options of the integration.
 
-If you delete the last device of an integration, the integration is deleted too after a minute, with its login. It isn't if you gave it a room as described above.
+Some accounts consist of parts, e.g. the places of a weather service, the roofs of a solar forecast or the repositories of GitHub. The integration lists them below the account, with buttons to add, change and remove them. 23 integrations have parts, e.g. `waqi`, `forecast_solar`, `google_weather`, `tomorrowio`, `github`, `nextdns`, `portainer` and `steam_online`.
+
+If you delete the last device of an integration, the integration is deleted too after a minute, with its login.
 
 About 680 of about 1000 integrations with a setup dialog can run. The search in the category *Home Assistant* also shows the others and why they can't:
 
@@ -115,17 +117,17 @@ The installer shows the logos of [Home Assistant's collection](https://github.co
 
 | Device | Command | Description |
 |---|---|---|
-| integration | `restart` | Connects the integration again |
-| integration | `update` | Only integrations from GitHub: installs the newest version |
-| integration | `create_devices` | Creates devices again that were deleted in FHEM |
+| setup | `restart` | Connects the integration again |
+| setup | `update` | Only integrations from GitHub: installs the newest version |
+| setup | `create_devices` | Creates devices again that were deleted in FHEM |
 | device | `save_picture` | Only cameras and images: stores the current picture |
 | device | | Depends on what the device can do at the moment, e.g. `on`, `off`, `pct`, `rgb`, `desired-temp`, `start`, `return_to_base` |
 
-A deleted device doesn't come back by itself. Deleting the integration (or its last device) removes its login, the last integration also the libraries. The devices stay if you delete the integration first: they work again when you add it again.
+The commands of *setup* are only there until the first device exists. A deleted device doesn't come back by itself, the button *Create* of its integration (*Manage*) creates it again. The last integration also removes the libraries.
 
 ## Readings of the devices
 
-The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `version` of an integration from GitHub is the installed release, `last_error` the error of the last command. Devices with pictures have their names in `pictures` and the newest stored one in `last_picture`.
+The main function has the usual FHEM names (`state`, `pct`, `rgb`, `temperature`, `desired-temp`, `volume`, `battery`), all other values the English name of Home Assistant. `connection` is `online` or `offline`, `integration` the state of the integration, e.g. `connected` or `login required`, `version` of an integration from GitHub is the installed release, `last_error` the error of the last command. Devices with pictures have their names in `pictures` and the newest stored one in `last_picture`.
 
 ## Attributes
 

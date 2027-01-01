@@ -74,12 +74,15 @@ class NotSuitable(Exception):
 
 
 def hub_cmd(domain):
-    """Perl code which returns the FHEM device of the integration, '' if none"""
-    pattern = fhem.perlString(rf"(^|\s){MODULE}\s+{domain}\s*$")
+    """Perl code which returns the FHEM device of the integration or one of its
+    devices, both have the setup dialog on their page. '' if there is none"""
+    pattern = fhem.perlString(rf"(^|\s){MODULE}\s+{domain}(\s+[^\s/]+)?\s*$")
     return (
-        f"my $p = {pattern};; my @d = grep {{ "
+        f"my $p = {pattern};; my @d = sort "
+        "{ length($main::defs{$a}{DEF}) <=> length($main::defs{$b}{DEF}) || $a cmp $b }"
+        " grep { "
         f"($main::defs{{$_}}{{FHEMPYTYPE}} // '') eq '{MODULE}' && "
-        "($main::defs{$_}{DEF} // '') =~ m/$p/ } sort keys %main::defs;; "
+        "($main::defs{$_}{DEF} // '') =~ m/$p/ } keys %main::defs;; "
         "$d[0] // ''"
     )
 

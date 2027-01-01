@@ -10,16 +10,19 @@ integrations (www/fhempy/modules.js). Two kinds of FHEM devices:
   integration from GitHub, see custom.py
 - define <name> fhempy ha_integration <integration> <key>: one device of it,
   created by the first one
+
+The first kind is only there for the setup. As soon as there is a device, it is
+deleted: the integration (Hub) goes on without a FHEM device of its own, the pages
+of its devices show its accounts, dialogs and errors.
 """
 
 import asyncio
 import functools
-import html
 import json
+import logging
 import os
 import re
 import time
-from urllib.parse import quote
 
 from .. import fhem, generic, utils
 from ..core import new_device, notify, page_answers
@@ -42,25 +45,28 @@ SET_WAIT = 0.3
 RETRY_INSTALL = 900
 # the page asks GitHub for a new version, not more often than this (s)
 CHECK_UPDATE = 12 * 3600
-# Room of FHEM which is never shown. The integration is there while its devices
-# are in the rooms, otherwise everything would be listed twice.
-HIDDEN_ROOM = "hidden"
-# it is shown again if the user has to do something ...
-NEEDS_USER = (
-    "setup required",
+# States worth a reading in the devices, the others only last for a moment
+SETTLED = (
+    "connected",
+    "partly connected",
+    "disconnected",
     "login required",
+    "setup required",
     "installation failed",
     "not possible",
+    "stopped",
 )
-# ... or doesn't work for this time (s), clouds have short outages
-SHOW_OUTAGE = 900
-# devices are defined one after the other when fhempy starts (s)
-MOVE_DELAY = 10
+# The FHEM device of the setup is deleted when its page wasn't open for this time
+# (s), the page asks every 3 s
+PAGE_CLOSED = 15
+CHECK_PAGE = 5
+# an integration without devices stops after this time (s), defmod is shorter
+STOP_DELAY = 10
 # The integration goes with its last device, but not at once (s): Fresh UI can
 # undo a deletion
 REMOVE_DELAY = 60
 
-# integration -> its FHEM device (Hub), autodiscovery uses them too
+# integration -> Hub, autodiscovery uses them too
 _hubs = found.hubs
 # (integration, key) -> its FHEM device (Device)
 _devices = {}
@@ -96,41 +102,80 @@ def _in_background(coro):
     task.add_done_callback(_cleanup_tasks.discard)
 
 
-async def _device_deleted(domain):
-    """Nobody sees the hidden integration: it is deleted with its last device"""
+async def _device_deleted(domain, hash):
+    """The integration goes with its last device: login and libraries, too"""
+    await asyncio.sleep(REMOVE_DELAY)
     hub = _hubs.get(domain)
-    if hub is None or hub.kept_in_room:
-        return
-    hub.leaving += 1
-    try:
-        await asyncio.sleep(REMOVE_DELAY)
-    finally:
-        hub.leaving -= 1
-    if hub.leaving or _hubs.get(domain) is not hub or hub.kept_in_room:
+    if _has_devices(domain) or (hub is not None and hub.face is not None):
         return
     # FHEM knows best: a disabled device is not in _devices
-    spec = f"TYPE=fhempy:FILTER=DEF=ha_integration {domain} [^/]+"
+    spec = f"TYPE=fhempy:FILTER=DEF=ha_integration {domain}( .+)?"
     # devspec2array returns the spec if nothing matches
-    exists = await fhem.sendCommandHash(
-        hub.module.hash,
+    left = await fhem.sendCommandHash(
+        hash,
         f"join(',', grep {{ $defs{{$_}} }} devspec2array({fhem.perlString(spec)}))"
         " || 'none'",
     )
-    if exists != "none":
-        hub.plan_room()
+    if left != "none":
         return
-    hub.logger.info(f"{hub.title} is deleted, it has no device any more")
-    error = await fhem.run_command(
-        hub.module.hash, f"CommandDelete(undef, {fhem.perlString(hub.name)})"
-    )
-    if error:
-        hub.logger.error(f"Can't delete {hub.name}: {error}")
+    if hub is not None:
+        await hub.stop()
+    found.chosen.pop(domain, None)
+    await _uninstall(domain)
 
 
-def create_part(module, args):
-    """Hub or Device for the define arguments"""
-    is_device = len(args) > 4 and "/" not in args[4]
-    return Device(module, args) if is_device else Hub(module, args)
+def _has_devices(domain):
+    return any(key[0] == domain for key in _devices)
+
+
+async def _stop_unused(domain):
+    """All devices of the integration were disabled or deleted"""
+    await asyncio.sleep(STOP_DELAY)
+    hub = _hubs.get(domain)
+    if hub is not None and hub.face is None and not _has_devices(domain):
+        await hub.stop()
+
+
+def _read_data(domain, logger):
+    return read_file(os.path.join(installer.domain_dir(domain), "devices.json"), logger)
+
+
+async def _start_alone(domain, only_known=True):
+    """Runs the integration without a FHEM device of its own. only_known: not if the
+    user deleted it and kept its devices"""
+    logger = logging.getLogger(f"ha_integration.{domain}")
+    data = await utils.run_blocking(functools.partial(_read_data, domain, logger))
+    if domain in _hubs or not _has_devices(domain):
+        return
+    if only_known and not data.get("alone"):
+        return
+    Hub(logger, domain, data.get("repo")).start(data)
+
+
+def is_device(args):
+    """define arguments of one device, not of an integration"""
+    return len(args) > 4 and "/" not in args[4]
+
+
+class Runner(generic.FhemModule):
+    """Owns the tasks of a Hub, which outlives its FHEM device. FHEM gets the
+    commands in the name of this device or of any device of the integration."""
+
+    def __init__(self, hub):
+        super().__init__(hub.logger)
+        self._hub = hub
+        self._last = {"NAME": hub.domain, "FHEMPYTYPE": "ha_integration"}
+
+    @property
+    def hash(self):
+        module = self._hub.face
+        if module is None:
+            devices = (d for key, d in _devices.items() if key[0] == self._hub.domain)
+            device = next(devices, None)
+            module = device.module if device else None
+        if module is not None:
+            self._last = module.hash
+        return self._last
 
 
 class ha_integration(generic.FhemModule):
@@ -161,13 +206,29 @@ class ha_integration(generic.FhemModule):
             return error
         self.default_group = installer.title(args[3])
         await super().Define(hash, args, argsh)
-        self.part = create_part(self, args)
-        return await self.part.define()
+        if is_device(args):
+            self.part = Device(self, args)
+            return await self.part.define()
+        self.part, error = await self._hub_of(args)
+        return error or await self.part.show_in(self)
+
+    async def _hub_of(self, args):
+        """The integration may run already, without a FHEM device"""
+        domain, repo = args[3], args[4] if len(args) > 4 else None
+        hub = _hubs.get(domain)
+        if hub is not None and hub.face not in (None, self):
+            return None, f"{hub.title} already runs in the device {hub.name}"
+        if hub is not None and hub.repo != repo:
+            await hub.stop()
+            hub = None
+        return hub or Hub(self.logger, domain, repo), None
 
     # FHEM FUNCTION
     async def Undefine(self, hash):
         part, self.part = self.part, None
-        if part is not None:
+        if isinstance(part, Hub):
+            await part.stop()
+        elif part is not None:
             await part.undefine()
         await super().Undefine(hash)
         if isinstance(part, Hub):
@@ -180,7 +241,7 @@ class ha_integration(generic.FhemModule):
     async def Delete(cls, hash):
         """The user deleted the integration: its logins and libraries go too"""
         if device := _undefined_devices.pop(hash["NAME"], None):
-            _in_background(_device_deleted(device[0]))
+            _in_background(_device_deleted(device[0], hash))
             await pictures.forget(pictures.folder(*device))
             return
         domain = _undefined.pop(hash["NAME"], None)
@@ -194,18 +255,19 @@ class ha_integration(generic.FhemModule):
         detail = str(await super().FW_detailFn(hash, args, argsh))
         return (self.part.page() if self.part else "") + detail
 
-    # FHEM FUNCTION
-    async def Attr(self, hash, args, argsh):
-        if args[2] == "room" and isinstance(self.part, Hub):
-            await self.part.room_changed(args[3] if args[0] == "set" else "")
-        return await super().Attr(hash, args, argsh)
-
     # the commands of the Hub and the Device
     async def set_command(self, hash, params):
         return await self.part.set_command(params)
 
     async def set_apply(self, hash, params):
         return await self.part.apply(params)
+
+    # the integration on the page of a device
+    async def get_integration(self, hash, params):
+        return await self.part.integration()
+
+    async def get_integration_apply(self, hash, params):
+        return await self.part.integration_apply(params)
 
     async def set_restart(self, hash, params):
         return await self.part.restart()
@@ -252,12 +314,17 @@ class ha_integration(generic.FhemModule):
 class Hub:
     """The integration itself"""
 
-    def __init__(self, module, args):
-        self.module = module
-        self.logger = module.logger
-        self.domain = args[3]
+    def __init__(self, logger, domain, repo=None):
+        self.logger = logger
+        self.domain = domain
         # owner/name of an integration from GitHub
-        self.repo = args[4] if len(args) > 4 else None
+        self.repo = repo
+        # the FHEM device of the setup, None: only the devices are in FHEM
+        self.face = None
+        self.module = Runner(self)
+        self._seen = 0
+        # the FHEM device of the notification about the login
+        self._login_told = None
         self.title = installer.title(self.domain)
         self.process = None
         self.entries = []
@@ -269,8 +336,6 @@ class Hub:
         self._updating = False
         self._newest = None
         self._checked = None
-        # FHEM can show the page of the device
-        self.defined = False
         # key -> {"info": ..., "device": translation.Device, "fhem": Device}
         self.devices = {}
         self._by_entity = {}
@@ -282,26 +347,23 @@ class Hub:
         # the integration is started, it answers questions
         self.ready = False
         self._create_lock = asyncio.Lock()
-        # "show", "hide" or "outage", see plan_room
-        self._plan = None
-        self._plan_number = 0
-        self._room_lock = asyncio.Lock()
-        # this object put the FHEM device into the room hidden
-        self._hidden = False
-        # > 0: its last device may have been deleted, see _device_deleted
-        self.leaving = 0
-        self._answers = page_answers.PageAnswers(module)
+        self._answers = page_answers.PageAnswers(self.module)
 
     @property
     def name(self):
         return self.module.hash["NAME"]
 
-    async def define(self):
-        other = _hubs.get(self.domain)
-        if other is not None and other is not self and not other.module.undefined:
-            return f"{self.title} already runs in the device {other.name}"
+    def start(self, data):
         _hubs[self.domain] = self
-        module = self.module
+        self._data.update(data)
+        self.module.create_async_task(self._run, restart=True)
+
+    async def show_in(self, module):
+        """module: the FHEM device with the setup dialog"""
+        self.face = module
+        # reserved while the commands are sent to FHEM
+        running = _hubs.get(self.domain) is self
+        _hubs[self.domain] = self
         await module.set_attr_config(
             {
                 "language": {
@@ -335,20 +397,65 @@ class Hub:
             }
         )
         await module.set_icon("it_server")
-        self._data.update(
-            await utils.run_blocking(
-                functools.partial(read_file, self._data_path(), self.logger)
+        if not running:
+            data = await utils.run_blocking(
+                functools.partial(_read_data, self.domain, self.logger)
             )
-        )
-        if module.undefined:
-            return None
-        module.create_async_task(self._run, restart=True)
-        self.defined = True
+            if module.undefined:
+                return None
+            self.start(data)
+        elif not module.undefined:
+            await self._show(self.phase)
+        await self._leave_hidden_room()
+        self._seen = time.monotonic()
+        module.create_async_task(self._leave_face(module))
         return None
 
-    async def undefine(self):
+    async def _leave_hidden_room(self):
+        """fhempy 3.0.1 put it into the room hidden"""
+        room = self._data.pop("room", None)
+        self._data.pop("keep_room", None)
+        if room is not None and await fhem.AttrVal(self.name, "room", "") == "hidden":
+            await fhem.CommandAttr(
+                self.module.hash, f"{self.name} room {room or 'fhempy'}"
+            )
+
+    async def _leave_face(self, module):
+        """Only the devices stay in FHEM as soon as there is one"""
+        while True:
+            await asyncio.sleep(CHECK_PAGE)
+            closed = time.monotonic() - self._seen > PAGE_CLOSED
+            if closed and _has_devices(self.domain):
+                if await fhem.init_done(module.hash) == 1:
+                    break
+        # Undefine cancels the tasks of the FHEM device
+        self.module.create_async_task(self._delete_face(module))
+
+    async def _delete_face(self, module):
+        name = module.hash["NAME"]
+        self._data["alone"] = True
+        self._data["repo"] = self.repo
+        self._data["language"] = getattr(module, "_attr_language", "")
+        await self._save()
+        if self.face is not module or not _has_devices(self.domain):
+            return
+        await self._tell_login(False)
+        # the integration doesn't stop with its FHEM device
+        self.face = module.part = None
+        error = await fhem.run_command(
+            self.module.hash, f"CommandDelete(undef, {fhem.perlString(name)})"
+        )
+        if error:
+            self.logger.error(f"Can't delete {name}: {error}")
+            if not module.undefined:
+                self.face, module.part = module, self
+        await self._tell_login(bool(self.reauth))
+        await self._show(self.phase)
+
+    async def stop(self):
         if _hubs.get(self.domain) is self:
             del _hubs[self.domain]
+        await self.module.Undefine(self.module.hash)
         proc, self.process = self.process, None
         if proc is not None:
             await proc.stop()
@@ -388,9 +495,7 @@ class Hub:
         self.problem = ""
         await self._show("starting")
         settings = await self._settings()
-        language = await page_language(
-            self.module.hash, getattr(self.module, "_attr_language", "")
-        )
+        language = await self._language()
         self.process = process.Integration(
             self.logger,
             self.domain,
@@ -400,6 +505,12 @@ class Hub:
             self._on_down,
         )
         await self.process.run()
+
+    async def _language(self):
+        own = self._data.get("language", "")
+        if self.face is not None:
+            own = getattr(self.face, "_attr_language", "")
+        return await page_language(self.module.hash, own)
 
     async def _install_failed(self, err):
         """Returns True if another try doesn't help"""
@@ -415,7 +526,7 @@ class Hub:
     async def _show_title(self):
         """The name of an integration from GitHub is only known now"""
         old, self.title = self.title, installer.title(self.domain)
-        if self.repo is None:
+        if self.repo is None or self.face is None:
             return
         name = self.name
         if old != self.title and await fhem.AttrVal(name, "group", "") == old:
@@ -491,78 +602,12 @@ class Hub:
 
     async def _show(self, phase):
         self.phase = phase
-        await fhem.readingsSingleUpdateIfChanged(self.module.hash, "state", phase, 1)
-        self.plan_room()
-
-    # --- room ---------------------------------------------------------------------
-
-    @property
-    def kept_in_room(self):
-        """The user wants to see the integration"""
-        return bool(self._data.get("keep_room"))
-
-    def plan_room(self):
-        """Only the devices are in the rooms, the integration is hidden unless it
-        has none or needs attention"""
-        if self.module.undefined:
-            return
-        plan = "show"
-        if self.phase == "connected":
-            if any(key[0] == self.domain for key in _devices):
-                plan = "hide"
-        elif self.phase not in NEEDS_USER:
-            plan = "outage"
-        if plan == self._plan:
-            return
-        self._plan = plan
-        self._plan_number += 1
-        self.module.create_async_task(self._change_room(plan, self._plan_number))
-
-    async def _change_room(self, plan, number):
-        await asyncio.sleep(SHOW_OUTAGE if plan == "outage" else MOVE_DELAY)
-        async with self._room_lock:
-            if number != self._plan_number:
-                return
-            if self.leaving:
-                # _device_deleted decides, it plans again
-                self._plan = None
-                return
-            room = await fhem.AttrVal(self.name, "room", "")
-            if isinstance(room, fhem.NoAnswer):
-                return
-            if plan == "hide":
-                await self._hide(room)
-            elif room == HIDDEN_ROOM and "room" in self._data:
-                self._hidden = False
-                await self._set_room(self._data["room"] or "fhempy")
-
-    async def _hide(self, room):
-        if room == HIDDEN_ROOM:
-            # no room is stored if the user hid it
-            self._hidden = "room" in self._data
-        elif not self.kept_in_room:
-            self._data["room"] = room
-            await self._save()
-            await self._set_room(HIDDEN_ROOM)
-            self._hidden = True
-
-    async def _set_room(self, room):
-        error = await fhem.CommandAttr(self.module.hash, f"{self.name} room {room}")
-        if error:
-            self.logger.error(f"Can't change the room of {self.name}: {error}")
-
-    async def room_changed(self, room):
-        """The user takes the hidden integration into a room: it stays there"""
-        if room == HIDDEN_ROOM:
-            keep = False
-        elif self._hidden:
-            keep = True
-        else:
-            return
-        self._hidden = False
-        if keep != self.kept_in_room:
-            self._data["keep_room"] = keep
-            await self._save()
+        if self.face is not None:
+            await fhem.readingsSingleUpdateIfChanged(self.face.hash, "state", phase, 1)
+        elif phase in SETTLED:
+            for (domain, _), device in tuple(_devices.items()):
+                if domain == self.domain:
+                    await device.show_integration(phase)
 
     async def _show_entries(self):
         states = [entry["state"] for entry in self.entries]
@@ -633,9 +678,15 @@ class Hub:
 
     async def _on_reauth(self, event):
         self.reauth = event["flows"]
-        if self.reauth:
+        await self._tell_login(bool(self.reauth))
+        if self.phase != "starting":
+            await self._show_entries()
+
+    async def _tell_login(self, required):
+        if required:
+            self._login_told = {**self.module.hash}
             await notify.publish(
-                self.module.hash,
+                self._login_told,
                 "login",
                 {
                     "DE": f"{self.title}: bitte neu anmelden",
@@ -647,9 +698,8 @@ class Hub:
                 },
             )
         else:
-            await notify.withdraw(self.module.hash, "login")
-        if self.phase != "starting":
-            await self._show_entries()
+            # its first device may be another one now
+            await notify.withdraw(self._login_told or self.module.hash, "login")
 
     async def _on_flow(self, event):
         """a step which waited for something is done"""
@@ -796,17 +846,20 @@ class Hub:
     # --- page ---------------------------------------------------------------------------
 
     def page(self):
+        self._seen = time.monotonic()
         return page_html(self.name, "fhempyHa", "ha_integration.js")
 
     async def status(self):
+        self._seen = time.monotonic()
+        return await self.answer()
+
+    async def answer(self):
         return await self._answers.get("status", self._status)
 
     async def _status(self):
         return dumps(
             {
-                "lang": await page_language(
-                    self.module.hash, getattr(self.module, "_attr_language", "")
-                ),
+                "lang": await self._language(),
                 "title": self.title,
                 "state": self.phase,
                 "problem": self.problem,
@@ -823,11 +876,12 @@ class Hub:
                 "bluetooth_problem": self._bluetooth_problem(),
                 "devices": [
                     {
+                        "key": key,
                         "name": entry["info"]["name"],
                         "model": entry["info"].get("model"),
                         "device": entry["fhem"].name if entry["fhem"] else None,
                     }
-                    for entry in self.devices.values()
+                    for key, entry in self.devices.items()
                     if entry["device"].entities
                 ],
             }
@@ -902,6 +956,15 @@ class Hub:
             if error := self.update():
                 raise process.RequestError(error)
             return {}
+        elif action == "begin":
+            # it runs again because of this request, see Device.integration_apply
+            return {}
+        elif action == "create":
+            # a device the user deleted
+            async with self._create_lock:
+                if data["device"] in self.devices:
+                    await self._create(data["device"])
+            return {}
         elif action in ("remove", "reload"):
             params = {"part_id": data["part"]} if data.get("part") else {}
             await self.request(action, entry_id=data["entry"], **params)
@@ -939,34 +1002,74 @@ class Device:
 
     async def define(self):
         _devices[self.domain, self.key] = self
-        self._plan_room()
+        await self.module.set_get_config(self.get_config())
+        if self.module.undefined:
+            return None
+        if self.domain not in _hubs:
+            _in_background(_start_alone(self.domain))
         self._task = self.module.create_async_task(self._attach())
         return None
 
     async def undefine(self):
         if _devices.get((self.domain, self.key)) is self:
             del _devices[self.domain, self.key]
-            self._plan_room()
+            if not _has_devices(self.domain):
+                _in_background(_stop_unused(self.domain))
         if self._entry is not None and self._entry["fhem"] is self:
             self._entry["fhem"] = None
         await self.pictures.stop()
 
-    def _plan_room(self):
-        """The integration is only visible without devices"""
-        if hub := _hubs.get(self.domain):
-            hub.plan_room()
+    @staticmethod
+    def get_config():
+        return {
+            # without a help, FHEMWEB would show it on the page
+            "integration": {},
+            "integration_apply": {
+                "args": ["data"],
+                "help": "Answer of the setup dialog (used by the page).",
+            },
+            "reply": {
+                "args": ["rid"],
+                "help": "Result of a step of the setup dialog (used by the page).",
+            },
+            "page": {"help": "The page (used by FHEMWEB)."},
+        }
+
+    async def show_integration(self, state):
+        await fhem.readingsSingleUpdateIfChanged(
+            self.module.hash, "integration", state, 1
+        )
 
     def page(self):
-        """a link to the integration. Fresh UI remembers per module if there
-        is a page, so the devices need one like the integration."""
-        title = html.escape(installer.title(self.domain))
-        hub = _hubs.get(self.domain)
-        if hub is not None:
-            title = f'<a href="?detail={quote(hub.name)}">{title}</a>'
-        page = f"<div>Integration: {title}</div>"
+        """The pictures and the integration, which has no FHEM device"""
+        page = ""
         if self.pictures.pictures():
-            page += page_html(self.name, "fhempyHaPictures", "ha_pictures.js")
-        return page
+            page = page_html(self.name, "fhempyHaPictures", "ha_pictures.js")
+        return page + page_html(self.name, "fhempyHaDevice", "ha_integration.js")
+
+    async def integration(self):
+        if hub := _hubs.get(self.domain):
+            return await hub.answer()
+        # deleted by the user, its devices stayed
+        return dumps(
+            {
+                "lang": await page_language(self.module.hash, ""),
+                "title": installer.title(self.domain),
+                "state": "removed",
+            }
+        )
+
+    async def integration_apply(self, params):
+        if self.domain not in _hubs:
+            await _start_alone(self.domain, only_known=False)
+        hub = _hubs.get(self.domain)
+        if hub is None:
+            return dumps({"error": f"{self.name} is not ready"})
+        return await hub.apply(params)
+
+    def reply(self, rid):
+        hub = _hubs.get(self.domain)
+        return hub.reply(rid) if hub else page_answers.PENDING
 
     async def status(self):
         return await self.pictures.status()

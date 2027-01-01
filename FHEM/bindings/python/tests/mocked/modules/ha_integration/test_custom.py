@@ -326,9 +326,7 @@ def test_define_arguments(args, ok, tmp_path, monkeypatch):
     args = ["ha", "fhempy", "ha_integration", *args]
     assert (module.ha_integration.validate_define(args, {}) is None) == ok
     if ok:
-        part = module.Hub if "/" in args[4] else module.Device
-        fake = type("Module", (), {"logger": None})()
-        assert isinstance(module.create_part(fake, args), part)
+        assert module.is_device(args) == ("/" not in args[4])
 
 
 def test_used_parts_are_found(tmp_path):
