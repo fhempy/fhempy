@@ -810,7 +810,8 @@
       if (state === "off") return t(why === "timeout" ? "netTimeout" : why === "login" ? "netLogin" : "netOffline");
       return t("netWait");
     }
-    function tag() { return '<span class="fhth-live ' + state + '" title="' + esc(text()) + '"><i></i><span>' + esc(text()) + "</span></span>"; }
+    // the user mode says nothing about answer times, a lost connection shows the bar
+    function tag() { return S.simple ? "" : '<span class="fhth-live ' + state + '" title="' + esc(text()) + '"><i></i><span>' + esc(text()) + "</span></span>"; }
     function draw() {
       qa(".fhth-live", app || document).forEach(function (n) {
         n.className = "fhth-live " + state;
@@ -1891,7 +1892,7 @@
       navLink(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg"), S.view === "changes") +
       navLink(fhemUrl("#fresh-settings"), "settings", t("settings"), S.view === "settings")) +
       '<div class="grow"></div>' + Mode.html() +
-      '<div class="fhth-status">' + Net.html() + "</div>" +
+      (S.simple ? "" : '<div class="fhth-status">' + Net.html() + "</div>") +
       "</aside>";
   }
   function automationCount() {
