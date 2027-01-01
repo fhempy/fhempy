@@ -19,7 +19,7 @@ function fhempyRooms(device) {
     without: ["Ohne Raum", "Without room"],
     all: ["Alle", "All"],
     noRoom: ["Braucht keinen Raum", "Needs no room"],
-    help: ["Ein oder mehrere Geräte antippen, dann den Raum antippen. Mit der Maus kannst du sie auch auf den Raum ziehen.", "Tap one or more devices, then tap the room. With a mouse you can also drag them onto the room."],
+    help: ["Ein oder mehrere Geräte antippen, dann den Raum antippen. Mit der Maus kannst du sie auch auf den Raum ziehen. Lange drücken zeigt Readings und Attribute.", "Tap one or more devices, then tap the room. With a mouse you can also drag them onto the room. Press and hold shows readings and attributes."],
     selectAll: ["Alle {n} auswählen", "Select all {n}"],
     deselect: ["Auswahl aufheben", "Clear selection"],
     suggestions: ["Vorschläge", "Suggestions"],
@@ -49,6 +49,12 @@ function fhempyRooms(device) {
     keys: ["Tastatur: Anfang des Raums tippen, dann Enter. Umschalt + Klick wählt einen Bereich.",
       "Keyboard: type the start of the room, then Enter. Shift + click selects a range."],
     keysGroup: ["Tippen ordnet zu, nochmals tippen nimmt wieder heraus. Andere Gruppen bleiben.", "Tap to put in, tap again to take out. Other groups stay."],
+    readings: ["Readings", "Readings"],
+    attributes: ["Attribute", "Attributes"],
+    noneOf: ["Keine", "None"],
+    noInfo: ["FHEM hat nicht geantwortet.", "FHEM didn't answer."],
+    choose: ["Auswählen", "Select"],
+    devicePage: ["Geräteseite", "Device page"],
     rename: ["Umbenennen", "Rename"],
     isGroup: ["Ist kein Raum", "Is no room"],
     remove: ["Leeren Raum entfernen", "Remove empty room"],
@@ -315,6 +321,7 @@ function fhempyRooms(device) {
       if (ids && ids.indexOf(id) < 0) return;
       $(this).removeClass("on warn").addClass(stateClass(id)).find(".ho-val").text(valueText(id));
     });
+    if (shownInfo) shownInfo.head();
   }
   // the colour of the symbol, as in the rooms of Fresh UI
   function stateClass(id) {
@@ -347,6 +354,7 @@ function fhempyRooms(device) {
       if (!known[id] || /-ts$/.test(key) || seen[key] === line[1]) return;
       seen[key] = line[1];
       changedIds[id] = true;
+      if (shownInfo && shownInfo.id === id) shownInfo.heard(key.slice(id.length + 1), String(line[1]));
     });
     askChanged();
   }
@@ -416,6 +424,78 @@ function fhempyRooms(device) {
       if (answer.error) { tileBox.removeClass("show"); toast(answer.error, true); }
       else toast(t("showing", { d: named([id]) }), true);
     });
+  }
+
+  // --- readings and attributes of a device (press and hold) ------------------
+
+  var shownInfo = null;
+  // in Fresh UI the back button closes it too
+  function layer(inner, onClose) {
+    if (freshUi() && window.freshUiLayer) return window.freshUiLayer(inner, onClose);
+    var box = $('<div class="ho-layer">').html(inner).appendTo("body");
+    var close = function () { box.remove(); document.removeEventListener("keydown", key, true); onClose(); };
+    var key = function (e) { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+    document.addEventListener("keydown", key, true);
+    box.on("mousedown", function (e) { if (e.target === box[0]) close(); });
+    return { el: box[0], close: close };
+  }
+  // today only the time
+  function when(time) {
+    var d = new Date(), two = function (n) { return String(n).padStart(2, "0"); };
+    var today = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
+    time = String(time || "");
+    return time.indexOf(today) === 0 ? time.slice(11) : time.slice(0, 16);
+  }
+  function info(id) {
+    var d = allDevices().filter(function (x) { return x.id === id; })[0];
+    if (!d || shownInfo) return;
+    var o = layer('<div class="ho-pop" role="dialog" aria-modal="true" aria-label="' + esc(d.name) + '"><header></header><div class="ho-pb"><p>' + esc(t("loading")) + "</p></div><footer>" +
+      button("choose", esc(t(S.picked[id] ? "deselect" : "choose"))) + (d.identify ? button("identify", icon("identify") + esc(t("identify")), "ho-b", attr("id", id) + attr("how", d.identify)) : "") +
+      '<a class="ho-b" href="' + esc(FW_root + "?detail=" + encodeURIComponent(id)) + '">' + esc(t("devicePage")) + "</a></footer></div>", function () { shownInfo = null; });
+    var pop = $(o.el).find(".ho-pop"), mine = { id: id };
+    mine.head = function () {
+      pop.removeClass("on warn").addClass(stateClass(id)).find("header").html('<span class="ho-ic"><span class="ho-own">' + devIcon(id, d.kind) + '</span></span><span class="ho-tx"><b>' + esc(d.name) + "</b><i>" +
+        '<span class="ho-val">' + esc(valueText(id)) + "</span>" + esc(id + " · " + d.type) + "</i></span>" + button("close", icon("close"), "ho-x", ' aria-label="' + esc(t("cancel")) + '"'));
+    };
+    mine.heard = function (reading, value) {
+      var row = pop.find("tr").filter(function () { return $(this).attr("data-reading") === reading; });
+      if (!row.length) return;
+      row.find("td").eq(1).text(value);
+      row.find("td").eq(2).text(new Date().toTimeString().slice(0, 8));
+      row.removeClass("new");
+      void row[0].offsetWidth; // starts the animation again
+      row.addClass("new");
+    };
+    shownInfo = mine;
+    mine.head();
+    pop.on("click", "button[data-act]", function () {
+      var act = $(this).attr("data-act");
+      if (act !== "close" && act !== "choose") { o.close(); ACTIONS[act]($(this)); return; }
+      o.close();
+      if (act === "choose") pick(id);
+    });
+    pop.on("click", "a", function (e) {
+      // the layer has its own entry in the history, it goes first
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault(); e.stopPropagation();
+      var to = this.href;
+      o.close();
+      setTimeout(function () { location.href = to; }, 50);
+    });
+    FW_cmd(FW_root + "?cmd=" + encodeURIComponent("jsonlist2 " + id) + "&XHR=1", function (text) {
+      var found = null;
+      try { found = JSON.parse(text).Results[0]; } catch (e) { /* shown below */ }
+      if (!document.contains(pop[0])) return;
+      pop.find(".ho-pb").html(!found ? "<p>" + esc(t("noInfo")) + "</p>" : table("readings", found.Readings, function (r) { return [r.Value, when(r.Time)]; }) +
+        table("attributes", found.Attributes, function (v) { return [v]; }));
+    });
+  }
+  function table(title, all, cells) {
+    var names = Object.keys(all || {}).sort(function (a, b) { return lower(a) < lower(b) ? -1 : 1; });
+    return "<h3>" + esc(t(title)) + " <span>" + names.length + "</span></h3>" + (names.length ? "<table>" + names.map(function (n) {
+      var c = cells(all[n]);
+      return "<tr" + (title === "readings" ? attr("reading", n) : "") + "><td>" + esc(n) + "</td><td>" + esc(c[0]) + "</td>" + (c.length > 1 ? "<td>" + esc(c[1]) + "</td>" : "") + "</tr>";
+    }).join("") + "</table>" : "<p>" + esc(t("noneOf")) + "</p>");
   }
 
   // --- actions ---------------------------------------------------------------
@@ -489,7 +569,7 @@ function fhempyRooms(device) {
   function css() {
     $("#fhempyRoomsCss").remove();
     $("head").append('<style id="fhempyRoomsCss">' +
-      "#fhempyRooms{--c-bg:var(--md-low,#F4F5F7);--c-card:var(--surface,#fff);--c-line:var(--md-outline-variant,#DFE2E8);--c-tx:var(--md-on-surface,#1C2128);--c-mu:var(--md-on-surface-variant,#5F6773);" +
+      "#fhempyRooms,.ho-pop{--c-bg:var(--md-low,#F4F5F7);--c-card:var(--surface,#fff);--c-line:var(--md-outline-variant,#DFE2E8);--c-tx:var(--md-on-surface,#1C2128);--c-mu:var(--md-on-surface-variant,#5F6773);" +
       "--c-ac:var(--md-primary,#2F6FB3);--c-onac:var(--md-on-primary,#fff);--c-soft:var(--md-secondary-container,#DCE9F7);--c-onsoft:var(--md-on-secondary-container,#143A61);" +
       "--c-inv:var(--md-on-surface,#1C2128);--c-oninv:var(--md-surface,#fff);" +
       "font-family:var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);color:var(--c-tx);background:var(--c-bg);border-radius:16px;padding:18px;margin:0 0 16px;max-width:1500px;text-align:left;font-size:var(--fs-m,14px);line-height:1.35}" +
@@ -532,7 +612,15 @@ function fhempyRooms(device) {
       ".ho-toast[role=alertdialog] span{white-space:normal}" +
       "#fhempyRooms .ho-toast button{border:0;background:transparent;color:inherit;font-weight:700;text-decoration:underline;padding:4px}" +
       ".ho-drag{position:absolute;top:-200px;left:0;background:var(--md-primary,#2F6FB3);color:var(--md-on-primary,#fff);border-radius:12px;padding:8px 14px;font:600 14px sans-serif}" +
-      "@media (max-width:800px){#fhempyRooms{border-radius:0;padding:12px}.ho-cols{display:flex;flex-direction:column;align-items:stretch;gap:12px}.ho-grid,.ho-sug{grid-template-columns:minmax(0,1fr)}#fhempyRooms .ho-sug>.ho-b{height:38px}.ho-key{display:none}" +
+      ".ho-layer{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px}" +
+      "body .ho-pop.ho-pop{padding:0;margin:0}body .ho-pop a.ho-b{color:var(--c-tx)}.ho-pop{box-sizing:border-box;width:560px;max-width:100%;max-height:min(720px,calc(100vh - 40px));display:flex;flex-direction:column;background:var(--c-card);color:var(--c-tx);border-radius:20px;box-shadow:0 8px 32px rgba(0,0,0,.35);font:400 var(--fs-m,14px)/1.35 var(--font,Inter,-apple-system,'Segoe UI',Roboto,sans-serif);text-align:left;overflow:hidden}" +
+      ".ho-pop .ho-i,.ho-pop .ho-i *{fill:currentColor}.ho-pop header{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--c-line)}.ho-pop header .ho-tx b{font-size:var(--fs-l,16px);white-space:normal}.ho-pop header .ho-tx i{white-space:normal;overflow-wrap:anywhere}.ho-pop.on .ho-ic{color:var(--lit,#b26a00)}.ho-pop.warn .ho-ic{color:var(--warn,#b0400c)}" +
+      ".ho-pb{flex:1;min-height:80px;overflow-y:auto;overscroll-behavior:contain;padding:4px 16px 12px}.ho-pop .ho-pb h3{margin:12px 0 4px;font-size:inherit;font-weight:600;color:var(--c-tx)}.ho-pb h3 span{color:var(--c-mu);font-weight:400}.ho-pb p{color:var(--c-mu);margin:8px 0}" +
+      ".ho-pop table{width:100%;border-collapse:collapse;table-layout:auto;background:none;border:0;margin:0}.ho-pop tr{background:none}.ho-pop td{padding:6px 10px 6px 0;border:0;border-top:1px solid var(--c-line);vertical-align:top;text-align:left;color:var(--c-tx)}.ho-pop td:first-child{width:34%;color:var(--c-mu);overflow-wrap:anywhere}.ho-pop td:nth-child(2){font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}.ho-pop td:nth-child(3){white-space:nowrap;padding-right:0;color:var(--c-mu);font-size:var(--fs-s,12px);text-align:right}" +
+      ".ho-pop tr.new td{animation:hoNew 2.5s ease-out}@keyframes hoNew{0%,40%{background:var(--c-soft)}}" +
+      ".ho-pop footer{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--c-line)}.ho-pop .ho-b{display:inline-flex;align-items:center;box-sizing:border-box;height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--c-line);background:transparent;color:var(--c-tx);font:inherit;font-weight:600;text-decoration:none;cursor:pointer}.ho-pop .ho-b .ho-i{margin:0 6px 0 0}.ho-pop .ho-b:hover{border-color:var(--c-ac)}" +
+      ".ho-pop .ho-x{display:inline-flex;align-items:center;justify-content:center;flex:0 0 36px;height:36px;border:0;border-radius:18px;background:transparent;color:var(--c-mu);padding:0;cursor:pointer}.ho-dev{-webkit-touch-callout:none}" +
+      "@media (max-width:800px){.ho-layer{align-items:flex-end;padding:0}.ho-pop{width:100%;max-height:80vh;border-radius:20px 20px 0 0}#fhempyRooms{border-radius:0;padding:12px}.ho-cols{display:flex;flex-direction:column;align-items:stretch;gap:12px}.ho-grid,.ho-sug{grid-template-columns:minmax(0,1fr)}#fhempyRooms .ho-sug>.ho-b{height:38px}.ho-key{display:none}" +
       // nothing chosen: the rooms are one line above the list. Chosen: a sheet at the bottom
       "html .ho-side,html.fhth .ho-side{order:-1;position:static;max-height:none;border:0;background:transparent;padding:0}.ho-side .ho-rooms,.ho-ghost .ho-rooms{display:flex;overflow-x:auto;padding-bottom:4px}.ho-side .ho-room,.ho-ghost .ho-room{flex:0 0 auto;max-width:200px}.ho-st{margin-bottom:4px}" +
       "html .ho-side.sel,html.fhth .ho-side.sel{position:fixed;top:auto;left:0;right:0;bottom:0;z-index:36;max-height:50vh;background:var(--c-card);border-top:1px solid var(--c-line);border-radius:20px 20px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.22)}" +
@@ -904,12 +992,48 @@ function fhempyRooms(device) {
     if (used) { e.preventDefault(); e.stopPropagation(); }
   }
 
+  // press and hold on a device, or the right mouse button, shows what it reports
+  var HOLD_TIME = 600, held = null, touching = false;
+  function hold() {
+    var timer = 0, x = 0, y = 0, from = 0, shown = false;
+    var stop = function () { clearTimeout(timer); timer = 0; };
+    root.on("pointerdown", ".ho-dev[data-dev]", function (e) {
+      var o = e.originalEvent, id = $(this).attr("data-dev");
+      stop();
+      shown = false; x = o.clientX; y = o.clientY; touching = o.pointerType !== "mouse"; from = scroller().scrollTop;
+      if (o.button !== 0 || $(e.target).closest("button").length) return;
+      timer = setTimeout(function () {
+        shown = true;
+        if (navigator.vibrate && touching) navigator.vibrate(15);
+        info(id);
+      }, HOLD_TIME);
+    });
+    root.on("pointermove", function (e) { if (Math.abs(e.originalEvent.clientX - x) + Math.abs(e.originalEvent.clientY - y) > 10) stop(); });
+    root.on("pointerup pointercancel dragstart", stop);
+    // the page scrolls under the finger, a list beside it doesn't matter
+    document.addEventListener("scroll", function () { if (timer && Math.abs(scroller().scrollTop - from) > 4) stop(); }, true);
+    root.on("contextmenu", ".ho-dev[data-dev]", function (e) {
+      if (e.shiftKey || $(e.target).closest("button").length) return;
+      e.preventDefault();
+      stop();
+      if (!held) { shown = touching; info($(this).attr("data-dev")); }
+    });
+    // letting go is no tap on the device and none beside the popup, which would close it
+    root[0].addEventListener("touchend", function (e) { if (shown && e.cancelable) { shown = false; e.preventDefault(); } }, { passive: false });
+    root[0].addEventListener("click", function (e) {
+      if (!shown) return;
+      shown = false;
+      e.preventDefault(); e.stopPropagation();
+    }, true);
+  }
+
   function bind() {
     root.off();
     root.on("click", "button[data-act]", function (e) {
       e.preventDefault(); e.stopPropagation();
       ACTIONS[$(this).attr("data-act")]($(this));
     });
+    hold();
     root.on("click", ".ho-dev[data-dev]", function (e) { pick($(this).attr("data-dev"), e.shiftKey); });
     root.on("input", ".ho-find", function () { S.find = $(this).val().trim(); S.last = ""; list(); });
     root.on("keydown", ".ho-find", function (e) {
@@ -924,6 +1048,7 @@ function fhempyRooms(device) {
     root.find(".ho-tech")[0].addEventListener("toggle", function () { S.groups = this.open; });
     root.on("dragstart", ".ho-dev[data-dev]", function (e) {
       var id = $(this).attr("data-dev"), transfer = e.originalEvent.dataTransfer;
+      held = { id: id, picked: S.picked, last: S.last, moved: false, x: e.originalEvent.screenX, y: e.originalEvent.screenY };
       if (!S.picked[id]) { S.picked = {}; S.picked[id] = true; S.last = id; }
       var ghost = $('<div class="ho-drag">').text(named(pickedIds())).appendTo("body");
       transfer.setData("text/plain", id);
@@ -931,6 +1056,20 @@ function fhempyRooms(device) {
       transfer.setDragImage(ghost[0], 12, 12);
       // Chrome stops the drag when the page changes in dragstart
       setTimeout(function () { ghost.remove(); picksChanged(); }, 0);
+    });
+    root.on("drag", ".ho-dev[data-dev]", function (e) {
+      var o = e.originalEvent;
+      // 0, 0: the browser doesn't tell the position at the end
+      if (held && (o.screenX || o.screenY) && Math.abs(o.screenX - held.x) + Math.abs(o.screenY - held.y) > 12) held.moved = true;
+    });
+    // Android starts to drag when a finger rests on a device: not moved, so it was only held
+    root.on("dragend", ".ho-dev[data-dev]", function () {
+      var was = held;
+      held = null;
+      if (!was || was.moved || !touching) return;
+      S.picked = was.picked; S.last = was.last;
+      picksChanged();
+      info(was.id);
     });
     root.on("dragover", ".ho-room", function (e) { e.preventDefault(); $(this).addClass("over"); });
     root.on("dragleave", ".ho-room", function () { $(this).removeClass("over"); });
