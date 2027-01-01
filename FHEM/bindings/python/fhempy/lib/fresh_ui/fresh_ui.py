@@ -83,6 +83,9 @@ MENU_LISTS = {"show": "menu_show", "hide": "menu_hide"}
 # above and one below them for groups over the whole width
 ROOM_GROUPS = "room_groups"
 ROOM_LANES = {"1": 1, "2": 4, "3": 5}
+# order of the devices in the groups of the rooms: {room: {group: [devices]}}
+ROOM_DEVICES = "room_devices"
+MAX_ROOM_DEVICES = 1000
 # readings the pages of the devices show as tiles, chosen by the user:
 # {device: [[reading, own name or ""], ...]}, without an entry Fresh UI chooses
 PAGE_VALUES = "page_values"
@@ -245,6 +248,18 @@ def clean_room(layouts):
     return result
 
 
+def clean_room_devices(groups):
+    """order of the devices in the groups of one room, each device once"""
+    result = {}
+    for group, names in groups.items() if isinstance(groups, dict) else ():
+        if not isinstance(names, list) or not 0 < len(group) <= MAX_NAME:
+            continue
+        names = [n for n in dict.fromkeys(map(str, names)) if NAME_RE.match(n)]
+        if names and len(result) < MAX_ROOM_GROUPS:
+            result[group] = names[:MAX_ROOM_DEVICES]
+    return result
+
+
 def clean_values(values):
     """readings of one page with their own names, each reading once"""
     result = {}
@@ -265,12 +280,12 @@ def clean_page_values(data):
     }
 
 
-def clean_rooms(data):
+def clean_rooms(data, clean=clean_room):
     rooms = {
-        str(room): clean_room(layouts)
-        for room, layouts in (data.items() if isinstance(data, dict) else ())
+        str(room): clean(value)
+        for room, value in (data.items() if isinstance(data, dict) else ())
     }
-    return {room: layouts for room, layouts in rooms.items() if layouts}
+    return {room: value for room, value in rooms.items() if value}
 
 
 def clean_settings(data):
@@ -446,6 +461,7 @@ class fresh_ui(generic.FhemModule):
         self._settings = clean_settings({})
         self._values = {}
         self._rooms = {}
+        self._room_devices = {}
         self._catalog = None
         self._catalog_time = 0
         self._states = StateCache()
@@ -492,6 +508,12 @@ class fresh_ui(generic.FhemModule):
                     "args": ["data"],
                     "help": "Order of the groups of a room as base64url JSON (used "
                     "by the room page), default: all rooms as they were.",
+                },
+                "roomdevices": {
+                    "args": ["data"],
+                    "help": "Order of the devices in the groups of a room as "
+                    "base64url JSON (used by the room page), default: all rooms as "
+                    "they were.",
                 },
                 "pagevalues": {
                     "args": ["data"],
@@ -600,6 +622,9 @@ class fresh_ui(generic.FhemModule):
         await self.set_icon("rc_SETUP")
         self._settings = await self.load_settings()
         self._rooms = await self.load_rooms()
+        self._room_devices = clean_rooms(
+            await self._load_json(ROOM_DEVICES), clean_room_devices
+        )
         self._values = clean_page_values(await self._load_json(PAGE_VALUES))
         fhem.register_event_listener("global", self.handle_global)
         await self.watch_ignored()
@@ -732,9 +757,20 @@ class fresh_ui(generic.FhemModule):
 
     async def set_roomgroups(self, hash, params):
         """order of the groups of a room, without groups as it was"""
+        return await self._set_room(
+            params, self._rooms, ROOM_GROUPS, "groups", clean_room
+        )
+
+    async def set_roomdevices(self, hash, params):
+        """order of the devices in the groups of a room, without any as it was"""
+        return await self._set_room(
+            params, self._room_devices, ROOM_DEVICES, "devices", clean_room_devices
+        )
+
+    async def _set_room(self, params, rooms, reading, field, clean):
         text = str(params.get("data", ""))
         if text == "default":
-            self._rooms = {}
+            rooms.clear()
         else:
             try:
                 data = decode(text)
@@ -743,17 +779,40 @@ class fresh_ui(generic.FhemModule):
             room = data.get("room") if isinstance(data, dict) else None
             if not isinstance(room, str) or not 0 < len(room) <= MAX_NAME:
                 return INVALID_DATA
-            layouts = clean_room(data.get("groups"))
-            if not layouts:
-                self._rooms.pop(room, None)
-            elif room in self._rooms or len(self._rooms) < MAX_ROOMS:
-                self._rooms[room] = layouts
+            value = clean(data.get(field))
+            if not value:
+                rooms.pop(room, None)
+            elif room in rooms or len(rooms) < MAX_ROOMS:
+                rooms[room] = value
             else:
                 return f"Not more than {MAX_ROOMS} rooms can be arranged"
-        # only ASCII, other pages get it with the event
-        value = json.dumps(self._rooms, separators=(",", ":"))
-        await fhem.readingsSingleUpdate(self.hash, ROOM_GROUPS, value, 1)
+        await self._save_json(reading, rooms)
         return ""
+
+    async def _save_json(self, reading, data):
+        # only ASCII, other pages get it with the event
+        value = json.dumps(data, separators=(",", ":"))
+        await fhem.readingsSingleUpdate(self.hash, reading, value, 1)
+
+    async def _move_in_rooms(self, name, new_name=None):
+        """the device was renamed, without a new name deleted"""
+        if not any(
+            name in names
+            for groups in self._room_devices.values()
+            for names in groups.values()
+        ):
+            return
+        moved = {
+            room: {
+                group: [
+                    new_name if n == name else n for n in names if n != name or new_name
+                ]
+                for group, names in groups.items()
+            }
+            for room, groups in self._room_devices.items()
+        }
+        self._room_devices = clean_rooms(moved, clean_room_devices)
+        await self._save_json(ROOM_DEVICES, self._room_devices)
 
     async def set_pagevalues(self, hash, params):
         """readings on the page of a device, without values chosen by itself"""
@@ -789,9 +848,7 @@ class fresh_ui(generic.FhemModule):
         await self._save_values()
 
     async def _save_values(self):
-        # only ASCII, other pages get it with the event
-        value = json.dumps(self._values, separators=(",", ":"))
-        await fhem.readingsSingleUpdate(self.hash, PAGE_VALUES, value, 1)
+        await self._save_json(PAGE_VALUES, self._values)
         return ""
 
     async def set_page(self, hash, params):
@@ -976,6 +1033,7 @@ class fresh_ui(generic.FhemModule):
             if action == "RENAMED" and first and second:
                 await self.renamed(first, second)
                 await self._move_values(first, second)
+                await self._move_in_rooms(first, second)
                 if self._changes is not None:
                     await utils.run_blocking(
                         functools.partial(self._changes.rename, first, second)
@@ -983,6 +1041,7 @@ class fresh_ui(generic.FhemModule):
             elif action == "DELETED" and first:
                 await self.deleted(first)
                 await self._move_values(first)
+                await self._move_in_rooms(first)
             self.config_changed({second if action == "RENAMED" else first})
         elif action == "REREADCFG":
             self.config_changed({""})
