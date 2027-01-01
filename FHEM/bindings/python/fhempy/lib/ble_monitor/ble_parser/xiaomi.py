@@ -7,7 +7,7 @@ from datetime import timezone
 from Cryptodome.Cipher import AES
 from datetime import datetime
 
-from .helpers import to_mac, to_unformatted_mac
+from .helpers import is_unencrypted_with_key, to_mac, to_unformatted_mac
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +45,7 @@ XIAOMI_TYPE_DICT = {
     0x07F6: "MJYD02YL",
     0x04E9: "MJZNMSQ01YD",
     0x2832: "MJWSD05MMC",
+    0x4C47: "MJWSD05MMC",
     0x5BEA: "MJWSD06MMC",
     0x55B5: "MJWSD06MMC",
     0x9AB9: "MJWSD07MMC",
@@ -87,7 +88,12 @@ XIAOMI_TYPE_DICT = {
     0x3F4C: "PS1BB",
     0x3A61: "KS1",
     0x3E17: "KS1BP",
+    0x520B: "KS2BB",
     0x3BD5: "MJTZC01YM",
+    0x45C9: "MJTZC02YM",
+    0x4C04: "MJTZC02YM",
+    0x4D36: "MJTZC02YM",
+    0x4DCB: "MJTZC02YM",
     0x50FB: "ES3",
     0x5DB1: "MBS17",
     0x64C5: "PTX-F1-Display"
@@ -188,7 +194,7 @@ def obj0006(xobj):
             result = "match failed"
         elif match_byte == 0x02:
             result = "timeout"
-        elif match_byte == 0x033:
+        elif match_byte == 0x03:
             result = "low quality (too light, fuzzy)"
         elif match_byte == 0x04:
             result = "insufficient area"
@@ -1219,8 +1225,16 @@ def obj4e0e(xobj, device_type):
     return result
 
 
-def obj4e16(xobj):
-    """Bed occupancy"""
+def obj4e16(xobj, device_type=None):
+    """Bed occupancy or weight (MJTZC02YM)"""
+    if device_type == "MJTZC02YM":
+        if len(xobj) != 9:
+            return {}
+        (profile_id, weight, _) = struct.unpack("<BII", xobj)
+        if weight == 0:
+            return {}
+        return {"weight": weight / 100, "profile id": profile_id}
+
     event = xobj[0]
     if event == 1:
         return {"bed occupancy": 1}
@@ -1302,7 +1316,13 @@ def obj5601(xobj):
 
 def obj560c(xobj, device_type):
     """Click"""
-    if device_type in ["KS1", "KS1BP"]:
+    if device_type == "KS2BB":
+        # one button, so the button number is not sent
+        return {
+            "one btn switch": "toggle",
+            "button switch": "single press",
+        }
+    if device_type in ["KS1", "KS1BP"] and xobj:
         click = xobj[0]
         if click == 1:
             result = {
@@ -1333,7 +1353,13 @@ def obj560c(xobj, device_type):
 
 def obj560d(xobj, device_type):
     """Click"""
-    if device_type in ["KS1", "KS1BP"]:
+    if device_type == "KS2BB":
+        # one button, so the button number is not sent
+        return {
+            "one btn switch": "toggle",
+            "button switch": "double press",
+        }
+    if device_type in ["KS1", "KS1BP"] and xobj:
         click = xobj[0]
         if click == 1:
             result = {
@@ -1364,7 +1390,13 @@ def obj560d(xobj, device_type):
 
 def obj560e(xobj, device_type):
     """Click"""
-    if device_type in ["KS1", "KS1BP"]:
+    if device_type == "KS2BB":
+        # one button, so the button number is not sent
+        return {
+            "one btn switch": "toggle",
+            "button switch": "long press",
+        }
+    if device_type in ["KS1", "KS1BP"] and xobj:
         click = xobj[0]
         if click == 1:
             result = {
@@ -1607,6 +1639,13 @@ def parse_xiaomi(self, data: bytes, mac: bytes):
 
     packet_id = data[8]
 
+    # Drop unencrypted advertisements before they can update the packet id or priority state
+    if (
+        frctrl_is_encrypted == 0
+        and is_unencrypted_with_key(self, mac, "Xiaomi (MiBeacon V" + str(frctrl_version) + ")")
+    ):
+        return None
+
     sinfo = 'MiVer: ' + str(frctrl_version)
     sinfo += ', DevID: ' + hex(device_id) + ' : ' + device_type
     sinfo += ', FnCnt: ' + str(packet_id)
@@ -1733,7 +1772,7 @@ def parse_xiaomi(self, data: bytes, mac: bytes):
                 break
             dobject = payload[payload_start + 3:next_start]
             if dobject and obj_length != 0 or hex(obj_typecode) in [
-                "0x4a0c", "0x4a0d", "0x4a0e", "0x4e0c", "0x4e0d", "0x4e0e"
+                "0x4a0c", "0x4a0d", "0x4a0e", "0x4e0c", "0x4e0d", "0x4e0e", "0x560c", "0x560d", "0x560e"
             ]:
                 resfunc = xiaomi_dataobject_dict.get(obj_typecode, None)
                 if resfunc:
@@ -1747,6 +1786,7 @@ def parse_xiaomi(self, data: bytes, mac: bytes):
                         "0x4e0c",
                         "0x4e0d",
                         "0x4e0e",
+                        "0x4e16",
                         "0x560c",
                         "0x560d",
                         "0x560e",

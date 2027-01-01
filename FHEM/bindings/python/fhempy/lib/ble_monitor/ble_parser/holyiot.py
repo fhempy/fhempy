@@ -39,7 +39,7 @@ def parse_holyiot(self, data: str, mac: bytes):
         elif meas_type == 2:
             measurement_type = "pressure"
             value, = unpack(">h", data[15:17])
-            meas_value = 80000 + value
+            meas_value = (80000 + value) / 100  # Pa to hPa
         elif meas_type == 3:
             measurement_type = "humidity"
             meas_value = data[15]
@@ -66,11 +66,11 @@ def parse_holyiot(self, data: str, mac: bytes):
     elif msg_length == 13:
         # HolyIOT B1 (B1-B, B1-S, holyiot-25055 board) status frame on
         # 0x180A service data: <frame type> <MAC> <settings byte> <battery %>
-        # frame type: 0x01 = beacon mode, 0x02 = iBeacon mode (observed);
+        # frame type: 0x01 = beacon mode, 0x02 = iBeacon mode, 0x03 = Eddystone mode (observed);
         # the settings byte changes with adv interval/tx power config (0x04 -> 0xf8),
         # meaning not fully reverse-engineered - not parsed.
         device_type = "HolyIOT Beacon"
-        if data[4] not in (0x01, 0x02):
+        if data[4] not in (0x01, 0x02, 0x03):
             return None
         holyiot_mac = data[5:11]
         if holyiot_mac != mac:

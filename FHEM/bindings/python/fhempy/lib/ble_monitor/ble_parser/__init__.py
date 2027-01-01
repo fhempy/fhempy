@@ -46,12 +46,13 @@ from .sensorpush import parse_sensorpush
 from .senssun import parse_senssun
 from .smartdry import parse_smartdry
 from .sonoff import parse_sonoff
-from .switchbot import parse_switchbot
+from .switchbot import parse_switchbot, parse_switchbot_outdoor_meter
 from .teltonika import parse_teltonika
 from .thermobeacon import parse_thermobeacon
 from .thermopro import parse_thermopro
 from .thermosafer import parse_thermosafer
 from .tilt import parse_tilt
+from .unit import parse_unit
 from .xiaogui import parse_xiaogui
 from .xiaomi import parse_xiaomi
 
@@ -94,6 +95,8 @@ class BleParser:
         self.movements_list = {}
         self.adv_priority = {}
         self.no_key_message = []
+        self.unencrypted_message = []
+        self.switchbot_outdoor_meters = set()
 
     def parse_raw_data(self, data):
         """Parse the raw data."""
@@ -226,16 +229,33 @@ class BleParser:
         else:
             local_name = shortened_local_name
 
-        sensor_data, tracker_data = self.parse_advertisement(
-            mac,
-            rssi,
-            service_class_uuid16,
-            service_class_uuid128,
-            local_name,
-            service_data_list,
-            man_spec_data_list
-        )
+        try:
+            sensor_data, tracker_data = self.parse_advertisement(
+                mac,
+                rssi,
+                service_class_uuid16,
+                service_class_uuid128,
+                local_name,
+                service_data_list,
+                man_spec_data_list
+            )
+        except Exception as error:  # noqa: BLE001 - keep tracking devices with malformed sensor data
+            _LOGGER.debug("Failed to parse sensor data: %s, report: %s", error, data.hex())
+            ibeacon_data = self._find_ibeacon(man_spec_data_list)
+            _, tracker_data = self.parse_advertisement(
+                mac, rssi, local_name=local_name, man_spec_data_list=[ibeacon_data] if ibeacon_data else None
+            )
+            sensor_data = None
         return sensor_data, tracker_data
+
+    @staticmethod
+    def _find_ibeacon(man_spec_data_list):
+        """Return the first iBeacon that isn't a Tilt or Jaalee sensor."""
+        for man_spec_data in man_spec_data_list:
+            if (man_spec_data[2:5] == b"\x4c\x00\x02" and len(man_spec_data) > 5
+                    and int.from_bytes(man_spec_data[6:22], byteorder='big') not in (*TILT_TYPES, *JAALEE_TYPES)):
+                return man_spec_data
+        return None
 
     def parse_advertisement(
             self,
@@ -256,6 +276,12 @@ class BleParser:
             service_data_list = []
         if man_spec_data_list is None:
             man_spec_data_list = []
+
+        # Track an iBeacon by its UUID, also if the other data is from a supported sensor
+        ibeacon_sensor_data = None
+        ibeacon_data = self._find_ibeacon(man_spec_data_list)
+        if ibeacon_data:
+            ibeacon_sensor_data, tracker_data = parse_ibeacon(self, ibeacon_data, mac)
 
         while not sensor_data:
             if service_data_list:
@@ -307,7 +333,7 @@ class BleParser:
                         break
                     elif uuid16 in [0xFD3D, 0x0D00]:
                         # UUID16 = unknown (used by Switchbot)
-                        sensor_data = parse_switchbot(self, service_data, mac)
+                        sensor_data = parse_switchbot(self, service_data, mac, man_spec_data_list)
                         break
                     elif uuid16 == 0xFD50:
                         # UUID16 = Hangzhou Tuya Information Technology Co., Ltd (HHCC)
@@ -330,8 +356,8 @@ class BleParser:
                             # UUID16 = Google (used by KKM)
                             sensor_data = parse_kkm(self, service_data, mac)
                             break
-                        elif len(service_data) >= 23:
-                            # UUID16 = Google (used by Ruuvitag V2/V4)
+                        elif len(service_data) >= 23 and service_data[4] == 0x10:
+                            # UUID16 = Google (Eddystone-URL, used by Ruuvitag V2/V4)
                             sensor_data = parse_ruuvitag(self, service_data, mac)
                             break
                     elif uuid16 == 0xFFE1:
@@ -357,18 +383,30 @@ class BleParser:
                         break
                     else:
                         unknown_sensor = True
+                else:
+                    # Only use the iBeacon data if the service data is not from a supported sensor
+                    if ibeacon_data and not sensor_data:
+                        sensor_data = ibeacon_sensor_data
+                        uuid = ibeacon_data[6:22]
             elif man_spec_data_list:
                 for man_spec_data in man_spec_data_list:
                     # parse data for sensors with manufacturer specific data
                     comp_id = (man_spec_data[3] << 8) | man_spec_data[2]
                     data_len = man_spec_data[0]
+                    # Inkbird IBS-TH sends the temperature instead of a Company Identifier, so check the name first
+                    if local_name in ["sps", "tps"] and data_len == 0x0A:
+                        sensor_data = parse_inkbird(self, man_spec_data, local_name, mac)
+                        break
                     # Filter on Company Identifier
                     if comp_id == 0x0828:
                         # Michelin TMS
                         sensor_data = parse_michelin_tms(self, man_spec_data, mac)
                         break
-                    if comp_id == 0x0001 and data_len in [0x09, 0x0C, 0x22, 0x25]:
-                        # Govee H5101/H5102/H5106/H5177
+                    if comp_id == 0x0001 and (
+                        data_len in [0x09, 0x0C, 0x22, 0x25]
+                        or (data_len == 0x0B and local_name.startswith("GV5140"))
+                    ):
+                        # Govee H5101/H5102/H5106/H5140/H5177
                         sensor_data = parse_govee(self, man_spec_data, service_class_uuid16, local_name, mac)
                         break
                     elif comp_id == 0x004C and man_spec_data[4] == 0x02:
@@ -389,11 +427,6 @@ class BleParser:
                             if second_comp_id == 0x089A:
                                 sensor_data = parse_teltonika(self, second_man_spec_data, local_name, mac)
                                 break
-                        else:
-                            # iBeacon
-                            sensor_data, tracker_data = parse_ibeacon(self, man_spec_data, mac)
-                            uuid = man_spec_data[6:22]
-                            break
                     elif comp_id == 0x00DC and data_len == 0x0E:
                         # Oral-b
                         sensor_data = parse_oral_b(self, man_spec_data, mac)
@@ -493,6 +526,10 @@ class BleParser:
                         # Thermosafer
                         sensor_data = parse_thermosafer(self, man_spec_data, mac)
                         break
+                    elif comp_id == 0xBBAA and data_len == 0x14:
+                        # UNI-T
+                        sensor_data = parse_unit(self, man_spec_data, mac)
+                        break
                     elif comp_id == 0xAC63 and data_len in [0x17, 0x2D]:
                         # Govee H5191
                         sensor_data = parse_govee(self, man_spec_data, service_class_uuid16, local_name, mac)
@@ -529,6 +566,10 @@ class BleParser:
                         # R.W. Beckett heating systems
                         sensor_data = parse_beckett(self, man_spec_data, mac)
                         break
+                    elif comp_id == 0x0969 and data_len == 0x0F and mac in self.switchbot_outdoor_meters:
+                        # Switchbot Outdoor Meter, when the service data is sent separately
+                        sensor_data = parse_switchbot_outdoor_meter(self, man_spec_data, mac)
+                        break
                     # Filter on part of the UUID16
                     elif man_spec_data[2] == 0xC0 and data_len == 0x10:
                         # Xiaogui Scale
@@ -563,7 +604,9 @@ class BleParser:
                         sensor_data = parse_govee(self, man_spec_data, service_class_uuid16, local_name, mac)
                         break
                     elif service_class_uuid16 == 0xF0FF:
-                        if comp_id in [0x0010, 0x0011, 0x0015, 0x0018, 0x001B] and data_len in [0x15, 0x17]:
+                        if (
+                            comp_id in [0x0010, 0x0011, 0x0015, 0x0018, 0x001B] and data_len in [0x15, 0x17]
+                        ) or (comp_id in [0x0019, 0x8019] and data_len == 0x17):
                             # Thermobeacon
                             sensor_data = parse_thermobeacon(self, man_spec_data, mac)
                             break
@@ -589,10 +632,6 @@ class BleParser:
                         break
 
                     # Filter on complete local name
-                    elif local_name in ["sps", "tps"] and data_len == 0x0A:
-                        # Inkbird IBS-TH
-                        sensor_data = parse_inkbird(self, man_spec_data, local_name, mac)
-                        break
                     elif local_name == "MOCREO" and data_len == 0x13:
                         # MOCREO non-ST7 models, see above in the service_class_uuid16 == 0xF0FF elif for ST7
                         sensor_data = parse_mocreo(self, man_spec_data, local_name, mac)
@@ -614,6 +653,11 @@ class BleParser:
                         break
                     else:
                         unknown_sensor = True
+                else:
+                    # Only use the iBeacon data if the other data is not from a supported sensor
+                    if ibeacon_data:
+                        sensor_data = ibeacon_sensor_data
+                        uuid = ibeacon_data[6:22]
             else:
                 unknown_sensor = True
             if unknown_sensor and self.report_unknown == "Other":
@@ -633,8 +677,11 @@ class BleParser:
                 )
             break
 
+        # Some sensors (e.g. Sonoff) have a MAC address that differs from the advertising MAC address.
+        sensor_mac = bytes.fromhex(sensor_data["mac"]) if sensor_data else mac
         # A whitelisted beacon UUID is sufficient even if its MAC address changes.
         if (self.discovery is False and mac not in self.sensor_whitelist
+                and sensor_mac not in self.sensor_whitelist
                 and not (uuid and uuid in self.sensor_whitelist)):
             _LOGGER.debug("Discovery is disabled. MAC: %s is not whitelisted!", to_mac(mac))
             sensor_data = None
@@ -654,7 +701,12 @@ class BleParser:
 
         # check for monitored device trackers
         tracker_id = tracker_data['tracker_id'] if tracker_data and 'tracker_id' in tracker_data else mac
+        if tracker_id not in self.tracker_whitelist and mac in self.tracker_whitelist:
+            # beacon that is tracked by its MAC address instead of its UUID
+            tracker_id = mac
+            tracker_data = {}
         if tracker_id in self.tracker_whitelist:
+            tracker_data = tracker_data or {}
             tracker_data.update({
                 "is connected": True,
                 "mac": to_unformatted_mac(mac),
