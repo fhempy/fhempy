@@ -2,6 +2,29 @@
 
 <!-- version list -->
 
+## v3.1.0 (2027-01-01)
+
+### Bug Fixes
+
+- **fresh_ui**: Chart values stand in the tooltip on phones too
+  ([#1602](https://github.com/fhempy/fhempy/pull/1602),
+  [`9c97f93`](https://github.com/fhempy/fhempy/commit/9c97f9304cdb6166bb07ca052b5d6d41cf009921))
+
+- **fresh_ui**: Compare list of charts shows without typing
+  ([#1603](https://github.com/fhempy/fhempy/pull/1603),
+  [`bb4dabd`](https://github.com/fhempy/fhempy/commit/bb4dabd283462cad659b5a14b46876f194276211))
+
+### Features
+
+- **fresh_ui**: Sort the menu into rooms, functions and system
+  ([#1606](https://github.com/fhempy/fhempy/pull/1606),
+  [`2d295d7`](https://github.com/fhempy/fhempy/commit/2d295d7e1cb24f2355222a46099b21a6bc7aa7e7))
+
+- **radio**: Internet radio with favorites, sleep timer and speakers
+  ([#1605](https://github.com/fhempy/fhempy/pull/1605),
+  [`544699c`](https://github.com/fhempy/fhempy/commit/544699c71b987cfcd3708e07e5280e8287750935))
+
+
 ## v3.0.3 (2027-01-01)
 
 ### Bug Fixes
