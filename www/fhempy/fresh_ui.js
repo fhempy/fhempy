@@ -29,7 +29,7 @@
   var CODE_HASH = "53f2dd9287"; // the same for fresh_ui_code.js
   var OPTIONS_HASH = "634f9b05f6"; // and for fresh_ui_options.js
   var ICONS_HASH = "15788bda72"; // and for fresh_ui_icons.js
-  var CSS_HASH = "0b3f8ae106";
+  var CSS_HASH = "42f3f2f5a5";
   var CFG = { instances: {}, favorites: [] };
   try {
     var raw = param("cfg").replace(/-/g, "+").replace(/_/g, "/");
@@ -324,9 +324,9 @@
       kinds: { light: "Licht", dimmer: "Dimmer", blind: "Rollo", thermostat: "Thermostat", "switch": "Schalter", outlet: "Steckdose", contact: "Tür- oder Fensterkontakt", window: "Fensterkontakt", sensor: "Sensor", lock: "Schloss", speaker: "Lautsprecher", media: "Medien", motion: "Bewegungsmelder", presence: "Anwesenheit", fan: "Lüfter" },
       readNames: { temperature: "Temperatur", "measured-temp": "Temperatur", humidity: "Luftfeuchte", co2: "CO₂", power: "Leistung", luminance: "Helligkeit", illuminance: "Helligkeit", energy: "Energie", pressure: "Luftdruck", battery: "Batterie" },
       home: "Zuhause", devices: "Geräte", device: "Gerät", searchTab: "Suche", search: "Suchen, Befehl …", start: "Start", overview: "Übersicht",
-      favorites: "Favoriten", rooms: "Räume", system: "System", allDevices: "Alle Geräte", webPages: "Geräteseiten", webDirect: "Direkt öffnen (nur zu Hause)", automations: "Automationen",
+      favorites: "Favoriten", rooms: "Räume", functions: "Funktionen", system: "System", allDevices: "Alle Geräte", webPages: "Geräteseiten", webDirect: "Direkt öffnen (nur zu Hause)", automations: "Automationen",
       events: "Ereignisse & Log", charts: "Diagramme", settings: "Einstellungen", more: "Mehr", log: "Log",
-      pageUp: "Nach oben verschieben", pageDown: "Nach unten zu System", pageHold: "Lange drücken zum Verschieben",
+      pageUp: "Nach oben verschieben", pageDown: "Nach unten zu Funktionen", pageHold: "Lange drücken zum Verschieben",
       addDevice: "Gerät hinzufügen", save: "Änderungen speichern", copied: "Kopiert", copyFailed: "Kopieren nicht möglich, bitte markieren und Strg+C drücken", moreRooms: "Weitere", pages: "Seiten",
       arrange: "Anordnen",
       open: "offen", closed: "zu", on: "Ein", off: "Aus", heating: "Heizt", target: "Soll",
@@ -438,9 +438,9 @@
       kinds: { light: "Light", dimmer: "Dimmer", blind: "Blind", thermostat: "Thermostat", "switch": "Switch", outlet: "Outlet", contact: "Door or window contact", window: "Window contact", sensor: "Sensor", lock: "Lock", speaker: "Speaker", media: "Media", motion: "Motion sensor", presence: "Presence", fan: "Fan" },
       readNames: { temperature: "Temperature", "measured-temp": "Temperature", humidity: "Humidity", co2: "CO₂", power: "Power", luminance: "Brightness", illuminance: "Brightness", energy: "Energy", pressure: "Air pressure", battery: "Battery" },
       home: "Home", devices: "devices", device: "Device", searchTab: "Search", search: "Search, command …", start: "Start", overview: "Overview",
-      favorites: "Favorites", rooms: "Rooms", system: "System", allDevices: "All devices", webPages: "Device pages", webDirect: "Open directly (only at home)", automations: "Automations",
+      favorites: "Favorites", rooms: "Rooms", functions: "Functions", system: "System", allDevices: "All devices", webPages: "Device pages", webDirect: "Open directly (only at home)", automations: "Automations",
       events: "Events & log", charts: "Charts", settings: "Settings", more: "More", log: "Log",
-      pageUp: "Move to the top", pageDown: "Move down to System", pageHold: "Press and hold to move",
+      pageUp: "Move to the top", pageDown: "Move down to Functions", pageHold: "Press and hold to move",
       addDevice: "Add device", save: "Save changes", copied: "Copied", copyFailed: "Copying is not possible, please select the text and press Ctrl+C", moreRooms: "More", pages: "Pages",
       arrange: "Arrange",
       open: "open", closed: "closed", on: "On", off: "Off", heating: "Heating", target: "Target",
@@ -1389,7 +1389,6 @@
     return /^(open|opened|tilted|offen|gekippt|on|true|1)/i.test(v || w || stateOf(dev));
   }
   function roomIcon(name) {
-    if (isHomePage(name)) return PAGES[pageOf(name).fhempy];
     var n = String(name).toLowerCase();
     var map = [[/wohn|living|lounge/, "sofa"], [/küche|kueche|kitchen/, "cooking-pot"], [/schlaf|bed/, "bed-double"],
       [/bad|wc|bath|toilet/, "bath"], [/büro|buero|office|arbeit/, "briefcase"], [/garten|garden|terrass|balkon|außen|aussen|outdoor/, "trees"],
@@ -1652,11 +1651,8 @@
     var names = S.byRoom[room] || [], d = names.length === 1 && S.devices[names[0]];
     return d && d.type === "fhempy" && PAGES[d.fhempy] ? d : null;
   }
-  /* the radio is a device of the home: its page stands among the rooms, only
-     the pages which look after FHEM stand under System */
-  function isHomePage(room) { var d = pageOf(room); return !!d && d.fhempy === "radio"; }
-  function pageRooms() { return S.rooms.filter(function (r) { var d = pageOf(r.name); return d && !isHomePage(r.name) && Mode.sees(d); }); }
-  /* the pages stand under System, a long press moves them up to Start and
+  function pageRooms() { return S.rooms.filter(function (r) { var d = pageOf(r.name); return d && Mode.sees(d); }); }
+  /* the pages stand under Functions, a long press moves them up to Start and
      Favorites (reading .settings, so the same on phone and laptop) */
   function pageList(up) {
     var at = function (r) { return S.pages.indexOf(pageOf(r.name).name); };
@@ -1692,6 +1688,11 @@
       return webPages(d).map(function (p) { return link(webUrl(d.name, p.id), WEB_ICONS[p.module] || "globe", p.name, on && S.webPage.id === p.id, ""); }).join("") +
         link(webUrl(d.name), "globe", t("webPages"), on && !S.webPage.id, "");
     }).join("");
+  }
+  /* what can be done besides the rooms: pages of modules and of devices */
+  function functionLinks(link) {
+    return pageLinks(pageList(false), link) + webLinks(link) +
+      (S.simple || hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", "", automationCount()));
   }
   function movePage(name) {
     var flip = function () {
@@ -1817,7 +1818,9 @@
       return navLink(roomUrl(r.name), icon, r.label, roomActive(r), degText(f.temp), ' data-nroom="' + esc(r.name) + '"', f.open.length + f.trouble.length > 0 && !isTechnical(r.name));
     };
     var roomActive = function (r) { return S.view === "room" && S.room === r.name; };
-    var pageNav = function (href, icon, label, on, extra) { return navLink(href, icon, label, on, undefined, extra); };
+    var pageNav = function (href, icon, label, on, extra, count) { return navLink(href, icon, label, on, count, extra); };
+    var head = function (key) { return '<div class="fhth-navlabel">' + esc(t(key)) + "</div>"; };
+    var functions = functionLinks(pageNav);
     var anyTechActive = tech.some(roomActive);
     return '<aside class="fhth-side">' +
       '<a class="fhth-brand" href="' + esc(fhemUrl("#fresh-start")) + '"><div class="fhth-logo">F</div><div><b>FHEM</b><small>' + esc(t("home")) +
@@ -1825,15 +1828,14 @@
       '<button class="fhth-searchbtn" data-act="palette">' + ic("search", "sm") + " " + esc(t(S.simple ? "searchTab" : "search")) + ' <span class="fhth-kbd">' + (/Mac/.test(navigator.platform) ? "⌘ K" : "Strg K".replace("Strg", LANG === "DE" ? "Strg" : "Ctrl")) + "</span></button>" +
       navLink(fhemUrl("#fresh-start"), "house", t("start"), S.view === "start") +
       navLink(fhemUrl("#fresh-favorites"), "star", t("favorites"), S.view === "favorites", S.favorites.length || "") + pageLinks(pageList(true), pageNav) +
-      '<div class="fhth-navlabel">' + esc(t("rooms")) + "</div>" +
+      head("rooms") +
       home.map(function (r) { return roomLink(r, roomIcon(r.name)); }).join("") +
       (tech.length ? '<button class="fhth-nav" data-act="morerooms">' + ic(anyTechActive ? "chevron-down" : "chevron-right") + ' <span class="t">' + esc(t("moreRooms")) + '</span><span class="cnt">' + tech.length + "</span></button>" +
         '<div class="fhth-more-rooms' + (anyTechActive ? " open" : "") + '">' +
         tech.map(function (r) { return navLink(roomUrl(r.name), "layers", r.label, roomActive(r), roomCount(r.name)); }).join("") + "</div>" : "") +
-      (S.simple ? pageLinks(pageList(false), pageNav) + webLinks(pageNav) : '<div class="fhth-navlabel">' + esc(t("system")) + "</div>" +
-      navLink(fhemUrl("?room=all"), "layout-grid", t("allDevices"), S.view === "all", total) +
-      pageLinks(pageList(false), pageNav) + webLinks(pageNav) +
-      (hasEditor() ? "" : navLink(fhemUrl("#fresh-automations"), "workflow", t("automations"), S.view === "automations", automationCount())) +
+      (S.simple ? "" : navLink(fhemUrl("?room=all"), "layout-grid", t("allDevices"), S.view === "all", total)) +
+      (functions ? head("functions") + functions : "") +
+      (S.simple ? "" : head("system") +
       navLink(fhemUrl("#fresh-log"), "activity", t("events"), S.view === "log") +
       navLink(fhemUrl("#fresh-charts"), "chart-line", t("charts"), S.view === "charts") +
       navLink(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg"), S.view === "changes") +
@@ -2403,7 +2405,7 @@
   }
   function devsOf(room) { return (S.byRoom[room] || []).map(function (n) { return S.devices[n]; }).filter(function (d) { return d && Mode.sees(d); }); }
   function roomFacts(room) { return S.facts[room] || (S.facts[room] = factsOf(devsOf(room))); }
-  function homeRooms() { return S.rooms.filter(function (r) { return (isHomePage(r.name) || !isTechnical(r.name) && !pageOf(r.name)) && (!S.simple || !S.list || devsOf(r.name).length > 0); }); }
+  function homeRooms() { return S.rooms.filter(function (r) { return !isTechnical(r.name) && !pageOf(r.name) && (!S.simple || !S.list || devsOf(r.name).length > 0); }); }
   function techRooms() { return S.simple ? [] : S.rooms.filter(function (r) { return isTechnical(r.name) && !pageOf(r.name); }); }
   function homeDevs(rooms) {
     var seen = {}, out = [];
@@ -4815,7 +4817,7 @@
     // drawn again (new devices, new names): a page that runs stays as it is
     var same = app && qa(".fhth-page", app).filter(function (n) { return n.getAttribute("data-dev") === dev.name; })[0];
     var gear = '<a class="fhth-iconbtn fhth-pro" title="' + esc(t("settings")) + '" aria-label="' + esc(t("settings")) + '" href="' + esc(setupUrl(dev.name)) + '">' + ic("settings", "sm") + "</a>";
-    var box = mount({ wide: true, page: same, tab: isHomePage(S.room) || S.pages.indexOf(dev.name) >= 0 ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }) + gear, phoneTitle: label, title: label, beforeContent: roomChips(S.room),
+    var box = mount({ wide: true, page: same, tab: S.pages.indexOf(dev.name) >= 0 ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[dev.fhempy], items: [esc(label)] }) + gear, phoneTitle: label, title: label, beforeContent: roomChips(S.room),
       phoneExtra: Net.html() + '<span class="sp"></span>' + gear });
     var node = content && S.pageNode, page = same || el("div", { "class": "fhth-page", "data-dev": dev.name });
     box.appendChild(page);
@@ -4879,7 +4881,7 @@
     var room = S.room, visit = S.visit;
     var label = (S.rooms.filter(function (r) { return r.name === room; })[0] || {}).label || room;
     var asPage = pageOf(room);
-    if (asPage && S.early) { S.view = "page"; mount({ wide: true, page: true, tab: isHomePage(room) ? "rooms" : "more", crumbs: crumbs({ icon: PAGES[asPage.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(room) }); return; }
+    if (asPage && S.early) { S.view = "page"; mount({ wide: true, page: true, tab: "more", crumbs: crumbs({ icon: PAGES[asPage.fhempy], items: [esc(label)] }), phoneTitle: label, title: label, beforeContent: roomChips(room) }); return; }
     if (asPage && (!content || S.pageNode)) { renderPage(asPage, label, content); return; }
     var rows = content ? classicRows(content) : {}, flag = roomFlag(room);
     var pageEnd = content ? pageEndParts(content) : { parts: {}, order: [], zoom: null };
@@ -7780,8 +7782,11 @@
     S.redraw = redraw;
     S.listeners.push(redraw);
   }
+  function pageRow(href, icon, label, on, extra) {
+    return '<a class="fhth-row" data-key="' + esc(href) + '" href="' + esc(href) + '"' + extra + ">" + ic(icon) + '<span class="n">' + esc(label) + "</span>" + ic("chevron-right", "sm go") + "</a>";
+  }
   function pagesHtml() {
-    var links = pageLinks(pageList(true), function (href, icon, label, on, extra) { return '<a class="fhth-row" data-key="' + esc(href) + '" href="' + esc(href) + '"' + extra + ">" + ic(icon) + '<span class="n">' + esc(label) + "</span>" + ic("chevron-right", "sm go") + "</a>"; });
+    var links = pageLinks(pageList(true), pageRow);
     return links ? groupHtml("layout-grid", t("pages"), "", links) : "";
   }
   function renderRoomsPhone() {
@@ -7789,7 +7794,8 @@
     var box = mount({ crumbs: crumbs({ icon: "layout-grid", items: [esc(t("rooms"))] }), phoneTitle: t("rooms"), title: t("rooms"), tab: "rooms", phoneExtra: Net.html() + '<span class="sp"></span>' });
     var draw = function () {
       var home = homeRooms(), tech = techRooms();
-      return pageHead(t("rooms"), "") + pagesHtml() + (home.length ? groupHtml("house", t("rooms"), home.length, matrixHtml(home)) : "") + (tech.length ? groupHtml("layers", t("moreRooms"), tech.length, matrixHtml(tech)) : "");
+      return pageHead(t("rooms"), "") + pagesHtml() + (home.length ? groupHtml("house", t("rooms"), home.length, matrixHtml(home)) : "") + (tech.length ? groupHtml("layers", t("moreRooms"), tech.length, matrixHtml(tech)) : "") +
+        (S.simple ? "" : '<section class="fhth-g fhth-gall">' + pageRow(fhemUrl("?room=all"), "layout-grid", t("allDevices"), false, "") + "</section>");
     };
     box.innerHTML = draw();
     S.redraw = function () { redrawInto(box, draw()); };
@@ -7801,11 +7807,13 @@
     var modeRow = '<div class="fhth-moderow"><span class="fhth-lbl">' + esc(t("mode")) + "</span>" + Mode.html() + "</div>";
     var link = function (href, icon, label, on, extra) { return '<a class="fhth-ctlrow" href="' + esc(href) + '"' + (extra || "") + ' style="justify-content:flex-start;gap:12px">' + ic(icon) + '<span class="fhth-lbl">' + esc(label) + '</span><span class="sp"></span>' + ic("chevron-right", "sm") + "</a>"; };
     var themeRow = function () { return '<button class="fhth-ctlrow" data-act="cycletheme" style="width:100%;justify-content:flex-start;gap:12px">' + ic("sun-moon") + '<span class="fhth-lbl">' + esc(t("look")) + '</span><span class="sp"></span><span class="faint" data-lookname>' + esc(t(S.inst.theme)) + "</span></button>"; };
-    var links = function () { return link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + (S.simple ? pageLinks(pageList(false), link) + webLinks(link) + themeRow() : link(fhemUrl("?room=all"), "layout-grid", t("allDevices")) +
-      pageLinks(pageList(false), link) + webLinks(link) + (hasEditor() ? "" : link(fhemUrl("#fresh-automations"), "workflow", t("automations")))); };
-    box.innerHTML = '<div class="fhth-card fhth-panel"><div class="fhth-morelinks">' + links() + "</div>" + (S.simple ? "" : link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
+    var part = function (key, html) { return html ? '<div class="fhth-navlabel">' + esc(t(key)) + '</div><div class="fhth-card fhth-panel fhth-morecard">' + html + "</div>" : ""; };
+    var links = function () {
+      return '<div class="fhth-card fhth-panel fhth-morecard">' + link(fhemUrl("#fresh-favorites"), "star", t("favorites")) + pageLinks(pageList(true), link) + (S.simple ? themeRow() : "") + "</div>" + part("functions", functionLinks(link));
+    };
+    box.innerHTML = '<div class="fhth-morelinks">' + links() + "</div>" + (S.simple ? "" : part("system", link(fhemUrl("#fresh-charts"), "chart-line", t("charts")) + link(fhemUrl("#fresh-changes"), "rotate-ccw", t("chg")) + link(fhemUrl("#fresh-settings"), "settings", t("settings")) +
       '<button class="fhth-ctlrow" data-act="add" style="width:100%;justify-content:flex-start;gap:12px">' + ic("plus") + '<span class="fhth-lbl">' + esc(t("addDevice")) + "</span></button>" +
-      link(location.pathname + "?fresh_ui=off", "monitor", t("classic"))) + "</div>" + modeRow;
+      link(location.pathname + "?fresh_ui=off", "monitor", t("classic")))) + modeRow;
     S.redraw = function () { q(".fhth-morelinks", box).innerHTML = links(); };
     S.listeners.push(S.redraw);
     watchSave();
