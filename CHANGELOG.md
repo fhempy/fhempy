@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v3.1.2 (2027-01-02)
+
+### Bug Fixes
+
+- **fresh_ui**: No answer times of FHEM in the user mode
+  ([#1613](https://github.com/fhempy/fhempy/pull/1613),
+  [`a3be336`](https://github.com/fhempy/fhempy/commit/a3be336c11669db79f64755ae461beb54c726d4e))
+
+### Features
+
+- **fresh_ui**: Sort the devices inside a group by drag and drop in every room
+  ([#1612](https://github.com/fhempy/fhempy/pull/1612),
+  [`29eae9c`](https://github.com/fhempy/fhempy/commit/29eae9c2fe9cae9eee92d78fa720d263f332597a))
+
+- **system_monitor**: RAM of FHEM, fhempy and the top 3 modules
+  ([#1614](https://github.com/fhempy/fhempy/pull/1614),
+  [`b9ff0f3`](https://github.com/fhempy/fhempy/commit/b9ff0f3435e555c0af3acd7f6148cdfabcd59118))
+
+
 ## v3.1.1 (2027-01-01)
 
 ### Bug Fixes
