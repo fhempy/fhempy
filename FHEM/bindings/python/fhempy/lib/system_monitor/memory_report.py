@@ -9,7 +9,7 @@ import os
 import time
 
 from ..core import memory_usage, workers
-from . import sysinfo
+from . import ram, sysinfo
 
 # a get measures again when the last result is this old (s)
 MAX_AGE = 300
@@ -113,18 +113,6 @@ def worker_groups(running):
     return pids
 
 
-def parents(root="/"):
-    """{pid: (pid of the parent, name)}"""
-    result = {}
-    for pid in filter(str.isdigit, os.listdir(os.path.join(root, "proc"))):
-        stat = sysinfo.read_text(root, f"proc/{pid}/stat") or ""
-        fields = stat[stat.rfind(")") + 2 :].split()
-        if len(fields) > 1:
-            comm = stat[stat.find("(") + 1 : stat.rfind(")")]
-            result[int(pid)] = (int(fields[1]), comm)
-    return result
-
-
 def program_name(comm, cmdline):
     """the script of a Python process"""
     if comm.startswith("python"):
@@ -138,16 +126,12 @@ def processes(own, groups):
     """[(bytes, name)] of all processes fhempy started, biggest first. Memory
     shared by several processes counts in parts (PSS)."""
     try:
-        known = parents()
+        known = ram.parents()
     except OSError:
         return []
     result = []
-    for pid, (parent, name) in known.items():
-        chain = parent
-        while chain != own and chain in known:
-            chain = known[chain][0]
-        if chain != own:
-            continue
+    for pid in ram.descendants(own, known):
+        name = known[pid][1]
         size = memory_usage.smaps(pid).get("Pss")
         if size:
             cmdline = sysinfo.read_text("/", f"proc/{pid}/cmdline") or ""

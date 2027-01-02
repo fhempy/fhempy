@@ -326,6 +326,7 @@ class Tailscale:
                     "--port=0",
                 ],
                 cwd=base_directory(),
+                module="remote_access",
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,

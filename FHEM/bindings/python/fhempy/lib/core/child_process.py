@@ -23,6 +23,9 @@ from . import low_priority as low_prio
 
 PR_SET_PDEATHSIG = 1
 
+# pid -> module which started the program, for its memory in system_monitor
+modules = {}
+
 # output of a program is written after this long (s) ...
 LOG_DELAY = 300
 # ... or this many bytes, problems right away
@@ -297,13 +300,14 @@ def _remember(path, pid):
         pass
 
 
-def start(args, output_log=None, low_priority=False, **kwargs):
+def start(args, output_log=None, low_priority=False, module=None, **kwargs):
     """subprocess.Popen which stops the process together with fhempy.
 
     With output_log (OutputLog) a crash is reported in the fhempy log and with
     output_log.capture stdout and stderr go to its log file. With low_priority
     the process and its children (e.g. compilers) run with the lowest CPU and
-    IO priority and with fewer compiler jobs if there is little memory."""
+    IO priority and with fewer compiler jobs if there is little memory.
+    module: name of the fhempy module, its memory includes the program."""
     if low_priority:
         args = low_prio.command(args)
         kwargs["env"] = low_prio.environ(kwargs.get("env"))
@@ -320,6 +324,10 @@ def start(args, output_log=None, low_priority=False, **kwargs):
         kwargs["stdout"] = subprocess.PIPE
         kwargs["stderr"] = subprocess.STDOUT
     proc = subprocess.Popen(args, **kwargs)
+    # a program which ended may have had the same pid
+    modules.pop(proc.pid, None)
+    if module is not None:
+        modules[proc.pid] = module
     if pid_file is not None:
         _remember(pid_file, proc.pid)
     if output_log is not None:

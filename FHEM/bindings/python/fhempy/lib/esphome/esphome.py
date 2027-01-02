@@ -86,6 +86,7 @@ class esphome(FhemModule):
                     child_process.log_path(self.hash["NAME"]), self.logger
                 ),
                 low_priority=True,
+                module="esphome",
             )
         except Exception:
             self.logger.exception("Failed to start ESPHome Device Builder")

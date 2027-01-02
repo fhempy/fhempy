@@ -10,7 +10,7 @@ import pytest
 
 from fhempy.lib import fhem_pythonbinding
 from fhempy.lib.core import memory_usage
-from fhempy.lib.system_monitor import memory_report
+from fhempy.lib.system_monitor import memory_report, ram
 from fhempy.lib.system_monitor import system_monitor as mod
 from tests.utils import mock_fhem
 
@@ -182,7 +182,7 @@ def test_report_names_what_has_grown():
 
 def test_processes_below_this_one(mocker):
     known = {1: (0, "init"), 5: (1, "python"), 6: (5, "a"), 7: (6, "b"), 8: (1, "c")}
-    mocker.patch.object(memory_report, "parents", lambda: known)
+    mocker.patch.object(ram, "parents", lambda: known)
     mocker.patch.object(memory_usage, "smaps", lambda pid: {"Pss": pid * MB})
     worker = types.SimpleNamespace(proc=types.SimpleNamespace(pid=6))
     stopped = types.SimpleNamespace(proc=None)

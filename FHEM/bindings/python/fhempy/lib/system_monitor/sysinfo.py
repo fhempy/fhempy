@@ -410,6 +410,18 @@ def processes(root):
     return result
 
 
+def process_memory(root, pid):
+    """bytes of RAM, memory shared with other processes in parts (PSS). The
+    kernel tells it only for processes of the same user, else everything the
+    process uses (RSS)."""
+    for name, key in (("smaps_rollup", "Pss:"), ("status", "VmRSS:")):
+        for line in (read_text(root, f"proc/{pid}/{name}") or "").splitlines():
+            parts = line.split()
+            if len(parts) == 3 and parts[0] == key and parts[1].isdigit():
+                return int(parts[1]) * KB
+    return 0
+
+
 def process_usage(before, after, seconds, ticks_per_second):
     """[(name, percent of one core, rss bytes)] grouped by name, highest
     first; processes which started in between count from their start"""

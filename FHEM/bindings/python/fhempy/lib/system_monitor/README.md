@@ -13,7 +13,7 @@ define sysmon fhempy system_monitor
 - **No copy of FHEM.** SYSMON collects its values with BlockingCall: every interval FHEM forks its whole Perl process (often several hundred MB) and the child runs `cat`, `df` and others. system_monitor reads `/proc` and `/sys` directly inside fhempy, in a background thread, without starting any program.
 - **Fewer events.** A reading only changes when its value moved noticeably (CPU 3 points, temperature 0.5 °C, memory and disk 1 point, clock 50 MHz). Readings which stay the same cause no event, so notify, DOIF and FileLog have less to do.
 - **Real values instead of snapshots.** CPU load is the average over the interval. With cpufreq statistics (Raspberry Pi OS and most Linux systems), `cpu_freq` is the average clock over the interval, and `cpu_freq_max_percent` tells how much of the time the CPU ran at its highest clock, instead of one random moment.
-- **Which process uses the CPU**, FHEM and fhempy separately.
+- **Which process uses the CPU and the memory**, FHEM and fhempy separately, and which fhempy modules need most memory.
 - **Warnings** for heat, under-voltage, throttling, full disk and full memory.
 
 ### Measured
@@ -48,6 +48,8 @@ How it was measured: a real FHEM with a 340 MB process and a real fhempy 2.38.0 
 | network | per entry of attribute `network-interfaces`, e.g. `ethernet`, `ethernet_diff`, `ethernet_speed` (like SYSMON) |
 | `fhem_cpu`, `fhempy_cpu` | CPU of FHEM and of all fhempy processes, in percent of one core |
 | `top_cpu` | the three processes with the most CPU, e.g. `FHEM 12 %, fhempy 5 %, mosquitto 2 %` |
+| `fhem_ram`, `fhempy_ram` | memory of FHEM and of fhempy in MB, a plain number for plots. fhempy counts with all programs its modules started (e.g. the Matter server) |
+| `top_ram_modules` | the three fhempy modules with the most memory, e.g. `matter 281 MB, habits 62 MB, search 25 MB`, see [below](#which-module-needs-the-memory) |
 | `undervoltage`, `throttled` | Raspberry Pi: under-voltage now, clock capped or throttled now (yes/no) |
 | `undervoltage_since_boot`, `throttled_since_boot` | the same since the start |
 | `starttime`, `starttime_text` | when the system started |
@@ -74,6 +76,13 @@ Not taken over from SYSMON: `uptime`, `uptime_text`, `fhemuptime`, `idletime` (t
 
 ### Which module needs the memory
 
+The reading `top_ram_modules` names the three modules which need most, `get sysmon memory` shows all details.
+
+- `fhem_ram`, `fhempy_ram` and modules with an own process or program are measured every 5 minutes. Memory which several processes share is counted once, split between them. Their readings change when a value moved by 3 %, at least 5 MB. Programs of another user than fhempy's count with everything they use, the kernel doesn't tell more.
+- The modules in the main process are measured 15 minutes after the start and then every 6 hours, `top_ram_modules` appears after the first time. This is the same measurement as `get sysmon memory`, which also updates the reading.
+- Of a module in the main process only its data and code in Python count. Memory of C libraries can't be assigned to a module, so the real value can be higher.
+- Modules which share a process appear together, e.g. `dashboard+timeline`.
+
 `get sysmon memory` shows where the memory of the main process of fhempy goes:
 
 ```
@@ -92,7 +101,7 @@ Modules with their devices                               24.9 MB     +5.8
   ...
 ```
 
-- The measurement runs in the background, FHEM and all devices go on meanwhile. The first call starts it, call it again about a minute later (longer on a Raspberry Pi). The reading `memory_measured` changes when the result is there. A result older than 5 minutes is shown and measured again.
+- The measurement runs in the background, FHEM and all devices go on meanwhile. If there is no result yet, the first call starts it, call it again about a minute later (longer on a Raspberry Pi). The reading `memory_measured` changes when the result is there. A result older than 5 minutes is shown and measured again.
 - The first measurement after the start of fhempy is kept: the last column shows what has grown since then. To find a leak, call it once and again a day later.
 - Indented lines name the biggest parts of a module: device and variable, a background task (`task ...`) or a variable of the program. `unreferenced` are objects only libraries written in C hold.
 - `Biggest collections` lists the lists and tables with the most entries.
@@ -106,7 +115,7 @@ Modules with their devices                               24.9 MB     +5.8
 | `interval` | 60 | seconds between two measurements |
 | `filesystems` | `fs_root:/:Root` | like SYSMON: `<reading>:<mount point>[:<comment>],…`, e.g. `fs_root:/,fs_boot:/boot/firmware,fs_usb:/media/usb` |
 | `network-interfaces` | empty | like SYSMON: `<reading>:<interface>[:<comment>],…`, e.g. `ethernet:eth0,wlan:wlan0`. Off by default, because traffic changes every interval |
-| `processes` | on | readings `top_cpu`, `fhem_cpu`, `fhempy_cpu` |
+| `processes` | on | readings `top_cpu`, `fhem_cpu`, `fhempy_cpu`, `fhem_ram`, `fhempy_ram`, `top_ram_modules` |
 | `temp_warning` | 75 | warn from this CPU temperature in °C, 0 = never |
 | `disk_warning` | 90 | warn when a file system is this full (%), 0 = never |
 | `ram_warning` | 90 | warn when memory is this full (%), 0 = never |
