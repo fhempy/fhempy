@@ -167,6 +167,7 @@ def start(node, env, name, port, bridge_name, log_level="notice", logger=None):
             stdout=subprocess.PIPE,
             stderr=log,
             output_log=child_process.OutputLog(log_file(name), logger, capture=False),
+            module="matter_bridge",
         )
     finally:
         log.close()

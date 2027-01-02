@@ -1,9 +1,16 @@
+import asyncio
 import logging
+import os
+import subprocess
+import sys
+import time
+import types
 
 import pytest
 from tests.utils import mock_fhem
 
-from fhempy.lib.system_monitor import sysinfo
+from fhempy.lib.core import child_process, workers
+from fhempy.lib.system_monitor import memory_report, ram, sysinfo
 from fhempy.lib.system_monitor import system_monitor as mod
 
 logger = logging.getLogger(__name__)
@@ -65,10 +72,19 @@ class FakeSystem:
     def throttled(self, value):
         self.write("sys/devices/platform/soc/soc:firmware/get_throttled", value + "\n")
 
-    def process(self, pid, comm, ticks, cmdline=""):
-        fields = ["S"] + ["0"] * 10 + [str(ticks), "0"] + ["0"] * 8 + ["1000"]
+    def process(self, pid, comm, ticks, cmdline="", parent=1):
+        fields = (
+            ["S", str(parent)] + ["0"] * 9 + [str(ticks), "0"] + ["0"] * 8 + ["1000"]
+        )
         self.write(f"proc/{pid}/stat", f"{pid} ({comm}) " + " ".join(fields) + "\n")
         self.write(f"proc/{pid}/cmdline", cmdline)
+
+    def ram(self, pid, pss_mb):
+        self.write(
+            f"proc/{pid}/smaps_rollup",
+            f"0-1 ---p 0 00:00 0 [rollup]\nRss: {900 * 1024} kB\n"
+            f"Pss: {int(pss_mb * 1024)} kB\nPss_Dirty: 1 kB\n",
+        )
 
 
 @pytest.fixture
@@ -460,3 +476,156 @@ async def test_hardware_is_read_and_written_once(setup, mocker):
     again = mocker.patch.object(sysinfo, "hardware")
     assert "hardware" not in advance(device)
     again.assert_not_called()
+
+
+def test_process_memory(system):
+    root = str(system.root)
+    assert sysinfo.process_memory(root, 100) == 0
+    # a process of another user: the kernel only tells its RSS
+    system.write("proc/100/status", "Name: perl\nVmRSS:    2048 kB\n")
+    assert sysinfo.process_memory(root, 100) == 2 * MB
+    system.ram(100, 1)
+    assert sysinfo.process_memory(root, 100) == MB
+
+
+@pytest.fixture
+def fhempy_tree(setup, mocker, monkeypatch):
+    """fhempy (200) with a worker (210, forked by 205) which runs a program
+    (211), a program of a module (220) with a child (221) and another (230)"""
+    system = setup
+    for pid, parent, size in (
+        (100, 1, 300),
+        (200, 1, 100),
+        (205, 200, 10),
+        (210, 205, 50),
+        (211, 210, 5),
+        (220, 200, 200),
+        (221, 220, 1),
+        (230, 200, 7),
+    ):
+        if pid > 200:
+            system.process(pid, "node", 0, parent=parent)
+        system.ram(pid, size)
+    mocker.patch.object(os, "getpid", lambda: 200)
+    monkeypatch.setattr(child_process, "modules", {220: "matter"})
+    router = types.SimpleNamespace(
+        devices={
+            "a": {"group": "x", "type": "timeline"},
+            "b": {"group": "x", "type": "dashboard"},
+        },
+        workers={
+            "x": types.SimpleNamespace(proc=types.SimpleNamespace(pid=210)),
+            "stopped": types.SimpleNamespace(proc=None),
+        },
+    )
+    monkeypatch.setattr(workers, "get_router", lambda: router)
+    monkeypatch.setattr(memory_report, "last", None)
+    return system
+
+
+async def ram_step(device):
+    device.current["processes"] = sysinfo.processes(device.root)
+    await device.collect_ram(device.current)
+    return device.readings()
+
+
+@pytest.mark.asyncio
+async def test_ram_of_fhem_fhempy_and_modules(fhempy_tree):
+    system = fhempy_tree
+    device = await define(system)
+    out = await ram_step(device)
+    assert out["fhem_ram"] == "300"
+    assert out["fhempy_ram"] == "373"
+    # modules in the main process aren't known yet
+    assert "top_ram_modules" not in out
+    sizes = {
+        (("device", "search"), "code"): 20 * MB,
+        (("device", "search"), "First cache"): 40 * MB,
+        (("device", "wled"), "code"): MB,
+        (("library", "aiohttp"), "code"): 90 * MB,
+    }
+    memory_report.last = {"time": time.time(), "sizes": sizes}
+    device._ram_time = None
+    out = await ram_step(device)
+    assert "fhem_ram" not in out
+    top = "matter 201 MB, search 60 MB, dashboard+timeline 55 MB"
+    assert out["top_ram_modules"] == top
+    # measured again only after some minutes
+    system.ram(100, 400)
+    device.current.pop("ram")
+    assert "fhem_ram" not in await ram_step(device)
+    device.current["time"] += mod.RAM_INTERVAL
+    out = await ram_step(device)
+    assert out["fhem_ram"] == "400"
+    # small changes cause no events
+    assert "fhempy_ram" not in out and "top_ram_modules" not in out
+    system.ram(220, 230)
+    device._ram_time = None
+    out = await ram_step(device)
+    assert out["top_ram_modules"].startswith("matter 231 MB")
+    assert out["fhempy_ram"] == "403"
+
+
+@pytest.mark.asyncio
+async def test_no_ram_without_processes(fhempy_tree):
+    mock_fhem.attributes[NAME]["processes"] = "off"
+    device = await define(fhempy_tree)
+    assert "processes" not in device.current
+    await device.collect_ram(device.current)
+    assert "fhem_ram" not in device.readings()
+
+
+@pytest.mark.asyncio
+async def test_modules_are_measured_by_themselves(fhempy_tree, mocker):
+    device = await define(fhempy_tree)
+    calls = []
+
+    async def measure():
+        calls.append(1)
+
+    mocker.patch.object(memory_report, "measure", measure)
+    await ram_step(device)
+    assert device._memory_task is None
+    device._modules_time -= mod.MODULES_DELAY
+    await ram_step(device)
+    await device._memory_task
+    # a measurement without a result isn't repeated all the time
+    await ram_step(device)
+    await asyncio.sleep(0)
+    assert calls == [1]
+    # the next one only after some hours
+    memory_report.last = {"time": time.time(), "sizes": {}}
+    device._modules_time -= mod.MODULES_DELAY
+    await ram_step(device)
+    memory_report.last["time"] -= mod.MODULES_INTERVAL
+    await ram_step(device)
+    await device._memory_task
+    assert calls == [1, 1]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs /proc")
+@pytest.mark.asyncio
+async def test_ram_of_real_processes(monkeypatch):
+    monkeypatch.setattr(workers, "get_router", lambda: None)
+    code = "x = b'1' * 50 * 1024 * 1024; print(1, flush=True); input()"
+    proc = child_process.start(
+        [sys.executable, "-c", code],
+        module="example",
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    try:
+        await asyncio.to_thread(proc.stdout.readline)
+        usage = await ram.measure("/", sysinfo.processes("/"))
+    finally:
+        await child_process.stop(proc)
+    assert 50 * MB < usage["modules"]["example"] < 80 * MB
+    assert usage["fhempy"] > usage["modules"]["example"] + 10 * MB
+
+
+@pytest.mark.asyncio
+async def test_get_processes_counts_shared_memory_once(fhempy_tree):
+    device = await define(fhempy_tree)
+    await step(device)
+    lines = (await device.get_processes(device.hash, {})).splitlines()
+    assert any(line.startswith("FHEM ") and "300 MB" in line for line in lines)

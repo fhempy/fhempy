@@ -19,7 +19,7 @@ import time
 
 from .. import fhem, generic
 from ..core import notify
-from . import memory_report, sysinfo
+from . import memory_report, ram, sysinfo
 
 DEFAULT_FILESYSTEMS = "fs_root:/:Root"
 # first values this long after the start or a changed attribute
@@ -41,6 +41,16 @@ TOLERANCE = {
     "top_cpu": 5,
 }
 TOP_PROCESSES = 3
+TOP_MODULES = 3
+# RAM changes slowly: FHEM, fhempy and modules with an own process this often
+RAM_INTERVAL = 300
+# the modules in the main process take up to some minutes of light work on a
+# Raspberry Pi: when everything has started, then a few times a day
+MODULES_DELAY = 900
+MODULES_INTERVAL = 6 * 3600
+# RAM readings change when a value moved this much (share, at least MB)
+RAM_TOLERANCE = 0.03
+RAM_MIN_TOLERANCE = 5
 # processes below this (percent of one core) aren't listed in top_cpu
 TOP_MIN_PERCENT = 1
 # a warning goes away this much below its limit (no flapping)
@@ -227,6 +237,9 @@ class system_monitor(generic.FhemModule):
         self.root = "/"
         self.lang = "EN"
         self._memory_task = None
+        # last start of the modules' measurement, at first the start itself
+        self._modules_time = time.monotonic()
+        self._ram_time = None
         # snapshot the averages start from, None: no averages this time
         self.previous = None
         self.current = None
@@ -277,8 +290,9 @@ class system_monitor(generic.FhemModule):
                     "default": "on",
                     "options": "on,off",
                     "format": "bool",
-                    "help": "Readings top_cpu, fhem_cpu and fhempy_cpu: which "
-                    "processes use the CPU.",
+                    "help": "Readings top_cpu, fhem_cpu, fhempy_cpu, fhem_ram, "
+                    "fhempy_ram and top_ram_modules: what uses the CPU and the "
+                    "memory.",
                 },
                 "temp_warning": {
                     "default": 75,
@@ -346,6 +360,7 @@ class system_monitor(generic.FhemModule):
     async def measure(self):
         """one measurement, returns the seconds until the next one"""
         now = await asyncio.to_thread(self.collect)
+        await self.collect_ram(now)
         needed = min(MIN_WINDOW, self.interval())
         window = now["time"] - self.baseline["time"] if self.baseline else 0
         # timers may fire a moment early
@@ -368,6 +383,20 @@ class system_monitor(generic.FhemModule):
             with_processes=bool(self._attr_processes),
         )
 
+    async def collect_ram(self, now):
+        """RAM of FHEM and fhempy every RAM_INTERVAL, starts the measurement
+        of the modules when it's time"""
+        if "processes" not in now:
+            return
+        # timers may fire a moment early
+        if self._ram_time is None or now["time"] - self._ram_time > RAM_INTERVAL - 1:
+            self._ram_time = now["time"]
+            now["ram"] = await ram.measure(self.root, now["processes"])
+        last = memory_report.last
+        old = last is None or time.time() - last["time"] >= MODULES_INTERVAL
+        if old and time.monotonic() - self._modules_time >= MODULES_DELAY:
+            self.start_memory_measurement()
+
     # --- readings ------------------------------------------------------------
 
     def readings(self):
@@ -380,6 +409,7 @@ class system_monitor(generic.FhemModule):
         self.filesystem_readings(now, out)
         self.network_readings(before, now, out)
         self.process_readings(before, now, out)
+        self.ram_readings(now, out)
         self.throttle_readings(now, out)
         if now.get("boot"):
             start = datetime.datetime.fromtimestamp(now["boot"])
@@ -518,6 +548,44 @@ class system_monitor(generic.FhemModule):
                 self.changes.last[f"top:{name}"] = percent
             out["top_cpu"] = ", ".join(f"{n} {round(p)} %" for n, p, _ in top) or "none"
 
+    def ram_readings(self, now, out):
+        """in MB: fhem_ram, fhempy_ram and the modules which use most"""
+        usage = now.get("ram")
+        if usage is None:
+            return
+        for key in ("fhem", "fhempy"):
+            if usage[key] and self.ram_moved(f"{key}_ram", usage[key]):
+                out[f"{key}_ram"] = str(round(mb(usage[key])))
+        measured = memory_report.last
+        if measured is None or not measured.get("complete", True):
+            # without the modules in the main process the order would be wrong
+            return
+        top = ram.biggest_modules(usage["modules"], measured, TOP_MODULES)
+        last = self.changes.last
+        known = {name for name, _ in last.get("top_ram_modules", ())}
+        if known != {name for name, _ in top}:
+            moved = True
+        else:
+            old = dict(last["top_ram_modules"]) if known else {}
+            moved = any(self.ram_differs(old[name], size) for name, size in top)
+        if moved and top:
+            last["top_ram_modules"] = top
+            out["top_ram_modules"] = ", ".join(
+                f"{name} {round(mb(size))} MB" for name, size in top
+            )
+
+    @staticmethod
+    def ram_differs(old, new):
+        limit = max(RAM_MIN_TOLERANCE * sysinfo.MB, RAM_TOLERANCE * old)
+        return abs(new - old) >= limit
+
+    def ram_moved(self, key, value):
+        old = self.changes.last.get(key)
+        if old is not None and not self.ram_differs(old, value):
+            return False
+        self.changes.last[key] = value
+        return True
+
     def throttle_readings(self, now, out):
         state = now.get("throttling")
         if not state:
@@ -632,25 +700,44 @@ class system_monitor(generic.FhemModule):
         rows = self.rows
         if not rows:
             return "No measurement yet, try again in a minute."
+        names = {name for name, _, _ in rows[:15]}
+        memory = await asyncio.to_thread(self.memory_by_name, names)
         lines = [f"{'Process':<24} {'CPU':>6} {'RAM':>9}"]
-        for name, percent, rss in rows[:15]:
-            lines.append(f"{name[:24]:<24} {percent:5.1f} % {size_text(rss):>9}")
+        for name, percent, _ in rows[:15]:
+            size = size_text(memory.get(name, 0))
+            lines.append(f"{name[:24]:<24} {percent:5.1f} % {size:>9}")
         lines.append("")
         lines.append("CPU in percent of one core over the last interval.")
         return "\n".join(lines)
+
+    def memory_by_name(self, names):
+        """{name: bytes} of the processes running now, shared memory counts
+        in parts"""
+        result = {}
+        for pid, (name, _, _) in (self.current or {}).get("processes", {}).items():
+            if name in names:
+                size = sysinfo.process_memory(self.root, pid)
+                result[name] = result.get(name, 0) + size
+        return result
 
     def get_memory(self, hash, params):
         """The last measurement. FHEM waits for the answer of a get, so a new
         one (up to some minutes on a Raspberry Pi) runs in the background."""
         last = memory_report.last
+        if memory_report.is_old(last, time.time()):
+            self.start_memory_measurement()
         running = self._memory_task is not None and not self._memory_task.done()
-        if not running and memory_report.is_old(last, time.time()):
-            self._memory_task = self.create_async_task(self.measure_memory())
-            running = True
         return memory_report.report(last, memory_report.first, running, self.lang)
+
+    def start_memory_measurement(self):
+        if self._memory_task is None or self._memory_task.done():
+            self._modules_time = time.monotonic()
+            self._memory_task = self.create_async_task(self.measure_memory())
 
     async def measure_memory(self):
         await memory_report.measure()
+        # the next measurement shows the modules
+        self._ram_time = None
         await fhem.readingsSingleUpdate(
             self.hash,
             "memory_measured",

@@ -167,6 +167,7 @@ class HostProcess:
             self._proc = await child_process.start_async(
                 self.command(),
                 output_log=child_process.OutputLog(path, self.logger, capture=False),
+                module="ha_integration",
                 env=env,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,

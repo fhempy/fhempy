@@ -550,6 +550,7 @@ class zigbee2mqtt(FhemModule):
                 output_log=child_process.OutputLog(
                     child_process.log_path(self.hash["NAME"]), self.logger
                 ),
+                module="zigbee2mqtt",
             )
             self._restart_backoff.started()
             await fhem.readingsSingleUpdate(self.hash, "state", "running", 1)

@@ -245,6 +245,7 @@ def start(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         output_log=child_process.OutputLog(log_file(), logger, capture=False),
+        module="matter",
     )
 
 
